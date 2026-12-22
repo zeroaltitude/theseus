@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod horizon;
+pub mod panel;
 pub mod progress_line;
 pub mod undo;
 

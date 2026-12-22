@@ -50,3 +50,42 @@ export function composerPlan(sessionId: string, t: TaskContext | null, input: st
     placeholder: 'Send to main about this task… (the task has reported; Enter to send)',
   }
 }
+
+/** `theseus_protocol::work::panel` (issue 148): a panel role's task title, `⧉ <panel> · <role> · round <n>`. */
+export interface PanelRole { panel: string; role: string; round: number }
+
+/** The panel, role and round a task's title names; null for any other title. */
+export function panelRole(title: string): PanelRole | null {
+  const t = title.trim()
+  if (!t.startsWith('⧉')) return null
+  const rest = t.slice('⧉'.length).trimStart()
+  const r = rest.lastIndexOf(' · round ')
+  if (r < 0) return null
+  const round = Number(rest.slice(r + ' · round '.length).trim())
+  if (!Number.isInteger(round)) return null
+  const head = rest.slice(0, r)
+  const k = head.lastIndexOf(' · ')
+  if (k <= 0) return null
+  const panel = head.slice(0, k)
+  const role = head.slice(k + ' · '.length)
+  return panel && role ? { panel, role, round } : null
+}
+
+/** The tabs of the panel `of` is a role of: the newest task of each role under the same parent, in the order each role
+ *  first started; empty when `of` is no panel role. Each tab is that role's own task page, its live stream included. */
+export function panelTabs(views: Record<string, WorkView>, of: Pick<WorkView, 'title' | 'parent' | 'root'>): WorkView[] {
+  const me = panelRole(of.title)
+  if (!me) return []
+  const all = Object.values(views)
+    .filter((v) => v.kind === 'task' && v.parent === of.parent && v.root === of.root)
+    .map((v) => [v, panelRole(v.title)] as const)
+    .filter((x): x is readonly [WorkView, PanelRole] => x[1] !== null && x[1].panel === me.panel)
+    .sort((a, b) => a[0].started_at_ms - b[0].started_at_ms || a[1].round - b[1].round)
+  const out: [WorkView, PanelRole][] = []
+  for (const [v, r] of all) {
+    const at = out.findIndex(([, o]) => o.role === r.role)
+    if (at < 0) out.push([v, r])
+    else if (out[at][1].round <= r.round) out[at] = [v, r]
+  }
+  return out.map(([v]) => v)
+}

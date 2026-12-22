@@ -423,8 +423,27 @@ impl Chat {
             'j' => self.join_task(task),
             'i' => self.inspect_cmd(""),
             'f' => self.follow_up(),
+            'n' => return self.panel_step(1),
+            'p' => return self.panel_step(-1),
             _ => return None,
         })
+    }
+
+    /// A panel's roles, one tab each (issue 148): `n` and `p` show the next or the previous role's task in this
+    /// same view, read-only, its live stream as any task's. None when the task shown is no panel role.
+    fn panel_step(&mut self, by: isize) -> Option<Vec<Effect>> {
+        let me = self.viewed_work()?.clone();
+        let tabs: Vec<WorkView> = panel_tabs(&self.board.views, &me);
+        if tabs.len() < 2 {
+            return None;
+        }
+        let at = (tabs.iter())
+            .position(|v| v.session_id == me.session_id)
+            .unwrap_or(0) as isize;
+        let n = tabs.len() as isize;
+        let next = &tabs[(at + by).rem_euclid(n) as usize];
+        let t = TaskRef::of(next)?;
+        Some(self.open_task(t, false))
     }
 
     fn join_task(&mut self, task: TaskRef) -> Vec<Effect> {
@@ -815,6 +834,45 @@ impl Chat {
     }
 }
 
+/// The tabs of the panel `of` is a role of, from the board (`theseus_protocol::work::panel::tabs`).
+fn panel_tabs(views: &HashMap<String, WorkView>, of: &WorkView) -> Vec<WorkView> {
+    theseus_protocol::work::panel::tabs(views.values(), of)
+        .into_iter()
+        .cloned()
+        .collect()
+}
+
+/// A panel role's second header row (issue 148): the panel, its roles as tabs (the one shown in brackets, each
+/// with its state), and the keys that switch between them.
+fn panel_row(chat: &Chat, ctx: &DockCtx) -> Option<Line> {
+    let me = chat.viewed_work()?;
+    let role = theseus_protocol::work::panel::role_of(&me.title)?;
+    let tabs = panel_tabs(&chat.board.views, me);
+    let names: Vec<String> = tabs
+        .iter()
+        .filter_map(|v| {
+            let r = theseus_protocol::work::panel::role_of(&v.title)?;
+            let state = match v.state {
+                WorkState::Done => "reported",
+                s => s.as_str(),
+            };
+            Some(match v.session_id == me.session_id {
+                true => format!("[{} r{} {state}]", r.role, r.round),
+                false => format!("{} r{} {state}", r.role, r.round),
+            })
+        })
+        .collect();
+    let line = format!(
+        "   ⧉ panel {} · {} · n/p next/previous role",
+        role.panel,
+        names.join(" · ")
+    );
+    Some(one(
+        Sty::Dim,
+        theseus_protocol::term::words::clip(&line, ctx.width.max(8)),
+    ))
+}
+
 /// `── ⚙ task a1b2c3 · Sound the north channel · running 4m · $0.31 ── j join …`
 pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
     let Some(v) = chat.view.as_ref() else {
@@ -857,8 +915,10 @@ pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
         + keys.chars().count();
     let room = ctx.width.saturating_sub(fixed).max(8);
     let title = theseus_protocol::term::words::clip(&v.task.title, room);
-    vec![one(
+    let mut rows = vec![one(
         Sty::Cyan,
         format!("── ⚙ task {} · {title}{tail} ── {keys}", v.task.short()),
-    )]
+    )];
+    rows.extend(panel_row(chat, ctx));
+    rows
 }

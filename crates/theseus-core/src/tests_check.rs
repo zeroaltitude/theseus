@@ -27,12 +27,15 @@ use crate::{Config, Core};
 const PLACE: &str = "dm:42";
 const TARGET: &str = "discord:dm:42";
 
-const OBJECTIVE: &str = "OBJECTIVE: count the herring gulls on the north pier at low tide.";
-const ACCEPT: &str = "ACCEPT: the count names how many gulls, and where the number came from.";
+pub(crate) const OBJECTIVE: &str =
+    "OBJECTIVE: count the herring gulls on the north pier at low tide.";
+pub(crate) const ACCEPT: &str =
+    "ACCEPT: the count names how many gulls, and where the number came from.";
 /// What the maker read while it worked: its tool result's text.
-const WORKING: &str = "Harbour log, Tuesday: the north pier holds forty two herring gulls at low \
+pub(crate) const WORKING: &str =
+    "Harbour log, Tuesday: the north pier holds forty two herring gulls at low \
     tide, counted from the lamp gallery at dawn by the keeper.";
-const MAKER_BRIEF: &str = "Count the gulls by reading the harbour log in tide.txt.";
+pub(crate) const MAKER_BRIEF: &str = "Count the gulls by reading the harbour log in tide.txt.";
 const REPORT: &str = "REPORT: there are 42 herring gulls on the north pier.";
 pub(crate) const CHECK_BRIEF: &str =
     "CHECKBRIEF: establish independently how many gulls the pier holds.";
@@ -96,6 +99,26 @@ fn last_user(req: &ProviderRequest) -> String {
         .unwrap_or_default()
 }
 
+/// The text of the last message's tool results.
+fn last_result(req: &ProviderRequest) -> String {
+    let Some(c) = req.messages.last().and_then(|m| m["content"].as_array()) else {
+        return String::new();
+    };
+    c.iter()
+        .filter(|b| b["type"] == "tool_result")
+        .map(|b| match &b["content"] {
+            Value::String(s) => s.clone(),
+            Value::Array(a) => a
+                .iter()
+                .filter_map(|x| x["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn answers_a_call(req: &ProviderRequest) -> bool {
     req.messages
         .last()
@@ -118,6 +141,16 @@ pub(crate) fn rig() -> Rig {
 
 /// [`rig`], its maker reporting `report`, its scrubber knowing `values`.
 pub(crate) fn rig_reporting(report: String, values: Vec<(String, String)>) -> Rig {
+    rig_with(report, values, false)
+}
+
+/// [`rig`] with the tools menu on and the task families and the reminders loaded in full (issue 148): `task.message` and
+/// `task.panel` are offered where the menu is, and its model calls them by name.
+pub(crate) fn rig_menu() -> Rig {
+    rig_with(REPORT.into(), vec![], true)
+}
+
+fn rig_with(report: String, values: Vec<(String, String)>, menu: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("work");
     std::fs::create_dir_all(&root).unwrap();
@@ -148,7 +181,24 @@ pub(crate) fn rig_reporting(report: String, values: Vec<(String, String)>) -> Ri
             );
         }
         if answers_a_call(req) {
+            // A panel's next step, until its result says it ended (issue 148, `tests_panels.rs`).
+            let said = last_result(req);
+            if let Some(id) = said
+                .split("Call task_panel with {\"panel\": \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next())
+            {
+                let n = req.messages.len();
+                return Scripted::tools(
+                    "Next step.",
+                    &[(&format!("t_panel{n}"), "task_panel", json!({"panel": id}))],
+                );
+            }
             return Scripted::text("Started.");
+        }
+        if let Some(input) = last.rsplit_once("PANEL ").map(|(_, i)| i) {
+            let input: Value = serde_json::from_str(input).unwrap();
+            return Scripted::tools("A panel.", &[("t_panel", "task_panel", input)]);
         }
         let arranged = json!({"pieces": [
             {"quote": "count the herring gulls on the north pier at low tide", "role": "objective"},
@@ -164,6 +214,11 @@ pub(crate) fn rig_reporting(report: String, values: Vec<(String, String)>) -> Ri
         if let Some(input) = last.rsplit_once("CHECK ").map(|(_, i)| i) {
             return create(serde_json::from_str(input).unwrap());
         }
+        // A message to a task (issue 148, `tests_panels.rs`).
+        if let Some(input) = last.rsplit_once("MSG ").map(|(_, i)| i) {
+            let input: Value = serde_json::from_str(input).unwrap();
+            return Scripted::tools("Messaging.", &[("t_msg", "task_message", input)]);
+        }
         Scripted::text("Noted.")
     };
     let mut cfg = Config::example();
@@ -177,6 +232,12 @@ pub(crate) fn rig_reporting(report: String, values: Vec<(String, String)>) -> Ri
         requests: Mutex::default(),
     });
     let mut parts = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
+    if menu {
+        parts.cfg.tools.defer.enabled = true;
+        let loaded = &mut parts.cfg.tools.defer.always_loaded;
+        // The reminders too: its parked task sets a wake.
+        loaded.extend(["tasks", "helpers", "reminders"].map(String::from));
+    }
     if !values.is_empty() {
         parts.scrubber = Arc::new(crate::scrub::Scrubber::with_values(values));
     }
@@ -229,7 +290,7 @@ pub(crate) async fn turn(core: &Arc<Core>, sid: &str, input: &str) {
         .unwrap();
 }
 
-fn nodes(core: &Core, sid: &str) -> Vec<Node> {
+pub(crate) fn nodes(core: &Core, sid: &str) -> Vec<Node> {
     core.store
         .session_nodes(sid)
         .unwrap()
@@ -239,7 +300,7 @@ fn nodes(core: &Core, sid: &str) -> Vec<Node> {
 }
 
 /// The last `task.create` result in a session: its status, content, meta.
-fn last_create(core: &Core, sid: &str) -> (ResultStatus, String, Value) {
+pub(crate) fn last_create(core: &Core, sid: &str) -> (ResultStatus, String, Value) {
     nodes(core, sid)
         .into_iter()
         .filter_map(|n| match n.body {
@@ -256,7 +317,7 @@ fn last_create(core: &Core, sid: &str) -> (ResultStatus, String, Value) {
         .expect("a task.create result")
 }
 
-fn tasks(core: &Core) -> Vec<Execution> {
+pub(crate) fn tasks(core: &Core) -> Vec<Execution> {
     core.kernel.tasks(None).unwrap()
 }
 
@@ -294,7 +355,7 @@ pub(crate) fn the_check(r: &Rig, meta: &Value) -> Execution {
         .unwrap()
 }
 
-fn basis(core: &Core, e: &Execution) -> TaskCheck {
+pub(crate) fn basis(core: &Core, e: &Execution) -> TaskCheck {
     let rec: SessionRecord = core.store.get_session(&e.session_id).unwrap().unwrap();
     rec.task.unwrap().check.expect("the check's basis")
 }
@@ -581,20 +642,23 @@ async fn a_check_of_a_task_with_no_report_is_refused() {
         .collect();
     assert_eq!(refused, ["no_report", "no_report", "unknown"]);
     assert_eq!(tasks(&r.core).len(), 1, "no check opened");
-    // A profile without `check_of` is invalid input.
+    // Any task takes a profile now (issue 148); one no config names is refused in words.
     turn(
         &r.core,
         &sid,
         &format!(
             "CHECK {}",
-            json!({"brief": "Count again.", "profile": "default",
+            json!({"brief": "Count again.", "profile": "nowhere",
                 "arrangement": {"pieces": [{"quote": "count the herring gulls on the north pier", "role": "objective"}]}})
         ),
     )
     .await;
     let (status, content, _) = last_create(&r.core, &sid);
     assert_eq!(status, ResultStatus::Error);
-    assert!(content.contains("`profile` is for a check"), "{content}");
+    assert!(
+        content.contains("no profile is named `nowhere`"),
+        "{content}"
+    );
 }
 
 /// The check's own pieces: one that quotes the parent's copy of the report

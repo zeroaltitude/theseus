@@ -234,7 +234,7 @@ pub fn of_wire(wire: &str) -> String {
         // Jev's classifications (issue 118): a look by its wall, a family of its own by its size.
         "look_classifications" => "classifications",
         "ontology_proposals_offer" => "sign-in",
-        "task_wait" | "task_fan_out" => HELPERS,
+        "task_wait" | "task_fan_out" | "task_panel" => HELPERS,
         // A request with a key from the vault loads with the vault's tools (issue 65).
         "http_request" => "vault",
         _ => match wire.split('_').next().unwrap_or("") {
@@ -426,6 +426,8 @@ mod tests {
             ("task_create", "tasks"),
             ("task_wait", "helpers"),
             ("task_fan_out", "helpers"),
+            ("task_panel", "helpers"),
+            ("task_message", "tasks"),
             ("wake_at", "reminders"),
             ("wake_move", "reminders"),
             ("wake_cancel", "reminders"),

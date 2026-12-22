@@ -133,6 +133,14 @@ pub const SHORTS: &[(&str, &str)] = &[
         "Split work by area into helpers that run at once.",
     ),
     (
+        "task.message",
+        "Send a running task feedback, as outside text.",
+    ),
+    (
+        "task.panel",
+        "Named roles as tasks in rounds, with a blinded reviewer.",
+    ),
+    (
         "task.wait",
         "Wait in this turn for tasks you started; get reports.",
     ),

@@ -84,7 +84,11 @@ impl TurnRunner {
             TurnEnd::Wait { wake: Wake::Input } if is_task => {
                 // A turn the hold stopped (`paused_at`) whose hold was let go
                 // before here goes on, as a loop cap's does.
-                if *again || stop == "max_loops" || stop == "paused" {
+                // A message another task sent during its last call (issue 148) is read by one more turn, never
+                // left unread behind its report.
+                let inbox = crate::task_message::pending(&self.store, session_id)
+                    .is_ok_and(|m| !m.is_empty());
+                if *again || stop == "max_loops" || stop == "paused" || inbox {
                     *again = true;
                     wait
                 } else if crate::task::parks_on_wake(kernel, execution_id)

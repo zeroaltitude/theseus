@@ -311,7 +311,7 @@ fn wrapped(h: &HelperArg) -> String {
 /// The message of this turn that asked for the work, the objective each helper
 /// quotes by id: the operator's, or, in a turn a wake or a report started, the
 /// message that started it. Never an earlier exchange's.
-fn input_node(tc: &TurnCtx<'_>) -> Result<String, String> {
+pub(crate) fn input_node(tc: &TurnCtx<'_>) -> Result<String, String> {
     let nodes = tc
         .store
         .transcript(tc.session_id)
@@ -320,6 +320,10 @@ fn input_node(tc: &TurnCtx<'_>) -> Result<String, String> {
         .iter()
         .filter(|(_, n)| {
             n.turn_id.as_deref() == Some(tc.turn_id) && matches!(n.body, Body::UserMessage { .. })
+        })
+        // Another task's message (issue 148) is outside text, never the objective of work started from it.
+        .filter(|(_, n)| {
+            !(n.author.as_deref()).is_some_and(|a| a.starts_with(crate::task_message::AUTHOR))
         })
         .collect();
     here.iter()

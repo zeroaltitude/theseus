@@ -157,12 +157,18 @@ pub(crate) fn register(r: &mut theseus_tools::Registry) {
     r.register(Arc::new(task::TaskCreate));
     r.register(Arc::new(TaskWait));
     r.register(Arc::new(crate::task_fan_out::TaskFanOut));
+    r.register(Arc::new(crate::task_message::TaskMessage));
+    r.register(Arc::new(crate::task_panel::TaskPanel));
 }
+
+/// The wire names of the task tools offered only where the tools menu is (issue 148, `toolrun/catalogs.rs`): with
+/// deferral off a place's catalog stays what it was before them.
+pub(crate) const MENU_ONLY: [&str; 2] = ["task_message", "task_panel"];
 
 /// Whether a call of `tool` runs alone in a batch: it holds the turn, and a
 /// call beside it would run while the turn waits.
 pub(crate) fn alone(tool: &str) -> bool {
-    tool == task::WAIT || tool == task::FAN_OUT
+    tool == task::WAIT || tool == task::FAN_OUT || tool == task::PANEL
 }
 
 /// The tools that wait on a conversation's tasks or fan work out to them: a
@@ -170,13 +176,15 @@ pub(crate) fn alone(tool: &str) -> bool {
 /// holds every public tool, and the shared channel's is at its budget; the
 /// owner's fan-out is for the CLI, headless and work sessions.
 pub(crate) fn helper_tool(name: &str) -> bool {
-    name == task::WAIT || name == task::FAN_OUT
+    name == task::WAIT || name == task::FAN_OUT || name == task::MESSAGE || name == task::PANEL
 }
 
 /// Whether `name` (a response's wire name) is a call of the wait or of the
 /// fan-out that waits.
 pub(crate) fn is_task_wait_wire(name: &str) -> bool {
-    name == theseus_tools::wire_name(task::WAIT) || name == theseus_tools::wire_name(task::FAN_OUT)
+    name == theseus_tools::wire_name(task::WAIT)
+        || name == theseus_tools::wire_name(task::FAN_OUT)
+        || name == theseus_tools::wire_name(task::PANEL)
 }
 
 impl crate::toolrun::ToolRuntime {

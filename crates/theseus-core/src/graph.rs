@@ -129,6 +129,10 @@ pub const VIA_HISTORY: &str = "history";
 pub const VIA_LOOK: &str = "look";
 /// A synthesis, to each source it cites (M6 31b, consolidation).
 pub const VIA_SYNTHESIS: &str = "synthesis";
+/// A task's message (issue 148, `task_message.rs`): the delivered node, from the sender's reply that called
+/// `task.message` or the report a panel relayed, so a check blind to the sender's session is blind to the copy too
+/// (`check::Blind::working`).
+pub const VIA_MESSAGE: &str = "message";
 /// A fork's first compilation, from the source's compilation that held the
 /// fork point (`derived_from`), and into the source's session (`includes`).
 pub const VIA_FORK: &str = "fork";

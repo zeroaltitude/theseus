@@ -206,7 +206,7 @@ pub fn prepare(
         checked_short: short,
         report_node: node,
         report_at_ms: claim.at_ms,
-        excluded_sessions: vec![e.session_id],
+        excluded_sessions: blind_sessions(tc, &e).map_err(|m| no("unknown", m))?,
         admitted,
         profile: runs_on
             .as_ref()
@@ -226,6 +226,37 @@ pub fn prepare(
         basis,
         target,
     })
+}
+
+/// The sessions a check of `e` is blind to (issue 148): the checked task's, every task's under it, and, for a panel's
+/// role, its earlier rounds and theirs (the same work, rewritten). A read that fails refuses the check, never a
+/// narrower blind.
+fn blind_sessions(tc: &TurnCtx<'_>, e: &theseus_kernel::Execution) -> Result<Vec<String>, String> {
+    let mut roots = vec![e.clone()];
+    if let Some((p, role)) = crate::task_panel::membership(tc.store, &e.session_id) {
+        for r in p
+            .runs
+            .iter()
+            .filter(|r| r.role == role && r.session != e.session_id)
+        {
+            if let Ok(Some(x)) = tc.kernel.execution(&r.execution) {
+                roots.push(x);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        out.push(root.session_id.clone());
+        let tree = tc.kernel.task_tree(&root.id).map_err(|err| {
+            format!(
+                "Not started: the tasks under task {} cannot be read: {err:#}",
+                root.id
+            )
+        })?;
+        out.extend(tree.into_iter().map(|t| t.session_id));
+    }
+    out.dedup();
+    Ok(out)
 }
 
 /// The task `name` names among those this conversation started, and its
@@ -308,6 +339,14 @@ fn claimed(
         text: capped,
     };
     Ok((e.clone(), claim))
+}
+
+/// The profile `name` names, for any task's `profile` (issue 148); refused in words when none does.
+pub(crate) fn named_profile(
+    profiles: &BTreeMap<String, TargetRef>,
+    name: &str,
+) -> Result<TargetRef, String> {
+    profile(profiles, name, &|_, m| m)
 }
 
 /// The profile `name` names; refused (`no`) when none does.
@@ -428,13 +467,16 @@ fn admit(
 pub fn said(text: String, mut meta: Value, basis: &TaskCheck) -> (String, Value) {
     let mut out = format!(
         "{text}\n{}. It reads its brief, {}, and that task's report as a claim, and nothing \
-         else of its session.",
+         else of its session. Its recall and its history reads are blind to {} (that task's, those \
+         under it, and a panel role's earlier rounds): recall leaves out their nodes and what was \
+         copied from them, and context.history reads them as no session.",
         basis.line(),
         crate::narrative::count(
             basis.admitted.len().saturating_sub(1) as u64,
             "piece",
             "pieces"
-        )
+        ),
+        crate::narrative::count(basis.excluded_sessions.len() as u64, "session", "sessions")
     );
     for o in &basis.overlaps {
         out.push_str(&format!(
@@ -672,6 +714,49 @@ pub fn overlaps(sources: &[(String, String)], against: &[(&str, String)]) -> Vec
         }
     }
     out
+}
+
+/// What a check is blind to (issue 148): the sessions its basis excludes, and the checked task's report, which
+/// it reads as its claim. None for a session that is no check.
+#[derive(Debug, Clone, Default)]
+pub struct Blind {
+    pub sessions: HashSet<String>,
+    pub report: String,
+}
+
+impl Blind {
+    /// The blind of session `id`, read from its record; none when it is no check, or its record cannot be read.
+    pub fn of(store: &crate::store::Store, id: &str) -> Option<Blind> {
+        let rec: SessionRecord = store.get_session(id).ok().flatten()?;
+        let basis = rec.task?.check?;
+        Some(Blind {
+            sessions: basis.excluded_sessions.into_iter().collect(),
+            report: basis.report_node,
+        })
+    }
+
+    /// The nodes of the blind sessions but the report, and every node that derives from one of them by
+    /// `derived_from` edges (a copy in another session: a `task.ask` answer, a quote), within `WALK_NODES`.
+    pub fn working(&self, store: &crate::store::Store) -> HashSet<String> {
+        let mut roots = Vec::new();
+        for s in &self.sessions {
+            if let Ok(nodes) = store.session_nodes(s) {
+                roots.extend(
+                    nodes
+                        .into_iter()
+                        .map(|(_, n)| n.id)
+                        .filter(|id| *id != self.report),
+                );
+            }
+        }
+        let mut out: HashSet<String> = roots.iter().cloned().collect();
+        if let Ok(derived) = derived_from(store, roots.into_iter()) {
+            // The parent's relayed copy of the report is the claim, not working.
+            let copies = copies_of_report(store, &self.report).unwrap_or_default();
+            out.extend(derived.into_keys().filter(|id| !copies.contains(id)));
+        }
+        out
+    }
 }
 
 #[cfg(test)]

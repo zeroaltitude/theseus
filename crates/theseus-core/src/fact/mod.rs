@@ -115,6 +115,7 @@ pub mod start;
 pub mod steer;
 pub mod synthesis;
 pub mod task_graph;
+pub mod task_message;
 pub mod task_pause;
 pub mod task_start;
 pub mod term;
@@ -431,6 +432,9 @@ facts![
     arrangement::TaskArrangementRefused<'static>,
     check::TaskCheckOpened<'static>,
     check::TaskCheckRefused<'static>,
+    task_message::TaskMessaged<'static>,
+    task_message::TaskMessageRead<'static>,
+    task_message::TaskPanelStep<'static>,
     task_graph::TaskCreated<'static>,
     task_graph::TaskUpdated<'static>,
     task_graph::TaskSplit<'static>,

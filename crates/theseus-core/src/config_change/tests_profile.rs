@@ -405,8 +405,9 @@ fn the_profile_family_is_deferred_and_adds_nothing_to_a_request() {
         "MEASURED profile family: loads at {} tokens; deferred adds {dm_added} to a dm request, {cli_added} to a cli one",
         fam.tokens
     );
-    // The menu's `profile:` line, since issue 137 (the menu names every tool a place may use that is not loaded).
-    assert_eq!((dm_added, cli_added), (190, 190));
+    // The menu's `profile:` line, since issue 137 (the menu names every tool a place may use that is not loaded);
+    // 191 since task.message and task.panel joined the menu (issue 148).
+    assert_eq!((dm_added, cli_added), (191, 191));
     assert!(fam.tokens > 400, "{}", fam.tokens);
 }
 

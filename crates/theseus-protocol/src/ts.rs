@@ -137,6 +137,7 @@ const NOT_WIRE: &[&str] = &[
     "work/ask.rs AskOption",   // `owner_ask`'s input: a tool's, inside a call's `input`
     "work/ask.rs AskInput",    // `owner_ask`'s input: a tool's, inside a call's `input`
     "work/ask.rs Choice",      // what an answer's option names, read from it
+    "work/panel.rs Role", // what a panel role's task title says, read from the title (issue 148)
 ];
 
 /// The wire types: what [`declared`] finds, less [`NOT_WIRE`].

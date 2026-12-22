@@ -237,7 +237,11 @@ pub(super) async fn read(
     });
     let kept = hits.len();
     let left_out = found - kept;
-    hits.retain(|h| !lens.cut.names(&h.session_id) && lens.in_scope_session(&h.session_id));
+    hits.retain(|h| {
+        !lens.cut.names(&h.session_id)
+            && lens.in_scope_session(&h.session_id)
+            && !lens.exclude.blinds(&h.session_id)
+    });
     let (lines, nodes, _) = project(&core.store, hits, &lens.cuts);
     // Every hit the ranking gave that is not a line: a cut's, or one whose node could not be read now.
     let dropped = kept - lines.len();

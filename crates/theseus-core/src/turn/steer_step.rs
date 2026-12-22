@@ -26,6 +26,9 @@
 //! the owner's (`EventSink::owner`): the owner joins a running task through
 //! the same offer (theseus-slmj1; `join_step.rs`). Nothing is matched in the
 //! words: "cancel it" reaches the model, which calls `job_stop`.
+//!
+//! A task's inbox (issue 148, `task_message.rs`) joins at the same boundary, and at its turn's first loop:
+//! another task's message, written as outside text (`inbox_in`).
 
 use super::admission::Class;
 use super::*;
@@ -147,6 +150,49 @@ impl TurnRunner {
             let kind = self.message_kind(sid, *owner);
             self.content_message(sid, node, kind, "operator steer");
         }
+        Ok(())
+    }
+
+    /// A task's loop boundary (and its turn's first loop): the messages in its inbox become nodes of its
+    /// session, each with its read mark, in one frame with the `task.message_read` row. Nothing pending is one
+    /// scope read; a session that is no task reads nothing.
+    pub(super) fn inbox_in(&self, t: &mut Turn<'_>) -> anyhow::Result<()> {
+        if t.tc.task.is_none() {
+            return Ok(());
+        }
+        let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);
+        let waiting = crate::task_message::pending(t.tc.store, sid)?;
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let mut records = Vec::new();
+        let mut nodes = Vec::new();
+        for m in &waiting {
+            let (node, r) = crate::task_message::delivered(sid, turn_id, m)?;
+            records.extend(r);
+            nodes.push(node);
+        }
+        let ids: Vec<String> = waiting.iter().map(|m| m.id.clone()).collect();
+        let fact = crate::fact::task_message::TaskMessageRead {
+            messages: &ids,
+            loop_index: t.loops,
+        };
+        records.push(t.tc.rec().row(&fact)?);
+        t.tc.store.append(&records)?;
+        t.announce_fact(&fact);
+        // Another party's words in the turn: what the owner's message that started it may do in chat ends here
+        // (issue 76), as for a steer from someone else.
+        self.tools.chat_acts.others_joined(sid, turn_id);
+        for node in &nodes {
+            t.tc.node_written(node);
+        }
+        // A model's words entering this session: judged as a report is, injection included.
+        self.content_nodes(
+            sid,
+            &nodes,
+            crate::content::ItemKind::TaskReport,
+            "task message",
+        );
         Ok(())
     }
 }

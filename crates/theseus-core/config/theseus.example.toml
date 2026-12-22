@@ -843,6 +843,12 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "task.wait" = "notify"
 # helpers that each read one area and report in this turn (theseus-z9mze.3): inherits enforcement, so each start is a notice
 # "task.fan_out" = "notify"
+# a message into a running task this conversation started, or a sibling's (issue 148): outside text to it, never
+# the owner's word; inherits enforcement, so each message is a notice
+# "task.message" = "notify"
+# a panel of named roles that run as tasks in rounds, a blinded reviewer among them (issue 148): inherits
+# enforcement, so each step is a notice
+# "task.panel" = "notify"
 # a wake into this conversation later (DD8): inherits enforcement, so each one
 # set is a notice with its time; its turn spends from this session's limit
 # "wake.at" = "notify"

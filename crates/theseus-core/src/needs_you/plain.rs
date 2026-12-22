@@ -173,6 +173,16 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
             Some(b) => format!("start a background task: {}", work_words(b)),
             None => short(&summarize(tool, input).replace('`', "'"), 120),
         },
+        ("task.message", ..) => match (text(input, "to"), text(input, "text")) {
+            (Some(to), Some(t)) => {
+                format!("send task {} a message: {}", short(to, 40), work_words(t))
+            }
+            _ => "send a running task a message".into(),
+        },
+        ("task.panel", ..) => match text(input, "panel") {
+            Some(p) => format!("run the next step of the panel {}", short(p, 40)),
+            None => "set up a panel of tasks in roles, with a reviewer".into(),
+        },
         // A GitHub act: where, and which thread or comment (issue 93); its words are the preview.
         (t, ..) if crate::github_acts::is_act(t) => crate::github_acts::tool::plain(t, input)
             .unwrap_or_else(|| short(&summarize(tool, input).replace('`', "'"), 120)),

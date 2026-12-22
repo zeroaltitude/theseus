@@ -43,7 +43,7 @@ import { Composer } from '@/components/Composer'
 import { Toast } from '@/ops/Toast'
 import { TaskHeader } from '@/components/TaskHeader'
 import { useWorkBoard } from '@/lib/workwatch'
-import { taskContext, viewOfTask } from '@/lib/taskpage'
+import { panelTabs, taskContext, viewOfTask } from '@/lib/taskpage'
 import { RetireButton, SessionLinks, StateBadge } from '@/components/SessionLife'
 import { ContextGrowth, TokenMix } from '@/components/instruments'
 import { TOKEN_LEGEND, contextTable, tokenMixTable } from '@/components/instrumentTables'
@@ -154,6 +154,8 @@ function SessionDeck({ id }: { id: string }) {
   // A task's page (theseus-jm46q): its work view from the board, and the conversation it returns to.
   const board = useWorkBoard().board
   const taskView = viewOfTask(board.views, id)
+  // A panel role's page shows every role's tab (issue 148).
+  const tabs = taskView ? panelTabs(board.views, taskView) : []
   const task = s ? taskContext(s, taskView) : null
   const { data: parentHist } = useRpc<SessionHistory>('session.history', { session_id: task?.parent ?? '', n: 1 }, 30_000, { enabled: !!task })
   const exec = el?.executions.find((e) => e.execution_id === s?.execution_id) ?? el?.executions.find((e) => e.session_id === id)
@@ -162,7 +164,7 @@ function SessionDeck({ id }: { id: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} />}
+      {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
       <Header s={s} exec={exec} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
       <Group orientation="horizontal" className="min-h-0 flex-1">

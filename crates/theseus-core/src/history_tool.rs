@@ -762,7 +762,8 @@ pub(crate) fn lens_for<'a>(
     now_ms: u64,
 ) -> Result<page::Lens<'a>, String> {
     let span = span_of(a, now_ms)?;
-    let exclude = exclude::Exclude::new(exclude::Terms::parse(a.exclude.as_deref())?);
+    let exclude = exclude::Exclude::new(exclude::Terms::parse(a.exclude.as_deref())?)
+        .blind(blind_of(&core.store, session));
     let cut = match session {
         Some(s) => crate::fork::cut::Cut::of(&core.store, s).map_err(|e| format!("{e:#}"))?,
         None => Default::default(),
@@ -782,6 +783,17 @@ pub(crate) fn lens_for<'a>(
     })
 }
 
+/// The sessions a check reading through `session` is blind to (issue 148): none for any other session.
+fn blind_of(
+    store: &crate::store::Store,
+    session: Option<&str>,
+) -> std::collections::HashSet<String> {
+    session
+        .and_then(|s| crate::check::Blind::of(store, s))
+        .map(|b| b.sessions)
+        .unwrap_or_default()
+}
+
 /// What `session`'s model opens through: its fork's cut and its self-loop scope ([`self_scope`]), as [`answer`]
 /// reads them for an `open`; the rest of a lens only shapes a page or an open's heading. A recalled note names its
 /// exchange's handle only where this lens opens it (`turn::view_step::recall`).
@@ -799,7 +811,7 @@ pub(crate) fn open_lens<'a>(
         scope: self_scope(runner, session)?,
         cuts: runner.tools.scrubber.cuts(),
         page: runner.cfg.context.sizes().page,
-        exclude: Default::default(),
+        exclude: exclude::Exclude::default().blind(blind_of(&runner.store, Some(session))),
         calls: None,
     })
 }

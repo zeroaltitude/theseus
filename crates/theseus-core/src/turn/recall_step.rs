@@ -109,7 +109,13 @@ impl TurnRunner {
         // A time is the model's to ask, through the history tool (issue 46).
         let (query, as_of) = query_of(&nodes, t.tc.turn_id)?;
         let deadline = std::time::Duration::from_millis(self.memory.cfg().recall_deadline_ms);
-        let mut begun = self.memory.begin_turn(query, Some(as_of), arm, deadline);
+        // A check is blind to the work it checks (issue 148): its sessions are left out of the index's top k.
+        let blind = crate::check::Blind::of(t.tc.store, t.tc.session_id)
+            .map(|b| b.sessions.into_iter().collect())
+            .unwrap_or_default();
+        let mut begun = self
+            .memory
+            .begin_turn_blind(query, Some(as_of), arm, deadline, blind);
         // The turn's new node seeds a spread (32b).
         begun.new_node = nodes
             .iter()

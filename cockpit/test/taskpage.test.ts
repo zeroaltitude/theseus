@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { composerPlan, joinable, taskContext, taskIsOver, taskRedirectLine, viewOfTask } from '../src/lib/taskpage.ts'
+import { composerPlan, joinable, panelRole, panelTabs, taskContext, taskIsOver, taskRedirectLine, viewOfTask } from '../src/lib/taskpage.ts'
 
 const task = { session_id: 'ses_task0000000000a1b2c3', kind: 'task', parent_session_id: 'ses_main0000000000d4e5f6', title: 'Sound the north channel', label: null, execution_state: 'running' } as never
 const talk = { session_id: 'ses_main0000000000d4e5f6', kind: 'conversation', title: 'Main', label: null, execution_state: 'idle' } as never
@@ -60,4 +60,27 @@ test('a message that raced the task\'s end is read as the task being over', () =
   assert.equal(taskIsOver({ code: -32000, data: { class: 'execution_complete' } }), true)
   assert.equal(taskIsOver({ code: -32000, data: { class: 'provider_overloaded' } }), false)
   assert.equal(taskIsOver({ code: -1 }), false)
+})
+
+test('a panel role\'s title reads back as the protocol writes it, and others do not (issue 148)', () => {
+  assert.deepEqual(panelRole('⧉ Cache design · writer · round 2'), { panel: 'Cache design', role: 'writer', round: 2 })
+  assert.equal(panelRole('⧉ a · b · reviewer · round 1')?.panel, 'a · b')
+  assert.equal(panelRole('Cache design: writer (round 2)'), null)
+  assert.equal(panelRole('⧉ no round · writer'), null)
+})
+
+test('a panel\'s tabs are the newest task of each role, under one parent (issue 148)', () => {
+  const v = (id: string, title: string, at: number, parent = 'exe_main') =>
+    ({ id, kind: 'task', title, parent, root: 'ses_main', started_at_ms: at, session_id: `ses_${id}`, state: 'running' }) as never
+  const views = {
+    a: v('a', '⧉ P · architect · round 1', 1),
+    w1: v('w1', '⧉ P · writer · round 1', 2),
+    r1: v('r1', '⧉ P · reviewer · round 1', 3),
+    w2: v('w2', '⧉ P · writer · round 2', 4),
+    other: v('other', '⧉ Q · writer · round 1', 5),
+    elsewhere: v('elsewhere', '⧉ P · writer · round 3', 6, 'exe_other'),
+  }
+  const tabs = panelTabs(views, views.w1 as never).map((t) => (t as { id: string }).id)
+  assert.deepEqual(tabs, ['a', 'w2', 'r1'])
+  assert.deepEqual(panelTabs(views, { title: 'plain task', parent: 'exe_main', root: 'ses_main' } as never), [])
 })

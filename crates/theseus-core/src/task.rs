@@ -70,7 +70,11 @@ pub const WAIT: &str = "task.wait";
 /// The family both are named by.
 pub const FAMILY: &str = "task";
 /// The tools this module adds, for the template's `[policy.tools]` list.
-pub const NAMES: [&str; 3] = [CREATE, WAIT, FAN_OUT];
+pub const NAMES: [&str; 5] = [CREATE, WAIT, FAN_OUT, MESSAGE, PANEL];
+/// `task.message` (issue 148): a message into a running task (`task_message.rs`).
+pub const MESSAGE: &str = "task.message";
+/// `task.panel` (issue 148): named roles in rounds, one wave a call (`task_panel.rs`).
+pub const PANEL: &str = "task.panel";
 /// A task's budget when the call names none: this share of what the parent
 /// has left.
 pub const DEFAULT_SHARE: (u64, u64) = (1, 4);
@@ -154,7 +158,7 @@ struct Input {
     /// The task this one checks, by its claim (M5 28a, `check.rs`).
     #[serde(default)]
     check_of: Option<String>,
-    /// A check's model: a profile's name (M5 28a). Only a check takes one.
+    /// The task's model: a profile's name (M5 28a for a check; issue 148 for any task).
     #[serde(default)]
     profile: Option<String>,
     /// Retired with the open view: a task that sets it is refused.
@@ -221,8 +225,11 @@ fn input_of(input: &Value) -> Result<Input, String> {
         i.brief.is_some(),
     )?;
     let Some(brief) = &i.brief else {
-        if i.check_of.is_some() || i.profile.is_some() {
+        if i.check_of.is_some() {
             return Err("a check (`check_of`) is a task session: give it a `brief`".into());
+        }
+        if i.profile.is_some() {
+            return Err("`profile` is a task's model: give it a `brief`".into());
         }
         if i.start_at.is_some() || i.start_after.is_some() {
             return Err(
@@ -245,13 +252,6 @@ fn input_of(input: &Value) -> Result<Input, String> {
     }
     if brief.trim().is_empty() {
         return Err("the brief is empty: say what the task should do".into());
-    }
-    if i.profile.is_some() && i.check_of.is_none() {
-        return Err(
-            "`profile` is for a check (`check_of`): every other task runs on this \
-                    conversation's model"
-                .into(),
-        );
     }
     let n = brief.chars().count();
     if n > MAX_BRIEF_CHARS {
@@ -309,7 +309,7 @@ impl Tool for TaskCreate {
          conversation started that has reported. The check reads its brief, that task's \
          objective and acceptance pieces, and its report as a claim, and nothing else of its \
          session, so write the brief from the claim and the goal, not from how the task worked. \
-         It needs no arrangement of its own (you may add pieces), and `profile` runs it on \
+         It needs no arrangement of its own (you may add pieces). `profile` runs any task on \
          another model.\n\n\
          Work the owner said yes to that outlasts this turn: start it at once with `pursue: \
          true` and `approval`, his yes quoted exactly, with its `plan` and `lane`. The harness \
@@ -392,7 +392,7 @@ impl Tool for TaskCreate {
                 "parent": {"type": "string", "description": "The task it goes under (tsk_…)."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
-                "profile": {"type": "string", "description": "A check's model: a configured profile's name (default: this conversation's). Only for `check_of`."},
+                "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
                 "start_after": {"type": "string", "description": "Start this long from now: 2h, 1d (1 second to 365 days)."},
                 "kind": {"type": "string", "enum": ["item", "project", "milestone"], "description": "Without `brief`: `project` (`objective`, `milestones`, a weekly `review` or `none`, which waits for the owner's yes) or `milestone` (`parent` a project, `due`; the owner is reminded)."},
                 "due": {"type": "string", "description": "A date: `2026-11-03`, `fri 09:00`, `in 3d`."},
@@ -659,6 +659,11 @@ pub fn create<'a>(
         )?),
         None => None,
     };
+    // Any task's model (issue 148): a check's is its basis's; every other task's is named here.
+    let own_model = match (&check, i.profile.as_deref()) {
+        (None, Some(p)) => Some(crate::check::named_profile(profiles, p)?),
+        _ => None,
+    };
     let (pieces, humans) = match &check {
         Some(c) => (c.pieces.clone(), 0),
         None => arranged(tc, &i, &nodes, holder.as_deref())?,
@@ -764,6 +769,10 @@ pub fn create<'a>(
                 crate::arrangement::stored(pieces.clone()),
                 i.fidelity_ack,
             ));
+            // A task started on a profile runs on it (issue 148): no brief mark, so nothing moves it.
+            if let Some(t) = &own_model {
+                rec.last_target = Some(t.clone());
+            }
             // A task handed to a profile runs on it, and its end speaks in the conversation.
             if let Some(o) = &on {
                 rec.last_target = Some(o.target.clone());
@@ -989,6 +998,14 @@ pub fn create<'a>(
             task.session_id
         )
     };
+    // The model it runs on, when the call named one (issue 148).
+    let text = match &own_model {
+        Some(t) => format!(
+            "{text}\nIt runs on the profile {} ({}), as asked.",
+            t.profile, t.model
+        ),
+        None => text,
+    };
     let text = format!(
         "{text}\n\nIts arrangement, {}, which it reads whole after the brief:\n{}{}",
         crate::narrative::count(pieces.len() as u64, "piece", "pieces"),
@@ -1015,6 +1032,10 @@ pub fn create<'a>(
         "fidelity_ack": i.fidelity_ack,
         "record": graph.id,
     });
+    let mut meta = meta;
+    if let Some(t) = &own_model {
+        meta["profile"] = json!(t.profile);
+    }
     let text = format!(
         "{text}\nIts record in the task graph: {}",
         crate::task_graph::line(&graph)
@@ -1053,7 +1074,9 @@ pub(crate) fn helper_input(
 ) -> Result<Value, String> {
     let mut v = json!({"brief": brief, "title": title, "budget_usd": budget_usd,
         "arrangement": {"pieces": [{"node": node, "role": "objective"}]},
-        "fidelity_ack": true});
+        "fidelity_ack": true,
+        // Every helper is visible from the start (issue 148): Discord gives a long task its own channel at once.
+        "expect": "long"});
     if let Some(o) = objective {
         v["objective"] = json!(o);
     }

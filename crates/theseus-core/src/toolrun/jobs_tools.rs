@@ -319,6 +319,8 @@ impl ToolRuntime {
             }
             crate::task::WAIT => crate::task_wait::run(core, tc, input),
             crate::task::FAN_OUT => crate::task_fan_out::run(core, tc, correlation_id, input),
+            crate::task::MESSAGE => crate::task_message::run(core, tc, correlation_id, input),
+            crate::task::PANEL => crate::task_panel::run(core, tc, correlation_id, input),
             other => fail(format!("{other} is not a job tool")),
         }
     }

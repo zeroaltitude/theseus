@@ -110,13 +110,26 @@ impl Terms {
     }
 }
 
-/// What a read leaves out: its [`Terms`], tested against the records a read shows. Empty leaves nothing out.
+/// What a read leaves out: its [`Terms`], tested against the records a read shows, and a check's blind sessions
+/// (issue 148, `check::Blind`): the checked task's and those under it, which read as no session. Empty leaves
+/// nothing out.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Exclude(Terms);
+pub(crate) struct Exclude(Terms, std::sync::Arc<std::collections::HashSet<String>>);
 
 impl Exclude {
     pub fn new(terms: Terms) -> Self {
-        Self(terms)
+        Self(terms, Default::default())
+    }
+
+    /// This exclude, blind to `sessions` as well.
+    pub fn blind(mut self, sessions: std::collections::HashSet<String>) -> Self {
+        self.1 = std::sync::Arc::new(sessions);
+        self
+    }
+
+    /// Whether session `id` is one a check is blind to.
+    pub fn blinds(&self, id: &str) -> bool {
+        self.1.contains(id)
     }
 
     pub fn terms(&self) -> &Terms {
@@ -127,6 +140,9 @@ impl Exclude {
     /// at either time it may be keyed under), or on a record of its messages or its reply. A read that fails
     /// counts as carrying it.
     pub fn exchange(&self, store: &Store, ex: &Exchange) -> bool {
+        if self.blinds(&ex.session_id) {
+            return true;
+        }
         if self.0.flags.is_empty() {
             return false;
         }
@@ -161,6 +177,9 @@ impl Exclude {
     /// Whether session `id` is an imported one that holds a named import label. A record that cannot be read
     /// counts as holding one; a session that is not imported holds none.
     pub fn session(&self, store: &Store, id: &str) -> bool {
+        if self.blinds(id) {
+            return true;
+        }
         if self.0.labels.is_empty() {
             return false;
         }

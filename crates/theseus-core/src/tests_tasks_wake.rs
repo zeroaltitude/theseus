@@ -397,7 +397,8 @@ const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // from a file, which this rig is not), the DM's standing history and web went, the menu names the rest in the tools
 // note, `tools_find` and `tools_describe` are offered, and this rig loads the reminders so its model can set a wake.
 // Measured on the M1 Max: the DM's and the terminal's are now the same request.
-const DM_PERSON_TOKENS: u64 = 11674;
+// And 11674 until the menu named task_message and task_panel (issue 148): 8 more. Measured on the M1 Max.
+const DM_PERSON_TOKENS: u64 = 11682;
 const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -416,7 +417,8 @@ const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // Measured by this test on the merge of the four (land train 2).
 // And 9438 (9444 until the memory page lost six tokens, issue 91) until issue 137, as in the DM: the menu,
 // `tools_find`, `tools_describe`, and the reminders this rig loads. Measured on the M1 Max.
-const CLI_PERSON_TOKENS: u64 = 11674;
+// And 11674 until the menu named task_message and task_panel (issue 148), as in the DM.
+const CLI_PERSON_TOKENS: u64 = 11682;
 
 /// The shipped default. Until issue 137 a person's turn in a private place carried the tasks family without
 /// asking for one (theseus-6su0y), which the rigs above turned off; since, `always_admitted_private` is empty, so

@@ -1972,6 +1972,8 @@ impl TurnRunner {
                 // A call of the last loop made the place a coding place: the code tools join now (issue 142).
                 self.defer_coded(t, &mut spec);
             }
+            // Another task's message, at this boundary or the turn's first loop (issue 148).
+            self.inbox_in(t)?;
             Self::clock_line(t)?;
             Self::helper_note(t)?;
             let i = t.loops;

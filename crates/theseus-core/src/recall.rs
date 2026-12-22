@@ -93,6 +93,8 @@ struct Within {
     sessions: Vec<String>,
     /// A turn's own recall: the hot set and the nearest groups, not every record.
     fast: bool,
+    /// Sessions left out before the index's top k, beside the harness session: a check's blind ones (issue 148).
+    blind: Vec<String>,
 }
 
 /// Who answers a recall's query: the index tender, or a test's stand-in.
@@ -386,6 +388,7 @@ impl Memory {
                 when,
                 sessions,
                 fast: false,
+                blind: Vec::new(),
             },
         )
     }
@@ -401,6 +404,20 @@ impl Memory {
         arm: MemoryArm,
         deadline: Duration,
     ) -> Begun {
+        self.begin_turn_blind(query, as_of, arm, deadline, Vec::new())
+    }
+
+    /// [`Memory::begin_turn`] for a check's turn (issue 148): the sessions it is blind to are left out before the
+    /// index's top k, as the harness session is. `manifest_ranked` drops their candidates again, and what derives
+    /// from them, whatever the index answered.
+    pub fn begin_turn_blind(
+        &self,
+        query: impl Into<RecallQuery>,
+        as_of: Option<u64>,
+        arm: MemoryArm,
+        deadline: Duration,
+        blind: Vec<String>,
+    ) -> Begun {
         self.begin_with(
             query,
             Within {
@@ -411,6 +428,7 @@ impl Memory {
                 when: None,
                 sessions: Vec::new(),
                 fast: true,
+                blind,
             },
         )
     }
@@ -424,9 +442,11 @@ impl Memory {
             when,
             sessions,
             fast,
+            blind,
         } = within;
         let sources = arm.sources();
-        let exclude: Vec<String> = self.syntheses_known().session.into_iter().collect();
+        let mut exclude: Vec<String> = self.syntheses_known().session.into_iter().collect();
+        exclude.extend(blind);
         let ask = self
             .ask
             .read()
@@ -786,7 +806,7 @@ impl Memory {
         let t0 = Instant::now();
         m.indexed_through = Some(r.indexed_through);
         m.candidates = r.hits.len() as u64;
-        let r = when::kept(&mut m, begun.when.as_ref(), r);
+        let r = blinded(scene, when::kept(&mut m, begun.when.as_ref(), r));
         let r_weights = r.weights.clone();
         m.skipped = r.skipped;
         m.timings.index = Some(r.timings);
@@ -991,6 +1011,22 @@ pub fn injected_in(store: &crate::store::Store, candidates: &[Candidate]) -> BTr
         }
     }
     out
+}
+
+/// A check's recall is blind to the work it checks (issue 148): no candidate of those sessions, nor one that derives
+/// from their working, whatever the index answered. Every other scene's hits pass as they are.
+fn blinded(
+    scene: &Scene<'_>,
+    mut r: theseus_protocol::index::IndexQueryResult,
+) -> theseus_protocol::index::IndexQueryResult {
+    if let (Some(store), Some(sid)) = (scene.store, scene.session_id) {
+        if let Some(b) = crate::check::Blind::of(store, sid) {
+            let working = b.working(store);
+            r.hits
+                .retain(|h| !b.sessions.contains(&h.session_id) && !working.contains(&h.node_id));
+        }
+    }
+    r
 }
 
 fn candidate(h: theseus_protocol::index::IndexHit, index_rank: usize, place: Place) -> Candidate {

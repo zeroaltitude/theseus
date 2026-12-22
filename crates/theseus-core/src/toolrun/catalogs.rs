@@ -113,6 +113,13 @@ impl ToolRuntime {
         if !self.catalogs.menu && !terse.any(&defs) {
             defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
         }
+        // `task.message` and `task.panel` (issue 148) are offered where the menu is, by name, and load as any
+        // deferred tool does: with deferral off a place's catalog is what it was.
+        if !self.catalogs.menu {
+            defs.retain(|d| {
+                !(d["name"].as_str()).is_some_and(|w| crate::task_wait::MENU_ONLY.contains(&w))
+            });
+        }
         let tools = Tools::from(defs);
         self.catalogs.built.fetch_add(1, Ordering::Relaxed);
         if kept.len() >= KEPT {

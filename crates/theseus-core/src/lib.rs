@@ -169,6 +169,8 @@ pub mod task_fan_out;
 pub mod task_graph;
 mod task_home;
 pub mod task_lineage;
+pub mod task_message;
+pub mod task_panel;
 pub mod task_self;
 pub mod task_start;
 pub mod task_wait;
@@ -582,6 +584,8 @@ mod tests_own_file_start;
 mod tests_owner_note;
 #[cfg(test)]
 mod tests_pace;
+#[cfg(test)]
+mod tests_panels;
 #[cfg(test)]
 mod tests_payload;
 #[cfg(test)]
