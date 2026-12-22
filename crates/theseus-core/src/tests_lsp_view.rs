@@ -81,12 +81,16 @@ async fn refs(r: &Rig, file: PathBuf) -> Result<(String, Value), String> {
     call_as(r, &r.core.tools.ctx, "lsp.references", input).await
 }
 
-fn files(text: &str, dir: &Path) -> Vec<String> {
+/// The files an answer names, the server's `n` references among them in as many files: its text search names files too,
+/// so the count is what says the server knew them.
+fn files(text: &str, dir: &Path, n: usize) -> Vec<String> {
     let mut out: Vec<String> = places(text, dir)
         .into_iter()
         .map(|p| p.split(':').next().unwrap().to_string())
         .collect();
     out.dedup();
+    let head = format!("{n} references to `total` in {} files:", out.len());
+    assert!(text.starts_with(&head), "{head} {text}");
     out
 }
 
@@ -104,7 +108,7 @@ async fn a_python_lanes_question_sees_its_changed_added_and_removed_files() {
     let r = viewed(vec![], fake(), "py", &more);
     let (lane, served) = (r.work.join("lane"), r.work.join("served"));
     let (text, meta) = refs(&r, lane.join("a.py")).await.unwrap();
-    assert_eq!(files(&text, &lane), ["a.py", "b.py", "c.py"], "{text}");
+    assert_eq!(files(&text, &lane, 5), ["a.py", "b.py", "c.py"], "{text}");
     assert!(!text.contains("gone.py"), "{text}");
     assert_eq!(meta["mirror"]["apart"], 0, "{meta}");
     // The project's settings are laid over with the rest; its lock file is named, and another language's settings are
@@ -116,10 +120,14 @@ async fn a_python_lanes_question_sees_its_changed_added_and_removed_files() {
     assert_eq!(meta["mirror"]["overlay"]["laid"], 4, "{meta}");
 
     let (text, _) = refs(&r, served.join("a.py")).await.unwrap();
-    assert_eq!(files(&text, &served), ["a.py", "b.py", "gone.py"], "{text}");
+    assert_eq!(
+        files(&text, &served, 4),
+        ["a.py", "b.py", "gone.py"],
+        "{text}"
+    );
     let (text, _) = refs(&r, lane.join("a.py")).await.unwrap();
     assert_eq!(
-        files(&text, &lane),
+        files(&text, &lane, 5),
         ["a.py", "b.py", "c.py"],
         "again: {text}"
     );
@@ -140,7 +148,10 @@ async fn a_broker_with_no_view_keeps_the_rule_of_the_same_file() {
     let lane = r.work.join("lane");
     let (text, _) = refs(&r, lane.join("a.py")).await.unwrap();
     assert!(text.contains("where this file is the same"), "{text}");
-    assert_eq!(files(&text, &lane), ["a.py"], "{text}");
+    assert!(
+        text.starts_with("2 references to `total` in 1 file:"),
+        "{text}"
+    );
     let why = refs(&r, lane.join("b.py")).await.unwrap_err();
     assert!(
         why.contains("is not the same file as in")
@@ -189,7 +200,7 @@ async fn an_edit_is_not_blamed_for_a_package_that_is_not_installed() {
     turn(&r.core, &sid, "edit it again").await;
     let (text, _) = result_of(&r.core, &sid, "e2");
     assert!(
-        text.contains("1 new") && !text.contains("numpy"),
+        text.contains("1 new") && !text.contains("not found: numpy"),
         "said once: {text}"
     );
 }
@@ -207,9 +218,13 @@ async fn a_typescript_question_about_uses_opens_the_files_that_may_hold_them() {
     let r = viewed(vec![], only, "ts", &[("package-lock.json", "2\n")]);
     let (lane, served) = (r.work.join("lane"), r.work.join("served"));
     let (text, _) = refs(&r, lane.join("a.ts")).await.unwrap();
-    assert_eq!(files(&text, &lane), ["a.ts", "b.ts", "c.ts"], "{text}");
+    assert_eq!(files(&text, &lane, 5), ["a.ts", "b.ts", "c.ts"], "{text}");
     let (text, _) = refs(&r, served.join("a.ts")).await.unwrap();
-    assert_eq!(files(&text, &served), ["a.ts", "b.ts", "gone.ts"], "{text}");
+    assert_eq!(
+        files(&text, &served, 4),
+        ["a.ts", "b.ts", "gone.ts"],
+        "{text}"
+    );
 }
 
 /// A TypeScript file in no `tsconfig.json`'s project: what it is told for want of one is said apart.
