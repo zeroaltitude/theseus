@@ -192,7 +192,7 @@ fn script(turn: &str) -> Script {
 /// The session's `judge.call` rows (issue 147): Jev's route judgment of the turn, with its model.
 fn judged() -> Value {
     json!({"rows": [{"position": 41, "at_unix_ms": 1, "kind": "judge.call", "session_id": S, "turn_id": T,
-        "data": {"pack": "route", "version": 24, "model": "jev-1.13.0"}}], "total": 1})
+        "data": {"pack": "route", "version": 23, "model": "jev-1.13.0"}}], "total": 1})
 }
 
 /// The session's `provider.call` rows (issue 147): the turn's two calls carry the level their requests were sent with;
@@ -253,7 +253,7 @@ fn why_prints_the_last_turn_its_route_its_recalls_its_drops_and_its_gated_tools(
     );
     assert!(
         got.contains(
-            "  loop 0  glm-x  effort high\n  loop 1  glm-x  effort high\n  Jev (route.v24)  jev-1.13.0  no level sent\n"
+            "  loop 0  glm-x  effort high\n  loop 1  glm-x  effort high\n  Jev (route.v23)  jev-1.13.0  no level sent\n"
         ),
         "issue 147: every call's model and level, Jev's too: {got}"
     );
