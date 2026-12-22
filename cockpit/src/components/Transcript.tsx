@@ -15,6 +15,7 @@ import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
 import { TurnSpeed } from './turnSpeed'
+import { TurnModel } from './turnModel'
 import { publishAsk, publishChoices } from '@/lib/publishplaces'
 import { declinedNodes, heldNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
@@ -142,7 +143,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
                 <span className="num text-[11px] text-money">{usd(t.cost)}</span>
                 {t.usage && <TurnUsage u={t.usage} />}
                 <TurnSpeed t={t} />
-                {t.model && <span className="num text-[11px] text-ink-faint">{t.model}</span>}
+                <TurnModel t={t} />
                 {t.route && <TurnRoute r={t.route} />}
                 {t.stop && <span className="num text-[11px] text-ink-faint">{t.stop}</span>}
                 {t.failed && <Pill tone="fault">failed</Pill>}

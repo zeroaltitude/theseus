@@ -7,6 +7,8 @@ import { endedRoute, routedOf, type TurnRouted } from './route.ts'
 export interface TurnRow {
   turn_id: string; session_id: string | null; start: number; end?: number; elapsed_ms?: number; first_token_ms?: number
   loops?: number; tool_calls?: number; cost?: number; model?: string; stop?: string; failed?: boolean
+  /** The thinking level the call that wrote the reply was sent with (`turn.ended`'s `level`, issue 147). */
+  level?: string
   /** A failed turn's error and its class (`turn.failed`). */
   error?: string; errorClass?: string | null
   /** The turn's own tokens (`turn.ended`'s `usage`). */
@@ -39,7 +41,7 @@ export function turnRows(rows: LedgerEntry[] | undefined): TurnRow[] {
       const t = m.get(r.turn_id) ?? { turn_id: r.turn_id, session_id: r.session_id, start: r.at_unix_ms - Number(d.elapsed_ms ?? 0) }
       Object.assign(t, {
         end: r.at_unix_ms, elapsed_ms: d.elapsed_ms ?? r.at_unix_ms - t.start, first_token_ms: d.first_token_ms,
-        loops: d.loops, tool_calls: d.tool_calls, cost: d.cost_usd, model: d.model, stop: d.stop_reason, failed: r.kind === 'turn.failed',
+        loops: d.loops, tool_calls: d.tool_calls, cost: d.cost_usd, model: d.model, level: d.level ?? undefined, stop: d.stop_reason, failed: r.kind === 'turn.failed',
         usage: d.usage ?? undefined, decode: d.decode ?? undefined, fallback: d.fallback ?? undefined, nudged: d.nudged ?? undefined, promised: d.promised ?? undefined,
         ...(r.kind === 'turn.failed' ? { error: d.error ?? d.reason ?? d.message, errorClass: d.class ?? null } : {}),
       })

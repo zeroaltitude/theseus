@@ -891,6 +891,12 @@ pub struct TurnSubmitResult {
     /// The provider's own stop reason for the last loop.
     pub provider_stop_reason: Option<String>,
     pub model: String,
+    /// The thinking level the call that wrote the reply was sent with, as its provider was asked
+    /// (issue 147): `effort high`, `thinking 16,000 tokens`, `no thinking`. Absent for a model with
+    /// no such setting, a turn that made no call, and from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub level: Option<String>,
     #[serde(default)]
     pub provider: String,
     /// Profile the turn ran under ("" when raw overrides bypassed profiles entirely).

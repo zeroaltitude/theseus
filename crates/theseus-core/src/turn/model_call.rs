@@ -258,6 +258,8 @@ impl TurnRunner {
             )),
             Ok(Ok(mut resp)) => {
                 Self::strip_standing_ack(t, &mut resp, i);
+                // The level the request went out with, as its provider's wire carries it (issue 147).
+                resp.level = crate::provider::level::of(provider.name(), &compiled.request);
                 // The provider's own figure against the plan the key is said to be on (issue 131).
                 let reported = resp.rate_limit.tokens_limit;
                 self.plans_heard

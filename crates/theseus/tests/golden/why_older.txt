@@ -7,6 +7,7 @@ ledger.tail {"kind":"route.decided","n":1000,"session_id":"ses_reef42"}
 node.list {"kind":"tool_call","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"turn.ended","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"tools.used","n":1000,"session_id":"ses_reef42"}
+ledger.tail {"kind":"provider.call","n":1000,"session_id":"ses_reef42"}
 --- stdout
 turn trn_b7q1w4 · session ses_reef42 (the harbour survey)
 place: CLI (private)
@@ -28,6 +29,8 @@ left out:
   recall: 1 candidate left out by the place rule
 tools called, and the gate's posture for each:
   fs_read                open     set by posture: open
+model calls, and the thinking level each was sent with:
+  loop 0  glm-x  no level sent
 tools loaded, and why:
   groups in full: commands, files, look (the groups a fresh context loads, and any its words or its place admitted)
 --- stderr

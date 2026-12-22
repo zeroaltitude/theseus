@@ -548,6 +548,11 @@ pub struct ModelResponse {
     /// tool_use ids whose streamed input did not parse as JSON, with the raw text.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub invalid_tool_inputs: BTreeMap<String, String>,
+    /// The thinking level the request that got this answer was sent with (issue 147,
+    /// `level::of`), set by the turn as the call settles. Never stored with the answer: its
+    /// `provider.call` row and the turn's result carry it.
+    #[serde(skip)]
+    pub level: Option<String>,
 }
 
 /// A `tool_use` block, extracted.
@@ -902,6 +907,7 @@ mod access;
 pub mod binding;
 mod count;
 mod digest;
+pub mod level;
 pub use binding::Binding;
 pub mod one_tool;
 pub mod openai;

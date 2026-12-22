@@ -184,7 +184,22 @@ fn script(turn: &str) -> Script {
         ("node.list", calls()),
         ("ledger.tail", ended()),
         ("ledger.tail", used()),
+        ("ledger.tail", provider_calls()),
     ]
+}
+
+/// The session's `provider.call` rows (issue 147): the turn's two calls carry the level their requests were sent with;
+/// the older turn's row is from before it and carries none.
+fn provider_calls() -> Value {
+    let row = |pos: u64, turn: &str, at: u64, level: Option<&str>| {
+        let mut data = json!({"loop": at, "provider": "zai", "model": "glm-x"});
+        if let Some(l) = level {
+            data["level"] = json!(l);
+        }
+        json!({"position": pos, "at_unix_ms": 1, "kind": "provider.call", "session_id": S, "turn_id": turn, "data": data})
+    };
+    json!({"rows": [row(12, OLDER, 0, None), row(42, T, 0, Some("effort high")), row(45, T, 1, Some("effort high"))],
+        "total": 3})
 }
 
 /// The session's `tools.used` rows (issue 137): the turn's says what it loaded and why; the older turn's, groups only.
@@ -229,6 +244,10 @@ fn why_prints_the_last_turn_its_route_its_recalls_its_drops_and_its_gated_tools(
         got.contains("wake_at: Jev's pick for the message, probability 0.93"),
         "issue 137: which tools the turn loaded, and why: {got}"
     );
+    assert!(
+        got.contains("  loop 0  glm-x  effort high\n  loop 1  glm-x  effort high\n"),
+        "issue 147: every call's model and level: {got}"
+    );
     golden("why", &got);
 }
 
@@ -246,6 +265,10 @@ fn a_prefix_names_an_older_turn_and_a_session_flag_names_the_session() {
     assert!(
         !got.contains("proc_run"),
         "the newer turn's call stayed out: {got}"
+    );
+    assert!(
+        got.contains("  loop 0  glm-x  no level sent\n") && !got.contains("effort high\n  loop"),
+        "issue 147: the older turn's own call alone, from before the level: {got}"
     );
     golden("why_older", &got);
 }
@@ -286,6 +309,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
     assert_eq!(v["route"], route());
     assert_eq!(v["nodes"], calls());
     assert_eq!(v["ended"], ended());
+    assert_eq!(v["calls"], provider_calls());
     let requests = got
         .split("--- requests\n")
         .nth(1)
@@ -305,6 +329,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
             "policy.explain",
             "ledger.tail",
             "node.list",
+            "ledger.tail",
             "ledger.tail",
             "ledger.tail"
         ],

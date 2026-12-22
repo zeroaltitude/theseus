@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use theseus_client::{resolve, Conn};
 use theseus_protocol::context::{ContextExplainParams, ContextExplainResult};
 use theseus_protocol::why::{
-    ended_route, loaded_lines, tools_called, turn_rows, why_lines, WhyInput,
+    call_lines, ended_route, loaded_lines, tools_called, turn_rows, why_lines, WhyInput,
 };
 use theseus_protocol::{
     method, LedgerTailParams, LedgerTailResult, NodeListParams, NodeListResult,
@@ -31,6 +31,8 @@ pub struct Asked {
     pub ended: Value,
     /// The session's `tools.used` rows: which tools each turn loaded, and why (issue 137).
     pub used: Value,
+    /// The session's `provider.call` rows: each model call's model and thinking level (issue 147).
+    pub calls: Value,
 }
 
 pub async fn why(
@@ -45,7 +47,7 @@ pub async fn why(
     };
     let a = ask(conn, &session_id, turn.as_deref()).await?;
     if json {
-        let v = json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes, "ended": a.ended, "used": a.used});
+        let v = json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes, "ended": a.ended, "used": a.used, "calls": a.calls});
         println!("{}", serde_json::to_string(&v)?);
         return Ok(());
     }
@@ -68,7 +70,12 @@ pub async fn why(
     });
     let used = serde_json::from_value::<LedgerTailResult>(a.used).ok();
     let row = used.as_ref().and_then(|u| turn_rows(u, &turn_id).pop());
-    for l in lines.into_iter().chain(loaded_lines(row.as_ref())) {
+    let calls = serde_json::from_value::<LedgerTailResult>(a.calls)
+        .ok()
+        .map(|c| turn_rows(&c, &turn_id))
+        .unwrap_or_default();
+    let lines = lines.into_iter().chain(call_lines(&calls));
+    for l in lines.chain(loaded_lines(row.as_ref())) {
         println!("{l}");
     }
     Ok(())
@@ -170,6 +177,17 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
             },
         )
         .await?;
+    let calls = conn
+        .request(
+            method::LEDGER_TAIL,
+            LedgerTailParams {
+                n: Some(ROWS),
+                kind: Some("provider.call".into()),
+                session_id: Some(session_id.to_string()),
+                ..LedgerTailParams::default()
+            },
+        )
+        .await?;
     Ok(Asked {
         context,
         policy,
@@ -177,6 +195,7 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
         nodes,
         ended,
         used,
+        calls,
     })
 }
 

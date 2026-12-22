@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { LedgerEntry } from '../src/protocol.gen/index.ts'
 import { turnRows } from '../src/lib/turns.ts'
 import { TurnSpeed } from '../src/components/turnSpeed.ts'
+import { TurnModel } from '../src/components/turnModel.ts'
 
 let position = 0
 const row = (kind: string, at: number, data: Record<string, unknown> = {}): LedgerEntry =>
@@ -47,4 +48,22 @@ test('a turn.ended row with no start in the rows read still makes its header', (
 
 test('a turn with neither figure draws nothing', () => {
   assert.equal(header([row('turn.started', 1_000), row('turn.ended', 1_200, {})]), '')
+})
+
+// Issue 147: the header names the thinking level beside the model, from the request the daemon sent.
+const model = (rows: LedgerEntry[]): string => {
+  const [t] = turnRows(rows)
+  return renderToStaticMarkup(createElement(TurnModel, { t }))
+}
+
+test('a turn.ended row with a level makes the header name it beside the model', () => {
+  const html = model([row('turn.started', 1_000), row('turn.ended', 2_000, { model: 'claude-opus-5-5', level: 'effort high' })])
+  assert.match(html, /claude-opus-5-5<\/span><span[^>]*>effort high</)
+})
+
+test('a model with no level, or a row from before it, names the model alone', () => {
+  const html = model([row('turn.started', 1_000), row('turn.ended', 2_000, { model: 'gpt-oss-120b' })])
+  assert.match(html, /gpt-oss-120b/)
+  assert.doesNotMatch(html, /turn-level/)
+  assert.equal(model([row('turn.started', 1_000), row('turn.ended', 2_000, { level: 'effort high' })]), '')
 })

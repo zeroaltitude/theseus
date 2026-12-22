@@ -215,8 +215,7 @@ pub fn placed(req: &ProviderRequest) -> Option<Effort> {
 }
 
 /// The level a request runs at: its last effort message's, else its
-/// top-level one.
-#[cfg(test)]
+/// top-level one. What a reply's footer names (issue 147, `provider::level`).
 pub(crate) fn effective(req: &ProviderRequest) -> Option<Effort> {
     req.messages.iter().rev().find_map(level_of).or_else(|| {
         req.output_config

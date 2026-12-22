@@ -23,7 +23,13 @@ stop_reason: string,
 /**
  * The provider's own stop reason for the last loop.
  */
-provider_stop_reason: string | null, model: string, provider: string, 
+provider_stop_reason: string | null, model: string, 
+/**
+ * The thinking level the call that wrote the reply was sent with, as its provider was asked
+ * (issue 147): `effort high`, `thinking 16,000 tokens`, `no thinking`. Absent for a model with
+ * no such setting, a turn that made no call, and from a daemon before it.
+ */
+level?: string, provider: string, 
 /**
  * Profile the turn ran under ("" when raw overrides bypassed profiles entirely).
  */

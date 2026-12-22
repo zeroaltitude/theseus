@@ -818,6 +818,8 @@ impl Chat {
             true => "held: no model ran".to_string(),
             false => model_words(&r.model),
         });
+        // Beside the model, the thinking level its request was sent with (issue 147).
+        parts.extend(r.level.clone().filter(|_| !held));
         // A model the operator named, not Jev's verdict (theseus-h66v4.3).
         parts.extend(
             r.route

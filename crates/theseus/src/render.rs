@@ -543,9 +543,12 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
     // How routing placed the turn (25e): its mode and why, and the effort
     // Jev set when it applied (route.v3, theseus-qe3v).
     let route = r.route.as_ref().map_or(String::new(), |ro| {
+        // The level beside the model says what the request carried (issue 147); the route's
+        // effort is said here only for a daemon before it.
         let effort = ro
             .effort_applied
             .as_ref()
+            .filter(|_| r.level.is_none())
             .map_or(String::new(), |e| format!(" · effort {e}"));
         // Who answered and why, when two or more personas could (route.v5).
         let who = ro
@@ -564,7 +567,12 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
     let who = if r.stop_reason == "held" {
         "held, no model ran".to_string()
     } else {
-        format!("{}/{}", r.provider, r.model)
+        // Beside the model, the thinking level its request was sent with (issue 147).
+        let level = r
+            .level
+            .as_ref()
+            .map_or(String::new(), |l| format!(" · {l}"));
+        format!("{}/{}{level}", r.provider, r.model)
     };
     format!(
         "[{} → {}{} · {} loop(s){}{} · {} · tokens in {} out {}{}{} · {} ms{} · session {}{}{}{}]",

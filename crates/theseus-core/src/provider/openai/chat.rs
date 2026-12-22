@@ -81,7 +81,7 @@ pub fn tool_name(name: &str) -> String {
 /// The effort a request names (`output_config.effort`), in the three words this protocol's `reasoning_effort`
 /// takes. Theseus's `xhigh` and `max` are `high` here, the most there is; a request that names none sends none, and
 /// the model runs at its own default.
-fn effort(req: &ProviderRequest) -> Option<&'static str> {
+pub(super) fn effort(req: &ProviderRequest) -> Option<&'static str> {
     let named = req.output_config.as_ref()?.get("effort")?.as_str()?;
     Some(match named {
         "low" => "low",

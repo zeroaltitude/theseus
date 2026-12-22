@@ -72,7 +72,7 @@ fn effort_of(budget: u64) -> &'static str {
 /// The reasoning setting, and whether the encrypted content must be asked for.
 /// `None`: thinking is off (or `disabled`), and the request says nothing about
 /// reasoning at all.
-fn reasoning(req: &ProviderRequest) -> Option<Value> {
+pub(super) fn reasoning(req: &ProviderRequest) -> Option<Value> {
     let t = req.thinking.as_ref()?;
     if t.get("type").and_then(Value::as_str) == Some("disabled") {
         return None;

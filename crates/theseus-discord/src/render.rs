@@ -1285,7 +1285,12 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
         bits.push(r.profile.clone());
     }
     // A held turn made no model call (theseus-2rvwv).
-    bits.push(["held: no model ran", &r.model][usize::from(r.stop_reason != "held")].into());
+    let held = r.stop_reason == "held";
+    bits.push(["held: no model ran", &r.model][usize::from(!held)].into());
+    // Beside the model, the thinking level the request that wrote the reply was sent with (issue
+    // 147): `effort high`, `thinking 16,000 tokens`, `no thinking`; nothing for a model with no such
+    // setting, and from a daemon before it.
+    bits.extend(r.level.clone().filter(|_| !held));
     // A task is a subagent (issue 28): what it says in a channel of its own says so.
     if task {
         bits.push("subagent task reply".into());

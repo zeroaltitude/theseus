@@ -392,6 +392,8 @@ impl TurnRunner {
             stop_reason: stop_reason_of(&t),
             provider_stop_reason: last.and_then(|r| r.stop_reason.clone()),
             model: last.map_or_else(|| t.target.model.clone(), |r| r.model.clone()),
+            // The level the call that wrote the reply was sent with (issue 147).
+            level: last.and_then(|r| r.level.clone()),
             provider: t.target.provider.clone(),
             profile: t.target.profile.clone(),
             usage: t.usage.clone(),

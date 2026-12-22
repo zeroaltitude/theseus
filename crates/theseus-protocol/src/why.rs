@@ -150,6 +150,25 @@ pub fn turn_rows(rows: &LedgerTailResult, turn: &str) -> Vec<Value> {
     of.into_iter().map(|e| e.data.clone()).collect()
 }
 
+/// A turn's model calls, each with its model and the thinking level its request was sent with (issue 147), from its
+/// `provider.call` rows' data, oldest first: the call that wrote the reply is the last. A call whose request set no
+/// level (a model with no such setting, or a row from before it) says so. Nothing for a turn with no row.
+pub fn call_lines(rows: &[Value]) -> Vec<String> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec!["model calls, and the thinking level each was sent with:".to_string()];
+    for r in rows {
+        let at = r["loop"]
+            .as_u64()
+            .map_or_else(|| "?".to_string(), |l| l.to_string());
+        let model = r["model"].as_str().unwrap_or("?");
+        let level = r["level"].as_str().unwrap_or("no level sent");
+        out.push(format!("  loop {at}  {model}  {level}"));
+    }
+    out
+}
+
 /// Which tools a turn loaded, and why (issue 137), from its `tools.used` row's data: the groups loaded in full,
 /// each tool loaded one by one this turn with what loaded it (Jev's pick with its probability, or the model naming
 /// it to `tools_find` or `tools_describe`), the ones the conversation had loaded that way before, and the tools it

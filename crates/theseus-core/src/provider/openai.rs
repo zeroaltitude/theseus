@@ -484,6 +484,16 @@ fn data_of(line: &str) -> Option<serde_json::Value> {
     serde_json::from_str(rest).ok()
 }
 
+/// The level a Responses request goes out with: the reasoning effort it sends (issue 147).
+pub(crate) fn responses_level(req: &ProviderRequest) -> Option<String> {
+    wire::reasoning(req).and_then(|r| r["effort"].as_str().map(super::level::effort_words))
+}
+
+/// The level a Chat Completions request goes out with: its `reasoning_effort` (issue 147).
+pub(crate) fn chat_level(req: &ProviderRequest) -> Option<String> {
+    chat::effort(req).map(super::level::effort_words)
+}
+
 impl Provider for OpenAi {
     fn name(&self) -> &str {
         match self.protocol {
