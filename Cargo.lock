@@ -7021,7 +7021,6 @@ dependencies = [
  "diffy",
  "gix",
  "globset",
- "grep-matcher",
  "grep-regex",
  "grep-searcher",
  "ignore",

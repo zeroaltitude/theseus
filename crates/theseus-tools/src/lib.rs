@@ -32,6 +32,7 @@ pub mod git_show;
 pub mod git_state;
 pub mod git_status;
 mod grep_budget;
+mod grep_files;
 pub mod image;
 pub mod jobs;
 pub mod magic;
@@ -59,6 +60,8 @@ mod tests_git_rev;
 mod tests_git_show;
 #[cfg(test)]
 mod tests_git_status;
+#[cfg(test)]
+mod tests_grep_files;
 #[cfg(test)]
 mod tests_hidden;
 #[cfg(test)]

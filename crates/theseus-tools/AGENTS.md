@@ -46,6 +46,10 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `t
   core runs it (`toolrun/time_wait.rs`), since it hears a person's message through the turn's session (`Steer`), which ends it at
   once. It waits `secs` and at most `[tools] job_wait_max_secs`, and says when it cut the ask; `why` is the plan's summary. Its
   family is `time`, which `tools_defer::family` puts in `commands`.
+- **What a search holds is bounded** (issue 150, `grep_files.rs`): `fs.grep` streams its walk, at most 4,096 files
+  listed ahead for borrowed cores, and gives each searcher's buffer a limit, 4 MiB a line over a directory and 64 MiB
+  for one named file. A file with a longer line is not searched, and the result names it (`files_skipped_long_line`
+  in the meta). Never collect the walk, and never build a searcher without `grep_files::searcher`.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote

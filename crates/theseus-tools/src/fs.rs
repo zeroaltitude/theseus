@@ -5,8 +5,6 @@
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
 use serde::Deserialize;
@@ -14,8 +12,9 @@ use serde_json::{json, Value};
 
 use crate::fs_lines::{is_all_crlf, lf_regions, splice_lf_regions, to_crlf};
 use crate::fs_walk::{not_walked, walk_builder, walker};
+use crate::grep_files::{skipped_words, Files, Found, Search, LINE_BYTES, ONE_FILE_LINE_BYTES};
 use crate::{
-    image, parse, Access, Cores, ImageData, Media, Plan, Resource, Retry, Tool, ToolClass, ToolCtx,
+    image, parse, Access, ImageData, Media, Plan, Resource, Retry, Tool, ToolClass, ToolCtx,
     ToolFailure, ToolOutput,
 };
 
@@ -1122,64 +1121,6 @@ struct GrepArgs {
     all: bool,
 }
 
-struct Collect<'a> {
-    path: &'a str,
-    out: &'a mut Vec<String>,
-    hits: &'a mut usize,
-    max: usize,
-    last_line: Option<u64>,
-}
-
-impl grep_searcher::Sink for Collect<'_> {
-    type Error = std::io::Error;
-    fn matched(
-        &mut self,
-        _s: &grep_searcher::Searcher,
-        m: &grep_searcher::SinkMatch<'_>,
-    ) -> Result<bool, Self::Error> {
-        if *self.hits >= self.max {
-            return Ok(false);
-        }
-        let n = m.line_number().unwrap_or(0);
-        if let Some(l) = self.last_line {
-            if n > l + 1 {
-                self.out.push("--".into());
-            }
-        }
-        let line = String::from_utf8_lossy(m.bytes());
-        let line: String = line
-            .trim_end_matches(['\n', '\r'])
-            .chars()
-            .take(MAX_LINE_CHARS)
-            .collect();
-        self.out.push(format!("{}:{}:{}", self.path, n, line));
-        self.last_line = Some(n);
-        *self.hits += 1;
-        Ok(true)
-    }
-    fn context(
-        &mut self,
-        _s: &grep_searcher::Searcher,
-        c: &grep_searcher::SinkContext<'_>,
-    ) -> Result<bool, Self::Error> {
-        let n = c.line_number().unwrap_or(0);
-        if let Some(l) = self.last_line {
-            if n > l + 1 {
-                self.out.push("--".into());
-            }
-        }
-        let line = String::from_utf8_lossy(c.bytes());
-        let line: String = line
-            .trim_end_matches(['\n', '\r'])
-            .chars()
-            .take(MAX_LINE_CHARS)
-            .collect();
-        self.out.push(format!("{}-{}-{}", self.path, n, line));
-        self.last_line = Some(n);
-        Ok(true)
-    }
-}
-
 impl Tool for Grep {
     fn name(&self) -> &'static str {
         "fs.grep"
@@ -1258,79 +1199,78 @@ impl Tool for Grep {
             .unwrap_or(200)
             .min(ctx.max_entries.max(200) * 10);
         let ctxl = a.context.unwrap_or(0).min(10);
+        let one = base.is_file();
         let s = Search {
             matcher,
             content: mode == "content",
             context: ctxl,
+            line_bytes: if one { ONE_FILE_LINE_BYTES } else { LINE_BYTES },
         };
-        let files: Vec<PathBuf> = if base.is_file() {
-            vec![base.clone()]
-        } else {
-            walker(&base, a.all, None)
-                .flatten()
-                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-                .map(|e| e.into_path())
-                .collect()
-        };
-        let files: Vec<PathBuf> = files
-            .into_iter()
-            .filter(|f| {
-                glob.as_ref().is_none_or(|g| {
-                    let name = f.file_name().map(PathBuf::from).unwrap_or_default();
-                    let rel = f.strip_prefix(&base).unwrap_or(f);
-                    g.is_match(&name) || g.is_match(rel)
-                })
-            })
-            .collect();
+        // The files as the walk finds them, never the whole list (issue 150).
+        let mut files = Files::under(&base, a.all, glob);
         let mut searcher = s.searcher();
-        let mut ahead: Option<Vec<Option<Found>>> = None;
         // The rows shown, within the result's budget (issue 136).
         // An explicit max_results is what the caller asked for: not held to the budget.
         let mut shown = crate::grep_budget::Shown::default();
         shown.unbounded = a.max_results.is_some();
         let mut hits = 0usize;
-        let mut files_hit: Vec<(String, usize)> = Vec::new();
-        let mut scanned = 0usize;
+        let mut files_hit: Vec<(PathBuf, usize)> = Vec::new();
+        // Files with a line longer than a searcher holds.
+        let mut skipped: Vec<PathBuf> = Vec::new();
         let mut searched = 0usize;
-        for (i, f) in files.iter().enumerate() {
-            scanned += 1;
-            let cap = if s.content {
-                max.saturating_sub(hits)
-            } else {
-                usize::MAX
-            };
-            if cap == 0 {
+        loop {
+            // What the cap leaves: matching lines, or files outside a content search.
+            let left = max.saturating_sub(if s.content { hits } else { files_hit.len() });
+            if left == 0 {
                 break;
             }
-            searched += 1;
             // Past the first files, searched ahead on the free cores
-            // (theseus-a60), with the whole cap: the same as a search with
-            // this one, unless it found more than this one allows.
-            let early = match (i.checked_sub(INLINE_FILES), &ctx.cores) {
-                (Some(j), Some(cores)) => ahead
-                    .get_or_insert_with(|| search_ahead(&files[INLINE_FILES..], &s, max, cores))[j]
-                    .take(),
-                _ => None,
+            // (theseus-a60), each with what the cap left then: the same as a
+            // search with what it leaves now, unless it found more than that,
+            // or met its long line past where this one stops.
+            let Some((f, early)) = files.next(&s, left, ctx.cores.as_ref()) else {
+                break;
             };
+            searched += 1;
+            let cap = if s.content { left } else { usize::MAX };
             let found = match early {
-                Some(Some((lines, n))) if n <= cap => Some((lines, n)),
-                Some(None) => None,
-                _ => s.search(&mut searcher, f, cap),
+                Some(Found::Rows(_, n)) if n > cap => s.search(&mut searcher, &f, cap),
+                Some(Found::LongLine) if s.content => s.search(&mut searcher, &f, cap),
+                Some(found) => found,
+                None => s.search(&mut searcher, &f, cap),
             };
-            let Some((local, local_hits)) = found else {
-                continue;
-            };
-            if local_hits > 0 {
-                hits += local_hits;
-                files_hit.push((f.display().to_string(), local_hits));
-                if s.content {
-                    shown.take(&f.display().to_string(), local, ctxl > 0);
+            match found {
+                Found::Unread | Found::Rows(_, 0) => {}
+                Found::LongLine => skipped.push(f),
+                Found::Rows(local, local_hits) => {
+                    hits += local_hits;
+                    if s.content {
+                        shown.take(&f.display().to_string(), local, ctxl > 0);
+                    }
+                    files_hit.push((f, local_hits));
                 }
             }
-            if !s.content && files_hit.len() >= max {
-                break;
-            }
         }
+        let capped_rows = s.content && hits >= max;
+        // Cut by the budget, or by the default cap: the true total, what is shown, and how to
+        // narrow it (issue 136). An explicit max_results keeps its own words. The files past the
+        // cap are counted either way, for the scope the result states.
+        let explicit = a.max_results.is_some();
+        let (total, unsearched) = crate::grep_budget::total(
+            s.content.then_some(&shown),
+            explicit,
+            capped_rows,
+            (files.rest(), &s),
+            (hits, &files_hit),
+            &mut skipped,
+        );
+        let files_total = searched + unsearched;
+        let files_hit: Vec<(String, usize)> = files_hit
+            .into_iter()
+            .map(|(f, n)| (f.display().to_string(), n))
+            .collect();
+        // The file the cap stopped before is one it looked at.
+        let scanned = searched + usize::from(capped_rows && unsearched > 0);
         let text = match mode.as_str() {
             "files" => files_hit
                 .iter()
@@ -1348,22 +1288,7 @@ impl Tool for Grep {
         // theseus-8ye): how many lines or files, out of how many files
         // searched, where; and, when the cap stopped the search, that more
         // may match, where it stopped, and how many files it never opened.
-        let capped = if s.content {
-            hits >= max
-        } else {
-            files_hit.len() >= max && searched < files.len()
-        };
-        // Cut by the budget, or by the default cap: the true total, what is shown, and how to
-        // narrow it (issue 136). An explicit max_results keeps its own words.
-        let explicit = a.max_results.is_some();
-        let total = crate::grep_budget::total(
-            s.content.then_some(&shown),
-            explicit,
-            capped,
-            (&files, &s.matcher),
-            (hits, &files_hit),
-        );
-        let unsearched = files.len() - searched;
+        let capped = capped_rows || (!s.content && files_hit.len() >= max && unsearched > 0);
         let only = a
             .glob
             .as_deref()
@@ -1377,7 +1302,6 @@ impl Tool for Grep {
                 base.display()
             )
         };
-        let one = base.is_file();
         let walked = if one {
             String::new()
         } else {
@@ -1385,6 +1309,11 @@ impl Tool for Grep {
         };
         let text = if files_hit.is_empty() {
             match one {
+                true if !skipped.is_empty() => format!(
+                    "Not searched: {} has a line longer than {} MiB. proc_run with grep reads it.",
+                    base.display(),
+                    s.line_bytes >> 20
+                ),
                 true => format!("No matches for /{}/ in {}.", a.pattern, base.display()),
                 false => format!(
                     "No matches for /{}/; {} searched{walked}.",
@@ -1430,7 +1359,7 @@ impl Tool for Grep {
                         "[stopped at max_results={max}: {first}; {unsearched} more of {} not \
                          searched, so more may match: a narrower search, or a larger max_results, \
                          returns them{walked}]",
-                        files_in(files.len())
+                        files_in(files_total)
                     )
                 }
             };
@@ -1438,7 +1367,7 @@ impl Tool for Grep {
                 shown: &shown,
                 explicit,
                 max,
-                scope: format!("{} searched", files_in(files.len())),
+                scope: format!("{} searched", files_in(files_total)),
                 walked: &walked,
                 base: &base,
                 pattern: &a.pattern,
@@ -1446,10 +1375,17 @@ impl Tool for Grep {
             };
             closing.close(&text, line, total.as_ref())
         };
-        let mut meta = json!({"base": base, "files_with_matches": files_hit.len(), "matching_lines": hits, "files_scanned": scanned, "files_searched": searched, "files_total": files.len(), "capped": capped});
+        let text = match one {
+            true => text,
+            false => text + &skipped_words(&skipped, s.line_bytes),
+        };
+        let mut meta = json!({"base": base, "files_with_matches": files_hit.len(), "matching_lines": hits, "files_scanned": scanned, "files_searched": searched, "files_total": files_total, "capped": capped});
         if s.content {
             meta["shown_lines"] = json!(shown.hits);
             meta["budget_cut"] = json!(shown.cut);
+        }
+        if !skipped.is_empty() {
+            meta["files_skipped_long_line"] = json!(skipped.len());
         }
         crate::grep_budget::meta(&mut meta, total.as_ref().filter(|_| !explicit));
         Ok(ToolOutput { text, meta })
@@ -1459,150 +1395,6 @@ impl Tool for Grep {
          context lines, or output_mode files or count"
             .into()
     }
-}
-
-/// The files `fs.grep` searches on its own thread before it borrows cores,
-/// so a search that stops early (200 matches in the first files) does no
-/// work it throws away, and a small tree none at all.
-pub(crate) const INLINE_FILES: usize = 256;
-/// The files a core takes at a time.
-const CHUNK_FILES: usize = 64;
-
-/// One file's matching lines and how many matched; `None` when it could not
-/// be searched.
-type Found = Option<(Vec<String>, usize)>;
-
-/// A search's settings, cloned onto every core it borrows.
-#[derive(Clone)]
-struct Search {
-    matcher: grep_regex::RegexMatcher,
-    content: bool,
-    context: usize,
-}
-
-impl Search {
-    fn searcher(&self) -> grep_searcher::Searcher {
-        let context = if self.content { self.context } else { 0 };
-        grep_searcher::SearcherBuilder::new()
-            .line_number(true)
-            .binary_detection(grep_searcher::BinaryDetection::quit(0))
-            .before_context(context)
-            .after_context(context)
-            .build()
-    }
-
-    /// One file, stopping after `cap` matching lines.
-    fn search(&self, searcher: &mut grep_searcher::Searcher, f: &Path, cap: usize) -> Found {
-        let shown = f.display().to_string();
-        let (mut lines, mut hits) = (Vec::new(), 0usize);
-        let mut sink = Collect {
-            path: &shown,
-            out: &mut lines,
-            hits: &mut hits,
-            max: cap,
-            last_line: None,
-        };
-        // A regular file only, even one swapped in since the walk looked
-        // (review 2's R9).
-        let (file, _) = open_regular(f, true).ok()?;
-        searcher.search_file(&self.matcher, &file, &mut sink).ok()?;
-        Some((lines, hits))
-    }
-}
-
-/// A search of many files ahead of the merge, shared by this thread and the
-/// cores it borrowed.
-struct Ahead {
-    files: Vec<PathBuf>,
-    search: Search,
-    max: usize,
-    /// The next chunk to hand out: chunks go in walk order.
-    next: AtomicUsize,
-    /// Matching lines (files, outside content mode) in the chunks searched.
-    found: AtomicUsize,
-    stop: AtomicBool,
-    chunks: Mutex<Vec<Option<Vec<Found>>>>,
-    filled: Condvar,
-}
-
-impl Ahead {
-    fn work(&self) {
-        let mut searcher = self.search.searcher();
-        let cap = if self.search.content {
-            self.max
-        } else {
-            usize::MAX
-        };
-        while !self.stop.load(Ordering::Relaxed) {
-            let c = self.next.fetch_add(1, Ordering::Relaxed);
-            let Some(files) = self.files.chunks(CHUNK_FILES).nth(c) else {
-                break;
-            };
-            let found: Vec<Found> = files
-                .iter()
-                .map(|f| self.search.search(&mut searcher, f, cap))
-                .collect();
-            let n: usize = found
-                .iter()
-                .flatten()
-                .map(|(_, hits)| match self.search.content {
-                    true => *hits,
-                    false => usize::from(*hits > 0),
-                })
-                .sum();
-            // The chunks handed out are a prefix of the walk, so once they
-            // hold the cap, the merge stops inside them.
-            if self.found.fetch_add(n, Ordering::Relaxed) + n >= self.max {
-                self.stop.store(true, Ordering::Relaxed);
-            }
-            self.chunks.lock().unwrap()[c] = Some(found);
-            self.filled.notify_all();
-        }
-    }
-}
-
-/// Search `files` in chunks, on this thread and on every core free now,
-/// each file with the whole cap, until the chunks searched hold it. A file
-/// searched ahead is `Some`; the merge searches any other itself.
-fn search_ahead(
-    files: &[PathBuf],
-    s: &Search,
-    max: usize,
-    cores: &Arc<dyn Cores>,
-) -> Vec<Option<Found>> {
-    let n = files.len().div_ceil(CHUNK_FILES);
-    let a = Arc::new(Ahead {
-        files: files.to_vec(),
-        search: s.clone(),
-        max,
-        next: AtomicUsize::new(0),
-        found: AtomicUsize::new(0),
-        stop: AtomicBool::new(false),
-        chunks: Mutex::new(vec![None; n]),
-        filled: Condvar::new(),
-    });
-    for _ in 1..n {
-        let helper = a.clone();
-        if !cores.try_spawn(Box::new(move || helper.work())) {
-            break;
-        }
-    }
-    a.work();
-    // Every chunk handed out so far is being searched: wait for them.
-    let handed = a.next.load(Ordering::Relaxed).min(n);
-    let mut chunks = a.chunks.lock().unwrap();
-    while chunks[..handed].iter().any(Option::is_none) {
-        chunks = a.filled.wait(chunks).unwrap();
-    }
-    let mut out = Vec::with_capacity(files.len());
-    for (c, chunk) in chunks.iter_mut().enumerate() {
-        let len = CHUNK_FILES.min(files.len() - c * CHUNK_FILES);
-        match chunk.take() {
-            Some(found) => out.extend(found.into_iter().map(Some)),
-            None => out.extend((0..len).map(|_| None)),
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- fs.list

@@ -3,7 +3,7 @@
 //! `grep` on borrowed cores.
 //!
 //! They were an inline `mod tests` at the foot of `fs.rs`, 28 % of that file. They read
-//! `fs`'s crate-visible surface only (`INLINE_FILES` is `pub(crate)` for them), so they sit
+//! `fs`'s crate-visible surface only (`grep_files::INLINE_FILES` is `pub(crate)` for them), so they sit
 //! beside it, as the crate's other `tests_*` modules do, and the shape budget's 2,500 lines
 //! are `fs.rs`'s own.
 
@@ -16,6 +16,7 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use crate::fs::*;
+use crate::grep_files::INLINE_FILES;
 use crate::{Cores, Media, Tool, ToolCtx};
 
 fn ctx(d: &tempfile::TempDir) -> ToolCtx {
