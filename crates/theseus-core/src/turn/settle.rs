@@ -336,28 +336,26 @@ impl TurnRunner {
         })
     }
 
+    /// The late results the turn takes before it ends, and how it ends: the two reads `finish` faults on.
+    fn late_and_end(&self, t: &mut Turn<'_>) -> Result<(u32, TurnEnd)> {
+        let late = self.take_late(t)?;
+        Ok((late, self.end_of(t)?))
+    }
+
     /// Absorb results that settled while the turn ran, book the turn, write
     /// its result, and park the execution. The `bool` asks for another turn:
     /// a late result the model has not read. The session write waits for
     /// the turn's last frame, `end_turn`'s, under the returned hold
     /// (theseus-l6y). A fault at any step is the turn's one exit (`fault`),
     /// which books what this has not.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the turn's one result, field by field"
-    )]
     pub(super) fn finish(
         &self,
         mut t: Turn<'_>,
         session: &mut SessionRecord,
     ) -> Result<(TurnSubmitResult, TurnEnd, bool, Option<SessionHold>)> {
         let jobs = self.jobs_before(&t);
-        let late = match self.take_late(&mut t) {
-            Ok(late) => late,
-            Err(e) => return Err(Self::fault(t, session, e)),
-        };
-        let end = match self.end_of(&t) {
-            Ok(end) => end,
+        let (late, end) = match self.late_and_end(&mut t) {
+            Ok(both) => both,
             Err(e) => return Err(Self::fault(t, session, e)),
         };
         t.close_books(session);
