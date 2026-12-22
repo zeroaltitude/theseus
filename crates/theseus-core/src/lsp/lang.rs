@@ -184,10 +184,14 @@ fn relative(module: &str) -> bool {
 
 /// Whether a TypeScript file's errors may be there only because it is in no project: worth asking its server.
 pub(super) fn wants_a_project(items: &[Diagnostic]) -> bool {
-    items.iter().any(|d| {
-        d.code_text()
-            .is_some_and(|c| TS_LOOSE.contains(&c.as_str()) || TS_MODULE.contains(&c.as_str()))
-    })
+    let told = |c: &str| {
+        [&TS_MODULE[..], &TS_NAME, &TS_UNTYPED, &TS_OPTIONS]
+            .iter()
+            .any(|all| all.contains(&c))
+    };
+    items
+        .iter()
+        .any(|d| d.code_text().is_some_and(|c| told(&c)))
 }
 
 /// `items` parted ([`Apart`]) by how much of its packages the server `sees`; `own`, whether a module by its name is the
