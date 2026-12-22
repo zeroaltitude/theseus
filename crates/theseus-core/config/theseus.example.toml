@@ -86,7 +86,7 @@ transient = 2                           # retries inside a turn; 0: none
 backoff_ms = 2000                       # the wait before the first one
 backoff_max_ms = 30000                  # the longest one wait
 # A request the model refuses is made once more on its catalog entry's
-# refusal_fallback_model (Sonnet 5.5's: Sonnet 5), by the same provider; the
+# refusal_fallback_model (Sonnet 5.6's and 5.5's: Sonnet 5), by the same provider; the
 # fallback answers that request and the next goes back to the model, and the reply
 # says so. A refusal there ends the turn.
 refusal = true                          # false: a refusal ends its turn
@@ -569,9 +569,13 @@ task_depth = 10                         # levels of tasks below a conversation: 
 # the path. A script through proc.run writes anywhere, and the gate reads no
 # command line, so the posture guards a command, not the workspace.
 # approve_paths is retired (1.0.4): there is no configurable list of special
-# directories any more. The floor still asks for a path of Theseus's own state
-# that a call is given, at every posture; the 1Password token file the daemon
-# was given is a key, told and never asked.
+# directories any more. The floor still asks, at every posture, for every read
+# and write of a path a call is given that is one of Theseus's secrets (its MCP
+# keys and sign-ins, the owner-proof secret, the work hosts, the 1Password CLI's
+# sign-in, the crash files), and for a write of Theseus's own text (its history,
+# settings, bindings, instruction and prompt files, persona homes); a read of that
+# text follows the tool's posture and is told (issue 146). The 1Password token
+# file the daemon was given is a key, told and never asked.
 [tools]
 enabled = true
 projects_dir = "/home/zeroaltitude/projects"   # the operator's projects directory: the workspace, and where relative paths resolve

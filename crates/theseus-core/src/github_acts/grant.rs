@@ -230,11 +230,13 @@ pub(crate) fn gate(
                     rule: rule.clone(),
                 }),
                 outside: d.outside,
+                own_text: d.own_text,
                 ..Decision::new(Posture::Notify, rule)
             }
         }
         None => Decision {
             outside: d.outside,
+            own_text: d.own_text,
             granted: d.granted,
             floor: d.floor,
             ..Decision::new(

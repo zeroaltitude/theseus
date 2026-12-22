@@ -130,6 +130,31 @@ pub(crate) fn in_a_copy(p: &std::path::Path, floor: &[PathBuf]) -> bool {
     p.ancestors().any(|a| copy_beside(a, floor))
 }
 
+/// `p` as it would lie in the original of each copy it lies in (`store-cold-X/mcp-oauth/a.json` is
+/// `store/mcp-oauth/a.json`), for each of `floor`'s paths it is a copy of; none when it lies in no copy. A copy holds
+/// what its original holds, so a secret inside the original is one inside the copy too (review r1 of build 270).
+pub(crate) fn in_originals(p: &std::path::Path, floor: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for a in p.ancestors() {
+        let (Some(dir), Some(name)) = (a.parent(), a.file_name().and_then(|n| n.to_str())) else {
+            continue;
+        };
+        let Ok(rest) = p.strip_prefix(a) else {
+            continue;
+        };
+        for f in floor {
+            let original = f.parent() == Some(dir)
+                && f.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| named_after(name, n));
+            if original {
+                out.push(f.join(rest));
+            }
+        }
+    }
+    out
+}
+
 /// Whether `a` itself is named as a copy of one of `floor`, in its directory.
 fn copy_beside(a: &std::path::Path, floor: &[PathBuf]) -> bool {
     let (Some(dir), Some(name)) = (a.parent(), a.file_name().and_then(|n| n.to_str())) else {
@@ -330,6 +355,14 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
             index,
             OwnText,
             "the history: the index of a store, its text in another shape",
+        );
+        // Each MCP server's kept sign-in, inside the store (issue 55): its access and refresh tokens and its
+        // client secret. A secret in the history's own directory: the gate classes a secret first, and a read of
+        // the store as a whole, which reads this too, asks (review r1 of build 270, finding 1).
+        put(
+            crate::mcp::oauth::dir(&store),
+            Secret,
+            "an MCP server's kept sign-in: its tokens and its client secret",
         );
     }
     // The directory a config change keeps its candidates, the copies
@@ -895,6 +928,8 @@ mod tests {
             "mcp-server-key",
             "owner-proof.json",
             "owner-proof.json.new",
+            "store/mcp-oauth",
+            "store-stdio/mcp-oauth",
             "hosts",
             "op-token",
             "crash-socket.json",

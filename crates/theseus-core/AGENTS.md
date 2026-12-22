@@ -3507,7 +3507,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   waits on the network is `Backend::Async`, a future on the runtime. A verb over Theseus's own state is
   `Backend::Harness`. Never block a runtime worker on a sleep or a blocking wait.
 - **The gate never refuses** and never parses what a command does. The order is the floor, the approve lists, the
-  allow list, then the posture; a granted secret's posture applies after it, and the
+  allow list, then the posture. The floor is two kinds (issue 146, `toolrun/guarded.rs`'s `Class`, one list with a
+  reason per entry): a SECRET asks for every access; Theseus's OWN TEXT asks for a write (a command's working
+  directory and a path given to a tool that is not a read count as one) and a read of it by a read tool takes the
+  posture, `open` raised to `notify` (`ToolPolicy::on_floor`); own text that holds a secret (the store holds the MCP
+  sign-ins) is the secret's, and a path in a copy is also judged where it lies in the original. Every reader that
+  HIDES the floor (L1 views, the light mask, tool walks, the language servers, `own_bench`, imports) hides both kinds; a granted secret's posture applies after it, and the
   stricter wins. The whole order after the place's refusal is written once, in `toolrun/order.rs`, which the gate
   and `policy.explain` both run.
 - **An L1 call runs at notify** (the owner's decision, 2026-10-02): none of the L0 order applies, since the view hides

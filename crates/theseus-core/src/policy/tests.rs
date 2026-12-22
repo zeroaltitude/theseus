@@ -1180,3 +1180,56 @@ fn the_self_refusal_and_fail_open_see_both_kinds() {
         .state_of(&plan(root.join("src/x.rs"), Access::Read, None))
         .is_none());
 }
+
+/// Review r1 of build 270, finding 1: each MCP server's kept sign-in lies inside the store, and is a secret: a read
+/// of it asks at every posture, and so does a read of the store as a whole (which reads it too) and a read of it
+/// inside a cold copy of the store; a read of the history beside it is still told.
+#[test]
+fn the_mcp_sign_ins_inside_the_store_are_secrets_and_so_is_the_store_read_whole() {
+    let (_d, root) = workspace();
+    let state = root.join("state");
+    let mut p = two_kinds(&root, Posture::Open);
+    p.floor_paths.push(state.join("store/mcp-oauth"));
+    for path in [
+        "state/store/mcp-oauth/files.json",
+        "state/store",
+        "state/store-cold-20261221-format60/mcp-oauth/files.json",
+        "state/store-cold-20261221-format60",
+    ] {
+        let out = p.decide(&R("fs.read"), &plan(root.join(path), Access::Read, None));
+        assert_eq!(out.posture, Posture::Approve, "{path}: {}", out.reason);
+        assert!(out.floor, "{path}: {}", out.reason);
+        assert!(out.reason.contains(SECRET_WORDS), "{path}: {}", out.reason);
+    }
+    for path in [
+        "state/store/wal/1",
+        "state/store-cold-20261221-format60/wal/1",
+    ] {
+        let out = p.decide(&R("fs.read"), &plan(root.join(path), Access::Read, None));
+        assert_eq!(out.posture, Posture::Notify, "{path}: {}", out.reason);
+        assert!(!out.floor, "{path}: {}", out.reason);
+    }
+}
+
+/// Review r1, finding 6: a policy made with no own-text list asks for every read of the floor, the prompt files
+/// included; with one, a prompt file's read is told.
+#[test]
+fn with_no_own_text_list_a_prompt_files_read_still_asks() {
+    let (_d, root) = workspace();
+    let mut cfg = crate::Config::example();
+    let soul = root.join("ctx/CONTEXT.md");
+    cfg.context.files = vec![soul.to_string_lossy().into_owned().into()];
+    let prompt = crate::toolrun::prompt_floor::PromptFloor::of(&cfg, &root.join("state"));
+    let mut p = ToolPolicy {
+        prompt,
+        ..policy(&root, Posture::Open)
+    };
+    let read = plan(soul.clone(), Access::Read, None);
+    let out = p.decide(&R("fs.read"), &read);
+    assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
+    assert!(out.floor, "{}", out.reason);
+    p.own_text = vec![root.join("state/store")];
+    let out = p.decide(&R("fs.read"), &read);
+    assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
+    assert!(!out.floor && out.own_text.is_some(), "{}", out.reason);
+}

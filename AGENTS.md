@@ -134,7 +134,8 @@ Each is a requirement, with its spec section.
     container, CI), a `[secrets]` entry may be `env:NAME` or `file:PATH` instead, and `theseusd check` and health
     name each such secret. Never print, log, or store a value.
   - The gate never refuses, and never guesses what a command does: each tool has a posture (`open`, `notify`, or
-    `approve`), and the floor always asks.
+    `approve`), and the floor asks for every access to a secret and every write of Theseus's own text (a read
+    of its own text follows the posture and is told, issue 146).
   - Approvals come from the operator, in a private place (the place rule). The CLI refuses an answer,
     an undo of a tightening, a trust, a publish, and the AWS bootstrap inside a job (its `THESEUS_SESSION`), saying
     why and that the operator runs it from their own shell. That is a speed bump, said honestly: an L0 job can strip

@@ -281,12 +281,15 @@ pub(crate) fn gate(
         "{} — notify ({SETTING}{entry}; `theseus routine update --grant` changes it)",
         tool.name()
     );
+    // What the call reaches outside the roots, and a read of Theseus's own text (issue 146), stay on the record.
     Decision {
         notify: Some(Notice {
             kind: "notify".into(),
             setting: format!("{SETTING}{entry}"),
             rule: rule.clone(),
         }),
+        outside: d.outside,
+        own_text: d.own_text,
         ..Decision::new(Posture::Notify, rule)
     }
 }

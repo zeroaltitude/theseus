@@ -473,12 +473,8 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
     let aws = name.starts_with("aws.");
     // The floor's two kinds (issue 146): its secrets ask for every access, and Theseus's own text
     // for a write; a read of the own text follows the posture and is told.
-    let (text, secrets): (Vec<PathBuf>, Vec<PathBuf>) = p
-        .floor_paths
-        .iter()
-        .filter(|f| !p.keys.contains(f))
-        .cloned()
-        .partition(|f| p.own_text.contains(f));
+    // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it.
+    let (secrets, text, _) = p.classes();
     let mut floor = shown(&secrets);
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
@@ -494,8 +490,10 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
         "floor: own text",
         "a path it is given is Theseus's own text (its history, settings, bindings, instruction \
          file, prompt files and persona homes): a write, a command's working directory there, \
-         or an argument of an MCP tool that is not a read, at every posture (a read of it \
-         follows the tool's posture and is told: an open line is raised to notify)",
+         or a path or argument given to a tool that is not a read, at every posture (a read of \
+         it by a tool that is a read follows the tool's posture and is told: an open line is \
+         raised to notify; one that holds a secret, the store with the MCP sign-ins, is a \
+         secret's)",
         shown(&text),
         "approve",
     ));

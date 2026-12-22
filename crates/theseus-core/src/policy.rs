@@ -803,7 +803,7 @@ impl ToolPolicy {
     /// floor by any other entry (the state dir's files, a copy beside one, a prompt file, the CLI's
     /// sign-in) is held whatever a key is called or where it sits. A floor path not on the own-text
     /// list is a secret.
-    fn classes(&self) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
+    pub(crate) fn classes(&self) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
         let keys = self.usable_keys();
         let (text, secrets): (Vec<PathBuf>, Vec<PathBuf>) = self
             .floor_paths
@@ -815,9 +815,10 @@ impl ToolPolicy {
     }
 
     /// Which kind of the floor's `p` is, or none (issue 146). A secret first: in a secret, or in a
-    /// copy kept beside one. Then Theseus's own text: in it, in a copy beside it, or a prompt file;
-    /// but own text that holds a secret or a key inside it (a key kept in a persona's home) is read
-    /// as the secret, since a walk of it reads that too.
+    /// copy kept beside one, or inside a copy of a floor path where the original holds a secret
+    /// there. Then Theseus's own text: in it, in a copy beside it, or a prompt file; but own text
+    /// that holds a secret or a key inside it (the store, which holds the MCP servers' sign-ins; a
+    /// key kept in a persona's home) is read as the secret, since a walk of it reads that too.
     fn class_of(
         &self,
         p: &Path,
@@ -825,16 +826,27 @@ impl ToolPolicy {
         text: &[PathBuf],
         keys: &[PathBuf],
     ) -> Option<Class> {
-        let on = |list: &[PathBuf]| {
-            list.iter().any(|f| paths::within(p, f)) || crate::toolrun::in_a_copy(p, list)
+        let on = |q: &Path, list: &[PathBuf]| {
+            list.iter().any(|f| paths::within(q, f)) || crate::toolrun::in_a_copy(q, list)
         };
-        if on(secrets) {
+        // A path inside a copy of a floor path is also read as it lies in the original, so a secret inside the
+        // original (an MCP server's sign-in inside the store) is a secret inside its copy too.
+        let at: Vec<PathBuf> = std::iter::once(p.to_path_buf())
+            .chain(crate::toolrun::in_originals(p, &self.floor_paths))
+            .collect();
+        if at.iter().any(|q| on(q, secrets)) {
             return Some(Class::Secret);
         }
-        if !(on(text) || self.prompt.holds(p)) {
+        // The prompt files are Theseus's own text only where the policy has an own-text list: one made with none
+        // asks for every read and write of the floor, prompt files included, as before (review r1, finding 6).
+        let prompt = self.prompt.holds(p);
+        if prompt && self.own_text.is_empty() {
+            return Some(Class::Secret);
+        }
+        if !(on(p, text) || prompt) {
             return None;
         }
-        let holds = secrets.iter().chain(keys).any(|s| paths::within(s, p));
+        let holds = (secrets.iter().chain(keys)).any(|s| at.iter().any(|q| paths::within(s, q)));
         Some(if holds { Class::Secret } else { Class::OwnText })
     }
 

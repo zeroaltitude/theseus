@@ -3,8 +3,10 @@
 //! own at 0700, written by the daemon alone and whole (a file of its own made
 //! new, synced, renamed over the old one, the directory synced), as the
 //! owner's second proof is (`owner_proof/file.rs`). It is inside the store
-//! directory, which the floor holds whole, as `config_change`'s directory is:
-//! no tool reads or writes it and no L1 view shows it. Read at the server's
+//! directory, and the floor names it as one of Theseus's SECRETS (issue 146,
+//! `toolrun::guarded`): every read and write of it asks, a read of the store
+//! as a whole too, while a read of the rest of the store is told; no L1 view
+//! shows it. Read at the server's
 //! first start and checked for meaning before it is used; renewed before the
 //! access token runs out and once on a 401, and written back whole,
 //! unattended, when a refresh rotates the refresh token. Every change of it,
