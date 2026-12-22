@@ -202,20 +202,10 @@ impl Board {
         locs: &[Location],
         page: usize,
     ) -> Result<(String, Value), String> {
-        // Found, and every one in a place this session may not read: said so, never "no references" (issue 145, as
-        // implementations and calls say it since 144).
-        let withheld = |n: usize| {
-            all_left_out(
-                at.live.server(),
-                n,
-                ("reference", "references"),
-                &format!("to `{name}`"),
-            )
-        };
         if locs.is_empty() {
             let text = match at.view.unread() {
                 0 => format!("No references found to `{name}`."),
-                n => withheld(n),
+                n => withheld(at, name, n),
             };
             return Ok((text, json!({"page": 1, "pages": 1})));
         }
@@ -287,9 +277,8 @@ impl Board {
             }
         }
         if rows.is_empty() && left > 0 {
-            let text = withheld(left + at.view.unread());
             let meta = json!({"page": 1, "pages": 1, "left_out": left, "text_unread": unread});
-            return Ok((text, meta));
+            return Ok((withheld(at, name, left + at.view.unread()), meta));
         }
         rows.sort_by(|a, b| {
             (a.group, &a.path, a.line, a.col).cmp(&(b.group, &b.path, b.line, b.col))
@@ -306,6 +295,17 @@ impl Board {
         said_unread(&mut text, &mut meta, left, unread);
         Ok((text, meta))
     }
+}
+
+/// References found, `n` of them, every one in a place this session may not read: said so, never "no references"
+/// (issue 145, as implementations and calls say it since 144).
+fn withheld(at: &Asked, name: &str, n: usize) -> String {
+    all_left_out(
+        at.live.server(),
+        n,
+        ("reference", "references"),
+        &format!("to `{name}`"),
+    )
 }
 
 /// Each file's lines, when this session may read it (`readable`): one it may not is neither read

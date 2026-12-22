@@ -648,11 +648,9 @@ struct Broker {
     requests: u64,
     /// Its process, when it is the hub's own child.
     child: Option<tokio::process::Child>,
-    /// The first lines a child broker wrote to its error output: what a start that fails says.
-    said: Said,
 }
 
-/// A child broker's first error lines, as they are read.
+/// A child broker's first error lines, as they are read: what a start that fails says.
 type Said = Arc<Mutex<Vec<String>>>;
 
 /// The most lines of a broker's journal or error output a failed start says.
@@ -854,7 +852,6 @@ impl Hub {
                 info,
                 requests: 0,
                 child,
-                said: said.clone(),
             },
         );
         let within = Duration::from_secs(lang.start_timeout_secs.unwrap_or(60).min(120));
@@ -939,7 +936,7 @@ impl Hub {
                 let lines = said.lock().map(|s| s.clone()).unwrap_or_default();
                 Some(with_lines(exited(status), &lines))
             }
-            None if looks % 5 == 0 => unit_ended(unit, since).await,
+            None if looks.is_multiple_of(5) => unit_ended(unit, since).await,
             None => None,
         }
     }
