@@ -13,6 +13,7 @@ use super::tests::{rig, rig_with, Rig};
 use crate::node::{Body, ResultStatus};
 use crate::policy::Posture;
 use crate::profile_tool::{ask_if_task_asks, RUN};
+use crate::routing::model::SONNET;
 
 /// The owner's place: a private DM.
 const PLACE: &str = "dm:4100000000000000001";
@@ -174,7 +175,7 @@ async fn the_report_speaks_in_the_conversation_once_before_the_reply() {
         tasks(&r, &sid)[0].session_id,
         "keyed to the task: a retry posts it once"
     );
-    assert_eq!(posts[1].1["result"]["model"], json!("claude-sonnet-5-5"));
+    assert_eq!(posts[1].1["result"]["model"], json!(SONNET));
 }
 
 /// Not in time: the tool says the agent is still working and the turn goes on; when the agent

@@ -17,7 +17,7 @@
 //!   unset key does not ask Jev but runs [`DREAM_MODEL`] at [`DREAM_EFFORT`],
 //!   **thinking on**, under a cap sized for it ([`MAX_TOKENS`]; the owner,
 //!   2026-11-07 17:33). A category whose model thinks whether asked or not
-//!   (Opus 5.5, Fable 5.x, GLM, DeepSeek) waits even so, because that cap is
+//!   (Opus, Fable, GLM, DeepSeek) waits even so, because that cap is
 //!   sized for Sonnet's thinking and not for theirs (theseus-ohiu8, and the
 //!   comment at the check). The request holds the category's name and path, and for
 //!   its newest [`SAMPLE`] sessions the title and the first and last message
@@ -133,7 +133,9 @@ pub const MARK: &str = "onto.dream.last";
 /// unset key's meaning is this constant, not "ask Jev". The exception is
 /// listed in `crates/theseus-core/AGENTS.md` ("The one site that is not
 /// Jev's") and in the `[memory] synth_profile` template comment.
-pub const DREAM_MODEL: (&str, &str) = ("anthropic", "claude-sonnet-5-5");
+///
+/// "Sonnet" is the current one (issue 149: Sonnet 5.6), which always thinks.
+pub const DREAM_MODEL: (&str, &str) = ("anthropic", crate::routing::model::SONNET);
 /// The effort the dream writes at, whether it runs [`DREAM_MODEL`] or a pinned
 /// `synth_profile`'s model (a pin moves the model, not the care): sent as
 /// `output_config.effort` where the model takes one, with **thinking on** on
@@ -142,8 +144,11 @@ pub const DREAM_MODEL: (&str, &str) = ("anthropic", "claude-sonnet-5-5");
 /// gently raise the budget"). A high effort is only a setting while the cap
 /// leaves nothing to think with (at 250 tokens it was spent thinking,
 /// theseus-050g2), which is why [`MAX_TOKENS`] moved in the same breath. That
-/// cap is sized for Sonnet's adaptive thinking on a small prompt, so a pinned
-/// model that thinks whether asked or not still waits ([`Wait::ThinksUnasked`]).
+/// cap is sized for Sonnet's adaptive thinking on a small prompt, and Sonnet 5.6's
+/// was measured under it (issue 149, 2026-12-21: five calls of this shape at
+/// `high` ended their turn at 293 to 685 tokens of the 2,048, thinking
+/// included). A pinned model that is not this one and thinks whether asked or
+/// not still waits ([`Wait::ThinksUnasked`]).
 pub const DREAM_EFFORT: Effort = Effort::High;
 
 /// What the profile is told, before the sessions.
@@ -387,12 +392,13 @@ impl Core {
         // for Sonnet's adaptive thinking on a small prompt, and the one
         // measurement this tree has of an always-thinking model's appetite is
         // the exam reviewer's 4096 (theseus-j06y6) — twice what is reserved
-        // here. Such a model is reachable only as the operator's pin (the
-        // unset key runs [`DREAM_MODEL`], which is not one), and lifting the
+        // here. The dream's own model is the exception: Sonnet 5.6 always thinks
+        // too, and its appetite under this cap is measured ([`DREAM_EFFORT`]).
+        // Any other is reachable only as the operator's pin, and lifting the
         // wait for it is a cap decision, not this row's. Stateless on purpose:
         // a try count would pay for its first tries and need a record kept;
         // this one costs nothing and lifts the night the profile changes.
-        if self.runner.catalog.thinks_unasked(&target.model) {
+        if target.model != DREAM_MODEL.1 && self.runner.catalog.thinks_unasked(&target.model) {
             return Err(Wait::ThinksUnasked(target.model));
         }
         // A session whose first or last human text cannot be read is left out

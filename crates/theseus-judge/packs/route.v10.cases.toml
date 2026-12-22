@@ -1,6 +1,8 @@
 # VERSION 16 (2026-12-21, route.v24; issue 149). The file declares `route.v24`, whose `sonnet` and `opus` run the 5.6
 # models and which offers `astra` (GPT-6.3 Astra, rarely the answer); no case, label, effort or `must` moved: the
-# owner's labels are his, and none is labelled `astra`. The shape and quick cases are the shape file's
+# owner's labels are his, and none is labelled `astra`. The states name the models the daemon now runs: a last reply, a
+# current model or a task's model that was Sonnet 5.5 or Opus 5.5 is 5.6 (the prices are the same, so no switch cost
+# moved). The shape and quick cases are the shape file's
 # (`route.v24.shape.cases.toml`).
 # VERSION 15 (2026-12-17, route.v23; issue 132). The file declares `route.v23`, which adds a third answer to the
 # `tools` question (`reads`); this file labels no shape, and no case, label, effort or `must` moved. The shape and
@@ -151,7 +153,7 @@ place = "dm"
 restricted_models = "allowed"
 price_period = "off_peak"
 est_tokens = 40000
-last_reply_model = "claude-sonnet-5-5"
+last_reply_model = "claude-sonnet-5-6"
 switch_cost = "about_the_same"
 
 [[case]]
@@ -562,7 +564,7 @@ why = "a mechanical port about to report its diff: routed by its work, as W32, n
 id = "W32"
 message = "Checkpoint report: the task \"Refactor the route module\" is about to report a 300-line refactor."
 place_kind = "task_checkpoint"
-task_models = ["claude-sonnet-5-5"]
+task_models = ["claude-sonnet-5-6"]
 model = "sonnet"
 effort = "high"
 why = "a checkpoint report routes by its work: the task's own model reports (VERSION 10: the reason named the model's origin; the label stands)"
@@ -584,7 +586,7 @@ Checkpoints this turn: 2, failing 0 in a row
 Now: no progress for 4 loops"""
 place_kind = "task_checkpoint"
 est_tokens = 220000
-task_models = ["claude-sonnet-5-5"]
+task_models = ["claude-sonnet-5-6"]
 switch_cost = "cheaper_to_stay"
 model = "opus"
 effort = "high"
@@ -638,7 +640,7 @@ why = "the RSI builder: Sonnet"
 id = "W38"
 message = "Review the self-join branch's diff (builder: claude-sonnet-5-5) for correctness"
 place_kind = "job"
-task_models = ["claude-sonnet-5-5"]
+task_models = ["claude-sonnet-5-6"]
 current_model = ""
 switch_cost = "about_the_same"
 model = "opus"
@@ -696,7 +698,7 @@ Checkpoints this turn: 2, failing 0 in a row
 Now: no progress for 4 loops"""
 place_kind = "task_checkpoint"
 est_tokens = 220000
-task_models = ["claude-sonnet-5-5"]
+task_models = ["claude-sonnet-5-6"]
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
 effort = "high"
@@ -755,7 +757,7 @@ why = "route.v13, hard -> Fable: an open design of a core mechanism spanning the
 id = "W50"
 message = "Still broken. That was the second fix that didn't hold: the replay diverges at the same frame and neither theory explains it. Take it from the top."
 est_tokens = 120000
-last_reply_model = "claude-opus-5-5"
+last_reply_model = "claude-opus-5-6"
 switch_cost = "cheaper_to_stay"
 model = "fable"
 effort = "max"

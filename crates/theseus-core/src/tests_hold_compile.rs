@@ -9,6 +9,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 use crate::correction::{Steer, Steering};
 use crate::node::Body;
+use crate::routing::model::SONNET;
 use crate::rpc::Core;
 use crate::session::SessionRecord;
 use crate::tests_judge::kinds;
@@ -80,7 +81,7 @@ fn rigged_waiting(
         3,
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 crate::catalog::CatalogRow {
                     context_window: Some(WINDOW),
                     max_output_tokens: Some(2_000),

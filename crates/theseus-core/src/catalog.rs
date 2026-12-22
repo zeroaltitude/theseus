@@ -112,7 +112,7 @@ pub enum ThinkingMode {
 /// refuses `disabled` (a 400 that names `between_tools`, seen live
 /// 2026-10-23) and takes `between_tools`; the other adaptive models take
 /// `disabled` at their default effort. A model that always thinks (Fable
-/// 5.x, Opus 5.5) cannot turn it off, so its thinking counts in the cap; and
+/// 5.x, Opus 5.5 and 5.6, Sonnet 5.6) cannot turn it off, so its thinking counts in the cap; and
 /// one Theseus sends no `thinking` (GLM, Haiku 4.5, an unknown model) gets
 /// none.
 pub fn thinking_off(model: &str, entry: Option<&CatalogEntry>) -> Option<serde_json::Value> {
@@ -1063,7 +1063,7 @@ impl Catalog {
     }
 
     /// `model` thinks whether asked or not: its row is [`ThinkingMode::Always`]
-    /// (Fable 5.x, Opus 5.5) or [`ThinkingMode::Implicit`] (GLM, DeepSeek, Kimi),
+    /// (Fable 5.x, Opus 5.5 and 5.6, Sonnet 5.6) or [`ThinkingMode::Implicit`] (GLM, DeepSeek, Kimi),
     /// so [`thinking_off`] has nothing to send and a small cap is spent
     /// thinking first (theseus-ohiu8).
     pub fn thinks_unasked(&self, model: &str) -> bool {
@@ -1075,7 +1075,7 @@ impl Catalog {
     /// `tool`): the model's thinking is off in the plain sense, so
     /// [`thinking_off`] sends `disabled`, or it sends none and does not think
     /// unasked (an unknown model is today's behaviour). Sonnet 5.5
-    /// (`between_tools`), Opus 5.5, Fable and the implicit thinkers refuse a
+    /// (`between_tools`), the models that always think and the implicit thinkers refuse a
     /// forced tool or think through it (theseus-yym79).
     pub fn may_force(&self, model: &str) -> bool {
         match self.thinking_off(model) {

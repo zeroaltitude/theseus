@@ -10,6 +10,7 @@ use super::tests::{rig, rig_with, Rig, OWNER};
 use super::tests_answer::owner_in_dm;
 use crate::node::ResultStatus;
 use crate::policy::Posture;
+use crate::routing::model::OPUS;
 use crate::session::SessionRecord;
 
 /// The owner's place: a private DM.
@@ -115,20 +116,20 @@ async fn a_carve_too_small_for_the_asked_model_is_refused_before_a_task_opens() 
     let sid = r.session_at(PLACE);
     r.steps(&sid, vec![("profile_run", work("opus"))]).await;
     let (status, text) = r.result(&sid);
-    let floor = crate::task_fan_out::call_floor(&r.core, "claude-opus-5-5");
+    let floor = crate::task_fan_out::call_floor(&r.core, OPUS);
     assert!(
         floor > 50_000,
         "the rig's limit must leave a share under one call's floor: {floor}"
     );
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(
-        text.contains("one call of opus's model (claude-opus-5-5) needs at least")
+        text.contains(&format!("one call of opus's model ({OPUS}) needs at least"))
             && text.contains(&theseus_kernel::usd(floor)),
         "{text}"
     );
     assert!(text.contains("Nothing was started"), "{text}");
     assert!(tasks(&r, &sid).is_empty(), "no task opened");
-    assert!(!ran(&r, "claude-opus-5-5"), "no model was asked");
+    assert!(!ran(&r, OPUS), "no model was asked");
 }
 
 /// A card the handed task raises (an approval for a program) is the owner's alone. The asking turn

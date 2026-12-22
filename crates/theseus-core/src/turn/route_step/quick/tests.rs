@@ -10,6 +10,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use super::{quick_room, QUICK_HERE_TOKENS};
 use crate::judge::quick::History;
 use crate::provider::{FakeProvider, ProviderError, RateLimitInfo, Scripted};
+use crate::routing::model::SONNET;
 use crate::routing::model::{PER_MINUTE, TOO_BIG};
 use crate::tests_route::{decided, rig_parts, turn, Rig};
 use crate::turn::route_step::Weight;
@@ -82,8 +83,8 @@ async fn the_plans_tokens_a_minute_and_a_working_window_bound_the_fit() {
     // The plan lowers no window: the minute is its own limit.
     assert_eq!(runner.working_limit("gpt_oss", "gpt-oss-120b"), None);
     assert_eq!(runner.minute_limit("gpt-oss-120b"), Some(30_000));
-    assert_eq!(runner.working_limit("sonnet", "claude-sonnet-5-5"), None);
-    assert_eq!(runner.minute_limit("claude-sonnet-5-5"), None);
+    assert_eq!(runner.working_limit("sonnet", SONNET), None);
+    assert_eq!(runner.minute_limit(SONNET), None);
 
     let (r, _) = rig_parts_paygo_with_window(&jev);
     let runner = &r.core.runner;
@@ -215,12 +216,12 @@ async fn a_rate_limited_quick_reply_is_answered_on_the_sessions_model() {
     );
     let claude = r.claude.requests();
     assert_eq!(claude.len(), 1, "then the session's model answered");
-    assert_eq!(claude[0].model, "claude-sonnet-5-5");
+    assert_eq!(claude[0].model, SONNET);
     assert!(
         !claude[0].tools.is_empty(),
         "compiled as any turn's, its tools offered"
     );
-    assert_eq!(res.model, "claude-sonnet-5-5");
+    assert_eq!(res.model, SONNET);
     assert!(res.output.contains("Done: answer 0."), "{}", res.output);
     // The move left no trace on where the session's next turn starts.
     let s = crate::tests_route::session(&r.core, &res.session_id);

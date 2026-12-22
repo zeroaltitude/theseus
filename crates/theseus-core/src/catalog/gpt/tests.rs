@@ -235,10 +235,10 @@ fn a_profile_that_pins_a_gpt_model_loads_and_is_priced() {
         [providers.openai]\napi_base = \"https://api.openai.com/v1\"\napi_key_secret = \"openai_api_key\"\n\
         kind = \"openai_responses\"\norigin = \"us\"\n\n\
         [profiles.sol]\nprovider = \"openai\"\nmodel = \"gpt-6.2-sol\"\neffort = \"high\"\n\n\
-        [profiles.astra]\nprovider = \"openai\"\nmodel = \"gpt-6.2-astra\"\neffort = \"high\"\n";
+        [profiles.astra62]\nprovider = \"openai\"\nmodel = \"gpt-6.2-astra\"\neffort = \"high\"\n";
     let (cfg, warnings) = Config::parse(text).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    for (name, id) in [("sol", SOL), ("astra", ASTRA)] {
+    for (name, id) in [("sol", SOL), ("astra62", ASTRA)] {
         let p = cfg.profile(name).expect("the pin loads");
         assert_eq!(p.model, id);
         assert!(Catalog::builtin()

@@ -4,6 +4,7 @@
 //! lint repaired, approved by the other model, reviewed and joined; and each refusal, rejection and
 //! red that ends as a failed try, one try and no more, with a fix's words.
 
+use crate::routing::model::SONNET;
 use crate::rsi::join::tests_publish::PassYes as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -202,7 +203,7 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
     );
     // The builder's profile read the fix's commit alone.
     let approval = fixer.approvals.lock().unwrap()[0].clone();
-    assert_eq!(approval.target.model, "claude-sonnet-5-5");
+    assert_eq!(approval.target.model, SONNET);
     assert!(approval.diff.contains("+let _x = 1;"), "{}", approval.diff);
     assert!(
         !approval.diff.contains("tests/fix.sh"),
@@ -211,7 +212,7 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
     );
     let v = rows(&r, "self.fix.verdict").pop().unwrap();
     assert_eq!(v["verdict"], "accept");
-    assert_eq!(v["approver"], "sonnet (claude-sonnet-5-5)");
+    assert_eq!(v["approver"], format!("sonnet ({SONNET})"));
     // The branch is green at the fix's head, its report says so, and the commit says what it is.
     let b = built(&r);
     assert_eq!(b["gate"], "green");
@@ -221,7 +222,7 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
         "## The fix",
         "for a red in clippy",
         "Fixer: fable (claude-fable-5-2)",
-        "Approved by: sonnet (claude-sonnet-5-5)",
+        &format!("Approved by: sonnet ({SONNET})"),
     ] {
         assert!(report.contains(want), "{want}: {report}");
     }

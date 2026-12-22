@@ -12,6 +12,7 @@ use theseus_protocol::{
 use super::*;
 use crate::node::{Body, Node};
 use crate::provider::{FakeProvider, Provider};
+use crate::routing::model::SONNET;
 use crate::session::SessionRecord;
 use crate::turn::OPERATOR;
 use theseus_kernel::Authority;
@@ -1592,7 +1593,7 @@ async fn per_turn_provider_and_model_selection() {
     .unwrap();
     assert_eq!(r1.provider, "anthropic");
     assert_eq!(r1.output, "from anthropic");
-    assert_eq!(r1.model, "claude-sonnet-5-5");
+    assert_eq!(r1.model, SONNET);
     let r2: TurnSubmitResult = serde_json::from_value(
         rs.iter()
             .find(|r| r.id == Id::Num(2))

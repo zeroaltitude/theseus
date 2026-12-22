@@ -11,6 +11,7 @@ use super::tests_run::{git, load, result, Repo};
 use crate::approval::Answerer;
 use crate::catalog::CatalogRow;
 use crate::provider::{ProviderRequest, Scripted};
+use crate::routing::model::SONNET;
 use crate::tests_places::{answers_a_call, last_user, rig_deferring, session, turn, Rig};
 use crate::tools_defer::{tools_bytes, DEFERRED_TOKENS};
 
@@ -34,7 +35,7 @@ fn rig(search: bool) -> (Rig, Repo) {
             c.policy.tools.remove("proc.run");
             if !search {
                 c.catalog.insert(
-                    "claude-sonnet-5-5".into(),
+                    SONNET.into(),
                     CatalogRow {
                         tool_search: Some(false),
                         ..Default::default()

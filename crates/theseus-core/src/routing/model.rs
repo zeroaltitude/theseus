@@ -81,6 +81,13 @@ use crate::config::RoutingConfig;
 /// the decision is to stay, and [`decide`] takes it before any lookup.
 pub const PARENT: &str = "parent";
 
+/// The current Sonnet: what the `sonnet` option runs, the dream writes with (`consolidate::guidance::DREAM_MODEL`) and
+/// the template's `sonnet` profile names. A test that means "the current Sonnet" reads this name, so the next model is
+/// one line here; one that means an older model's own behaviour names that model.
+pub const SONNET: &str = "claude-sonnet-5-6";
+/// The current Opus: what the `opus` option runs, and the template's `opus` profile names.
+pub const OPUS: &str = "claude-opus-5-6";
+
 /// The `model` question's options, and the catalog model each names: the one
 /// table routing resolves a pick by. A pack offers some of them (route.v13
 /// offers no `deepseek_flash`, so Flash is the operator's pin until a pack
@@ -98,8 +105,8 @@ pub const PARENT: &str = "parent";
 /// stay in the catalog, for pins and old records.
 pub const OPTIONS: [(&str, &str); 7] = [
     ("haiku", "claude-haiku-5-5"),
-    ("sonnet", "claude-sonnet-5-6"),
-    ("opus", "claude-opus-5-6"),
+    ("sonnet", SONNET),
+    ("opus", OPUS),
     ("fable", "claude-fable-5-2"),
     ("deepseek_flash", "deepseek-flash"),
     ("gpt_oss", crate::catalog::cerebras::GPT_OSS),

@@ -23,6 +23,7 @@ use crate::config::Effort;
 use crate::ledger::LedgerRow;
 use crate::policy::Posture;
 use crate::provider::{FakeProvider, ProviderError, Scripted};
+use crate::routing::model::{OPUS, SONNET};
 use crate::rpc::Core;
 use crate::session::SessionRecord;
 use crate::test_support::{owner_cli as cli, until_event};
@@ -276,7 +277,7 @@ async fn letting_go_gives_the_session_back_to_routing_from_its_own_base() {
     let last = r.claude.requests().last().cloned().unwrap();
     assert_eq!(
         (last.model.as_str(), effective(&last)),
-        ("claude-opus-5-5", Some(Effort::Max)),
+        (OPUS, Some(Effort::Max)),
         "Jev's model and Jev's effort again"
     );
 }
@@ -411,7 +412,7 @@ async fn a_held_continuation_keeps_routings_move_and_its_base() {
         "{route:?}"
     );
     let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(models, [HAIKU, "claude-opus-5-5", "claude-sonnet-5-5"]);
+    assert_eq!(models, [HAIKU, OPUS, SONNET]);
 }
 
 /// A held conversation's wake: the turn the driver runs at its time, the note its input, is on the hold at its effort.
@@ -592,7 +593,7 @@ async fn the_cache_rules_and_the_unsure_rule_never_act_on_a_held_turn() {
     }
     let reqs = r.claude.requests();
     let models: Vec<&str> = reqs.iter().map(|q| q.model.as_str()).collect();
-    assert_eq!(models, ["claude-sonnet-5-5"; 3]);
+    assert_eq!(models, [SONNET; 3]);
     assert!(
         reqs.iter().all(|q| effective(q).is_none()),
         "Sonnet's profile leaves effort to the model: Jev's level never reached it"

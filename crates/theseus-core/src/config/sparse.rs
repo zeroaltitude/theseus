@@ -112,7 +112,7 @@ mod tests {
     fn a_note_of_only_secrets_loads_and_is_already_sparse() {
         let (cfg, warnings) = Config::parse(SECRETS).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(cfg.model.model, "claude-sonnet-5-5");
+        assert_eq!(cfg.model.model, crate::routing::model::SONNET);
         assert_eq!(round_trip(SECRETS), format!("{SPARSE_HEADER}{SECRETS}"));
     }
 

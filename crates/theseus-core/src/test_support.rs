@@ -18,6 +18,14 @@ use crate::session::SessionRecord;
 use crate::turn::TurnRequest;
 use crate::Core;
 
+/// The template's `sonnet` profile, and so its live one, on Sonnet 5.5: for a test of what that model does and the
+/// current one does not, thinking that can be turned off (`Catalog::thinking_off`).
+pub(crate) fn on_sonnet_5_5(c: &mut crate::Config) {
+    let model = "claude-sonnet-5-5";
+    c.model.model = model.into();
+    c.profiles.get_mut("sonnet").unwrap().model = model.into();
+}
+
 /// `sid` carries a `flag` label, as a Google result's write site leaves it
 /// (source `google.call`), without a turn that read one.
 pub(crate) fn label_session(core: &Core, sid: &str, flag: crate::content::Flag) {

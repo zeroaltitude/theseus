@@ -18,6 +18,7 @@ use crate::compiler::BETA_TURN_EFFORT;
 use crate::config::Effort;
 use crate::node::Body;
 use crate::provider::ProviderRequest;
+use crate::routing::model::{OPUS, SONNET};
 use crate::tests_route::{decided, turn, Rig};
 use crate::tests_route_open::{open, says};
 
@@ -142,7 +143,7 @@ async fn the_historys_messages_follow_the_records() {
         turn(&r.core, Some(&sid), "And now?", None).await.profile,
         "fable"
     );
-    for (name, model) in [("opus", "claude-opus-5-5"), ("haiku", "claude-haiku-5-5")] {
+    for (name, model) in [("opus", OPUS), ("haiku", "claude-haiku-5-5")] {
         let res = turn(&r.core, Some(&sid), "Thanks.", Some(name)).await;
         assert_eq!(res.profile, name);
         let req = r.claude.requests().pop().unwrap();
@@ -177,7 +178,7 @@ async fn a_model_without_effort_ignores_it() {
     says(&jev, "sonnet", "high", 0.95);
     let o = open(&jev, 1, |c| {
         c.catalog.insert(
-            "claude-sonnet-5-5".into(),
+            SONNET.into(),
             crate::catalog::CatalogRow {
                 effort: Some(false),
                 ..Default::default()
@@ -188,7 +189,7 @@ async fn a_model_without_effort_ignores_it() {
     let res = turn(&r.core, None, "Rename these twelve call sites.", None).await;
     assert_eq!(res.profile, "sonnet");
     let req = &r.claude.requests()[0];
-    assert_eq!(req.model, "claude-sonnet-5-5");
+    assert_eq!(req.model, SONNET);
     assert_eq!(effective(req), None, "{:?}", req.output_config);
     assert_eq!(req.output_config, None);
     let d = &decided(&r.core.store)[0];

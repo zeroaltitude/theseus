@@ -8,13 +8,15 @@
 #     reply needs; the turn runs on the profile that runs the model Jev picked
 #     (a profile the pick names that this file lacks is passed over);
 #   - the session's own profile, `bench`, stays Sonnet 5.5 at medium effort,
-#     as the plain arm's: it runs when Jev gives no answer;
+#     as the plain arm's (the adapter's `-m` sets it, so a run compares with the ones
+#     before it): it runs when Jev gives no answer. The models Jev picks among are the
+#     shipped ones (Sonnet 5.6 and Opus 5.6 since issue 149);
 #   - `max_wait_ms` is 2000, not the shipped 200: a trial is one message, and a
 #     verdict that comes after the wait applies to the next message alone
 #     (there is none), so at 200 ms the router would mostly not act;
 #   - the trial's spend limit is the adapter's routed default, $20, not $2: the
 #     kernel reserves a call's worst case (the profiles cap no output), about
-#     $2.6 for one Opus 5.5 call and $5.2 for one Fable 5.2 call, so $2 refuses
+#     $2.6 for one Opus 5.6 call and $5.2 for one Fable 5.2 call, so $2 refuses
 #     the first call the router sends to either (stop reason `budget`);
 #   - the Jev key is a second secret, `env:TYPESAFE_API_KEY`, which the adapter
 #     passes into the container for this arm only. Jev's calls are billed
@@ -98,29 +100,29 @@ mode = "off"
 # `effort_fixed`, as shipped.
 [profiles.sonnet]
 provider = "anthropic"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 max_loops = 200                         # set by the adapter
 on_max_loops = "end"
 effort = "medium"
 
-# Deep coding's first profile since the owner's decision of 2026-10-10: Sonnet 5.5 at high effort, Opus after it.
+# Deep coding's first profile since the owner's decision of 2026-10-10: Sonnet at high effort, Opus after it.
 [profiles.sonnet_high]
 provider = "anthropic"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "high"
 max_loops = 200                         # set by the adapter
 on_max_loops = "end"
 
 [profiles.opus]
 provider = "anthropic"
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 max_loops = 200                         # set by the adapter
 on_max_loops = "end"
 effort = "medium"
 
 [profiles.opus_high]
 provider = "anthropic"
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 max_loops = 200                         # set by the adapter
 on_max_loops = "end"
 effort = "high"

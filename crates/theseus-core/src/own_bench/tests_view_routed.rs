@@ -9,6 +9,7 @@ use std::time::Duration;
 use theseus_judge::fake::{FakeJev, FakeMode, Scripted as Jev};
 
 use crate::provider::ProviderRequest;
+use crate::routing::model::{OPUS, SONNET};
 use crate::tests_route::Rig;
 
 /// The view as the assembly.
@@ -91,7 +92,7 @@ async fn settled_again() -> (Rig, String) {
             c.context.files = vec![];
             c.routing.cold_switch_tokens = 1_000_000;
             c.tools.defer.judge_families = false;
-            for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
+            for model in [SONNET, OPUS] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }
             viewed(c);

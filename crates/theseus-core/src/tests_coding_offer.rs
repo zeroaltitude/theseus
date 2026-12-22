@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use crate::catalog::CatalogRow;
 use crate::places::BoundPlace;
 use crate::provider::{ProviderRequest, Scripted};
+use crate::routing::model::SONNET;
 use crate::tests_places::{
     answers_a_call, last_user, offered, rig_deferring, rows, session, system_text, turn, Rig, LAB,
 };
@@ -44,7 +45,7 @@ fn rig(search: bool, tweak: impl FnOnce(&mut crate::Config) + 'static) -> Rig {
             c.lsp.enabled = true;
             if !search {
                 c.catalog.insert(
-                    "claude-sonnet-5-5".into(),
+                    SONNET.into(),
                     CatalogRow {
                         tool_search: Some(false),
                         ..Default::default()

@@ -14,6 +14,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use theseus_core::routing::model::{OPUS, SONNET};
 
 use common::model::FakeModel;
 use serde_json::{json, Value};
@@ -164,7 +165,7 @@ fn the_first_message_of_a_fresh_daemon_is_routed_live() {
         .iter()
         .map(|r| r["model"].as_str().unwrap_or("").to_string())
         .collect();
-    assert_eq!(models, ["claude-opus-5-5"], "{models:?}");
+    assert_eq!(models, [OPUS], "{models:?}");
     // The judge.call rows the record reads.
     let (_, calls, _) = theseus(dir.path(), &["ledger", "-n", "1000", "-k", "judge.call"]);
     let calls: Value = serde_json::from_str(&calls).unwrap();
@@ -315,9 +316,9 @@ fn a_job_cannot_read_the_daemons_environment() {
 #[test]
 fn at_two_dollars_an_opus_or_fable_route_is_refused_by_the_money_gate() {
     for (mode, profile, model, refused) in [
-        ("opus", "opus", "claude-opus-5-5", true),
+        ("opus", "opus", OPUS, true),
         ("fable", "fable", "claude-fable-5-2", true),
-        ("sonnet", "sonnet", "claude-sonnet-5-5", false),
+        ("sonnet", "sonnet", SONNET, false),
         ("haiku", "haiku", "claude-haiku-5-5", false),
     ] {
         let stand_in = FakeModel::start(no_calls);

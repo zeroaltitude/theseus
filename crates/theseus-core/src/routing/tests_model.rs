@@ -419,7 +419,10 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
         .iter()
         .map(|(o, _)| o.to_string())
         .collect();
-    assert_eq!(want, ["haiku", "sonnet", "opus", "fable", "gpt_oss", "astra"]);
+    assert_eq!(
+        want,
+        ["haiku", "sonnet", "opus", "fable", "gpt_oss", "astra"]
+    );
     assert!(want.iter().all(|o| named.contains(o)));
     want.push(model::PARENT.to_string());
     assert_eq!(offered(&acting), want, "rows of the table, then `parent`");

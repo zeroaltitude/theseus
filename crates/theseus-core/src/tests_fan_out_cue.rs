@@ -7,6 +7,7 @@ use serde_json::Value;
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 use crate::provider::ProviderRequest;
+use crate::routing::model::OPUS;
 use crate::tests_judge::kinds;
 use crate::tests_route::turn;
 use crate::tests_route_open::{open, says};
@@ -165,7 +166,7 @@ async fn a_routed_switch_after_a_fired_cue_still_carries_the_helpers_family() {
     split(&jev, "one_area", 0.95);
     let _ = turn(&r.core, None, PLAIN, None).await;
     let q = r.claude.requests();
-    assert_eq!(q[0].model, "claude-opus-5-5", "the turn switched");
+    assert_eq!(q[0].model, OPUS, "the turn switched");
     assert_eq!(rows(r)[0]["fired"], true, "the cue fired");
     // With tool search the helpers' tools are in the request, hidden or not: `defer_loading` says.
     let hidden = |req: &ProviderRequest, tool: &str| {

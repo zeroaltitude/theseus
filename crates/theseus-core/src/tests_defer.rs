@@ -13,6 +13,7 @@ use theseus_protocol::TurnSubmitResult;
 use crate::bus::EventSink;
 use crate::catalog::CatalogRow;
 use crate::provider::{ProviderRequest, Scripted};
+use crate::routing::model::SONNET;
 use crate::session::SessionRecord;
 use crate::tests_places::{
     answers_a_call, last_user, offered, result_of, rig_deferring, rows, session, Rig, LAB,
@@ -78,7 +79,7 @@ fn rig_without_search() -> Rig {
     rig_deferring(
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 CatalogRow {
                     tool_search: Some(false),
                     ..Default::default()
@@ -609,7 +610,7 @@ async fn each_place_kinds_first_request_sends_less_than_the_whole_catalog() {
 #[test]
 fn a_requests_estimate_counts_deferred_tools_as_a_constant() {
     let tool = |n: &str| json!({"name": n, "description": "x".repeat(2000), "input_schema": {"type": "object"}});
-    let mut req = ProviderRequest::simple("claude-sonnet-5-5", 100, "hi");
+    let mut req = ProviderRequest::simple(SONNET, 100, "hi");
     req.tools = vec![tool("fs_read")];
     let one = req.census().json;
     let mut many = req;
@@ -739,7 +740,7 @@ fn rig_haiku() -> Rig {
     rig_deferring(
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 CatalogRow {
                     tool_search: Some(false),
                     ..Default::default()
@@ -799,7 +800,7 @@ async fn on_the_owners_cli_a_model_without_tool_search_reaches_a_tool_the_messag
         |c| {
             c.lsp.enabled = true;
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 CatalogRow {
                     tool_search: Some(false),
                     ..Default::default()
@@ -1022,7 +1023,7 @@ fn started_from_a_file(c: &mut crate::Config) {
 
 fn without_search(c: &mut crate::Config) {
     c.catalog.insert(
-        "claude-sonnet-5-5".into(),
+        SONNET.into(),
         CatalogRow {
             tool_search: Some(false),
             ..Default::default()
@@ -1116,7 +1117,7 @@ async fn a_view_turn_loads_a_found_family_on_a_new_chain() {
     let r = rig_deferring(
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 CatalogRow {
                     tool_search: Some(false),
                     ..Default::default()

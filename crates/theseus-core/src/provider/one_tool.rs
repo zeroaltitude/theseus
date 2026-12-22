@@ -1,5 +1,5 @@
-//! A call that must answer through one tool (theseus-yym79). Sonnet 5.5, Opus
-//! 5.5 and Fable 5.1 refuse a forced `tool_choice` with a 400, so the tool is
+//! A call that must answer through one tool (theseus-yym79). Sonnet 5.5 and 5.6,
+//! Opus 5.5 and 5.6 and Fable 5.x refuse a forced `tool_choice` with a 400, so the tool is
 //! forced only where the model's thinking is off in the plain sense
 //! (`Catalog::may_force`); everywhere else the model chooses (`auto`) and the
 //! tool is strict with a closed schema, so a call it makes is still whole.
@@ -43,7 +43,9 @@ fn close(schema: &mut Value) {
 
 /// What a one-tool call sends to Haiku 5.5 and to Sonnet 5.5, for the test
 /// of each call: forced with thinking `disabled` on the first; `auto` with a
-/// strict, closed tool and `between_tools` on the second (theseus-yym79).
+/// strict, closed tool and `between_tools` on the second (theseus-yym79). And to
+/// the current Sonnet, which always thinks (issue 149): the second's shape with
+/// no `thinking` at all, since every way to turn it off is a 400.
 #[cfg(test)]
 pub fn assert_both_shapes(build: impl Fn(Forcing) -> super::ProviderRequest, tool: &str) {
     let c = crate::catalog::Catalog::builtin();
@@ -54,15 +56,25 @@ pub fn assert_both_shapes(build: impl Fn(Forcing) -> super::ProviderRequest, too
     );
     assert_eq!(r.thinking, Some(json!({"type": "disabled"})));
     assert_unforced(&build(c.forcing("claude-sonnet-5-5")), tool);
+    let r = build(c.forcing(crate::routing::model::SONNET));
+    assert_eq!(r.thinking, None);
+    assert_auto(&r, tool);
 }
 
-/// The Sonnet half: a request that leaves the one tool to `auto`, with
+/// The Sonnet 5.5 half: a request that leaves the one tool to `auto`, with
 /// thinking `between_tools` and the tool strict and closed. A call site's test
-/// through a core on a Sonnet profile holds its request to this.
+/// through a core on a Sonnet 5.5 profile (`test_support::on_sonnet_5_5`) holds
+/// its request to this.
 #[cfg(test)]
 pub fn assert_unforced(r: &super::ProviderRequest, tool: &str) {
-    assert_eq!(r.extra["tool_choice"], json!({"type": "auto"}));
     assert_eq!(r.thinking, Some(json!({"type": "between_tools"})));
+    assert_auto(r, tool);
+}
+
+/// One tool the model may choose, strict and closed.
+#[cfg(test)]
+fn assert_auto(r: &super::ProviderRequest, tool: &str) {
+    assert_eq!(r.extra["tool_choice"], json!({"type": "auto"}));
     assert_eq!(r.tools[0]["name"], tool);
     assert_eq!(r.tools[0]["strict"], true);
     assert_eq!(r.tools[0]["input_schema"]["additionalProperties"], false);

@@ -38,11 +38,15 @@ fn effort_pack() -> Arc<Pack> {
     crate::pack::retired("effort.v1").expect("effort.v1 is retired, its file kept")
 }
 
+/// The current Sonnet, as the cases' states name it (`theseus-core`'s `routing::model::SONNET`, which this crate cannot
+/// see: `learning::replay_cases`'s tests there fail when the two part).
+const SONNET: &str = "claude-sonnet-5-6";
+
 /// The option a case's turn is already on, which `parent` keeps. The core resolves it from the
 /// catalog (`learning::replay_cases`, held to the file there); the file's warm models are these two.
 fn stays(case: &crate::route_cases::Case) -> Option<&'static str> {
     match case.state.current_model.as_str() {
-        "claude-sonnet-5-5" => Some("sonnet"),
+        SONNET => Some("sonnet"),
         "claude-haiku-5-5" => Some("haiku"),
         _ => None,
     }
@@ -241,7 +245,7 @@ fn the_stalled_checkpoint_pair_carries_its_cause_and_differs_only_there() {
     );
     for c in [bad, waiting] {
         assert_eq!(c.state.place_kind, "task_checkpoint", "{}", c.id);
-        assert_eq!(c.state.task_models, ["claude-sonnet-5-5"], "{}", c.id);
+        assert_eq!(c.state.task_models, [SONNET], "{}", c.id);
         // Both halves are one task at 220K, so the daemon's own rule gives
         // them the same answer (`every_cases_switch_cost_is_what_the_daemons_rule_says`
         // holds the declared fact to it); what must be equal is that they agree.
@@ -355,7 +359,7 @@ fn the_cases_carry_the_states_the_design_gives_them() {
         ),
         ("dm", "allowed", "off_peak", 40_000)
     );
-    assert_eq!(w2.last_reply_model, "claude-sonnet-5-5");
+    assert_eq!(w2.last_reply_model, SONNET);
     assert!(w2.task_models.is_empty());
     assert_eq!(w2.place_kind, "discord_dm");
     assert_eq!(case("W1").state.est_tokens, 200_000);
@@ -369,7 +373,7 @@ fn the_cases_carry_the_states_the_design_gives_them() {
     );
     assert_eq!(case("L1").state.place_kind, "discord_channel");
     assert_eq!(case("W30").state.task_models, ["deepseek-flash"]);
-    assert_eq!(case("W32").state.task_models, ["claude-sonnet-5-5"]);
+    assert_eq!(case("W32").state.task_models, [SONNET]);
     for id in ["W34", "W35", "W36", "W37", "W38"] {
         assert_eq!(case(id).state.place_kind, "job", "{id}");
     }
@@ -400,7 +404,7 @@ fn the_three_switch_cost_cases_carry_the_states_and_labels_the_owner_named() {
     for id in ["W1", "W41"] {
         let c = case(id);
         assert_eq!(c.state.est_tokens, 200_000, "{id}");
-        assert_eq!(c.state.current_model, "claude-sonnet-5-5", "{id}");
+        assert_eq!(c.state.current_model, SONNET, "{id}");
         assert_eq!(c.state.price_period, "off_peak", "{id}");
         assert_eq!(c.state.switch_cost, "cheaper_to_stay", "{id}");
         assert_eq!(c.state.cheaper_model, "", "{id}");
@@ -803,7 +807,7 @@ fn graded_q(g: &Graded, q: &str) -> (String, bool, String, bool) {
 ///
 /// **How `parent` is graded.** No case in `route.v10.cases.toml` is labelled
 /// `parent`: the daemon stays on the case's own `current_model` (the set's
-/// default `last_reply_model` is `claude-sonnet-5-5`), so `got` stays
+/// default `last_reply_model` is the current Sonnet), so `got` stays
 /// `parent` and it AGREES when the option that model is (the core resolves
 /// it from the catalog, which this crate cannot see) is the label. That
 /// follows the owner's decision of 2026-11-24. A stay on another model, or
@@ -867,7 +871,7 @@ fn a_stay_on_the_labelled_model_is_the_label() {
     let l3 = by_id(&s, "L3");
     assert_eq!(
         (l3.want.model.as_str(), l3.state.current_model.as_str()),
-        ("sonnet", "claude-sonnet-5-5")
+        ("sonnet", SONNET)
     );
     let g = grade(
         &p,

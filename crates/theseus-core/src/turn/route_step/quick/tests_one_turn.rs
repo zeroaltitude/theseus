@@ -13,6 +13,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 use super::tests::says;
 use crate::provider::{FakeProvider, ProviderError, RateLimitInfo, Scripted};
+use crate::routing::model::SONNET;
 use crate::tests_route::{decided, rig_parts, session, turn, Rig};
 
 /// The owner's Cerebras settings (paygo, the `gpt_oss` profile's output at 2,048), Cerebras answering `cerebras`, and a
@@ -64,7 +65,7 @@ async fn a_long_dm_on_sonnet(r: &Rig, jev: &FakeJev) -> String {
         None,
     )
     .await;
-    assert_eq!(first.model, "claude-sonnet-5-5");
+    assert_eq!(first.model, SONNET);
     assert_eq!(
         first.route.as_ref().and_then(|t| t.why.as_deref()),
         Some("Jev: stays on sonnet")
@@ -112,16 +113,13 @@ async fn a_sure_gpt_oss_pick_goes_at_once_whatever_the_shape_and_the_session_sta
     assert!(s.routed.is_none(), "no move, no hold: {:?}", s.routed);
     assert_eq!(
         s.last_target.as_ref().map(|t| t.model.as_str()),
-        Some("claude-sonnet-5-5"),
+        Some(SONNET),
         "the session's last target is its own"
     );
 
     says(&jev, "parent", "needs_tools", "much");
     let next = turn(&r.core, Some(&sid), "And who signs the survey?", None).await;
-    assert_eq!(
-        next.model, "claude-sonnet-5-5",
-        "the next message starts on Sonnet"
-    );
+    assert_eq!(next.model, SONNET, "the next message starts on Sonnet");
     assert_eq!(
         next.route.as_ref().and_then(|t| t.why.as_deref()),
         Some("your session's model")
@@ -137,7 +135,7 @@ async fn a_sure_haiku_pick_on_a_long_dm_still_waits_and_says_so() {
     let sid = a_long_dm_on_sonnet(&r, &jev).await;
     says_unsure_history(&jev, "haiku", 0.96);
     let held = turn(&r.core, Some(&sid), "thanks", None).await;
-    assert_eq!(held.model, "claude-sonnet-5-5");
+    assert_eq!(held.model, SONNET);
     assert!(cerebras.requests().is_empty());
     let why = held.route.as_ref().and_then(|t| t.why.clone()).unwrap();
     assert!(
@@ -161,7 +159,7 @@ async fn a_rate_limited_whole_detour_is_answered_on_the_sessions_model() {
     says_unsure_history(&jev, "gpt_oss", 0.96);
     let res = turn(&r.core, Some(&sid), "thanks", None).await;
     assert_eq!(cerebras.requests().len(), 1, "gpt-oss-120b was tried once");
-    assert_eq!(res.model, "claude-sonnet-5-5", "then Sonnet answered");
+    assert_eq!(res.model, SONNET, "then Sonnet answered");
     // Its phrase says where it ended, not the detour it left: the result's (Discord's footer, `theseus ask`) and the
     // turn's `turn.ended` row's (the cockpit's turn header), while its `route.decided` row keeps what routing decided.
     let back = "gpt_oss was busy (rate limit): your session's model";
@@ -181,7 +179,7 @@ async fn a_rate_limited_whole_detour_is_answered_on_the_sessions_model() {
     assert!(s.routed.is_none(), "{:?}", s.routed);
     assert_eq!(
         s.last_target.as_ref().map(|t| t.model.as_str()),
-        Some("claude-sonnet-5-5")
+        Some(SONNET)
     );
 }
 

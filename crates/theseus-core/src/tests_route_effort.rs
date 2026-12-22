@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use theseus_judge::fake::{FakeJev, FakeMode, Scripted as Jev};
 
 use crate::provider::Scripted;
+use crate::routing::model::OPUS;
 use crate::tests_route::{decided, mode, rig, turn, until_late};
 
 /// Jev's effort answer, scripted.
@@ -139,7 +140,7 @@ async fn a_late_verdict_carries_its_mode_and_never_its_effort() {
     jev.release();
     assert_eq!(next.profile, "opus", "the late verdict's mode");
     let req = &r.claude.requests()[1];
-    assert_eq!((req.model.as_str(), sent(req)), ("claude-opus-5-5", None));
+    assert_eq!((req.model.as_str(), sent(req)), (OPUS, None));
     let d = &decided(&r.core.store)[1];
     assert_eq!(
         row(d),

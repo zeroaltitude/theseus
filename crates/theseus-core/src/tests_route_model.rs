@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use theseus_judge::fake::FakeJev;
 
+use crate::routing::model::OPUS;
 use crate::telemetry::tests::Receiver;
 use crate::telemetry::{Telemetry, TelemetryConfig};
 use crate::tests_route::{mode, rig_parts};
@@ -111,7 +112,7 @@ async fn a_failed_routed_turn_is_counted_under_the_model_it_ran_on() {
     )
     .await;
     assert_eq!(e.code, theseus_protocol::error_code::PROVIDER, "{e:?}");
-    assert_eq!(r.claude.requests()[0].model, "claude-opus-5-5");
+    assert_eq!(r.claude.requests()[0].model, OPUS);
     assert!(r.core.telemetry().flush(Duration::from_secs(10)).await);
     let failed: Vec<_> = turns(&rx)
         .into_iter()
@@ -119,7 +120,7 @@ async fn a_failed_routed_turn_is_counted_under_the_model_it_ran_on() {
         .collect();
     assert_eq!(failed.len(), 1, "{failed:#?}");
     assert_eq!(failed[0]["theseus.profile"], "opus", "{failed:#?}");
-    assert_eq!(failed[0]["gen_ai.request.model"], "claude-opus-5-5");
+    assert_eq!(failed[0]["gen_ai.request.model"], OPUS);
     let errors = rx.at("/v1/metrics");
     let body = errors.last().unwrap().body.to_string();
     assert!(

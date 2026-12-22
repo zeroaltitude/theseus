@@ -8,6 +8,7 @@ use std::time::Duration;
 use theseus_judge::fake::FakeJev;
 use theseus_protocol::TurnSubmitResult;
 
+use crate::routing::model::{OPUS, SONNET};
 use crate::tests_route::{decided, rig, session, turn};
 use crate::tests_route_open::says;
 
@@ -81,10 +82,7 @@ async fn an_idle_session_moved_to_opus_goes_back_to_its_own_base_on_an_unsure_an
         .iter()
         .map(|q| q.model.clone())
         .collect();
-    assert_eq!(
-        models,
-        ["claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]
-    );
+    assert_eq!(models, [OPUS, OPUS, SONNET]);
 }
 
 /// A cold cache waits for no agreeing turn. Every switch holds here (`cold_switch_tokens = 1`): warm, a pick of

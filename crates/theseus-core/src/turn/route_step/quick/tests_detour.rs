@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::tests::says;
 use crate::provider::{FakeProvider, Scripted};
+use crate::routing::model::SONNET;
 use crate::routing::model::{PER_MINUTE, TOO_BIG};
 use crate::tests_route::{decided, rig_parts, session, turn, Rig};
 use crate::turn::route_step::Weight;
@@ -122,7 +123,7 @@ async fn a_hi_on_a_long_warm_dm_is_a_one_turn_detour_to_gpt_oss() {
     )
     .await;
     let sid = first.session_id.clone();
-    assert_eq!(first.model, "claude-sonnet-5-5");
+    assert_eq!(first.model, SONNET);
 
     says(&jev, "gpt_oss", "no_tools", "none");
     let hi = turn(&r.core, Some(&sid), "hi", None).await;
@@ -155,10 +156,7 @@ async fn a_hi_on_a_long_warm_dm_is_a_one_turn_detour_to_gpt_oss() {
 
     says(&jev, "parent", "needs_tools", "much");
     let next = turn(&r.core, Some(&sid), "And which keeper signs it?", None).await;
-    assert_eq!(
-        next.model, "claude-sonnet-5-5",
-        "the next message starts on Sonnet"
-    );
+    assert_eq!(next.model, SONNET, "the next message starts on Sonnet");
     assert_eq!(cerebras.requests().len(), 1);
 }
 
@@ -265,7 +263,7 @@ async fn a_rate_limit_on_the_plan_says_its_minute_was_spent() {
         None
     );
     assert_eq!(
-        runner.minute_spent_words("claude-sonnet-5-5", &failure("rate_limited")),
+        runner.minute_spent_words(SONNET, &failure("rate_limited")),
         None
     );
 }

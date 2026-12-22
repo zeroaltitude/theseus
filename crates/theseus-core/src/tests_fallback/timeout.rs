@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::provider::{ProviderError, TimeoutPhase};
+use crate::routing::model::{OPUS, SONNET};
 
 fn cut(phase: TimeoutPhase) -> Scripted {
     Scripted::Fail(ProviderError::Timeout {
@@ -32,7 +33,7 @@ async fn a_whole_call_timeout_goes_to_the_fallback_and_finishes() {
     assert_eq!(
         res.fallback,
         Some(TurnFallback {
-            from: "claude-sonnet-5-5".into(),
+            from: SONNET.into(),
             to: "claude-sonnet-5".into(),
             category: Some("timeout".into()),
             answered: true,
@@ -44,13 +45,13 @@ async fn a_whole_call_timeout_goes_to_the_fallback_and_finishes() {
     let reqs = r.fake.requests();
     assert_eq!(
         reqs.iter().map(|q| q.model.as_str()).collect::<Vec<_>>(),
-        ["claude-sonnet-5-5", "claude-sonnet-5"]
+        [SONNET, "claude-sonnet-5"]
     );
     let switch = rows(&r.core, &sid, "provider.fallback");
     assert_eq!(
         switch,
         [
-            json!({"from": "claude-sonnet-5-5", "to": "claude-sonnet-5", "category": "timeout",
+            json!({"from": SONNET, "to": "claude-sonnet-5", "category": "timeout",
                 "loop": 0, "refused": null, "n": 1, "latched": true})
         ]
     );
@@ -78,7 +79,7 @@ async fn a_timeout_on_the_fallback_too_ends_the_turn_and_never_chains() {
     let sid = bound_session(&r.core);
     let res = try_turn(&r.core, &sid, None).await;
     let models: Vec<String> = r.fake.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(models, ["claude-sonnet-5-5", "claude-sonnet-5"], "{res:?}");
+    assert_eq!(models, [SONNET, "claude-sonnet-5"], "{res:?}");
     assert!(res.is_err(), "the turn fails: {res:?}");
     assert_eq!(rows(&r.core, &sid, "provider.fallback").len(), 1);
     assert_eq!(rows(&r.core, &sid, "turn.failed").len(), 1);
@@ -89,14 +90,11 @@ async fn no_fallback_named_the_one_same_model_retry_stands() {
     // Opus 5.5 names none.
     let r = rig(vec![cut(TimeoutPhase::Total), Scripted::text("Four.")]);
     let sid = bound_session(&r.core);
-    let res = turn(&r.core, &sid, Some("claude-opus-5-5")).await;
-    assert_eq!(
-        (res.output.as_str(), res.model.as_str()),
-        ("Four.", "claude-opus-5-5")
-    );
+    let res = turn(&r.core, &sid, Some(OPUS)).await;
+    assert_eq!((res.output.as_str(), res.model.as_str()), ("Four.", OPUS));
     assert!(res.fallback.is_none());
     let models: Vec<String> = r.fake.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(models, ["claude-opus-5-5", "claude-opus-5-5"]);
+    assert_eq!(models, [OPUS, OPUS]);
     assert!(rows(&r.core, &sid, "provider.fallback").is_empty());
 }
 
@@ -107,7 +105,7 @@ async fn a_stream_idle_cut_does_not_switch_models() {
     let res = turn(&r.core, &sid, None).await;
     assert!(res.fallback.is_none(), "{res:?}");
     let models: Vec<String> = r.fake.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(models, ["claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    assert_eq!(models, [SONNET, SONNET]);
     assert!(rows(&r.core, &sid, "provider.fallback").is_empty());
 }
 

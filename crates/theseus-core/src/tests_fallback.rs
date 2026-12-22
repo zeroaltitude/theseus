@@ -15,11 +15,12 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use theseus_kernel::{micros_to_usd, Execution};
-use theseus_protocol::route::TurnFallback;
+use theseus_protocol::route::{model_name, TurnFallback};
 use theseus_protocol::{SessionKind, TurnSubmitResult};
 
 use crate::bus::EventSink;
 use crate::provider::{FakeProvider, ProviderRequest, Scripted};
+use crate::routing::model::{OPUS, SONNET};
 use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::test_support::session_rows_1k as rows;
@@ -180,7 +181,7 @@ async fn a_refusal_on_sonnet_5_5_is_answered_by_sonnet_5_with_its_row_and_line()
         ("claude-sonnet-5", "sonnet")
     );
     let fell = TurnFallback {
-        from: "claude-sonnet-5-5".into(),
+        from: SONNET.into(),
         to: "claude-sonnet-5".into(),
         category: Some("cyber".into()),
         answered: true,
@@ -193,14 +194,17 @@ async fn a_refusal_on_sonnet_5_5_is_answered_by_sonnet_5_with_its_row_and_line()
         fell.line(&res.stop_reason),
         // `cyber` latches, but the turn ended on that one answer, so there
         // was nothing to stay for: the line is the one it has always been.
-        "Sonnet 5.5 declined (cyber); Sonnet 5 answered."
+        format!(
+            "{} declined (cyber); Sonnet 5 answered.",
+            model_name(SONNET)
+        )
     );
     // The same request, on the fallback: only the model differs.
     let reqs = r.fake.requests();
     assert_eq!(reqs.len(), 2);
     assert_eq!(
         (reqs[0].model.as_str(), reqs[1].model.as_str()),
-        ("claude-sonnet-5-5", "claude-sonnet-5")
+        (SONNET, "claude-sonnet-5")
     );
     assert_eq!(body(&reqs[1]), body(&reqs[0]));
     let sent = serde_json::to_string(&reqs[1].messages).unwrap();
@@ -214,7 +218,7 @@ async fn a_refusal_on_sonnet_5_5_is_answered_by_sonnet_5_with_its_row_and_line()
     let refused_node = &switch[0]["refused"];
     assert_eq!(
         switch[0],
-        json!({"from": "claude-sonnet-5-5", "to": "claude-sonnet-5", "category": "cyber", "loop": 0, "refused": refused_node,
+        json!({"from": SONNET, "to": "claude-sonnet-5", "category": "cyber", "loop": 0, "refused": refused_node,
                "n": 1, "latched": true})
     );
     assert_eq!(rows(&r.core, &sid, "provider.refusal").len(), 1);
@@ -240,8 +244,7 @@ async fn the_fallbacks_call_is_spent_and_reserved_as_its_own_and_the_session_kee
     let calls = rows(&r.core, &sid, "provider.call");
     assert_eq!(calls.len(), 2);
     let usage = |i: usize| serde_json::from_value(calls[i]["usage"].clone()).unwrap();
-    let want = priced(&r.core, "claude-sonnet-5-5", &usage(0))
-        + priced(&r.core, "claude-sonnet-5", &usage(1));
+    let want = priced(&r.core, SONNET, &usage(0)) + priced(&r.core, "claude-sonnet-5", &usage(1));
     assert!(
         (res.cost_usd.unwrap() - want).abs() < 1e-9,
         "{res:?} {want}"
@@ -267,12 +270,9 @@ async fn the_fallbacks_call_is_spent_and_reserved_as_its_own_and_the_session_kee
     // its request the fallback's extended, the refused answer left out by
     // the rule alone.
     let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    assert_eq!(rec.last_target.unwrap().model, "claude-sonnet-5-5");
+    assert_eq!(rec.last_target.unwrap().model, SONNET);
     let next = turn(&r.core, &sid, None).await;
-    assert_eq!(
-        (next.model.as_str(), next.fallback),
-        ("claude-sonnet-5-5", None)
-    );
+    assert_eq!((next.model.as_str(), next.fallback), (SONNET, None));
     let reqs = r.fake.requests();
     // The view builds the next turn's request afresh (issue 44): the earlier exchange is laid in its window,
     // its question once, rather than the earlier request extended; and this turn asks it again (every turn of
@@ -311,7 +311,10 @@ async fn a_refusal_on_both_ends_the_turn_as_a_refusal_and_never_chains() {
     assert!(!fell.answered);
     assert_eq!(
         fell.line(&res.stop_reason),
-        "Sonnet 5.5 declined (cyber), and so did Sonnet 5."
+        format!(
+            "{} declined (cyber), and so did Sonnet 5.",
+            model_name(SONNET)
+        )
     );
     assert_eq!(rows(&r.core, &sid, "provider.fallback").len(), 1);
     assert_eq!(rows(&r.core, &sid, "provider.refusal").len(), 2);
@@ -322,10 +325,10 @@ async fn a_model_without_a_fallback_or_with_the_providers_own_refuses_as_before(
     // Opus 5.5 names none.
     let r = rig(vec![refused("cyber"), Scripted::text("never sent")]);
     let sid = bound_session(&r.core);
-    let res = turn(&r.core, &sid, Some("claude-opus-5-5")).await;
+    let res = turn(&r.core, &sid, Some(OPUS)).await;
     assert_eq!(
         (res.stop_reason.as_str(), res.model.as_str()),
-        ("refusal", "claude-opus-5-5")
+        ("refusal", OPUS)
     );
     assert_eq!(r.fake.requests().len(), 1);
     assert!(res.fallback.is_none());
@@ -359,7 +362,7 @@ async fn the_switch_off_lets_a_refusal_end_its_turn() {
     let res = turn(&r.core, &sid, None).await;
     assert_eq!(
         (res.stop_reason.as_str(), res.model.as_str()),
-        ("refusal", "claude-sonnet-5-5")
+        ("refusal", SONNET)
     );
     assert_eq!(r.fake.requests().len(), 1);
     assert!(res.fallback.is_none());
@@ -395,12 +398,7 @@ async fn after_a_call_the_fallbacks_requests_keep_both_models_thinking_and_exten
     let models: Vec<&str> = reqs.iter().map(|q| q.model.as_str()).collect();
     assert_eq!(
         models,
-        [
-            "claude-sonnet-5-5",
-            "claude-sonnet-5-5",
-            "claude-sonnet-5",
-            "claude-sonnet-5"
-        ]
+        [SONNET, SONNET, "claude-sonnet-5", "claude-sonnet-5"]
     );
     assert_eq!(
         body(&reqs[2]),
@@ -441,15 +439,7 @@ async fn a_refusal_sends_one_request_to_the_fallback_and_the_next_goes_back() {
     assert!(res.output.ends_with("Four."), "{}", res.output);
     assert_eq!(res.loops, 4, "{res:?}");
     let models: Vec<String> = r.fake.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(
-        models,
-        [
-            "claude-sonnet-5-5",
-            "claude-sonnet-5-5",
-            "claude-sonnet-5",
-            "claude-sonnet-5-5"
-        ]
-    );
+    assert_eq!(models, [SONNET, SONNET, "claude-sonnet-5", SONNET]);
 }
 
 /// A script's tool call, every one of them the same read.
@@ -465,7 +455,7 @@ fn models(r: &Rig) -> Vec<String> {
     r.fake.requests().iter().map(|q| q.model.clone()).collect()
 }
 
-const ROUTED: &str = "claude-sonnet-5-5";
+const ROUTED: &str = SONNET;
 const FALLBACK: &str = "claude-sonnet-5";
 
 /// Three refusals with no routed answer between them (theseus-wf482): the
@@ -612,7 +602,7 @@ async fn the_return_keeps_the_cached_prefix_and_the_routed_output_cap() {
         ],
         |c| {
             c.catalog.insert(
-                "claude-opus-5-5".into(),
+                OPUS.into(),
                 crate::catalog::CatalogRow {
                     refusal_fallback_model: Some("claude-haiku-4-5".into()),
                     ..Default::default()
@@ -622,19 +612,11 @@ async fn the_return_keeps_the_cached_prefix_and_the_routed_output_cap() {
         },
     );
     let sid = bound_session(&r.core);
-    let res = turn(&r.core, &sid, Some("claude-opus-5-5")).await;
+    let res = turn(&r.core, &sid, Some(OPUS)).await;
     assert_eq!(res.loops, 4, "{res:?}");
     let reqs = r.fake.requests();
     let named: Vec<&str> = reqs.iter().map(|q| q.model.as_str()).collect();
-    assert_eq!(
-        named,
-        [
-            "claude-opus-5-5",
-            "claude-opus-5-5",
-            "claude-haiku-4-5",
-            "claude-opus-5-5"
-        ]
-    );
+    assert_eq!(named, [OPUS, OPUS, "claude-haiku-4-5", OPUS]);
     // The output cap: Haiku's on its one request, the routed model's again.
     assert_eq!(reqs[2].max_tokens, 64_000);
     assert_ne!(reqs[0].max_tokens, 64_000, "the routed cap differs");
@@ -703,7 +685,10 @@ async fn the_ledger_rows_say_each_fallback_answer() {
     assert_eq!(res.fallback.as_ref(), Some(&fell));
     assert_eq!(
         fell.line(&res.stop_reason),
-        "Sonnet 5.5 declined (reasoning_extraction) twice; Sonnet 5 answered twice."
+        format!(
+            "{} declined (reasoning_extraction) twice; Sonnet 5 answered twice.",
+            model_name(SONNET)
+        )
     );
     let ended = rows(&r.core, &sid, "turn.ended");
     assert_eq!(ended[0]["fallback"], json!(fell), "{ended:?}");
@@ -719,7 +704,7 @@ async fn a_fallbacks_request_is_one_its_model_takes_and_carries_no_fallback_of_i
         let to = to.to_string();
         rig_with(vec![refused("cyber"), Scripted::text("Four.")], move |c| {
             c.catalog.insert(
-                "claude-opus-5-5".into(),
+                OPUS.into(),
                 crate::catalog::CatalogRow {
                     refusal_fallback_model: Some(to),
                     ..Default::default()
@@ -729,7 +714,7 @@ async fn a_fallbacks_request_is_one_its_model_takes_and_carries_no_fallback_of_i
     };
     let r = naming("claude-haiku-4-5");
     let sid = bound_session(&r.core);
-    let res = turn(&r.core, &sid, Some("claude-opus-5-5")).await;
+    let res = turn(&r.core, &sid, Some(OPUS)).await;
     assert_eq!(
         (res.output.as_str(), res.model.as_str()),
         ("Four.", "claude-haiku-4-5")
@@ -743,7 +728,7 @@ async fn a_fallbacks_request_is_one_its_model_takes_and_carries_no_fallback_of_i
     assert_eq!(reqs[1].messages, reqs[0].messages);
     let r = naming("claude-opus-5");
     let sid = bound_session(&r.core);
-    let res = turn(&r.core, &sid, Some("claude-opus-5-5")).await;
+    let res = turn(&r.core, &sid, Some(OPUS)).await;
     assert_eq!(res.model, "claude-opus-5");
     let reqs = r.fake.requests();
     assert_eq!(reqs.len(), 2);

@@ -19,6 +19,7 @@ use theseus_judge::fake::FakeJev;
 use theseus_protocol::TurnSubmitResult;
 
 use crate::provider::FakeProvider;
+use crate::routing::model::OPUS;
 use crate::telemetry::tests::Receiver;
 use crate::telemetry::{Telemetry, TelemetryConfig};
 use crate::tests_act_open::act_open;
@@ -100,10 +101,10 @@ async fn a_routed_turns_metrics_name_the_model_it_ran_on() {
     says(&jev, "opus", "high", 0.95);
     let hard = submit("Weigh two designs for a crash-safe write-ahead log.").await;
     assert_eq!(hard.route.as_ref().unwrap().reason, "verdict");
-    assert_eq!(r.claude.requests()[0].model, "claude-opus-5-5");
+    assert_eq!(r.claude.requests()[0].model, OPUS);
     assert_eq!(
         root(&hard),
-        ("opus".into(), "anthropic".into(), "claude-opus-5-5".into())
+        ("opus".into(), "anthropic".into(), OPUS.into())
     );
     says(&jev, "deepseek_flash", "low", 0.95);
     let thanks = submit("thank you!").await;
@@ -127,10 +128,7 @@ async fn a_routed_turns_metrics_name_the_model_it_ran_on() {
             p[0]["gen_ai.request.model"].clone(),
         )
     };
-    assert_eq!(
-        named("opus"),
-        ("anthropic".into(), "claude-opus-5-5".into())
-    );
+    assert_eq!(named("opus"), ("anthropic".into(), OPUS.into()));
     assert_eq!(
         named("dsflash"),
         ("deepseek".into(), "deepseek-flash".into())

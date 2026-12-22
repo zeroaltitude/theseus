@@ -7,6 +7,7 @@ use theseus_judge::fake::FakeJev;
 use super::tests::{rig, says};
 use crate::provider::{ProviderRequest, Scripted};
 use crate::routing::model::PER_MINUTE;
+use crate::routing::model::SONNET;
 use crate::tests_route::{rig_parts, turn};
 use crate::tool_allow::READS;
 use crate::turn::route_step::Weight;
@@ -42,7 +43,7 @@ async fn a_reply_that_only_reads_on_a_cold_stay_is_offered_the_read_set() {
     let (r, _) = rig(&jev, Some("paygo"), vec![]);
     turn(&r.core, None, "Show me the README.", None).await;
     let sent = r.claude.requests();
-    assert_eq!(sent[0].model, "claude-sonnet-5-5");
+    assert_eq!(sent[0].model, SONNET);
     assert_eq!(names(&sent[0]), READ_WIRES);
 
     let jev = FakeJev::start().unwrap();
@@ -143,7 +144,7 @@ async fn a_broader_pick_weighs_more_and_tools_are_weighed_as_json() {
     let (r, _) = rig(&jev, None, vec![]);
     let runner = &r.core.runner;
     let sonnet = r.core.cfg.all_profiles()["sonnet"].clone();
-    let claude = crate::catalog::TokenRates::of("claude-sonnet-5-5");
+    let claude = crate::catalog::TokenRates::of(SONNET);
     let narrowed = Weight {
         upper: 10_000,
         plain: 10_000,

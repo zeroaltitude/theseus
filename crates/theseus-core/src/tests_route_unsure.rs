@@ -6,6 +6,7 @@
 use theseus_judge::fake::FakeJev;
 use theseus_protocol::TurnSubmitResult;
 
+use crate::routing::model::SONNET;
 use crate::tests_route::{decided, rig, session, turn};
 use crate::tests_route_open::says;
 
@@ -76,7 +77,7 @@ async fn an_unsure_answer_after_a_trivial_move_to_haiku_goes_back_up_to_sonnet()
     let reqs = r.claude.requests();
     assert_eq!(
         reqs.iter().map(|q| q.model.as_str()).collect::<Vec<_>>(),
-        ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]
+        ["claude-haiku-5-5", SONNET, SONNET]
     );
 }
 
@@ -201,7 +202,7 @@ async fn an_unsure_checkpoint_takes_a_conversation_moved_to_haiku_up_to_its_own_
     // The turn starts on Haiku and goes up to Sonnet at the unsure checkpoint. (A later checkpoint on another
     // trigger gets this rig's default answer, a confident Haiku, which may move it back: that is a named model.)
     let models: Vec<String> = claude.requests().iter().map(|r| r.model.clone()).collect();
-    let up = models.iter().position(|m| m == "claude-sonnet-5-5");
+    let up = models.iter().position(|m| m == SONNET);
     assert!(
         up.is_some_and(|i| i > 0 && models[..i].iter().all(|m| m == "claude-haiku-5-5")),
         "{models:?}"

@@ -15,6 +15,7 @@ use crate::compiler::BETA_TURN_EFFORT;
 use crate::config::Effort;
 use crate::provider::ProviderRequest;
 use crate::routing::effort::{name, sticky};
+use crate::routing::model::SONNET;
 use crate::tests_route::{decided, mode, rig, turn, Rig};
 use crate::tests_turn_effort_open::carries;
 use crate::Config;
@@ -41,7 +42,7 @@ fn no_per_message(c: &mut Config) {
         per_message_effort: Some(false),
         ..Default::default()
     };
-    c.catalog.extend([("claude-sonnet-5-5".to_string(), row)]);
+    c.catalog.extend([(SONNET.to_string(), row)]);
 }
 
 /// `talk_on` with Sonnet 5.5 taking no per-message effort.
@@ -120,7 +121,7 @@ fn keeps(earlier: &ProviderRequest, later: &ProviderRequest) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sticky_effort_holds_a_one_level_change_on_a_long_conversation() {
     let (_r, reqs, rows, _) = talk(&["medium", "high"], long).await;
-    assert_eq!(reqs[0].model, "claude-sonnet-5-5");
+    assert_eq!(reqs[0].model, SONNET);
     assert_eq!(
         top(&reqs[0]).as_deref(),
         Some("medium"),
@@ -242,7 +243,7 @@ async fn per_message_effort_is_catalog_data() {
     );
     // The same turn with the row turned off: the level is the top-level one.
     let (_r, reqs, _, _) = talk_on(&["low"], |c| {
-        c.catalog.extend([flip("claude-sonnet-5-5", false)]);
+        c.catalog.extend([flip(SONNET, false)]);
     })
     .await;
     assert!(!carries(&reqs[0]) && !reqs[0].betas.iter().any(|b| b == BETA_TURN_EFFORT));

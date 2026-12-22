@@ -886,7 +886,7 @@ async fn the_three_live_packs_are_adopted_once_after_serving() {
     let live = ["route.v24", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v24" => "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
+        "route.v24" => "decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

@@ -12,6 +12,7 @@ use super::sampler::{pick, Candidate, PER_CELL};
 use super::tests::{asked, rig, rig_compare_only, script};
 use crate::fact::own_bench::RouteReplayJudged;
 use crate::provider::FakeProvider;
+use crate::routing::model::SONNET;
 use crate::tests_recall::{session, turn, Rig, PIER};
 
 fn cand(turn: &str, model: &str, effort: &str, at_ms: u64) -> Candidate {
@@ -119,11 +120,7 @@ async fn the_sampler_replays_a_cells_turns_one_rung_down_and_judges_each() {
     assert_eq!(judged_rows(&r).len(), 4);
     // And the report reads them.
     let rep = r.core.route_report_now(true, now()).unwrap();
-    let cell = rep
-        .cells
-        .iter()
-        .find(|c| c.model == "claude-sonnet-5-5")
-        .unwrap();
+    let cell = rep.cells.iter().find(|c| c.model == SONNET).unwrap();
     assert_eq!((cell.turns, cell.replayed, cell.matched), (4, 4, 4));
     assert_eq!(
         cell.rung_down.as_deref().map(|p| p.starts_with("haiku")),
@@ -180,7 +177,7 @@ async fn a_day_that_spent_its_cap_replays_nothing() {
         .record(&RouteReplayJudged {
             session: &sid,
             turn: "trn_other",
-            from_model: "claude-sonnet-5-5",
+            from_model: SONNET,
             from_effort: "",
             to_profile: "haiku",
             to_model: "claude-haiku-5-5",
@@ -358,7 +355,7 @@ async fn the_report_reads_a_draft_from_the_ledger() {
         "task.draft",
         None,
         serde_json::json!({
-            "draft_model": "deepseek-flash", "review_model": "claude-sonnet-5-5",
+            "draft_model": "deepseek-flash", "review_model": SONNET,
             "draft_cost_usd": 0.05, "review_cost_usd": 0.25,
             "lines_changed": 40, "applied": true, "draft_outcome": "complete",
         }),

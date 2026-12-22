@@ -752,9 +752,12 @@ async fn a_cut_off_answer_whose_retry_the_days_line_refuses_is_the_template() {
     let probe = rig(Initiative::Chatty, |_| {});
     let persona = probe.core.personas().persona_for(None, None);
     let reserve = |cap| {
-        let q = probe
-            .core
-            .initiative_request(&persona, &note_facts(), "claude-sonnet-5-5", cap);
+        let q = probe.core.initiative_request(
+            &persona,
+            &note_facts(),
+            crate::routing::model::SONNET,
+            cap,
+        );
         probe.core.audit_reserve(&q).unwrap()
     };
     let (first, retry) = (reserve(MAX_TOKENS), reserve(RETRY_MAX_TOKENS));
@@ -798,11 +801,25 @@ async fn a_cut_off_answer_is_retried_with_more_room() {
     assert_eq!(spoke[0]["output_tokens"], 8);
 }
 
+/// On the current Sonnet, which always thinks (issue 149), the note's request says nothing of thinking, since every way
+/// to turn it off is a 400, and asks at the same cap.
+#[tokio::test]
+async fn the_current_sonnets_note_says_nothing_of_thinking() {
+    let r = rig(Initiative::Chatty, |_| {});
+    let spoken = r.core.initiative_speak(&note_facts()).await;
+    assert!(spoken.voiced, "{spoken:?}");
+    let reqs = r.model.requests.lock().unwrap();
+    assert_eq!(reqs[0].model, crate::routing::model::SONNET);
+    assert_eq!(reqs[0].thinking, None);
+    assert!(reqs[0].body().get("thinking").is_none());
+    assert_eq!(reqs[0].max_tokens, crate::initiative::speak::MAX_TOKENS);
+}
+
 /// The note's request turns thinking off (Sonnet 5.5's `between_tools`, its
 /// `disabled` being a 400) and leaves room past two sentences.
 #[tokio::test]
 async fn the_notes_request_turns_thinking_off_at_a_roomy_cap() {
-    let r = rig(Initiative::Chatty, |_| {});
+    let r = rig(Initiative::Chatty, crate::test_support::on_sonnet_5_5);
     let spoken = r.core.initiative_speak(&note_facts()).await;
     assert!(spoken.voiced, "{spoken:?}");
     let reqs = r.model.requests.lock().unwrap();

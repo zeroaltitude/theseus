@@ -13,6 +13,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use theseus_kernel::ExecState;
 
 use crate::provider::{FakeProvider, Scripted};
+use crate::routing::model::{OPUS, SONNET};
 use crate::session::{SessionRecord, TargetRef};
 use crate::test_support::until_event;
 use crate::tests_route::{decided, mode, rig_parts, Rig};
@@ -201,8 +202,8 @@ impl Task {
             .iter()
             .map(|r| match r.model.as_str() {
                 "claude-haiku-5-5" => "haiku",
-                "claude-sonnet-5-5" => "sonnet",
-                "claude-opus-5-5" => "opus",
+                SONNET => "sonnet",
+                OPUS => "opus",
                 "claude-fable-5-2" => "fable",
                 _ => "other",
             })

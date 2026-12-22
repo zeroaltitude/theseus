@@ -1,6 +1,6 @@
 # Issue 115, route.v16's mark cases: invented words only, labelled by the builder (Tabitha/Claude) by route.v16's own
 # model descriptions. Since issue 119 the file declared route.v17, since issue 120 route.v19, and since issue 131 route.v20, route.v21, route.v22 and then (issue 132) route.v23 and (issue 149) route.v24, each offering route.v16's
-# options; no mark or label moved. Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
+# options; no mark or label moved (since route.v24 the states name the 5.6 models, as the daemon now runs them). Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
 # line (true = in focus). The marks decide: a hard subject left behind does not raise a light message, and a hard
 # subject returned to counts wherever it was said.
 pack = "route.v24"
@@ -11,7 +11,7 @@ place = "dm"
 restricted_models = "allowed"
 price_period = "off_peak"
 est_tokens = 40000
-last_reply_model = "claude-sonnet-5-5"
+last_reply_model = "claude-sonnet-5-6"
 switch_cost = "about_the_same"
 
 [[case]]
@@ -57,8 +57,8 @@ everywhere_focus = [true]
 id = "M4"
 message = "cheers!"
 model = "haiku"
-current_model = "claude-opus-5-5"
-last_reply_model = "claude-opus-5-5"
+current_model = "claude-opus-5-6"
+last_reply_model = "claude-opus-5-6"
 why = "new: a thanks that continues no work; the hard migration earlier is not this message's work"
 focus = "new"
 here = [
@@ -106,8 +106,8 @@ everywhere_focus = [false]
 id = "M8"
 message = "and the Sunday hours?"
 model = "haiku"
-current_model = "claude-opus-5-5"
-last_reply_model = "claude-opus-5-5"
+current_model = "claude-opus-5-6"
+last_reply_model = "claude-opus-5-6"
 why = "maintain on a shop's opening hours; the earlier design question in this conversation is another subject, background"
 focus = "maintain"
 here = [
@@ -153,8 +153,8 @@ everywhere_focus = [true]
 id = "H1"
 message = "and is it open on bank holidays?"
 model = "haiku"
-current_model = "claude-opus-5-5"
-last_reply_model = "claude-opus-5-5"
+current_model = "claude-opus-5-6"
+last_reply_model = "claude-opus-5-6"
 why = "maintain on a pool's opening times; the unsolved data race earlier here is another subject, background"
 focus = "maintain"
 here = [
@@ -179,8 +179,8 @@ here_focus = [true, false]
 id = "H3"
 message = "lovely, thank you"
 model = "haiku"
-current_model = "claude-opus-5-5"
-last_reply_model = "claude-opus-5-5"
+current_model = "claude-opus-5-6"
+last_reply_model = "claude-opus-5-6"
 why = "new: a thanks that continues no work; the hard review in another place and the design here are background"
 focus = "new"
 here = [

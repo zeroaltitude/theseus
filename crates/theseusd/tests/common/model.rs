@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 /// The model name the stand-in answers as when a request names none: the
 /// template's live profile's.
-const MODEL: &str = "claude-sonnet-5-5";
+const MODEL: &str = theseus_core::routing::model::SONNET;
 
 /// Tool calls for a prompt: each a tool's wire name (`proc_run`) and its input.
 pub type Calls = dyn Fn(&str) -> Vec<(&'static str, Value)> + Send + Sync;

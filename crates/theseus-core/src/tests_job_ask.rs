@@ -17,6 +17,7 @@ use theseus_judge::Pack;
 
 use crate::job_model::{Choice, How, Site, Why};
 use crate::provider::FakeProvider;
+use crate::routing::model::OPUS;
 use crate::tests_route::{rig_parts, Rig};
 
 const PACK: &str = include_str!("judge/tests_job_pack.toml");
@@ -112,7 +113,7 @@ async fn an_unset_key_asks_jev_through_the_job_builder() {
         choice,
         Choice::Model {
             provider: "anthropic".into(),
-            model: "claude-opus-5-5".into()
+            model: OPUS.into()
         }
     );
     assert_eq!(jev.connections(), 1);

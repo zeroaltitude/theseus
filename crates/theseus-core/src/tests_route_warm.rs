@@ -15,6 +15,7 @@ use theseus_protocol::{SessionKind, TurnSubmitResult};
 use crate::catalog::{CatalogRow, LongPrompt};
 use crate::config::{CacheTtl, Effort};
 use crate::provider::{ProviderError, ProviderRequest, Scripted};
+use crate::routing::model::{OPUS, SONNET};
 use crate::session::SessionRecord;
 use crate::tests_judge::texts;
 use crate::tests_route::{rig, try_turn_attached, turn, until_late};
@@ -68,10 +69,7 @@ async fn a_warm_opus_session_at_max_moves_to_haiku_at_low() {
     let two = turn(&r.core, Some(&one.session_id), "Thanks. Is that all?", None).await;
     assert_eq!(two.profile, "haiku", "{:?}", two.route);
     let reqs = r.claude.requests();
-    assert_eq!(
-        (reqs[0].model.as_str(), top(&reqs[0])),
-        ("claude-opus-5-5", Some("max"))
-    );
+    assert_eq!((reqs[0].model.as_str(), top(&reqs[0])), (OPUS, Some("max")));
     assert_eq!(
         (reqs[1].model.as_str(), top(&reqs[1])),
         ("claude-haiku-5-5", Some("low"))
@@ -106,7 +104,7 @@ async fn a_warm_opus_session_at_one_level_stays_on_its_cache() {
     let reqs = r.claude.requests();
     assert_eq!(
         (reqs[1].model.as_str(), top(&reqs[1])),
-        ("claude-opus-5-5", Some("high"))
+        (OPUS, Some("high"))
     );
 }
 
@@ -157,7 +155,7 @@ async fn a_change_of_the_top_level_on_the_warm_model_is_not_kept() {
     let reqs = r.claude.requests();
     assert_eq!(
         (reqs[0].model.as_str(), top(&reqs[0])),
-        ("claude-sonnet-5-5", Some("max"))
+        (SONNET, Some("max"))
     );
     assert_eq!(reqs[1].model, "claude-haiku-5-5");
 }
@@ -198,11 +196,7 @@ async fn a_carried_cheap_pick_is_weighed_against_the_warm_cache() {
         "{:?}",
         three.route
     );
-    assert!(r
-        .claude
-        .requests()
-        .iter()
-        .all(|q| q.model == "claude-sonnet-5-5"));
+    assert!(r.claude.requests().iter().all(|q| q.model == SONNET));
 }
 
 /// The cache is not where the turn's base is: a pinned Opus turn, then an
@@ -261,7 +255,7 @@ async fn a_session_whose_request_failed_is_warm_on_nothing() {
     );
     let asked = r.claude.requests();
     assert!(
-        !asked.is_empty() && asked.iter().all(|q| q.model == "claude-sonnet-5-5"),
+        !asked.is_empty() && asked.iter().all(|q| q.model == SONNET),
         "{:?}",
         asked.iter().map(|q| q.model.clone()).collect::<Vec<_>>()
     );
@@ -306,8 +300,8 @@ fn the_facts_read_each_models_own_cache_lifetime() {
             "[profiles.fable52]\ncache_ttl = \"5m\"\n",
         ),
     ]);
-    assert_eq!(t.of(Some("claude-opus-5-5")), five, "its own 5m under 1h");
-    assert_eq!(t.of(Some("claude-sonnet-5-5")), hour, "inherited");
+    assert_eq!(t.of(Some(OPUS)), five, "its own 5m under 1h");
+    assert_eq!(t.of(Some(SONNET)), hour, "inherited");
     assert_eq!(
         t.of(Some("claude-fable-5-2")),
         five,
@@ -317,7 +311,7 @@ fn the_facts_read_each_models_own_cache_lifetime() {
     assert_eq!(t.of(None), hour);
     let t = table(&[]);
     assert_eq!(t.of(Some("claude-haiku-5-5")), hour, "its own 1h under 5m");
-    assert_eq!(t.of(Some("claude-opus-5-5")), five);
+    assert_eq!(t.of(Some(OPUS)), five);
 }
 
 /// The daemon sets the facts' table from its own config: the template's Haiku
@@ -332,7 +326,7 @@ async fn the_daemon_sets_the_facts_lifetimes_from_its_config() {
         CacheTtl::OneHour.ms()
     );
     assert_eq!(
-        judge.cache_ttl_for(Some("claude-sonnet-5-5")),
+        judge.cache_ttl_for(Some(SONNET)),
         CacheTtl::FiveMinutes.ms()
     );
     // A task's conversation is cached for five minutes whatever its profile

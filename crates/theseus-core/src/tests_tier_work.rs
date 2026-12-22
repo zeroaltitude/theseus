@@ -20,6 +20,7 @@ use serde_json::Value;
 use theseus_judge::fake::{FakeJev, FakeMode, Scripted as Jev};
 use theseus_protocol::context::ContextExplainParams;
 
+use crate::routing::model::{OPUS, SONNET};
 use crate::tests_act_open::act_open;
 use crate::tests_injection_tiers::tiered;
 use crate::tests_route::{decided, turn, Rig};
@@ -122,7 +123,7 @@ async fn admitted_at(pick: &str, label: &str) -> Value {
             // Off by default since issue 137 (Jev picks tools, `tools.v1`); this rig admits by the families
             // judgment, turned on.
             c.tools.defer.judge_families = true;
-            for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
+            for model in [SONNET, OPUS] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }
         },
@@ -237,7 +238,7 @@ async fn admitted_late(label: &str) -> (Value, Value) {
             // The standing tasks a private place admitted until issue 137: the room past the budget this test was
             // measured in, where the ordinary ceiling refuses a named family the deep one admits.
             c.tools.defer.always_admitted_private = vec!["tasks".into()];
-            for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
+            for model in [SONNET, OPUS] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }
         },
@@ -330,7 +331,7 @@ async fn an_act_offered_at_a_second_settle_is_in_the_request_once() {
             c.context.files = vec![];
             c.routing.cold_switch_tokens = 1_000_000;
             c.tools.defer.judge_families = false;
-            for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
+            for model in [SONNET, OPUS] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }
             c.import.openclaw.state_dir = Some(state);

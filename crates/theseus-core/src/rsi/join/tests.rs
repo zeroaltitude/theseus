@@ -5,6 +5,7 @@
 //! key), stand-in tests (`tests/*.sh`, run with bash), and a seeded green
 //! self branch with its `self.branch.built` row, as self-pr leaves one.
 
+use crate::routing::model::OPUS;
 use crate::rsi::join::tests_publish::PassYes as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -490,7 +491,7 @@ pub(crate) const PROVED: &[(&str, &str)] = &[
     ("fix.txt", "fixed\n"),
     ("tests/fix.sh", "test -f fix.txt\n"),
 ];
-pub(crate) const SONNET: &str = "claude-sonnet-5-5";
+pub(crate) const SONNET: &str = crate::routing::model::SONNET;
 
 /// A green branch: reviewed by another model (the check turn itself, on
 /// fable), its planted revert failing as it should, joined to the remote's
@@ -1182,12 +1183,12 @@ async fn an_unset_reviewer_profile_asks_jev_and_reviews_on_its_pick() {
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.reviewed[0].1, "accept", "{pass:?}");
     let v = &r.rows("self.review.verdict")[0];
-    assert_eq!(v["model"], "claude-opus-5-5", "{v}");
+    assert_eq!(v["model"], OPUS, "{v}");
     let asks = reviewer_asks(&jev);
     assert_eq!(asks.len(), 1, "one ask");
     // The state names the builder's model; no option is kept off by origin
     // (2026-11-21).
-    assert!(asks[0].contains("claude-sonnet-5-5"), "{}", asks[0]);
+    assert!(asks[0].contains(SONNET), "{}", asks[0]);
     assert!(
         !asks[0].contains("restricted_models") && !asks[0].contains("not_allowed"),
         "{}",
@@ -1204,7 +1205,7 @@ async fn a_set_reviewer_profile_asks_jev_nothing() {
     r.seed("trim-the-sails", PROVED, SONNET);
     r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     let v = &r.rows("self.review.verdict")[0];
-    assert_eq!(v["model"], "claude-opus-5-5", "{v}");
+    assert_eq!(v["model"], OPUS, "{v}");
     assert!(reviewer_asks(&jev).is_empty());
 }
 
@@ -1240,11 +1241,11 @@ async fn the_independence_rule_holds_when_both_sides_are_jevs_picks() {
     let jev = theseus_judge::fake::FakeJev::start().unwrap();
     crate::tests_job_ask::pick(&jev, "opus", 0.95);
     let r = rig_jev(&jev, None);
-    let (branch, _) = r.seed("trim-the-sails", PROVED, "claude-opus-5-5");
+    let (branch, _) = r.seed("trim-the-sails", PROVED, OPUS);
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.reviewed, [(branch, "refused".to_string())]);
     let v = &r.rows("self.review.verdict")[0];
-    assert_eq!(v["model"], "claude-opus-5-5", "{v}");
+    assert_eq!(v["model"], OPUS, "{v}");
     assert!(
         v["reasons"][0]
             .as_str()
@@ -1304,14 +1305,14 @@ async fn a_slow_jev_and_a_live_profile_that_built_the_branch_is_refused_not_hung
 /// A reviewer whose turn ended up on `ran`, whatever it was asked for: the case a routed turn or a
 /// refusal's fallback makes. It accepts, so a test can see whether the accept stood.
 struct Strays {
-    ran: &'static str,
+    ran: String,
     asks: std::sync::atomic::AtomicUsize,
 }
 
 impl Strays {
-    fn on(ran: &'static str) -> Arc<Self> {
+    fn on(ran: &str) -> Arc<Self> {
         Arc::new(Self {
-            ran,
+            ran: ran.into(),
             asks: Default::default(),
         })
     }
@@ -1339,7 +1340,7 @@ impl Reviewer for Strays {
 async fn the_verdict_records_the_model_that_answered() {
     let r = rig(SelfMode::Act);
     let (branch, _) = r.seed("trim-the-sails", PROVED, SONNET);
-    let stray = Strays::on("claude-opus-5-5");
+    let stray = Strays::on(OPUS);
     let seams = Seams {
         reviewer: stray.clone(),
         ..r.seams()
@@ -1347,8 +1348,8 @@ async fn the_verdict_records_the_model_that_answered() {
     let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
     assert_eq!(pass.reviewed, [(branch, "accept".to_string())], "{pass:?}");
     let v = &r.rows("self.review.verdict")[0];
-    assert_eq!(v["model"], "claude-opus-5-5", "{v}");
-    assert_eq!(v["reviewer"], "stray (claude-opus-5-5)", "{v}");
+    assert_eq!(v["model"], OPUS, "{v}");
+    assert_eq!(v["reviewer"], format!("stray ({OPUS})"), "{v}");
     assert_eq!(v["asked"], "claude-fable-5-2", "{v}");
 }
 
@@ -1389,7 +1390,7 @@ async fn a_dated_snapshot_of_the_builders_model_does_not_accept_either() {
     let r = rig(SelfMode::Act);
     r.seed("trim-the-sails", PROVED, SONNET);
     let seams = Seams {
-        reviewer: Strays::on("claude-sonnet-5-5-20261101"),
+        reviewer: Strays::on(&format!("{SONNET}-20261101")),
         ..r.seams()
     };
     let pass = r.core.self_join_pass_yes(&seams).await.unwrap();

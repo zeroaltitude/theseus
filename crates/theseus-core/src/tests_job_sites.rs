@@ -20,11 +20,12 @@ use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
 use theseus_judge::fake::{FakeJev, FakeMode};
 
+use crate::routing::model::OPUS;
 use crate::tests_job_ask::{pick, rig_job};
 use crate::tests_route::Rig;
 use crate::Config;
 
-const SONNET: &str = "claude-sonnet-5-5";
+const SONNET: &str = crate::routing::model::SONNET;
 
 /// One site's parameters.
 struct Site {
@@ -135,7 +136,7 @@ site!(
         set: |c, p| c.card.profile = Some(p.into()),
         unset: |c| c.card.profile = None,
         call: |r| async { r.core.card_model(5).await.unwrap().0.model }.boxed(),
-        pin: ("opus", "claude-opus-5-5"),
+        pin: ("opus", OPUS),
         pick: ("fable", "claude-fable-5-2"),
         says: "5 clusters",
     }
@@ -147,7 +148,7 @@ site!(
         set: |c, p| c.people.extract_profile = Some(p.into()),
         unset: |c| c.people.extract_profile = None,
         call: |r| async { r.core.people_extractor(12).await.unwrap().0.model }.boxed(),
-        pin: ("opus", "claude-opus-5-5"),
+        pin: ("opus", OPUS),
         pick: ("fable", "claude-fable-5-2"),
         says: "12 lines",
     }
@@ -159,7 +160,7 @@ site!(
         set: |c, p| c.ontology.name_profile = Some(p.into()),
         unset: |c| c.ontology.name_profile = None,
         call: |r| async { r.core.onto_model("project").await.unwrap().0.model }.boxed(),
-        pin: ("opus", "claude-opus-5-5"),
+        pin: ("opus", OPUS),
         pick: ("fable", "claude-fable-5-2"),
         says: "project",
     }
@@ -203,7 +204,7 @@ site!(
             }
             .boxed()
         },
-        pin: ("opus", "claude-opus-5-5"),
+        pin: ("opus", OPUS),
         pick: ("fable", "claude-fable-5-2"),
         // Unset was the live profile.
         says: "the morning note",

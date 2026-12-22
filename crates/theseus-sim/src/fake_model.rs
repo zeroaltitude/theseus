@@ -62,7 +62,7 @@ use serve::Shared;
 pub use serve::{mono_ns, Entry, Log, Pace, Watch};
 
 /// The model name the fake answers as: the template's live profile's.
-pub const MODEL: &str = "claude-sonnet-5-5";
+pub const MODEL: &str = theseus_core::routing::model::SONNET;
 
 /// What a mixed stand-in looks for in a turn's input: with it, the model asks
 /// for its tool; without it, the model answers in plain text.

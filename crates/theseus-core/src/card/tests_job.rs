@@ -171,7 +171,10 @@ async fn labels_are_respected_before_any_call() {
 /// Haiku at the call site.)
 #[tokio::test]
 async fn on_a_sonnet_profile_the_card_call_is_not_forced() {
-    let r = rig(vec![two()], |c| c.card.profile = Some("sonnet".into()));
+    let r = rig(vec![two()], |c| {
+        c.card.profile = Some("sonnet".into());
+        crate::test_support::on_sonnet_5_5(c);
+    });
     archive(&r).await;
     propose(&r).await;
     let sent = r.fake.requests();
@@ -667,7 +670,7 @@ async fn a_card_call_cut_at_its_cap_says_so() {
 /// its 1,500 cap would be spent thinking first.
 #[tokio::test]
 async fn the_card_call_turns_thinking_off() {
-    let r = rig(vec![two()], |_| {});
+    let r = rig(vec![two()], crate::test_support::on_sonnet_5_5);
     archive(&r).await;
     propose(&r).await;
     let sent = r.fake.requests();

@@ -13,6 +13,7 @@ use crate::bus::EventSink;
 use crate::node::{Body, ResultStatus};
 use crate::policy::Posture;
 use crate::provider::{FakeProvider, Scripted};
+use crate::routing::model::SONNET;
 use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::test_support::turn_in as turn;
@@ -2853,6 +2854,7 @@ async fn a_two_loop_tool_turn_is_narrated_part_by_part() {
         "\n{}",
         dump(&lines)
     );
+    let calling = format!("Calling {SONNET} on anthropic: reserving");
     for (part, needle) in [
         ("session", "Woken by new input from test"),
         ("turn", "started by test"),
@@ -2860,7 +2862,7 @@ async fn a_two_loop_tool_turn_is_narrated_part_by_part() {
         ("loop", "Loop 1 of up to 40"),
         ("context", "new compilation"),
         ("context", "(view) because of view_turn"),
-        ("model", "Calling claude-sonnet-5-5 on anthropic: reserving"),
+        ("model", calling.as_str()),
         ("model", "answered in"),
         ("model", "it stopped to call 1 tool"),
         ("tool", "fs.read hello.txt: posture open"),
@@ -4836,7 +4838,7 @@ async fn an_image_is_one_image_block_for_a_vision_model_stored_once_and_rendered
 async fn a_model_without_vision_reads_a_line_instead_of_the_image() {
     let r = rig_with(vec![Scripted::text("I cannot see it.")], |c| {
         c.catalog.insert(
-            "claude-sonnet-5-5".into(),
+            SONNET.into(),
             crate::catalog::CatalogRow {
                 vision: Some(false),
                 ..Default::default()
@@ -4878,7 +4880,7 @@ async fn a_one_megabyte_image_is_estimated_by_its_pixels() {
     let est = ledgered(&r, "context.compiled")[0]["est_tokens"]
         .as_u64()
         .unwrap();
-    let image = crate::catalog::image_tokens("claude-sonnet-5-5", 1920, 1080);
+    let image = crate::catalog::image_tokens(SONNET, 1920, 1080);
     assert_eq!(image, 69 * 39);
     let req = &r.fake.requests()[0];
     assert_eq!(req.image_tokens, image);

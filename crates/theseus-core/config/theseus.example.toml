@@ -50,7 +50,7 @@ model = "claude-sonnet-5-6"
 # max_output_tokens = 128000
 # system = "You are Theseus."           # appended to the built-in persona, the assembly note, the precedence line, and the tools note
 # effort = "high"                       # low | medium | high | xhigh | max (models that take effort)
-thinking_display = "summarized"         # summarized | omitted | updates (Fable 5.x, Opus 5.5)
+thinking_display = "summarized"         # summarized | omitted | updates (Fable 5.x, Opus 5.5 and 5.6, Sonnet 5.6)
 max_loops = 40                          # tool loops per turn before a notice (or, with "end", the turn's end)
 # What reaching max_loops does (theseus-usei; the owner's decision, 2026-10-07:
 # for tasks and tokens, notify, not restrict). "notify" posts one notice to the
@@ -86,7 +86,7 @@ transient = 2                           # retries inside a turn; 0: none
 backoff_ms = 2000                       # the wait before the first one
 backoff_max_ms = 30000                  # the longest one wait
 # A request the model refuses is made once more on its catalog entry's
-# refusal_fallback_model (Sonnet 5.5's: Sonnet 5), by the same provider; the
+# refusal_fallback_model (Sonnet 5.6's and 5.5's: Sonnet 5), by the same provider; the
 # fallback answers that request and the next goes back to the model, and the reply
 # says so. A refusal there ends the turn.
 refusal = true                          # false: a refusal ends its turn
@@ -203,16 +203,9 @@ max_loops = 40
 # model = "kimi-k3.1-pro"
 # effort = "max"
 
-# gpt-oss-120b on Cerebras: route.v24's `gpt_oss` option, for quick replies that need no tool, no picture and
-# no judgement, where the fastest answer matters. $0.35 in and $0.75 out per million tokens, a cache hit
-# priced as input (none is published); its window and per-minute limits are the plan's (the provider's
-# `plan` below). Add the key first (the commented cerebras_api_key under the secrets table), then
-# un-comment this block and the cerebras provider. Its output cap is kept small: Cerebras's rate limit
-# reserves the cap before each call runs. A quick reply is compiled small and without tools for it; a
-# working_window_tokens line here would hold every request on it below the plan's own figures.
 # GPT-6.3 Astra on OpenAI: route.v24's `astra` option, rarely chosen: a hard problem where a second lab's view is
-# wanted, or one an Opus or Fable attempt has already failed. $8 in and $40 out per million tokens, more above
-# 272,000 tokens in. Add the key first (the commented openai_api_key under the secrets table), then un-comment this
+# wanted, or one that Fable, or Opus and then Fable, has already failed. $8 in and $40 out per million tokens, more
+# above 272,000 tokens in. Add the key first (the commented openai_api_key under the secrets table), then un-comment this
 # block and the openai provider. With no such profile, a pick of `astra` stays where it was.
 # [profiles.astra]
 # provider = "openai"
@@ -220,6 +213,13 @@ max_loops = 40
 # thinking_display = "summarized"
 # max_loops = 40
 
+# gpt-oss-120b on Cerebras: route.v24's `gpt_oss` option, for quick replies that need no tool, no picture and
+# no judgement, where the fastest answer matters. $0.35 in and $0.75 out per million tokens, a cache hit
+# priced as input (none is published); its window and per-minute limits are the plan's (the provider's
+# `plan` below). Add the key first (the commented cerebras_api_key under the secrets table), then
+# un-comment this block and the cerebras provider. Its output cap is kept small: Cerebras's rate limit
+# reserves the cap before each call runs. A quick reply is compiled small and without tools for it; a
+# working_window_tokens line here would hold every request on it below the plan's own figures.
 # [profiles.gpt_oss]
 # provider = "cerebras"
 # model = "gpt-oss-120b"
@@ -357,10 +357,10 @@ origin = "cn"                           # where this host's models come from, as
 # OpenAI, on its Responses API: the second wire protocol (theseus-bq73s). Add its key to the secrets table
 # (the commented openai_api_key below), un-comment these, then add a [profiles.<name>] naming this provider
 # and a model on it. GPT-6.3 Astra and GPT-6.2 Sol and Astra (gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra) have
-# built-in catalog rows; for any other model add a [catalog.<model>] row (window and prices, as
-# [catalog.some-new-model] shows). GPT-6.3 Astra is the router's `astra` choice (route.v24), rarely picked, on the
-# profile that names it ([profiles.astra] below); every other model on it is a pin and a subagent's model, never
-# the router's. Nothing here is called until a profile names a model on it.
+# built-in catalog rows; for any other model add a [catalog.<model>] row (window and prices, as the example
+# named some-new-model shows). GPT-6.3 Astra is the router's `astra` choice (route.v24), rarely picked, on the
+# profile that names it (the commented astra profile above); every other model on it is a pin and a subagent's
+# model, never the router's. Nothing here is called until a profile names a model on it.
 # [providers.openai]
 # api_base = "https://api.openai.com/v1"
 # api_key_secret = "openai_api_key"
@@ -1387,7 +1387,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # second provider reads a session's text; sessions that disagree wait. A key
 # of [profiles] is the operator's choice.
 # synth_profile = "session"               # a pin: "session", or a key of [profiles]. Unset: the dream writes with
-#                                         # Sonnet 5.5 at high effort (the owner's ruling, theseus-xdi65); a set key pins it
+#                                         # Sonnet 5.6 at high effort (the owner's ruling, theseus-xdi65); a set key pins it
 # synth_limit_usd_per_day = 0.50          # what the dream may spend in a local day, the syntheses' rows of the day counted
 # consolidate_hour = 4                    # the local hour of the nightly run (0 to 23); never within 10 minutes of a start
 # Tiering (step 33): decoded nodes stay in a cache shared across turns, so a

@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use theseus_core::routing::model::{OPUS, SONNET};
 
 use theseus_core::config::{Config, Effort};
 
@@ -54,10 +55,10 @@ fn the_routed_profile_loads_with_the_judge_and_the_routing_table_on() {
     // the owner's.
     let catalog = theseus_core::catalog::Catalog::builtin();
     for (name, model, effort) in [
-        ("sonnet", "claude-sonnet-5-5", Some(Effort::Medium)),
-        ("sonnet_high", "claude-sonnet-5-5", Some(Effort::High)),
-        ("opus", "claude-opus-5-5", Some(Effort::Medium)),
-        ("opus_high", "claude-opus-5-5", Some(Effort::High)),
+        ("sonnet", SONNET, Some(Effort::Medium)),
+        ("sonnet_high", SONNET, Some(Effort::High)),
+        ("opus", OPUS, Some(Effort::Medium)),
+        ("opus_high", OPUS, Some(Effort::High)),
         ("fable", "claude-fable-5-2", Some(Effort::High)),
         ("haiku", "claude-haiku-5-5", Some(Effort::Low)),
         ("haiku_high", "claude-haiku-5-5", Some(Effort::High)),

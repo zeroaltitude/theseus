@@ -13,6 +13,7 @@ use std::process::Command;
 
 use common::model::FakeModel;
 use serde_json::{json, Value};
+use theseus_core::routing::model::SONNET;
 
 /// Every secret's value: an invented one, from the daemon's environment.
 const KEY_VAR: &str = "THESEUS_HEADLESS_TEST_KEY";
@@ -233,14 +234,15 @@ fn a_refusal_its_fallback_answers_exits_0_and_says_so() {
         String::from_utf8_lossy(&out.stderr),
     );
     assert_eq!(out.status.code(), Some(0), "{stdout}\n{stderr}");
-    let line = "Sonnet 5.5 declined (cyber); Sonnet 5 answered.";
-    let at = stderr.find(line).expect(&stderr);
+    let said = theseus_protocol::route::model_name(SONNET);
+    let line = format!("{said} declined (cyber); Sonnet 5 answered.");
+    let at = stderr.find(&line).expect(&stderr);
     assert!(
         stderr[at..].contains("[sonnet → anthropic/claude-sonnet-5 "),
         "{stderr}"
     );
     assert!(
-        !stdout.contains(line),
+        !stdout.contains(&line),
         "the reply's text is the model's alone: {stdout}"
     );
     let models: Vec<Value> = model
@@ -248,10 +250,7 @@ fn a_refusal_its_fallback_answers_exits_0_and_says_so() {
         .iter()
         .map(|r| r["model"].clone())
         .collect();
-    assert_eq!(
-        models,
-        [json!("claude-sonnet-5-5"), json!("claude-sonnet-5")]
-    );
+    assert_eq!(models, [json!(SONNET), json!("claude-sonnet-5")]);
 }
 
 /// The loop cap, which ends, ends the turn before the model does: 8.

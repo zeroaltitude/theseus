@@ -573,7 +573,10 @@ async fn an_extraction_cut_at_its_cap_says_so_and_thinks_off() {
     let jev = FakeJev::start().unwrap();
     script(&jev);
     jev.script("unlisted", Jev::Noul(0.9));
-    let r = rig(Some(&jev), EVERY, people_on);
+    let r = rig(Some(&jev), EVERY, |c| {
+        people_on(c);
+        crate::test_support::on_sonnet_5_5(c);
+    });
     r.fake.when_tool(
         super::extract::TOOL,
         Scripted::Blocks {
@@ -645,6 +648,7 @@ async fn on_a_sonnet_profile_the_people_extraction_is_not_forced() {
     let r = rig(Some(&jev), EVERY, |c| {
         people_on(c);
         c.people.extract_profile = Some("sonnet".into());
+        crate::test_support::on_sonnet_5_5(c);
     });
     r.fake.when_tool(
         super::extract::TOOL,

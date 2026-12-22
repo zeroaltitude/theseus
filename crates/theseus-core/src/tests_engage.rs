@@ -9,6 +9,7 @@ use serde_json::Value;
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 use crate::config::{PersonaConfig, PersonaEngage};
+use crate::routing::model::OPUS;
 use crate::tests_route::{mode, rig, until_late, Rig};
 
 /// A person's message in a DM, where a message can engage another persona (theseus-nsp9l.1: a cli session's
@@ -479,7 +480,7 @@ async fn a_dm_turn_routed_to_another_profile_still_engages_a_persona() {
     .await;
     let reqs = r.claude.requests();
     let last = reqs.last().unwrap();
-    assert_eq!(last.model, "claude-opus-5-5", "the turn moved");
+    assert_eq!(last.model, OPUS, "the turn moved");
     assert_eq!(
         crate::turn::now_step::answering(last).as_deref(),
         Some("Birch")

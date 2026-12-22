@@ -14,6 +14,7 @@ use theseus_protocol::{now_unix_ms, SessionKind};
 use super::guidance::{INSTRUCTIONS, MARK, MAX_TOKENS, PER_NIGHT};
 use crate::node::Node;
 use crate::provider::FakeProvider;
+use crate::routing::model::{OPUS, SONNET};
 use crate::rpc::Parts;
 use crate::session::{SessionRecord, TargetRef};
 use crate::store::Store;
@@ -211,7 +212,7 @@ async fn guidance_cut_off_at_its_cap_is_refused() {
     assert_eq!(request.max_tokens, MAX_TOKENS);
 }
 
-/// A profile whose model thinks whether asked or not (Opus 5.5) still waits,
+/// A profile whose model thinks whether asked or not (the current Opus) still waits,
 /// counted, with nothing sent or reserved: the same categories are not
 /// re-asked every night (theseus-ohiu8). Thinking being on since 2026-11-07
 /// does not lift it — [`MAX_TOKENS`] is sized for Sonnet's thinking, not for
@@ -230,7 +231,7 @@ async fn a_category_whose_model_always_thinks_waits_unasked() {
         .runner
         .resolve_target(&live, None, None, None)
         .unwrap();
-    assert_eq!(t.model, "claude-opus-5-5");
+    assert_eq!(t.model, OPUS);
     for night in 0..3 {
         let done = r.core.dream_guidance(now_unix_ms() + night).await.unwrap();
         assert_eq!(
@@ -377,7 +378,7 @@ async fn a_waiting_category_says_why() {
     let done = r.core.dream_guidance(now_unix_ms()).await.unwrap();
     assert_eq!(done.waiting, 1);
     let want: std::collections::BTreeMap<String, u64> =
-        [("claude-opus-5-5 thinks unasked".to_string(), 1)].into();
+        [(format!("{OPUS} thinks unasked"), 1)].into();
     assert_eq!(done.waits, want);
 
     let r = rig(ANSWER, |c| {
@@ -396,7 +397,7 @@ async fn a_waiting_category_says_why() {
 
 /// The dream's model is route.v10's one named exception (theseus-xdi65): with
 /// `[memory] synth_profile` unset it neither asks Jev nor follows the
-/// sessions' profile, it runs Sonnet 5.5 at high effort with thinking on. The
+/// sessions' profile, it runs the current Sonnet at high effort with thinking on. The
 /// sessions last used `haiku` here, so a revert to "the sessions' profile"
 /// (the key's old unset meaning) sends Haiku and fails this.
 #[tokio::test]
@@ -412,7 +413,7 @@ async fn an_unset_synth_profile_dreams_on_sonnet_at_high_effort() {
         .filter(|q| q.system.iter().any(|b| b["text"] == INSTRUCTIONS))
         .collect();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].model, "claude-sonnet-5-5");
+    assert_eq!(sent[0].model, SONNET);
     assert_eq!(
         sent[0].output_config,
         Some(serde_json::json!({"effort": "high"}))
@@ -516,7 +517,7 @@ async fn a_pinned_dream_still_writes_at_high_effort() {
         .filter(|q| q.system.iter().any(|b| b["text"] == INSTRUCTIONS))
         .collect();
     assert_eq!(sent.len(), 1, "the dream's one request");
-    assert_eq!(sent[0].model, "claude-sonnet-5-5", "the pin's model");
+    assert_eq!(sent[0].model, SONNET, "the pin's model");
     assert_eq!(
         sent[0].output_config,
         Some(serde_json::json!({"effort": "high"})),

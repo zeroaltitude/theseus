@@ -21,8 +21,8 @@ use crate::tests_route::{decided, rig_parts, Rig};
 use crate::tests_route_open::says;
 use crate::turn::WAKE_HERE_TOKENS;
 
-const SONNET: &str = "claude-sonnet-5-5";
-const OPUS: &str = "claude-opus-5-5";
+const SONNET: &str = crate::routing::model::SONNET;
+const OPUS: &str = crate::routing::model::OPUS;
 /// The owner's DM in `tests_places`'s rig: a private place.
 const DM: &str = "dm:271828182845904523";
 

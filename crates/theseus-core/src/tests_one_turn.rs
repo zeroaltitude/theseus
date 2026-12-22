@@ -12,6 +12,7 @@ use theseus_protocol::{SessionKind, TurnSubmitResult};
 
 use crate::bus::EventSink;
 use crate::provider::{FakeProvider, Scripted};
+use crate::routing::model::SONNET;
 use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::turn::TurnRequest;
@@ -38,7 +39,7 @@ fn config(root: &Path, state: &Path, window: u64, working: Option<u64>) -> Confi
     cfg.serve_glm_unrestricted();
     cfg.context.working_window_tokens = working;
     cfg.catalog.insert(
-        "claude-sonnet-5-5".into(),
+        SONNET.into(),
         crate::catalog::CatalogRow {
             context_window: Some(window),
             max_output_tokens: Some(OUTPUT),

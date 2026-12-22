@@ -13,6 +13,7 @@ use crate::compiler::view::KEEP_TOKENS;
 use crate::compiler::Overflowed;
 use crate::provider::binding::Binding;
 use crate::provider::{FakeProvider, ProviderError, ProviderRequest, Scripted};
+use crate::routing::model::SONNET;
 use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::turn::TurnRequest;
@@ -169,7 +170,7 @@ fn rig_tweaked(
     cfg.tools.roots = vec![];
     cfg.project.tail_facts = Some(true);
     cfg.catalog.insert(
-        "claude-sonnet-5-5".into(),
+        SONNET.into(),
         crate::catalog::CatalogRow {
             context_window: Some(window),
             max_output_tokens: Some(OUTPUT),
@@ -369,7 +370,7 @@ async fn a_bare_refusal_after_four_exchanges_shrinks_and_answers_on_one_retry() 
         |c| {
             c.project.tail_facts = Some(true);
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 crate::catalog::CatalogRow {
                     // Room for four large exchanges: the refusal, not the window, is what this case is about.
                     context_window: Some(200_000),
@@ -566,7 +567,7 @@ async fn a_turn_that_lowered_slot_g_then_needs_clearing_still_answers() {
     let r = crate::tests_places::rig_setup_scripted(
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 crate::catalog::CatalogRow {
                     context_window: Some(WINDOW),
                     max_output_tokens: Some(OUTPUT),
@@ -622,7 +623,7 @@ async fn after_a_head_cut_the_next_short_message_answers_with_the_old_result_as_
         |c| {
             c.context.working_window_tokens = Some(40_000);
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 crate::catalog::CatalogRow {
                     context_window: Some(200_000),
                     max_output_tokens: Some(OUTPUT),

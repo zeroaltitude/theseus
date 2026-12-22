@@ -4,7 +4,7 @@
 //! gate for `xhigh` and `max` still holds, and a checkpoint never lowers a
 //! turn's effort. And the floor: a profile a routing class chose never runs
 //! below its own effort. The rigs are `tests_turn_checkpoint`'s and
-//! `tests_route`'s, on the template with a `sonnet_high` profile (Sonnet 5.5 at
+//! `tests_route`'s, on the template with a `sonnet_high` profile (Sonnet at
 //! high) that takes no per-message effort, as `tests_effort_sticky`'s does.
 
 use std::sync::Arc;
@@ -15,20 +15,23 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use crate::catalog::CatalogRow;
 use crate::config::Effort;
 use crate::provider::{FakeProvider, ProviderRequest};
+use crate::routing::model::SONNET;
 use crate::tests_route::{mode, rig_parts, turn, Rig};
 use crate::tests_turn_checkpoint::{checkpoints, loops, ASK};
 use crate::Config;
 
 /// The template with `sonnet_high` added (and the live profile `live`), under
-/// the rig's own sections; Sonnet 5.5 takes no per-message effort, and every
+/// the rig's own sections; Sonnet takes no per-message effort here, and every
 /// request is long enough for the sticky rule.
 fn sonnet_high(c: &mut Config, live: &str) {
     let text = Config::EXAMPLE_TOML
         .replace("live = \"sonnet\"\n", &format!("live = \"{live}\"\n"))
         .replace(
             "[profiles.haiku]\n",
-            "[profiles.sonnet_high]\nprovider = \"anthropic\"\nmodel = \"claude-sonnet-5-5\"\n\
-             effort = \"high\"\n\n[profiles.haiku]\n",
+            &format!(
+                "[profiles.sonnet_high]\nprovider = \"anthropic\"\nmodel = \"{SONNET}\"\n\
+                 effort = \"high\"\n\n[profiles.haiku]\n"
+            ),
         );
     let (mut with, _) = Config::parse(&text).unwrap();
     with.server = c.server.clone();
@@ -42,8 +45,7 @@ fn sonnet_high(c: &mut Config, live: &str) {
         per_message_effort: Some(false),
         ..Default::default()
     };
-    with.catalog
-        .extend([("claude-sonnet-5-5".to_string(), row)]);
+    with.catalog.extend([(SONNET.to_string(), row)]);
     *c = with;
 }
 
@@ -91,10 +93,10 @@ fn routed(
 }
 
 /// The top-level effort each request carried, and that every one went to
-/// Sonnet 5.5.
+/// the current Sonnet.
 fn levels(claude: &FakeProvider) -> Vec<String> {
     let reqs: Vec<ProviderRequest> = claude.requests();
-    assert!(reqs.iter().all(|r| r.model == "claude-sonnet-5-5"));
+    assert!(reqs.iter().all(|r| r.model == SONNET));
     reqs.iter()
         .map(|r| {
             r.output_config
@@ -175,7 +177,7 @@ async fn a_model_with_per_message_effort_is_not_raised_mid_turn() {
         4,
         |c| {
             sonnet_high(c, "sonnet");
-            c.catalog.remove("claude-sonnet-5-5");
+            c.catalog.remove(SONNET);
         },
         move |p| {
             p.providers.insert("anthropic".into(), provider);

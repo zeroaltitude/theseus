@@ -11,6 +11,7 @@ use theseus_protocol::{
 };
 
 use super::tests::roundtrip;
+use crate::routing::model::OPUS;
 use crate::tests_route::decided;
 use crate::tests_route_open::{open, says};
 
@@ -363,7 +364,7 @@ async fn a_wake_after_profile_use_is_pinned_as_the_message_was() {
     crate::test_support::until_event("the wake's turn", || claude.requests().len() == 3).await;
     let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
     assert_eq!(
-        models, ["claude-opus-5-5"; 3],
+        models, [OPUS; 3],
         "the wake stayed where profile use put it"
     );
     crate::test_support::until_event("the wake's route row", || decided(&r.core.store).len() == 2)
@@ -470,7 +471,7 @@ async fn a_wake_whose_last_profile_was_retired_runs_on_the_live_profiles_own_mod
     let gone = crate::session::TargetRef {
         profile: "retired-work".into(),
         provider: "anthropic".into(),
-        model: "claude-opus-5-5".into(),
+        model: OPUS.into(),
     };
     let (models, row) = wake_after_use(Some(gone)).await;
     assert_eq!(

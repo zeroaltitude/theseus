@@ -149,7 +149,11 @@ async fn a_cut_audit_answer_is_reported_as_hitting_the_cap() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_audit_request_turns_thinking_off() {
     let jev = FakeJev::start().unwrap();
-    let r = rig(vec![audit_answer(); 2], &jev, |_| {});
+    let r = rig(
+        vec![audit_answer(); 2],
+        &jev,
+        crate::test_support::on_sonnet_5_5,
+    );
     let c = &r.core;
     five(c);
     c.judge_audit(audit(c, 1), "cli").await.unwrap();

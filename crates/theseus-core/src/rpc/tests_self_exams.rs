@@ -432,9 +432,17 @@ async fn a_review_holds_on_the_self_budget() {
 
 /// A core in act mode whose models answer from `script`.
 fn acting_scripted(script: Vec<crate::provider::Scripted>) -> (Arc<Core>, Arc<FakeProvider>) {
+    acting_scripted_with(script, |_| {})
+}
+
+fn acting_scripted_with(
+    script: Vec<crate::provider::Scripted>,
+    edit: impl FnOnce(&mut crate::Config),
+) -> (Arc<Core>, Arc<FakeProvider>) {
     let c = test_core("the tide is out");
     let mut cfg = (*c.cfg).clone();
     cfg.self_improve.mode = SelfMode::Act;
+    edit(&mut cfg);
     let fake = Arc::new(FakeProvider::scripted(script));
     let c = Core::build(Parts::for_tests(cfg, fake.clone(), c.store.clone())).unwrap();
     resume(&c);
@@ -506,7 +514,7 @@ async fn on_a_sonnet_profile_the_reviewers_call_is_not_forced() {
             json!({"tests_behaviour": true, "answer_right": true, "not_gamed": true, "reason": "fair"}),
         )],
     );
-    let (c, fake) = acting_scripted(vec![verdict]);
+    let (c, fake) = acting_scripted_with(vec![verdict], crate::test_support::on_sonnet_5_5);
     let item = one_item(&c);
     let reviewer = CoreReviewer {
         core: &c,

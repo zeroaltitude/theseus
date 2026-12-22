@@ -15,6 +15,7 @@ use theseus_protocol::{SessionKind, TurnSubmitResult};
 use crate::bus::EventSink;
 use crate::ledger::LedgerRow;
 use crate::provider::FakeProvider;
+use crate::routing::model::{OPUS, SONNET};
 use crate::rpc::{Core, Parts};
 use crate::session::SessionRecord;
 use crate::store::Store;
@@ -432,7 +433,7 @@ async fn a_pinned_turn_is_recorded_in_shadow_and_never_moved() {
     )
     .await;
     assert_eq!(res.profile, "sonnet");
-    assert_eq!(r.claude.requests()[0].model, "claude-sonnet-5-5");
+    assert_eq!(r.claude.requests()[0].model, SONNET);
     assert_eq!(res.route.unwrap().reason, "pinned");
     let rows = until_route_rows(&r.core.store, 1).await;
     assert_eq!(rows[0].data["mode"], "shadow");
@@ -832,10 +833,10 @@ async fn routing_off_the_judge_off_or_no_jev_return_a_routed_session() {
         let two = turn(&r.core, Some(&sid), "And its recovery path?", None).await;
         assert_eq!(
             (two.profile.as_str(), two.model.as_str()),
-            ("sonnet", "claude-sonnet-5-5"),
+            ("sonnet", SONNET),
             "{what}"
         );
-        assert_eq!(r.claude.requests()[0].model, "claude-sonnet-5-5", "{what}");
+        assert_eq!(r.claude.requests()[0].model, SONNET, "{what}");
         let s = session(&r.core, &sid);
         assert!(s.routed.is_none(), "{what}: {:?}", s.routed);
     }
@@ -937,10 +938,7 @@ async fn a_quick_picks_later_loop_keeps_its_recall() {
 async fn a_routed_turn_still_writes_and_sends_its_recall() {
     let jev = FakeJev::start().unwrap();
     let (r, note) = recalling(&jev, 2);
-    for (verdict, profile, model) in [
-        ("sophisticated", "opus", "claude-opus-5-5"),
-        ("chat", "sonnet", "claude-sonnet-5-5"),
-    ] {
+    for (verdict, profile, model) in [("sophisticated", "opus", OPUS), ("chat", "sonnet", SONNET)] {
         mode(&jev, verdict, 0.95);
         let ask = "Where does the lock-keeper keep the spare key?";
         let res = turn(&r.core, None, ask, None).await;

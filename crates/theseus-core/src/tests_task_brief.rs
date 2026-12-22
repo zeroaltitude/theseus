@@ -9,6 +9,7 @@ use theseus_kernel::ExecState;
 use theseus_protocol::task_start::{TaskStartParams, TaskStartResult};
 
 use crate::approval::{Answerer, Surface};
+use crate::routing::model::OPUS;
 use crate::session::{SessionRecord, TargetRef};
 use crate::test_support::until_event;
 use crate::tests_route::{decided, mode, session, Rig};
@@ -102,7 +103,7 @@ async fn a_design_brief_from_a_cheap_conversation_goes_to_opus() {
     mode(&jev, "sophisticated", 0.95);
     let r = rig_from(Some(&jev), "sonnet", |_| {});
     let (_, rec) = run(&r, &params("Weigh two designs for the quay ledger.", None)).await;
-    assert_eq!(ran_on(&r), "claude-opus-5-5");
+    assert_eq!(ran_on(&r), OPUS);
     assert_eq!(rec.last_target.unwrap().profile, "opus");
 }
 
@@ -116,7 +117,7 @@ async fn a_brief_is_never_cache_held_whatever_the_cold_line() {
     let r = rig_from(Some(&jev), "sonnet", |c| c.routing.cold_switch_tokens = 1);
     let (_, rec) = run(&r, &params("Weigh two designs for the quay ledger.", None)).await;
     assert_eq!(decided(&r.core.store)[0]["reason"], "verdict");
-    assert_eq!(ran_on(&r), "claude-opus-5-5");
+    assert_eq!(ran_on(&r), OPUS);
     assert_eq!(rec.last_target.unwrap().profile, "opus");
 }
 
@@ -171,7 +172,7 @@ async fn a_task_started_with_a_profile_runs_on_it() {
     mode(&jev, "routine_coding", 0.95);
     let r = rig_from(Some(&jev), "fable", |_| {});
     let (_, rec) = run(&r, &params(BRIEF, Some("opus"))).await;
-    assert_eq!(ran_on(&r), "claude-opus-5-5");
+    assert_eq!(ran_on(&r), OPUS);
     assert_eq!(rec.last_target.unwrap().profile, "opus");
     assert_eq!(jev.connections(), 0, "a pinned task asks nothing");
 }

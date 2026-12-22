@@ -977,7 +977,7 @@ fn the_six_packs_ask_what_the_design_says() {
             &[
                 "Inbound Route SessionProfile Route",
                 "history Choice [none recent much]",
-                "model Choice decides [haiku sonnet opus fable gpt_oss parent]",
+                "model Choice decides [haiku sonnet opus fable gpt_oss astra parent]",
                 "persona Choice from Personas + [prior] only_when Personas",
                 "tools Choice [needs_tools no_tools reads]",
                 "rollback [labels_per_day pins_per_day]",

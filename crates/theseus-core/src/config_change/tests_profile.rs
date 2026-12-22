@@ -11,6 +11,7 @@ use super::tests::{rig, Rig, FAILS};
 use crate::chat_acts::Said;
 use crate::node::{Body, ResultStatus};
 use crate::profile_tool::{ASK, HOLD};
+use crate::routing::model::{OPUS, SONNET};
 use theseus_protocol::SubagentAnswer;
 
 /// What the asked model says.
@@ -130,7 +131,7 @@ async fn the_asked_call_is_booked_as_a_provider_call_of_the_turn() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     let row = &rows[0];
     assert_eq!(row["profile"], json!("opus"));
-    assert_eq!(row["model"], json!("claude-opus-5-5"));
+    assert_eq!(row["model"], json!(OPUS));
     assert_eq!(row["outcome"], json!("answered"));
     assert!(
         !row.to_string().contains(HELLO),
@@ -459,11 +460,11 @@ async fn the_answer_is_posted_as_a_message_of_its_own_before_the_reply() {
         "{footer}"
     );
     assert!(
-        !footer.contains("claude-sonnet-5-5"),
+        !footer.contains(SONNET),
         "never the asking turn's model: {footer}"
     );
     // The reply that follows is the asking turn's own, on its own model.
-    assert_eq!(posts[1].1["result"]["model"], json!("claude-sonnet-5-5"));
+    assert_eq!(posts[1].1["result"]["model"], json!(SONNET));
     assert_eq!(posts[0].1["turn_id"], posts[1].1["turn_id"]);
 }
 
@@ -495,7 +496,7 @@ async fn two_profiles_asked_in_one_turn_post_two_messages_in_order() {
         .iter()
         .map(|(_, b)| b["answer"]["model"].as_str().unwrap())
         .collect();
-    assert_eq!(models, ["claude-haiku-5-5", "claude-opus-5-5"]);
+    assert_eq!(models, ["claude-haiku-5-5", OPUS]);
     assert_ne!(posts[0].1["answer"]["call"], posts[1].1["answer"]["call"]);
 }
 

@@ -8,6 +8,7 @@ use super::view::{self, Frozen};
 use super::*;
 use crate::node::{Body, ResultStatus};
 use crate::provider::binding::unmarked;
+use crate::routing::model::SONNET;
 
 fn spec() -> RequestSpec {
     RequestSpec {
@@ -549,7 +550,7 @@ async fn a_long_result_laid_in_the_view_holds_a_value_whole_or_not_at_all() {
         V,
         |c| {
             c.catalog.insert(
-                "claude-sonnet-5-5".into(),
+                SONNET.into(),
                 crate::catalog::CatalogRow {
                     context_window: Some(200_000),
                     max_output_tokens: Some(2_000),

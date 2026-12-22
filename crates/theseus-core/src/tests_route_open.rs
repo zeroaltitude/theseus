@@ -9,8 +9,10 @@
 use std::sync::Arc;
 
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
+use theseus_protocol::route::model_name;
 
 use crate::provider::FakeProvider;
+use crate::routing::model::{OPUS, SONNET};
 use crate::tests_judge::texts;
 use crate::tests_route::{decided, rig_parts, session, turn, Rig};
 use crate::Config;
@@ -174,7 +176,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     )
     .await;
     let req = &o.r.claude.requests()[0];
-    assert_eq!(req.model, "claude-opus-5-5");
+    assert_eq!(req.model, OPUS);
     assert_eq!(req.output_config.as_ref().unwrap()["effort"], "high");
     assert_eq!(
         asked(&jev),
@@ -242,7 +244,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(d["effort_ran"], "high");
     let block = d["block"].as_str().unwrap();
     assert!(
-        block.starts_with("Opus 5.5 (Anthropic, US).")
+        block.starts_with(&format!("{} (Anthropic, US).", model_name(OPUS)))
             && block.contains("reviewing or checking code"),
         "the winning block, whole: {block}"
     );
@@ -275,8 +277,8 @@ async fn an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model() {
     let mut got = Vec::new();
     for (pick, model) in [
         ("haiku", "claude-haiku-5-5"),
-        ("sonnet", "claude-sonnet-5-5"),
-        ("opus", "claude-opus-5-5"),
+        ("sonnet", SONNET),
+        ("opus", OPUS),
         ("fable", "claude-fable-5-2"),
         ("deepseek_flash", "deepseek-flash"),
     ] {
@@ -336,7 +338,7 @@ async fn a_pick_under_the_confirm_bar_runs_the_live_profile() {
     says(&jev, "opus", "high", 0.35);
     let o = open(&jev, 1, |_| {});
     let res = turn(&o.r.core, None, "hm, what about the other thing", None).await;
-    assert_eq!(o.r.claude.requests()[0].model, "claude-sonnet-5-5");
+    assert_eq!(o.r.claude.requests()[0].model, SONNET);
     assert_eq!(res.profile, "sonnet");
     assert_eq!(res.route.unwrap().reason, "unsure");
 }
@@ -372,7 +374,7 @@ async fn a_pick_no_profile_runs_is_a_fallback_that_says_why() {
         c.remove_profile("fable52");
     });
     let res = turn(&o.r.core, None, "Design a thing nobody has designed.", None).await;
-    assert_eq!(o.r.claude.requests()[0].model, "claude-sonnet-5-5");
+    assert_eq!(o.r.claude.requests()[0].model, SONNET);
     assert_eq!(res.route.unwrap().reason, "fallback");
     assert_eq!(
         decided(&o.r.core.store)[0]["detail"],
@@ -692,9 +694,10 @@ async fn why_names_the_block_and_the_reason_in_every_case() {
     let lines = why(&o, &res.session_id);
     let l = routing_line(&lines);
     assert!(
-        l.contains(
-            "model=claude-opus-5-5 (jev 0.95: \"Opus 5.5 (Anthropic, US). Twice Sonnet's price"
-        ) && l.contains("reviewing or checking code, a plan or an argument for mistakes"),
+        l.contains(&format!(
+            "model={OPUS} (jev 0.95: \"{} (Anthropic, US). Twice Sonnet's price",
+            model_name(OPUS)
+        )) && l.contains("reviewing or checking code, a plan or an argument for mistakes"),
         "the whole block, as the pack wrote it: {l}"
     );
     assert!(l.contains("effort=max (0.95) reason=verdict pack="), "{l}");
@@ -757,7 +760,7 @@ async fn a_placeholder_key_is_no_key_at_pick_time() {
     )
     .await;
     assert!(o.deepseek.requests().is_empty(), "no call to dispatch");
-    assert_eq!(o.r.claude.requests()[0].model, "claude-sonnet-5-5");
+    assert_eq!(o.r.claude.requests()[0].model, SONNET);
     assert_eq!(res.route.unwrap().reason, "fallback");
     assert_eq!(decided(&o.r.core.store)[0]["detail"], "deepseek: no key");
     let lines = why(&o, &res.session_id);

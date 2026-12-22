@@ -10,6 +10,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 use crate::compiler::BETA_TURN_EFFORT;
 use crate::provider::{ProviderRequest, Scripted};
+use crate::routing::model::SONNET;
 use crate::tests_route::{mode, rig, turn};
 
 fn effort(jev: &FakeJev, level: &str) {
@@ -61,7 +62,7 @@ async fn a_tool_loop_request_with_an_effort_message_carries_the_beta() {
     let reqs = r.claude.requests();
     assert_eq!(reqs.len(), 3);
     for (i, q) in reqs.iter().enumerate() {
-        assert_eq!(q.model, "claude-sonnet-5-5");
+        assert_eq!(q.model, SONNET);
         assert_eq!(
             carries_beta(q),
             carries_message(q),

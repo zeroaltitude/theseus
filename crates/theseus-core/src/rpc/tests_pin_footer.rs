@@ -11,6 +11,7 @@ use theseus_protocol::TurnSubmitResult;
 
 use super::tests::roundtrip;
 use super::tests_live_pin::{ask, result};
+use crate::routing::model::SONNET;
 use crate::tests_route::call;
 use crate::tests_route_open::{open, says};
 
@@ -24,7 +25,7 @@ async fn turn(core: &std::sync::Arc<crate::rpc::Core>, profile: Option<&str>) ->
     );
     assert_eq!(
         (res.profile.as_str(), res.model.as_str()),
-        ("sonnet", "claude-sonnet-5-5"),
+        ("sonnet", SONNET),
         "the default's model, pinned or not"
     );
     res
