@@ -8,10 +8,13 @@
 //!
 //! - inside the workspace roots, or inside a configured server's own `root` (issue 144: the served
 //!   checkout, which the services keep at main and nobody edits, is what the servers answer about,
-//!   so its results are shown), by its resolved path (a link out of them is judged where it lands,
-//!   as `ToolCtx::resolve` judges a file tool's path). **Read-only:** this rule only names and reads
-//!   a server's results; a file tool's roots (`[tools].roots`, the policy's "outside" notice, every
-//!   write) are not this rule's and do not grow with it;
+//!   so its results are shown), or inside a working tree the board has recognised as a checkout of a
+//!   served repository (issue 145: a lane in `~/lanes-local`, a worktree anywhere, known by its
+//!   object store holding the served history's first commit, `overlay`), by its resolved path (a
+//!   link out of them is judged where it lands, as `ToolCtx::resolve` judges a file tool's path).
+//!   **Read-only:** this rule only names and reads a server's results; a file tool's roots
+//!   (`[tools].roots`, the policy's "outside" notice, every write) are not this rule's and do not
+//!   grow with it;
 //! - not on the floor (`ToolCtx::floor`), and not covered by the light mask a job is born under (its
 //!   hidden and private paths, its veiled directories but for what they show);
 //! - an `fs.read` of it would run without asking: the gate's policy (`ToolPolicy::decide_with`,
@@ -42,6 +45,10 @@ pub(crate) struct Readable {
     roots: Vec<PathBuf>,
     /// The configured servers' own roots: readable for a server's results, never a file tool's root.
     served: Vec<PathBuf>,
+    /// The working trees the board knows, and whether each is a checkout of a served repository: one that is is
+    /// readable for a server's results as `served` is (issue 145). Read when a path is judged, so a checkout the
+    /// call's own question recognised counts.
+    checkouts: Option<Arc<std::sync::Mutex<super::Checkouts>>>,
     floor: Vec<PathBuf>,
     hidden: Vec<PathBuf>,
     veiled: Vec<Veil>,
@@ -70,6 +77,7 @@ impl Board {
         Readable {
             roots: ctx.roots.iter().map(canon).collect(),
             served: self.servers.iter().map(|s| canon(&s.entry.root)).collect(),
+            checkouts: Some(self.checkouts.clone()),
             floor: ctx.floor.iter().map(canon).collect(),
             hidden,
             veiled,
@@ -102,10 +110,23 @@ impl Readable {
         let veiled = self.veiled.iter().any(|v| {
             paths::within(p, &v.dir) && !v.show.iter().any(|s| paths::within(p, &v.dir.join(s)))
         });
-        (within(&self.roots) || within(&self.served))
+        (within(&self.roots) || within(&self.served) || self.recognised(p))
             && !within(&self.floor)
             && !within(&self.hidden)
             && !veiled
+    }
+
+    /// Whether the resolved `p` is in a working tree the board has recognised as a checkout of a served repository.
+    fn recognised(&self, p: &Path) -> bool {
+        let Some(all) = &self.checkouts else {
+            return false;
+        };
+        let Some(wt) = theseus_tools::worktree::checkout_of(p) else {
+            return false;
+        };
+        super::lock(all)
+            .iter()
+            .any(|((tree, _), same)| *same && *tree == wt)
     }
 
     /// Whether the gate's policy lets an `fs.read` of `p` run without asking: not the floor's,

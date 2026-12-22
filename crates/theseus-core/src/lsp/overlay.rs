@@ -456,6 +456,8 @@ impl Board {
         drop(r);
         let mut w = live.gate.clone().write_owned().await;
         if *w != want {
+            // The server reads what changed: its next answer is a first one's (issue 145).
+            live.changed();
             lay_over(live, &mut w, plan).await?;
         }
         Ok(w.downgrade())

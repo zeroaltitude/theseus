@@ -358,6 +358,14 @@ impl View {
             .flatten()
     }
 
+    /// How many of the server's results this checkout's mapping left out as places this session may not read.
+    pub(super) fn unread(&self) -> usize {
+        match self {
+            View::Own => 0,
+            View::Mirror(m) => m.unread.load(Ordering::SeqCst),
+        }
+    }
+
     /// This checkout's root: where a text search of it runs.
     pub(super) fn root<'a>(&'a self, live: &'a Live) -> &'a Path {
         match self {

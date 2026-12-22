@@ -393,6 +393,8 @@ async fn a_timeout_cancels_the_request_and_leaves_the_server_alone() {
         ..FakeConfig::default()
     };
     let r = rig(slow, "request_timeout_secs = 1");
+    // A first request's own bound (issue 145) is the request timeout here too.
+    r.board.set_first_within(Duration::from_secs(1));
     for n in 1..=4u64 {
         let e = r
             .call("lsp.hover", r.hover("a.fake", "total"))
@@ -407,4 +409,23 @@ async fn a_timeout_cancels_the_request_and_leaves_the_server_alone() {
     }
     assert_eq!(r.rows_of("lsp.timeout").len(), 4);
     assert_eq!(r.spawner.count(), 1, "one connection throughout");
+}
+
+/// The first request after a connection may wait past the request timeout, as long as a loading server is waited for
+/// (issue 145); once one is answered, the next is bounded by the timeout again.
+#[tokio::test]
+async fn a_first_request_waits_past_the_request_timeout_and_the_next_does_not() {
+    let slow = FakeConfig {
+        slow_ms: 1_500,
+        ..FakeConfig::default()
+    };
+    let r = rig(slow, "request_timeout_secs = 1");
+    r.board.set_first_within(Duration::from_secs(20));
+    let first = r.call("lsp.hover", r.hover("a.fake", "total")).await;
+    assert!(first.is_ok(), "{first:?}");
+    let next = r
+        .call("lsp.hover", r.hover("a.fake", "total"))
+        .await
+        .unwrap_err();
+    assert!(next.contains("got no answer within 1 s"), "{next}");
 }

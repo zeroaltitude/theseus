@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use theseus_lsp::types::Location;
 
-use super::readable::{left_out, Readable};
+use super::readable::{all_left_out, left_out, Readable};
 use super::{Asked, Board};
 
 /// The rows one page shows.
@@ -202,11 +202,22 @@ impl Board {
         locs: &[Location],
         page: usize,
     ) -> Result<(String, Value), String> {
+        // Found, and every one in a place this session may not read: said so, never "no references" (issue 145, as
+        // implementations and calls say it since 144).
+        let withheld = |n: usize| {
+            all_left_out(
+                at.live.server(),
+                n,
+                ("reference", "references"),
+                &format!("to `{name}`"),
+            )
+        };
         if locs.is_empty() {
-            return Ok((
-                format!("No references found to `{name}`."),
-                json!({"page": 1, "pages": 1}),
-            ));
+            let text = match at.view.unread() {
+                0 => format!("No references found to `{name}`."),
+                n => withheld(n),
+            };
+            return Ok((text, json!({"page": 1, "pages": 1})));
         }
         let mut by_file: BTreeMap<PathBuf, Vec<(usize, u32)>> = BTreeMap::new();
         for l in locs {
@@ -274,6 +285,11 @@ impl Board {
                     text: shown_line(&text),
                 });
             }
+        }
+        if rows.is_empty() && left > 0 {
+            let text = withheld(left + at.view.unread());
+            let meta = json!({"page": 1, "pages": 1, "left_out": left, "text_unread": unread});
+            return Ok((text, meta));
         }
         rows.sort_by(|a, b| {
             (a.group, &a.path, a.line, a.col).cmp(&(b.group, &b.path, b.line, b.col))

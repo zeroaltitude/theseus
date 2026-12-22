@@ -165,6 +165,9 @@ pub struct Live {
     lost: AtomicBool,
     /// What is laid over its served checkout, and the lock a question holds for its length (`overlay`).
     gate: overlay::Gate,
+    /// No request has been answered since it was connected to, or since what is laid over it last changed: the next
+    /// one may wait as long as a loading server is waited for ([`Board::call`], issue 145).
+    fresh: AtomicBool,
 }
 
 impl Live {
@@ -191,6 +194,11 @@ impl Live {
     /// Whether it has loaded its project, as its broker and its own progress say.
     pub fn is_ready(&self) -> bool {
         self.client.is_ready()
+    }
+
+    /// What is laid over it changed: its next request is a first one again ([`Board::call`]).
+    pub(super) fn changed(&self) {
+        self.fresh.store(true, Ordering::SeqCst);
     }
 }
 
@@ -219,6 +227,8 @@ pub struct Board {
     /// The hub is not used in this daemon's life, and why.
     hub_off: OnceLock<String>,
     timeout: Duration,
+    /// The bound of a first request ([`Board::call`]), in ms: a loading server's, [`LATE_WITHIN`].
+    first_within_ms: AtomicU64,
     dial: Mutex<Arc<dyn Dial>>,
     /// The job environment, for the light mask's lists (`readable`).
     env: Vec<(String, String)>,
@@ -242,7 +252,8 @@ pub struct Board {
     /// Each entry's served checkout: its working tree and first commit, once read (`overlay`).
     served: Mutex<std::collections::HashMap<String, Option<overlay::Served>>>,
     /// Each working tree asked about: whether it is a checkout of a served repository, by that repository's first commit.
-    checkouts: Mutex<std::collections::HashMap<(PathBuf, theseus_tools::worktree::Commit), bool>>,
+    /// Shared with the read rule, for which a recognised one is readable for results (`readable`, issue 145).
+    checkouts: Arc<Mutex<Checkouts>>,
     /// The blob ids of files git's stat could not vouch for, by path and stat.
     hashes: Mutex<theseus_tools::worktree::Hashes>,
     /// The plans made lately, by entry and working tree, for what may reuse one (`overlay::Board::plan_for`).
@@ -250,6 +261,10 @@ pub struct Board {
     /// The runtime its tools run in, once the core is built.
     rt: OnceLock<Weak<ToolRuntime>>,
 }
+
+/// Each working tree asked about, by that tree and the served repository's first commit: whether it is a checkout of it.
+pub(crate) type Checkouts =
+    std::collections::HashMap<(PathBuf, theseus_tools::worktree::Commit), bool>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -282,6 +297,7 @@ impl Board {
             hub_seen: Mutex::default(),
             hub_off: OnceLock::new(),
             timeout: Duration::from_secs(cfg.request_timeout_secs),
+            first_within_ms: AtomicU64::new(LATE_WITHIN.as_millis() as u64),
             dial: Mutex::new(Arc::new(conn::Socket)),
             env,
             sandbox: OnceLock::new(),
@@ -295,7 +311,7 @@ impl Board {
             no_reports: Mutex::default(),
             pointed: pointers::Pointed::default(),
             served: Mutex::default(),
-            checkouts: Mutex::default(),
+            checkouts: Arc::default(),
             hashes: Mutex::default(),
             plans: Mutex::default(),
             rt: OnceLock::new(),
@@ -478,13 +494,36 @@ impl Board {
     /// One request of a tool's: timed for its call's span, counted, and bounded by the request timeout. One that times
     /// out, or whose call is dropped (a cancel, `/stop`), is cancelled at the server (`$/cancelRequest`), which is
     /// otherwise left alone.
+    ///
+    /// **A first request** (the first after a connection, or after what is laid over the server changed) is bounded as
+    /// a loading server is waited for, [`LATE_WITHIN`], not by the request timeout (issue 145): the server is then
+    /// reading what changed, and the live test's first answers came at 29 and 31 s against 30. Once one is answered,
+    /// the rest are bounded as before.
     pub async fn call<T>(
         &self,
         live: &Arc<Live>,
         method: &str,
         req: impl std::future::Future<Output = Result<T, theseus_lsp::Error>>,
     ) -> Result<T, String> {
-        self.call_within(live, method, self.timeout, req).await
+        let first = live.fresh.load(Ordering::SeqCst);
+        let bound = match first {
+            true => self.timeout.max(Duration::from_millis(
+                self.first_within_ms.load(Ordering::SeqCst),
+            )),
+            false => self.timeout,
+        };
+        let r = self.call_within(live, method, bound, req).await;
+        if first && r.is_ok() {
+            live.fresh.store(false, Ordering::SeqCst);
+        }
+        r
+    }
+
+    /// A test's bound of a first request, in place of [`LATE_WITHIN`].
+    #[cfg(test)]
+    pub(crate) fn set_first_within(&self, d: Duration) {
+        self.first_within_ms
+            .store(d.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// [`Board::call`] with a bound of its own.

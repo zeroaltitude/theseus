@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics};
@@ -296,4 +297,96 @@ async fn an_edit_in_a_lane_on_a_loading_server_gets_its_errors_late() {
         "{}",
         with[0]
     );
+}
+
+/// A lane outside the session's roots (issue 145: builders' lanes in `~/lanes-local`), recognised by its object store: its
+/// results are shown, read-only, and the call's own roots are as they were. Where every result is in a place this session
+/// may not read, the references answer says it found them and shows none, never "no references".
+#[tokio::test]
+async fn a_lane_outside_the_roots_is_readable_for_results_alone() {
+    if !have_git() {
+        return;
+    }
+    let r = laid(vec![], FakeConfig::default());
+    let away = r.work.parent().unwrap().join("lanes/away");
+    git(
+        &r.work.join("served"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            away.to_str().unwrap(),
+            "-b",
+            "away",
+        ],
+    );
+    std::fs::write(away.join("b.fake"), "use total here, and total there\n").unwrap();
+    let ctx = r.core.tools.ctx.clone();
+    assert!(
+        !ctx.roots.iter().any(|x| away.starts_with(x)),
+        "{:?}",
+        ctx.roots
+    );
+    let input = json!({"path": away.join("a.fake"), "line": 1, "symbol": "total"});
+    let (text, _) = call_as(&r, &ctx, "lsp.references", input.clone())
+        .await
+        .unwrap();
+    let got = places(&text, &away);
+    assert!(got.iter().any(|p| p.starts_with("b.fake")), "{text}");
+    assert!(got.iter().any(|p| p.starts_with("a.fake")), "{text}");
+    assert!(!text.contains("may not read"), "{text}");
+    // The file tools' roots did not grow with it.
+    assert_eq!(r.core.tools.ctx.roots, ctx.roots);
+    // Every result where this session may not read (the floor over the lane): found, and none shown.
+    let mut floored = ctx.clone();
+    floored.floor.push(away.clone());
+    let (text, _) = call_as(&r, &floored, "lsp.references", input)
+        .await
+        .unwrap();
+    assert!(
+        text.contains("fake finds ")
+            && text.contains(
+                "references to `total`, all in places this session may not read, so none is shown."
+            ),
+        "{text}"
+    );
+    assert!(!text.contains("No references found"), "{text}");
+}
+
+/// The first request after a connection, and the first after what is laid over the server changed, may wait as long as
+/// a loading server is waited for; the next one is bounded by the request timeout (issue 145: first answers came at 29
+/// and 31 s against 30).
+#[tokio::test]
+async fn a_first_answer_after_a_connection_or_a_change_of_set_gets_the_longer_bound() {
+    if !have_git() {
+        return;
+    }
+    let slow = FakeConfig {
+        slow_ms: 1_500,
+        ..FakeConfig::default()
+    };
+    let r = laid_with(vec![], slow, |cfg| cfg.lsp.request_timeout_secs = 1);
+    r.core
+        .tools
+        .lsp
+        .as_ref()
+        .unwrap()
+        .set_first_within(Duration::from_secs(20));
+    let ctx = r.core.tools.ctx.clone();
+    let hover = |f: PathBuf| json!({"path": f, "line": 1, "symbol": "total"});
+    let (served, lane) = (r.work.join("served/a.fake"), r.work.join("lane/a.fake"));
+    for (file, when) in [
+        (served, "after the connection"),
+        (lane, "after a change of set"),
+    ] {
+        let first = call_as(&r, &ctx, "lsp.hover", hover(file.clone())).await;
+        assert!(first.is_ok(), "the first {when} waits: {first:?}");
+        let next = call_as(&r, &ctx, "lsp.hover", hover(file))
+            .await
+            .unwrap_err();
+        assert!(
+            next.contains("got no answer within 1 s"),
+            "the next {when}: {next}"
+        );
+    }
 }
