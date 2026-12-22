@@ -15,7 +15,7 @@ use theseus_tools::ToolCtx;
 use crate::provider::Scripted;
 use crate::tests_lsp_edits::{edit, result_of, rig, session, turn, Rig};
 
-fn git(dir: &Path, args: &[&str]) {
+pub(crate) fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .args([
             "-c",
@@ -40,7 +40,7 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-fn have_git() -> bool {
+pub(crate) fn have_git() -> bool {
     Command::new("git").arg("--version").output().is_ok()
 }
 
@@ -98,7 +98,7 @@ fn laid_with(
     })
 }
 
-async fn call_as(
+pub(crate) async fn call_as(
     r: &Rig,
     ctx: &ToolCtx,
     name: &str,
@@ -120,7 +120,7 @@ async fn refs(r: &Rig, file: PathBuf) -> (String, Value) {
 }
 
 /// The places an answer names, as `name:line`, for the files of `dir`.
-fn places(text: &str, dir: &Path) -> Vec<String> {
+pub(crate) fn places(text: &str, dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut file = None;
     for line in text.lines() {

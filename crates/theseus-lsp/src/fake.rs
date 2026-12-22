@@ -2,7 +2,7 @@
 //! or as the `theseus-lsp-fake` binary (a crash exits with status 3).
 //!
 //! Its language is words. A line holding `ERROR` has an error diagnostic
-//! there ("planted error"). `def NAME`, `fn NAME`, and `function NAME` define
+//! there ("planted error"); one that begins `IMPORT NAME`, ty's for a package it cannot find; `GLOBAL NAME`, TypeScript's for a name nothing declares. `def NAME`, `fn NAME`, and `function NAME` define
 //! NAME, which is a document symbol (a function); `class`, `struct`, `impl` and
 //! `mod` make symbols too. A symbol is one line, or, when a later line at its
 //! indentation is `end`, runs to that line, and a symbol inside another's
@@ -103,6 +103,14 @@ pub struct Config {
     /// as rust-analyzer does while it takes in a change; the next are
     /// answered.
     pub content_modified: u32,
+    /// As a broker, its server reads a view of the root: it takes [`broker::GONE`], and no such file is there.
+    pub view: bool,
+    /// As a broker, what it found of its project's packages.
+    pub packages: Option<broker::Packages>,
+    /// It knows the open documents alone, as TypeScript's server knows its open projects.
+    pub only_open: bool,
+    /// `custom/projectInfo`'s `configFilePath`; none: the request is not known.
+    pub project: Option<String>,
 }
 
 impl Default for Config {
@@ -121,6 +129,10 @@ impl Default for Config {
             stall: false,
             rename_skew: false,
             content_modified: 0,
+            view: false,
+            packages: None,
+            only_open: false,
+            project: None,
         }
     }
 }
@@ -170,6 +182,8 @@ struct State {
     held: Vec<Value>,
     /// Navigation requests answered "content modified" so far.
     modified: u32,
+    /// Files said to be [`broker::GONE`].
+    gone: std::collections::HashSet<String>,
 }
 
 pub struct Fake {
@@ -217,6 +231,7 @@ impl Fake {
                 checking: None,
                 held: Vec::new(),
                 modified: 0,
+                gone: Default::default(),
             }),
             out,
         });
@@ -400,6 +415,9 @@ impl Fake {
             })),
             "callHierarchy/incomingCalls" => Ok(self.calls(params, true)),
             "callHierarchy/outgoingCalls" => Ok(self.calls(params, false)),
+            "custom/projectInfo" if self.cfg.project.is_some() => {
+                Ok(json!({ "configFilePath": self.cfg.project }))
+            }
             _ => Err((code::METHOD_NOT_FOUND, format!("the fake has no {method}"))),
         }
     }
@@ -452,6 +470,8 @@ impl Fake {
             expects_status: self.cfg.load_ms > 0,
             check_token: (self.cfg.diagnostics == Diagnostics::PullAndCheck)
                 .then(|| CHECK_TOKEN.to_string()),
+            view: self.cfg.view,
+            packages: self.cfg.packages.clone(),
             ..Hello::default()
         }
     }
@@ -467,6 +487,14 @@ impl Fake {
             .and_then(Value::as_i64)
             .unwrap_or(0);
         match method {
+            broker::GONE if self.cfg.view => {
+                let uri = params["uri"].as_str().unwrap_or("").to_string();
+                let mut st = self.lock();
+                match params["gone"] == json!(true) {
+                    true => st.gone.insert(uri),
+                    false => st.gone.remove(&uri),
+                };
+            }
             "initialized" => {
                 self.lock().seen.initialized = true;
                 self.after_initialized();
@@ -714,12 +742,12 @@ impl Fake {
             .iter()
             .map(|(u, d)| (u.clone(), Some(d.version), d.text.clone()))
             .collect();
-        if let Some(root) = &st.root {
+        if let Some(root) = st.root.as_ref().filter(|_| !self.cfg.only_open) {
             for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
                 let Some(uri) = crate::uri::from_path(&e.path()) else {
                     continue;
                 };
-                if st.docs.contains_key(&uri) {
+                if st.docs.contains_key(&uri) || st.gone.contains(&uri) {
                     continue;
                 }
                 if let Ok(text) = std::fs::read_to_string(e.path()) {
@@ -1150,9 +1178,21 @@ fn range(line: usize, c0: u32, c1: u32) -> Value {
     json!({ "start": { "line": line, "character": c0 }, "end": { "line": line, "character": c1 } })
 }
 
-/// A diagnostic at each `ERROR`.
+/// A diagnostic at each `ERROR`, `IMPORT NAME` and `GLOBAL NAME`.
 fn planted(text: &str) -> Vec<Value> {
-    marked(text, "ERROR", "fake", "F1", "planted error")
+    let mut out = marked(text, "ERROR", "fake", "F1", "planted error");
+    for (n, row) in text.lines().enumerate() {
+        let (code, message) = match row.split_once(' ') {
+            Some(("IMPORT", m)) => (
+                json!("import-not-found"),
+                format!("Cannot resolve imported module `{m}`"),
+            ),
+            Some(("GLOBAL", m)) => (json!(2304), format!("Cannot find name '{m}'.")),
+            _ => continue,
+        };
+        out.push(json!({ "range": range(n, 0, 6), "severity": 1, "code": code, "source": "fake", "message": message }));
+    }
+    out
 }
 
 /// A diagnostic at each `CHECK`: what the check after a save finds.

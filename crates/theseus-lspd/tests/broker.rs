@@ -740,3 +740,126 @@ async fn files_changed_with_no_client_reach_the_server_and_the_library_works_thr
     let defs = c.definition(&f, at).await.unwrap();
     assert_eq!(defs[0].range.start.line, 0);
 }
+
+/// A server behind a view (issue 154): its client's files that the root lacks are files there, one the client says is gone
+/// is not, and the client hears the root's own paths alone. When the client leaves, the server is told all is as it was,
+/// and the root was never touched.
+#[tokio::test]
+async fn a_server_behind_a_view_sees_the_clients_added_and_removed_files() {
+    let more = "watch = [\"fake\"]\nview = true\nview_dir = \"VIEW\"\n";
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().canonicalize().unwrap().join("views/ledger");
+    let more = more.replace("VIEW", &at.display().to_string());
+    let r = Rig::with(&more, |root| {
+        std::fs::write(root.join("a.fake"), "def total\n").unwrap();
+        std::fs::write(root.join("b.fake"), "use total\n").unwrap();
+        pipes(FakeConfig::default())
+    });
+    let tree = at.join("tree");
+    let uri = |p: &Path| theseus_lsp::uri::from_path(p).unwrap();
+    let c = r.client().await;
+    assert!(c.has_view() && r.status().await.view);
+    let refs = |c: Client, f: PathBuf| async move {
+        let pos = theseus_lsp::types::Position {
+            line: 0,
+            character: 4,
+        };
+        let mut at: Vec<String> = c
+            .references(&f, pos, true)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|l| l.uri)
+            .collect();
+        at.sort();
+        at
+    };
+    let (a, b, n) = (
+        r.root.join("a.fake"),
+        r.root.join("b.fake"),
+        r.root.join("n.fake"),
+    );
+    assert_eq!(refs(c.clone(), a.clone()).await, [uri(&a), uri(&b)]);
+
+    c.hold(&n, "total here\n".into()).await.unwrap();
+    c.gone(&b).await.unwrap();
+    assert!(c.is_held(&b) && c.is_held(&n));
+    assert_eq!(
+        refs(c.clone(), a.clone()).await,
+        [uri(&a), uri(&n)],
+        "in the root's paths"
+    );
+    assert!(tree.join("n.fake").is_file() && !tree.join("b.fake").exists());
+    assert!(!n.exists() && b.is_file(), "the root is as it was");
+
+    c.release(&n).await.unwrap();
+    c.release(&b).await.unwrap();
+    assert!(!c.is_held(&b) && !c.is_held(&n));
+    assert_eq!(refs(c.clone(), a.clone()).await, [uri(&a), uri(&b)]);
+    assert!(!tree.join("n.fake").exists() && tree.join("b.fake").is_file());
+
+    // A client that leaves with both laid over.
+    c.hold(&n, "total here\n".into()).await.unwrap();
+    c.gone(&b).await.unwrap();
+    refs(c.clone(), a.clone()).await;
+    drop(c);
+    let seen = r.seen_once_free().await;
+    assert!(!tree.join("n.fake").exists() && tree.join("b.fake").is_file());
+    let watched = seen["watched"].as_array().unwrap().clone();
+    let last: Vec<&Value> = watched.iter().rev().take(2).collect();
+    // What the server was told is said here in the root's paths: the way out turns them.
+    assert!(
+        last.contains(&&json!([uri(&n), 3])) && last.contains(&&json!([uri(&b), 1])),
+        "{watched:?}"
+    );
+    let versions = seen["versions"].as_array().unwrap().clone();
+    assert!(
+        versions
+            .iter()
+            .all(|v| v[0].as_str().unwrap().starts_with(&uri(&r.root))),
+        "{versions:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "use total\n");
+}
+
+/// A new folder is said to the server before the file in it, by the client's word and by the watch's (issue 154: ty looks
+/// for a module in no folder it was not told of).
+#[tokio::test]
+async fn a_new_folder_is_said_before_its_file() {
+    let r = Rig::start(FakeConfig::default(), "watch = [\"fake\"]\n");
+    r.write("a.fake", "def total\n");
+    let c = r.client().await;
+    c.request("fake/seen", Value::Null).await.unwrap();
+    let new = r.root.join("pkg/deep");
+    // The watch's first walk is done once a change it sees reaches the server.
+    for i in 0.. {
+        r.write("a.fake", &format!("def total {i}\n"));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if !r_watched(&c).await.is_empty() {
+            break;
+        }
+    }
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(new.join("n.fake"), "x\n").unwrap();
+    c.file_changed(&new.join("n.fake")).await.unwrap();
+    let uri = |p: &Path| theseus_lsp::uri::from_path(p).unwrap();
+    let want = [
+        uri(&r.root.join("pkg")),
+        uri(&new),
+        uri(&new.join("n.fake")),
+    ];
+    let got = r_watched(&c).await;
+    let at: Vec<Option<usize>> = want
+        .iter()
+        .map(|w| got.iter().position(|g| g == w))
+        .collect();
+    assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{got:?}");
+}
+
+async fn r_watched(c: &Client) -> Vec<String> {
+    let seen = r_seen(c).await;
+    let all = seen["watched"].as_array().unwrap().clone();
+    all.iter()
+        .map(|w| w[0].as_str().unwrap().to_string())
+        .collect()
+}
