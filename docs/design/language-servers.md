@@ -293,6 +293,10 @@ file no longer throws it away: the newer edit's report takes its place when it c
 said, as one of an earlier text. A first edit on a server that is still loading waits, in the background, for as long as
 the load takes (ten minutes at most). No edit waits for a check after a save unless the service's file names one.
 
+A server that has not answered in time has said nothing: the edit's block says its errors are not known, never "no errors"
+or "fixed", and the next report is told against the last one the server did give. An "unchanged" answer means the list the
+question named, even when the server asked for a refresh meanwhile, as ty does after a watched change.
+
 ## Left as it was
 
 Every code tool's name and arguments, the read rule, the pointers on grep and read (they still ask only a server already

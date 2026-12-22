@@ -657,14 +657,17 @@ impl Tool for Diagnostics {
                 let view = asks.first().map_or(&super::mirror::View::Own, |a| &a.view);
                 board.parted(live, view, ask, &mut d).await;
                 total += d.items.len();
-                let fresh = match d.freshness {
-                    theseus_lsp::Freshness::Stale => {
-                        " (stale: the server had not answered for this text in time)"
-                    }
-                    _ => "",
+                let stale = d.freshness == theseus_lsp::Freshness::Stale;
+                let fresh = match stale {
+                    true => " (stale: the server had not answered for this text in time)",
+                    false => "",
                 };
                 if d.items.is_empty() {
-                    out.push(format!("{}: no diagnostics{fresh}", path.display()));
+                    let said = match stale {
+                        true => "not known: the server had not answered for this text in time",
+                        false => "no diagnostics",
+                    };
+                    out.push(format!("{}: {said}", path.display()));
                     out.extend(d.aside.iter().map(|a| format!("  {a}")));
                     continue;
                 }

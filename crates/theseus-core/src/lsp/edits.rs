@@ -898,7 +898,9 @@ impl Render<'_> {
         t.each["errors"] = json!(errors);
         t.each["warnings"] = json!(warnings);
         let note = match (d.freshness, f.cold) {
-            (Freshness::Stale, _) => " (stale: the server had not answered for this text)",
+            (Freshness::Stale, _) => {
+                " (stale, the last it told: it had not answered for this text in time)"
+            }
             (_, true) => " (index still loading: answers may be partial)",
             _ if f.earlier => " (of its text before your last edit)",
             _ => "",
@@ -911,8 +913,18 @@ impl Render<'_> {
             head.push_str(&format!(", {}", plural(warnings, "warning", "warnings")));
         }
         let head = format!("{name} ({}): {head}", f.server);
-        // A report of an earlier text is said whole, and no later one is told against it.
-        if f.earlier {
+        let stale = d.freshness == Freshness::Stale;
+        // Nobody answered: that is not "no errors", and nothing is fixed by it.
+        if stale && d.items.is_empty() {
+            t.lines.push(format!(
+                "{name}: errors not known: {} had not answered for this text in time (lsp_diagnostics asks again)",
+                f.server
+            ));
+            return t;
+        }
+        // A report of an earlier text, or one the server did not finish, is said whole, and no later one is told
+        // against it.
+        if f.earlier || stale {
             first_block(&mut t, f, d, used, &format!("{head}{note}"));
             t.lines.extend(d.aside.iter().map(|a| format!("  {a}")));
             t.baseline = false;
@@ -1142,5 +1154,54 @@ mod tests {
             [PathBuf::from("/w/c.rs")]
         );
         assert!(written("fs.read", &json!({"path": "/w/a.py"}), &ctx).is_empty());
+    }
+
+    /// A server that did not answer in time says neither "no errors" nor "fixed", and the next report is told against
+    /// the last one it did give (issue 154).
+    #[test]
+    fn a_report_that_never_came_is_not_a_clean_one() {
+        let seen = crate::lsp::delta::Seen::default();
+        let told = |freshness, items: Vec<Diagnostic>| {
+            let files = [File {
+                path: PathBuf::from("/w/a.py"),
+                server: "ty".into(),
+                got: Got::Diagnostics(FileDiagnostics {
+                    uri: "file:///w/a.py".into(),
+                    version: 2,
+                    items,
+                    freshness,
+                    waited: Duration::ZERO,
+                    aside: None,
+                }),
+                cold: false,
+                text: vec!["n: int = 'one'".into()],
+                earlier: false,
+            }];
+            let r = Render {
+                heading: "Errors after this edit:",
+                files: &files,
+                others: &[],
+                waited: Duration::ZERO,
+                wait: Duration::ZERO,
+            };
+            r.with(&seen).text
+        };
+        let one = || vec![diag(0, 1, "not an int")];
+        assert!(told(Freshness::Pulled, one()).contains(": 1 error"));
+        let none = told(Freshness::Stale, Vec::new());
+        assert!(none.contains("errors not known"), "{none}");
+        assert!(
+            !none.contains("no errors") && !none.contains("fixed"),
+            "{none}"
+        );
+        let last = told(Freshness::Stale, one());
+        assert!(last.contains("1 error (stale"), "{last}");
+        let next = told(Freshness::Pulled, one());
+        assert!(
+            next.contains("1 still present") && !next.contains("new"),
+            "{next}"
+        );
+        let clean = told(Freshness::Pulled, Vec::new());
+        assert!(clean.contains("no errors; 1 fixed"), "{clean}");
     }
 }
