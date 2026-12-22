@@ -10,6 +10,7 @@ use theseus_protocol::index::{IndexHit, IndexQueryParams, IndexQueryResult, Inde
 
 use crate::config::memory::MemoryArm;
 use crate::node::{Body, Node, Origin, ResultStatus};
+use crate::routing::model::OPUS;
 use crate::session::SessionRecord;
 use crate::tests_check::{
     check, finished, last_create, maker, nodes, parent_session, requests_with, rig, rig_menu, rows,
@@ -73,17 +74,14 @@ async fn a_task_runs_on_the_profile_its_call_names() {
     let (status, content, meta) = check(&r, &sid, input).await;
     assert_eq!(status, ResultStatus::Ok, "{content}");
     assert!(
-        content.contains("It runs on the profile opus (claude-opus-5-5), as asked."),
+        content.contains(&format!("It runs on the profile opus ({OPUS}), as asked.")),
         "{content}"
     );
     assert_eq!(meta["profile"], "opus");
     let task = the_check(&r, &meta);
     let rec: SessionRecord = r.core.store.get_session(&task.session_id).unwrap().unwrap();
     let on = rec.last_target.expect("its target");
-    assert_eq!(
-        (on.profile.as_str(), on.model.as_str()),
-        ("opus", "claude-opus-5-5")
-    );
+    assert_eq!((on.profile.as_str(), on.model.as_str()), ("opus", OPUS));
     assert!(
         rec.task.unwrap().check.is_none(),
         "a plain task, not a check"
@@ -92,7 +90,7 @@ async fn a_task_runs_on_the_profile_its_call_names() {
     let reqs = requests_with(&r.model, "Count the gulls");
     assert!(!reqs.is_empty());
     assert!(
-        reqs.iter().all(|q| q.model == "claude-opus-5-5"),
+        reqs.iter().all(|q| q.model == OPUS),
         "every request of the task goes to its model: {:?}",
         reqs.iter().map(|q| &q.model).collect::<Vec<_>>()
     );

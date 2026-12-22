@@ -322,7 +322,7 @@ fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
     use theseus_tools::{fs::Grep, Cutter, Tool as _, ToolCtx};
     let pem = "BEGIN-ferry-key\n4kelp0417tide\n9932hmfbylno\nEND-ferry-key";
     let one = "KEYPART-oneKEYPART-two-0417";
-    let cuts = knowing(&[pem, one]).cuts();
+    let cuts = std::sync::Arc::new(knowing(&[pem, one]).cuts());
     let twice: String = one.bytes().map(|c| format!("\\\\u00{c:02x}")).collect();
     let once: String = one.bytes().map(|c| format!("\\u00{c:02x}")).collect();
     let percent: String = one.bytes().map(|c| format!("%{c:02X}")).collect();
@@ -339,7 +339,7 @@ fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
     assert!(filler.len() > 2 << 20);
     let d = tempfile::tempdir().unwrap();
     let mut ctx = ToolCtx::for_tests(d.path());
-    ctx.cut = Cutter::new(std::sync::Arc::new(cuts.clone()));
+    ctx.cut = Cutter::new(cuts.clone());
     for body in bodies {
         let masked = cuts.mask(&body);
         assert_ne!(masked.text(), body, "the scrubber reads it: {body:.80}");
