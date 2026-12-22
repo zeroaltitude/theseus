@@ -60,6 +60,8 @@ pub(crate) mod advance_step;
 mod aside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
+#[cfg(test)]
+pub(crate) use end_step::end_hook;
 pub(crate) mod brief_step;
 pub(crate) mod budget_step;
 mod budget_words;
@@ -1321,46 +1323,59 @@ impl TurnRunner {
                 provider: res.provider.clone(),
                 model: res.model.clone(),
             });
-        let ended = end_step::end_and_wake(&frames.kernel, guard, end, rewake, hold_gone, |e| {
-            let Some(task) = task_of.as_ref().filter(|_| e.state.is_terminal()) else {
-                return Ok(vec![]);
-            };
-            let last = if e.state == ExecState::Complete {
-                let nodes = frames.store.transcript(&e.session_id)?;
-                crate::task::last_message(nodes.iter().map(|(_, n)| &**n))
-            } else {
-                None
-            };
-            let report = crate::task::Report {
-                // What the task ran on, as its turn says (issue 28).
-                ran_on: ran_on.clone(),
-                ..crate::task::Report::new(e, task_title.clone(), last)
-            }
-            .with_close(crate::task::close_of(&frames.store, &e.session_id));
-            let mut records = closing.records(e, report.node.as_deref())?;
-            let joined = self.tools.job_waits.steers.joined(&e.session_id);
-            records.extend(crate::task::joined_record(&e.session_id, joined)?);
-            // Work handed to a profile (`profile.run`) speaks in the conversation as well.
-            let spoke = crate::profile_tool::run::speak(&self.outbox, &frames.store, e, &report)?;
-            let place = spoke.map(|s| {
-                records.extend(s.records);
-                *said.lock().unwrap() = Some(s.post);
-                s.place
+        // A message another task sent since the turn read its inbox (issue 152), read under the end's lock.
+        let unread = || {
+            task_of.is_some()
+                && crate::task_message::pending(&frames.store, &task_session)
+                    .is_ok_and(|m| !m.is_empty())
+        };
+        #[cfg(test)]
+        if let Some(t) = &task_of {
+            end_step::before_end(&t.parent_session, &task_session);
+        }
+        let ended =
+            end_step::end_and_wake(&frames.kernel, guard, end, rewake, hold_gone, unread, |e| {
+                let Some(task) = task_of.as_ref().filter(|_| e.state.is_terminal()) else {
+                    return Ok(vec![]);
+                };
+                let last = if e.state == ExecState::Complete {
+                    let nodes = frames.store.transcript(&e.session_id)?;
+                    crate::task::last_message(nodes.iter().map(|(_, n)| &**n))
+                } else {
+                    None
+                };
+                let report = crate::task::Report {
+                    // What the task ran on, as its turn says (issue 28).
+                    ran_on: ran_on.clone(),
+                    ..crate::task::Report::new(e, task_title.clone(), last)
+                }
+                .with_close(crate::task::close_of(&frames.store, &e.session_id));
+                let mut records = closing.records(e, report.node.as_deref())?;
+                let joined = self.tools.job_waits.steers.joined(&e.session_id);
+                records.extend(crate::task::joined_record(&e.session_id, joined)?);
+                // Work handed to a profile (`profile.run`) speaks in the conversation as well.
+                let spoke =
+                    crate::profile_tool::run::speak(&self.outbox, &frames.store, e, &report)?;
+                let place = spoke.map(|s| {
+                    records.extend(s.records);
+                    *said.lock().unwrap() = Some(s.post);
+                    s.place
+                });
+                let Some(target) = task.target_for_now(&frames.store, &e.session_id, &report)
+                else {
+                    return Ok(records);
+                };
+                // Where its report would go is the place it spoke in: one message stands for both.
+                if place.as_deref() == Some(target.as_str()) {
+                    return Ok(records);
+                }
+                let (post, more) =
+                    self.outbox
+                        .stage(&e.session_id, &e.id, &target, report.post_body())?;
+                records.extend(more);
+                *reported.lock().unwrap() = Some(post);
+                Ok(records)
             });
-            let Some(target) = task.target_for_now(&frames.store, &e.session_id, &report) else {
-                return Ok(records);
-            };
-            // Where its report would go is the place it spoke in: one message stands for both.
-            if place.as_deref() == Some(target.as_str()) {
-                return Ok(records);
-            }
-            let (post, more) =
-                self.outbox
-                    .stage(&e.session_id, &e.id, &target, report.post_body())?;
-            records.extend(more);
-            *reported.lock().unwrap() = Some(post);
-            Ok(records)
-        });
         let (ended, woke) = match ended {
             Ok((e, woke)) => (Ok(e), woke),
             Err(e) => (Err(e), false),

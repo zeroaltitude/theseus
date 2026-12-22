@@ -8,6 +8,10 @@
 //! - **Durable.** A message is a META record in the receiver's inbox (scope `task.inbox.<session>`), written with
 //!   the sender's `task.messaged` row. The receiver's loop writes it as a node of its session with its read mark and
 //!   its `task.message_read` row in one frame ([`TurnRunner::inbox_in`]), so a crash leaves it read once or not yet.
+//! - **Read, or refused** (issue 152, [`put`]). A message is written under the receiving execution's lock, in a frame
+//!   that reads whether the task has ended; the frame that ends a task reads its inbox under the same lock
+//!   (`turn/end_step.rs`). So the two cannot pass each other: the task takes one more turn, or the sender is told that
+//!   it has ended. The sender is answered once that frame is synced, so a crash loses no message it was told was sent.
 //! - **Outside text, always.** The node is a relayed message of origin `agent`, author `message:<sender>`: every
 //!   act gate counts it as outside text (`judged::outside_admitted`), and Jev's content judgment reads it as an item
 //!   (its author is no harness author), injection included. Its words sit inside the outside fence `task.ask`'s
@@ -323,11 +327,7 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     }
     let short = crate::task::short(&e.session_id);
     if e.state.is_terminal() {
-        return Err(format!(
-            "Not sent: task {short} has ended ({}), and an ended task takes no message. Start a new task, \
-             with its report as a piece, if the work goes on.",
-            e.state.as_str()
-        ));
+        return Err(has_ended(&short, e));
     }
     let rec: Option<SessionRecord> = tc
         .store
@@ -396,6 +396,40 @@ fn sent_this_turn(tc: &TurnCtx<'_>) -> usize {
         .count()
 }
 
+/// Why a message to a task that has ended is refused.
+fn has_ended(short: &str, e: &Execution) -> String {
+    format!(
+        "Not sent: task {short} has ended ({}), and an ended task takes no message. Start a new task, \
+         with its report as a piece, if the work goes on.",
+        e.state.as_str()
+    )
+}
+
+/// Write `m` into the inbox of the task whose execution is `id`, with `more` (the sender's row), in one frame under that
+/// execution's lock; or say why not: it has ended, however lately (issue 152). Its execution as the frame found it.
+pub(crate) fn put(
+    kernel: &theseus_kernel::Kernel,
+    id: &str,
+    m: &Sent,
+    more: Vec<NewRecord>,
+) -> Result<Execution, String> {
+    let failed = |e: anyhow::Error| format!("Not sent: {e:#}");
+    kernel
+        .frame(&[id], |k| {
+            let Some(e) = k.execution(id)? else {
+                return Ok(Err("Not sent: that task is not there any more.".into()));
+            };
+            if e.state.is_terminal() {
+                return Ok(Err(has_ended(&crate::task::short(&e.session_id), &e)));
+            }
+            let mut records = sent_records(&e.session_id, m)?;
+            records.extend(more);
+            k.stage(&records)?;
+            Ok(Ok(e))
+        })
+        .map_err(failed)?
+}
+
 /// `task.message`'s run: judged and written now, in the calling turn.
 pub(crate) fn run(
     _core: Arc<Core>,
@@ -437,24 +471,21 @@ fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, St
             .ok()
             .and_then(|nodes| crate::task::holder_of(&nodes, call_id)),
     };
+    let mut now = r.execution.clone();
     if !already {
         let fact = crate::fact::task_message::TaskMessaged {
             to: &to,
             to_short: &short,
             message: &m,
         };
-        let mut records = sent_records(&to, &m).map_err(|e| format!("Not sent: {e:#}"))?;
-        records.push(
-            tc.rec()
-                .row(&fact)
-                .map_err(|e| format!("Not sent: {e:#}"))?,
-        );
-        tc.store
-            .append(&records)
+        let row = tc
+            .rec()
+            .row(&fact)
             .map_err(|e| format!("Not sent: {e:#}"))?;
+        now = put(tc.kernel, &r.execution.id, &m, vec![row])?;
         tc.rec().announce(&fact);
     }
-    let when = match r.execution.state {
+    let when = match now.state {
         theseus_kernel::ExecState::Running => "at its next step",
         _ => "when its next turn starts",
     };

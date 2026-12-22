@@ -21,6 +21,11 @@ use super::*;
 /// the lock the resume's own read of the park takes, so exactly one of the
 /// two sees the other.
 ///
+/// So is a task's inbox (issue 152): a task that would complete with its report is not ended while `unread` says a
+/// message waits for it, but queued for the turn that reads it, in this frame. A sender writes its message under the
+/// same lock, in a frame that reads whether the task has ended (`task_message::put`), so a message is either seen here
+/// or refused there, and never acknowledged and left behind.
+///
 /// The stop is read inside the frame, under its lock: a `/stop` that landed
 /// after the turn's own read still keeps the execution parked on input (W1),
 /// as `end_turn` parks it. The wake is a nested transaction whose error is
@@ -32,10 +37,17 @@ pub(super) fn end_and_wake(
     end: TurnEnd,
     rewake: bool,
     hold_gone: impl FnOnce() -> bool,
+    unread: impl FnOnce() -> bool,
     extra: impl FnOnce(&Execution) -> Result<Vec<NewRecord>>,
 ) -> Result<(Execution, bool)> {
     let id = guard.execution_id.clone();
     kernel.frame(&[&id], |k| {
+        let reports =
+            matches!(&end, TurnEnd::Complete { reason } if reason == super::join_step::REPORTED);
+        let (end, message) = match reports && unread() {
+            true => (TurnEnd::Wait { wake: Wake::Input }, true),
+            false => (end, false),
+        };
         // A held turn that ended before its input's frame (theseus-2uby) is
         // admitted here, so its end reads as a turn's. One a cancel ended
         // since is not: its end writes nothing, as after any cancel.
@@ -47,6 +59,7 @@ pub(super) fn end_and_wake(
         let why = match (rewake, stopped) {
             (_, true) => return Ok((ended, false)),
             (true, _) => "late_result",
+            _ if message => "message",
             _ if crate::task::parked_on_hold(&ended) && hold_gone() => "resumed",
             _ => return Ok((ended, false)),
         };
@@ -58,6 +71,32 @@ pub(super) fn end_and_wake(
             }
         }
     })
+}
+
+/// What a test runs on a task's thread just before the frame that ends its turn, with the task's session.
+#[cfg(test)]
+type EndHook = Box<dyn FnOnce(&str) + Send>;
+
+/// A test's seam (issue 152): by the parent's session, once.
+#[cfg(test)]
+static BEFORE_END: std::sync::Mutex<Vec<(String, EndHook)>> = std::sync::Mutex::new(Vec::new());
+
+/// Run `f` just before the frame that ends the next turn of a task of `parent`.
+#[cfg(test)]
+pub(crate) fn end_hook(parent: &str, f: EndHook) {
+    BEFORE_END.lock().unwrap().push((parent.to_string(), f));
+}
+
+#[cfg(test)]
+pub(super) fn before_end(parent: &str, session: &str) {
+    let hook = {
+        let mut hooks = BEFORE_END.lock().unwrap();
+        let at = hooks.iter().position(|(s, _)| s == parent);
+        at.map(|i| hooks.remove(i).1)
+    };
+    if let Some(f) = hook {
+        f(session);
+    }
 }
 
 impl TurnRunner {
@@ -179,6 +218,7 @@ mod tests {
             wait_input(),
             true,
             || false,
+            || false,
             |_| Ok(vec![]),
         )
         .unwrap();
@@ -194,6 +234,53 @@ mod tests {
             ],
             "{rows:?}"
         );
+    }
+
+    fn reported() -> TurnEnd {
+        TurnEnd::Complete {
+            reason: crate::turn::join_step::REPORTED.into(),
+        }
+    }
+
+    /// A message that landed after the turn read its inbox and before this frame (issue 152): the task is queued for
+    /// it in the same frame, why `message`, and not ended. One that ends for any other reason is ended.
+    #[test]
+    fn a_task_does_not_end_over_an_unread_message() {
+        let (core, _dir) = core();
+        let g = held(&core);
+        let id = g.execution_id.clone();
+        let before = core.store.stats().unwrap().frames_appended;
+        let none = |_: &Execution| Ok(vec![]);
+        let (e, woke) =
+            end_and_wake(&core.kernel, g, reported(), false, || false, || true, none).unwrap();
+        assert_eq!(core.store.stats().unwrap().frames_appended - before, 1);
+        assert!(woke);
+        assert_eq!((e.state, e.resume_pending), (ExecState::Queued, true));
+        let rows = kinds_of(&core, &id);
+        assert_eq!(
+            rows[rows.len() - 2..],
+            [
+                ("execution.waiting".to_string(), None),
+                ("execution.queued".to_string(), Some("message".into())),
+            ],
+            "{rows:?}"
+        );
+        for (end, unread) in [
+            (reported(), false),
+            (
+                TurnEnd::Complete {
+                    reason: crate::task_wait::BUDGET_REASON.into(),
+                },
+                true,
+            ),
+        ] {
+            let (core, _dir) = self::core();
+            let g = held(&core);
+            let (e, woke) =
+                end_and_wake(&core.kernel, g, end, false, || false, || unread, none).unwrap();
+            assert!(!woke);
+            assert_eq!(e.state, ExecState::Complete);
+        }
     }
 
     fn park_on_hold() -> TurnEnd {
@@ -219,6 +306,7 @@ mod tests {
             park_on_hold(),
             false,
             || true,
+            || false,
             |_| Ok(vec![]),
         )
         .unwrap();
@@ -247,6 +335,7 @@ mod tests {
             park_on_hold(),
             false,
             || false,
+            || false,
             |_| Ok(vec![]),
         )
         .unwrap();
@@ -265,6 +354,7 @@ mod tests {
             wait_input(),
             false,
             || true,
+            || false,
             |_| Ok(vec![]),
         )
         .unwrap();
@@ -285,6 +375,7 @@ mod tests {
             g,
             wait_input(),
             true,
+            || false,
             || false,
             |_| Ok(vec![]),
         )
@@ -315,6 +406,7 @@ mod tests {
             g,
             wait_input(),
             true,
+            || false,
             || false,
             |_| Ok(vec![]),
         )

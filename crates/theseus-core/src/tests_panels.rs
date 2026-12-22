@@ -192,6 +192,67 @@ async fn a_message_reaches_a_running_task_as_outside_text_once() {
     assert_eq!(limit, parked.budget.limit_micros, "its carve is unchanged");
 }
 
+/// Issue 152: a message sent after the task's last look at its inbox and before the frame that ends it. The task takes
+/// one more turn and reads it, and reports after; one sent once it has ended is refused, and nothing is written.
+#[tokio::test]
+async fn a_message_sent_as_a_task_ends_is_read_or_refused() {
+    let r = rig();
+    let sid = parent_session(&r.core);
+    let sent = |n: u32| crate::task_message::Sent {
+        id: format!("tmsg_late{n}"),
+        from: sid.clone(),
+        from_short: crate::task::short(&sid),
+        role: None,
+        kind: "message".into(),
+        text: format!("LATEWORDS {n}: count the terns too."),
+        at_ms: 1,
+        source: None,
+    };
+    let said = Arc::new(Mutex::new(None));
+    let (core, m, into) = (Arc::downgrade(&r.core), sent(1), said.clone());
+    crate::turn::end_hook(
+        &sid,
+        Box::new(move |task| {
+            let core = core.upgrade().unwrap();
+            let all = core.kernel.tasks(None).unwrap();
+            let e = all.into_iter().find(|e| e.session_id == task).unwrap();
+            assert!(
+                crate::task_message::pending(&core.store, task)
+                    .unwrap()
+                    .is_empty(),
+                "its last look found nothing"
+            );
+            let got = crate::task_message::put(&core.kernel, &e.id, &m, vec![]);
+            *into.lock().unwrap() = Some(got.map(|e| e.state));
+        }),
+    );
+    let task = maker(&r, &sid).await;
+    assert_eq!(
+        said.lock().unwrap().take(),
+        Some(Ok(theseus_kernel::ExecState::Running)),
+        "acknowledged"
+    );
+    let words = |n: &str| {
+        nodes(&r.core, &task.session_id)
+            .iter()
+            .filter(|x| crate::arrangement::text_of(x).is_some_and(|t| t.contains(n)))
+            .count()
+    };
+    assert_eq!(words("LATEWORDS 1"), 1, "and read, once, before the report");
+    assert!(
+        crate::task_message::pending(&r.core.store, &task.session_id)
+            .unwrap()
+            .is_empty()
+    );
+
+    let refused = crate::task_message::put(&r.core.kernel, &task.id, &sent(2), vec![]).unwrap_err();
+    assert!(refused.contains("has ended"), "{refused}");
+    assert_eq!(
+        crate::task_message::all(&r.core.store, &task.session_id).len(),
+        1
+    );
+}
+
 /// A message to an ended task, or to no task, is refused in words, and nothing is sent.
 #[tokio::test]
 async fn a_message_to_an_ended_task_or_to_none_is_refused() {

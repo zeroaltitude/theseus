@@ -22,6 +22,9 @@
 use super::admission::Class;
 use super::*;
 
+/// Why a task's execution is complete when its last message is its report.
+pub(super) const REPORTED: &str = "reported";
+
 impl TurnRunner {
     /// Whether the owner's message is offered to this task's turn and not
     /// taken: the turn parks on input instead of reporting.
@@ -85,7 +88,8 @@ impl TurnRunner {
                 // A turn the hold stopped (`paused_at`) whose hold was let go
                 // before here goes on, as a loop cap's does.
                 // A message another task sent during its last call (issue 148) is read by one more turn, never
-                // left unread behind its report.
+                // left unread behind its report. One sent after this read is seen in the end's own frame
+                // (`end_step::end_and_wake`, issue 152).
                 let inbox = crate::task_message::pending(&self.store, session_id)
                     .is_ok_and(|m| !m.is_empty());
                 if *again || stop == "max_loops" || stop == "paused" || inbox {
@@ -97,7 +101,7 @@ impl TurnRunner {
                     wait
                 } else {
                     TurnEnd::Complete {
-                        reason: "reported".into(),
+                        reason: REPORTED.into(),
                     }
                 }
             }
