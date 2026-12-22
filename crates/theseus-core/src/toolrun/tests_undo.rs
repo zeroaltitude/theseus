@@ -1714,6 +1714,8 @@ async fn the_floor_never_lowers_a_final_verdict_to_a_hold() {
     );
 }
 
+#[path = "tests_undo/others.rs"]
+mod others;
 #[path = "tests_undo/probe_in_self_tree.rs"]
 mod probe_in_self_tree;
 #[path = "tests_undo/self_floor.rs"]
@@ -1824,7 +1826,7 @@ fn edited_by_its_session() -> (Rig, String) {
 /// **A fix of the session's own edit is not held** (issue 145; the live test's three fix turns were refused): the file
 /// holds exactly what this session's last edit left and the bytes before it are kept, so a call over it loses only text
 /// this session wrote. What the floor protects stays protected: the same file changed by someone else since, or
-/// another session's edit, holds bytes no record of this session has, and that call is held as before.
+/// the edit of another session still at work, holds bytes no record of this session has, and that call is held as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_change_is() {
     let (own, sid) = edited_by_its_session();
@@ -1853,8 +1855,10 @@ async fn a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_chang
     assert_eq!(changed.rows("tool.held").len(), 1, "held, as before");
     assert_ne!(changed.bytes(), NOW, "and it did not run");
 
-    // Another session's edit is not this session's own.
-    let (other, _) = edited_by_its_session();
+    // Another session's edit is not this session's own: held while that session is at work (issue 150; at rest, and
+    // what it left untouched since, the fix runs: `tests_undo/others.rs`).
+    let (other, editor) = edited_by_its_session();
+    let _turn = other.at_work(&editor);
     let sid = other.session();
     other.turn(&sid).await;
     assert_eq!(other.words_sent()[0].1, "outside_repo");

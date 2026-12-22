@@ -143,11 +143,25 @@ The rules are his, as the question was put to him, and the code is `judge/undo/f
   bytes from before that edit kept (or none: the session made the file), resolves as
   `read_this_session` (`rewind::holds_own`). A call over it loses only text this session wrote, which
   its own record holds, and the rest is in the kept bytes. The board's rule is unchanged. What the
-  floor protects is unchanged too: a change by anyone else since leaves other bytes, and another
-  session's edit is not this session's, so both are floored as before
-  (`a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_change_is`). The live test's
-  three fix turns were each a fresh session (`theseus ask`), so their fixes would still be held; in
-  one conversation they are not.
+  floor protects is unchanged too: a change by anyone else since leaves other bytes, and is floored as before
+  (`a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_change_is`).
+- **Nor is a fresh session's fix of what another Theseus session left** (issue 150; the owner, 2026-12-21, message
+  1584799568250404929: "I think that's fine -- any reason why not?"). The live test's three fix turns were each a
+  fresh session (`theseus ask`), so issue 145's rule did not reach them. A target that is exactly what
+  another session's last edit left, with the bytes from before that edit kept (or none: that session made
+  the file), resolves as `read_this_session` too: to the pack the word means that Theseus's own record holds the
+  bytes (`rewind::others::left`). It is asked for the four tools that keep what they change (`rewind::keeps`), so the
+  fix keeps the other session's text as a pre-image of its own, and a rewind of either brings its half back.
+  - **While the other session is at work the call is floored as before**, and the refusal names that session: it has a
+    turn running, queued or waiting for a result, an approval, the budget or a retry; or a task of its own or below
+    it that has not ended; or it is itself a task that has not; or its state cannot be read. This is the one reason
+    found against the rule: two sessions at work on one file. It reads the state when the call is judged: a turn
+    the other session starts after that is not waited for, and the pre-image is what keeps its text then.
+  - **Still floored:** any change by a person or a program since; an edit whose earlier bytes are not kept (over
+    1 MiB, unreadable, or erased); and a file `files.restore` put back, whose text is what was there before an edit.
+  - **What it costs:** the pre-images read newest first, 256 at a time, only when nothing nearer holds the file's
+    bytes. The read stops at the first one that names the file, at one older than the file's own last write, and after
+    4,096; past that the call is held as it always was.
 
 **It does not change the fail-open rule above.** The floor acts only where the model ANSWERED the
 deciding question, which is the whole of what "whatever the model answers" asks for. The judge off,

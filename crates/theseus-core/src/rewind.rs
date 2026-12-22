@@ -29,6 +29,7 @@ use theseus_tools::{Tool, ToolCtx};
 
 use crate::blobs::{digest, Blobs};
 
+pub(crate) mod others;
 mod points;
 mod restore;
 
@@ -374,23 +375,30 @@ pub(crate) fn holds_own(store: &crate::store::Store, session_id: &str, path: &Pa
     let Ok(all) = rows(store, session_id) else {
         return false;
     };
-    let named = path.display().to_string();
-    let canon = theseus_tools::paths::canonical_best_effort(path)
-        .display()
-        .to_string();
-    let Some((_, last)) = all
-        .iter()
-        .filter(|(_, p)| p.path == named || p.path == canon)
+    let names = names_of(path);
+    all.iter()
+        .filter(|(_, p)| names.contains(&p.path))
         .max_by_key(|(pos, _)| *pos)
-    else {
-        return false;
-    };
+        .is_some_and(|(_, last)| exactly_left(store, path, last))
+}
+
+/// The two spellings a pre-image may name `path` by: as it is given, and canonical.
+fn names_of(path: &Path) -> [String; 2] {
+    let canon = theseus_tools::paths::canonical_best_effort(path);
+    [path.display().to_string(), canon.display().to_string()]
+}
+
+/// Whether `path` holds exactly the bytes the edit `last` left, and what was there before that edit is kept (or was
+/// nothing).
+fn exactly_left(store: &crate::store::Store, path: &Path, last: &PreImage) -> bool {
     let kept = match &last.before {
         Before::Absent => true,
         Before::Kept { digest: d, .. } => blobs_in(store.dir()).path(d).is_file(),
         Before::TooBig { .. } | Before::Unread { .. } => false,
     };
-    kept && std::fs::read(path).ok().map(|b| digest(&b)) == last.after
+    kept && std::fs::read(path)
+        .ok()
+        .is_some_and(|b| Some(digest(&b)) == last.after)
 }
 
 /// The pre-images' blobs: their own directory beside the store's blobs

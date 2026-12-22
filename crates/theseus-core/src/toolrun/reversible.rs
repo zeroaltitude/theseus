@@ -66,6 +66,7 @@ use super::order::{At, Layer};
 use super::{ToolRuntime, TurnCtx};
 use crate::judge::undo::{self, UndoVerdict};
 use crate::policy::{Decision, Posture};
+use crate::rewind::others::{self, AtWork, Left};
 use crate::sandbox::Bound;
 
 /// The `reason` a held call's record and row carry, as `place:` and `mode:`
@@ -275,7 +276,7 @@ impl ToolRuntime {
             .refusals(at, tool, plan, input)
             .map_err(Blocked::Turned)?;
         // 0d. After every outright refusal, before the order.
-        let verdict = self.undo_check(tc, tool, plan, input).await;
+        let (verdict, at_work) = self.undo_check(tc, tool, plan, input).await;
         // A self session's own removals are not held (issue 20): a hold is lowered, nothing else.
         let verdict = verdict
             .map(|v| crate::rsi::own_removals::lowered(self, tc.session_id, tool, plan, input, v));
@@ -300,7 +301,12 @@ impl ToolRuntime {
                 Some(id) => Self::spend_allowance(tc, &id, tool, plan, v).admits(),
             };
             if !admits {
-                return Err(Blocked::Held(self.hold_of(tc, tool, plan, v)));
+                let mut hold = self.hold_of(tc, tool, plan, v);
+                // The file is another session's, still at work: the refusal names it (issue 150).
+                if let Some(other) = &at_work {
+                    hold.why = format!("{} {}", hold.why, other.words());
+                }
+                return Err(Blocked::Held(hold));
             }
         }
         let (decision, bound) = self
@@ -344,22 +350,38 @@ impl ToolRuntime {
     /// every fail-open arm, and it is also what a call the pack can say
     /// nothing useful about comes to, which is asked about and billed for
     /// nowhere ([`UndoCall::worth_asking`](crate::judge::undo::state::UndoCall::worth_asking)).
+    /// Beside it, the other session at work on a file this call would change, when that is why nothing was found to
+    /// hold the file's bytes (issue 150): a hold's words name it.
     async fn undo_check(
         &self,
         tc: &TurnCtx<'_>,
         tool: &dyn Tool,
         plan: &Plan,
         input: &Value,
-    ) -> Option<UndoVerdict> {
+    ) -> (Option<UndoVerdict>, Option<AtWork>) {
         // A GitHub act carries its inverse, another act: code says so, and the pack is not asked
         // (issue 92).
         if let Some(v) = crate::github_acts::undo_verdict(tool.name()) {
-            return Some(v);
+            return (Some(v), None);
         }
-        let judge = self.judge.get()?;
-        if !judge.undo_on(tc.session_id) {
-            return None;
+        let Some(judge) = self.judge.get().filter(|j| j.undo_on(tc.session_id)) else {
+            return (None, None);
+        };
+        let (call, at_work) = self.undo_call(tc, tool, plan, input);
+        if !call.worth_asking() {
+            return (None, None);
         }
+        (judge.judge_undo(call).await, at_work)
+    }
+
+    /// The call as `undo.v1` is asked about it, and the other session at work on a file it would change, if one is.
+    fn undo_call(
+        &self,
+        tc: &TurnCtx<'_>,
+        tool: &dyn Tool,
+        plan: &Plan,
+        input: &Value,
+    ) -> (undo::state::UndoCall, Option<AtWork>) {
         let is_program = tool.backend() == Backend::Job;
         let l1 = is_program && crate::rsi::own_tree::l1_of(self, tool, plan, input).is_some();
         // What this session's own record holds (`p5kln-location-facts`): the
@@ -369,10 +391,26 @@ impl ToolRuntime {
         // kept, loses only this session's text -- the fix of its own edit,
         // which the board misses when the edit had no whole read before it,
         // or after a restart. That costs a read of this session's pre-images
-        // and a hash of the file (at most 1 MiB).
+        // and a hash of the file (at most 1 MiB). Then another session's last
+        // edit (issue 150), for a tool that keeps what it changes: the same
+        // fact about a file Theseus itself left, unless that session is at
+        // work, which the hold's words then say.
+        let keeps = crate::rewind::keeps(tool.name());
+        let at_work = std::cell::RefCell::new(None);
+        let anothers =
+            |p: &std::path::Path| match others::left(tc.store, tc.kernel, tc.session_id, p) {
+                Left::No => false,
+                Left::AtRest => true,
+                Left::AtWork(w) => {
+                    at_work.borrow_mut().get_or_insert(w);
+                    false
+                }
+            };
         let holds = |p: &std::path::Path| {
             self.reads.holds(tc.session_id, p)
-                || theseus_store::blocking(|| crate::rewind::holds_own(tc.store, tc.session_id, p))
+                || theseus_store::blocking(|| {
+                    crate::rewind::holds_own(tc.store, tc.session_id, p) || (keeps && anothers(p))
+                })
         };
         // The self loop's own directory, where a self branch's code writes in L1: the probe
         // starts no git there (`state::NoGitUnder`).
@@ -390,10 +428,7 @@ impl ToolRuntime {
                 no_git_under: Some(&own),
             },
         );
-        if !call.worth_asking() {
-            return None;
-        }
-        judge.judge_undo(call).await
+        (call, at_work.into_inner())
     }
 
     /// The allowance the owner left for THIS call, if there is one: the id
