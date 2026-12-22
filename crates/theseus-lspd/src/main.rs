@@ -65,6 +65,17 @@ async fn hub_of(file: PathBuf, what: Do) -> Result<()> {
                     "its own children"
                 }
             );
+            // What each language's broker may not see (issue 145), as its unit is given it.
+            if cfg.launch == theseus_lspd::hub::Launch::Systemd {
+                for name in cfg.languages.keys() {
+                    let hidden: Vec<String> = cfg
+                        .hidden_for(name)
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect();
+                    println!("{name}'s broker may not see: {}", hidden.join(" "));
+                }
+            }
             Ok(())
         }
         Do::Status => {

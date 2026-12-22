@@ -96,6 +96,10 @@ pub const HUB_STATUS: &str = "theseusLspd/hubStatus";
 /// The hub's refusal: not a folder it serves, a language it has no server for, or past its memory budget.
 pub const HUB_REFUSED: i64 = -32052;
 
+/// The hub started a broker for the ask and it did not come up (issue 145): its words say how it ended (its unit's or its
+/// process's exit, and the first lines of its journal or error output). Unlike a refusal, the same ask may be made again.
+pub const HUB_FAILED: i64 = -32053;
+
 /// What a client asks the hub for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HubAsk {

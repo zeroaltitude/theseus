@@ -16,6 +16,10 @@ TimeoutStopSec=30
 UMask=0077
 NoNewPrivileges=yes
 MemoryMax=256M
+# What the hub has no business reading. A user manager enforces InaccessiblePaths only in a user namespace of the unit's
+# own (systemd 249 skips it without one, and says nothing): PrivateUsers=yes. The hub still starts and stops its
+# servers' units and reads their journal through the user manager with it (measured, issue 145).
+PrivateUsers=yes
 InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.aws -%h/.config/gh -%h/.config/op -%h/.theseus -/etc/theseus
 
 [Install]
