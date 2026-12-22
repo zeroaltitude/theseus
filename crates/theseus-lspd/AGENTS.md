@@ -11,6 +11,10 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
   server's own questions, what a leaving client leaves.
 - `src/lib.rs`: the server started, the handshake, the socket, the loop, the stop; `status`, the `--status` client.
 - `src/watch.rs`: the root's files, for a server that does not watch them itself.
+- `src/packages.rs` (issue 154): where a Python or TypeScript project's installed packages are, a git worktree's in its main
+  checkout, and the settings that say so to ty.
+- `src/view.rs` (issue 154): the tree a server reads in place of its root (`view = true`), where a client's added files are
+  and its removed ones are not; and its paths turned both ways.
 - `src/hub.rs`: `--hub` (issue 144): a broker started per (language, workspace root) at a client's ask, under the
   folders its own file serves, within a memory budget, stopped when it idles; as transient units (`systemd-run --user`)
   or its own children (`launch = "direct"`, for tests). Its rust-analyzer must say build scripts and macros off.
@@ -41,7 +45,16 @@ it serves and refuses, and its refusal of a rust-analyzer that would build. End 
   watchers and tells it of the `watch` extensions alone; without it a server whose setting says the client watches keeps
   its own watcher (rust-analyzer does), and reads every file of its root as it changes.
 
+- **A view is hard links**: never open one of its files for writing, which writes the served checkout's. Take the file away and
+  put another in its place (`View::opened`, `View::again`).
+- **Everything in `State` is in the root's paths.** A view's are turned at the edges alone: `State::theirs` on the way to the
+  server, `read_server` on the way back.
+
 ## Traps
+
+- ty looks for a module in no folder it was not told of: say a new folder before its file (`watch`, `client_changed`).
+- TypeScript's server runs `npm install` by itself unless `js/ts.tsserver.automaticTypeAcquisition.enabled` is false
+  (`packages`); a test or a probe of it outside the broker wants a stub `npm` first on its `PATH`.
 
 - ty, TypeScript 7 and pyright watch files only through a client that offers to: `watch` in their config makes the
   broker tell them. rust-analyzer watches for itself (`files.watcher = "server"`).

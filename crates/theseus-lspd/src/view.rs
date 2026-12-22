@@ -442,7 +442,7 @@ impl Drop for View {
 }
 
 /// Remove a view's folder: only one that is marked as one, or empty, and never through a link.
-fn clear(dir: &Path) -> Result<()> {
+pub(crate) fn clear(dir: &Path) -> Result<()> {
     let Ok(m) = std::fs::symlink_metadata(dir) else {
         return Ok(());
     };

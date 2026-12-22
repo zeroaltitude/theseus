@@ -1130,6 +1130,14 @@ impl Hub {
                     .output()
                     .await;
             }
+            // Its view too, which a killed broker leaves (hard links, which keep a removed file's space).
+            let var = |n: &str| std::env::var(n).ok();
+            if let Some(dir) = crate::config::Config::load(&p, &var)
+                .ok()
+                .and_then(|c| c.view_dir)
+            {
+                let _ = crate::view::clear(&dir);
+            }
             let _ = std::fs::remove_file(&p);
             let _ = std::fs::remove_file(self.cfg.dir.join(format!("{name}.sock")));
             eprintln!("theseus-lspd hub: stopped {name}, left by an earlier run");

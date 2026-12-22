@@ -1,4 +1,4 @@
-# Language servers as an outside resource (issues 143, 144, 145)
+# Language servers as an outside resource (issues 143, 144, 145, 154)
 
 A language server is slow to become useful and quick once it is: 25 to 146 seconds and several gigabytes for
 rust-analyzer on this repository, then milliseconds an answer. Theseus used to start its own, so each restart, each
@@ -44,9 +44,13 @@ its changed files included:
   have none), and "the served HEAD is an ancestor" needs a commit a lane may not have fetched yet. `mirrors` is optional:
   an explicit list still works, and a mirror that is no git checkout keeps the 267 rule below. Read natively
   (`theseus_tools::worktree`, gitoxide): Theseus runs no `git` in a tree an agent writes, whose config could name a program.
-- **Rust servers alone.** A laid-over text is the agent's own, and a TypeScript or Python server follows its imports to
-  any file the service may read, whose words a hover would then show (review r1, S1). rust-analyzer reads nothing outside
-  its source roots. So the other servers keep the 267 rule below for other checkouts.
+- **Every language, by the way its server needs** (issue 154). A laid-over text is the agent's own, and a TypeScript or
+  Python server follows its imports to any file the service may read, whose words a hover would then show. Build 268's
+  review (r1, S1) kept those two out for that reason. The owner has since said (2026-12-22) that the operator's own
+  environment is trusted, so they are laid over too. What still holds, because it costs nothing: a service cannot read
+  the keys, the credentials or Theseus's own state at all (its unit's `InaccessiblePaths`), only plain paths are ever
+  carried across, and every place an answer names goes through the session's read rule. rust-analyzer takes an open
+  document for a file; ty and TypeScript's server do not in every case, so theirs are laid over a *view* (below).
 - **What differs.** Both working trees are listed by blob id: the index's where git's own stat shortcut holds, the bytes
   hashed where not (a cache keyed by path and stat), and untracked files that no ignore file names. No shared commit is
   needed, and a fresh lane costs two stat walks. An index is a file anyone who writes the tree can write, and gitoxide
@@ -65,10 +69,12 @@ its changed files included:
   rust-analyzer 1.98.1: after a `didClose` alone it answered 0 of 185 references for a moment, since it drops a closed file
   until it reads it again; and closing an added file (a removed file, a change of the workspace's shape) did the same. So an
   added file is emptied and kept open, a tombstone no module names.
-- **What is never laid over.** A manifest or lock file (its change makes the server reload the workspace), cargo's or
+- **What is never laid over.** For Rust: a manifest or lock file (its change makes the server reload the workspace), cargo's or
   rust-analyzer's own config (a `rust-analyzer.toml` overrides the server's settings: measured), a build script (by name, or
   as a manifest names it), any file of a proc-macro crate (as the served manifests say), a new file where Cargo would see a
-  new target. Every answer names the changed files it
+  new target. For Python and TypeScript: a lock file, since what is installed is the served checkout's; their settings
+  (`pyproject.toml`, `ty.toml`, `tsconfig.json`, `package.json`) and a TypeScript project's JSON files are laid over like any
+  other (measured: both servers take them up at once). Every answer names the changed files it
   could not cover in one line; a question about such a file is refused in one line. Past 200 files or 16 MB a checkout is
   not laid over at all and keeps the 267 rule (answers where a file is the same).
 - **Errors after an edit** in such a checkout come the same way: the checkout's changed files laid over (the edited one
@@ -93,9 +99,84 @@ overlaid macro is not used at all, which is why such files are not laid over. So
 other checkout, and how the service knows what is reviewed is simple: what it builds is only ever its own checkout, which
 only `served-checkout.sh` moves, to main.
 
+## Python and TypeScript (issue 154)
+
+What was measured for rust-analyzer does not hold for ty (1.5.0) and TypeScript's own server (7.1), so each was measured
+again, with the broker's capabilities, on toy projects and on large ones:
+
+| | rust-analyzer | ty | TypeScript 7 |
+|---|---|---|---|
+| a changed file as an open document | taken up, 13 s | at once, at its importers too | at once, at its importers too |
+| put back by a change / by a close | right / wrong for a moment | right / right, at once | right / right, at once |
+| **an added file, open but not on disk** | taken where a `mod` names it | **never resolved by an importer** | resolved at once |
+| **a removed file, emptied** | a module with nothing in it | the same, and it still stands before what replaced it | the same: `a.ts` before `a.tsx` or `a/index.ts` |
+| a new folder on disk | seen | **only when the folder itself is said**, not its file alone | seen |
+| settings changed (open document or file) | a reload | at once | at once |
+| diagnostics | pulled, and pushed after a check | pulled only | pulled only |
+| what "references" covers | the workspace | every file the project's `include` names | **only the projects with a file open**, and no test outside a `tsconfig.json` |
+| memory | 5.5 to 12 GB | 0.4 GB for 5,000 files | 0.3 GB (the cockpit), 0.95 GB (a 2,400-file application) |
+
+Four things follow, and each is a wrong answer it prevents:
+
+- **A view** (`theseus-lspd`'s `view = true`, `crates/theseus-lspd/src/view.rs`). The server reads a tree of the broker's own
+  in place of its root: the checkout's folders, its files as hard links, what git ignores as links. A document that the
+  daemon opens where the root has no file is a file there, and one it says is gone (`theseusLspd/gone`) is not, each said to
+  the server as a change on disk, folders first. So an added module resolves, and a module that became a package (or
+  `a.ts` that became `a.tsx`) is not hidden by its own ghost. No link is written through, the served checkout is never
+  touched, everything goes back when the client leaves, and the paths are turned both ways, in the server's words too, so
+  nothing outside the broker knows of the view. It is made in a quarter of a second for 10,000 files. The daemon lays a Python or
+  TypeScript checkout over a broker with a view alone (`Hello::view`); over an older one the byte-identical rule stands.
+- **The project's packages** (`crates/theseus-lspd/src/packages.rs`). A fresh git worktree has no `.venv` and no
+  `node_modules`: ty then called 180 imports in 30 files of a large workspace unresolved, 115 of them the project's own.
+  The broker looks in the root, then above it to the checkout's top, then in the main checkout, which git's own files
+  name. For ty it is a setting (`environment.python`), with the worktree's own workspace members before the main checkout's
+  copies of them (`environment.root`). TypeScript has no such setting, so its `node_modules` are linked into a view, a
+  workspace's own packages leading back to the worktree's. Measured on the same workspace: 180 false errors became 0, and in its
+  web application 304 in source files became 1. The broker says what it found, and health shows it.
+- **An edit is not blamed for the machine** (`crates/theseus-core/src/lsp/lang.rs`). Where the packages are not the checkout's
+  own, an import of a package that is not among them, and what follows from it, is taken out of the errors and said in one
+  line with its name (`[2 more not counted as errors, for want of a package here (not found: numpy); ...]`), so a mistyped
+  import is still seen; once a file, until it changes. An import of the project's own module stays an error. A TypeScript
+  file in no `tsconfig.json`'s project (the server is asked, `custom/projectInfo`) is judged the same way, since it is
+  checked without its project's names and options. In a project with its own packages every error is told.
+- **TypeScript's uses** (`crates/theseus-core/src/lsp/uses.rs`). Before a question about uses, implementations or callers, the
+  checkout's files that hold the name are opened, one of each project first and 48 at most, so that their projects are
+  loaded. The answer's text mentions show what is beyond that.
+
+Two more, found while measuring:
+
+- TypeScript's server runs `npm install @types/...` by itself for a package that brings no types, and so tells npm's
+  registry which packages the project uses. The broker turns that off for every TypeScript server.
+- A project's own `[tool.ty.src] include` leaves files out of ty's checks, and ty answers "no errors" for a file it never
+  read. The broker has ty see every file; which rules apply stays the project's choice.
+
+**Through the hub** the server reads the real files, so there is nothing to lay over; what matters there is the packages, and
+the root. One server serves a whole uv, npm, yarn or pnpm workspace, and a checkout with no project file at all, where
+each package or folder used to get its own and none knew the others' uses. An edit starts a Python or TypeScript server
+too, not only a question: it runs nothing of a project's and is up in milliseconds. A Rust one still starts at a question.
+
+**Everywhere Rust is special**, and what became of it:
+
+| where | before | now |
+|---|---|---|
+| a checkout's changed files (`overlay`, `mirror`) | Rust only | all three |
+| files never given to a server | one list for every language | each language's own (`lang`) |
+| build scripts, macro crates, new targets | Rust | Rust's alone: only Cargo builds them for its server |
+| the hub's refusal of a workspace whose files name programs | Rust | Rust's alone: ty and TypeScript run nothing a project names |
+| errors after an edit | all, late or with the edit | all; package errors told apart |
+| an edit starts a hub's server | no | Python and TypeScript yes; Rust at a question |
+| a workspace's root | Cargo workspaces | uv, npm, yarn and pnpm workspaces too |
+| the coding place (`coding`: which commands build or test) | cargo, and plain `pytest`, `tsc`, ... | also through `uv run`, `npx`, `pnpm exec`, `poetry run`, ... and `ty`, `pyright`, `eslint`, `playwright`, ... |
+| which references are tests | file names of all three, inline `mod tests` | also `conftest.py`, `*.cy.*`, `*.e2e.*`; inline modules are Rust's alone |
+| symbol names, doc comments and decorators | all three | unchanged |
+| pointers on grep and read, symbols in grep's rows | any language whose server is ready | unchanged |
+| loading the code tools | by the question's words, or a code file edited or built, in any language | unchanged |
+| what a self build is told of the code tools | "it knows main, not your changes" | what is true, for the three |
+| renames | the served checkout's own files | unchanged, for all three |
+
 ## The rule where nothing is laid over (267's mirror rule)
 
-A mirror that is no git checkout, or a checkout too far from main, keeps the rule that never lets the server answer about
+A mirror that is no git checkout, a checkout too far from main, or a Python or TypeScript one whose broker has no view, keeps the rule that never lets the server answer about
 text it has not read:
 
 1. a **read-only** question about a file under a mirror is asked only if the file is **byte for byte the same** at the
@@ -124,8 +205,9 @@ manager with its language's memory limit if none runs, and answers with the brok
 until it restarts, as an absence is.
 
 - The workspace root is found as its build tool would: the outermost `Cargo.toml` with `[workspace]`, else the nearest
-  `Cargo.toml` (none: no server); the nearest `pyproject.toml`, `setup.py` or `setup.cfg`; the nearest `tsconfig.json` or
-  `package.json`; for those two, the file's own folder when there is none.
+  `Cargo.toml` (none: no server); the outermost uv workspace, else the nearest `pyproject.toml`, `ty.toml`, `setup.py` or
+  `setup.cfg`; the outermost npm, yarn or pnpm workspace, else the nearest `tsconfig.json` or `package.json`; for those two,
+  the file's git checkout when there is none, else its own folder.
 - Its rust-analyzer runs nothing of the workspace's own (review r1, B2, measured on a hostile workspace): build scripts,
   proc macros and the check after a save are off, and the hub refuses a file that does not say so (rust-analyzer's default is
   on); cargo's own load would run a workspace config's `rustc` and wrapper, so the broker's environment names the

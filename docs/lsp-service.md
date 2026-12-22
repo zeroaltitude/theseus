@@ -22,9 +22,9 @@ loginctl enable-linger "$USER"      # so user services start at boot, with nobod
 
 **The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
 the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.2.0** (1.1.0 added the hub, below; 1.2.0 mends the hub: its brokers start, see nothing
-of the keys, and a start that fails is said at once. A broker's own behaviour is as in 1.0.0, so a running 1.0.0 or 1.1.0
-service may stay as it is). Compare `theseus-lspd --version` of a new build with the `version` a running one
+has a version of its own, now **1.3.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
+well as Rust: views, a worktree's packages, no `npm install` of the server's own. A running Rust service may stay as it is;
+the Python and TypeScript ones and the hub want it). Compare `theseus-lspd --version` of a new build with the `version` a running one
 gives (below); if they are the same, leave it.
 
 ## The served checkout
@@ -63,7 +63,15 @@ service's name is the file's; its socket is `$XDG_RUNTIME_DIR/theseus-lsp/<name>
 The file's keys: `command`, `root` and `languages` are required. `ready = "status"` for rust-analyzer, which says when it
 has loaded. `check_token` only for a server that runs a check after a save: naming it makes every edit wait for that
 check. `watch` lists the extensions the broker watches for a server that does not watch files itself. `[settings]` is what
-the server reads, and `initialize_from` names the section it is started with.
+the server reads, and `initialize_from` names the section it is started with. `view = true`, for the Python and TypeScript
+services, has the server read a tree of the broker's own (hard links, in `~/.cache/theseus-lsp/views/<name>`, or
+`view_dir`), where another checkout's new files are there and its removed ones are not; without it, a changed Python or
+TypeScript file in a lane is refused.
+
+**A Python or TypeScript project's packages** are looked for at the start, with nothing to configure: a `.venv` or `venv`, or a
+`node_modules`, in the project or above it in its checkout; else, in a git worktree, the main checkout's. `--status` and
+`theseus health` say so when they are not the project's own. A `.venv` made while the server runs is found at its next
+start. What the file's own `[settings]` says goes before what the broker finds.
 
 ## Tell Theseus
 
@@ -101,9 +109,13 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
 - **"is not the same file as in ..."**: the file differs from the served one in a folder that is no git checkout of it, or
   in a checkout too far from main (over 200 changed files) to lay over. If it is main's, the served checkout is behind:
   `systemctl --user start theseus-lsp-served@theseus`.
-- **"is changed in this checkout and is a build script"** (or a manifest, or a proc-macro crate's file): a server is never
-  given such a file, since it builds only main. Its answers about the rest of the checkout say which files they could not
+- **"is changed in this checkout and is a build script"** (or a manifest, a proc-macro crate's file, or a lock file): a server is
+  never given such a file, since it goes by main's. Its answers about the rest of the checkout say which files they could not
   cover.
+- **"Its service was started with no view"**: a Python or TypeScript service older than 1.3.0, or without `view = true`.
+- **"not counted as errors, for want of a package here"**: the server cannot find those packages: a worktree with none of its own
+  whose main checkout lacks them too, or no environment at all. Install them there (`uv sync`, `npm ci`), then restart the
+  server (the hub's: `systemctl --user stop 'theseus-lsp-hub-*'`; the next question starts it).
 
 ## Every other workspace: the hub
 
@@ -126,8 +138,8 @@ hub = "/run/user/1000/theseus-lsp/hub.sock"
 ```
 
 - **What it serves**: a workspace under one of `serves`, never one under the keys, Theseus's state or a system folder. The
-  workspace is found from the file as its build tool finds it (the outermost `Cargo.toml` with `[workspace]`, the nearest
-  `pyproject.toml`, `tsconfig.json` or `package.json`).
+  workspace is found from the file as its build tool finds it (the outermost Cargo, uv, npm, yarn or pnpm workspace, else the
+  nearest `pyproject.toml`, `tsconfig.json` or `package.json`, else the git checkout).
 - **What runs**: its rust-analyzer runs nothing of a workspace's own: no build script, proc macro or check after a save
   (the hub refuses a file that does not say so, and one whose rust-analyzer is not a toolchain's own binary or watches files
   itself), and its cargo and rustc are the toolchain's whatever a workspace's config names. A Rust workspace with a
@@ -167,7 +179,9 @@ rust-analyzer on this repository, with its build scripts and macros on, behind t
 | after six more names | 8.8 GB | 11.7 GB |
 | the first references answer | 31 s, then milliseconds | 3 s, then milliseconds |
 
-ty and TypeScript 7 take tens to hundreds of MB.
+ty took 0.4 GB on a workspace of 5,000 files. TypeScript 7 took 0.3 GB on the cockpit and 0.85 to 0.95 GB on an application of
+2,400 files with its packages, so its limit in the hub's example is 3 GB; a workspace of several such applications wants
+more (`memory_max_mib`, within `memory_budget_mib`).
 
 **8G does not hold rust-analyzer in every use.** Past its `MemoryMax=` the whole service is ended and started again, and
 Theseus connects again at the next call; so with warming off it works, and now and then starts over. **With warming on, 8G
