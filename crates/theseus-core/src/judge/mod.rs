@@ -77,6 +77,8 @@ mod tests_quotes;
 mod tests_reserve;
 #[cfg(test)]
 mod tests_route_facts;
+#[cfg(test)]
+mod tests_warm_picks;
 pub mod tool_picks;
 pub mod undo;
 pub mod warm;

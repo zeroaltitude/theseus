@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
 
 use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
+use crate::secrets::SecretState;
 use crate::trace::Trace;
 
 /// The pack (issue 137).
@@ -80,52 +81,85 @@ impl JudgeService {
 /// The warm-up's session and turn (issue 144): none of a person's, so its judgment names no conversation.
 pub const WARM_SESSION: &str = "";
 
+/// How long the warm-up waits for Jev's key after serving. The vault's keys resolve after the socket serves (293 ms
+/// later on the machine this was found on), and a first round that failed is tried again within it.
+pub const WARM_KEY_WAIT: Duration = Duration::from_secs(60);
+
 impl JudgeService {
-    /// One `tools.v1` call once the daemon serves, off every turn's path (issue 144): the first turn after a
-    /// restart found its pick 318 ms late (after the route's wait), while later ones took about 105 ms. The pack's
-    /// first preparation and Jev's first answer for it are paid here instead. Its cost is one small judgment's,
-    /// in the `judge.call` row as any; nothing with the judge or the pack off, or Jev known unreachable.
-    pub fn warm_picks(&self) {
-        if !self.cfg.enabled || self.jev_unreachable() {
-            return;
+    /// One `tools.v1` call once the daemon serves and Jev's key has resolved, off every turn's path (issue 144): the
+    /// first turn after a restart found its pick 318 ms late (after the route's wait), while later ones took about
+    /// 105 ms. The pack's first preparation and Jev's first answer for it are paid here instead. Its cost is one
+    /// small judgment's, in the `judge.call` row as any; nothing with the judge or the pack off, Jev known
+    /// unreachable, or no key within `key_wait`. The handle says whether Jev answered.
+    pub fn warm_picks(&self, key_wait: Duration) -> Option<tokio::task::JoinHandle<bool>> {
+        if !self.cfg.enabled {
+            return None;
         }
+        let rt = tokio::runtime::Handle::try_current().ok()?;
+        let key = self.key_ready();
+        let me = self.me.clone();
+        Some(rt.spawn(async move {
+            let t0 = std::time::Instant::now();
+            let ready = tokio::time::timeout(key_wait, key).await.unwrap_or(false);
+            let key_ms = t0.elapsed().as_millis() as u64;
+            if !ready {
+                tracing::info!(
+                    key_ms,
+                    "judge: tools.v1 not warmed: Jev's key did not resolve (issue 144)"
+                );
+                return false;
+            }
+            let Some((pack, p)) = me.upgrade().and_then(|s| s.warm_ask()) else {
+                return false;
+            };
+            let t0 = std::time::Instant::now();
+            let (tx, rx) = oneshot::channel();
+            judge_tools(me, pack, p, theseus_judge::judge::new_id(), tx).await;
+            let answered = rx.await.is_ok_and(|p| !p.is_empty());
+            tracing::info!(
+                ms = t0.elapsed().as_millis() as u64,
+                key_ms,
+                answered,
+                "judge: tools.v1 warmed once after serving (issue 144)"
+            );
+            answered
+        }))
+    }
+
+    /// Resolves when Jev's key is ready, through a failed round and its retry; false when the config names no such
+    /// secret or the board is gone. It holds the board's receiver alone, so a waiting warm-up keeps nothing alive.
+    fn key_ready(&self) -> impl std::future::Future<Output = bool> + Send + 'static {
+        let mut states = self.secrets.subscribe();
+        let name = self.cfg.key_secret.clone();
+        async move {
+            let settled = states
+                .wait_for(|m| matches!(m.get(&name), None | Some(SecretState::Ready(_))))
+                .await;
+            settled.is_ok_and(|m| m.contains_key(&name))
+        }
+    }
+
+    /// The warm-up's pack and its small question, read once the key is there; none with the pack off or Jev known
+    /// unreachable.
+    fn warm_ask(&self) -> Option<(Arc<Pack>, Picks)> {
         let name = self.placed_draft(PACK, WARM_SESSION);
-        if self.mode_for(&name, WARM_SESSION).mode == PackMode::Off {
-            return;
+        if self.jev_unreachable() || self.mode_for(&name, WARM_SESSION).mode == PackMode::Off {
+            return None;
         }
-        let Some(pack) = self.pack(&name) else {
-            return;
-        };
-        let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            return;
+        let tool = |name: &str, does: &str| ToolOption {
+            name: name.into(),
+            does: does.into(),
         };
         let p = Picks {
             session_id: WARM_SESSION.into(),
             turn_id: String::new(),
             message: "Read the file notes.txt and tell me what it says.".into(),
             tools: vec![
-                ToolOption {
-                    name: "fs_read".into(),
-                    does: "read a file".into(),
-                },
-                ToolOption {
-                    name: "web_search".into(),
-                    does: "search the web".into(),
-                },
+                tool("fs_read", "read a file"),
+                tool("web_search", "search the web"),
             ],
         };
-        let (tx, rx) = oneshot::channel();
-        let me = self.me.clone();
-        rt.spawn(async move {
-            let t0 = std::time::Instant::now();
-            judge_tools(me, pack, p, theseus_judge::judge::new_id(), tx).await;
-            let answered = rx.await.is_ok_and(|p| !p.is_empty());
-            tracing::info!(
-                ms = t0.elapsed().as_millis() as u64,
-                answered,
-                "judge: tools.v1 warmed once after serving (issue 144)"
-            );
-        });
+        Some((self.pack(&name)?, p))
     }
 }
 

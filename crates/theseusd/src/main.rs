@@ -1320,7 +1320,8 @@ fn warm_after_serving(core: &Arc<Core>) {
     // fresh daemon's first message pays no connection setup on route.v1's
     // request, and nothing on the start path touches the network.
     core.warm_judge();
-    // Jev's tool pick (issue 144): one call now, so the first turn's pick is as fast as later ones.
+    // Jev's tool pick (issue 144): one call once Jev's key has resolved, so the first turn's pick is as fast as
+    // later ones.
     core.warm_picks();
     // The task claims that hold (39b), by one read of the task records, so
     // the driver's due pass frees a lapsed lease from memory.

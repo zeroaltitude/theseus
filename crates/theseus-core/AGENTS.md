@@ -1588,8 +1588,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     edge's 200 to 400 s). From serving on (`Core::warm_judge`, theseusd's `after_serving`, never on the start
     path), `judge/warm.rs` opens two and keeps them: a keeper on tokio's timer sends the `HEAD`s again after each
     `theseus_judge::client::KEEP_WARM` (150 s) of Jev's silence, so a fresh daemon's first message pays no
-    connection setup (theseus-ddbi; `tests_route_wait.rs`). A try that fails to connect, with nothing answered since, is `jev_unreachable`, and then
-    no turn waits on route or rerank. The fake Jev answers a `HEAD` 405 and counts it as `warmups()`, apart from
+    connection setup (theseus-ddbi; `tests_route_wait.rs`). `Core::warm_picks` sends one small `tools.v1` call once
+    Jev's key has resolved, waiting at most a minute (issue 144; `judge/tests_warm_picks.rs`). A try that fails to
+    connect, with nothing answered since, is `jev_unreachable`, and then no turn waits on route or rerank. The fake Jev answers a `HEAD` 405 and counts it as `warmups()`, apart from
     `connections()`, which stays the calls'.
   - **At the gate** (step 24, `gate.rs`): `security.v3` at every call that acts, and at a fetch or a search in a
     holding session (Q12). `security.v1`, asked beside it until theseus-rwpbg.6, is unwired (still embedded in

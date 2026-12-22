@@ -56,12 +56,14 @@ impl crate::rpc::Core {
         self.runner.judge.keep_warm(KEEP_WARM);
     }
 
-    /// Jev's tool pick warmed by one call once the socket serves (issue 144), where turns ask it: the first turn
-    /// after a restart then gets its pick as fast as later ones.
+    /// Jev's tool pick warmed by one call once the socket serves and Jev's key has resolved (issue 144), where turns
+    /// ask it: the first turn after a restart then gets its pick as fast as later ones.
     pub fn warm_picks(&self) {
         let d = &self.cfg.tools.defer;
         if d.enabled && d.judge_tools && d.pick_max > 0 {
-            self.runner.judge.warm_picks();
+            self.runner
+                .judge
+                .warm_picks(super::tool_picks::WARM_KEY_WAIT);
         }
     }
 }
