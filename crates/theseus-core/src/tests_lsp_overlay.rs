@@ -362,7 +362,7 @@ async fn a_first_answer_after_a_connection_or_a_change_of_set_gets_the_longer_bo
         return;
     }
     let slow = FakeConfig {
-        slow_ms: 1_500,
+        slow_ms: 3_000, // past the 1 s bound and its 1 s grace
         ..FakeConfig::default()
     };
     let r = laid_with(vec![], slow, |cfg| cfg.lsp.request_timeout_secs = 1);

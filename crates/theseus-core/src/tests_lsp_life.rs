@@ -416,7 +416,7 @@ async fn a_timeout_cancels_the_request_and_leaves_the_server_alone() {
 #[tokio::test]
 async fn a_first_request_waits_past_the_request_timeout_and_the_next_does_not() {
     let slow = FakeConfig {
-        slow_ms: 1_500,
+        slow_ms: 3_000, // past the 1 s bound and its 1 s grace
         ..FakeConfig::default()
     };
     let r = rig(slow, "request_timeout_secs = 1");

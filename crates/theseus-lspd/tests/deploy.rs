@@ -98,6 +98,15 @@ fn the_hub_example_is_read_and_runs_no_build_script() {
         unit.contains("--hub --config %h/.config/theseus-lsp/hub.toml"),
         "{unit}"
     );
+    // Its walls are enforced: a user manager skips InaccessiblePaths without a user namespace (issue 145).
+    assert!(
+        unit.lines().any(|l| l.trim() == "PrivateUsers=yes") && unit.contains("InaccessiblePaths="),
+        "{unit}"
+    );
+    // Each broker sees the binary the example names, and never the keys.
+    let hidden = c.hidden_for("rust");
+    assert!(!hidden.iter().any(|h| c.lspd.starts_with(h)), "{hidden:?}");
+    assert!(hidden.iter().any(|h| h.ends_with(".ssh")), "{hidden:?}");
 }
 
 /// Git in `dir`, with none of the operator's own configuration.
