@@ -475,7 +475,7 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
     // for a write; a read of the own text follows the posture and is told.
     // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it, each path with the reason its
     // entry gives where the config's list names it.
-    let (secrets, text, _) = p.classes();
+    let (secrets, text, keys) = p.classes();
     let reasons = crate::toolrun::floor_reasons(&core.cfg);
     let with_why = |paths: &[PathBuf]| -> Vec<String> {
         paths
@@ -509,11 +509,11 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
         "approve",
     ));
     // A key Theseus was given is told, never asked (issue 116).
-    if !p.keys.is_empty() {
+    if !keys.is_empty() {
         out.push(cond(
             "key",
             "a path it is given is a key Theseus was given: told by its name, never asked",
-            shown(&p.keys),
+            shown(&keys),
             "notify",
         ));
     }

@@ -143,7 +143,9 @@ In the code it is a record on the work board (a `TaskRecord`) that has steps und
 that mode (see *conversation mode*); the gate's internal `Plan` type (what a call will do) is a different thing and is
 never shown.
 
-**posture**: what the gate does with a tool: `open`, `notify` or `approve`; the floor always asks. Spec §3.9;
+**posture**: what the gate does with a tool: `open`, `notify` or `approve`; the floor asks for every access to a
+secret and every write of Theseus's own text, and a read of that text takes the posture, at least a notice (issue
+146). Spec §3.9;
 `theseus policy` shows each tool's.
 
 **profile**: a model profile (`[profiles.*]`); one is live, `theseus profile use NAME` switches it and `theseus profile release` gives the switch back to the config's.

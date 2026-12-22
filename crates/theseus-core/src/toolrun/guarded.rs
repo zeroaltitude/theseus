@@ -139,15 +139,13 @@ pub(crate) fn in_originals(p: &std::path::Path, floor: &[PathBuf]) -> Vec<PathBu
         let (Some(dir), Some(name)) = (a.parent(), a.file_name().and_then(|n| n.to_str())) else {
             continue;
         };
-        let Ok(rest) = p.strip_prefix(a) else {
-            continue;
-        };
         for f in floor {
             let original = f.parent() == Some(dir)
                 && f.file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| named_after(name, n));
-            if original {
+            // The rest of the path is worked out only for a copy's own ancestor (review r2, N3).
+            if let (true, Ok(rest)) = (original, p.strip_prefix(a)) {
                 out.push(f.join(rest));
             }
         }

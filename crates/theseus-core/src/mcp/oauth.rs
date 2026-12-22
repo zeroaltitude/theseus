@@ -4,9 +4,10 @@
 //! new, synced, renamed over the old one, the directory synced), as the
 //! owner's second proof is (`owner_proof/file.rs`). It is inside the store
 //! directory, and the floor names it as one of Theseus's SECRETS (issue 146,
-//! `toolrun::guarded`): every read and write of it asks, a read of the store
-//! as a whole too, while a read of the rest of the store is told; no L1 view
-//! shows it. Read at the server's
+//! `toolrun::guarded`): a call given it, a copy of it, or the store whole asks
+//! for every read and write, while a read of the rest of the store is told; no
+//! L1 view shows it. A directory above the store that is no floor path (the
+//! state dir, the home) is not held as it, as it never was. Read at the server's
 //! first start and checked for meaning before it is used; renewed before the
 //! access token runs out and once on a 401, and written back whole,
 //! unattended, when a refresh rotates the refresh token. Every change of it,

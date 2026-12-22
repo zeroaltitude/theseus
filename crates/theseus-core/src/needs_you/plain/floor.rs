@@ -62,9 +62,10 @@ pub(super) fn words(reason: &str) -> String {
 }
 
 /// The words for a hold on one of Theseus's secrets (issue 146): a read is the harm.
-pub(crate) const SECRET: &str = "it touches one of Theseus's secrets (a key, the owner-proof \
-     secret, the work hosts' keys, the 1Password sign-in or token, or a crash file), so every \
-     read and every write of it asks";
+pub(crate) const SECRET: &str = "it touches one of Theseus's secrets (a key, an MCP server's \
+     sign-in, the owner-proof secret, the work hosts' keys, the 1Password sign-in or token, or a \
+     crash file, or a folder that holds one, such as the store), so every read and every write of \
+     it asks";
 
 /// The words for a hold on Theseus's own text (issue 146): a write is the harm, and a read is told.
 pub(crate) const OWN_TEXT: &str = "it would change Theseus's own text (its history, settings, \

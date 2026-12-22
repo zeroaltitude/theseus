@@ -839,11 +839,13 @@ impl ToolPolicy {
         }
         // The prompt files are Theseus's own text only where the policy has an own-text list: one made with none
         // asks for every read and write of the floor, prompt files included, as before (review r1, finding 6).
-        let prompt = self.prompt.holds(p);
+        // The prompt floor is asked only of a path the own-text list does not hold (review r2, N3).
+        let in_text = on(p, text);
+        let prompt = !in_text && self.prompt.holds(p);
         if prompt && self.own_text.is_empty() {
             return Some(Class::Secret);
         }
-        if !(on(p, text) || prompt) {
+        if !(in_text || prompt) {
             return None;
         }
         let holds = (secrets.iter().chain(keys)).any(|s| at.iter().any(|q| paths::within(s, q)));
