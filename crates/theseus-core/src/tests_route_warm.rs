@@ -39,6 +39,17 @@ fn haiku_long(c: &mut Config) {
     c.catalog.insert("claude-haiku-5-5".into(), row);
 }
 
+/// [`haiku_long`], and an Opus that takes a turn's level at the request's top alone, as Opus 5.5 does: a change of level
+/// writes its cache again. The current Opus takes it in a message.
+fn opus_level_at_the_top(c: &mut Config) {
+    haiku_long(c);
+    let row = CatalogRow {
+        per_message_effort: Some(false),
+        ..Default::default()
+    };
+    c.catalog.insert(OPUS.into(), row);
+}
+
 /// The route's reason, as the turn's result says it.
 fn reason(res: &TurnSubmitResult) -> &str {
     res.route.as_ref().map_or("", |r| r.reason.as_str())
@@ -49,13 +60,13 @@ fn top(req: &ProviderRequest) -> Option<&str> {
     req.output_config.as_ref()?.get("effort")?.as_str()
 }
 
-/// A warm Opus session at max that Jev moves to Haiku at low moves: Opus takes
-/// its level at the top, so staying at low would write its cache again, and the
+/// A warm Opus session at max that Jev moves to Haiku at low moves: an Opus that
+/// takes its level at the top, so staying at low would write its cache again, and the
 /// read the guard would weigh is not what staying costs (the review's B2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_warm_opus_session_at_max_moves_to_haiku_at_low() {
     let jev = FakeJev::start().unwrap();
-    let r = rig(Some(&jev), 2, haiku_long);
+    let r = rig(Some(&jev), 2, opus_level_at_the_top);
     says(&jev, "opus", "max", 0.95);
     let one = turn(
         &r.core,
@@ -83,7 +94,7 @@ async fn a_warm_opus_session_at_max_moves_to_haiku_at_low() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_warm_opus_session_at_one_level_stays_on_its_cache() {
     let jev = FakeJev::start().unwrap();
-    let r = rig(Some(&jev), 2, haiku_long);
+    let r = rig(Some(&jev), 2, opus_level_at_the_top);
     says(&jev, "opus", "high", 0.95);
     let one = turn(
         &r.core,
@@ -108,7 +119,31 @@ async fn a_warm_opus_session_at_one_level_stays_on_its_cache() {
     );
 }
 
-/// Sonnet 5.5 takes the turn's level in a message, so its cache outlives a
+/// The current Opus takes the turn's level in a message (issue 149), so a warm
+/// session of it at max that Jev moves to Haiku at low is held: the cache
+/// outlives the change of level, and staying costs less.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_warm_session_on_the_current_opus_keeps_its_cache_across_a_change_of_level() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig(Some(&jev), 2, haiku_long);
+    says(&jev, "opus", "max", 0.95);
+    let ask = "Review the segment format for mistakes.";
+    let one = turn(&r.core, None, ask, None).await;
+    assert_eq!(one.profile, "opus", "{:?}", one.route);
+    says(&jev, "haiku", "low", 0.95);
+    let two = turn(&r.core, Some(&one.session_id), "Thanks. Is that all?", None).await;
+    assert_eq!(
+        (two.profile.as_str(), reason(&two)),
+        ("opus", "cache_hold"),
+        "{:?}",
+        two.route
+    );
+    let reqs = r.claude.requests();
+    assert_eq!(reqs[1].model, OPUS);
+    assert_eq!(top(&reqs[0]), top(&reqs[1]), "the same bytes at the top");
+}
+
+/// Sonnet takes the turn's level in a message, so its cache outlives a
 /// change of level: a warm Sonnet session that Jev moves to Haiku at another
 /// level is held.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

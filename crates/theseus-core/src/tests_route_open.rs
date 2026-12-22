@@ -265,8 +265,8 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
 /// half of every run's effort answers take this path).
 ///
 /// The five differ in what the level rides on, which is why one model proves nothing about the
-/// other four: Sonnet 5.5 and Fable 5.2 take per-message effort, so theirs rides as an
-/// effort-only system message; Haiku 5.5, Opus 5.5 and Flash carry a top-level `output_config`.
+/// other four: Sonnet, Opus and Fable take per-message effort, so theirs rides as an
+/// effort-only system message; Haiku 5.5 and Flash carry a top-level `output_config`.
 /// [`crate::compiler::effort::effective`] reads either. The haiku profile sets `effort = "low"`,
 /// and the other four profiles set none, so in every case `high` can only have come from the
 /// pack.

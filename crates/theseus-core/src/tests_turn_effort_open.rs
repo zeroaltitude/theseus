@@ -18,7 +18,7 @@ use crate::compiler::BETA_TURN_EFFORT;
 use crate::config::Effort;
 use crate::node::Body;
 use crate::provider::ProviderRequest;
-use crate::routing::model::{OPUS, SONNET};
+use crate::routing::model::SONNET;
 use crate::tests_route::{decided, turn, Rig};
 use crate::tests_route_open::{open, says};
 
@@ -134,7 +134,12 @@ async fn a_turn_at_jevs_effort_repeats_the_cached_prefix() {
 async fn the_historys_messages_follow_the_records() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "fable", "low", 0.95);
-    let o = open(&jev, 4, |c| c.model.live = "fable".into());
+    let opus = "claude-opus-5-5";
+    let o = open(&jev, 4, |c| {
+        c.model.live = "fable".into();
+        c.copy_profile("opus55", "opus");
+        c.set_profile_model("opus55", opus);
+    });
     let r = &o.r;
     let one = turn(&r.core, None, "Where do the herons nest?", None).await;
     says(&jev, "fable", "high", 0.95);
@@ -143,7 +148,7 @@ async fn the_historys_messages_follow_the_records() {
         turn(&r.core, Some(&sid), "And now?", None).await.profile,
         "fable"
     );
-    for (name, model) in [("opus", OPUS), ("haiku", "claude-haiku-5-5")] {
+    for (name, model) in [("opus55", opus), ("haiku", "claude-haiku-5-5")] {
         let res = turn(&r.core, Some(&sid), "Thanks.", Some(name)).await;
         assert_eq!(res.profile, name);
         let req = r.claude.requests().pop().unwrap();
@@ -169,7 +174,7 @@ async fn the_historys_messages_follow_the_records() {
     );
 }
 
-/// A model whose catalog row takes no effort (Sonnet 5.5 here, with its row's `effort` turned
+/// A model whose catalog row takes no effort (the current Sonnet here, with its row's `effort` turned
 /// off) is sent none: Jev's `high` is recorded on the row as `no_effort`, not applied, and the
 /// request carries no `output_config`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

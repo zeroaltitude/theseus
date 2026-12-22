@@ -48,6 +48,15 @@ impl Config {
         self.resolved.profiles.insert(name.into(), p);
     }
 
+    /// A test's profile `name` on `model`, as its resolved settings (issue 149).
+    pub(crate) fn set_profile_model(&mut self, name: &str, model: &str) {
+        self.resolved
+            .profiles
+            .get_mut(name)
+            .expect("a configured profile")
+            .model = model.into();
+    }
+
     /// A test's profile `name` at `effort`, as its resolved settings.
     pub(crate) fn set_profile_effort(&mut self, name: &str, effort: Option<Effort>) {
         self.resolved

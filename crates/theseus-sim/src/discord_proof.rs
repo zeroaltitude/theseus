@@ -177,7 +177,9 @@ fn answer_model(mut stream: TcpStream, write: &Value) -> Result<()> {
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
     let req: Value = serde_json::from_slice(&body)?;
-    let model = req["model"].as_str().unwrap_or(crate::fake_model::MODEL);
+    let model = req["model"]
+        .as_str()
+        .unwrap_or(theseus_core::routing::model::SONNET);
     let last = req["messages"]
         .as_array()
         .and_then(|m| m.last())

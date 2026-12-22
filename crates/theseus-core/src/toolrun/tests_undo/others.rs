@@ -47,7 +47,7 @@ impl Rig {
     }
 
     /// The one call was held by the floor, the file as it was; what the model read.
-    fn held(&self, sid: &str, was: &str, why: &str) -> String {
+    fn floored(&self, sid: &str, was: &str, why: &str) -> String {
         assert_eq!(self.bytes(), was, "{why}: the call did not run");
         let held = self.rows("tool.held");
         assert_eq!(held.len(), 1, "{why}: {held:?}");
@@ -104,7 +104,7 @@ async fn while_the_other_session_is_at_work_the_call_is_held_and_names_it() {
     let _turn = r.at_work(&other);
     let sid = r.session();
     r.turn(&sid).await;
-    let said = r.held(&sid, WAS, "a turn runs there");
+    let said = r.floored(&sid, WAS, "a turn runs there");
     assert!(
         said.contains(&other) && said.contains("it has a turn running"),
         "{said}"
@@ -133,7 +133,7 @@ async fn while_the_other_session_is_at_work_the_call_is_held_and_names_it() {
         .unwrap();
     let sid = r.session();
     r.turn(&sid).await;
-    let said = r.held(&sid, WAS, "a task of it has not ended");
+    let said = r.floored(&sid, WAS, "a task of it has not ended");
     assert!(
         said.contains(&other) && said.contains("it has a task running"),
         "{said}"
@@ -148,7 +148,7 @@ async fn a_session_whose_state_cannot_be_read_counts_as_at_work() {
     r.left_again(&other, |p| p.session_id = "ses_nobody".into());
     let sid = r.session();
     r.turn(&sid).await;
-    let said = r.held(&sid, WAS, "no record of it");
+    let said = r.floored(&sid, WAS, "no record of it");
     assert!(
         said.contains("ses_nobody") && said.contains("a state that could not be read"),
         "{said}"
@@ -198,7 +198,7 @@ async fn a_change_since_lost_bytes_and_a_restore_are_held_as_before() {
         change(&r, &other);
         let sid = r.session();
         r.turn(&sid).await;
-        let said = r.held(&sid, was, why);
+        let said = r.floored(&sid, was, why);
         assert!(!said.contains(&other), "{why}: {said}");
     }
 }

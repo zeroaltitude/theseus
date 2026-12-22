@@ -233,7 +233,7 @@ async fn per_message_effort_is_catalog_data() {
     let takes = |id: &str| built.get(id).unwrap().per_message_effort;
     assert!(takes("claude-fable-5-1") && takes("claude-sonnet-5-5"));
     assert!(!takes("claude-opus-5-5"), "Opus 5.5's effort stays sticky");
-    // Sonnet 5.5 as the built-in has it: an effort-only message.
+    // The current Sonnet as the built-in has it: an effort-only message.
     let (_r, reqs, _, _) = talk_on(&["low"], |_| {}).await;
     assert!(carries(&reqs[0]) && reqs[0].betas.iter().any(|b| b == BETA_TURN_EFFORT));
     assert_ne!(

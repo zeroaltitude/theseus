@@ -1329,7 +1329,7 @@ impl Reviewer for Strays {
                 cost_usd: 0.25,
                 session: None,
                 profile: "stray".into(),
-                model: self.ran.into(),
+                model: self.ran.clone(),
             })
         })
     }

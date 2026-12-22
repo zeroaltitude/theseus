@@ -1014,9 +1014,10 @@ fn deepseek_rows(e: &mut BTreeMap<String, CatalogEntry>) {
     );
 }
 
-/// The rows of the models other providers serve: DeepSeek's, Kimi's, OpenAI's GPT-6.2 (`gpt`'s own file) and
-/// Cerebras's gpt-oss-120b (`cerebras`'s).
+/// The rows kept in files of their own, and those of the models other providers serve: the 5.6 Claude models
+/// (`frontier`), DeepSeek's, Kimi's, OpenAI's GPT-6.2 and GPT-6.3 Astra (`gpt`) and Cerebras's gpt-oss-120b (`cerebras`).
 fn vendor_rows(e: &mut BTreeMap<String, CatalogEntry>) {
+    frontier::rows(e);
     deepseek_rows(e);
     kimi_rows(e);
     gpt::rows(e);
@@ -1098,7 +1099,6 @@ impl Catalog {
         let mut e = BTreeMap::new();
         let m = 1_000_000;
         fable_rows(&mut e);
-        frontier::rows(&mut e);
         e.insert(
             "claude-opus-5-5".into(),
             claude(m, 128_000, 4.0, 20.0, 0.20, 5.00, Always, false, 512),
