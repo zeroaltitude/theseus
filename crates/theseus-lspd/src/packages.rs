@@ -3,8 +3,8 @@
 //! A server that cannot find them says "cannot resolve import" of every package, and an edit would be told errors it did
 //! not make. A fresh git worktree has none: its `.venv` and `node_modules` are in the main checkout. So:
 //!
-//! - **the project's own** first: a `.venv` (or `venv`) or `node_modules` in the root or a folder above it, up to its
-//!   checkout's top;
+//! - **the project's own** first: the environment ty's configuration names, when it is there; a `.venv` (or `venv`) or
+//!   `node_modules` in the root or a folder above it, up to its checkout's top;
 //! - else, in a git worktree, **the main checkout's**, at the same place ([`Found::Borrowed`]);
 //! - else none, which the broker says ([`Packages::say`]), and no answer calls such an import an error.
 //!
@@ -139,21 +139,28 @@ fn python(
 ) -> Installed {
     let names = [".venv", "venv"];
     let is = |p: &Path| p.join("pyvenv.cfg").is_file();
-    let own = above(root, top, &names, is);
+    let ty = ty_config(root);
+    let set = |t: &str, k: &str| ty.get(t).and_then(|v| v.get(k)).is_some();
+    // The environment the project names itself, wherever it is: the first word on what it is checked with.
+    let named = ty
+        .get("environment")
+        .and_then(|e| e.get("python"))
+        .and_then(toml::Value::as_str);
+    let named_in = |d: &Path| named.map(|n| d.join(n)).filter(|p| p.exists());
+    let theirs = named_in(root);
+    let own = theirs.clone().or_else(|| above(root, top, &names, is));
     let (found, at) = match (&own, main.zip(there)) {
         (Some(p), _) => (Found::Own, Some(p.clone())),
-        (None, Some((m, t))) => match above(t, m, &names, is) {
+        (None, Some((m, t))) => match named_in(t).or_else(|| above(t, m, &names, is)) {
             Some(p) => (Found::Borrowed, Some(p)),
             None => (Found::None, None),
         },
         (None, None) => (Found::None, None),
     };
-    let ty = ty_config(root);
-    let set = |t: &str, k: &str| ty.get(t).and_then(|v| v.get(k)).is_some();
     let mut env = serde_json::Map::new();
-    // An own one that the project's configuration names, or ty finds by itself, is left to them.
-    let theirs = own.is_some() && (set("environment", "python") || at == Some(root.join(".venv")));
-    if let Some(p) = at.as_ref().filter(|_| !theirs) {
+    // One the project's configuration names, or ty finds by itself, is left to them.
+    let left = theirs.is_some() || at == Some(root.join(".venv"));
+    if let Some(p) = at.as_ref().filter(|_| !left) {
         env.insert("python".into(), json!(p));
     }
     let mut roots = Vec::new();
@@ -453,6 +460,32 @@ mod tests {
         assert_eq!(
             own.settings,
             json!({ "ty": { "configuration": { "src": { "include": ["**"] } } } })
+        );
+    }
+
+    /// The environment a project names is its own wherever it is, and the main checkout's never takes its place; one it
+    /// names that this worktree does not have is looked for in the main checkout under that name.
+    #[test]
+    fn the_environment_a_project_names_is_used() {
+        let d = tempfile::tempdir().unwrap();
+        let (main, wt) = pair(d.path());
+        let away = d.path().canonicalize().unwrap().join("envs/lane");
+        write(&main, &[(".venv/pyvenv.cfg", ""), ("env/pyvenv.cfg", "")]);
+        std::fs::create_dir_all(&away).unwrap();
+        let toml = format!("[environment]\npython = {:?}\n", away.display().to_string());
+        write(&wt, &[("ty.toml", &toml)]);
+        let got = find(Kind::Python, &wt, false);
+        assert_eq!((got.said.found, got.said.at), (Found::Own, Some(away)));
+        assert_eq!(got.settings, Value::Null);
+        write(&wt, &[("ty.toml", "[environment]\npython = \"env\"\n")]);
+        let got = find(Kind::Python, &wt, false);
+        assert_eq!(
+            (got.said.found, got.said.at),
+            (Found::Borrowed, Some(main.join("env")))
+        );
+        assert_eq!(
+            got.settings["ty"]["configuration"]["environment"]["python"],
+            json!(main.join("env"))
         );
     }
 

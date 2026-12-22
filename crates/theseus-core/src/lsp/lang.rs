@@ -3,8 +3,9 @@
 //!
 //! **An edit is never blamed for a package that is not installed.** A fresh worktree has no environment of its own: its
 //! broker finds the main checkout's ([`Packages`]), and where there is none, or a package is not in it, "cannot resolve"
-//! is a word about the machine. Such errors are taken out of a file's list and said in one line, by name, so that a
-//! mistyped import is still seen ([`apart`]). Kept as errors: an import of the project's own module, and everything in a
+//! is a word about the machine. Such errors are taken out of a file's list and said in one line, each by the name it could
+//! not find, or by its line where only a missing package can have made it, so that a mistyped import or name is still seen
+//! ([`apart`]). Kept as errors, always: an import of the project's own module, a type that does not fit, and everything in a
 //! project whose own packages are there.
 
 use std::collections::BTreeSet;
@@ -123,28 +124,33 @@ impl Sees {
 /// TypeScript's errors about a module or a type package it cannot find.
 const TS_MODULE: [&str; 5] = ["2307", "2792", "2882", "7016", "2688"];
 
-/// What follows from a module it could not find: a parameter with no type of its own, JSX with no element types.
-const TS_AFTER: [&str; 6] = ["7006", "7031", "7026", "2875", "2503", "7053"];
-
-/// What a file outside every `tsconfig.json` is told for want of the options, globals and paths of its project.
-const TS_LOOSE: [&str; 24] = [
-    "2304", "2580", "2581", "2582", "2583", "2584", "2591", "2592", "2593", "2503", "2686", "2875",
-    "7005", "7006", "7019", "7026", "7031", "7034", "7053", "5097", "6142", "17004", "2835",
-    "2802",
+/// Its errors about a name nothing it sees declares: a global of a package of types (`describe`, `process`), where no
+/// package is there or no project says which are.
+const TS_NAME: [&str; 11] = [
+    "2304", "2503", "2580", "2581", "2582", "2583", "2584", "2591", "2592", "2593", "2686",
 ];
 
-/// What is still an error of the file's own where no package is there: a relative module, a name of the project's own
-/// module, a duplicate, a misspelt name TypeScript knows the right one for. With them, every syntax error (1000 to 1999).
-const TS_STILL: [&str; 9] = [
-    "2305", "2306", "2614", "2724", "2552", "2300", "2451", "2554", "2307",
-];
+/// What a value it knows no type of makes, in a file with a module it could not find: a parameter with no type of its
+/// own, an element of JSX.
+const TS_UNTYPED: [&str; 7] = ["7006", "7019", "7031", "7034", "7005", "7053", "7026"];
 
-/// A file's items with those apart that say only what is not installed, or not known, here; the modules they name, and
-/// how many they were.
+/// What JSX with no element types makes, in a file that says it has none ([`JSX`]): a component's children and
+/// properties missing.
+const TS_JSX: [&str; 4] = ["2739", "2740", "2741", "2786"];
+
+/// JSX has no element types, or its package is not there.
+const JSX: [&str; 2] = ["7026", "2875"];
+
+/// What a file outside every `tsconfig.json` is told for want of its project's options.
+const TS_OPTIONS: [&str; 5] = ["5097", "6142", "17004", "2835", "2802"];
+
+/// A file's items with those apart that say only what is not installed, or not known, here: the modules and names they
+/// could not find, and the lines (1-based) and codes of the rest.
 #[derive(Debug, Default)]
 pub(super) struct Apart {
     pub(super) kept: Vec<Diagnostic>,
     pub(super) names: BTreeSet<String>,
+    pub(super) lines: BTreeSet<(u32, String)>,
     pub(super) count: usize,
 }
 
@@ -202,34 +208,43 @@ pub(super) fn apart(
             .filter(|m| !relative(m) && !own(m))
             .map(String::from)
     };
-    let any = items.iter().any(|d| outside(d).is_some());
+    let of = |d: &Diagnostic, all: &[&str]| {
+        lang == Lang::TypeScript && d.code_text().is_some_and(|c| all.contains(&c.as_str()))
+    };
+    let (untyped, jsx) = (
+        items.iter().any(|d| outside(d).is_some()),
+        items.iter().any(|d| of(d, &JSX)),
+    );
+    let loose = *sees == Sees::Loose;
+    let nameless = loose || matches!(sees, Sees::None(_));
     for d in items {
-        let code = d.code_text().unwrap_or_default();
-        let module = outside(&d);
-        let aside = module.is_some()
-            || lang == Lang::TypeScript
-                && d.is_error()
-                && match sees {
-                    Sees::All => false,
-                    Sees::Most(_) => any && TS_AFTER.contains(&code.as_str()),
-                    Sees::Loose => TS_LOOSE.contains(&code.as_str()),
-                    Sees::None(_) => {
-                        let syntax = code.len() == 4 && code.starts_with('1');
-                        !syntax && !TS_STILL.contains(&code.as_str())
-                    }
-                };
-        match aside {
-            true => {
-                out.count += 1;
-                out.names.extend(module);
+        let name = outside(&d).or_else(|| {
+            let quoted = d.message.split('\'').nth(1).filter(|n| !n.is_empty());
+            quoted
+                .filter(|_| nameless && of(&d, &TS_NAME))
+                .map(String::from)
+        });
+        let follows = untyped && of(&d, &TS_UNTYPED)
+            || of(&d, &JSX)
+            || jsx && of(&d, &TS_JSX)
+            || loose && (of(&d, &TS_UNTYPED) || of(&d, &TS_OPTIONS));
+        match name {
+            Some(n) => drop(out.names.insert(n)),
+            None if follows => {
+                let code = d.code_text().unwrap_or_default();
+                out.lines.insert((d.range.start.line + 1, code));
             }
-            false => out.kept.push(d),
+            None => {
+                out.kept.push(d);
+                continue;
+            }
         }
+        out.count += 1;
     }
     out
 }
 
-/// The most modules a line names.
+/// The most names, and the most lines, a line gives.
 const NAMED: usize = 8;
 
 impl Apart {
@@ -239,21 +254,31 @@ impl Apart {
             return None;
         }
         let n = crate::narrative::count(self.count as u64, "more", "more");
-        let mut names: Vec<&str> = self.names.iter().take(NAMED).map(String::as_str).collect();
-        let more = self.names.len().saturating_sub(NAMED);
-        let rest = format!("{more} others");
-        if more > 0 {
-            names.push(&rest);
-        }
-        let found = match names.is_empty() {
-            true => String::new(),
-            false => format!(" (not found: {})", names.join(", ")),
+        let some = |all: Vec<String>| {
+            let rest = all.len().saturating_sub(NAMED);
+            let mut out: Vec<String> = all.into_iter().take(NAMED).collect();
+            if rest > 0 {
+                out.push(format!("{rest} others"));
+            }
+            out.join(", ")
         };
+        let mut found = Vec::new();
+        if !self.names.is_empty() {
+            let names = self.names.iter().cloned().collect();
+            found.push(format!("not found: {}", some(names)));
+        }
+        if !self.lines.is_empty() {
+            let lines = self.lines.iter().map(|(l, c)| format!("line {l} [{c}]"));
+            found.push(format!("what follows from it: {}", some(lines.collect())));
+        }
+        let found = found.join("; ");
         let why = match sees {
             Sees::All => return None,
-            Sees::Most(say) | Sees::None(say) => format!("for want of a package here{found}; {say}"),
+            Sees::Most(say) | Sees::None(say) => {
+                format!("for want of a package here ({found}); {say}")
+            }
             Sees::Loose => format!(
-                "since this file is in no tsconfig.json's project, whose names and options they need{found}"
+                "since this file is in no tsconfig.json's project, whose names and options they need ({found})"
             ),
         };
         Some(format!("[{n} not counted as errors, {why}]"))
@@ -372,20 +397,38 @@ mod tests {
         let codes =
             |s: Sees, items: Vec<Diagnostic>| kept(&apart(Lang::TypeScript, items, &s, &no));
         let most = || Sees::Most(String::new());
+        let none = || Sees::None(String::new());
         assert_eq!(codes(most(), items()), ["2307", "2304", "1005", "2345"]);
         // With every module found, a missing type is the file's own.
         assert_eq!(
             codes(most(), items().split_off(2)),
             ["2307", "7006", "2304", "1005", "2345"]
         );
-        assert_eq!(codes(Sees::None(String::new()), items()), ["2307", "1005"]);
+        assert_eq!(codes(none(), items()), ["2307", "1005", "2345"]);
         assert_eq!(codes(Sees::Loose, items()), ["2307", "1005", "2345"]);
         let a = apart(Lang::TypeScript, items(), &Sees::Loose, &no);
         assert_eq!(
             a.line(&Sees::Loose).unwrap(),
             "[4 more not counted as errors, since this file is in no tsconfig.json's project, whose names and options \
-             they need (not found: ./look.css, react)]"
+             they need (not found: ./look.css, cy, react; what follows from it: line 1 [7006])]"
         );
+        // A type that does not fit is an error with no package in sight, and so is a missing type with nothing missing.
+        let own = || {
+            vec![
+                d(
+                    json!(2322),
+                    "Type 'string' is not assignable to type 'number'.",
+                ),
+                d(json!(2345), "Argument of type 'number' is not assignable"),
+                d(json!(2741), "Property 'a' is missing in type '{}'"),
+                d(json!(7006), "Parameter 'x' implicitly has an 'any' type."),
+            ]
+        };
+        assert_eq!(codes(none(), own()), ["2322", "2345", "2741", "7006"]);
+        // JSX with no element types: what it makes of a component's children is no error of the file's.
+        let mut jsx = own();
+        jsx.push(d(json!(7026), "JSX element implicitly has type 'any'"));
+        assert_eq!(codes(none(), jsx), ["2322", "2345", "7006"]);
     }
 
     #[test]

@@ -123,20 +123,22 @@ Four things follow, and each is a wrong answer it prevents:
   daemon opens where the root has no file is a file there, and one it says is gone (`theseusLspd/gone`) is not, each said to
   the server as a change on disk, folders first. So an added module resolves, and a module that became a package (or
   `a.ts` that became `a.tsx`) is not hidden by its own ghost. No link is written through, the served checkout is never
-  touched, everything goes back when the client leaves, and the paths are turned both ways, in the server's words too, so
+  touched, one broker has a view (a lock beside it) for as long as it lives, everything goes back when the client leaves, and the paths are turned both ways, in the server's words too, so
   nothing outside the broker knows of the view. It is made in a quarter of a second for 10,000 files. The daemon lays a Python or
   TypeScript checkout over a broker with a view alone (`Hello::view`); over an older one the byte-identical rule stands.
 - **The project's packages** (`crates/theseus-lspd/src/packages.rs`). A fresh git worktree has no `.venv` and no
   `node_modules`: ty then called 180 imports in 30 files of a large workspace unresolved, 115 of them the project's own.
-  The broker looks in the root, then above it to the checkout's top, then in the main checkout, which git's own files
+  The broker takes the environment ty's configuration names, if it is there; else it looks in the root, then above it to the checkout's top, then in the main checkout, which git's own files
   name. For ty it is a setting (`environment.python`), with the worktree's own workspace members before the main checkout's
   copies of them (`environment.root`). TypeScript has no such setting, so its `node_modules` are linked into a view, a
   workspace's own packages leading back to the worktree's. Measured on the same workspace: 180 false errors became 0, and in its
   web application 304 in source files became 1. The broker says what it found, and health shows it.
 - **An edit is not blamed for the machine** (`crates/theseus-core/src/lsp/lang.rs`). Where the packages are not the checkout's
-  own, an import of a package that is not among them, and what follows from it, is taken out of the errors and said in one
-  line with its name (`[2 more not counted as errors, for want of a package here (not found: numpy); ...]`), so a mistyped
-  import is still seen; once a file, until it changes. An import of the project's own module stays an error. A TypeScript
+  own, an import of a package that is not among them is taken out of the errors and said in one line with its name
+  (`[2 more not counted as errors, for want of a package here (not found: numpy); ...]`), so a mistyped import is still
+  seen; once a file, until it changes. In TypeScript, so are the names no package of types declares (by name), and, in a file
+  with a module that was not found, what a value of no type makes (`implicitly any`, JSX with no element types), by line. A
+  type that does not fit is always an error, and so is an import of the project's own module. A TypeScript
   file in no `tsconfig.json`'s project (the server is asked, `custom/projectInfo`) is judged the same way, since it is
   checked without its project's names and options. In a project with its own packages every error is told.
 - **TypeScript's uses** (`crates/theseus-core/src/lsp/uses.rs`). Before a question about uses, implementations or callers, the

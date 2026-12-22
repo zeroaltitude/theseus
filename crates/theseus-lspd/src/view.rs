@@ -29,6 +29,32 @@ const MOST: usize = 400_000;
 /// What tells a folder of views from any other: a view is only ever made, and removed, beside it.
 const MARK: &str = ".theseus-lsp-view";
 
+/// A view's folder, held by its broker for as long as the view is there: a lock on a file beside it, which no removal of the
+/// view takes, and which goes with the broker's process however it ends.
+#[derive(Debug)]
+struct Owned(#[expect(dead_code, reason = "held, and let go with this")] std::fs::File);
+
+impl Owned {
+    /// The view's folder `dir`, unless a living broker has it.
+    fn take(dir: &Path) -> Result<Self> {
+        let mut name = dir.as_os_str().to_owned();
+        name.push(".lock");
+        let lock = PathBuf::from(name);
+        if let Some(up) = lock.parent() {
+            std::fs::create_dir_all(up).with_context(|| up.display().to_string())?;
+        }
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&lock)
+            .with_context(|| lock.display().to_string())?;
+        match f.try_lock() {
+            Ok(()) => Ok(Self(f)),
+            Err(_) => bail!("another broker has the view {}", dir.display()),
+        }
+    }
+}
+
 /// What changed in the view, for the server's `didChangeWatchedFiles`: a path in the view, and LSP's kind (1 made,
 /// 2 changed, 3 gone).
 pub type Changes = Vec<(PathBuf, u8)>;
@@ -111,6 +137,8 @@ pub struct View {
     laid: BTreeSet<PathBuf>,
     /// Files the client says are gone.
     gone: BTreeSet<PathBuf>,
+    /// Let go last, once the view is removed.
+    _owned: Owned,
 }
 
 /// `p` made of plain names.
@@ -124,6 +152,7 @@ impl View {
     /// The view of the checkout at `top`, made anew in `dir` (its own folder: what an earlier broker left there goes).
     /// `modules`: the main checkout whose `node_modules` the checkout lacks.
     pub fn build(top: &Path, dir: &Path, modules: Option<&Path>) -> Result<Self> {
+        let owned = Owned::take(dir)?;
         clear(dir)?;
         std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
         std::fs::write(
@@ -137,6 +166,7 @@ impl View {
             at,
             laid: BTreeSet::new(),
             gone: BTreeSet::new(),
+            _owned: owned,
         };
         std::fs::create_dir(&view.at)?;
         let mut folders = vec![PathBuf::new()];
@@ -359,18 +389,49 @@ impl View {
             let Some(rel) = p.strip_prefix(&self.top).ok().filter(|r| plain(r)) else {
                 continue;
             };
-            if self.top.join(rel).is_dir() {
-                self.folder(&rel.join("x"), &mut out);
-            } else if std::fs::symlink_metadata(self.at.join(rel)).is_ok_and(|m| m.is_dir()) {
-                // A folder that went: its files are said one by one, and it goes with the last of them.
-                if std::fs::remove_dir(self.at.join(rel)).is_ok() {
-                    out.push((self.at.join(rel), 3));
+            let kind = |p: PathBuf| std::fs::symlink_metadata(p).ok().map(|m| m.is_dir());
+            match (kind(self.top.join(rel)), kind(self.at.join(rel))) {
+                (Some(true), here) => {
+                    // A file that became a folder goes first; a link to a folder is one git ignored, and stays.
+                    if here == Some(false) && !self.at.join(rel).is_dir() {
+                        self.laid.remove(rel);
+                        self.unlink(rel, &mut out);
+                    }
+                    self.folder(&rel.join("x"), &mut out);
                 }
-            } else {
-                self.again(rel, &mut out);
+                // A folder that became a file goes with all that is in it, then the file is put there.
+                (Some(false), Some(true)) => {
+                    self.emptied(rel, &mut out);
+                    self.again(rel, &mut out);
+                }
+                // A folder that went: its files are said one by one, and it goes with the last of them.
+                (None, Some(true)) => {
+                    if std::fs::remove_dir(self.at.join(rel)).is_ok() {
+                        out.push((self.at.join(rel), 3));
+                    }
+                }
+                _ => self.again(rel, &mut out),
             }
         }
         out
+    }
+
+    /// Take the view's folder `rel` away, whatever is in it: each thing said, a folder after what it held. Its links are
+    /// removed and never followed.
+    fn emptied(&mut self, rel: &Path, out: &mut Changes) {
+        let at = self.at.join(rel);
+        for e in std::fs::read_dir(&at).into_iter().flatten().flatten() {
+            let inner = rel.join(e.file_name());
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                self.emptied(&inner, out);
+            } else if std::fs::remove_file(e.path()).is_ok() {
+                out.push((e.path(), 3));
+            }
+            self.laid.remove(&inner);
+        }
+        if std::fs::remove_dir(&at).is_ok() {
+            out.push((at, 3));
+        }
     }
 
     /// The client opened `uri`, or changed it: a file the view lacks is there from now on.
@@ -441,8 +502,17 @@ impl Drop for View {
     }
 }
 
+/// Remove the view a broker that is no more left at `dir`; one a living broker has is left alone.
+pub(crate) fn reclaim(dir: &Path) -> Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let _owned = Owned::take(dir)?;
+    clear(dir)
+}
+
 /// Remove a view's folder: only one that is marked as one, or empty, and never through a link.
-pub(crate) fn clear(dir: &Path) -> Result<()> {
+fn clear(dir: &Path) -> Result<()> {
     let Ok(m) = std::fs::symlink_metadata(dir) else {
         return Ok(());
     };

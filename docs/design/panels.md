@@ -37,7 +37,9 @@ its next turn.
   turn and reads it, so a message sent during its last call is never left behind its report. The two cannot pass each
   other (issue 152): the message is written under the receiving execution's lock, in a frame that reads whether the task has
   ended, and the frame that ends a task reads its inbox under the same lock. So a message is read by one more turn, or
-  its sender is told that the task has ended. A panel's own relays (a report, a review) are written before the task they
+  its sender is told that the task has ended. A task that its budget, a failure or a cancel ends takes no further turn, so
+  a message it had not read stays unread: its report says so, with who sent it, and a sibling that sent it is told in its own
+  inbox (after a cancel, by the report alone). A panel's own relays (a report, a review) are written before the task they
   are for is opened, so no end can race them. The sender is answered once its frame is synced to disk (with the store's
   `fsync` on, the default), so a crash loses no message that was acknowledged. The receiver's loop writes each pending message as a node of
   its session, and in the same frame writes the delivered mark and the `task.message_read` row. A crash leaves each

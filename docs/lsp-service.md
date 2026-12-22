@@ -64,7 +64,7 @@ The file's keys: `command`, `root` and `languages` are required. `ready = "statu
 has loaded. `check_token` only for a server that runs a check after a save: naming it makes every edit wait for that
 check. `watch` lists the extensions the broker watches for a server that does not watch files itself. `[settings]` is what
 the server reads, and `initialize_from` names the section it is started with. `view = true`, for the Python and TypeScript
-services, has the server read a tree of the broker's own (hard links, in `~/.cache/theseus-lsp/views/<name>`, or
+services, has the server read a tree of the broker's own (hard links, in `~/.cache/theseus-lsp/views/<name>-<hash>`, or
 `view_dir`), where another checkout's new files are there and its removed ones are not; without it, a changed Python or
 TypeScript file in a lane is refused.
 

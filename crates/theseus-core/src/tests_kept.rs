@@ -541,6 +541,7 @@ async fn a_task_reports_kept_copy_is_the_report_as_written() {
         check: None,
         ran_on: None,
         joined: 0,
+        unread: Vec::new(),
     };
     let (_, cut, kept) =
         crate::task_wait::fit(&r.core, &sid, &report, 200, &crate::scrub::Cuts::none());

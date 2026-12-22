@@ -1224,6 +1224,9 @@ pub struct Report {
     /// The messages the owner joined it with (theseus-slmj1): the parent's
     /// node says its brief was changed by its owner.
     pub joined: u32,
+    /// Who sent it the messages it ended without reading (issue 152: its budget, a failure or a cancel ended it first),
+    /// by name, one for each message.
+    pub unread: Vec<String>,
 }
 
 /// The META key of the count of messages the owner joined a task with.
@@ -1352,6 +1355,7 @@ impl Report {
             check: None,
             ran_on: None,
             joined: 0,
+            unread: Vec::new(),
         }
     }
 
@@ -1442,6 +1446,16 @@ impl Report {
             let n = narrative::count(u64::from(self.joined), "message", "messages");
             out.push_str(&format!("\n\n(you joined: {n})"));
         }
+        if !self.unread.is_empty() {
+            let n = narrative::count(self.unread.len() as u64, "message", "messages");
+            let mut from = self.unread.clone();
+            from.sort();
+            from.dedup();
+            out.push_str(&format!(
+                "\n\n(it ended before it read {n}, from {})",
+                from.join(", ")
+            ));
+        }
         out
     }
 }
@@ -1473,11 +1487,14 @@ pub fn load_report(
         .get_meta::<u32>(&joined_key(&e.session_id))?
         .unwrap_or(0);
     let ran_on = rec.as_ref().and_then(|r| r.last_target.clone());
+    let unread = crate::task_message::pending(store, &e.session_id)?;
+    let unread = unread.iter().map(|m| m.from_short.clone()).collect();
     Ok(Some(Report {
         target,
         check,
         ran_on,
         joined,
+        unread,
         ..Report::new(&e, rec.and_then(|r| r.title), last)
             .with_close(close_of(store, &e.session_id))
     }))

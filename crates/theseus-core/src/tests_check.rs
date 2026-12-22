@@ -172,7 +172,8 @@ fn rig_with(report: String, values: Vec<(String, String)>, menu: bool) -> Rig {
             );
         }
         if first.starts_with("[Task ") {
-            if answers_a_call(req) {
+            // A message that came as it was ending (issue 152, `tests_panels.rs`): it reports again.
+            if answers_a_call(req) || last.contains("LATEWORDS") {
                 return Scripted::text(&report);
             }
             return Scripted::tools(

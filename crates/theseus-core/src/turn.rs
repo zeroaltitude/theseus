@@ -1351,6 +1351,10 @@ impl TurnRunner {
                 }
                 .with_close(crate::task::close_of(&frames.store, &e.session_id));
                 let mut records = closing.records(e, report.node.as_deref())?;
+                let now = frames.kernel.now_ms();
+                let unread =
+                    crate::task_message::unread(&frames.store, e, &task.parent_session, now)?;
+                records.extend(unread);
                 let joined = self.tools.job_waits.steers.joined(&e.session_id);
                 records.extend(crate::task::joined_record(&e.session_id, joined)?);
                 // Work handed to a profile (`profile.run`) speaks in the conversation as well.

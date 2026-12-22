@@ -47,7 +47,7 @@ struct File {
     /// it (issue 154: ty and TypeScript).
     #[serde(default)]
     view: bool,
-    /// Where the view is made; `$XDG_CACHE_HOME/theseus-lsp/views/<name>` (`~/.cache/...`) by default.
+    /// Where the view is made; `$XDG_CACHE_HOME/theseus-lsp/views/<name>-<hash>` (`~/.cache/...`) by default.
     #[serde(default)]
     view_dir: Option<String>,
     #[serde(default = "start_timeout")]
@@ -171,7 +171,12 @@ impl Config {
         }
         .map(|d| match f.view_dir {
             Some(_) => d,
-            None => d.join("theseus-lsp/views").join(name),
+            // Its own for this root and socket: two services of one file name never meet.
+            None => {
+                let of = format!("{}\n{}", root.display(), socket.display());
+                let h = hex(of.as_bytes());
+                d.join("theseus-lsp/views").join(format!("{name}-{h}"))
+            }
         });
         if view_dir.as_ref().is_some_and(|d| !d.is_absolute()) || (f.view && view_dir.is_none()) {
             bail!("view: no folder for it (view_dir, or HOME)");
@@ -231,8 +236,12 @@ impl Config {
 }
 
 fn hash_of(command: &[String], options: &Value, settings: &Value) -> String {
-    let all = json!([command, options, settings]);
-    Sha256::digest(all.to_string().as_bytes())[..6]
+    hex(json!([command, options, settings]).to_string().as_bytes())
+}
+
+/// The first six bytes of a hash, in hex.
+fn hex(of: &[u8]) -> String {
+    Sha256::digest(of)[..6]
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()

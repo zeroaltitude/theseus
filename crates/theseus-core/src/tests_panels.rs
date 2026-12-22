@@ -253,6 +253,53 @@ async fn a_message_sent_as_a_task_ends_is_read_or_refused() {
     );
 }
 
+/// A task that ends over a message it never read (its budget, a failure, a cancel): the task that sent it is told in its
+/// own inbox, and the conversation that started it by its report (issue 152).
+#[tokio::test]
+async fn a_message_a_task_ends_over_is_said_to_be_unread() {
+    let r = rig_menu();
+    let sid = parent_session(&r.core);
+    let parked = park(&r, &sid).await;
+    let sent = |from: &str, id: &str| crate::task_message::Sent {
+        id: id.into(),
+        from: from.into(),
+        from_short: crate::task::short(from),
+        role: None,
+        kind: "message".into(),
+        text: "Count the terns.".into(),
+        at_ms: 1,
+        source: None,
+    };
+    for (from, id) in [(sid.as_str(), "tmsg_p"), ("ses_sibling", "tmsg_s")] {
+        crate::task_message::put(&r.core.kernel, &parked.id, &sent(from, id), vec![]).unwrap();
+    }
+    r.core.kernel.cancel_execution(&parked.id, "test").unwrap();
+    let ended = r.core.kernel.execution(&parked.id).unwrap().unwrap();
+    let report = crate::task::load_report(&r.core.store, &r.core.kernel, &parked.id)
+        .unwrap()
+        .unwrap();
+    let cuts = crate::scrub::Scrubber::with_values(vec![]);
+    let text = report.node_text(&cuts.cuts());
+    let names = {
+        let mut n = [crate::task::short("ses_sibling"), crate::task::short(&sid)];
+        n.sort();
+        n.join(", ")
+    };
+    let want = format!("(it ended before it read 2 messages, from {names})");
+    assert!(text.contains(&want), "{want}: {text}");
+    let records = crate::task_message::unread(&r.core.store, &ended, &sid, 2).unwrap();
+    assert_eq!(records.len(), 1, "the parent has the report");
+    r.core.store.append(&records).unwrap();
+    let told = crate::task_message::pending(&r.core.store, "ses_sibling").unwrap();
+    assert_eq!(told.len(), 1);
+    let node = crate::task_message::node_text(&told[0]);
+    assert!(
+        node.contains("a notice about task ")
+            && node.contains("before it read your message tmsg_s"),
+        "{node}"
+    );
+}
+
 /// A message to an ended task, or to no task, is refused in words, and nothing is sent.
 #[tokio::test]
 async fn a_message_to_an_ended_task_or_to_none_is_refused() {

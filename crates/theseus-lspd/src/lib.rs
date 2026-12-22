@@ -66,10 +66,6 @@ enum Heard {
 
 /// Start the server `cfg` names and serve it until `stop` ends (`Ok`) or the server does (an error).
 pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
-    // Before a view is made: another broker of this name has one, and it is not this one's to remove.
-    if std::os::unix::net::UnixStream::connect(&cfg.socket).is_ok() {
-        bail!("another broker serves {}", cfg.socket.display());
-    }
     let (cfg, seat) = seated(cfg).await?;
     let root = seat
         .view

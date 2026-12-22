@@ -11,7 +11,8 @@
 //! - **Read, or refused** (issue 152, [`put`]). A message is written under the receiving execution's lock, in a frame
 //!   that reads whether the task has ended; the frame that ends a task reads its inbox under the same lock
 //!   (`turn/end_step.rs`). So the two cannot pass each other: the task takes one more turn, or the sender is told that
-//!   it has ended. The sender is answered once that frame is synced, so a crash loses no message it was told was sent.
+//!   it has ended. One that its budget or a failure ends over an unread message tells the sender so ([`unread`]), and so
+//!   does its report, after a cancel too. The sender is answered once that frame is synced, so a crash loses no message it was told was sent.
 //! - **Outside text, always.** The node is a relayed message of origin `agent`, author `message:<sender>`: every
 //!   act gate counts it as outside text (`judged::outside_admitted`), and Jev's content judgment reads it as an item
 //!   (its author is no harness author), injection included. Its words sit inside the outside fence `task.ask`'s
@@ -52,7 +53,8 @@ pub struct Sent {
     /// The sender's role in a panel, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// `message` (a model's call), `report` or `review` (a panel's harness, relaying a role's report).
+    /// `message` (a model's call), `report` or `review` (a panel's harness, relaying a role's report), `unread` (the
+    /// harness, saying that a task ended before it read what this one sent it).
     pub kind: String,
     pub text: String,
     pub at_ms: u64,
@@ -142,6 +144,7 @@ fn sender_words(m: &Sent) -> String {
     match m.kind.as_str() {
         "report" => format!("the report of {who}, relayed by the panel"),
         "review" => format!("the review by {who}, relayed by the panel"),
+        "unread" => format!("a notice about {who}"),
         _ => format!("a message from {who}"),
     }
 }
@@ -430,6 +433,39 @@ pub(crate) fn put(
         .map_err(failed)?
 }
 
+/// The records that tell each task whose message `ended` leaves unread that it was not read (issue 152), for the frame
+/// that ends it: its budget or a failure ended it, and no turn is to come. The conversation that started it, and any other
+/// reader, has it from its report (`task::Report::unread`), as after a cancel.
+pub(crate) fn unread(
+    store: &crate::store::Store,
+    ended: &Execution,
+    parent: &str,
+    now_ms: u64,
+) -> anyhow::Result<Vec<NewRecord>> {
+    let mut out = Vec::new();
+    for m in pending(store, &ended.session_id)? {
+        if m.from == parent || m.kind != "message" {
+            continue;
+        }
+        let said = Sent {
+            id: format!("{}_unread", m.id),
+            from: ended.session_id.clone(),
+            from_short: crate::task::short(&ended.session_id),
+            role: None,
+            kind: "unread".into(),
+            text: format!(
+                "It ended ({}) before it read your message {}.",
+                ended.state.as_str(),
+                m.id
+            ),
+            at_ms: now_ms,
+            source: None,
+        };
+        out.extend(sent_records(&m.from, &said)?);
+    }
+    Ok(out)
+}
+
 /// `task.message`'s run: judged and written now, in the calling turn.
 pub(crate) fn run(
     _core: Arc<Core>,
@@ -496,8 +532,8 @@ fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, St
         .unwrap_or_default();
     Ok(ToolOutput {
         text: format!(
-            "Sent to task {short}{role}: it reads your message {when}, as outside text from you. Its id \
-             is {id}."
+            "Sent to task {short}{role}: it reads your message {when}, as outside text from you, unless its \
+             budget, a failure or a cancel ends it first. Its id is {id}."
         ),
         meta: json!({"message": id, "to": to, "to_short": short, "role": r.role, "chars": m.text.chars().count()}),
     })

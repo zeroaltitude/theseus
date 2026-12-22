@@ -1136,7 +1136,7 @@ impl Hub {
                 .ok()
                 .and_then(|c| c.view_dir)
             {
-                let _ = crate::view::clear(&dir);
+                let _ = crate::view::reclaim(&dir);
             }
             let _ = std::fs::remove_file(&p);
             let _ = std::fs::remove_file(self.cfg.dir.join(format!("{name}.sock")));
