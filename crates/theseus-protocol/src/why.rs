@@ -153,8 +153,8 @@ pub fn turn_rows(rows: &LedgerTailResult, turn: &str) -> Vec<Value> {
 /// A turn's model calls, each with its model and the thinking level its request was sent with (issue 147), from its
 /// `provider.call` rows' data, oldest first: the call that wrote the reply is the last. A call whose request set no
 /// level (a model with no such setting, or a row from before it) says so. Nothing for a turn with no row.
-pub fn call_lines(rows: &[Value]) -> Vec<String> {
-    if rows.is_empty() {
+pub fn call_lines(rows: &[Value], judged: &[Value]) -> Vec<String> {
+    if rows.is_empty() && judged.is_empty() {
         return Vec::new();
     }
     let mut out = vec!["model calls, and the thinking level each was sent with:".to_string()];
@@ -165,6 +165,15 @@ pub fn call_lines(rows: &[Value]) -> Vec<String> {
         let model = r["model"].as_str().unwrap_or("?");
         let level = r["level"].as_str().unwrap_or("no level sent");
         out.push(format!("  loop {at}  {model}  {level}"));
+    }
+    // Jev's judgments of the turn (its `judge.call` rows): the judge's own model, which takes no thinking level.
+    for j in judged {
+        let pack = j["pack"].as_str().unwrap_or("?");
+        let version = j["version"]
+            .as_u64()
+            .map_or_else(String::new, |v| format!(".v{v}"));
+        let model = j["model"].as_str().unwrap_or("?");
+        out.push(format!("  Jev ({pack}{version})  {model}  no level sent"));
     }
     out
 }

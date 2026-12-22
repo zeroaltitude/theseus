@@ -185,7 +185,14 @@ fn script(turn: &str) -> Script {
         ("ledger.tail", ended()),
         ("ledger.tail", used()),
         ("ledger.tail", provider_calls()),
+        ("ledger.tail", judged()),
     ]
+}
+
+/// The session's `judge.call` rows (issue 147): Jev's route judgment of the turn, with its model.
+fn judged() -> Value {
+    json!({"rows": [{"position": 41, "at_unix_ms": 1, "kind": "judge.call", "session_id": S, "turn_id": T,
+        "data": {"pack": "route", "version": 24, "model": "jev-1.13.0"}}], "total": 1})
 }
 
 /// The session's `provider.call` rows (issue 147): the turn's two calls carry the level their requests were sent with;
@@ -245,8 +252,10 @@ fn why_prints_the_last_turn_its_route_its_recalls_its_drops_and_its_gated_tools(
         "issue 137: which tools the turn loaded, and why: {got}"
     );
     assert!(
-        got.contains("  loop 0  glm-x  effort high\n  loop 1  glm-x  effort high\n"),
-        "issue 147: every call's model and level: {got}"
+        got.contains(
+            "  loop 0  glm-x  effort high\n  loop 1  glm-x  effort high\n  Jev (route.v24)  jev-1.13.0  no level sent\n"
+        ),
+        "issue 147: every call's model and level, Jev's too: {got}"
     );
     golden("why", &got);
 }
@@ -310,6 +319,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
     assert_eq!(v["nodes"], calls());
     assert_eq!(v["ended"], ended());
     assert_eq!(v["calls"], provider_calls());
+    assert_eq!(v["judged"], judged());
     let requests = got
         .split("--- requests\n")
         .nth(1)
@@ -329,6 +339,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
             "policy.explain",
             "ledger.tail",
             "node.list",
+            "ledger.tail",
             "ledger.tail",
             "ledger.tail",
             "ledger.tail"

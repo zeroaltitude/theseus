@@ -33,6 +33,8 @@ pub struct Asked {
     pub used: Value,
     /// The session's `provider.call` rows: each model call's model and thinking level (issue 147).
     pub calls: Value,
+    /// The session's `judge.call` rows: Jev's judgments, each with its model (issue 147).
+    pub judged: Value,
 }
 
 pub async fn why(
@@ -47,7 +49,7 @@ pub async fn why(
     };
     let a = ask(conn, &session_id, turn.as_deref()).await?;
     if json {
-        let v = json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes, "ended": a.ended, "used": a.used, "calls": a.calls});
+        let v = json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes, "ended": a.ended, "used": a.used, "calls": a.calls, "judged": a.judged});
         println!("{}", serde_json::to_string(&v)?);
         return Ok(());
     }
@@ -70,11 +72,14 @@ pub async fn why(
     });
     let used = serde_json::from_value::<LedgerTailResult>(a.used).ok();
     let row = used.as_ref().and_then(|u| turn_rows(u, &turn_id).pop());
-    let calls = serde_json::from_value::<LedgerTailResult>(a.calls)
-        .ok()
-        .map(|c| turn_rows(&c, &turn_id))
-        .unwrap_or_default();
-    let lines = lines.into_iter().chain(call_lines(&calls));
+    let rows_of = |v: Value| {
+        serde_json::from_value::<LedgerTailResult>(v)
+            .ok()
+            .map(|c| turn_rows(&c, &turn_id))
+            .unwrap_or_default()
+    };
+    let (calls, judged) = (rows_of(a.calls), rows_of(a.judged));
+    let lines = lines.into_iter().chain(call_lines(&calls, &judged));
     for l in lines.chain(loaded_lines(row.as_ref())) {
         println!("{l}");
     }
@@ -188,6 +193,17 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
             },
         )
         .await?;
+    let judged = conn
+        .request(
+            method::LEDGER_TAIL,
+            LedgerTailParams {
+                n: Some(ROWS),
+                kind: Some("judge.call".into()),
+                session_id: Some(session_id.to_string()),
+                ..LedgerTailParams::default()
+            },
+        )
+        .await?;
     Ok(Asked {
         context,
         policy,
@@ -196,6 +212,7 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
         ended,
         used,
         calls,
+        judged,
     })
 }
 

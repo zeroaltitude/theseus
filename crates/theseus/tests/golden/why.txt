@@ -8,6 +8,7 @@ node.list {"kind":"tool_call","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"turn.ended","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"tools.used","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"provider.call","n":1000,"session_id":"ses_reef42"}
+ledger.tail {"kind":"judge.call","n":1000,"session_id":"ses_reef42"}
 --- stdout
 turn trn_k3m9x2 · session ses_reef42 (the harbour survey)
 place: CLI (private)
@@ -33,6 +34,7 @@ tools called, and the gate's posture for each:
 model calls, and the thinking level each was sent with:
   loop 0  glm-x  effort high
   loop 1  glm-x  effort high
+  Jev (route.v24)  jev-1.13.0  no level sent
 tools loaded, and why:
   groups in full: commands, files, look (the groups a fresh context loads, and any its words or its place admitted)
   wake_at: Jev's pick for the message, probability 0.93

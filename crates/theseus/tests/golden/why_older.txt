@@ -8,6 +8,7 @@ node.list {"kind":"tool_call","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"turn.ended","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"tools.used","n":1000,"session_id":"ses_reef42"}
 ledger.tail {"kind":"provider.call","n":1000,"session_id":"ses_reef42"}
+ledger.tail {"kind":"judge.call","n":1000,"session_id":"ses_reef42"}
 --- stdout
 turn trn_b7q1w4 · session ses_reef42 (the harbour survey)
 place: CLI (private)
