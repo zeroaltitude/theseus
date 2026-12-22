@@ -44,9 +44,9 @@ pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
                 "$2 in and $10 out a million, reads $0.10, a 5-minute write $2.50",
             ),
             per_message_effort: true,
-            // A refusal goes once to Sonnet 5.5, one of the two fallbacks Anthropic permits for it (the other is
-            // Sonnet 5), with the same 1M window.
-            refusal_fallback_model: Some("claude-sonnet-5-5".into()),
+            // A refusal goes once to Sonnet 5, as Sonnet 5.5's does: one of the two fallbacks Anthropic permits for
+            // it, the one its own routing sends cyber and frontier-model refusals to, with the same 1M window.
+            refusal_fallback_model: Some("claude-sonnet-5".into()),
             ..claude(m, 128_000, 2.0, 10.0, 0.10, 2.50, Always, false, 512)
         },
     );

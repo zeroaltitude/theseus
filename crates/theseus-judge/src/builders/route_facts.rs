@@ -212,9 +212,9 @@ impl StepUp {
 }
 
 /// The option one class above `model` (a model id, `deepseek-flash`, `claude-sonnet-5-5`): a light model steps
-/// up to sonnet, sonnet to opus, opus to fable. None for fable, the top, and for a model of no class here (a GPT,
-/// GLM or Gemini model: the router never names one, so it has no class to step from). gpt-oss-120b, the one `gpt-`
-/// model the router names (`gpt_oss`, issue 131), is a light one.
+/// up to sonnet, sonnet to opus, opus to fable. None for fable, the top, and for a model of no class here (GLM, Gemini,
+/// a GPT model; GPT-6.3 Astra, which the router names since issue 149 as `astra`, is a second lab's view beside the
+/// top, and a task stalled on it takes no step). gpt-oss-120b, the router's `gpt_oss` (issue 131), is a light one.
 pub fn next_model_up(model: &str) -> Option<StepUp> {
     let m = model.to_ascii_lowercase();
     if m.contains("fable") {
