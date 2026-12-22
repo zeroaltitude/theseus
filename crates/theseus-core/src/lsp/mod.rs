@@ -6,6 +6,8 @@
 //!   config, whose served checkout's repository the file's git working tree is (another checkout of it: `mirror`,
 //!   `overlay`), and whose extensions name it ([`Board::serves`]). A file under none gets one plain line, with no
 //!   connection tried.
+//! - **A dependency's source** (a crate cargo downloaded, the standard library) is asked of the server of a project
+//!   whose `Cargo.lock` lists it (`deps`).
 //! - **Another checkout's changed files are laid over the server** for the length of a question (`overlay`), one set at
 //!   a time per server, and its answers are shown at that checkout's paths.
 //! - **A connection is made at the first need** and kept for the daemon's life; one that drops is made again once, at
@@ -23,6 +25,7 @@ mod code_replace;
 pub mod coding;
 mod conn;
 pub(crate) mod delta;
+mod deps;
 pub(crate) mod edits;
 mod grep_symbols;
 mod hub;
@@ -430,6 +433,10 @@ impl Board {
             here = self.recognised(&at, wt.as_deref());
         }
         if here.is_empty() {
+            // A dependency's source is no workspace of its own: its project's server, never the hub (`deps`).
+            if let Some(served) = self.by_dependency(&at) {
+                return served;
+            }
             if let Some(h) = self.by_hub(&at) {
                 return Ok(h);
             }

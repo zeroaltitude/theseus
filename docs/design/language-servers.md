@@ -248,6 +248,10 @@ until it restarts, as an absence is.
   cannot reach is absent (health: start its service); a refusal is kept until a restart (health: `refused`, with the hub's
   reason); a broker's failure is that workspace's (health: `failed`, the hub reachable) and is asked for again two minutes
   later. 1.1.0's client waited its 60 s bound and called the hub "not there".
+- **A dependency's source is not the hub's to serve.** A file of a crate cargo downloaded, of a git dependency's checkout,
+  or of the standard library (where `lsp.definition` often leads) is asked of the server of a project whose `Cargo.lock`
+  lists it, one connected to first. It was asked of the hub as a workspace of its own, which refused it, and the call
+  failed. With no known project that lists it, the call says so and the hub is not asked.
 
 ## What the end of confinement means
 
