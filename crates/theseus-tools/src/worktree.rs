@@ -198,6 +198,17 @@ pub fn holds(wd: &Path, id: Commit) -> bool {
     })
 }
 
+/// Whether the commit checked out in the working tree `wd` holds a file or a folder at one of `rels` (paths in the tree):
+/// what was there before an uncommitted change took it away. False for a tree with no commit.
+pub fn committed(wd: &Path, rels: &[PathBuf]) -> bool {
+    let Ok(repo) = open(wd) else { return false };
+    let Ok(tree) = repo.head_tree() else {
+        return false;
+    };
+    rels.iter()
+        .any(|p| tree.lookup_entry_by_path(p).is_ok_and(|e| e.is_some()))
+}
+
 /// Every file of the working tree `wd` whose path `keep` takes, by its contents (the module's rule). The served
 /// checkout's and another's, listed so, compare path by path.
 pub fn ids(

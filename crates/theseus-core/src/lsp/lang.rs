@@ -235,8 +235,10 @@ pub(super) fn of_a_package(module: &str, declared: &BTreeSet<String>) -> bool {
         || declared.contains(&types)
 }
 
-/// The packages the `package.json`s of `folders` name.
-pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>) -> BTreeSet<String> {
+/// The packages the `package.json`s of `folders` name, those of the checkout itself (`workspace:`, `file:`, `link:`) only
+/// with `own`: where the server has packages, its broker links those that are there, so one it cannot find is gone.
+pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>, own: bool) -> BTreeSet<String> {
+    const LOCAL: [&str; 4] = ["workspace:", "file:", "link:", "portal:"];
     let mut out = BTreeSet::new();
     for d in folders {
         let Some(v) = std::fs::read_to_string(d.join("package.json"))
@@ -251,11 +253,46 @@ pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>) -> BTreeSet<
             "peerDependencies",
             "optionalDependencies",
         ] {
-            let names = v.get(k).and_then(|d| d.as_object());
-            out.extend(names.into_iter().flat_map(|d| d.keys().cloned()));
+            let all = v.get(k).and_then(|d| d.as_object());
+            for (name, from) in all.into_iter().flatten() {
+                let from = from.as_str().unwrap_or("");
+                if own || !LOCAL.iter().any(|l| from.starts_with(l)) {
+                    out.insert(name.clone());
+                }
+            }
         }
     }
     out
+}
+
+/// Whether a `tsconfig*.json` of `folders` maps the module `module` to a place of the project's own (`paths`), and not to
+/// one in `node_modules`: its text, since the file may hold comments.
+pub(super) fn mapped<'a>(folders: impl Iterator<Item = &'a Path>, module: &str) -> bool {
+    let to_own = |text: &str| {
+        let mut parts = module.split('/');
+        let mut name = parts.next().unwrap_or("").to_string();
+        if let (true, Some(second)) = (name.starts_with('@') && name.len() > 1, parts.next()) {
+            name = format!("{name}/{second}");
+        }
+        [format!("\"{name}\""), format!("\"{name}/")]
+            .iter()
+            .any(|key| {
+                text.match_indices(key.as_str()).any(|(i, _)| {
+                    let to = text[i..].split(']').next().unwrap_or("");
+                    to.contains('[') && !to.contains("node_modules")
+                })
+            })
+    };
+    folders
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|d| d.flatten())
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with("tsconfig") && n.ends_with(".json")
+        })
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .any(|t| to_own(&t))
 }
 
 /// Whether a TypeScript file's errors may be there only because it is in no project: worth asking its server.
@@ -387,6 +424,23 @@ pub(super) fn own_roots(p: Option<&Packages>, root: &Path, here: &Path) -> Vec<P
         });
     }
     out
+}
+
+/// What the Python module `module`'s first name may be, under each of `roots`: a folder, a file, a stub.
+pub(super) fn places_of(roots: &[PathBuf], module: &str) -> Vec<PathBuf> {
+    let first = module.split('.').next().unwrap_or(module);
+    if first.is_empty() {
+        return Vec::new();
+    }
+    let names = [
+        first.to_string(),
+        format!("{first}.py"),
+        format!("{first}.pyi"),
+    ];
+    roots
+        .iter()
+        .flat_map(|r| names.iter().map(|n| r.join(n)))
+        .collect()
 }
 
 /// Whether one of `roots` holds the Python module `module`'s first name.
@@ -538,8 +592,28 @@ mod tests {
             json!({"devDependencies": {"vitest": "1", "@types/left__pad": "1"}}),
         )
         .unwrap();
-        json(&app, json!({"dependencies": {"react": "19", "@x/y": "1"}})).unwrap();
-        let named = declared(app.ancestors().take(3));
+        let deps = json!({"react": "19", "@x/y": "1", "@demo/shared": "workspace:*"});
+        json(&app, json!({"dependencies": deps})).unwrap();
+        let up = || app.ancestors().take(3);
+        // A package of the checkout's own is one that may not be installed only where none is.
+        assert!(declared(up(), true).contains("@demo/shared"));
+        let named = declared(up(), false);
+        assert!(!of_a_package("@demo/shared", &named));
+        // One a `tsconfig.json` maps to a folder is the project's, installed or not.
+        std::fs::write(
+            app.join("tsconfig.app.json"),
+            "{ // paths\n\"paths\": {\"@demo/shared\": [\"../shared/src/index.ts\"], \"~/*\": [\"./src/*\"],\n\
+             \"react\": [\"./node_modules/preact/compat\"]}}",
+        )
+        .unwrap();
+        for (m, is) in [
+            ("@demo/shared", true),
+            ("~/util", true),
+            ("react", false),
+            ("vitest", false),
+        ] {
+            assert_eq!(mapped(up(), m), is, "{m}");
+        }
         for (m, of) in [
             ("react/jsx-runtime", true),
             ("@x/y/deep", true),

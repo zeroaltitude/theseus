@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 use theseus_lsp::FileDiagnostics;
 
 use super::lang::{
-    apart, declared, in_roots, missing, of_a_package, own_roots, wants_a_project, Lang, Sees,
+    apart, declared, in_roots, mapped, missing, of_a_package, own_roots, places_of,
+    wants_a_project, Lang, Sees,
 };
 use super::mirror::View;
 use super::readable::Readable;
@@ -84,35 +85,12 @@ impl Board {
             .filter_map(|i| missing(lang, i))
             .map(String::from)
             .collect();
-        // The project's own modules among them: Python's by its folders; TypeScript's, what no `package.json` from the
-        // file up names, unless it is in no project, whose own names for its folders are then unknown.
-        let (roots, here) = (
-            own_roots(packages.as_ref(), live.root(), view.root(live)),
-            ask.strip_prefix(live.root())
-                .map(|rel| view.root(live).join(rel)),
-        );
-        let (python, loose) = (lang == Lang::Python, sees == Sees::Loose);
-        let own: Vec<String> = tokio::task::spawn_blocking(move || {
-            if python {
-                return modules
-                    .into_iter()
-                    .filter(|m| in_roots(&roots, m))
-                    .collect();
-            }
-            if loose || modules.is_empty() {
-                return Vec::new();
-            }
-            let file = here.unwrap_or_default();
-            let top = theseus_tools::worktree::checkout_of(&file);
-            let up = file
-                .ancestors()
-                .skip(1)
-                .take_while(|d| top.as_ref().is_none_or(|t| d.starts_with(t)));
-            let named = declared(up);
-            modules
-                .into_iter()
-                .filter(|m| !of_a_package(m, &named))
-                .collect()
+        let (root, here) = (live.root().to_path_buf(), view.root(live).to_path_buf());
+        let file = ask.strip_prefix(&root).map(|rel| here.join(rel));
+        let (python, sees2) = (lang == Lang::Python, sees.clone());
+        let own: Vec<String> = tokio::task::spawn_blocking(move || match python {
+            true => own_python(modules, packages.as_ref(), &root, &here),
+            false => own_typescript(modules, &sees2, &file.unwrap_or(here)),
         })
         .await
         .unwrap_or_default();
@@ -121,6 +99,53 @@ impl Board {
         d.aside = a.line(&sees).map(|l| view.said(l));
         d.items = a.kept;
     }
+}
+
+/// Those of `modules` that are the Python project's own: one its folders hold, in the checkout `here` or in the served one
+/// (`root`), or that the checkout's last commit held: a module just deleted is the project's still, and its importers'
+/// errors are real (review r4, B2).
+fn own_python(
+    modules: Vec<String>,
+    p: Option<&theseus_lsp::broker::Packages>,
+    root: &Path,
+    here: &Path,
+) -> Vec<String> {
+    let (mine, served) = (own_roots(p, root, here), own_roots(p, root, root));
+    let top = theseus_tools::worktree::checkout_of(here);
+    modules
+        .into_iter()
+        .filter(|m| {
+            in_roots(&mine, m)
+                || in_roots(&served, m)
+                || top.as_ref().is_some_and(|t| {
+                    let rels: Vec<PathBuf> = places_of(&mine, m)
+                        .iter()
+                        .filter_map(|p| p.strip_prefix(t).ok().map(Path::to_path_buf))
+                        .collect();
+                    theseus_tools::worktree::committed(t, &rels)
+                })
+        })
+        .collect()
+}
+
+/// Those of `modules` that are the TypeScript project's own, for a question about `file`: what no `package.json` above it
+/// names, and what a `tsconfig.json` maps to a folder of the project's. None for a file in no project, whose own names for
+/// its folders are unknown.
+fn own_typescript(modules: Vec<String>, sees: &Sees, file: &Path) -> Vec<String> {
+    if *sees == Sees::Loose || modules.is_empty() {
+        return Vec::new();
+    }
+    let top = theseus_tools::worktree::checkout_of(file);
+    let up = || {
+        file.ancestors()
+            .skip(1)
+            .take_while(|d| top.as_ref().is_none_or(|t| d.starts_with(t)))
+    };
+    let named = declared(up(), matches!(sees, Sees::None(_)));
+    modules
+        .into_iter()
+        .filter(|m| !of_a_package(m, &named) || mapped(up(), m))
+        .collect()
 }
 
 /// Whether TypeScript's server has `ask` in no `tsconfig.json`'s project, as it says itself.
@@ -166,6 +191,34 @@ fn by_project(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A module of the project's own that was deleted is its own still: by the served checkout, and by the last commit.
+    #[test]
+    fn a_deleted_module_is_the_projects_still() {
+        if !crate::tests_lsp_overlay::have_git() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let w = t.path().canonicalize().unwrap();
+        let (served, lane) = (w.join("served"), w.join("lane"));
+        for d in [&served, &lane] {
+            std::fs::create_dir_all(d.join("src")).unwrap();
+        }
+        std::fs::write(served.join("util.py"), "").unwrap();
+        for f in ["src/tool.py", "keep.py"] {
+            std::fs::write(lane.join(f), "").unwrap();
+        }
+        let git = |a: &[&str]| crate::tests_lsp_overlay::git(&lane, a);
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "first"]);
+        std::fs::remove_file(lane.join("src/tool.py")).unwrap();
+        let all = ["util.value", "tool", "keep", "numpy"].map(String::from);
+        assert_eq!(
+            own_python(all.to_vec(), None, &served, &lane),
+            ["util.value", "tool", "keep"]
+        );
+    }
 
     #[test]
     fn one_file_of_each_project_comes_first() {
