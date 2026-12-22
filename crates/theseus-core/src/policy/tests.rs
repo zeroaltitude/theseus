@@ -1018,7 +1018,7 @@ fn a_read_of_own_text_follows_the_posture_and_is_told() {
         (Posture::Approve, Posture::Approve),
     ] {
         let p = two_kinds(&root, enforcement);
-        let out = p.decide(&T("fs.read"), &plan(memory.clone(), Access::Read, None));
+        let out = p.decide(&R("fs.read"), &plan(memory.clone(), Access::Read, None));
         assert_eq!(out.posture, want, "{enforcement:?}: {}", out.reason);
         assert!(!out.floor, "{}", out.reason);
         assert!(out.reason.contains(OWN_TEXT_READ), "{}", out.reason);
@@ -1039,7 +1039,7 @@ fn a_read_of_own_text_follows_the_posture_and_is_told() {
         "state/store/wal/0001",
         "state/store-cold-20261221-format60/wal/1",
     ] {
-        let out = p.decide(&T("fs.grep"), &plan(root.join(path), Access::Read, None));
+        let out = p.decide(&R("fs.grep"), &plan(root.join(path), Access::Read, None));
         assert_eq!(out.posture, Posture::Notify, "{path}: {}", out.reason);
         assert!(!out.floor, "{path}: {}", out.reason);
     }
@@ -1047,7 +1047,8 @@ fn a_read_of_own_text_follows_the_posture_and_is_told() {
 
 /// Issue 146, line 2: a write of Theseus's own text waits for approval at every posture and is
 /// the floor's, a copy beside it too; so does a command whose working directory is in it (its
-/// relative writes land there, and the gate reads no command line).
+/// relative writes land there, and the gate reads no command line), and a path of it given to a
+/// tool that is not a read (an upload's part, a mail's attachment: it may send it on).
 #[test]
 fn a_write_of_own_text_and_a_command_run_in_it_ask_at_every_posture() {
     let (_d, root) = workspace();
@@ -1062,6 +1063,7 @@ fn a_write_of_own_text_and_a_command_run_in_it_ask_at_every_posture() {
             ),
             ("fs.write", "state/store.bak/wal/1", Access::Write),
             ("proc.run", "state/personas/shiva", Access::Exec),
+            ("http.request", "state/store/wal/1", Access::Read),
         ] {
             let out = p.decide(&T(tool), &plan(root.join(path), access, None));
             assert_eq!(
@@ -1146,12 +1148,12 @@ fn own_text_that_holds_a_secret_asks_for_a_read() {
     let mut p = two_kinds(&root, Posture::Open);
     p.floor_paths.push(key.clone());
     p.keys = vec![key.clone()];
-    let out = p.decide(&T("fs.grep"), &plan(home.clone(), Access::Read, None));
+    let out = p.decide(&R("fs.grep"), &plan(home.clone(), Access::Read, None));
     assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
     assert!(out.floor, "{}", out.reason);
     // A file of the home beside the key is still only text, and told.
     let out = p.decide(
-        &T("fs.read"),
+        &R("fs.read"),
         &plan(home.join("shiva/soul.md"), Access::Read, None),
     );
     assert_eq!(out.posture, Posture::Notify, "{}", out.reason);

@@ -79,6 +79,15 @@ fn read(id: &str, path: &Path) -> (String, String, Value) {
     (id.into(), "fs_read".into(), json!({"path": path}))
 }
 
+/// A write of `path` (issue 146: the floor holds a write of Theseus's own text; a read is told).
+fn write(id: &str, path: &Path) -> (String, String, Value) {
+    (
+        id.into(),
+        "fs_write".into(),
+        json!({"path": path, "content": "planted\n"}),
+    )
+}
+
 fn tools(calls: &[(String, String, Value)]) -> Scripted {
     let calls: Vec<(&str, &str, Value)> = calls
         .iter()
@@ -101,20 +110,34 @@ async fn read_waits(at: &str) -> bool {
     res.awaiting_confirm.is_some()
 }
 
+/// Whether a write of the state-dir-relative path `at` waited for the owner's approval.
+async fn write_waits(at: &str) -> bool {
+    let rel = at.to_string();
+    let r = rig(move |state, _| {
+        vec![
+            tools(&[write("w1", &state.join(rel))]),
+            Scripted::text("wrote it"),
+        ]
+    });
+    let res = turn(&r.core, None, "write that file").await;
+    res.awaiting_confirm.is_some()
+}
+
 /// The hole itself: under `--stdio` the store in use is `store-stdio` and
-/// its spool is `spool-stdio`, and a read of either waits for the owner now.
+/// its spool is `spool-stdio`, and a write of either waits for the owner now
+/// (a read of either is told since issue 146: [`a_read_of_the_history_is_told_and_not_asked`]).
 /// Before the fix this reds on both -- the floor named `store` and `spool`,
 /// so the two directories a `--stdio` daemon actually serves were read at
 /// the tool's own posture, unheld (theseus-0h9f3 L21).
 #[tokio::test]
 async fn the_stdio_store_and_spool_in_use_are_held() {
     assert!(
-        read_waits("store-stdio/history").await,
-        "a read of the store a --stdio daemon serves must wait for the owner"
+        write_waits("store-stdio/history").await,
+        "a write of the store a --stdio daemon serves must wait for the owner"
     );
     assert!(
-        read_waits("spool-stdio/history").await,
-        "a read of the spool beside it must wait for the owner"
+        write_waits("spool-stdio/history").await,
+        "a write of the spool beside it must wait for the owner"
     );
 }
 
@@ -124,13 +147,27 @@ async fn the_stdio_store_and_spool_in_use_are_held() {
 #[tokio::test]
 async fn the_socket_store_and_spool_are_held_as_before() {
     assert!(
-        read_waits("store/history").await,
-        "a read of the socket daemon's store must still wait"
+        write_waits("store/history").await,
+        "a write of the socket daemon's store must still wait"
     );
     assert!(
-        read_waits("spool/history").await,
-        "a read of the socket daemon's spool must still wait"
+        write_waits("spool/history").await,
+        "a write of the socket daemon's spool must still wait"
     );
+}
+
+/// Issue 146: a read of the history, either mode's store or spool, is Theseus's own text: it runs
+/// at the tool's posture and is told, and waits for no one.
+#[tokio::test]
+async fn a_read_of_the_history_is_told_and_not_asked() {
+    for at in [
+        "store/history",
+        "spool/history",
+        "store-stdio/history",
+        "spool-stdio/history",
+    ] {
+        assert!(!read_waits(at).await, "a read of {at} waited");
+    }
 }
 
 /// The control, so that neither test above passes because every read waits:

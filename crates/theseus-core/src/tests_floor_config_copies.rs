@@ -75,10 +75,12 @@ async fn held(tool: &'static str, input: impl FnOnce(&Path) -> Value + Send + 's
     waits
 }
 
-/// `fs.read` of a kept copy waits: it holds every setting.
+/// `fs.read` of a kept copy does not wait since issue 146: it holds settings, Theseus's own text,
+/// and a read of that is told at the tool's posture, never the floor's (`held` checks the copy is
+/// left as it was).
 #[tokio::test]
 async fn a_tool_cannot_read_a_kept_copy() {
-    assert!(held("fs_read", |c| json!({"path": c})).await);
+    assert!(!held("fs_read", |c| json!({"path": c})).await);
 }
 
 /// `fs.write` over a kept copy waits, and so does a new file beside the

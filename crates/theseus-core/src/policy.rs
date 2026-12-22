@@ -22,9 +22,10 @@
 //!    Since issue 146 the floor's paths are of two kinds (`toolrun::guarded`'s
 //!    `Class`): a SECRET asks for every read and every write; Theseus's OWN
 //!    TEXT asks for a write (a file tool's write, a command's working
-//!    directory, an argument of an MCP tool that is not a read) and a READ of
-//!    it follows the tool's posture, an `open` one raised to `notify` as a read
-//!    outside the roots is, and is labelled, so it is never silent.
+//!    directory, a path or an argument given to a tool that is not a read,
+//!    which may send it on or change it) and a READ of it by a tool that is a
+//!    read follows the tool's posture, an `open` one raised to `notify` as a
+//!    read outside the roots is, and is labelled, so it is never silent.
 //!    A key Theseus was given (the 1Password token file the daemon was
 //!    pointed at) is not the floor's: it is told, never asked (issue 116,
 //!    `keys`). It reads no command line: a program or a path a command's text
@@ -840,9 +841,10 @@ impl ToolPolicy {
     /// What of the call the floor asks about, and what it tells (issue 146): every access to a
     /// secret, and a write of Theseus's own text (a file tool's write; a command's working
     /// directory, where its relative writes land and whose command line the gate does not read;
-    /// an argument of an MCP tool that is not a read), ask; a read of Theseus's own text (a file
-    /// tool's read; an argument of an MCP tool that is a read, `reads`) is told. Each the first
-    /// such path, in the floor's words, which say which kind held it.
+    /// a path or an argument given to a tool that is not a read, which may change it or send it
+    /// on, as an upload's part or a mail's attachment does), ask; a read of Theseus's own text by a
+    /// tool that is a read (`reads`: its class, or the call's own) is told. Each the first such
+    /// path, in the floor's words, which say which kind held it.
     fn on_floor(&self, v: &View, reads: bool) -> OnFloor {
         let (secrets, text, keys) = self.classes();
         let class = |p: &Path| self.class_of(p, &secrets, &text, &keys);
@@ -853,8 +855,13 @@ impl ToolPolicy {
             };
             let said = format!("{} is {}", p.display(), floor_words(p, c));
             match (c, access) {
-                (Class::OwnText, Access::Read) => {
+                (Class::OwnText, Access::Read) if reads => {
                     out.told.get_or_insert(said);
+                }
+                (Class::OwnText, Access::Read) => {
+                    out.asks.get_or_insert(format!(
+                        "{said}; the tool is not a read, so it may send it on or change it"
+                    ));
                 }
                 (Class::OwnText, Access::Exec) => {
                     out.asks
@@ -876,7 +883,7 @@ impl ToolPolicy {
                 }
                 Class::OwnText => {
                     out.asks.get_or_insert(format!(
-                        "{said}; the tool is not a read, so it may write it"
+                        "{said}; the tool is not a read, so it may send it on or change it"
                     ));
                 }
                 Class::Secret => {

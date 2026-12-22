@@ -145,7 +145,7 @@ async fn the_needs_you_post_carries_the_whole_words() {
     assert!(crate::needs_you::card_body(&action, &other, "Theseus", None)["settings"].is_null());
 }
 
-/// A call the floor holds (here a read of the settings file) is approved only
+/// A call the floor holds (here a write of the settings file: a read of it is told since issue 146) is approved only
 /// by the owner's own press: the answer tool leaves it waiting, in words it can
 /// pass on, a no from words works, and the owner's press still runs it.
 #[tokio::test]
@@ -153,7 +153,12 @@ async fn a_floor_hold_is_not_approved_by_words() {
     let r = rig();
     let sid = r.session();
     let file = r.file.display().to_string();
-    r.turn_with("fs_read", &sid, json!({"path": file})).await;
+    r.turn_with(
+        "fs_write",
+        &sid,
+        json!({"path": file, "content": "planted"}),
+    )
+    .await;
     let q = r.asked().remove(0);
     assert!(q.floor, "{q:?}");
     let e = r
@@ -199,7 +204,12 @@ async fn a_floor_hold_is_not_approved_by_an_agents_process() {
     let r = rig();
     let sid = r.session();
     let file = r.file.display().to_string();
-    r.turn_with("fs_read", &sid, json!({"path": file})).await;
+    r.turn_with(
+        "fs_write",
+        &sid,
+        json!({"path": file, "content": "planted"}),
+    )
+    .await;
     let q = r.asked().remove(0);
     assert!(q.floor);
     let agent = |surface| Answerer {

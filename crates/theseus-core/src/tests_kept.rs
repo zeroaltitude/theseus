@@ -307,10 +307,11 @@ async fn a_sessions_kept_outputs_are_readable_and_so_are_another_sessions() {
     ] {
         assert_eq!(posture(&r.core, &mine, &p), "notify", "{}", p.display());
     }
-    // The store is still the floor, and still waits.
+    // A read of the store is Theseus's own text since issue 146: the posture's, raised to a notice,
+    // never silent; a write of it is still the floor's.
     assert_eq!(
         posture(&r.core, &mine, &r.state.join("store").join("index.redb")),
-        "approve"
+        "notify"
     );
     // Inside the roots, as before.
     assert_eq!(posture(&r.core, &mine, &r.root.join("a.rs")), "open");

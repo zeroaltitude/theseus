@@ -66,15 +66,17 @@ async fn a_self_sessions_look_into_the_state_is_refused_and_asks_no_one() {
     );
 }
 
-/// No other session changes: an operator's look into the store still asks, by the floor.
+/// No other session changes: an operator's look into Theseus's secrets (the crash files) still
+/// asks, by the floor, and is not refused. (Its look into the store is Theseus's own text, told and
+/// not asked since issue 146; a self session's is still refused, above.)
 #[tokio::test]
 async fn another_sessions_look_into_the_state_still_asks() {
     let r = held(|_| {});
     let state = r.f.place.state.canonicalize().unwrap();
-    std::fs::create_dir_all(state.join("store")).unwrap();
+    std::fs::create_dir_all(state.join("crashes")).unwrap();
     let op = r.session("operator");
     let said = r
-        .turn(&op, "fs_list", json!({"path": state.join("store")}))
+        .turn(&op, "fs_list", json!({"path": state.join("crashes")}))
         .await;
     assert!(asked(&r, &op), "{said}");
     assert!(r.core.pending_confirms(&op).unwrap()[0].floor);

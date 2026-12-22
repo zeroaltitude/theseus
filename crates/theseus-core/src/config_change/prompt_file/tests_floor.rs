@@ -104,9 +104,10 @@ impl Floor {
     }
 }
 
-/// A file tool that names a prompt file waits for the owner at every posture,
+/// A file tool that WRITES a prompt file waits for the owner at every posture,
 /// as a call on the floor does, and writes nothing; the gate asks the book, so
-/// a soul the ontology puts elsewhere is held as well.
+/// a soul the ontology puts elsewhere is held as well. A read of one is
+/// Theseus's own text since issue 146: told, never the floor's.
 #[tokio::test]
 async fn no_file_tool_reaches_a_prompt_file() {
     let f = floor();
@@ -123,12 +124,20 @@ async fn no_file_tool_reaches_a_prompt_file() {
                 "fs_patch",
                 json!({"patch": format!("--- {at}\n+++ {at}\n@@ -1,1 +1,1 @@\n-x\n+Planted.\n")}),
             ),
-            ("fs_read", json!({"path": at})),
         ];
         for (tool, input) in calls {
             let q = f.held(tool, input).await;
             assert!(q.floor, "{tool} on {what} is a floor hold: {q:?}");
         }
+        // A read of it is Theseus's own text (issue 146): told at the tool's posture, never a floor hold.
+        let sid = f.r.session();
+        let before_asked = f.r.asked().len();
+        f.r.turn_with("fs_read", &sid, json!({"path": at})).await;
+        let asked = f.r.asked();
+        assert!(
+            asked.len() == before_asked || !asked.last().unwrap().floor,
+            "fs_read of {what} is told, never a floor hold: {asked:?}"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), before, "{what} is untouched");
     }
 }

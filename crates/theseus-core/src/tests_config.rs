@@ -740,10 +740,10 @@ fn decision(r: &OwnFiles, tool: &str, input: &Value) -> crate::policy::Decision 
 /// The hold is not routable around. For each of the two paths, at **every**
 /// posture, by name and by argument:
 ///
-/// - `fs.write` and `fs.read` both wait. The floor tests `resources` without
-///   consulting `Access` (`ToolPolicy::floor`), so a **read** of the config
-///   waits too -- the one real cost, which the owner was told of in as many
-///   words and accepted (Discord DM, 2026-11-10 14:53).
+/// - `fs.write` waits. A **read** of either is Theseus's own text since issue
+///   146 (the owner, Discord message 1584770428889473141, 2026-12-21 20:11
+///   MST, removing the cost he had accepted on 2026-11-10 14:53): it follows
+///   the posture, `open` raised to `notify`, and is never the floor's.
 /// - `proc.run` naming either path in its command is the posture's: no
 ///   security decision reads a command line (the owner, 2026-12-05), and a
 ///   shell can spell a path any number of ways.
@@ -761,15 +761,26 @@ async fn neither_file_is_reachable_at_any_posture_or_by_argument() {
                 ("fs.read", json!({"path": &p})),
             ] {
                 let d = decision(&r, tool, &input);
+                // A write asks, as the floor; a read is told at its posture (issue 146).
+                let write = tool == "fs.write";
+                let want = match (write, enforcement) {
+                    (true, _) | (false, Posture::Approve) => Posture::Approve,
+                    (false, _) => Posture::Notify,
+                };
                 assert_eq!(
                     d.posture,
-                    Posture::Approve,
+                    want,
                     "{tool} on {what} at {}: {}",
                     enforcement.as_str(),
                     d.reason
                 );
-                assert!(d.floor, "{tool} on {what}: {}", d.reason);
-                assert!(d.notify.is_none(), "{tool} on {what}: {}", d.reason);
+                assert_eq!(d.floor, write, "{tool} on {what}: {}", d.reason);
+                assert_eq!(
+                    d.notify.is_none(),
+                    want == Posture::Approve,
+                    "{tool} on {what}: {}",
+                    d.reason
+                );
             }
         }
         // Not vacuous: the same calls on an ordinary path inside the roots

@@ -165,8 +165,9 @@ async fn a_command_naming_op_theseusd_or_a_floor_path_asks_under_a_tightening() 
     }
 }
 
-/// The file tools still hold a floored path, at every posture, marked as the
-/// floor and with no fail-open for a self session; and a command whose
+/// The file tools still hold a floored path for a write, at every posture, marked as the
+/// floor and with no fail-open for a self session (a read of one is Theseus's own text,
+/// told since issue 146, and still not a self session's fail-open); and a command whose
 /// working directory is in Theseus's state is held too, since that is a path
 /// the call is given.
 #[tokio::test]
@@ -186,10 +187,17 @@ async fn the_file_tools_still_hold_a_floor_path() {
                 ("fs.grep", json!({"pattern": "owner", "path": &p})),
             ] {
                 let (floor, fails_open, reason) = decide(&r, tool, input);
-                assert!(floor, "{tool} on {what} at {}: {reason}", e.as_str());
+                // A read of Theseus's own text is told at its posture, never the floor's (issue 146); a
+                // write is the floor's. Neither fails open for a self session.
+                let read = matches!(tool, "fs.read" | "fs.grep");
+                assert_eq!(floor, !read, "{tool} on {what} at {}: {reason}", e.as_str());
                 assert!(!fails_open, "{tool} on {what}: {reason}");
                 assert!(
-                    reason.contains("— approve (floor: "),
+                    reason.contains(if read {
+                        crate::policy::OWN_TEXT_READ
+                    } else {
+                        "— approve (floor: "
+                    }),
                     "{tool} on {what}: {reason}"
                 );
             }
