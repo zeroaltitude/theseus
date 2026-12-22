@@ -293,6 +293,7 @@ pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
         floor: false,
         granted: None,
         outside: d.outside,
+        own_text: d.own_text,
     }
 }
 

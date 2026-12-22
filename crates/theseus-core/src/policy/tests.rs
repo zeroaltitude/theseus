@@ -106,6 +106,7 @@ fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
         aws: BTreeMap::new(),
         confirmer: "operator".into(),
         floor_paths: vec![root.join("state")],
+        own_text: vec![],
         keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),
@@ -963,4 +964,217 @@ fn a_copy_kept_beside_a_floor_path_waits_at_every_posture() {
             }
         }
     }
+}
+
+/// A read tool by name: an MCP tool the config lists as a read.
+struct R(&'static str);
+impl Tool for R {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+    fn description(&self) -> &'static str {
+        ""
+    }
+    fn input_schema(&self) -> Value {
+        json!({})
+    }
+    fn class(&self) -> ToolClass {
+        ToolClass::Read
+    }
+    fn retry(&self) -> Retry {
+        Retry::SafeToRepeat
+    }
+    fn plan(&self, _: &Value, _: &ToolCtx) -> Result<Plan, String> {
+        Ok(Plan::default())
+    }
+}
+
+/// The floor of issue 146 over `root/state`: the history and a persona's home are Theseus's own
+/// text, the MCP server's key a secret.
+fn two_kinds(root: &Path, enforcement: Posture) -> ToolPolicy {
+    let state = root.join("state");
+    let text = vec![state.join("store"), state.join("personas")];
+    ToolPolicy {
+        floor_paths: text
+            .iter()
+            .cloned()
+            .chain([state.join("mcp-server-key")])
+            .collect(),
+        own_text: text,
+        ..policy(root, enforcement)
+    }
+}
+
+/// Issue 146, line 1: a read of Theseus's own text follows the tool's posture and is never silent:
+/// `open` is raised to `notify`, `notify` stays, `approve` asks as the tool's own posture (not the
+/// floor's), and the reason and the notice name the read and the path.
+#[test]
+fn a_read_of_own_text_follows_the_posture_and_is_told() {
+    let (_d, root) = workspace();
+    let memory = root.join("state/personas/shiva/memory/notes.md");
+    for (enforcement, want) in [
+        (Posture::Open, Posture::Notify),
+        (Posture::Notify, Posture::Notify),
+        (Posture::Approve, Posture::Approve),
+    ] {
+        let p = two_kinds(&root, enforcement);
+        let out = p.decide(&T("fs.read"), &plan(memory.clone(), Access::Read, None));
+        assert_eq!(out.posture, want, "{enforcement:?}: {}", out.reason);
+        assert!(!out.floor, "{}", out.reason);
+        assert!(out.reason.contains(OWN_TEXT_READ), "{}", out.reason);
+        assert!(out.reason.contains(OWN_TEXT_WORDS), "{}", out.reason);
+        assert!(out.own_text.is_some(), "{}", out.reason);
+        assert!(out.outside.iter().any(|l| l.starts_with(OWN_TEXT_READ)));
+        if want == Posture::Notify {
+            let n = out.notify.as_ref().expect("a notice");
+            assert!(n.rule.contains(OWN_TEXT_READ), "{}", n.rule);
+            if enforcement == Posture::Open {
+                assert_eq!(n.setting, OWN_TEXT_SETTING);
+            }
+        }
+    }
+    // The history too, and the store's cold copy, which takes the store's kind.
+    let p = two_kinds(&root, Posture::Open);
+    for path in [
+        "state/store/wal/0001",
+        "state/store-cold-20261221-format60/wal/1",
+    ] {
+        let out = p.decide(&T("fs.grep"), &plan(root.join(path), Access::Read, None));
+        assert_eq!(out.posture, Posture::Notify, "{path}: {}", out.reason);
+        assert!(!out.floor, "{path}: {}", out.reason);
+    }
+}
+
+/// Issue 146, line 2: a write of Theseus's own text waits for approval at every posture and is
+/// the floor's, a copy beside it too; so does a command whose working directory is in it (its
+/// relative writes land there, and the gate reads no command line).
+#[test]
+fn a_write_of_own_text_and_a_command_run_in_it_ask_at_every_posture() {
+    let (_d, root) = workspace();
+    for enforcement in Posture::ALL {
+        let p = two_kinds(&root, enforcement);
+        for (tool, path, access) in [
+            ("fs.write", "state/personas/shiva/soul.md", Access::Write),
+            (
+                "fs.edit",
+                "state/store/config-changes/x.toml",
+                Access::Write,
+            ),
+            ("fs.write", "state/store.bak/wal/1", Access::Write),
+            ("proc.run", "state/personas/shiva", Access::Exec),
+        ] {
+            let out = p.decide(&T(tool), &plan(root.join(path), access, None));
+            assert_eq!(
+                out.posture,
+                Posture::Approve,
+                "{tool} {path}: {}",
+                out.reason
+            );
+            assert!(out.floor, "{tool} {path}: {}", out.reason);
+            assert!(out.reason.contains(OWN_TEXT_WORDS), "{}", out.reason);
+            assert!(out.own_text.is_none(), "{}", out.reason);
+        }
+    }
+}
+
+/// Issue 146, line 3: every read and every write of a secret waits for approval at every posture,
+/// a copy beside it too, and the reason says it is a secret.
+#[test]
+fn every_read_and_write_of_a_secret_asks_at_every_posture() {
+    let (_d, root) = workspace();
+    for enforcement in Posture::ALL {
+        let p = two_kinds(&root, enforcement);
+        for path in ["state/mcp-server-key", "state/mcp-server-key.bak"] {
+            for (tool, access) in [
+                ("fs.read", Access::Read),
+                ("fs.write", Access::Write),
+                ("proc.run", Access::Exec),
+            ] {
+                let out = p.decide(&T(tool), &plan(root.join(path), access, None));
+                assert_eq!(
+                    out.posture,
+                    Posture::Approve,
+                    "{tool} {path}: {}",
+                    out.reason
+                );
+                assert!(out.floor, "{tool} {path}: {}", out.reason);
+                assert!(out.reason.contains(SECRET_WORDS), "{}", out.reason);
+            }
+        }
+    }
+}
+
+/// An MCP call's argument (issue 146): Theseus's own text given to a tool the config lists as a read
+/// is told; to any other tool it asks (the tool may write it); a secret asks either way.
+#[test]
+fn an_mcp_argument_of_own_text_is_told_to_a_read_and_asks_of_any_other() {
+    let (_d, root) = workspace();
+    let p = two_kinds(&root, Posture::Open);
+    let args = |s: &str| Plan {
+        summary: "mcp".into(),
+        lines: vec![root.join(s).display().to_string()],
+        ..Default::default()
+    };
+    let read = p.decide(
+        &R("mcp:files/read"),
+        &args("state/personas/shiva/memory/a.md"),
+    );
+    assert_eq!(read.posture, Posture::Notify, "{}", read.reason);
+    assert!(!read.floor && read.own_text.is_some(), "{}", read.reason);
+    let other = p.decide(
+        &T("mcp:files/write"),
+        &args("state/personas/shiva/memory/a.md"),
+    );
+    assert_eq!(other.posture, Posture::Approve, "{}", other.reason);
+    assert!(other.floor, "{}", other.reason);
+    assert!(other.reason.contains("is not a read"), "{}", other.reason);
+    for tool in [&R("mcp:files/read") as &dyn Tool, &T("mcp:files/write")] {
+        let secret = p.decide(tool, &args("state/mcp-server-key"));
+        assert_eq!(secret.posture, Posture::Approve, "{}", secret.reason);
+        assert!(secret.reason.contains(SECRET_WORDS), "{}", secret.reason);
+    }
+}
+
+/// Own text that holds a secret or a key inside it is read as the secret (issue 146): a walk of a
+/// persona's home in which a key was put reads the key too, so it asks.
+#[test]
+fn own_text_that_holds_a_secret_asks_for_a_read() {
+    let (_d, root) = workspace();
+    let state = root.join("state");
+    let home = state.join("personas");
+    let key = home.join("op-token");
+    let mut p = two_kinds(&root, Posture::Open);
+    p.floor_paths.push(key.clone());
+    p.keys = vec![key.clone()];
+    let out = p.decide(&T("fs.grep"), &plan(home.clone(), Access::Read, None));
+    assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
+    assert!(out.floor, "{}", out.reason);
+    // A file of the home beside the key is still only text, and told.
+    let out = p.decide(
+        &T("fs.read"),
+        &plan(home.join("shiva/soul.md"), Access::Read, None),
+    );
+    assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
+}
+
+/// Issue 146, line 4: a self session's refusal and its fail-open read both kinds as before: any
+/// path of the floor, read or written, is Theseus's own state to them (issue 116).
+#[test]
+fn the_self_refusal_and_fail_open_see_both_kinds() {
+    let (_d, root) = workspace();
+    let p = two_kinds(&root, Posture::Approve);
+    for (path, access) in [
+        ("state/personas/shiva/memory/a.md", Access::Read),
+        ("state/store/wal/1", Access::Read),
+        ("state/personas/shiva/soul.md", Access::Write),
+        ("state/mcp-server-key", Access::Read),
+    ] {
+        let pl = plan(root.join(path), access, None);
+        let said = p.state_of(&pl).unwrap_or_else(|| panic!("{path}"));
+        assert!(said.contains(FLOOR_STATE), "{path}: {said}");
+        assert!(!p.fails_open(&pl), "{path}");
+    }
+    assert!(p
+        .state_of(&plan(root.join("src/x.rs"), Access::Read, None))
+        .is_none());
 }

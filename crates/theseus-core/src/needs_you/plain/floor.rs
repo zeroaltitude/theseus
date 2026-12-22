@@ -32,13 +32,21 @@ pub(crate) const GENERAL: &str = "it touches Theseus's own state, which always a
 /// Theseus was given; the general words for any other clause. Each says which
 /// it is, Theseus's own state or a key (issue 116).
 pub(super) fn words(reason: &str) -> String {
+    use crate::policy::{FLOOR_STATE, OWN_TEXT_WORDS, SECRET_WORDS};
     match clause(reason) {
-        // An argument the floor holds as the state: today's sentence, and an older card's, which
-        // said "or the 1Password token" after it.
-        Some(c) if c.starts_with("argument `") && c.contains(crate::policy::FLOOR_STATE) => {
+        // An argument the floor holds as the state: today's sentence, which says which kind
+        // (issue 146), and an older card's, which said "or the 1Password token" after it.
+        Some(c) if c.starts_with("argument `") && c.contains(FLOOR_STATE) => {
+            let what = if c.contains(SECRET_WORDS) {
+                "one of Theseus's secrets, which always asks"
+            } else if c.contains(OWN_TEXT_WORDS) {
+                "Theseus's own text, to a tool that may write it, which always asks"
+            } else {
+                "Theseus's own state or its settings file, which always asks"
+            };
             format!(
-                "it names Theseus's own state or its settings file, which always asks. {LOOKS}: \
-                 `config.show` reads a setting and `look.theseus` shows Theseus itself"
+                "it names {what}. {LOOKS}: `config.show` reads a setting and `look.theseus` \
+                 shows Theseus itself"
             )
         }
         Some(c) if c.ends_with("not a key Theseus was given") => {
@@ -46,9 +54,22 @@ pub(super) fn words(reason: &str) -> String {
              so it always asks"
                 .to_string()
         }
+        // The two kinds the floor holds (issue 146): which one held the call.
+        Some(c) if c.contains(SECRET_WORDS) => SECRET.to_string(),
+        Some(c) if c.contains(OWN_TEXT_WORDS) => OWN_TEXT.to_string(),
         _ => GENERAL.to_string(),
     }
 }
+
+/// The words for a hold on one of Theseus's secrets (issue 146): a read is the harm.
+pub(crate) const SECRET: &str = "it touches one of Theseus's secrets (a key, the owner-proof \
+     secret, the work hosts' keys, the 1Password sign-in or token, or a crash file), so every \
+     read and every write of it asks";
+
+/// The words for a hold on Theseus's own text (issue 146): a write is the harm, and a read is told.
+pub(crate) const OWN_TEXT: &str = "it would change Theseus's own text (its history, settings, \
+     bindings, instruction file or a persona's files), which always asks; a read of it only tells \
+     you";
 
 #[cfg(test)]
 mod tests {
@@ -110,6 +131,7 @@ mod tests {
             aws: Default::default(),
             confirmer: "operator".into(),
             floor_paths: vec![state.join("store")],
+            own_text: vec![],
             keys: vec![],
             prompt: Default::default(),
             private_addresses: Default::default(),

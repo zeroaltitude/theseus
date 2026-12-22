@@ -5,6 +5,18 @@
 //! join the roots, so a self session's file tools edit its tree
 //! (`crate::rsi::pr::trees_root`).
 //!
+//! **The floor holds two kinds of thing, and every entry says which** ([`Class`],
+//! issue 146; the owner, Discord message 1584770428889473141, 2026-12-21 20:11
+//! MST): SECRETS (Theseus's MCP server key, the owner-proof secret and its
+//! temporary file, the work hosts' directory, the 1Password CLI's sign-in, the
+//! token file, the crash files), where a read is the harm, so every read and
+//! every write waits for approval; and Theseus's OWN TEXT (the stores, spools
+//! and indexes, the config and its copies and candidates, the bindings file, the
+//! owner's instruction file, the prompt files and the persona homes), where a
+//! write is the harm, so a write waits for approval and a read follows the
+//! tool's posture and is never silent (`policy.rs`). A copy beside a floor path
+//! takes its original's class. What a job's view hides is every path of both.
+//!
 //! **The state dir the floor is over is resolved here, once, by
 //! [`state_dir_in_use`], and neither [`guarded_paths`] nor [`sandbox_for`]
 //! takes one.** A caller that could pass a directory could hand the floor a
@@ -169,13 +181,64 @@ pub(crate) fn copies_beside(floor: &[PathBuf]) -> Vec<PathBuf> {
 /// (Tabitha's ruling of 2026-12-05 13:35: one of the floor's gaps).
 const MCP_SERVER_KEY: &str = "mcp-server-key";
 
+/// Which of the floor's two kinds a path is (issue 146; the owner, Discord
+/// message 1584770428889473141, 2026-12-21 20:11 MST).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Class {
+    /// A secret, where a READ is the harm: every read and every write of it
+    /// waits for the owner's approval at every posture.
+    Secret,
+    /// Text that governs Theseus, where a WRITE is the harm: a write waits for
+    /// approval at every posture, and a read follows the tool's posture, an
+    /// `open` one raised to `notify`, so it is never silent.
+    OwnText,
+}
+
+/// One path on the floor, its class, and why it is there. The floor's list
+/// is made of these and of nothing else, so no path is on it without both.
+#[derive(Debug, Clone)]
+pub(crate) struct Floored {
+    pub path: PathBuf,
+    pub class: Class,
+    pub why: &'static str,
+}
+
 /// The workspace's roots and the floor's paths from `cfg` alone, over the
 /// state dir in use ([`state_dir_in_use`]): what the gate guards, and what no
-/// L1 view shows (M4 17b). The prompt files are on it (issue 23).
+/// L1 view shows (M4 17b). The prompt files are on it (issue 23). Every path
+/// of both classes is here: what an L1 view, the light mask and a tool's walk
+/// hide is unchanged by the classes (issue 146 changes what the gate asks, not
+/// what a job sees).
 pub(super) fn guarded_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (roots, floor) = classed(cfg);
+    (roots, floor.into_iter().map(|f| f.path).collect())
+}
+
+/// The floor's own-text paths ([`Class::OwnText`]), the prompt files and the
+/// copies kept beside any of them that are there now included: what the gate
+/// reads as text that governs Theseus (`ToolPolicy::own_text`). Every other
+/// floor path is a secret.
+pub(super) fn own_text_paths(cfg: &crate::Config) -> Vec<PathBuf> {
+    classed(cfg)
+        .1
+        .into_iter()
+        .filter(|f| f.class == Class::OwnText)
+        .map(|f| f.path)
+        .collect()
+}
+
+/// [`guarded_paths`] with each floor path's class and reason.
+pub(crate) fn classed(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<Floored>) {
     let (roots, mut floor) = base_paths(cfg);
     let prompt = prompt_static(cfg, &state_dir_in_use(cfg));
-    floor.extend(prompt.files.into_iter().chain(prompt.homes));
+    for path in prompt.files.into_iter().chain(prompt.homes) {
+        floor.push(Floored {
+            path,
+            class: Class::OwnText,
+            why:
+                "prompt text: a file of `[context] files` or a persona's home, its soul and memory",
+        });
+    }
     (roots, floor)
 }
 
@@ -183,11 +246,11 @@ pub(super) fn guarded_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>)
 /// (`config_change::prompt_file`), since a file the settings name as prompt
 /// text is on the floor itself and must not make every such file forbidden.
 pub(crate) fn floor_without_prompt_files(cfg: &crate::Config) -> Vec<PathBuf> {
-    base_paths(cfg).1
+    base_paths(cfg).1.into_iter().map(|f| f.path).collect()
 }
 
 /// [`guarded_paths`] before the prompt files.
-fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<Floored>) {
     let state = state_dir_in_use(cfg);
     let t = &cfg.tools;
     let canon = |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
@@ -200,6 +263,15 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
         .map(|r| canon(r))
         .chain(crate::rsi::pr::trees_root(cfg, &state))
         .collect();
+    let mut floor = floor_list(cfg, &state);
+    with_copies(&mut floor);
+    (roots, floor)
+}
+
+/// The floor's own entries over `state`, each with its class and reason.
+fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
+    use Class::{OwnText, Secret};
+    let canon = |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
     // The floor: Theseus's own state (EVERY store a mode can serve and the
     // spool beside each, and the bindings file, in the state dir actually in
     // use) and the 1Password CLI's credentials. Since theseus-3i6d1 the
@@ -209,7 +281,22 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
     // which stopped being true when the floor started naming every store
     // (theseus-0h9f3 L21, the floor review's F3); the comment below is the
     // precise one.
+    //
+    // Since issue 146 every entry says which of two kinds it is
+    // ([`Class`]): a SECRET, whose read is the harm (it asks for every read
+    // and every write), or Theseus's OWN TEXT, whose write is the harm (a
+    // write asks; a read is told). The owner's reasons, in the issue: a
+    // persona's memory is already recalled into its own prompts, and the
+    // history is his own.
     let canon_path = |p: PathBuf| theseus_tools::paths::canonical_best_effort(&p);
+    let mut floor: Vec<Floored> = Vec::new();
+    let mut put = |path: PathBuf, class: Class, why: &'static str| {
+        floor.push(Floored {
+            path: canon_path(path),
+            class,
+            why,
+        });
+    };
     // Every store a daemon can serve and the spool beside each, out of the
     // one list the daemon picks its own name from (`rpc::STORE_DIR_NAMES`)
     // and through the same `rpc::spool_dir` it resolves its own spool with.
@@ -229,45 +316,75 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
     // The index beside each store (`index`, `index-stdio`: the tender's
     // index of the whole history, and its socket) is the store's own text in
     // another shape, so it is floored with it (2026-12-05).
-    let mut floor_paths: Vec<PathBuf> = Vec::new();
     for name in crate::rpc::STORE_DIR_NAMES {
         let store = state.join(name);
         let spool = crate::rpc::spool_dir(&store);
         let index = crate::tender::index_dir(&store);
-        floor_paths.push(canon_path(store));
-        floor_paths.push(canon_path(spool));
-        floor_paths.push(canon_path(index));
+        put(
+            store,
+            OwnText,
+            "the history: a store, whose rollback and record are trusted",
+        );
+        put(spool, OwnText, "the history: the spool beside a store");
+        put(
+            index,
+            OwnText,
+            "the history: the index of a store, its text in another shape",
+        );
     }
-    floor_paths.extend([
-        // The directory a config change keeps its candidates, the copies
-        // before it and the restart's marker in (issue 22). It is inside the
-        // store above, and is named anyway: the rollback at a start trusts
-        // what it finds there, so a turn that could write one file there
-        // could have the config replaced with no card and no yes, and the
-        // floor must not depend on where the directory sits.
-        canon_path(crate::config_change::write::dir(&state)),
-        canon_path(cfg.discord.bindings_path(&state)),
-        // The user-level instruction file (theseus-wadu §1, theseus-3i6d1):
-        // read live into the system block on every request, with the standing
-        // of `[context] files` and no grant between it and the prompt. A
-        // tool's `fs.write` to this one fixed, auto-discovered path would put
-        // chosen text into every prompt, permanently, and block 3 is not a
-        // `ContentItem`, so no injection label can ever be raised on it.
-        canon_path(state.join(crate::project_context::USER_FILE)),
-        // The crash file each daemon's panic hook writes, and the directory
-        // a start keeps every one in (`crash.rs`): a panic's message can
-        // quote any text the daemon held.
-        canon_path(crate::crash::file(&state, "socket")),
-        canon_path(crate::crash::file(&state, "stdio")),
-        canon_path(state.join(crate::crash::DIR)),
-        // The key file of Theseus's own MCP server: whoever reads it is a
-        // client of that server (2026-12-05).
-        canon_path(state.join(MCP_SERVER_KEY)),
-        // The work hosts' directory (issue 87): the daemon's private ssh-agent's socket, which
-        // holds the hosts' keys, and the files that pin each host's key. No job reaches it.
-        canon_path(crate::hosts::dir(&state)),
+    // The directory a config change keeps its candidates, the copies
+    // before it and the restart's marker in (issue 22). It is inside the
+    // store above, and is named anyway: the rollback at a start trusts
+    // what it finds there, so a turn that could write one file there
+    // could have the config replaced with no card and no yes, and the
+    // floor must not depend on where the directory sits.
+    put(
+        crate::config_change::write::dir(&state),
+        OwnText,
+        "the settings: a config change's candidates and copies, which a start's rollback trusts",
+    );
+    put(
+        cfg.discord.bindings_path(&state),
+        OwnText,
+        "the bindings file: which places Theseus speaks in, and how",
+    );
+    // The user-level instruction file (theseus-wadu §1, theseus-3i6d1):
+    // read live into the system block on every request, with the standing
+    // of `[context] files` and no grant between it and the prompt. A
+    // tool's `fs.write` to this one fixed, auto-discovered path would put
+    // chosen text into every prompt, permanently, and block 3 is not a
+    // `ContentItem`, so no injection label can ever be raised on it.
+    put(
+        state.join(crate::project_context::USER_FILE),
+        OwnText,
+        "the owner's instruction file, read into every prompt",
+    );
+    // The crash file each daemon's panic hook writes, and the directory
+    // a start keeps every one in (`crash.rs`): a panic's message can
+    // quote any text the daemon held.
+    let crash = "a crash file: a panic's message can quote anything the daemon held, a secret too";
+    put(crate::crash::file(&state, "socket"), Secret, crash);
+    put(crate::crash::file(&state, "stdio"), Secret, crash);
+    put(state.join(crate::crash::DIR), Secret, crash);
+    // The key file of Theseus's own MCP server: whoever reads it is a
+    // client of that server (2026-12-05).
+    put(
+        state.join(MCP_SERVER_KEY),
+        Secret,
+        "the key of Theseus's own MCP server: whoever reads it is its client",
+    );
+    // The work hosts' directory (issue 87): the daemon's private ssh-agent's socket, which
+    // holds the hosts' keys, and the files that pin each host's key. No job reaches it.
+    put(
+        crate::hosts::dir(&state),
+        Secret,
+        "the work hosts' directory: the ssh agent's socket and the pinned host keys",
+    );
+    put(
         canon("~/.config/op"),
-    ]);
+        Secret,
+        "the 1Password CLI's own sign-in",
+    );
     // The token file the daemon was given, by flag or by environment, the
     // config note's last-known-good copy (theseus-2fo), and the config file
     // itself when the config is a file (theseus-3i6d1). The copy was floored
@@ -277,31 +394,60 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
     // from -- was defended only by the file's ownership, and a turn that can
     // be induced to write a value into it is governed by the value it wrote
     // at the next start. All three are named by the daemon, never by the
-    // TOML, so a config cannot move itself off the floor.
-    for f in cfg
-        .op_token_file
-        .iter()
-        .chain(&cfg.config_copy)
-        .chain(&cfg.config_file)
-    {
-        floor_paths.push(canon_path(f.clone()));
+    // TOML, so a config cannot move itself off the floor. The token file is a
+    // secret; a key Theseus was given is told rather than asked
+    // (`policy::keys`, issue 116), and that is unchanged.
+    for f in &cfg.op_token_file {
+        put(
+            f.clone(),
+            Secret,
+            "the 1Password service-account token the daemon was given",
+        );
+    }
+    for f in cfg.config_copy.iter().chain(&cfg.config_file) {
+        put(
+            f.clone(),
+            OwnText,
+            "the settings: the config file or its last-known-good copy",
+        );
     }
     // The owner's second proof (issue 22): the authenticator's secret, in a
     // file of its own in the state dir, and the file it is written beside
     // before the rename. Nothing a tool does may read or write either; the
     // daemon alone does, and a code from the owner's app is typed into a
     // card's own form, never a turn.
-    floor_paths.extend(
-        crate::owner_proof::floor_paths(&state)
-            .into_iter()
-            .map(canon_path),
-    );
-    // The copies kept beside any of them that are there now, by name
-    // (`store-cold-*`, `bindings.toml.bak-*`): no L1 view shows them either.
-    // The gate holds one made later by its name ([`in_a_copy`]).
-    let copies = copies_beside(&floor_paths);
-    floor_paths.extend(copies);
-    (roots, floor_paths)
+    for p in crate::owner_proof::floor_paths(&state) {
+        put(
+            p,
+            Secret,
+            "the owner-proof secret: the authenticator's key, or the file it is written to first",
+        );
+    }
+    floor
+}
+
+/// The copies kept beside any of `floor`'s paths that are there now, by name
+/// (`store-cold-*`, `bindings.toml.bak-*`), added to it: no L1 view shows them
+/// either. The gate holds one made later by its name ([`in_a_copy`]). A copy
+/// holds what its original holds, so it takes its original's class; a copy
+/// named after a secret is a secret whatever else it is named after.
+fn with_copies(floor: &mut Vec<Floored>) {
+    for class in [Class::Secret, Class::OwnText] {
+        let of: Vec<PathBuf> = floor
+            .iter()
+            .filter(|f| f.class == class)
+            .map(|f| f.path.clone())
+            .collect();
+        for path in copies_beside(&of) {
+            if !floor.iter().any(|f| f.path == path) {
+                floor.push(Floored {
+                    path,
+                    class,
+                    why: "a copy kept beside a floor path: it holds what its original holds",
+                });
+            }
+        }
+    }
 }
 
 /// L1's state for `cfg`, over the state dir in use ([`state_dir_in_use`]), as
@@ -711,6 +857,117 @@ mod tests {
             "/d/other.md.bak",
         ] {
             assert!(!beside(no), "{no}");
+        }
+    }
+
+    /// Every floor path says which of the two kinds it is (issue 146), each by
+    /// its own name, written as words on purpose: a secret moved to the own
+    /// text, where a read is only told, reds here. The secrets are the key of
+    /// Theseus's MCP server, the owner-proof secret and its temporary file, the
+    /// work hosts' directory, the 1Password CLI's sign-in, the token file and the
+    /// crash files; the own text is the history, the settings, the bindings
+    /// file, the instruction file and the prompt files. No path is on the floor
+    /// without a class and a reason.
+    #[test]
+    fn every_floor_path_is_a_secret_or_own_text_by_name() {
+        use super::Class::{OwnText, Secret};
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().canonicalize().unwrap();
+        let mut cfg = cfg_over(&state);
+        cfg.op_token_file = Some(state.join("op-token"));
+        cfg.config_file = Some(state.join("theseus.toml"));
+        cfg.config_copy = Some(state.join("theseus.toml.lkg"));
+        cfg.context.files = vec![state
+            .join("CONTEXT.md")
+            .to_string_lossy()
+            .into_owned()
+            .into()];
+        let (_, floor) = super::classed(&cfg);
+        let class = |name: &str| {
+            let p = state.join(name);
+            floor
+                .iter()
+                .find(|f| f.path == p)
+                .map(|f| f.class)
+                .unwrap_or_else(|| panic!("{name} is not on the floor: {floor:?}"))
+        };
+        for name in [
+            "mcp-server-key",
+            "owner-proof.json",
+            "owner-proof.json.new",
+            "hosts",
+            "op-token",
+            "crash-socket.json",
+            "crash-stdio.json",
+            "crashes",
+        ] {
+            assert_eq!(class(name), Secret, "{name}");
+        }
+        for name in [
+            "store",
+            "spool",
+            "index",
+            "store-stdio",
+            "spool-stdio",
+            "index-stdio",
+            "store/config-changes",
+            "bindings.toml",
+            "AGENTS.md",
+            "theseus.toml",
+            "theseus.toml.lkg",
+            "CONTEXT.md",
+            "personas",
+            "persona",
+        ] {
+            assert_eq!(class(name), OwnText, "{name}");
+        }
+        assert_eq!(crate::hosts::dir(&state), state.join("hosts"));
+        let op =
+            theseus_tools::paths::canonical_best_effort(&crate::config::expand("~/.config/op"));
+        assert!(
+            floor.iter().any(|f| f.path == op && f.class == Secret),
+            "{op:?}: {floor:?}"
+        );
+        assert!(floor.iter().all(|f| !f.why.is_empty()), "{floor:?}");
+        // The own-text list the gate reads is exactly the own-text class, and
+        // every path of both classes is still what a job's view hides.
+        let text = super::own_text_paths(&cfg);
+        let all = guarded_paths(&cfg).1;
+        for f in &floor {
+            assert_eq!(text.contains(&f.path), f.class == OwnText, "{f:?}");
+            assert!(all.contains(&f.path), "{f:?}");
+        }
+    }
+
+    /// A copy kept beside a floor path takes its original's class (issue
+    /// 146): a store's cold copy and a bindings file's backup are own text, a
+    /// crash file's or the MCP key's copy is a secret, and the copies of both
+    /// stay hidden from every L1 view.
+    #[test]
+    fn a_copy_takes_its_originals_class() {
+        use super::Class::{OwnText, Secret};
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().canonicalize().unwrap();
+        for d in ["store-cold-20261221-format60", "crashes.old"] {
+            std::fs::create_dir_all(state.join(d)).unwrap();
+        }
+        for f in ["bindings.toml.bak-1", "mcp-server-key.bak", "AGENTS.md.new"] {
+            std::fs::write(state.join(f), "").unwrap();
+        }
+        let cfg = cfg_over(&state);
+        let (_, floor) = super::classed(&cfg);
+        let hidden = super::sandbox_for(&cfg).job_view().hidden;
+        for (name, want) in [
+            ("store-cold-20261221-format60", OwnText),
+            ("bindings.toml.bak-1", OwnText),
+            ("AGENTS.md.new", OwnText),
+            ("crashes.old", Secret),
+            ("mcp-server-key.bak", Secret),
+        ] {
+            let p = state.join(name);
+            let f = floor.iter().find(|f| f.path == p);
+            assert_eq!(f.map(|f| f.class), Some(want), "{name}: {floor:?}");
+            assert!(hidden.contains(&p), "{name} is not hidden: {hidden:?}");
         }
     }
 }

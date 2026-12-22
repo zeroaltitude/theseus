@@ -446,6 +446,7 @@ mod tests {
             floor: false,
             granted: None,
             outside: vec![],
+            own_text: None,
         };
         let d = notify.floor(open.clone(), "fs.read", "read a file");
         assert_eq!(d.posture, Posture::Notify);

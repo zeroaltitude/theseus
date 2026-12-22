@@ -664,6 +664,7 @@ fn open_policy() -> ToolPolicy {
         aws: BTreeMap::new(),
         confirmer: "operator".into(),
         floor_paths: vec![],
+        own_text: vec![],
         keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),

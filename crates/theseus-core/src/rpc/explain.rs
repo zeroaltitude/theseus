@@ -471,20 +471,32 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
         ));
     }
     let aws = name.starts_with("aws.");
-    let state: Vec<PathBuf> = p
+    // The floor's two kinds (issue 146): its secrets ask for every access, and Theseus's own text
+    // for a write; a read of the own text follows the posture and is told.
+    let (text, secrets): (Vec<PathBuf>, Vec<PathBuf>) = p
         .floor_paths
         .iter()
         .filter(|f| !p.keys.contains(f))
         .cloned()
-        .collect();
-    let mut floor = shown(&state);
+        .partition(|f| p.own_text.contains(f));
+    let mut floor = shown(&secrets);
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
     }
     out.push(cond(
         "floor",
-        "a path it is given (never its command's text) is Theseus's own state: at every posture",
+        "a path it is given (never its command's text) is one of Theseus's secrets: every read \
+         and every write, at every posture",
         floor,
+        "approve",
+    ));
+    out.push(cond(
+        "floor: own text",
+        "a path it is given is Theseus's own text (its history, settings, bindings, instruction \
+         file, prompt files and persona homes): a write, a command's working directory there, \
+         or an argument of an MCP tool that is not a read, at every posture (a read of it \
+         follows the tool's posture and is told: an open line is raised to notify)",
+        shown(&text),
         "approve",
     ));
     // A key Theseus was given is told, never asked (issue 116).

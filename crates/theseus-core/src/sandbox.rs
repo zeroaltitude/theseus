@@ -492,6 +492,7 @@ fn l1_decision(
         floor: false,
         granted: None,
         outside: vec![],
+        own_text: None,
     }
 }
 
@@ -513,6 +514,7 @@ pub fn decision(tool: &str, why: &str, egress: &[String]) -> Decision {
         floor: false,
         granted: None,
         outside: vec![],
+        own_text: None,
     }
 }
 

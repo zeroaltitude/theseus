@@ -36,8 +36,8 @@ use crate::scrub::{Cuts, Scrubber};
 mod guarded;
 pub(crate) mod prompt_floor;
 pub use guarded::sandbox_for;
-pub(crate) use guarded::{copies_beside, floor_without_prompt_files, in_a_copy};
-use guarded::{guarded_paths, state_dir_in_use};
+pub(crate) use guarded::{copies_beside, floor_without_prompt_files, in_a_copy, Class};
+use guarded::{guarded_paths, own_text_paths, state_dir_in_use};
 pub(crate) mod batch;
 pub(crate) mod build_hold;
 mod calls;
@@ -608,6 +608,7 @@ impl ToolRuntime {
                 aws: BTreeMap::new(),
                 confirmer: "operator".into(),
                 floor_paths: vec![],
+                own_text: vec![],
                 keys: vec![],
                 prompt: Default::default(),
                 private_addresses: Default::default(),
@@ -2359,6 +2360,7 @@ pub fn build_runtime(
             aws: cfg.policy.aws.clone(),
             confirmer: crate::turn::OPERATOR.into(),
             floor_paths: floor_paths.clone(),
+            own_text: own_text_paths(cfg),
             keys: crate::policy::keys::given(cfg),
             prompt: prompt_floor::PromptFloor::of(cfg, &state),
             private_addresses: cfg.policy.private_addresses,

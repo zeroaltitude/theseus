@@ -607,6 +607,7 @@ mod tests {
             floor: false,
             granted: None,
             outside: vec![],
+            own_text: None,
         };
         let d = floor(
             open(),

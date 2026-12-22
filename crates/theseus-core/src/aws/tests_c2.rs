@@ -77,6 +77,7 @@ fn policy(aws: &[(&str, Posture)]) -> ToolPolicy {
         aws: aws.iter().map(|(k, p)| (k.to_string(), *p)).collect(),
         confirmer: "operator".into(),
         floor_paths: vec![],
+        own_text: vec![],
         keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),

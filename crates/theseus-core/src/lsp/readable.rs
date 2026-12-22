@@ -130,7 +130,7 @@ impl Readable {
     }
 
     /// Whether the gate's policy lets an `fs.read` of `p` run without asking: not the floor's,
-    /// and not held at `approve`. With no runtime (a bare board), the rest of the rule alone.
+    /// not Theseus's own text (told, issue 146), and not held at `approve`. With no runtime (a bare board), the rest of the rule alone.
     fn policy_reads(&self, p: &Path) -> bool {
         let Some(rt) = &self.rt else {
             return true;
@@ -152,7 +152,9 @@ impl Readable {
             &plan,
             t.as_ref().map(crate::tighten::as_tightened),
         );
-        !d.floor && d.posture != Posture::Approve
+        // A read of Theseus's own text runs told (issue 146); a server's result would show it with
+        // no notice, so it stays out, as when the floor asked for it.
+        !d.floor && d.own_text.is_none() && d.posture != Posture::Approve
     }
 
     /// `path`'s text, when this session may read it: at most [`MAX_FILE_BYTES`], from its

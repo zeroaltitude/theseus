@@ -19,6 +19,12 @@
 //!    path the call is GIVEN: a file tool's path, a command's working
 //!    directory, an MCP call's argument; and an AWS guardrail: AWS design
 //!    §3.6) waits for approval at every posture, and is marked as the floor.
+//!    Since issue 146 the floor's paths are of two kinds (`toolrun::guarded`'s
+//!    `Class`): a SECRET asks for every read and every write; Theseus's OWN
+//!    TEXT asks for a write (a file tool's write, a command's working
+//!    directory, an argument of an MCP tool that is not a read) and a READ of
+//!    it follows the tool's posture, an `open` one raised to `notify` as a read
+//!    outside the roots is, and is labelled, so it is never silent.
 //!    A key Theseus was given (the 1Password token file the daemon was
 //!    pointed at) is not the floor's: it is told, never asked (issue 116,
 //!    `keys`). It reads no command line: a program or a path a command's text
@@ -51,6 +57,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use theseus_tools::{paths, Access, Plan, Tool};
+
+use crate::toolrun::Class;
 
 pub mod grants;
 pub mod keys;
@@ -149,8 +157,14 @@ pub struct Decision {
     pub granted: Option<String>,
     /// What the call reaches outside the roots, worded (theseus-m9fdg): the
     /// labels `decide_with` folded into `reason`, carried so a layer that
-    /// loosens the decision keeps them without reading the plan again.
+    /// loosens the decision keeps them without reading the plan again. A read
+    /// of Theseus's own text is labelled here too (issue 146).
     pub outside: Vec<String>,
+    /// The call reads Theseus's own text, which is told and not asked (issue
+    /// 146): its label, which `outside` and the reason carry too. A reader
+    /// that shows what it reads with no notice of its own (the language
+    /// servers' results) keeps such a path out.
+    pub own_text: Option<String>,
 }
 
 impl Decision {
@@ -176,6 +190,7 @@ impl Decision {
             floor: false,
             granted: None,
             outside: vec![],
+            own_text: None,
         }
     }
 
@@ -255,6 +270,11 @@ pub struct ToolPolicy {
     /// file, and the 1Password CLI's credentials and token (canonical). A
     /// path of `keys` among them is told instead (issue 116).
     pub floor_paths: Vec<PathBuf>,
+    /// The floor's paths that are Theseus's own text (issue 146,
+    /// `toolrun::guarded::Class::OwnText`; canonical): a write asks, a read is
+    /// told. Every other path of `floor_paths` is a secret, so a policy made
+    /// with none here asks for every read and write of the floor, as before.
+    pub own_text: Vec<PathBuf>,
     /// The keys Theseus was given, as files (canonical): the 1Password token
     /// file the daemon was pointed at. A call given one runs at no looser a
     /// posture than notify and is told by the key's name, never asked for
@@ -276,6 +296,19 @@ pub const MCP_PREFIX: &str = "mcp:";
 /// or the 1Password CLI's sign-in (`keys::floor_words`). A key Theseus was
 /// given is not on it (issue 116).
 pub(crate) const FLOOR_STATE: &str = "Theseus's own state";
+
+/// A floor path that is a secret, after [`FLOOR_STATE`] (issue 146): a read is the harm.
+pub(crate) const SECRET_WORDS: &str = "a secret: every read and every write of it asks";
+
+/// A floor path that is Theseus's own text, after [`FLOOR_STATE`] (issue 146): a write is the harm.
+pub(crate) const OWN_TEXT_WORDS: &str = "its own text: a write of it always asks, a read is told";
+
+/// The label of a read of Theseus's own text (issue 146), before the floor's sentence: it runs at
+/// the tool's posture, at least a notice, and is told.
+pub(crate) const OWN_TEXT_READ: &str = "read Theseus's own text, told and not asked";
+
+/// The setting a read of Theseus's own text names when it raised an `open` line (issue 146).
+pub(crate) const OWN_TEXT_SETTING: &str = "a read of Theseus's own text";
 
 /// The longest string read as a path: Linux's `PATH_MAX`. A longer one names
 /// no file.
@@ -308,9 +341,33 @@ struct View {
     /// tool's path, a command's working directory), which the roots label and
     /// the floor read.
     resources: Vec<PathBuf>,
+    /// Each resource's access, in the same order: the floor asks for a write
+    /// of Theseus's own text and tells a read of it (issue 146).
+    access: Vec<Access>,
     /// Each string an MCP call is given (`Plan::lines`), judged whole as the
     /// path it would be (`typed_path`): the floor.
     handed: Vec<(String, PathBuf)>,
+}
+
+/// What the floor found in a call (issue 146): the first path it asks about, and the first read of
+/// Theseus's own text it tells, each in the floor's words.
+#[derive(Default)]
+struct OnFloor {
+    asks: Option<String>,
+    told: Option<String>,
+}
+
+/// What a floor path of class `c` holds, in the floor's words (issue 146): the 1Password CLI's own
+/// sign-in as before (`keys::floor_words`), else Theseus's own state and which kind of it.
+fn floor_words(p: &Path, c: Class) -> String {
+    let said = keys::floor_words(p);
+    if said != FLOOR_STATE {
+        return said.to_string();
+    }
+    match c {
+        Class::Secret => format!("{FLOOR_STATE}, {SECRET_WORDS}"),
+        Class::OwnText => format!("{FLOOR_STATE}, {OWN_TEXT_WORDS}"),
+    }
 }
 
 pub(crate) fn prefix_match(argv: &[String], prefix: &[String]) -> bool {
@@ -503,10 +560,27 @@ impl ToolPolicy {
             },
             _ => now,
         };
-        let labels = outside.clone();
+        // A read of Theseus's own text follows the posture and is told (issue 146; the owner,
+        // 2026-12-21 20:11 MST): an `open` line is raised to notify, as a read outside the roots
+        // is, so it is never silent, and the label names the path. Nothing about it asks.
+        let reads = plan.class.unwrap_or(tool.class()) == theseus_tools::ToolClass::Read;
+        let own_text = self
+            .on_floor(&v, reads)
+            .told
+            .map(|said| format!("{OWN_TEXT_READ}: {said}"));
+        let now = match (&own_text, now.posture) {
+            (Some(_), Posture::Open) => PostureNow {
+                posture: Posture::Notify,
+                setting: OWN_TEXT_SETTING.into(),
+                ..now
+            },
+            _ => now,
+        };
+        let labels: Vec<String> = own_text.iter().cloned().chain(outside.clone()).collect();
         let why = std::iter::once(now.why())
             .chain(key)
             .chain(told)
+            .chain(own_text.clone())
             .chain(outside)
             .collect::<Vec<_>>()
             .join("; ");
@@ -525,6 +599,7 @@ impl ToolPolicy {
         };
         Decision {
             outside: labels,
+            own_text,
             ..d
         }
     }
@@ -573,7 +648,12 @@ impl ToolPolicy {
                     .filter_map(move |d| typed_path(l, d).map(|p| (l.clone(), p)))
             })
             .collect();
-        View { resources, handed }
+        let access = plan.resources.iter().map(|r| r.access).collect();
+        View {
+            resources,
+            access,
+            handed,
+        }
     }
 
     /// The answers that come before the posture: the floor,
@@ -584,8 +664,11 @@ impl ToolPolicy {
         // The floor: Theseus's own state and the vault's token as a path the
         // call is given, and an AWS guardrail (AWS design §3.6), which asks at
         // every posture.
+        // Of the floor's paths, a secret's every access and a write of Theseus's own text ask
+        // here; a read of Theseus's own text is told, after the posture (issue 146).
         let guardrail = plan.aws.as_ref().and_then(|a| a.guardrail.clone());
-        if let Some(what) = self.floor(v).or(guardrail) {
+        let reads = plan.class.unwrap_or(tool.class()) == theseus_tools::ToolClass::Read;
+        if let Some(what) = self.on_floor(v, reads).asks.or(guardrail) {
             return Some(Decision {
                 floor: true,
                 ..Decision::new(
@@ -703,34 +786,105 @@ impl ToolPolicy {
         labels
     }
 
-    /// What of the call is on the floor: a path it is given (a file tool's
-    /// path, a command's working directory), or a string an MCP call is given
-    /// that is such a path whole, in a floor path or in a copy kept beside one
-    /// (`store-cold-*`, `bindings.toml.bak-*`). Never a command's text.
+    /// What of the call is on the floor, any class and any access: a path it is given (a file
+    /// tool's path, a command's working directory), or a string an MCP call is given that is such
+    /// a path whole, in a floor path or in a copy kept beside one (`store-cold-*`,
+    /// `bindings.toml.bak-*`). Never a command's text. What the self refusal and a self session's
+    /// fail-open read (issue 116: unchanged by issue 146).
     fn floor(&self, v: &View) -> Option<String> {
-        // The floor's own entries without the keys Theseus was given (issue 116): a key is told,
-        // and nothing else the floor holds is moved off it by a key's name or place, so a path
-        // on the floor by any other entry (the state dir's files, a copy beside one, a prompt
-        // file, the CLI's sign-in) is held whatever a key is called or where it sits.
+        let f = self.on_floor(v, true);
+        f.asks.or(f.told)
+    }
+
+    /// The floor's two kinds as lists (issue 146): its secrets, its own text, and the keys Theseus
+    /// was given, which are neither (a key is told, issue 116). The floor's own entries without the
+    /// keys: nothing else the floor holds is moved off it by a key's name or place, so a path on the
+    /// floor by any other entry (the state dir's files, a copy beside one, a prompt file, the CLI's
+    /// sign-in) is held whatever a key is called or where it sits. A floor path not on the own-text
+    /// list is a secret.
+    fn classes(&self) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
         let keys = self.usable_keys();
-        let state: Vec<PathBuf> = self
+        let (text, secrets): (Vec<PathBuf>, Vec<PathBuf>) = self
             .floor_paths
             .iter()
             .filter(|f| !keys.contains(f))
             .cloned()
-            .collect();
-        let on = |p: &Path| {
-            state.iter().any(|f| paths::within(p, f))
-                || crate::toolrun::in_a_copy(p, &state)
-                || self.prompt.holds(p)
+            .partition(|f| self.own_text.contains(f));
+        (secrets, text, keys)
+    }
+
+    /// Which kind of the floor's `p` is, or none (issue 146). A secret first: in a secret, or in a
+    /// copy kept beside one. Then Theseus's own text: in it, in a copy beside it, or a prompt file;
+    /// but own text that holds a secret or a key inside it (a key kept in a persona's home) is read
+    /// as the secret, since a walk of it reads that too.
+    fn class_of(
+        &self,
+        p: &Path,
+        secrets: &[PathBuf],
+        text: &[PathBuf],
+        keys: &[PathBuf],
+    ) -> Option<Class> {
+        let on = |list: &[PathBuf]| {
+            list.iter().any(|f| paths::within(p, f)) || crate::toolrun::in_a_copy(p, list)
         };
-        if let Some(p) = v.resources.iter().find(|p| on(p)) {
-            return Some(format!("{} is {}", p.display(), keys::floor_words(p)));
+        if on(secrets) {
+            return Some(Class::Secret);
         }
-        v.handed
-            .iter()
-            .find(|(_, p)| on(p))
-            .map(|(a, p)| format!("argument `{a}` is {}", keys::floor_words(p)))
+        if !(on(text) || self.prompt.holds(p)) {
+            return None;
+        }
+        let holds = secrets.iter().chain(keys).any(|s| paths::within(s, p));
+        Some(if holds { Class::Secret } else { Class::OwnText })
+    }
+
+    /// What of the call the floor asks about, and what it tells (issue 146): every access to a
+    /// secret, and a write of Theseus's own text (a file tool's write; a command's working
+    /// directory, where its relative writes land and whose command line the gate does not read;
+    /// an argument of an MCP tool that is not a read), ask; a read of Theseus's own text (a file
+    /// tool's read; an argument of an MCP tool that is a read, `reads`) is told. Each the first
+    /// such path, in the floor's words, which say which kind held it.
+    fn on_floor(&self, v: &View, reads: bool) -> OnFloor {
+        let (secrets, text, keys) = self.classes();
+        let class = |p: &Path| self.class_of(p, &secrets, &text, &keys);
+        let mut out = OnFloor::default();
+        for (p, access) in v.resources.iter().zip(&v.access) {
+            let Some(c) = class(p) else {
+                continue;
+            };
+            let said = format!("{} is {}", p.display(), floor_words(p, c));
+            match (c, access) {
+                (Class::OwnText, Access::Read) => {
+                    out.told.get_or_insert(said);
+                }
+                (Class::OwnText, Access::Exec) => {
+                    out.asks
+                        .get_or_insert(format!("{said}; a command run in it may write it"));
+                }
+                _ => {
+                    out.asks.get_or_insert(said);
+                }
+            }
+        }
+        for (a, p) in &v.handed {
+            let Some(c) = class(p) else {
+                continue;
+            };
+            let said = format!("argument `{a}` is {}", floor_words(p, c));
+            match c {
+                Class::OwnText if reads => {
+                    out.told.get_or_insert(said);
+                }
+                Class::OwnText => {
+                    out.asks.get_or_insert(format!(
+                        "{said}; the tool is not a read, so it may write it"
+                    ));
+                }
+                Class::Secret => {
+                    out.asks.get_or_insert(said);
+                }
+            }
+        }
+        out
     }
 
     /// What of the call is on Theseus's own state as the floor holds it, in
