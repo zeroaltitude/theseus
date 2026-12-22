@@ -529,6 +529,25 @@ struct DiagnosticsArgs {
     path: Option<String>,
 }
 
+/// `  path:line:col severity [code]: message (source)`.
+fn listed(path: &Path, item: &theseus_lsp::types::Diagnostic, lines: &[String]) -> String {
+    let sev = item.severity.map_or("note", |s| s.name());
+    let code = item
+        .code_text()
+        .map(|c| format!(" [{c}]"))
+        .unwrap_or_default();
+    let src = item
+        .source
+        .as_deref()
+        .map(|s| format!(" ({s})"))
+        .unwrap_or_default();
+    format!(
+        "  {} {sev}{code}: {}{src}",
+        place(path, &item.range, lines),
+        item.message
+    )
+}
+
 /// The most diagnostics shown.
 const MAX_DIAGNOSTICS: usize = 200;
 
@@ -656,21 +675,7 @@ impl Tool for Diagnostics {
                         break;
                     }
                     shown += 1;
-                    let sev = item.severity.map_or("note", |s| s.name());
-                    let code = item
-                        .code_text()
-                        .map(|c| format!(" [{c}]"))
-                        .unwrap_or_default();
-                    let src = item
-                        .source
-                        .as_deref()
-                        .map(|s| format!(" ({s})"))
-                        .unwrap_or_default();
-                    out.push(format!(
-                        "  {} {sev}{code}: {}{src}",
-                        place(path, &item.range, &lines),
-                        item.message
-                    ));
+                    out.push(listed(path, item, &lines));
                 }
                 out.extend(d.aside.iter().map(|a| format!("  {a}")));
             }
