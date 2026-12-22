@@ -364,8 +364,15 @@ impl ToolRuntime {
         let l1 = is_program && crate::rsi::own_tree::l1_of(self, tool, plan, input).is_some();
         // What this session's own record holds (`p5kln-location-facts`): the
         // read board, asked per target. `holds` is one `stat` and a compare,
-        // never a transcript scan, so it belongs on this path.
-        let holds = |p: &std::path::Path| self.reads.holds(tc.session_id, p);
+        // never a transcript scan, so it belongs on this path. Then its own
+        // edits (issue 145): a file that is exactly what this session's last
+        // edit left, the bytes before it kept, loses only this session's text
+        // -- the fix of its own edit, which the board misses when the edit had
+        // no whole read before it, or after a restart.
+        let holds = |p: &std::path::Path| {
+            self.reads.holds(tc.session_id, p)
+                || theseus_store::blocking(|| crate::rewind::holds_own(tc.store, tc.session_id, p))
+        };
         // The self loop's own directory, where a self branch's code writes in L1: the probe
         // starts no git there (`state::NoGitUnder`).
         let own = crate::rsi::own_tree::self_dir(self);

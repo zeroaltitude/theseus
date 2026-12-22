@@ -359,6 +359,40 @@ pub(crate) fn rows(
     Ok(out)
 }
 
+/// Whether `session_id`'s own edits hold `path`'s whole current bytes (issue 145): the file is exactly what the session's
+/// last edit of it left (`after`), and what was there before that edit is kept here (or was nothing). Then a call over
+/// it loses only text this session wrote, and the session's rewind brings back all the rest; a change by anyone else
+/// since leaves other bytes, and the answer is no. A file over [`MAX_KEPT`], or one whose kept bytes are gone: no.
+/// Blocking: the session's pre-images read, and the file.
+pub(crate) fn holds_own(store: &crate::store::Store, session_id: &str, path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() > MAX_KEPT {
+        return false;
+    }
+    let Ok(all) = rows(store, session_id) else {
+        return false;
+    };
+    let named = path.display().to_string();
+    let canon = theseus_tools::paths::canonical_best_effort(path)
+        .display()
+        .to_string();
+    let Some((_, last)) = all
+        .iter()
+        .filter(|(_, p)| p.path == named || p.path == canon)
+        .max_by_key(|(pos, _)| *pos)
+    else {
+        return false;
+    };
+    let kept = match &last.before {
+        Before::Absent => true,
+        Before::Kept { digest: d, .. } => blobs_in(store.dir()).path(d).is_file(),
+        Before::TooBig { .. } | Before::Unread { .. } => false,
+    };
+    kept && std::fs::read(path).ok().map(|b| digest(&b)) == last.after
+}
+
 /// The pre-images' blobs: their own directory beside the store's blobs
 /// (`<store>/rewind/blobs/`), so no attachment's digest is ever shared with
 /// one and an erase deletes only its own.

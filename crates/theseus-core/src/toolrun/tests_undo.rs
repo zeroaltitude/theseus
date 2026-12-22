@@ -1789,3 +1789,79 @@ async fn the_undo_gate_holds_on_undo_v2_from_the_first_call_and_after_a_rollback
         crate::config::PackMode::Shadow
     );
 }
+
+// ---- issue 145: the fix of a session's own edit -------------------------------------------------------------------
+
+/// A rig whose target this session edited: what was there before the edit kept in the session's rewind store, the file
+/// now exactly what the edit left, and no read of it on the session's board (an `fs.edit` with no whole read before it,
+/// or a daemon restarted since).
+fn edited_by_its_session() -> (Rig, String) {
+    let r = rig(REVERSIBLE, 0.97, false, |_| {});
+    let sid = r.session();
+    let before = "what was there before this session's edit\n";
+    let kept = crate::rewind::blobs_in(r.core.store.dir())
+        .put(before.as_bytes())
+        .unwrap();
+    let left = std::fs::read(&r.target).unwrap();
+    let pre = crate::rewind::PreImage {
+        session_id: sid.clone(),
+        call_id: "toolu_own_edit".into(),
+        tool: "fs.edit".into(),
+        path: r.target.display().to_string(),
+        before: crate::rewind::Before::Kept {
+            digest: kept,
+            bytes: before.len() as u64,
+        },
+        after: Some(crate::blobs::digest(&left)),
+        added: 1,
+        removed: 1,
+        at_ms: 1,
+    };
+    r.core.store.append(&[pre.record(0).unwrap()]).unwrap();
+    (r, sid)
+}
+
+/// **A fix of the session's own edit is not held** (issue 145; the live test's three fix turns were refused): the file
+/// holds exactly what this session's last edit left and the bytes before it are kept, so a call over it loses only text
+/// this session wrote. What the floor protects stays protected: the same file changed by someone else since, or
+/// another session's edit, holds bytes no record of this session has, and that call is held as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_change_is() {
+    let (own, sid) = edited_by_its_session();
+    own.turn(&sid).await;
+    assert_eq!(
+        own.words_sent()[0].1,
+        "read_this_session",
+        "its own edit's record holds the bytes"
+    );
+    assert_eq!(own.bytes(), NOW, "so the fix RAN");
+    assert!(
+        own.rows("tool.held").is_empty(),
+        "{:?}",
+        own.rows("tool.held")
+    );
+
+    // Someone else wrote the file after the session's edit: not what the edit left, so nothing holds it.
+    let (changed, sid) = edited_by_its_session();
+    std::fs::write(
+        &changed.target,
+        "someone else's uncommitted work, written after the edit\n",
+    )
+    .unwrap();
+    changed.turn(&sid).await;
+    assert_eq!(changed.words_sent()[0].1, "outside_repo");
+    assert_eq!(changed.rows("tool.held").len(), 1, "held, as before");
+    assert_ne!(changed.bytes(), NOW, "and it did not run");
+
+    // Another session's edit is not this session's own.
+    let (other, _) = edited_by_its_session();
+    let sid = other.session();
+    other.turn(&sid).await;
+    assert_eq!(other.words_sent()[0].1, "outside_repo");
+    assert_eq!(
+        other.rows("tool.held").len(),
+        1,
+        "another session's edit is held"
+    );
+    assert_ne!(other.bytes(), NOW);
+}
