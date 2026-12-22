@@ -522,7 +522,8 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
             "the strictest step's",
         ));
     }
-    floor_conditions(core, name.starts_with("aws."), &mut out);
+    let aws = name.starts_with("aws.");
+    floor_conditions(core, aws, &mut out);
     if tool.class() != ToolClass::Write || argv {
         out.push(cond(
             "outside_roots",
