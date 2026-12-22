@@ -1229,6 +1229,9 @@ pub struct Report {
     pub unread: Vec<String>,
 }
 
+/// [`Report::unread`] of a task whose inbox could not be read.
+const UNREADABLE: &str = "?";
+
 /// The META key of the count of messages the owner joined a task with.
 pub fn joined_key(task_session: &str) -> String {
     format!("task.joined.{task_session}")
@@ -1446,7 +1449,11 @@ impl Report {
             let n = narrative::count(u64::from(self.joined), "message", "messages");
             out.push_str(&format!("\n\n(you joined: {n})"));
         }
-        if !self.unread.is_empty() {
+        if self.unread.iter().any(|u| u == UNREADABLE) {
+            out.push_str(
+                "\n\n(its inbox could not be read: a message sent to it may not have been read)",
+            );
+        } else if !self.unread.is_empty() {
             let n = narrative::count(self.unread.len() as u64, "message", "messages");
             let mut from = self.unread.clone();
             from.sort();
@@ -1487,8 +1494,14 @@ pub fn load_report(
         .get_meta::<u32>(&joined_key(&e.session_id))?
         .unwrap_or(0);
     let ran_on = rec.as_ref().and_then(|r| r.last_target.clone());
-    let unread = crate::task_message::pending(store, &e.session_id)?;
-    let unread = unread.iter().map(|m| m.from_short.clone()).collect();
+    // An inbox that cannot be read is said, and never keeps a task that has ended from reporting (issue 152).
+    let unread = match crate::task_message::pending(store, &e.session_id) {
+        Ok(all) => all.iter().map(|m| m.from_short.clone()).collect(),
+        Err(err) => {
+            tracing::warn!(error = %format!("{err:#}"), task = %e.session_id, "an ended task's inbox could not be read");
+            vec![UNREADABLE.to_string()]
+        }
+    };
     Ok(Some(Report {
         target,
         check,

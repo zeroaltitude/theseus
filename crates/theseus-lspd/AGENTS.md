@@ -46,7 +46,8 @@ it serves and refuses, and its refusal of a rust-analyzer that would build. End 
   its own watcher (rust-analyzer does), and reads every file of its root as it changes.
 
 - **A view is hard links**: never open one of its files for writing, which writes the served checkout's. Take the file away and
-  put another in its place (`View::opened`, `View::again`).
+  put another in its place (`View::opened`, `View::again`). **And never past a link**: ask `View::own` of a path before anything
+  under it is removed or made, since a link above it leads out of the view (review r3 found one that deleted there).
 - **Everything in `State` is in the root's paths.** A view's are turned at the edges alone: `State::theirs` on the way to the
   server, `read_server` on the way back.
 

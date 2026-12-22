@@ -13,7 +13,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use theseus_lsp::FileDiagnostics;
 
-use super::lang::{apart, in_roots, missing, own_roots, wants_a_project, Lang, Sees};
+use super::lang::{
+    apart, declared, in_roots, missing, of_a_package, own_roots, wants_a_project, Lang, Sees,
+};
 use super::mirror::View;
 use super::readable::Readable;
 use super::{Asked, Board, Live};
@@ -82,18 +84,38 @@ impl Board {
             .filter_map(|i| missing(lang, i))
             .map(String::from)
             .collect();
-        let mut own = Vec::new();
-        if lang == Lang::Python && !modules.is_empty() {
-            let roots = own_roots(packages.as_ref(), live.root(), view.root(live));
-            own = tokio::task::spawn_blocking(move || {
-                modules
+        // The project's own modules among them: Python's by its folders; TypeScript's, what no `package.json` from the
+        // file up names, unless it is in no project, whose own names for its folders are then unknown.
+        let (roots, here) = (
+            own_roots(packages.as_ref(), live.root(), view.root(live)),
+            ask.strip_prefix(live.root())
+                .map(|rel| view.root(live).join(rel)),
+        );
+        let (python, loose) = (lang == Lang::Python, sees == Sees::Loose);
+        let own: Vec<String> = tokio::task::spawn_blocking(move || {
+            if python {
+                return modules
                     .into_iter()
                     .filter(|m| in_roots(&roots, m))
-                    .collect()
-            })
-            .await
-            .unwrap_or_default();
-        }
+                    .collect();
+            }
+            if loose || modules.is_empty() {
+                return Vec::new();
+            }
+            let file = here.unwrap_or_default();
+            let top = theseus_tools::worktree::checkout_of(&file);
+            let up = file
+                .ancestors()
+                .skip(1)
+                .take_while(|d| top.as_ref().is_none_or(|t| d.starts_with(t)));
+            let named = declared(up);
+            modules
+                .into_iter()
+                .filter(|m| !of_a_package(m, &named))
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
         let is_own = |m: &str| own.iter().any(|o| o == m);
         let a = apart(lang, std::mem::take(&mut d.items), &sees, &is_own);
         d.aside = a.line(&sees).map(|l| view.said(l));

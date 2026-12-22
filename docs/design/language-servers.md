@@ -122,7 +122,7 @@ Four things follow, and each is a wrong answer it prevents:
   in place of its root: the checkout's folders, its files as hard links, what git ignores as links. A document that the
   daemon opens where the root has no file is a file there, and one it says is gone (`theseusLspd/gone`) is not, each said to
   the server as a change on disk, folders first. So an added module resolves, and a module that became a package (or
-  `a.ts` that became `a.tsx`) is not hidden by its own ghost. No link is written through, the served checkout is never
+  `a.ts` that became `a.tsx`) is not hidden by its own ghost. No link is written through or removed past, the served checkout is never
   touched, one broker has a view (a lock beside it) for as long as it lives, everything goes back when the client leaves, and the paths are turned both ways, in the server's words too, so
   nothing outside the broker knows of the view. It is made in a quarter of a second for 10,000 files. The daemon lays a Python or
   TypeScript checkout over a broker with a view alone (`Hello::view`); over an older one the byte-identical rule stands.
@@ -139,7 +139,8 @@ Four things follow, and each is a wrong answer it prevents:
   seen; once a file, until it changes. In TypeScript, so are the names no package of types declares, by name, and JSX with
   no element types, by line. What only may follow from a missing module (`implicitly any`, a component's missing
   children) stays an error, and the line says that it may be neither. A type that does not fit is always an error, and so
-  is an import of the project's own module. A TypeScript
+  is an import of the project's own module: in Python one its folders hold; in TypeScript a relative one, or one that no
+  `package.json` above the file names (an alias of its own folders, a package it never asked for). A TypeScript
   file in no `tsconfig.json`'s project (the server is asked, `custom/projectInfo`) is judged the same way, since it is
   checked without its project's names and options. In a project with its own packages every error is told.
 - **TypeScript's uses** (`crates/theseus-core/src/lsp/uses.rs`). Before a question about uses, implementations or callers, the

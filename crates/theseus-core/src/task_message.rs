@@ -441,6 +441,20 @@ pub(crate) fn unread(
     ended: &Execution,
     parent: &str,
     now_ms: u64,
+) -> Vec<NewRecord> {
+    let told = unread_in(store, ended, parent, now_ms);
+    // The end stands whatever its inbox: the report says that it could not be read (review r3, B3).
+    told.unwrap_or_else(|e| {
+        tracing::warn!(error = %format!("{e:#}"), task = %ended.session_id, "no sender was told of what an ended task did not read");
+        Vec::new()
+    })
+}
+
+fn unread_in(
+    store: &crate::store::Store,
+    ended: &Execution,
+    parent: &str,
+    now_ms: u64,
 ) -> anyhow::Result<Vec<NewRecord>> {
     let mut out = Vec::new();
     for m in pending(store, &ended.session_id)? {

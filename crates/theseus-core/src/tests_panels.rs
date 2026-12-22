@@ -293,7 +293,12 @@ async fn a_message_a_task_ends_over_is_said_to_be_unread() {
     };
     let want = format!("(it ended before it read 2 messages, from {names})");
     assert!(text.contains(&want), "{want}: {text}");
-    let records = crate::task_message::unread(&r.core.store, &ended, &sid, 2).unwrap();
+    // One whose inbox cannot be read still reports, and says so.
+    let mut blind = report;
+    blind.unread = vec!["?".into()];
+    let text = blind.node_text(&cuts.cuts());
+    assert!(text.contains("(its inbox could not be read"), "{text}");
+    let records = crate::task_message::unread(&r.core.store, &ended, &sid, 2);
     assert_eq!(records.len(), 1, "the parent has the report");
     r.core.store.append(&records).unwrap();
     let told = crate::task_message::pending(&r.core.store, "ses_sibling").unwrap();

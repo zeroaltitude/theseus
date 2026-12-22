@@ -325,15 +325,21 @@ impl View {
         Some(())
     }
 
+    /// Whether every folder of the view above `rel` is the view's own, or is not there: **nothing is ever removed or
+    /// written past one that is a link**, whose other end is the root's folder, or anyone's.
+    fn own(&self, rel: &Path) -> bool {
+        rel.ancestors()
+            .skip(1)
+            .all(|d| match std::fs::symlink_metadata(self.at.join(d)) {
+                Ok(m) => m.is_dir(),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            })
+    }
+
     /// Take `rel` out of the view, with each folder that leaves empty and the root does not have.
     fn unlink(&self, rel: &Path, out: &mut Changes) {
         let at = self.at.join(rel);
-        // Only through folders of the view's own: never into one that is a link to the root's.
-        let own = rel
-            .ancestors()
-            .skip(1)
-            .all(|d| std::fs::symlink_metadata(self.at.join(d)).is_ok_and(|m| m.is_dir()));
-        if !own || std::fs::remove_file(&at).is_err() {
+        if !self.own(rel) || std::fs::remove_file(&at).is_err() {
             return;
         }
         out.push((at, 3));
@@ -391,40 +397,60 @@ impl View {
             let Some(rel) = p.strip_prefix(&self.top).ok().filter(|r| plain(r)) else {
                 continue;
             };
-            let kind = |p: PathBuf| std::fs::symlink_metadata(p).ok().map(|m| m.is_dir());
-            match (kind(self.top.join(rel)), kind(self.at.join(rel))) {
-                (Some(true), here) => {
-                    // A file or a link that became a folder goes first. The view's own link to this very folder, one git
-                    // ignored, stays; one to anywhere else is what the root had before.
-                    let whole = std::fs::read_link(self.at.join(rel));
-                    let whole = whole.is_ok_and(|to| to == self.top.join(rel));
-                    if here == Some(false) && !whole {
-                        self.laid.remove(rel);
-                        self.unlink(rel, &mut out);
-                    }
-                    self.folder(&rel.join("x"), &mut out);
+            // Each folder above it first: a client's word of a file can come before the watch's of a folder that took
+            // the place of a link, and a change is never followed through one.
+            let mut above: Vec<&Path> = rel.ancestors().skip(1).collect();
+            above.pop();
+            for d in above.into_iter().rev() {
+                if real_dir(&self.top.join(d)) && !real_dir(&self.at.join(d)) {
+                    self.settle(d, &mut out);
                 }
-                // A folder that became a file goes with all that is in it, then the file is put there.
-                (Some(false), Some(true)) => {
-                    self.emptied(rel, &mut out);
-                    self.again(rel, &mut out);
-                }
-                // A folder that went: its files are said one by one, and it goes with the last of them.
-                (None, Some(true)) => {
-                    if std::fs::remove_dir(self.at.join(rel)).is_ok() {
-                        out.push((self.at.join(rel), 3));
-                    }
-                }
-                _ => self.again(rel, &mut out),
             }
+            self.settle(rel, &mut out);
         }
         out
     }
 
+    /// The view's `rel` as the root has it now, a folder or a file.
+    fn settle(&mut self, rel: &Path, out: &mut Changes) {
+        if !self.own(rel) {
+            return;
+        }
+        let kind = |p: PathBuf| std::fs::symlink_metadata(p).ok().map(|m| m.is_dir());
+        match (kind(self.top.join(rel)), kind(self.at.join(rel))) {
+            (Some(true), here) => {
+                // A file or a link that became a folder goes first. The view's own link to this very folder, one git
+                // ignored, stays; one to anywhere else is what the root had before.
+                let whole = std::fs::read_link(self.at.join(rel));
+                let whole = whole.is_ok_and(|to| to == self.top.join(rel));
+                if here == Some(false) && !whole {
+                    self.laid.remove(rel);
+                    self.unlink(rel, out);
+                }
+                self.folder(&rel.join("x"), out);
+            }
+            // A folder that became a file goes with all that is in it, then the file is put there.
+            (Some(false), Some(true)) => {
+                self.emptied(rel, out);
+                self.again(rel, out);
+            }
+            // A folder that went: its files are said one by one, and it goes with the last of them.
+            (None, Some(true)) => {
+                if std::fs::remove_dir(self.at.join(rel)).is_ok() {
+                    out.push((self.at.join(rel), 3));
+                }
+            }
+            _ => self.again(rel, out),
+        }
+    }
+
     /// Take the view's folder `rel` away, whatever is in it: each thing said, a folder after what it held. Its links are
-    /// removed and never followed.
+    /// removed and never followed, and one above it is never passed ([`View::own`]).
     fn emptied(&mut self, rel: &Path, out: &mut Changes) {
         let at = self.at.join(rel);
+        if !self.own(rel) || !real_dir(&at) {
+            return;
+        }
         for e in std::fs::read_dir(&at).into_iter().flatten().flatten() {
             let inner = rel.join(e.file_name());
             if e.file_type().is_ok_and(|t| t.is_dir()) {
@@ -547,6 +573,11 @@ fn leads_back(nm: &Path, top: &Path) -> bool {
             .is_some_and(|n| n.to_string_lossy().starts_with('@'));
         back(p) || (scope && each(p).iter().any(|p| back(p)))
     })
+}
+
+/// Whether `p` is a folder, and no link to one.
+fn real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
 /// Whether the two paths are one file.
@@ -762,6 +793,35 @@ mod tests {
         v.changed([r.top.join("d.py").as_path()]);
         assert_eq!(read(&v, "d.py").unwrap(), "d = 2\n");
         assert!(v.closed(&r.uri("d.py")).is_empty());
+    }
+
+    /// A client's word of a file under a folder that took the place of a link, before the watch has said the folder: the
+    /// link goes first, and what it led to is never touched (review r3, B1).
+    #[test]
+    fn a_change_under_a_link_that_became_a_folder_touches_nothing_it_led_to() {
+        let r = rig(&[("a.py", "")]);
+        let away = r.d.path().canonicalize().unwrap().join("away");
+        write(&away, "nested/keep.py", "keep = 1\n");
+        write(&away, "gone/keep.py", "keep = 2\n");
+        std::os::unix::fs::symlink(&away, r.top.join("pkg")).unwrap();
+        let kept = || {
+            [("nested", "keep = 1\n"), ("gone", "keep = 2\n")]
+                .iter()
+                .all(|(d, t)| std::fs::read_to_string(away.join(d).join("keep.py")).unwrap() == *t)
+        };
+        // While the link stands, a word of a file past it changes nothing.
+        let mut v = r.view(None);
+        assert!(v.changed([r.top.join("pkg/nested").as_path()]).is_empty() && kept());
+        assert!(v.gone(&r.uri("pkg/nested/keep.py"), true).is_empty() && kept());
+        v.reset();
+        std::fs::remove_file(r.top.join("pkg")).unwrap();
+        write(&r.top, "pkg/nested", "a file now\n");
+        // `nested` was a folder there, and `gone` is nowhere now.
+        let paths = ["pkg/nested", "pkg/gone"].map(|p| r.top.join(p));
+        v.changed(paths.iter().map(PathBuf::as_path));
+        assert!(kept(), "nothing outside the view is removed");
+        assert_eq!(read(&v, "pkg/nested").unwrap(), "a file now\n");
+        assert!(!v.at.join("pkg/gone").exists());
     }
 
     /// Nothing is written in a folder that is a link to the root's own, nor outside the checkout, nor in its `.git`.

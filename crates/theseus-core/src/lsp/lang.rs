@@ -174,15 +174,88 @@ pub(super) fn missing(lang: Lang, d: &Diagnostic) -> Option<&str> {
         .filter(|m| !m.is_empty())
 }
 
-/// Whether `module` is a path of the project's own by how it is written; not a stylesheet's or a picture's, which a
-/// package (the bundler's) says how to read.
-fn relative(module: &str) -> bool {
+/// Whether `module` names a stylesheet, a picture or a page, which a package (the bundler's) says how to read.
+fn asset(module: &str) -> bool {
     const ASSETS: [&str; 14] = [
         "css", "scss", "sass", "less", "svg", "png", "jpg", "jpeg", "gif", "webp", "woff", "woff2",
         "md", "mdx",
     ];
-    let ext = module.rsplit('.').next().unwrap_or("");
-    (module.starts_with('.') || module.starts_with('/')) && !ASSETS.contains(&ext)
+    ASSETS.contains(&module.rsplit('.').next().unwrap_or(""))
+}
+
+/// Whether `module` is a path of the project's own by how it is written; not an [`asset`]'s.
+fn relative(module: &str) -> bool {
+    (module.starts_with('.') || module.starts_with('/')) && !asset(module)
+}
+
+/// Whether the TypeScript module `module` is a package's, one of `declared` (what the project's `package.json`s name), Node's
+/// own, or an [`asset`]. Any other is the project's: an alias of its own folders (`@/util`), a module of a name it made up,
+/// or a package it never asked for, and what cannot be found of those is an error (review r3, B2).
+pub(super) fn of_a_package(module: &str, declared: &BTreeSet<String>) -> bool {
+    const NODE: [&str; 27] = [
+        "assert",
+        "buffer",
+        "child_process",
+        "cluster",
+        "crypto",
+        "dgram",
+        "dns",
+        "events",
+        "fs",
+        "http",
+        "http2",
+        "https",
+        "module",
+        "net",
+        "os",
+        "path",
+        "perf_hooks",
+        "process",
+        "querystring",
+        "readline",
+        "stream",
+        "timers",
+        "tls",
+        "url",
+        "util",
+        "worker_threads",
+        "zlib",
+    ];
+    let mut parts = module.split('/');
+    let first = parts.next().unwrap_or("");
+    let name = match (first.starts_with('@'), parts.next()) {
+        (true, Some(second)) => format!("{first}/{second}"),
+        _ => first.to_string(),
+    };
+    let types = format!("@types/{}", name.trim_start_matches('@').replace('/', "__"));
+    asset(module)
+        || module.starts_with("node:")
+        || NODE.contains(&first)
+        || declared.contains(&name)
+        || declared.contains(&types)
+}
+
+/// The packages the `package.json`s of `folders` name.
+pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for d in folders {
+        let Some(v) = std::fs::read_to_string(d.join("package.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            continue;
+        };
+        for k in [
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ] {
+            let names = v.get(k).and_then(|d| d.as_object());
+            out.extend(names.into_iter().flat_map(|d| d.keys().cloned()));
+        }
+    }
+    out
 }
 
 /// Whether a TypeScript file's errors may be there only because it is in no project: worth asking its server.
@@ -452,6 +525,35 @@ mod tests {
         let a = apart(Lang::TypeScript, jsx, &none(), &no);
         assert_eq!(kept(&a), ["2322", "2345", "2741", "7006"]);
         assert_eq!((a.count, a.maybe), (1, 1));
+    }
+
+    #[test]
+    fn a_module_is_a_packages_only_when_the_project_names_it() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("packages/app");
+        std::fs::create_dir_all(&app).unwrap();
+        let json = |at: &Path, v: Value| std::fs::write(at.join("package.json"), v.to_string());
+        json(
+            t.path(),
+            json!({"devDependencies": {"vitest": "1", "@types/left__pad": "1"}}),
+        )
+        .unwrap();
+        json(&app, json!({"dependencies": {"react": "19", "@x/y": "1"}})).unwrap();
+        let named = declared(app.ancestors().take(3));
+        for (m, of) in [
+            ("react/jsx-runtime", true),
+            ("@x/y/deep", true),
+            ("vitest", true),
+            ("@left/pad", true),
+            ("node:test", true),
+            ("fs/promises", true),
+            ("./look.css", true),
+            ("@/util", false),
+            ("@x/z", false),
+            ("raect", false),
+        ] {
+            assert_eq!(of_a_package(m, &named), of, "{m}");
+        }
     }
 
     #[test]
