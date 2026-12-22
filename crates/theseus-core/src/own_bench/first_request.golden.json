@@ -8,7 +8,7 @@
     {
       "content": [
         {
-          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-5\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
+          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-6\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
           "type": "text"
         },
         {
@@ -19,7 +19,7 @@
       "role": "user"
     }
   ],
-  "model": "claude-sonnet-5-5",
+  "model": "claude-sonnet-5-6",
   "output_config": null,
   "system_blocks": [
     {

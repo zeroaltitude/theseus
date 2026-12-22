@@ -10,7 +10,7 @@
     {
       "content": [
         {
-          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-5\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
+          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-6\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
           "type": "text"
         },
         {
@@ -21,7 +21,7 @@
       "role": "user"
     }
   ],
-  "model": "claude-sonnet-5-5",
+  "model": "claude-sonnet-5-6",
   "system": [
     {
       "cache_control": {
@@ -62,7 +62,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
     {
       "content": [
         {
-          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-5\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
+          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-6\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
           "type": "text"
         },
         {
@@ -94,7 +94,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
       "role": "user"
     }
   ],
-  "model": "claude-sonnet-5-5",
+  "model": "claude-sonnet-5-6",
   "system": [
     {
       "cache_control": {
@@ -135,7 +135,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
     {
       "content": [
         {
-          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-5\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
+          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-6\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
           "type": "text"
         },
         {
@@ -223,7 +223,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
       "role": "user"
     }
   ],
-  "model": "claude-sonnet-5-5",
+  "model": "claude-sonnet-5-6",
   "system": [
     {
       "cache_control": {
@@ -264,7 +264,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
     {
       "content": [
         {
-          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-5\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
+          "text": "Who you are, as Theseus's settings stand for this turn (laid by code):\n- profile: sonnet; model: claude-sonnet-5-6\n- persona: Theseus\n- to read more: config_show for the settings, look_theseus for what this turn was shown and why",
           "type": "text"
         },
         {
@@ -370,7 +370,7 @@ tools sha256: 1da90cb113fe26c7a9688825a729e0e964895f1e12074a895ffceb2c1e332e1e
       "role": "user"
     }
   ],
-  "model": "claude-sonnet-5-5",
+  "model": "claude-sonnet-5-6",
   "system": [
     {
       "cache_control": {

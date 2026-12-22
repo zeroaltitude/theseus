@@ -2,7 +2,7 @@
 -- default
 ProfileConfig {
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     max_output_tokens: None,
     system: None,
     effort: None,
@@ -208,7 +208,7 @@ ProfileConfig {
 -- default
 ProfileConfig {
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     max_output_tokens: None,
     system: None,
     effort: None,
@@ -312,7 +312,7 @@ ProfileConfig {
 -- opus
 ProfileConfig {
     provider: "anthropic",
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     max_output_tokens: None,
     system: None,
     effort: None,
@@ -329,7 +329,7 @@ ProfileConfig {
 -- sonnet
 ProfileConfig {
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     max_output_tokens: None,
     system: None,
     effort: None,
