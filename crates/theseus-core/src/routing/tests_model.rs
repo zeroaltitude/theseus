@@ -19,12 +19,12 @@ fn catalog_profile(provider: &str, model: &str) -> Profile {
     }
 }
 
-/// The five option models, each under the name the template gives it.
+/// The five option models, each under the name the template gives it (the 5.6 models since issue 149).
 fn five_options() -> Profiles {
     [
         ("haiku", "anthropic", "claude-haiku-5-5"),
-        ("sonnet", "anthropic", "claude-sonnet-5-5"),
-        ("opus", "anthropic", "claude-opus-5-5"),
+        ("sonnet", "anthropic", "claude-sonnet-5-6"),
+        ("opus", "anthropic", "claude-opus-5-6"),
         ("fable", "anthropic", "claude-fable-5-2"),
         ("dsflash", "deepseek", "deepseek-flash"),
     ]
@@ -86,10 +86,11 @@ fn d(v: &Verdict, base: &str, est: u64) -> Decision {
 fn an_option_names_a_catalog_model_and_the_profile_that_runs_it() {
     for (option, model) in [
         ("haiku", "claude-haiku-5-5"),
-        ("sonnet", "claude-sonnet-5-5"),
-        ("opus", "claude-opus-5-5"),
+        ("sonnet", "claude-sonnet-5-6"),
+        ("opus", "claude-opus-5-6"),
         ("fable", "claude-fable-5-2"),
         ("deepseek_flash", "deepseek-flash"),
+        ("astra", "gpt-6.3-astra"),
     ] {
         assert_eq!(model::model_of(option), Some(model), "{option}");
         assert!(crate::catalog::Catalog::builtin().get(model).is_some());
@@ -418,7 +419,7 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
         .iter()
         .map(|(o, _)| o.to_string())
         .collect();
-    assert_eq!(want, ["haiku", "sonnet", "opus", "fable", "gpt_oss"]);
+    assert_eq!(want, ["haiku", "sonnet", "opus", "fable", "gpt_oss", "astra"]);
     assert!(want.iter().all(|o| named.contains(o)));
     want.push(model::PARENT.to_string());
     assert_eq!(offered(&acting), want, "rows of the table, then `parent`");
@@ -570,13 +571,13 @@ fn a_move_to_the_cheap_tier_on_a_warm_long_session_stays() {
     // Under cold_switch_tokens the move is at once: the guard reads that decision.
     let moved = d(&v, "sonnet", 10);
     assert!(moved.switch && moved.profile == "haiku");
-    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
     let g = model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&warm));
     assert_eq!(
         (g.profile.as_str(), g.reason, g.switch, &g.hold),
         ("sonnet", Reason::CacheHold, false, &HoldNext::Clear)
     );
-    let short = warm_on("claude-sonnet-5-5", 80_000, &c);
+    let short = warm_on("claude-sonnet-5-6", 80_000, &c);
     assert_eq!(
         model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&short)),
         moved,
@@ -599,7 +600,7 @@ fn a_held_move_to_the_cheap_tier_is_cleared() {
     let held = d(&v, "sonnet", 150_000);
     assert_eq!(held.reason, Reason::CacheHold);
     assert!(matches!(held.hold, HoldNext::Set(_)));
-    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
     let g = model::warm_guard(held, "haiku", "sonnet", &ps, Some(&warm));
     assert_eq!(
         (g.profile.as_str(), g.reason, g.switch, &g.hold),
@@ -614,14 +615,14 @@ fn a_held_move_to_the_cheap_tier_is_cleared() {
 fn the_guard_holds_only_the_cheap_tiers_false_economy() {
     let c = crate::catalog::Catalog::builtin();
     let ps = five_options();
-    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
     let up = d(&open("opus"), "sonnet", 10);
     assert!(up.switch);
     assert_eq!(
         model::warm_guard(up.clone(), "opus", "sonnet", &ps, Some(&warm)),
         up
     );
-    let warm_opus = warm_on("claude-opus-5-5", 150_000, &c);
+    let warm_opus = warm_on("claude-opus-5-6", 150_000, &c);
     let down = d(&open("sonnet"), "opus", 10);
     assert!(down.switch);
     assert_eq!(
@@ -654,10 +655,11 @@ fn a_packs_offered_options_are_rows_of_the_table() {
         model::offered(&acting),
         [
             ("haiku", "claude-haiku-5-5"),
-            ("sonnet", "claude-sonnet-5-5"),
-            ("opus", "claude-opus-5-5"),
+            ("sonnet", "claude-sonnet-5-6"),
+            ("opus", "claude-opus-5-6"),
             ("fable", "claude-fable-5-2"),
             ("gpt_oss", "gpt-oss-120b"),
+            ("astra", "gpt-6.3-astra"),
         ]
     );
     let work = theseus_judge::pack::by_name("work.v1").unwrap();
@@ -713,7 +715,7 @@ fn an_unsure_answer_takes_a_session_routing_moved_below_sonnet_up_to_it() {
 fn an_unsure_answer_never_moves_a_session_down() {
     for base in ["sonnet", "opus", "fable"] {
         for sure in [false, true] {
-            let got = up(&unsure(sure), base, 1_000, "sonnet", &["claude-sonnet-5-5"]);
+            let got = up(&unsure(sure), base, 1_000, "sonnet", &["claude-sonnet-5-6"]);
             assert_eq!(
                 (got.profile.as_str(), got.switch, &got.hold),
                 (base, false, &HoldNext::Clear),
@@ -771,7 +773,7 @@ fn an_unsure_move_up_keeps_the_cache_hold_unless_sonnets_cache_lives() {
         "haiku",
         COLD,
         "sonnet",
-        &["claude-sonnet-5-5"],
+        &["claude-sonnet-5-6"],
     );
     assert_eq!(
         (warm.profile.as_str(), warm.reason, warm.switch, &warm.hold),
@@ -797,7 +799,7 @@ fn a_held_pick_of_sonnet_or_the_base_goes_at_once_while_its_cache_lives() {
     let back = |d: Decision, own: &str, warm: &[&str]| {
         model::warm_return(d, own, &five_options(), &|m| warm.contains(&m))
     };
-    let got = back(held.clone(), "sonnet", &["claude-sonnet-5-5"]);
+    let got = back(held.clone(), "sonnet", &["claude-sonnet-5-6"]);
     assert_eq!(
         (got.profile.as_str(), got.reason, got.switch, &got.hold),
         ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
@@ -806,10 +808,10 @@ fn a_held_pick_of_sonnet_or_the_base_goes_at_once_while_its_cache_lives() {
     assert_eq!((got.reason, got.switch), (Reason::CacheHold, false));
     // The session's own base, warm: Opus here, the place's own profile.
     let to_opus = d(&open("opus"), "haiku", COLD);
-    let got = back(to_opus.clone(), "opus", &["claude-opus-5-5"]);
+    let got = back(to_opus.clone(), "opus", &["claude-opus-5-6"]);
     assert_eq!((got.profile.as_str(), got.switch), ("opus", true));
     // Opus is neither the mode model nor this session's base: the hold stands, warm or not.
-    let got = back(to_opus, "sonnet", &["claude-opus-5-5"]);
+    let got = back(to_opus, "sonnet", &["claude-opus-5-6"]);
     assert_eq!((got.reason, got.switch), (Reason::CacheHold, false));
     // A switch and a stay are left alone.
     let small = d(&open("sonnet"), "haiku", 1_000);
@@ -842,7 +844,7 @@ fn a_switch_back_to_a_warm_base_or_the_mode_model_is_a_warm_return() {
         switch: true,
         hold: HoldNext::Clear,
     };
-    let lives = |m: &str| m == "claude-haiku-5-5" || m == "claude-sonnet-5-5";
+    let lives = |m: &str| m == "claude-haiku-5-5" || m == "claude-sonnet-5-6";
     assert!(model::returns_warm(&to("haiku"), "haiku", &ps, &lives));
     assert!(model::returns_warm(&to("sonnet"), "opus", &ps, &lives));
     assert!(

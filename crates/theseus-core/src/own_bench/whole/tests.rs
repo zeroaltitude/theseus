@@ -805,7 +805,7 @@ async fn a_cap_vetoes_a_whole_replay_label() {
 #[test]
 fn a_rung_is_labeled_with_the_option_that_names_its_model() {
     assert_eq!(super::label::option_for("claude-haiku-5-5"), Some("haiku"));
-    assert_eq!(super::label::option_for("claude-opus-5-5"), Some("opus"));
+    assert_eq!(super::label::option_for("claude-opus-5-6"), Some("opus"));
     assert_eq!(super::label::option_for("glm-5.3-flash"), None);
 }
 

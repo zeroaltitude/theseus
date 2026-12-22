@@ -103,7 +103,7 @@ async fn the_sampler_replays_a_cells_turns_one_rung_down_and_judges_each() {
     assert_eq!(rows.len(), 3);
     for row in &rows {
         assert_eq!(row.data["to_model"], "claude-haiku-5-5", "{}", row.data);
-        assert_eq!(row.data["from_model"], "claude-sonnet-5-5");
+        assert_eq!(row.data["from_model"], "claude-sonnet-5-6");
         assert_eq!(row.data["verdict"], "same");
         assert_eq!(row.data["by"], "sampler");
         assert!(row.data["same_or_better"].as_f64().unwrap() > 0.8);

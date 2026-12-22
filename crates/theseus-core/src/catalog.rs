@@ -1531,7 +1531,8 @@ mod tests {
             named,
             [
                 ("claude-haiku-5-5", "claude-sonnet-5"),
-                ("claude-sonnet-5-5", "claude-sonnet-5")
+                ("claude-sonnet-5-5", "claude-sonnet-5"),
+                ("claude-sonnet-5-6", "claude-sonnet-5")
             ]
         );
         assert!(!c.get("claude-sonnet-5-5").unwrap().refusal_fallbacks);
