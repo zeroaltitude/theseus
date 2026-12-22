@@ -5,16 +5,23 @@
 //!
 //! - **the walk is streamed**: a file is searched as the walk finds it, and at most [`AHEAD_FILES`] are listed ahead
 //!   for the borrowed cores ([`Files`]). What the cap leaves is only counted, one path at a time;
-//! - **a searcher's buffer has a limit** ([`LINE_BYTES`], or [`ONE_FILE_LINE_BYTES`] when the call names one file): a
-//!   file with a longer line is not searched, none of its matches are shown, and the result says so and names it
-//!   ([`skipped_words`]).
+//! - **a searcher's buffer has a limit** ([`LINE_BYTES`]). No file is skipped for a line longer than that (issue 151):
+//!   the file is searched again in pieces of the same size (`grep_long.rs`), and its match is shown cut.
+//!
+//! What a search could not look at whole is counted ([`Missed`]) and said in the result: a binary file past its first
+//! NUL byte, what could not be read, a link not followed.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::fs::{open_regular, MAX_LINE_CHARS};
+use crate::fs::open_regular;
 use crate::fs_walk::walker;
+use crate::grep_long;
+use crate::grep_rows::{margin, row, Row};
 use crate::Cores;
 
 /// The files `fs.grep` searches on its own thread before it borrows cores, so a search that stops early (200 matches in
@@ -25,40 +32,107 @@ const CHUNK_FILES: usize = 64;
 /// The files listed and searched ahead at a time: 64 chunks, more than any machine lends cores for.
 const AHEAD_FILES: usize = 64 * CHUNK_FILES;
 
-/// The longest line a searcher reads, and so the most each one's buffer holds, over the files of a directory.
+/// The most a searcher's buffer holds, and so the longest line it matches whole.
 pub(crate) const LINE_BYTES: usize = 4 << 20;
-/// The same for a search of one named file, which has one searcher.
-pub(crate) const ONE_FILE_LINE_BYTES: usize = 64 << 20;
 
 /// What one file came to.
 #[derive(Clone)]
 pub(crate) enum Found {
     /// It could not be read.
     Unread,
-    /// A line longer than the searcher's limit: nothing of it is shown.
-    LongLine,
-    /// Its rows, and how many lines matched.
-    Rows(Vec<String>, usize),
+    Read(InFile),
 }
 
-/// A searcher whose buffer holds at most `line_bytes`.
-pub(crate) fn searcher(
-    line_bytes: usize,
-    context: usize,
-    numbers: bool,
-) -> grep_searcher::Searcher {
-    grep_searcher::SearcherBuilder::new()
-        .line_number(numbers)
-        .binary_detection(grep_searcher::BinaryDetection::quit(0))
-        .before_context(context)
-        .after_context(context)
-        .heap_limit(Some(line_bytes))
-        .build()
+/// A file's lines: the rows to show, how many matched, and what of it was not matched whole.
+#[derive(Clone, Default)]
+pub(crate) struct InFile {
+    pub rows: Vec<Row>,
+    pub hits: usize,
+    /// Searched only to its first NUL byte.
+    pub binary: bool,
+    /// Lines longer than the buffer, searched in pieces.
+    pub pieces: usize,
+}
+
+/// What a search did not look at whole.
+#[derive(Default, Clone)]
+pub(crate) struct Missed {
+    pub binary: usize,
+    pub pieces: usize,
+    /// Files and folders that could not be read, and the first of them.
+    pub unread: usize,
+    pub first_unread: Option<String>,
+    /// Links, which a walk does not follow.
+    pub links: usize,
+}
+
+impl Missed {
+    pub fn unread(&mut self, what: impl FnOnce() -> String) {
+        self.unread += 1;
+        self.first_unread.get_or_insert_with(what);
+    }
+
+    pub fn add(&mut self, o: &Self) {
+        self.binary += o.binary;
+        self.pieces += o.pieces;
+        self.links += o.links;
+        self.unread += o.unread;
+        if self.first_unread.is_none() {
+            self.first_unread.clone_from(&o.first_unread);
+        }
+    }
+
+    pub fn file(&mut self, f: &InFile) {
+        self.binary += usize::from(f.binary);
+        self.pieces += f.pieces;
+    }
+
+    /// The clauses a result's last line adds, each after `; `; nothing when all of it was looked at.
+    pub fn words(&self) -> String {
+        let count =
+            |n: usize, one: &str, many: &str| format!("; {n} {}", if n == 1 { one } else { many });
+        let mut s = String::new();
+        if self.binary > 0 {
+            s += &count(self.binary, "binary file", "binary files");
+            s += " searched only to the first NUL byte (grep -a in proc_run reads on)";
+        }
+        if self.pieces > 0 {
+            s += &count(self.pieces, "line", "lines");
+            s += &format!(
+                " longer than {} MiB searched in pieces, so a match longer than {} KiB there may be missed",
+                LINE_BYTES >> 20,
+                grep_long::OVERLAP >> 10
+            );
+        }
+        if self.links > 0 {
+            s += &count(self.links, "link", "links");
+            s += " not followed (a link's own path is)";
+        }
+        if let Some(first) = &self.first_unread {
+            s += &count(self.unread, "path", "paths");
+            s += &format!(" could not be read ({first})");
+        }
+        s
+    }
+
+    /// The same, in a result's meta: each count that is not 0.
+    pub fn meta(&self, meta: &mut serde_json::Value) {
+        for (key, n) in [
+            ("files_binary", self.binary),
+            ("lines_in_pieces", self.pieces),
+            ("links_not_followed", self.links),
+            ("paths_unread", self.unread),
+        ] {
+            if n > 0 {
+                meta[key] = serde_json::json!(n);
+            }
+        }
+    }
 }
 
 /// Whether a search ended because a line did not fit the searcher's limit. The searcher says it as an error of its own,
 /// of no operating system's number, and it has no other.
-pub(crate) fn long_line(e: &std::io::Error) -> bool {
+fn long_line(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::Other && e.raw_os_error().is_none()
 }
 
@@ -69,63 +143,103 @@ pub(crate) struct Search {
     /// Whether the rows are shown; `files` and `count` need only how many lines matched.
     pub content: bool,
     pub context: usize,
-    pub line_bytes: usize,
+    /// How far a value the runtime knows reaches (`Cut::reach`): what a long line's piece keeps beside its match.
+    pub reach: usize,
 }
 
 impl Search {
     pub fn searcher(&self) -> grep_searcher::Searcher {
         let context = if self.content { self.context } else { 0 };
-        searcher(self.line_bytes, context, true)
+        grep_searcher::SearcherBuilder::new()
+            .line_number(true)
+            .binary_detection(grep_searcher::BinaryDetection::quit(0))
+            .before_context(context)
+            .after_context(context)
+            .heap_limit(Some(LINE_BYTES))
+            .build()
     }
 
     /// One file, stopping after `cap` matching lines.
     pub fn search(&self, searcher: &mut grep_searcher::Searcher, f: &Path, cap: usize) -> Found {
-        let shown = f.display().to_string();
-        let (mut lines, mut hits) = (Vec::new(), 0usize);
-        let mut sink = Collect {
-            path: &shown,
-            out: self.content.then_some(&mut lines),
-            hits: &mut hits,
-            max: cap,
-            last_line: None,
-        };
         // A regular file only, even one swapped in since the walk looked
         // (review 2's R9).
         let Ok((file, _)) = open_regular(f, true) else {
             return Found::Unread;
         };
+        let mut sink = Collect {
+            s: self,
+            got: InFile::default(),
+            max: cap,
+        };
         match searcher.search_file(&self.matcher, &file, &mut sink) {
-            Ok(()) => Found::Rows(lines, hits),
-            Err(e) if long_line(&e) => Found::LongLine,
+            Ok(()) => Found::Read(sink.got),
+            Err(e) if long_line(&e) => self.search_long(f, cap),
             Err(_) => Found::Unread,
         }
+    }
+
+    /// A file with a line longer than the buffer, from its start (`grep_long.rs`).
+    fn search_long(&self, f: &Path, cap: usize) -> Found {
+        let Ok((file, _)) = open_regular(f, true) else {
+            return Found::Unread;
+        };
+        let context = if self.content { self.context } else { 0 };
+        let mut got = InFile::default();
+        let mut before: VecDeque<Row> = VecDeque::new();
+        let mut after = 0usize;
+        let read = grep_long::lines(file, &self.matcher, LINE_BYTES, |l| {
+            let hit = l.at.is_some() && got.hits < cap;
+            if l.at.is_some() && !hit {
+                return false;
+            }
+            if self.content && (hit || context > 0) {
+                let r = self.row(l.n, l.bytes, l.at, l.cut);
+                if hit {
+                    got.rows.extend(before.drain(..));
+                    got.rows.push(r);
+                    after = context;
+                } else if after > 0 {
+                    got.rows.push(r);
+                    after -= 1;
+                } else {
+                    before.push_back(r);
+                    if before.len() > context {
+                        before.pop_front();
+                    }
+                }
+            }
+            got.hits += usize::from(hit);
+            // At the cap, on only for the last match's context.
+            got.hits < cap || after > 0
+        });
+        match read {
+            Ok(r) => {
+                (got.binary, got.pieces) = (r.binary, r.pieces);
+                Found::Read(got)
+            }
+            Err(_) => Found::Unread,
+        }
+    }
+
+    fn row(&self, n: u64, bytes: &[u8], at: Option<usize>, cut: (bool, bool)) -> Row {
+        let end = bytes
+            .iter()
+            .rposition(|b| !matches!(b, b'\n' | b'\r'))
+            .map_or(0, |i| i + 1);
+        row(
+            n,
+            &bytes[..end],
+            at.map(|a| a.min(end)),
+            margin(self.reach),
+            cut,
+        )
     }
 }
 
 struct Collect<'a> {
-    path: &'a str,
-    out: Option<&'a mut Vec<String>>,
-    hits: &'a mut usize,
+    s: &'a Search,
+    got: InFile,
     max: usize,
-    last_line: Option<u64>,
-}
-
-impl Collect<'_> {
-    /// One row, `path:N:text` for a match and `path-N-text` for context, after a `--` where lines lie between.
-    fn row(&mut self, n: u64, bytes: &[u8], mark: char) {
-        let Some(out) = &mut self.out else { return };
-        if self.last_line.is_some_and(|l| n > l + 1) {
-            out.push("--".into());
-        }
-        let line = String::from_utf8_lossy(bytes);
-        let line: String = line
-            .trim_end_matches(['\n', '\r'])
-            .chars()
-            .take(MAX_LINE_CHARS)
-            .collect();
-        out.push(format!("{}{mark}{n}{mark}{line}", self.path));
-        self.last_line = Some(n);
-    }
 }
 
 impl grep_searcher::Sink for Collect<'_> {
@@ -135,11 +249,26 @@ impl grep_searcher::Sink for Collect<'_> {
         _s: &grep_searcher::Searcher,
         m: &grep_searcher::SinkMatch<'_>,
     ) -> Result<bool, Self::Error> {
-        if *self.hits >= self.max {
+        if self.got.hits >= self.max {
             return Ok(false);
         }
-        self.row(m.line_number().unwrap_or(0), m.bytes(), ':');
-        *self.hits += 1;
+        if self.s.content {
+            // Where in a line too long for a row the match is; a short one is shown whole.
+            let at = match m.bytes().len() > crate::fs::MAX_LINE_CHARS {
+                true => grep_matcher::Matcher::find(&self.s.matcher, m.bytes())
+                    .ok()
+                    .flatten(),
+                false => None,
+            };
+            let r = self.s.row(
+                m.line_number().unwrap_or(0),
+                m.bytes(),
+                Some(at.map_or(0, |m| m.start())),
+                (false, false),
+            );
+            self.got.rows.push(r);
+        }
+        self.got.hits += 1;
         Ok(true)
     }
     fn context(
@@ -147,9 +276,41 @@ impl grep_searcher::Sink for Collect<'_> {
         _s: &grep_searcher::Searcher,
         c: &grep_searcher::SinkContext<'_>,
     ) -> Result<bool, Self::Error> {
-        self.row(c.line_number().unwrap_or(0), c.bytes(), '-');
+        if self.s.content {
+            let r = self.s.row(
+                c.line_number().unwrap_or(0),
+                c.bytes(),
+                None,
+                (false, false),
+            );
+            self.got.rows.push(r);
+        }
         Ok(true)
     }
+    fn binary_data(&mut self, _s: &grep_searcher::Searcher, _at: u64) -> Result<bool, Self::Error> {
+        self.got.binary = true;
+        Ok(true)
+    }
+}
+
+/// The regular files a walk finds; a link and what could not be read are counted in `missed`.
+pub(crate) fn files_of(
+    walk: ignore::Walk,
+    missed: Rc<RefCell<Missed>>,
+) -> impl Iterator<Item = ignore::DirEntry> {
+    walk.filter_map(move |e| match e {
+        Ok(e) => {
+            let kind = e.file_type();
+            if e.depth() > 0 && kind.is_some_and(|t| t.is_symlink()) {
+                missed.borrow_mut().links += 1;
+            }
+            kind.is_some_and(|t| t.is_file()).then_some(e)
+        }
+        Err(e) => {
+            missed.borrow_mut().unread(|| e.to_string());
+            None
+        }
+    })
 }
 
 /// The files of a search in the walk's order, each as the walk finds it; past the first [`INLINE_FILES`], when cores are
@@ -158,20 +319,18 @@ pub(crate) struct Files {
     walk: Box<dyn Iterator<Item = PathBuf>>,
     ahead: std::vec::IntoIter<(PathBuf, Option<Found>)>,
     taken: usize,
+    /// What the walk itself passed over, counted as it goes.
+    missed: Rc<RefCell<Missed>>,
 }
 
 impl Files {
     /// `base` itself when it is a file, else every file under it that `glob` takes, by its name or its path from `base`.
     pub fn under(base: &Path, all: bool, glob: Option<globset::GlobMatcher>) -> Self {
+        let missed = Rc::new(RefCell::new(Missed::default()));
         let walk: Box<dyn Iterator<Item = PathBuf>> = if base.is_file() {
             Box::new(std::iter::once(base.to_path_buf()))
         } else {
-            Box::new(
-                walker(base, all, None)
-                    .flatten()
-                    .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-                    .map(|e| e.into_path()),
-            )
+            Box::new(files_of(walker(base, all, None), missed.clone()).map(|e| e.into_path()))
         };
         let from = base.to_path_buf();
         let taken_by = move |f: &PathBuf| {
@@ -185,7 +344,13 @@ impl Files {
             walk: Box::new(walk.filter(taken_by)),
             ahead: Vec::new().into_iter(),
             taken: 0,
+            missed,
         }
+    }
+
+    /// What the walk passed over so far: all of it once [`Self::rest`] is spent.
+    pub fn missed(&self) -> Rc<RefCell<Missed>> {
+        self.missed.clone()
     }
 
     /// The next file, and what a search ahead found in it, if one was made. `left` is how much of the search's cap is
@@ -251,9 +416,9 @@ impl Ahead {
             let n: usize = found
                 .iter()
                 .map(|f| match (f, self.search.content) {
-                    (Found::Rows(_, hits), true) => *hits,
-                    (Found::Rows(_, hits), false) => usize::from(*hits > 0),
-                    _ => 0,
+                    (Found::Read(r), true) => r.hits,
+                    (Found::Read(r), false) => usize::from(r.hits > 0),
+                    (Found::Unread, _) => 0,
                 })
                 .sum();
             // The chunks handed out are a prefix of the window, so once they
@@ -308,35 +473,4 @@ fn search_ahead(
         }
     }
     out
-}
-
-/// What the result says of the files it did not search for a line too long, or nothing.
-pub(crate) fn skipped_words(skipped: &[PathBuf], line_bytes: usize) -> String {
-    const NAMED: usize = 3;
-    let Some(first) = skipped.first() else {
-        return String::new();
-    };
-    let mib = line_bytes >> 20;
-    let names: Vec<String> = skipped
-        .iter()
-        .take(NAMED)
-        .map(|f| f.display().to_string())
-        .collect();
-    let more = match skipped.len().saturating_sub(NAMED) {
-        0 => String::new(),
-        n => format!(" and {n} more"),
-    };
-    let (files, how) = match skipped.len() {
-        1 => (
-            "1 file was".to_string(),
-            format!("path={}", first.display()),
-        ),
-        n => (format!("{n} files were"), "one of them as path".to_string()),
-    };
-    format!(
-        "\n[of these, {files} not searched, for a line longer than {mib} MiB: {}{more}; {how} searches it with room for \
-         a line of {} MiB]",
-        names.join(", "),
-        ONE_FILE_LINE_BYTES >> 20
-    )
 }

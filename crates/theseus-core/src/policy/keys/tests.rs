@@ -108,7 +108,7 @@ fn theseuss_own_state_keeps_the_floor_and_says_it_is_the_state() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path().canonicalize().unwrap();
     let (p, state, token) = policy(&root, Posture::Open);
-    let d = p.decide(&T("fs.grep"), &read(state.join("store/blobs")));
+    let d = p.decide(&T("fs.read"), &read(state.join("store/blobs")));
     assert!(d.floor, "{}", d.reason);
     // Which of the floor's two kinds held it is said too (issue 146): a floor path not on the own-text list
     // is a secret.

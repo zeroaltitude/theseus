@@ -48,8 +48,12 @@ use crate::provider::ProviderRequest;
 /// Per-message effort's beta.
 pub const BETA_TURN_EFFORT: &str = "mid-conversation-output-config-2026-07-01";
 
-/// The level a model that takes per-message effort runs at without one:
-/// `high`, every such model's default. Which models take it is the catalog's
+/// The level a model that takes per-message effort runs at without one: its
+/// own default (`CatalogEntry::default_effort`: `medium` for the 5.6 models,
+/// `high` for Sonnet 5.5 and Fable), `high` for a row that names none. It is
+/// what a turn with no level of its own goes back to after one at another
+/// level, so a wrong one here would run it above the model's default. Which
+/// models take it is the catalog's
 /// (`CatalogEntry::per_message_effort`, so a row's edit enables one with no
 /// code). Sonnet 5.5's 400 of 2026-10-11 (`messages.190.output_config: Extra
 /// inputs are not permitted`) was a request sent without the beta, not a
@@ -57,7 +61,9 @@ pub const BETA_TURN_EFFORT: &str = "mid-conversation-output-config-2026-07-01";
 /// live check first; one that refuses it anyway is found out at run time
 /// ([`refused_by`]).
 pub fn default_of(entry: Option<&CatalogEntry>) -> Option<Effort> {
-    entry.filter(|e| e.per_message_effort).map(|_| Effort::High)
+    entry
+        .filter(|e| e.per_message_effort)
+        .map(|e| e.default_effort.unwrap_or(Effort::High))
 }
 
 /// The request's model takes per-message effort: Anthropic's own API (the beta

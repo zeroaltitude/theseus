@@ -200,6 +200,7 @@ const ADDRESSES: &[&str] = &[
     "mcp.servers.docs.url",
     "model.api_base",
     "model.provider",
+    "profiles.astra.provider",
     "profiles.dsflash.provider",
     "profiles.dspro.provider",
     "profiles.fable.provider",

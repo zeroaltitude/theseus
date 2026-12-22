@@ -174,6 +174,34 @@ async fn the_historys_messages_follow_the_records() {
     );
 }
 
+/// A turn with no level of its own after one at another goes back to the MODEL's default, which is `medium` on the
+/// current Sonnet and Opus (issue 149) and `high` on Fable: here a routed `max` turn, then one pinned to the same
+/// profile, which sets no effort. Going back to `high`, as every such model did before, would run it above its default.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_with_no_level_goes_back_to_the_models_own_default() {
+    for (name, model, default) in [
+        ("sonnet", SONNET, "medium"),
+        ("opus", crate::routing::model::OPUS, "medium"),
+        ("fable", "claude-fable-5-2", "high"),
+    ] {
+        let jev = FakeJev::start().unwrap();
+        says(&jev, name, "max", 0.95);
+        let o = open(&jev, 2, |_| {});
+        let r = &o.r;
+        let ask = "Review this plan for mistakes.";
+        let one = turn(&r.core, None, ask, None).await;
+        turn(&r.core, Some(&one.session_id), "Thanks.", Some(name)).await;
+        let reqs = r.claude.requests();
+        assert_eq!(
+            (reqs[0].model.as_str(), reqs[1].model.as_str()),
+            (model, model)
+        );
+        assert_eq!(effective(&reqs[0]), Some(Effort::Max), "{name}");
+        let last = reqs[1].messages.len() - 1;
+        assert_eq!(reqs[1].messages[last - 1], level_message(default), "{name}");
+    }
+}
+
 /// A model whose catalog row takes no effort (the current Sonnet here, with its row's `effort` turned
 /// off) is sent none: Jev's `high` is recorded on the row as `no_effort`, not applied, and the
 /// request carries no `output_config`.

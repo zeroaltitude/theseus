@@ -1029,7 +1029,8 @@ fn vendor_rows(e: &mut BTreeMap<String, CatalogEntry>) {
 /// The five Claude figures are each vendor's own model notes (the claude-api
 /// reference, cached 2026-10-06; Fable 5.2's from the models overview of
 /// 2026-11-09): Haiku 5.5 medium, Sonnet 5.5 high, Opus 5.5 medium, Fable 5.1
-/// and Fable 5.2 high. Flash's low is an inference, `[I]` in the design:
+/// and Fable 5.2 high; Sonnet 5.6 and Opus 5.6 medium, and GPT-6.3 Astra
+/// medium, from their makers' pages of 2026-12-21. Flash's low is an inference, `[I]` in the design:
 /// the cheapest forced think, as DeepSeek names no default. The older rows
 /// name none: no choice reaches them but a pin, and a pin sets its own effort.
 ///
@@ -1037,8 +1038,10 @@ fn vendor_rows(e: &mut BTreeMap<String, CatalogEntry>) {
 /// a turn ran at when Jev answered `default` or fell under the confirm bar,
 /// and both are gone — `effort.v1` has no `default` option, and an under-bar
 /// answer runs that pack's `no_match`, `high`, for every model
-/// (`routing::effort::NO_MATCH`). The rows are kept as the published figures
-/// a reviewer compares a pack's `no_match` against.
+/// (`routing::effort::NO_MATCH`). One reader is not a routing decision: on a
+/// model that takes per-message effort, a turn with no level of its own goes
+/// back to this one (`compiler::effort::default_of`). Else the rows are the
+/// published figures a reviewer compares a pack's `no_match` against.
 fn default_efforts(e: &mut BTreeMap<String, CatalogEntry>) {
     for (id, effort) in [
         ("claude-haiku-5-5", Effort::Medium),

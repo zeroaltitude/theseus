@@ -33,6 +33,8 @@ pub mod git_state;
 pub mod git_status;
 mod grep_budget;
 mod grep_files;
+mod grep_long;
+mod grep_rows;
 pub mod image;
 pub mod jobs;
 pub mod magic;

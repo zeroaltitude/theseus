@@ -97,7 +97,7 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
         v["approver"]
             .as_str()
             .unwrap()
-            .ends_with("(claude-sonnet-5-5)"),
+            .ends_with(&format!("({SONNET})")),
         "{v}"
     );
     let fixed = v["head"].as_str().unwrap().to_string();
@@ -125,7 +125,7 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     for want in [
         "Fixed by: fable (claude-fable-5-2)",
         "1 lines in 1 files",
-        "claude-sonnet-5-5)",
+        &format!("{SONNET})"),
     ] {
         assert!(report.contains(want), "{want}: {report}");
     }
@@ -148,7 +148,7 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     assert_eq!(second.offer_fix, None);
     let told = second.fixed.unwrap();
     assert!(
-        told.contains("claude-sonnet-5-5)") && told.contains("by fable"),
+        told.contains(&format!("{SONNET})")) && told.contains("by fable"),
         "{told}"
     );
     let verdicts = r.rows("self.review.verdict");

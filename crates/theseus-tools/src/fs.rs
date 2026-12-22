@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::fs_lines::{is_all_crlf, lf_regions, splice_lf_regions, to_crlf};
 use crate::fs_walk::{not_walked, walk_builder, walker};
-use crate::grep_files::{skipped_words, Files, Found, Search, LINE_BYTES, ONE_FILE_LINE_BYTES};
+use crate::grep_files::{files_of, Files, Found, InFile, Missed, Search};
 use crate::{
     image, parse, Access, ImageData, Media, Plan, Resource, Retry, Tool, ToolClass, ToolCtx,
     ToolFailure, ToolOutput,
@@ -1037,10 +1037,8 @@ impl Tool for Glob {
             .compile_matcher();
         let mut hits: Vec<(SystemTime, PathBuf)> = Vec::new();
         let mut scanned = 0usize;
-        for e in walker(&base, a.all, None).flatten() {
-            if !e.file_type().map(|t| t.is_file()).unwrap_or(false) {
-                continue;
-            }
+        let missed = std::rc::Rc::new(std::cell::RefCell::new(Missed::default()));
+        for e in files_of(walker(&base, a.all, None), missed.clone()) {
             scanned += 1;
             let rel = e.path().strip_prefix(&base).unwrap_or(e.path());
             if matcher.is_match(rel) {
@@ -1063,13 +1061,13 @@ impl Tool for Glob {
         // theseus-8ye): which files, where, in what order, the oldest past
         // the listing's length, and what the walk never sees.
         let left = total - shown.len();
+        let walked = format!("{}{}", not_walked(a.all), missed.borrow().words());
         let text = if shown.is_empty() {
             format!(
-                "No files match {} under {} ({} files looked at); {}.",
+                "No files match {} under {} ({} files looked at); {walked}.",
                 a.pattern,
                 base.display(),
                 scanned,
-                not_walked(a.all)
             )
         } else {
             let listed = match left {
@@ -1081,10 +1079,9 @@ impl Tool for Glob {
                 n => format!("; the {n} oldest not shown: a narrower pattern or path returns them"),
             };
             format!(
-                "{}\n[{listed} under {}, newest first{past}; {}]",
+                "{}\n[{listed} under {}, newest first{past}; {walked}]",
                 shown.join("\n"),
                 base.display(),
-                not_walked(a.all)
             )
         };
         Ok(ToolOutput {
@@ -1126,7 +1123,7 @@ impl Tool for Grep {
         "fs.grep"
     }
     fn description(&self) -> &'static str {
-        "Search file contents with a regular expression (Rust regex syntax), ripgrep-style: respects .gitignore and skips hidden files unless all is true (.git is never searched), skips binary files. output_mode: content (path:line:text, default), files (paths only), or count."
+        "Search file contents with a regular expression (Rust regex syntax), ripgrep-style: respects .gitignore and skips hidden files unless all is true (.git only as path itself), skips binary files. output_mode: content (path:line:text, default), files (paths only), or count."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -1204,7 +1201,7 @@ impl Tool for Grep {
             matcher,
             content: mode == "content",
             context: ctxl,
-            line_bytes: if one { ONE_FILE_LINE_BYTES } else { LINE_BYTES },
+            reach: ctx.cut.get().reach(),
         };
         // The files as the walk finds them, never the whole list (issue 150).
         let mut files = Files::under(&base, a.all, glob);
@@ -1215,8 +1212,13 @@ impl Tool for Grep {
         shown.unbounded = a.max_results.is_some();
         let mut hits = 0usize;
         let mut files_hit: Vec<(PathBuf, usize)> = Vec::new();
-        // Files with a line longer than a searcher holds.
-        let mut skipped: Vec<PathBuf> = Vec::new();
+        // What was not looked at whole: the walk's own misses, and the files'.
+        let walked_past = files.missed();
+        let mut missed = Missed::default();
+        // How much of the files shown may still be masked whole (`grep_rows::printed`).
+        let mut maskable = crate::grep_rows::MASKED_IN_ALL;
+        // What was told of the last file with a match, which the count reads again.
+        let mut told = InFile::default();
         let mut searched = 0usize;
         loop {
             // What the cap leaves: matching lines, or files outside a content search.
@@ -1226,29 +1228,33 @@ impl Tool for Grep {
             }
             // Past the first files, searched ahead on the free cores
             // (theseus-a60), each with what the cap left then: the same as a
-            // search with what it leaves now, unless it found more than that,
-            // or met its long line past where this one stops.
+            // search with what it leaves now, unless it found more than that.
             let Some((f, early)) = files.next(&s, left, ctx.cores.as_ref()) else {
                 break;
             };
             searched += 1;
             let cap = if s.content { left } else { usize::MAX };
             let found = match early {
-                Some(Found::Rows(_, n)) if n > cap => s.search(&mut searcher, &f, cap),
-                Some(Found::LongLine) if s.content => s.search(&mut searcher, &f, cap),
+                Some(Found::Read(r)) if r.hits > cap => s.search(&mut searcher, &f, cap),
                 Some(found) => found,
                 None => s.search(&mut searcher, &f, cap),
             };
-            match found {
-                Found::Unread | Found::Rows(_, 0) => {}
-                Found::LongLine => skipped.push(f),
-                Found::Rows(local, local_hits) => {
-                    hits += local_hits;
-                    if s.content {
-                        shown.take(&f.display().to_string(), local, ctxl > 0);
-                    }
-                    files_hit.push((f, local_hits));
+            let r = match found {
+                Found::Read(r) => r,
+                Found::Unread => {
+                    missed.unread(|| f.display().to_string());
+                    continue;
                 }
+            };
+            missed.file(&r);
+            if r.hits > 0 {
+                hits += r.hits;
+                (told.binary, told.pieces) = (r.binary, r.pieces);
+                if s.content && !shown.cut {
+                    let rows = crate::grep_rows::printed(&f, &r.rows, ctx.cut.get(), &mut maskable);
+                    shown.take(&f.display().to_string(), rows, ctxl > 0);
+                }
+                files_hit.push((f, r.hits));
             }
         }
         let capped_rows = s.content && hits >= max;
@@ -1262,7 +1268,7 @@ impl Tool for Grep {
             capped_rows,
             (files.rest(), &s),
             (hits, &files_hit),
-            &mut skipped,
+            (&mut missed, &told),
         );
         let files_total = searched + unsearched;
         let files_hit: Vec<(String, usize)> = files_hit
@@ -1307,14 +1313,16 @@ impl Tool for Grep {
         } else {
             format!("; {}", not_walked(a.all))
         };
+        // Nothing is left out unsaid (issue 151).
+        missed.add(&walked_past.borrow());
+        let walked = walked + &missed.words();
         let text = if files_hit.is_empty() {
             match one {
-                true if !skipped.is_empty() => format!(
-                    "Not searched: {} has a line longer than {} MiB. proc_run with grep reads it.",
-                    base.display(),
-                    s.line_bytes >> 20
+                true => format!(
+                    "No matches for /{}/ in {}{walked}.",
+                    a.pattern,
+                    base.display()
                 ),
-                true => format!("No matches for /{}/ in {}.", a.pattern, base.display()),
                 false => format!(
                     "No matches for /{}/; {} searched{walked}.",
                     a.pattern,
@@ -1332,7 +1340,7 @@ impl Tool for Grep {
                 _ => count(files_hit.len(), "file with matches", "files with matches"),
             };
             let line = match (capped, s.content, one) {
-                (false, _, true) => format!("[{found} in {}]", base.display()),
+                (false, _, true) => format!("[{found} in {}{walked}]", base.display()),
                 (false, true, false) => format!(
                     "[{found} in {}; {} searched{walked}]",
                     count(files_hit.len(), "file", "files"),
@@ -1375,18 +1383,12 @@ impl Tool for Grep {
             };
             closing.close(&text, line, total.as_ref())
         };
-        let text = match one {
-            true => text,
-            false => text + &skipped_words(&skipped, s.line_bytes),
-        };
         let mut meta = json!({"base": base, "files_with_matches": files_hit.len(), "matching_lines": hits, "files_scanned": scanned, "files_searched": searched, "files_total": files_total, "capped": capped});
         if s.content {
             meta["shown_lines"] = json!(shown.hits);
             meta["budget_cut"] = json!(shown.cut);
         }
-        if !skipped.is_empty() {
-            meta["files_skipped_long_line"] = json!(skipped.len());
-        }
+        missed.meta(&mut meta);
         crate::grep_budget::meta(&mut meta, total.as_ref().filter(|_| !explicit));
         Ok(ToolOutput { text, meta })
     }
@@ -1420,6 +1422,8 @@ struct ListWalk {
     total: usize,
     undescended: usize,
     first_left: Option<PathBuf>,
+    /// What could not be read (issue 151).
+    missed: Missed,
 }
 
 fn list_walk(base: &Path, all: bool, depth: usize, max_entries: usize) -> ListWalk {
@@ -1428,10 +1432,18 @@ fn list_walk(base: &Path, all: bool, depth: usize, max_entries: usize) -> ListWa
         total: 0,
         undescended: 0,
         first_left: None,
+        missed: Missed::default(),
     };
     let mut b = walk_builder(base, all, Some(depth));
     b.sort_by_file_path(|x, y| x.cmp(y));
-    for e in b.build().flatten() {
+    for e in b.build() {
+        let e = match e {
+            Ok(e) => e,
+            Err(e) => {
+                w.missed.unread(|| e.to_string());
+                continue;
+            }
+        };
         if e.path() == base {
             continue;
         }
@@ -1515,6 +1527,7 @@ impl Tool for List {
             total,
             undescended,
             first_left,
+            missed,
         } = list_walk(&base, a.all, depth, ctx.max_entries);
         let mut text = format!("{}/\n", base.display());
         for (p, is_dir, size) in &entries {
@@ -1565,10 +1578,10 @@ impl Tool for List {
                 }
             };
         let hidden = match a.all {
-            true => "",
+            true => "; .git is listed only as path itself",
             false => "; hidden and .gitignore'd entries not shown: all=true shows them",
         };
-        text.push_str(&format!("[{listed}{below}{hidden}]\n"));
+        text.push_str(&format!("[{listed}{below}{hidden}{}]\n", missed.words()));
         Ok(ToolOutput {
             text,
             meta: json!({"base": base, "entries": total, "shown": entries.len(), "depth": depth, "undescended": undescended}),

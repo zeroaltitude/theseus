@@ -26,6 +26,12 @@
 //!    which may send it on or change it) and a READ of it by a tool that is a
 //!    read follows the tool's posture, an `open` one raised to `notify` as a
 //!    read outside the roots is, and is labelled, so it is never silent.
+//!    A SEARCH (`fs.grep`, `fs.glob`, `fs.list`; `SEARCHES`) never asks for
+//!    where it looks, a secret included (issue 151; the owner, 2026-12-21
+//!    22:47: "I want no exceptions to what is searchable please, including ~
+//!    and ~/.theseus"): it is told as a read of the own text is. Only the
+//!    exits' masks stand between what it finds and the model's provider, and
+//!    they know the vault's board: a secret that is not on it can appear.
 //!    A key Theseus was given (the 1Password token file the daemon was
 //!    pointed at) is not the floor's: it is told, never asked (issue 116,
 //!    `keys`). It reads no command line: a program or a path a command's text
@@ -299,7 +305,9 @@ pub const MCP_PREFIX: &str = "mcp:";
 pub(crate) const FLOOR_STATE: &str = "Theseus's own state";
 
 /// A floor path that is a secret, after [`FLOOR_STATE`] (issue 146): a read is the harm.
-pub(crate) const SECRET_WORDS: &str = "a secret: every read and every write of it asks";
+/// A search of it is told instead (issue 151).
+pub(crate) const SECRET_WORDS: &str =
+    "a secret: every read and every write of it asks, a search is told";
 
 /// A floor path that is Theseus's own text, after [`FLOOR_STATE`] (issue 146): a write is the harm.
 pub(crate) const OWN_TEXT_WORDS: &str = "its own text: a write of it always asks, a read is told";
@@ -307,6 +315,18 @@ pub(crate) const OWN_TEXT_WORDS: &str = "its own text: a write of it always asks
 /// The label of a read of Theseus's own text (issue 146), before the floor's sentence: it runs at
 /// the tool's posture, at least a notice, and is told.
 pub(crate) const OWN_TEXT_READ: &str = "read Theseus's own text, told and not asked";
+
+/// The label of a search of a floor path that is a secret, or that holds one (issue 151), before the
+/// floor's sentence, which names the path: it runs at the tool's posture, at least a notice.
+pub(crate) const SECRET_SEARCH: &str =
+    "searched a place of Theseus's own that is or holds a secret, told and not asked";
+
+/// The setting such a search names when it raised an `open` line (issue 151).
+pub(crate) const SECRET_SEARCH_SETTING: &str = "a search of Theseus's own secrets";
+
+/// The tools that search (issue 151): no path they look in asks for approval. By their names, a closed list: an
+/// MCP server's tool is `mcp:<server>/<tool>`, so none can take one of these.
+pub(crate) const SEARCHES: [&str; 3] = ["fs.grep", "fs.glob", "fs.list"];
 
 /// The setting a read of Theseus's own text names when it raised an `open` line (issue 146).
 pub(crate) const OWN_TEXT_SETTING: &str = "a read of Theseus's own text";
@@ -350,12 +370,36 @@ struct View {
     handed: Vec<(String, PathBuf)>,
 }
 
-/// What the floor found in a call (issue 146): the first path it asks about, and the first read of
-/// Theseus's own text it tells, each in the floor's words.
+/// What the floor found in a call (issue 146): the first path it asks about, the first read of
+/// Theseus's own text it tells, and the first secret a search looks in, told too (issue 151); each
+/// in the floor's words.
 #[derive(Default)]
 struct OnFloor {
     asks: Option<String>,
     told: Option<String>,
+    searched: Option<String>,
+}
+
+/// How a call uses the paths it is given, for the floor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// One of [`SEARCHES`].
+    Search,
+    /// Another tool that is a read, by its class or the call's own.
+    Read,
+    /// A tool that is not a read.
+    Other,
+}
+
+impl Use {
+    fn of(tool: &dyn Tool, plan: &Plan) -> Self {
+        let reads = plan.class.unwrap_or(tool.class()) == theseus_tools::ToolClass::Read;
+        match reads {
+            true if SEARCHES.contains(&tool.name()) => Use::Search,
+            true => Use::Read,
+            false => Use::Other,
+        }
+    }
 }
 
 /// What a floor path of class `c` holds, in the floor's words (issue 146): the 1Password CLI's own
@@ -563,16 +607,21 @@ impl ToolPolicy {
         };
         // A read of Theseus's own text follows the posture and is told (issue 146; the owner,
         // 2026-12-21 20:11 MST): an `open` line is raised to notify, as a read outside the roots
-        // is, so it is never silent, and the label names the path. Nothing about it asks.
-        let reads = plan.class.unwrap_or(tool.class()) == theseus_tools::ToolClass::Read;
-        let own_text = self
-            .on_floor(&v, reads)
-            .told
-            .map(|said| format!("{OWN_TEXT_READ}: {said}"));
+        // is, so it is never silent, and the label names the path. Nothing about it asks. A search
+        // that looks in a secret is told the same way, in its own words (issue 151).
+        let found = self.on_floor(&v, Use::of(tool, plan));
+        let (label, setting) = match found.searched {
+            Some(_) => (SECRET_SEARCH, SECRET_SEARCH_SETTING),
+            None => (OWN_TEXT_READ, OWN_TEXT_SETTING),
+        };
+        let own_text = found
+            .searched
+            .or(found.told)
+            .map(|said| format!("{label}: {said}"));
         let now = match (&own_text, now.posture) {
             (Some(_), Posture::Open) => PostureNow {
                 posture: Posture::Notify,
-                setting: OWN_TEXT_SETTING.into(),
+                setting: setting.into(),
                 ..now
             },
             _ => now,
@@ -666,10 +715,10 @@ impl ToolPolicy {
         // call is given, and an AWS guardrail (AWS design §3.6), which asks at
         // every posture.
         // Of the floor's paths, a secret's every access and a write of Theseus's own text ask
-        // here; a read of Theseus's own text is told, after the posture (issue 146).
+        // here; a read of Theseus's own text is told, after the posture (issue 146), and so is a
+        // search of either (issue 151).
         let guardrail = plan.aws.as_ref().and_then(|a| a.guardrail.clone());
-        let reads = plan.class.unwrap_or(tool.class()) == theseus_tools::ToolClass::Read;
-        if let Some(what) = self.on_floor(v, reads).asks.or(guardrail) {
+        if let Some(what) = self.on_floor(v, Use::of(tool, plan)).asks.or(guardrail) {
             return Some(Decision {
                 floor: true,
                 ..Decision::new(
@@ -793,7 +842,7 @@ impl ToolPolicy {
     /// `bindings.toml.bak-*`). Never a command's text. What the self refusal and a self session's
     /// fail-open read (issue 116: unchanged by issue 146).
     fn floor(&self, v: &View) -> Option<String> {
-        let f = self.on_floor(v, true);
+        let f = self.on_floor(v, Use::Read);
         f.asks.or(f.told)
     }
 
@@ -857,9 +906,11 @@ impl ToolPolicy {
     /// directory, where its relative writes land and whose command line the gate does not read;
     /// a path or an argument given to a tool that is not a read, which may change it or send it
     /// on, as an upload's part or a mail's attachment does), ask; a read of Theseus's own text by a
-    /// tool that is a read (`reads`: its class, or the call's own) is told. Each the first such
-    /// path, in the floor's words, which say which kind held it.
-    fn on_floor(&self, v: &View, reads: bool) -> OnFloor {
+    /// tool that is a read (`by`: its class, or the call's own) is told, and so is a search of a
+    /// secret (issue 151). Each the first such path, in the floor's words, which say which kind
+    /// held it.
+    fn on_floor(&self, v: &View, by: Use) -> OnFloor {
+        let reads = by != Use::Other;
         let (secrets, text, keys) = self.classes();
         let class = |p: &Path| self.class_of(p, &secrets, &text, &keys);
         let mut out = OnFloor::default();
@@ -871,6 +922,9 @@ impl ToolPolicy {
             match (c, access) {
                 (Class::OwnText, Access::Read) if reads => {
                     out.told.get_or_insert(said);
+                }
+                (Class::Secret, Access::Read) if by == Use::Search => {
+                    out.searched.get_or_insert(said);
                 }
                 (Class::OwnText, Access::Read) => {
                     out.asks.get_or_insert(format!(

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::grep_files::{long_line, searcher, Search};
+use crate::grep_files::{Found, InFile, Missed, Search};
 
 /// The most characters of rows a content result shows: about 5,000 tokens at four characters a
 /// token. A 5k cap removes about half of what searches cost in the history the build read.
@@ -72,51 +72,44 @@ pub(crate) struct Total {
     pub complete: bool,
 }
 
-struct Count(usize);
-
-impl grep_searcher::Sink for Count {
-    type Error = std::io::Error;
-    fn matched(
-        &mut self,
-        _s: &grep_searcher::Searcher,
-        _m: &grep_searcher::SinkMatch<'_>,
-    ) -> Result<bool, Self::Error> {
-        self.0 += 1;
-        Ok(true)
-    }
-}
-
 /// Count the matching lines of every file in `files`, within `within`, on top of `per_file`'s, and how many files there
-/// were: those past the time are walked and not opened. A file with a line longer than a searcher holds is in
-/// `skipped`, not in the count.
+/// were: those past the time are walked and not opened. What could not be looked at whole goes to `missed`; the first
+/// file is the one the search's cap fell in, of which `told` says what the search told already.
 fn count(
     files: impl Iterator<Item = PathBuf>,
     s: &Search,
     within: Duration,
     mut per_file: Vec<(String, usize)>,
-    skipped: &mut Vec<PathBuf>,
+    (missed, told): (&mut Missed, &InFile),
 ) -> (Total, usize) {
     let t0 = Instant::now();
-    let mut searcher = searcher(s.line_bytes, 0, false);
+    let s = Search {
+        content: false,
+        ..s.clone()
+    };
+    let mut searcher = s.searcher();
     let mut hits: usize = per_file.iter().map(|(_, n)| n).sum();
     let (mut n, mut complete) = (0usize, true);
     for f in files {
         complete = complete && !(n % 16 == 0 && t0.elapsed() > within);
+        let first = n == 0;
         n += 1;
         if !complete {
             continue;
         }
-        let Ok((file, _)) = crate::fs::open_regular(&f, true) else {
-            continue;
-        };
-        let mut c = Count(0);
-        match searcher.search_file(&s.matcher, &file, &mut c) {
-            Ok(()) if c.0 > 0 => {
-                hits += c.0;
-                per_file.push((f.display().to_string(), c.0));
+        match s.search(&mut searcher, &f, usize::MAX) {
+            Found::Unread => missed.unread(|| f.display().to_string()),
+            Found::Read(mut r) => {
+                if first {
+                    r.binary &= !told.binary;
+                    r.pieces = r.pieces.saturating_sub(told.pieces);
+                }
+                missed.file(&r);
+                if r.hits > 0 {
+                    hits += r.hits;
+                    per_file.push((f.display().to_string(), r.hits));
+                }
             }
-            Err(e) if long_line(&e) => skipped.push(f),
-            _ => {}
         }
     }
     let total = Total {
@@ -137,7 +130,7 @@ pub(crate) fn total(
     capped: bool,
     (rest, s): (impl Iterator<Item = PathBuf>, &Search),
     (hits, files_hit): (usize, &[(PathBuf, usize)]),
-    skipped: &mut Vec<PathBuf>,
+    (missed, told): (&mut Missed, &InFile),
 ) -> (Option<Total>, usize) {
     let named = |f: &[(PathBuf, usize)]| -> Vec<(String, usize)> {
         f.iter()
@@ -147,7 +140,7 @@ pub(crate) fn total(
     match (shown, files_hit.split_last()) {
         (Some(_), Some(((last, _), whole))) if capped && !explicit => {
             let files = std::iter::once(last.clone()).chain(rest);
-            let (total, n) = count(files, s, COUNT_WITHIN, named(whole), skipped);
+            let (total, n) = count(files, s, COUNT_WITHIN, named(whole), (missed, told));
             (Some(total), n - 1)
         }
         (shown, _) => {

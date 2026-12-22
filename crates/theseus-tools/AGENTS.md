@@ -47,9 +47,15 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `t
   once. It waits `secs` and at most `[tools] job_wait_max_secs`, and says when it cut the ask; `why` is the plan's summary. Its
   family is `time`, which `tools_defer::family` puts in `commands`.
 - **What a search holds is bounded** (issue 150, `grep_files.rs`): `fs.grep` streams its walk, at most 4,096 files
-  listed ahead for borrowed cores, and gives each searcher's buffer a limit, 4 MiB a line over a directory and 64 MiB
-  for one named file. A file with a longer line is not searched, and the result names it (`files_skipped_long_line`
-  in the meta). Never collect the walk, and never build a searcher without `grep_files::searcher`.
+  listed ahead for borrowed cores, and gives each searcher's buffer a limit of 4 MiB. **No file is skipped for a longer
+  line** (issue 151): it is searched again in pieces that overlap by 64 KiB (`grep_long.rs`), and its match is shown cut.
+  Never collect the walk, and never build a searcher without `Search::searcher`.
+- **Nothing is left out of a search unsaid** (issue 151): the scope line names the `all` switch, a binary file searched
+  only to its first NUL byte, a link not followed, a path that could not be read, and lines searched in pieces
+  (`grep_files::Missed`, for `fs.grep`, `fs.glob` and `fs.list`).
+- **A search's rows are masked before they are cut or numbered** (`grep_rows.rs`), as `fs.read`'s are: a value that spans
+  lines is masked in its whole file (up to 2 MiB a file, 16 MiB a search), and a long line's cut falls beside a value,
+  never through it.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote

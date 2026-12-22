@@ -177,7 +177,11 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     .await;
     let req = &o.r.claude.requests()[0];
     assert_eq!(req.model, OPUS);
-    assert_eq!(req.output_config.as_ref().unwrap()["effort"], "high");
+    // Opus takes the level in a message since 5.6 (issue 149).
+    assert_eq!(
+        crate::compiler::effort::effective(req),
+        Some(crate::config::Effort::High)
+    );
     assert_eq!(
         asked(&jev),
         ["route.v24/history", "route.v24/model", "route.v24/tools"],

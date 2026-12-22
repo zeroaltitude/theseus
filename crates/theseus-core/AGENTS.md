@@ -3508,7 +3508,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `Backend::Harness`. Never block a runtime worker on a sleep or a blocking wait.
 - **The gate never refuses** and never parses what a command does. The order is the floor, the approve lists, the
   allow list, then the posture. The floor is two kinds (issue 146, `toolrun/guarded.rs`'s `Class`, one list with a
-  reason per entry): a SECRET asks for every access; Theseus's OWN TEXT asks for a write (a command's working
+  reason per entry): a SECRET asks for every access but a search (`policy::SEARCHES`, the three by name, are told
+  wherever they look: issue 151, `docs/design/search-everywhere.md`); Theseus's OWN TEXT asks for a write (a command's working
   directory and a path given to a tool that is not a read count as one) and a read of it by a read tool takes the
   posture, `open` raised to `notify` (`ToolPolicy::on_floor`); own text that holds a secret (the store holds the MCP
   sign-ins) is the secret's, and a path in a copy is also judged where it lies in the original. Every reader that

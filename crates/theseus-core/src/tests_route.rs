@@ -76,7 +76,8 @@ pub(crate) fn five_effort_levels(r: &Rig) {
 pub(crate) fn offering_flash(r: &Rig) {
     let mut p =
         (*theseus_judge::pack::retired("route.v12").expect("route.v12's file is kept")).clone();
-    p.version = 23; // the acting route pack's version (route.v24)
+    let acting = theseus_judge::pack::by_name(crate::judge::inbound::ROUTE_PACK);
+    p.version = acting.expect("the acting route pack").version;
     r.core
         .runner
         .judge

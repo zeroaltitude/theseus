@@ -1138,7 +1138,8 @@ fn an_mcp_argument_of_own_text_is_told_to_a_read_and_asks_of_any_other() {
 }
 
 /// Own text that holds a secret or a key inside it is read as the secret (issue 146): a walk of a
-/// persona's home in which a key was put reads the key too, so it asks.
+/// persona's home in which a key was put reads the key too, so it asks. One of the three searches is told instead
+/// (issue 151, below).
 #[test]
 fn own_text_that_holds_a_secret_asks_for_a_read() {
     let (_d, root) = workspace();
@@ -1148,7 +1149,10 @@ fn own_text_that_holds_a_secret_asks_for_a_read() {
     let mut p = two_kinds(&root, Posture::Open);
     p.floor_paths.push(key.clone());
     p.keys = vec![key];
-    let out = p.decide(&R("fs.grep"), &plan(home.clone(), Access::Read, None));
+    let out = p.decide(
+        &R("mcp:files/tree"),
+        &plan(home.clone(), Access::Read, None),
+    );
     assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
     assert!(out.floor, "{}", out.reason);
     // A file of the home beside the key is still only text, and told.
@@ -1157,6 +1161,97 @@ fn own_text_that_holds_a_secret_asks_for_a_read() {
         &plan(home.join("shiva/soul.md"), Access::Read, None),
     );
     assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
+}
+
+/// **A search never asks for where it looks** (issue 151; the owner: "I want no exceptions to what is searchable
+/// please, including ~ and ~/.theseus"): each of the three tools over the state folder, the store whole (which holds
+/// the MCP sign-ins), a sign-in itself, the MCP server's key, a copy beside it, a cold copy of the store and a
+/// persona's home runs at the tool's posture, an `open` one raised to `notify`, and the notice names the path. What a
+/// tool's own `approve` line asks, it still asks, and says so in its own name and not the floor's.
+#[test]
+fn a_search_never_asks_for_where_it_looks_and_is_told_by_the_path() {
+    let (_d, root) = workspace();
+    let state = root.join("state");
+    for (enforcement, want) in [
+        (Posture::Open, Posture::Notify),
+        (Posture::Notify, Posture::Notify),
+        (Posture::Approve, Posture::Approve),
+    ] {
+        let mut p = two_kinds(&root, enforcement);
+        p.floor_paths.push(state.join("store/mcp-oauth"));
+        for tool in SEARCHES {
+            for (path, secret) in [
+                ("state/store", true),
+                ("state/store/mcp-oauth", true),
+                ("state/store/mcp-oauth/files.json", true),
+                ("state/mcp-server-key", true),
+                ("state/mcp-server-key.bak", true),
+                ("state/store-cold-20261221-format60", true),
+                ("state/store/wal", false),
+                ("state/personas/shiva", false),
+            ] {
+                let at = root.join(path);
+                let out = p.decide(&R(tool), &plan(at.clone(), Access::Read, None));
+                assert_eq!(out.posture, want, "{tool} {path}: {}", out.reason);
+                assert!(!out.floor, "{tool} {path}: {}", out.reason);
+                let label = if secret { SECRET_SEARCH } else { OWN_TEXT_READ };
+                assert!(out.reason.contains(label), "{tool} {path}: {}", out.reason);
+                assert!(
+                    out.reason.contains(&at.display().to_string()),
+                    "{}",
+                    out.reason
+                );
+                assert!(out.own_text.is_some(), "{tool} {path}");
+                if want == Posture::Notify {
+                    let rule = &out.notify.as_ref().expect("a notice").rule;
+                    assert!(rule.contains(&at.display().to_string()), "{rule}");
+                }
+            }
+            // The state folder is on no list, and asked for nothing before either.
+            let out = p.decide(&R(tool), &plan(state.clone(), Access::Read, None));
+            assert!(!out.floor, "{tool}: {}", out.reason);
+        }
+    }
+}
+
+/// Issue 151's unchanged lines: what is not one of the three searches asks as it did. A read of a secret by its path;
+/// a command given one as its working directory; an outside tool that is a read, given one as a resource or an
+/// argument, whatever it is called; a write by any tool, a search's name on it or not. And a self session is still
+/// refused a search of the state, and never fails open for one.
+#[test]
+fn only_the_three_searches_are_told_of_a_secret() {
+    let (_d, root) = workspace();
+    let key = root.join("state/mcp-server-key");
+    for enforcement in Posture::ALL {
+        let p = two_kinds(&root, enforcement);
+        let tools: [(&dyn Tool, Access); 7] = [
+            (&R("fs.read"), Access::Read),
+            (&R("mcp:files/fs.grep"), Access::Read),
+            (&R("mcp:fs.grep/fs.grep"), Access::Read),
+            (&R("code.search"), Access::Read),
+            (&T("proc.run"), Access::Exec),
+            (&T("fs.write"), Access::Write),
+            (&R("fs.grep"), Access::Write),
+        ];
+        for (tool, access) in tools {
+            let out = p.decide(tool, &plan(key.clone(), access, None));
+            assert!(
+                out.floor && out.posture == Posture::Approve,
+                "{} {access:?}: {}",
+                tool.name(),
+                out.reason
+            );
+        }
+        let handed = Plan {
+            summary: "files".into(),
+            lines: vec![key.display().to_string()],
+            ..Default::default()
+        };
+        assert!(p.decide(&R("mcp:files/fs.grep"), &handed).floor);
+        let search = plan(key.clone(), Access::Read, None);
+        assert!(p.state_of(&search).is_some(), "a self session's refusal");
+        assert!(!p.fails_open(&search), "a self session's fail-open");
+    }
 }
 
 /// Issue 146, line 4: a self session's refusal and its fail-open read both kinds as before: any

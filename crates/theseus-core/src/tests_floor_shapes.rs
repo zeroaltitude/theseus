@@ -217,6 +217,74 @@ async fn the_file_tools_still_hold_a_floor_path() {
     }
 }
 
+/// **No place is an exception to a search** (issue 151; the owner: "I want no exceptions to what is searchable please,
+/// including ~ and ~/.theseus"). Over the floor a real config makes: each of its paths, secrets and own text alike, the
+/// state folder whole and the home folder, given to each of the three searches, waits for no approval at an `open` or a
+/// `notify` line, and a floor path is told by name. The same paths read or written another way ask as they did: a
+/// secret's `fs.read`, every `fs.write`, a command run there. And a self session is still refused each.
+#[tokio::test]
+async fn no_floor_path_is_an_exception_to_a_search() {
+    for e in [Posture::Open, Posture::Notify] {
+        let r = own_files(e, |_, _, _| vec![]);
+        let policy = &r.core.tools.policy;
+        let (secrets, text, keys) = policy.classes();
+        assert!(secrets.len() > 3 && text.len() > 3, "{secrets:?} {text:?}");
+        let state = r.core.cfg.state_dir();
+        let home = std::path::PathBuf::from("~");
+        let floor = secrets.iter().chain(&text).chain(&keys);
+        let places = floor
+            .map(|p| (p, true))
+            .chain([(&state, false), (&home, false)]);
+        for (path, on_floor) in places {
+            let p = path.to_string_lossy().into_owned();
+            for (tool, input) in [
+                (
+                    "fs.grep",
+                    json!({"pattern": "owner", "path": &p, "all": true}),
+                ),
+                ("fs.glob", json!({"pattern": "**/*", "path": &p})),
+                ("fs.list", json!({"path": &p})),
+            ] {
+                let (d, fails_open) = decision(&r, tool, input, None);
+                assert!(
+                    !d.floor && d.posture < Posture::Approve,
+                    "{tool} {p}: {}",
+                    d.reason
+                );
+                if on_floor {
+                    assert_eq!(d.posture, Posture::Notify, "{tool} {p}: {}", d.reason);
+                    let n = d.notify.expect("a notice");
+                    let named = n.rule.contains(&p) || keys.contains(path);
+                    assert!(named, "{tool} {p}: {}", n.rule);
+                    assert!(!fails_open || keys.contains(path), "{tool} {p}");
+                }
+            }
+        }
+        for path in &secrets {
+            let p = path.to_string_lossy().into_owned();
+            let (d, _) = decision(&r, "fs.read", json!({"path": &p}), None);
+            assert!(
+                d.floor && d.posture == Posture::Approve,
+                "{p}: {}",
+                d.reason
+            );
+        }
+        for path in secrets.iter().chain(&text) {
+            let p = path.to_string_lossy().into_owned();
+            let write = json!({"path": &p, "content": "x\n"});
+            let run = json!({"argv": ["ls"], "cwd": &p});
+            for (tool, input) in [("fs.write", write), ("proc.run", run)] {
+                let (d, _) = decision(&r, tool, input, None);
+                assert!(
+                    d.floor && d.posture == Posture::Approve,
+                    "{tool} {p}: {}",
+                    d.reason
+                );
+            }
+        }
+    }
+}
+
 /// An MCP call's arguments are typed values: a string of them that IS a
 /// floored path, whole, holds the call, at any depth, as a file tool's path
 /// does (the floor reviewer's F1, 2026-11-10: an MCP tool's plan carried no

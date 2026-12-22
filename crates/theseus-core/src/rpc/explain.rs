@@ -434,8 +434,8 @@ fn argvs(list: &[Vec<String>]) -> Vec<String> {
 
 /// The floor's conditions (issue 146): its secrets ask for every access, and Theseus's own text for a write; a read
 /// of the own text follows the posture and is told; a key Theseus was given is told (issue 116). An AWS call's
-/// guardrail (`aws`) is the floor's too.
-fn floor_conditions(core: &Core, aws: bool, out: &mut Vec<ExplainCondition>) {
+/// guardrail (`aws`) is the floor's too. A search (`policy::SEARCHES`) asks for none of them: it is told (issue 151).
+fn floor_conditions(core: &Core, tool: &str, aws: bool, out: &mut Vec<ExplainCondition>) {
     // The floor's two kinds (issue 146): its secrets ask for every access, and Theseus's own text
     // for a write; a read of the own text follows the posture and is told.
     // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it, each path with the reason its
@@ -452,6 +452,18 @@ fn floor_conditions(core: &Core, aws: bool, out: &mut Vec<ExplainCondition>) {
             .collect()
     };
     let mut floor = with_why(&secrets);
+    if crate::policy::SEARCHES.contains(&tool) {
+        floor.extend(with_why(&text));
+        out.push(cond(
+            "floor: searched",
+            "the path it looks in is one of Theseus's secrets, holds one, or is Theseus's own text: a \
+             search follows the tool's posture and is told, never asked for where it looks (an open \
+             line is raised to notify)",
+            floor,
+            "notify",
+        ));
+        return key_condition(&keys, out);
+    }
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
     }
@@ -473,12 +485,16 @@ fn floor_conditions(core: &Core, aws: bool, out: &mut Vec<ExplainCondition>) {
         with_why(&text),
         "approve",
     ));
-    // A key Theseus was given is told, never asked (issue 116).
+    key_condition(&keys, out);
+}
+
+/// A key Theseus was given is told, never asked (issue 116).
+fn key_condition(keys: &[PathBuf], out: &mut Vec<ExplainCondition>) {
     if !keys.is_empty() {
         out.push(cond(
             "key",
             "a path it is given is a key Theseus was given: told by its name, never asked",
-            shown(&keys),
+            shown(keys),
             "notify",
         ));
     }
@@ -523,7 +539,7 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
         ));
     }
     let aws = name.starts_with("aws.");
-    floor_conditions(core, aws, &mut out);
+    floor_conditions(core, name, aws, &mut out);
     if tool.class() != ToolClass::Write || argv {
         out.push(cond(
             "outside_roots",

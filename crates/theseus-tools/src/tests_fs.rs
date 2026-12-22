@@ -595,7 +595,7 @@ fn a_globs_result_says_its_scope_and_the_oldest_it_left_out() {
     assert!(
         all.text.ends_with(&format!(
             "\n[5 files matching *.txt under {base}, newest first; hidden files and \
-             .gitignore'd paths are not searched]"
+             .gitignore'd paths are not searched: all=true searches them]"
         )),
         "{}",
         all.text
@@ -607,7 +607,7 @@ fn a_globs_result_says_its_scope_and_the_oldest_it_left_out() {
         none.text,
         format!(
             "No files match .lantern* under {base} (5 files looked at); hidden files and \
-             .gitignore'd paths are not searched."
+             .gitignore'd paths are not searched: all=true searches them."
         )
     );
 }
@@ -622,7 +622,7 @@ fn a_greps_result_says_its_scope_and_where_the_cap_stopped_it() {
     lantern_logs(&d);
     let base = d.path().display().to_string();
     let c = ctx(&d);
-    let walked = "hidden files and .gitignore'd paths are not searched";
+    let walked = "hidden files and .gitignore'd paths are not searched: all=true searches them";
     let grep = |input: Value| Grep.run(&input, &c).unwrap();
     let last = |t: &str| t.lines().last().unwrap().to_string();
     let full = grep(json!({"pattern": "wick"}));
@@ -739,7 +739,7 @@ fn a_listings_result_says_its_scope_and_what_it_left_out() {
         .unwrap();
     assert_eq!(
         every.text.lines().last().unwrap(),
-        format!("[10 entries under {base} to depth 6]")
+        format!("[10 entries under {base} to depth 6; .git is listed only as path itself]")
     );
 }
 

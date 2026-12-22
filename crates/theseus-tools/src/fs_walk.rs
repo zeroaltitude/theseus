@@ -34,11 +34,13 @@ pub(crate) fn walker(base: &Path, all: bool, max_depth: Option<usize>) -> ignore
 /// What `fs.glob` and `fs.grep` never walk, which their results state as part
 /// of their scope (Appendix F's rule, theseus-8ye): an empty or narrow result
 /// must not read as "there is none".
-pub(crate) const NOT_WALKED: &str = "hidden files and .gitignore'd paths are not searched";
+pub(crate) const NOT_WALKED: &str =
+    "hidden files and .gitignore'd paths are not searched: all=true searches them";
 
-/// The same, for a call that gave `all`: only VCS internals are left out.
+/// The same, for a call that gave `all`: only VCS internals are left out, and a call that names them reads them (the
+/// walk's filter is not asked of its own root).
 pub(crate) const NOT_WALKED_ALL: &str =
-    "hidden and .gitignore'd paths included; .git is never searched";
+    "hidden and .gitignore'd paths included; .git is searched only as path itself";
 
 pub(crate) fn not_walked(all: bool) -> &'static str {
     match all {

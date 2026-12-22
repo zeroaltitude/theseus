@@ -211,7 +211,6 @@ max_loops = 40
 # provider = "openai"
 # model = "gpt-6.3-astra"
 # thinking_display = "summarized"
-# max_loops = 40
 
 # gpt-oss-120b on Cerebras: route.v24's `gpt_oss` option, for quick replies that need no tool, no picture and
 # no judgement, where the fastest answer matters. $0.35 in and $0.75 out per million tokens, a cache hit
