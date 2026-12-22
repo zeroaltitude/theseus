@@ -345,6 +345,7 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
         let store = state.join(name);
         let spool = crate::rpc::spool_dir(&store);
         let index = crate::tender::index_dir(&store);
+        let sign_ins = crate::mcp::oauth::dir(&store);
         put(
             store,
             OwnText,
@@ -360,7 +361,7 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
         // client secret. A secret in the history's own directory: the gate classes a secret first, and a read of
         // the store as a whole, which reads this too, asks (review r1 of build 270, finding 1).
         put(
-            crate::mcp::oauth::dir(&store),
+            sign_ins,
             Secret,
             "an MCP server's kept sign-in: its tokens and its client secret",
         );
