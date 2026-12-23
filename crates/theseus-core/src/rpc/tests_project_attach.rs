@@ -476,6 +476,7 @@ async fn a_pin_files_a_task_and_a_channel_changes_nothing_else() {
         });
     let mut desk = who(Surface::Discord, None, Some(("42", Some("9"))));
     desk.discord.as_mut().unwrap().channel_id = "78".into();
+    turn(&r.core, &sid, "good morning").await;
     r.model
         .hold_tasks
         .store(true, std::sync::atomic::Ordering::SeqCst);

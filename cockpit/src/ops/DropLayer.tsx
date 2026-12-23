@@ -34,9 +34,10 @@ export function useDragDrop(targetOf: (key: string) => DropTarget | null, tray: 
   const [asking, setAsking] = useState<{ src: DragItem; t: DropTarget; method: string; params: Record<string, string>; words: string } | null>(null)
   const targetIn = (el: Element | null) => { const k = el?.closest('[data-drop]')?.getAttribute('data-drop'); return k ? targetOf(k) : null }
 
-  const run = async (src: DragItem, method: string, params: Record<string, string>, words: string) => {
+  const run = async (src: DragItem, method: string, given: Record<string, string>, words: string) => {
     const now = method === 'project.attach' ? await filed.current : null
-    const r = await send('drop', method, now ? { ...params, was: seenOf(now) } : params)
+    const params = now ? { ...given, was: seenOf(now) } : given
+    const r = await send('drop', method, params)
     const note = !r.ok ? undefined : method === 'task.rehome' ? (r.result as TaskRehomeResult | undefined)?.note : (r.result as ProjectAttachResult | undefined)?.said
     onResults([{ id: src.id, key: `${src.id}:drop`, label: words, ok: r.ok, words: r.ok ? note ?? 'done' : r.words }])
     void settle()
