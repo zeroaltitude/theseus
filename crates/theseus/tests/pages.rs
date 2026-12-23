@@ -160,6 +160,49 @@ fn watch_interactive_without_a_session_asks_for_one_page_of_one() {
     assert_eq!(lists.first(), Some(&json!({"n": 1})), "{}", r.stderr);
 }
 
+/// What is shown without being asked for (issue 166).
+const NOW: [&str; 6] = [
+    "needs_you",
+    "in_flight",
+    "open",
+    "scheduled",
+    "paused",
+    "conversation",
+];
+
+/// `--show` lists drawers in place of what is now, and its footer keeps them; as data the list is whole unless a drawer is
+/// named, and a word that names none is refused with the names.
+#[test]
+fn sessions_show_lists_a_drawer_in_place_of_what_is_now() {
+    let list = || {
+        let page = json!({"sessions": [session(S)], "older": 9});
+        vec![("session.list", vec![page])]
+    };
+    let r = run(&["sessions", "--show", "agents,quiet"], list());
+    let asked = params_of(&r, "session.list");
+    assert_eq!(
+        asked,
+        vec![json!({"n": 50, "shelves": ["agents", "quiet"]})],
+        "{}",
+        r.stderr
+    );
+    let next = "theseus sessions --show agents,quiet --before 9";
+    assert!(r.stdout.contains(next), "{}", r.stdout);
+    let r = run(&["--json", "sessions"], list());
+    assert_eq!(
+        params_of(&r, "session.list"),
+        vec![json!({"n": 50})],
+        "{}",
+        r.stderr
+    );
+    let r = run(&["sessions", "--show", "open"], list());
+    assert!(
+        r.stderr.contains("the drawers are done, failed"),
+        "{}",
+        r.stderr
+    );
+}
+
 #[test]
 fn sessions_prints_the_newest_page_and_names_how_to_see_more() {
     let r = run(
@@ -171,7 +214,7 @@ fn sessions_prints_the_newest_page_and_names_how_to_see_more() {
     );
     assert_eq!(
         params_of(&r, "session.list"),
-        vec![json!({"n": 50})],
+        vec![json!({"n": 50, "shelves": NOW})],
         "{}",
         r.stderr
     );
@@ -199,14 +242,14 @@ fn sessions_before_and_n_page_back_and_all_asks_for_every_session() {
     let r = run(&["sessions", "--before", "77", "-n", "3"], list());
     assert_eq!(
         params_of(&r, "session.list"),
-        vec![json!({"n": 3, "before": 77})],
+        vec![json!({"n": 3, "before": 77, "shelves": NOW})],
         "{}",
         r.stderr
     );
     let r = run(&["sessions", "list", "--before", "5"], list());
     assert_eq!(
         params_of(&r, "session.list"),
-        vec![json!({"n": 50, "before": 5})],
+        vec![json!({"n": 50, "before": 5, "shelves": NOW})],
         "{}",
         r.stderr
     );

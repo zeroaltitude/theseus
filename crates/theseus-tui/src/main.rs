@@ -13,6 +13,7 @@ mod card;
 mod chat;
 mod clear;
 mod detail;
+mod drawers;
 mod follow;
 mod glyph;
 mod held;

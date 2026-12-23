@@ -10,6 +10,7 @@ use crate::panels::Drawn;
 use crate::work::{Facts, Work};
 use theseus_client::names;
 use theseus_protocol::work::kinds::Kind;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{
     Attention, ConfirmRequest, ConfirmResolved, ExecutionView, ExecutionsWatchResult, Level,
     PendingConfirm, SessionInfo, SessionKind,
@@ -48,8 +49,8 @@ pub struct Board {
     pub work: Work,
     /// The ended panels whose roles show (`panels.rs`).
     pub(crate) open_panels: HashSet<String>,
-    /// Only the owner's own rows show (`O`).
-    pub own_only: bool,
+    /// The drawers that are open (`O`, issue 166): none, and the list shows what matters now.
+    pub open: std::collections::BTreeSet<Shelf>,
 }
 
 /// One row of the sidebar.
@@ -504,7 +505,12 @@ impl Board {
 
     fn rows_of(&self, only: Only, text: &str, done: &dyn Fn(&ExecutionView) -> bool) -> Vec<Row> {
         let text = text.trim().to_lowercase();
-        let hidden = self.hidden();
+        // `d` opens Done for as long as it is on; a search looks in every drawer.
+        let hidden = match only {
+            Only::Done => self.hidden_with(&[Shelf::Done, Shelf::Dismissed].into()),
+            _ if !text.is_empty() => HashSet::new(),
+            _ => self.hidden(),
+        };
         if only != Only::All || !text.is_empty() {
             let mut flat: Vec<&ExecutionView> = self
                 .views
@@ -527,10 +533,18 @@ impl Board {
             // A panel with a row that matches shows whole: a role that reported stays beside the one at work.
             let mut d = self.drawn(done);
             let mut out = Vec::new();
+            // Each find of a search says which drawer it is in.
+            let find = |v: &ExecutionView, row: &mut Row| {
+                if let Some(s) = self.shelf(v).filter(|s| !text.is_empty() && !s.is_now()) {
+                    row.label = format!("{} · in {}", row.label, s.name());
+                }
+            };
             for v in flat {
                 let at = d.of.get(&v.session_id).copied();
                 let Some(n) = at.filter(|_| only != Only::Cleared) else {
-                    out.push(self.row(v, 0, true, done(v), 0));
+                    let mut row = self.row(v, 0, true, done(v), 0);
+                    find(v, &mut row);
+                    out.push(row);
                     continue;
                 };
                 if d.told.insert(n) {
@@ -732,15 +746,50 @@ impl Board {
     /// shows with the rows above it (a task under a cleared conversation that
     /// asks brings the conversation back into the tree).
     pub fn hidden(&self) -> HashSet<&str> {
+        self.hidden_with(&self.open)
+    }
+
+    /// Where `v` is listed, as the daemon says it.
+    pub fn shelf(&self, v: &ExecutionView) -> Option<Shelf> {
+        let by_work = || (self.work.of_session(&v.session_id)).and_then(|w| w.shelf);
+        let by_info = || self.info(&v.session_id).and_then(|i| i.shelf);
+        v.shelf.or_else(by_work).or_else(by_info)
+    }
+
+    /// Whether the list shows `v` with these drawers open: with none, what is now; what needs the owner always; and one the
+    /// daemon has not placed is never hidden.
+    fn shows(&self, v: &ExecutionView, open: &std::collections::BTreeSet<Shelf>) -> bool {
+        self.shelf(v).is_none_or(|s| {
+            s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && s.is_now())
+        })
+    }
+
+    /// Whether `v` keeps the rows above it in the list with it.
+    fn kept(&self, v: &ExecutionView, open: &std::collections::BTreeSet<Shelf>) -> bool {
+        let works = matches!(v.attention.level, Level::NeedsYou | Level::Working);
+        (works || self.paused(&v.session_id)) && self.shows(v, open)
+    }
+
+    /// How many are in each drawer.
+    pub fn drawers(&self) -> Vec<(Shelf, usize)> {
+        let of = |d: &Shelf| {
+            self.views
+                .values()
+                .filter(|v| self.shelf(v) == Some(*d))
+                .count()
+        };
+        (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
+            .map(|d| (d, of(&d)))
+            .collect()
+    }
+
+    fn hidden_with(&self, open: &std::collections::BTreeSet<Shelf>) -> HashSet<&str> {
         fn up(v: &ExecutionView) -> Option<&str> {
             v.parent_session_id.as_deref()
         }
         let mut kept: HashSet<&str> = HashSet::new();
         for v in self.views.values() {
-            if matches!(v.attention.level, Level::NeedsYou | Level::Working)
-                && !(self.own_only && self.others(v) && v.attention.level == Level::Working)
-                || self.paused(&v.session_id)
-            {
+            if self.kept(v, open) {
                 kept.insert(v.session_id.as_str());
                 let mut at = up(v);
                 for _ in 0..MAX_DEPTH {
@@ -755,8 +804,12 @@ impl Board {
             if kept.contains(v.session_id.as_str()) {
                 continue;
             }
-            if self.own_only && self.others(v) {
+            if !self.shows(v, open) {
                 hidden.insert(v.session_id.as_str());
+                continue;
+            }
+            // An open drawer shows what is in it, reviewed or not.
+            if !open.is_empty() {
                 continue;
             }
             let mut at = Some(v);

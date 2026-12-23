@@ -182,38 +182,66 @@ fn a_paused_or_failed_task_under_a_folded_row_is_in_the_list() {
     }
 }
 
-/// `O` leaves out an agent's rows, and never one that waits for the owner.
+/// The list shows what is now; an agent's row and a quiet one are in their drawers, which `O` opens by number and `0` closes;
+/// a row that waits for the owner and one he paused show whatever is open.
 #[test]
 fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {
     let mut app = app();
-    let by = json!({"by": "agent", "name": "claude", "others": true});
-    tell(
-        &mut app,
-        conv(1, "ses_mine01", "waiting", input(), 0.1),
-        json!({"state": "ready"}),
-    );
-    for (n, sid) in [(2, "ses_agen01"), (3, "ses_agen02")] {
-        tell(
-            &mut app,
-            conv(n, sid, "waiting", input(), 0.1),
-            json!({"state": "ready", "started": by}),
-        );
+    let shelved = |mut v: theseus_protocol::ExecutionView, s: &str| {
+        v.shelf = serde_json::from_value(json!(s)).unwrap();
+        v
+    };
+    for (n, sid, shelf) in [
+        (1, "ses_mine01", "conversation"),
+        (2, "ses_agen01", "agents"),
+        (3, "ses_quie01", "quiet"),
+        (4, "ses_unsaid", ""),
+    ] {
+        let mut v = conv(n, sid, "waiting", input(), 0.1);
+        if !shelf.is_empty() {
+            v = shelved(v, shelf);
+        }
+        tell(&mut app, v, json!({"state": "ready"}));
     }
-    tell(
-        &mut app,
-        task(4, "ses_fail01", "ses_agen02", "failed", 0.1),
-        json!({"started": by}),
+    let failed = task(5, "ses_fail01", "ses_agen01", "failed", 0.1);
+    tell(&mut app, shelved(failed, "needs_you"), json!({}));
+    let ids = |app: &App| -> Vec<String> { app.rows().into_iter().map(|r| r.session_id).collect() };
+    let shows = |app: &App, want: &[&str]| {
+        for id in [
+            "ses_mine01",
+            "ses_agen01",
+            "ses_quie01",
+            "ses_unsaid",
+            "ses_fail01",
+        ] {
+            assert_eq!(
+                ids(app).iter().any(|x| x == id),
+                want.contains(&id),
+                "{id} in {:?}",
+                ids(app)
+            );
+        }
+    };
+    // Its agent's conversation is above the failure, so it shows with it.
+    shows(
+        &app,
+        &["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"],
     );
-    // One he paused himself is his to let go on.
-    let mut held = task(5, "ses_held01", "ses_agen02", "waiting", 0.1);
-    held.attention.level = theseus_protocol::Level::Idle;
-    tell(&mut app, held, json!({"started": by, "paused": true}));
-    app.board.own_only = true;
-    let ids: Vec<String> = app.rows().into_iter().map(|r| r.session_id).collect();
-    let has = |id: &str| ids.iter().any(|x| x == id);
+    app.key(KeyEvent::from(KeyCode::Char('O')));
     assert!(
-        has("ses_mine01") && has("ses_fail01") && has("ses_held01") && !has("ses_agen01"),
-        "{ids:?}"
+        app.drawer_words().contains("5 Agents 1 · 6 Quiet 1"),
+        "{}",
+        app.drawer_words()
+    );
+    app.key(KeyEvent::from(KeyCode::Char('6')));
+    shows(
+        &app,
+        &["ses_agen01", "ses_quie01", "ses_unsaid", "ses_fail01"],
+    );
+    app.key(KeyEvent::from(KeyCode::Char('0')));
+    shows(
+        &app,
+        &["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"],
     );
 }
 

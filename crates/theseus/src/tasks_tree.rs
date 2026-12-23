@@ -16,6 +16,7 @@ use theseus_client::render::task_history;
 use theseus_client::render::task_tree;
 use theseus_client::render::time::local_day_at;
 use theseus_client::Conn;
+use theseus_protocol::work::shelf::{self, Shelf};
 use theseus_protocol::work::WorkView;
 use theseus_protocol::{
     method, notify, Message, TaskListParams, TaskListResult, WorkWatchParams, WorkWatchResult,
@@ -57,6 +58,10 @@ pub struct TasksArgs {
     /// its brief or its report's first line.
     #[arg(value_name = "QUERY", conflicts_with_all = ["watch", "graph"])]
     pub query: Vec<String>,
+    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `dropped`, `agents`, several with
+    /// commas.
+    #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = crate::pages::drawer, conflicts_with_all = ["watch", "graph", "ended"])]
+    pub show: Vec<Shelf>,
 }
 
 /// How many tasks the history list shows unless `--limit` says.
@@ -65,7 +70,7 @@ const HISTORY_LIMIT: u32 = 50;
 impl TasksArgs {
     /// Whether this is a search of the store, not the board.
     fn history(&self) -> bool {
-        self.ended || self.since.is_some() || !self.query.is_empty()
+        self.ended || self.since.is_some() || !self.query.is_empty() || !self.show.is_empty()
     }
 }
 
@@ -85,7 +90,8 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
             .map(|s| task_history::since_ms(s, now))
             .transpose()?,
         query: (!a.query.is_empty()).then(|| a.query.join(" ")),
-        limit: Some(a.limit.unwrap_or(HISTORY_LIMIT)),
+        // A drawer is picked here, from every task.
+        limit: (a.show.is_empty()).then(|| a.limit.unwrap_or(HISTORY_LIMIT)),
         ..Default::default()
     };
     let v = conn
@@ -95,10 +101,18 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         println!("{}", serde_json::json!({"result": v}));
         return Ok(());
     }
-    let r: TaskListResult = serde_json::from_value(v)?;
-    let what = if a.ended { "ended tasks" } else { "tasks" };
+    let mut r: TaskListResult = serde_json::from_value(v)?;
+    let mut what = if a.ended { "ended tasks" } else { "tasks" }.to_string();
+    if !a.show.is_empty() {
+        r.tasks
+            .retain(|t| t.shelf.is_some_and(|s| a.show.contains(&s)));
+        r.tasks.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+        r.tasks.truncate(a.limit.unwrap_or(HISTORY_LIMIT) as usize);
+        let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
+        what = format!("tasks in {}", names.join(", "));
+    }
     let width = theseus_client::render::style::terminal_width();
-    for l in task_history::lines(&r, now, width, what) {
+    for l in task_history::lines(&r, now, width, &what) {
         println!("{l}");
     }
     Ok(())
@@ -218,10 +232,22 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
 /// The snapshot, drawn at the terminal's width.
 async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     let now = theseus_protocol::now_unix_ms();
-    let mut lines = board::lines(snap, now, theseus_client::render::style::terminal_width());
+    // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
+    let mut now_only = snap.clone();
+    now_only.views = shelf::drawn(&snap.views, &[]);
+    let away = snap
+        .views
+        .iter()
+        .filter(|v| v.parent.is_none() && !now_only.views.iter().any(|x| x.id == v.id));
+    let away = away.filter(|v| v.shelf == Some(Shelf::Agents)).count();
+    let width = theseus_client::render::style::terminal_width();
+    let mut lines = board::lines(&now_only, now, width);
     // A board with nothing on it says what ended today, so a finished task is not lost.
     if lines == ["no tasks"] {
         lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
+    }
+    if away > 0 {
+        lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
     for l in lines {
         println!("{l}");

@@ -143,8 +143,12 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
     if app.only != Only::All {
         left.push_str(&format!(" · only {}", app.only.word()));
     }
-    if app.board.own_only {
-        left.push_str(" · only yours");
+    if !app.board.open.is_empty() {
+        let names: Vec<&str> = app.board.open.iter().map(|s| s.name()).collect();
+        left.push_str(&format!(" · showing {}", names.join(", ")));
+    }
+    if let n @ 1.. = app.put_away() {
+        left.push_str(&format!(" · {n} in drawers (O)"));
     }
     if !app.filter.is_empty() {
         left.push_str(&format!(" · /{}", app.filter));
@@ -700,6 +704,17 @@ fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
         }
         return Some((area.x + x, area.y));
     }
+    if app.mode == Mode::Drawers {
+        let room = area.width.saturating_sub(1) as usize;
+        buf.set_stringn(
+            area.x + 1,
+            area.y,
+            app.drawer_words(),
+            room,
+            Style::default(),
+        );
+        return None;
+    }
     if let Some(words) = app.armed_words() {
         buf.set_stringn(
             area.x + 1,
@@ -778,7 +793,7 @@ fn help(area: Rect, buf: &mut Buffer) {
         " / text     filter by text (enter keeps it, esc clears)",
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
         " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
-        " O          only what you started yourself, or everything",
+        " O          the drawers: done, failed, dismissed, dropped, agents, quiet, each by its number; 0 is back to now",
         " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
         " L          what Theseus changed about itself (esc closes)",
         " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",
