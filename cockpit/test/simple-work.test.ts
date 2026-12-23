@@ -4,13 +4,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, lastWeek, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
+import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
 const MIN = 60_000
 const DAY = 86_400_000
-const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views })
+const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, now: NOW })
 const world = made(NOW)
 const book = read(world)
 const tide = world.shows.tsk_tide
@@ -222,7 +223,7 @@ test('a panel stands once in a list, by its newest role', () => {
 })
 
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
-  assert.deepEqual(waitingOf(book).map((e) => e.id), ['ses_paper'])
+  assert.deepEqual(waitingOf(book).map((e) => e.id), ['tsk_frameit', 'ses_paper'])
   assert.ok(workingOf(book).length >= 2)
   const loose = looseOf(book, world.records, world.apart).map((e) => e.id)
   assert.ok(loose.includes('ses_rope') && loose.includes('tsk_compass'))
@@ -249,7 +250,40 @@ test('a change proposed to a record whose run is at work waits for the owner too
   const m = w.done()
   m.records[0].proposal = { by: 'ses_other' } as never
   const b = read(m)
-  assert.deepEqual(waitingOf(b).map((e) => [e.id, e.stand, e.change]), [['ses_t', 'working', true]])
+  assert.deepEqual(waitingOf(b).map((e) => [e.id, e.stand, e.waits]), [['ses_t', 'working', 'a change to it waits for your yes']])
+})
+
+test('Work and Ops say the same waits and the same works: each case of a run and its task', () => {
+  const both = (m: Made) => {
+    const kept = new Set(m.apart)
+    const o = workSetOf({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW })
+    const b = read(m)
+    return { ops: [o.queue.length + o.waiting.length, o.liveGroups.length + o.flight.length], work: [waitingOf(b).length, panelsOnce(workingOf(b), b).length] }
+  }
+  const all = both(made(NOW))
+  assert.deepEqual(all.work, all.ops, 'the made-up day')
+  for (const [state, record, dismissed] of [['complete', 'blocked'], ['blocked', 'blocked'], ['blocked', 'blocked', true], ['failed', 'blocked', true], ['failed', 'failed', true], ['running', 'in_progress'], ['complete', 'done'], ['complete', 'waiting_human'], ['budget_exhausted', 'blocked', true]] as const) {
+    const w = new World(NOW)
+    w.task('t', 'Paint the buoy', { state, cost: 1, ago: MIN, record: { state: record } })
+    const m = w.done()
+    const badly = state === 'blocked' || state === 'budget_exhausted'
+    for (const v of m.views) Object.assign(v, badly ? { state: 'needs_you', report: { outcome: state } } : {}, badly || dismissed ? { dismissed, attention: { level: dismissed ? 'ready' : 'needs_you', label: 'ended', since_ms: NOW } } : {})
+    if (dismissed) for (const t of m.tasks) t.attention = { level: 'ready', label: 'ended', since_ms: NOW }
+    const n = both(m)
+    assert.deepEqual(n.work, n.ops, `${state}, its task ${record}${dismissed ? ', dismissed' : ''}`)
+  }
+})
+
+test('a task that was begun works while someone works on it, and is paused when no one does', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Harbour lights', { kind: 'project', state: 'in_progress' })
+  const a = w.record('a', 'Rig the lamp', { parent: p, state: 'in_progress' })
+  w.record('left', 'Oil the hinge', { parent: p, state: 'in_progress' })
+  w.task('t', 'Cut the wick', { state: 'running', cost: 0, ago: MIN, record: { parent: a } })
+  const b = read(w.done())
+  assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'paused', 'working'])
+  assert.equal(b.byId.get('tsk_left')!.line, 'begun, and nobody works on it now')
+  assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
 })
 
 test('a milestone or a project that waits for the owner is told among what waits', () => {

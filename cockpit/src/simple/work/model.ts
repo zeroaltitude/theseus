@@ -4,6 +4,7 @@
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
 import type { ProjectInfo, ProjectShowResult, ProjectTask, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
 import type { Kind } from '../../lib/kinds.ts'
+import { bucketOf } from '../../ops/state.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
 
 /** How a piece of work stands, and the shape and tone that say it (`parts.tsx`). */
@@ -38,8 +39,10 @@ export interface Entry {
   view?: WorkView
   /** The project it is filed under now: its record's place in the tree, else the one it was started for. */
   project?: string
-  /** A change to it waits for the owner's yes, whatever the work itself is doing. */
-  change?: boolean
+  /** A task's worker: the run or the conversation that holds it. */
+  by?: string
+  /** What of it waits for the owner whatever its run is doing: a change to say yes to, or a task marked blocked. */
+  waits?: string
   /** What it says for itself: what it is doing, waits for or came to. One line. */
   line?: string
   starter: Starter
@@ -66,7 +69,7 @@ export interface Book {
   panelOf: ReadonlyMap<string, PanelGroup<PanelTask & { entry: Entry }>>
 }
 
-const ENDED: Readonly<Record<string, Stand>> = { complete: 'done', done: 'done', failed: 'failed', budget_exhausted: 'failed', expired: 'failed', cancelled: 'stopped' }
+const ENDED: Readonly<Record<string, Stand>> = { complete: 'done', done: 'done', failed: 'failed', blocked: 'failed', budget_exhausted: 'failed', expired: 'failed', cancelled: 'stopped' }
 const RECORD: Readonly<Record<string, Stand>> = {
   proposed: 'proposed', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
@@ -95,6 +98,8 @@ const starterOf = (t: TaskInfo | undefined, v: WorkView | undefined, r: TaskReco
 
 /** What a pending change to a record says. */
 export const CHANGE = 'a change to it waits for your yes'
+/** What a record says waits for a person. Ops lists the same under "Needs you", also when its run has ended. */
+const waitsOf = (r: TaskRecord): string | undefined => (r.proposal ? CHANGE : r.state === 'blocked' ? 'it is marked blocked' : r.state === 'waiting_human' ? 'it is marked as waiting for a person' : undefined)
 
 const first = (s: string | undefined): string | undefined => s?.split('\n', 1)[0].trim() || undefined
 
@@ -114,10 +119,11 @@ export interface BookInput {
   projects?: readonly ProjectInfo[]
   /** The runs the chosen project lists: they carry an end time the board may no longer hold. */
   involved?: readonly ProjectTask[]
+  now?: number
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [] }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], now = Date.now() }: BookInput): Book {
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
@@ -142,24 +148,49 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     add({
       id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
-      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, change: !!r?.proposal, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
+      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
+  // A task that was begun works only while the one who holds it does: its claim's session, else the run of the nearest
+  // task above it, else the conversation it came from (Ops's rule, `ops/board.ts`, so the two pages count alike). One
+  // with a run at work somewhere under it is at work by that run.
+  const runs = new Map(entries.map((e) => [e.id, e]))
+  const talks = new Map(views.filter((v) => v.session_id && !runs.has(v.session_id)).map((v) => [v.session_id as string, v]))
+  const under = new Map<string, string>()
+  for (const e of entries) {
+    if (e.stand !== 'working') continue
+    let up = e.record?.parent ? records_.get(e.record.parent) : undefined
+    for (let i = 0; up && !under.has(up.id) && i < 64; i++) { under.set(up.id, e.id); up = up.parent ? records_.get(up.parent) : undefined }
+  }
+  const holderOf = (r: TaskRecord): string => {
+    const below = under.get(r.id)
+    if (below) return below
+    if (r.claim && (runs.has(r.claim.session) || talks.has(r.claim.session))) return r.claim.session
+    let up = r.parent ? records_.get(r.parent) : undefined
+    for (let i = 0; up && i < 64; i++) {
+      if (up.session && runs.has(up.session)) return up.session
+      up = up.parent ? records_.get(up.parent) : undefined
+    }
+    return r.origin.session
+  }
+  const atWork = (sid: string) => runs.get(sid)?.stand === 'working' || (talks.has(sid) && bucketOf(talks.get(sid)!, now) === 'working')
   const kept = new Set(apart)
   for (const r of records) {
     if (kept.has(r.id) || (r.session && told.has(r.session))) continue
-    const stand = r.proposal ? 'needs' : RECORD[r.state] ?? 'open'
-    const change = !!r.proposal
-    const line = change ? CHANGE : stand === 'needs' ? 'it waits for a person' : undefined
+    const by = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
+    const left = !!by && !r.proposal && !atWork(by)
+    const stand = r.proposal ? 'needs' : left ? 'paused' : RECORD[r.state] ?? 'open'
+    const waits = waitsOf(r)
+    const line = waits ? (stand === 'blocked' ? undefined : waits) : left ? 'begun, and nobody works on it now' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
-      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, change, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
+      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, waits, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
       byRecord.set(r.id, e)
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line, change, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), line, waits, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -198,9 +229,11 @@ export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   })
 }
 
-export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs' || e.change).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
+/** What waits for the owner: an ask, a change to say yes to, and what is marked blocked. As many as Ops says need him. */
+export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs' || !!e.waits).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
-export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working')
+/** What works now. A task that a run listed here holds is that run's work, and is not counted a second time. */
+export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !(e.by && b.byId.get(e.by)?.stand === 'working'))
 
 /** Work that is in no project, open first. The self loop's own items hang under a record kept apart: they are not loose. */
 export function looseOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = []): Entry[] {

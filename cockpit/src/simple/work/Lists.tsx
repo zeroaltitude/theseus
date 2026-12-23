@@ -8,7 +8,7 @@ import { lead, named, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, CHANGE, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, starterLine, type Book, type Entry } from './model'
+import { byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
 import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
@@ -75,7 +75,7 @@ export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; 
       <span className="min-w-0 flex-1">
         <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
         {e.line && <span className="wk-line-s">{e.line}</span>}
-        {e.change && e.line !== CHANGE && <span className="wk-line-s text-wait">{CHANGE}</span>}
+        {e.waits && e.line !== e.waits && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="wk-line-s text-wait">{e.waits}</span>}
         <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}{at && `, ${at}`}</span></span>
       </span>
       <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />

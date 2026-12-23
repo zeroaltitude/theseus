@@ -61,7 +61,7 @@ export default function SimpleWork() {
   // The last project's answer stands in while the next is read: never shown under the other's name.
   const show = project && chosen.data?.project.id === project ? chosen.data : undefined
 
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks }), [tl.data, records, apart, views, projects, chosen.data])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, now }), [tl.data, records, apart, views, projects, chosen.data, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -95,20 +95,27 @@ export default function SimpleWork() {
   const grid = useRef<ColumnsHandle>(null)
   const reveal = useCallback((...cols: string[]) => { if (grid.current?.full && !cols.includes(grid.current.full)) grid.current.restore() }, [])
   // The search is being used while something is open: on a small screen its column stands in that one's place meanwhile.
-  const [seeking, setSeeking] = useState(false)
+  // It is held with the address it was asked for at, so any other place, by a choice or the browser's own Back, ends it.
+  const here = params.toString()
+  const [soughtAt, setSoughtAt] = useState<string | null>(null)
+  const seeking = soughtAt === here
+  const endSearch = useCallback(() => setSoughtAt(null), [])
   const [asks, setAsks] = useState(0)
-  const pick = useCallback((id: string) => { setSeeking(false); go({ sel: id }) }, [go])
+  const pick = useCallback((id: string) => { endSearch(); go({ sel: id }) }, [go, endSearch])
   const open = (id: string) => { reveal('item'); pick(id) }
   const beside = (sel: string, id: string) => { reveal('beside'); go({ sel, beside: id }) }
   const onWords = (words: string) => { if (words) reveal(); setQ(words) }
-  const onProject = (id: string) => { reveal('main'); setSeeking(false); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
-  const onView = (v: View, week = false) => { reveal('main'); setSeeking(false); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
+  const onProject = (id: string) => { reveal('main'); endSearch(); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
+  const onView = (v: View, week = false) => { reveal('main'); endSearch(); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
   // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
-  const level = seeking ? 'found' : picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
-  const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) } }
+  const level = seeking ? (phone && !q ? 'rail' : 'found') : picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
+  const home = () => { endSearch(); setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) }
+  const back = () => { if (picked) go({ sel: null, beside: null }); else home() }
 
-  const place = useRef({ picked, back })
-  useEffect(() => { place.current = { picked, back } })
+  const cancel = () => { endSearch(); setQ('') }
+
+  const place = useRef({ picked, back, here, seeking, cancel })
+  useEffect(() => { place.current = { picked, back, here, seeking, cancel } })
 
   const [folds, setFolds] = useState<Omit<Folds, 'flip'>>({ turned: new Set(), over: new Set() })
   const flip: Folds['flip'] = (what, id) => setFolds((f) => { const s = new Set(f[what]); if (!s.delete(id)) s.add(id); return { ...f, [what]: s } })
@@ -121,13 +128,14 @@ export default function SimpleWork() {
     const on = (ev: KeyboardEvent) => {
       const at = ev.target as HTMLElement
       const inBox = at === box.current
-      if (ev.key === 'Escape' && inBox) { setQ(''); setSeeking(false); box.current?.blur(); ev.preventDefault(); return }
+      if (ev.key === 'Escape' && inBox) { place.current.cancel(); box.current?.blur(); ev.preventDefault(); return }
       if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
       if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
       if (ev.key === '/') {
-        ev.preventDefault(); reveal('rail'); setSeeking(true); setAsks((n) => n + 1)
+        ev.preventDefault(); reveal('rail'); setSoughtAt(place.current.here); setAsks((n) => n + 1)
       }
       else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
+      else if (ev.key === 'Escape' && place.current.seeking) { ev.preventDefault(); place.current.cancel() }
       else if (ev.key === 'Escape' && place.current.picked) { ev.preventDefault(); place.current.back() }
       else if (ev.key === 'j' || ev.key === 'k') {
         const rows = [...document.querySelectorAll<HTMLElement>('[data-col="main"] [data-id]')]
@@ -161,7 +169,7 @@ export default function SimpleWork() {
           <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
-          {searching ? <Found q={q} found={found} onProject={onProject} {...common} />
+          {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
             : view ? <Listed view={view} list={view === 'waiting' ? waiting : loose} {...common} />
