@@ -37,6 +37,7 @@ use crate::secrets::{Secret, Waited};
 
 pub mod book;
 pub mod card;
+pub mod fetch;
 pub mod github;
 mod line;
 pub mod private;

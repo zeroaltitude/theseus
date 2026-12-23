@@ -182,16 +182,16 @@ mod tests {
 
     #[test]
     fn what_cannot_work_is_refused_at_load() {
-        let e = |t: &str| format!("{:#}", Config::from_toml(t).unwrap_err());
+        let e = |t: &str| format!("{:#}", Config::parse(t).unwrap_err());
         assert!(e("[contribute]\nfork = \"me\"\n").contains("contribute.fork"));
         let f = "[contribute]\nfork = \"me/yard\"\n";
         assert!(e("[contribute]\nkeep = \"yes\"\n").contains("names no fork"));
         assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
-        assert!(Config::from_toml("[contribute]\nonly_report = true\n").is_ok());
+        assert!(Config::parse("[contribute]\nonly_report = true\n").is_ok());
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
-        assert!(Config::from_toml(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
+        assert!(Config::parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
         for k in ["root", "fork", "keep", "propose", "only_report"] {
             assert!(
                 Config::EXAMPLE_TOML.contains(&format!("\n# {k} = ")),

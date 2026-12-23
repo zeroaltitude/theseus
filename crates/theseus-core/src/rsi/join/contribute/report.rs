@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use theseus_protocol::LedgerKind;
 
 use super::book::{Book, Step};
@@ -28,9 +27,7 @@ pub struct Reported {
 
 /// Whether the ledger itself names this fault: its source is one of its kinds.
 fn of_the_ledger(m: &Meta) -> bool {
-    m.pattern.is_none()
-        && serde_json::from_value::<LedgerKind>(json!(m.source)).is_ok()
-        && !m.source.starts_with("self.")
+    m.pattern.is_none() && LedgerKind::parse(&m.source).is_some() && !m.source.starts_with("self.")
 }
 
 /// The issue's title and text.
@@ -181,6 +178,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn meta(source: &str) -> Meta {
         serde_json::from_value(json!({

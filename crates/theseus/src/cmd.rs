@@ -1914,6 +1914,12 @@ pub async fn shutdown(conn: &mut Conn, json: bool) -> Result<()> {
 /// The setup needs the Discord gateway, which the daemon's binary carries and this thin client does not. Returns
 /// only when the exec fails, saying where it looked.
 pub fn init(args: &[String]) -> Result<()> {
+    become_theseusd("init", args)
+}
+
+/// `theseus <what>` as `theseusd <what>`, found beside this binary, else on PATH: the setups are the daemon's
+/// program's, and run before any daemon does. Returns only when the exec fails.
+pub fn become_theseusd(what: &str, args: &[String]) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
 
@@ -1924,15 +1930,15 @@ pub fn init(args: &[String]) -> Result<()> {
     });
     let program = beside.cloned().unwrap_or_else(|| DAEMON.into());
     let err = std::process::Command::new(&program)
-        .arg("init")
+        .arg(what)
         .args(args)
         .exec();
     if beside.is_none() && err.kind() == io::ErrorKind::NotFound {
         anyhow::bail!(
-            "{DAEMON} is not installed: not beside this binary, and not on PATH. Install Theseus first              (scripts/setup.sh from a checkout), then run `theseus init` again"
+            "{DAEMON} is not installed: not beside this binary, and not on PATH. Install Theseus first              (scripts/setup.sh from a checkout), then run this again"
         );
     }
-    Err(err).with_context(|| format!("running {} init", program.display()))
+    Err(err).with_context(|| format!("running {} {what}", program.display()))
 }
 
 /// `theseus tui` (theseus-7yx, step 10f): become `theseus-tui`, the way git

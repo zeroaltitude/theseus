@@ -40,6 +40,7 @@ mod init;
 mod install;
 mod logq;
 mod mcp;
+mod self_setup;
 mod stdio;
 mod stop_wait;
 mod systemd;
@@ -136,6 +137,10 @@ enum Cmd {
     /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
     /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
     Init(init::InitArgs),
+    /// What self-improvement needs before it can fix Theseus's own code and offer the fixes to the shared Theseus
+    /// (issue 160): a GitHub key, a fork, a clone, Rust, a proof build and the settings. It looks, shows what it would
+    /// do, and does nothing before your yes. `theseus self setup` runs it.
+    SelfSetup(self_setup::SelfSetupArgs),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {
@@ -274,6 +279,9 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args),
+        Some(Cmd::SelfSetup(args)) => {
+            self_setup::main(args, cli.config.as_deref(), cli.op_token_file.as_deref())
+        }
         _ => {}
     }
     if let Some(Cmd::JobWrapper { args }) = cli.cmd {

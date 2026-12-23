@@ -1525,6 +1525,15 @@ fn main() {
         eprintln!("theseus: {e:#}");
         std::process::exit(2);
     }
+    // Nor does `theseus self setup`: it becomes `theseusd self-setup` (issue 160).
+    if let Cmd::SelfImprove {
+        cmd: self_cmd::SelfCmd::Setup { args },
+    } = &cli.cmd
+    {
+        let e = cmd::become_theseusd("self-setup", args).unwrap_err();
+        eprintln!("theseus: {e:#}");
+        std::process::exit(2);
+    }
     // `theseus tui` and `theseus chat` connect nothing: they become `theseus-tui` (10f).
     let result = match chat_cmd::exec_tui(&cli.cmd, &cli.socket, cli.spawn.is_some(), cli.json) {
         Some(r) => r,

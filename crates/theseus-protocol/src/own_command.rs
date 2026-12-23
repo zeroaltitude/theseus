@@ -107,6 +107,8 @@ pub const VERBS: &[Entry] = &[
     // `view show TURN` names a turn; `look.theseus` (`view`) reads this turn's view alone.
     e("view", &[], Unserved),
     e("judge", &[], Unserved),
+    // Its setup asks for a key and writes settings (issue 160): the owner's act at a terminal.
+    e("self", &["setup"], Act),
     e("self", &[], Unserved),
     e("sessions", &[], Unserved),
     e("standing", &[], Unserved),

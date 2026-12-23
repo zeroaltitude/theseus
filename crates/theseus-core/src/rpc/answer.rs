@@ -503,6 +503,7 @@ impl Core {
                     ask: Some((&option, record)),
                     code: p.code.as_ref(),
                     typed: p.typed,
+                    grant: None,
                 },
             )
             .map_err(|e| match e.downcast::<Refusal>() {

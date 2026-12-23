@@ -1449,6 +1449,7 @@ fn legacy_row(r: &Rig, branch: &str, head: &str, verdict: &str) {
             proof_check: None,
             reasons: vec!["from before".into()],
             cost_usd: 0.25,
+            public: None,
         });
 }
 
@@ -1545,6 +1546,7 @@ async fn an_accept_that_says_what_was_asked_is_trusted() {
             proof_check: None,
             reasons: vec![],
             cost_usd: 0.25,
+            public: None,
         });
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert!(r.stand.asks.lock().unwrap().is_empty(), "{pass:?}");
