@@ -434,6 +434,21 @@ async fn a_turn_near_its_deadline_waits_for_no_report() {
     let t0 = std::time::Instant::now();
     turn(&r.core, &sid, "edit").await;
     assert!(t0.elapsed() < Duration::from_secs(9), "{:?}", t0.elapsed());
+
+    // With a little more to go it waits that little, and no longer.
+    let r = rig(
+        edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
+        slow(60_000),
+        quick,
+    );
+    let sid = session(&r.core, None);
+    let at = std::time::Instant::now() + Duration::from_secs(18);
+    crate::turn::clock_step::set_helper_deadline(&sid, at);
+    turn(&r.core, &sid, "edit").await;
+    assert!(
+        std::time::Instant::now() < at,
+        "it ended before its deadline"
+    );
 }
 
 /// The wait at a turn's end is a stop's to end: the turn ends then, and is not sent on (issue 162).

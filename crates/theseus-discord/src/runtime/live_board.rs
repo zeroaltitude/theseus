@@ -262,7 +262,7 @@ impl Place {
                 }
                 self.live_board();
             }
-            board_v2::PICK => match p.values.first() {
+            board_v2::PICK | panel_card::PICK_EARLIER => match p.values.first() {
                 Some(id) if panel_card::is_panel(id) => self.open_panel(&p, id).await,
                 Some(task) => self.open_task(&p, task).await,
                 None => {}
