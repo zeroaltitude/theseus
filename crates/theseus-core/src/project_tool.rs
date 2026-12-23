@@ -31,8 +31,8 @@ impl Tool for ProjectAttach {
     }
 
     fn description(&self) -> &'static str {
-        "Propose the project (kind `project`) this conversation's work belongs under, or `none`. Only \
-         the owner attaches or detaches: this changes nothing and gives you what to tell him."
+        "Propose the project (kind `project`) this conversation's work belongs under, or `none`. \
+         It changes nothing: only the owner attaches, and the answer says how."
     }
 
     fn input_schema(&self) -> Value {

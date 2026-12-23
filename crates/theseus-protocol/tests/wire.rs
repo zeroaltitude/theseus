@@ -1350,7 +1350,7 @@ fn every_fixture_decodes_as_an_event_and_writes_the_same_bytes() {
         assert_eq!(again, line, "{}", path.display());
         n += 1;
     }
-    assert_eq!(n, 47);
+    assert_eq!(n, 48);
 }
 
 /// Every line of a real daemon's capture (`theseus --json watch`, its path in
