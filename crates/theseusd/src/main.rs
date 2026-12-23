@@ -1440,6 +1440,7 @@ fn own_file_first_start(core: &Core) {
 /// own file's first start passes the store's barrier) would hold a fresh
 /// daemon's first message out of routing.
 fn serving_begins(core: &Arc<Core>, serving: u64) {
+    language_servers_program(&core.cfg.state_dir());
     tracing::info!(serving_ms = serving / 1000, "serving");
     core.warm_ladder();
     core.announce_serving(serving);
@@ -1501,7 +1502,6 @@ async fn after_serving(
     // People's nightly sweep (theseus-j8qb), at the same hour.
     core.people_sweep_after_serving();
     // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
-    language_servers_program(&state_dir);
     core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
     if let Some(text) = keep {
         keep_copy(&core, &text);
