@@ -789,7 +789,6 @@ impl State {
         {
             return Look::Rest;
         }
-        // Once for each rest, so it is never warmed and ended in turn.
         let room = rest
             .warm_mib
             .is_some_and(|w| free_mib.is_some_and(|f| f >= rest.keep_free_mib + w));
@@ -849,10 +848,11 @@ impl State {
         self.say_now();
     }
 
-    /// Ask the server what it was last asked, for nobody: its answer is dropped, and it is warm.
+    /// Ask the server what it was last asked, for nobody: its answer is dropped, and it is warm. Not again until somebody has
+    /// asked: where memory comes and goes it would be warmed and ended in turn, for nobody.
     pub fn warm(&mut self) {
         self.warmed = true;
-        let Some((method, params)) = self.last_question.clone() else {
+        let Some((method, params)) = self.last_question.take() else {
             return;
         };
         let id = self.id();

@@ -1047,6 +1047,13 @@ async fn a_rested_server_is_warmed_once_when_there_is_room() {
     let asked = json!(["initialize", "textDocument/references", "fake/seen"]);
     assert_eq!(seen["requests"], asked, "once");
     assert_eq!(started.load(Ordering::SeqCst), 1);
+    // Short again, then room again, and no such question since: it rests and is not warmed a second time for nobody.
+    available(&free, 1000);
+    r.rested(2).await;
+    available(&free, 6000);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let seen = raw.ask(4, "fake/seen", Value::Null).await["result"].clone();
+    assert_eq!(seen["requests"], json!(["initialize", "fake/seen"]));
 }
 
 /// The client library takes the broker's word of its new server.
