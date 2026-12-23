@@ -20,7 +20,7 @@ use crate::node::Node;
 use crate::peer_proc::Behind;
 use crate::session::SessionRecord;
 use crate::tests_m3::{rpc_as, surface};
-use crate::tests_onto::{bound, rig, rig_with};
+use crate::tests_onto::{bound, rig, rig_with, Rig};
 use crate::Core;
 
 /// Words no row and no answer may hold.
