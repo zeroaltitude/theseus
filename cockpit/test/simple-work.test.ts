@@ -268,7 +268,7 @@ test('Work and Ops say the same waits and the same works: each case of a run and
   }
   const all = both(made(NOW))
   assert.deepEqual(all.work, all.ops, 'the made-up day')
-  for (const [state, record, dismissed] of [['complete', 'blocked'], ['blocked', 'blocked'], ['blocked', 'blocked', true], ['failed', 'blocked', true], ['failed', 'failed', true], ['running', 'in_progress'], ['complete', 'done'], ['complete', 'waiting_human'], ['budget_exhausted', 'blocked', true]] as const) {
+  for (const [state, record, dismissed] of [['complete', 'blocked'], ['blocked', 'blocked'], ['blocked', 'blocked', true], ['failed', 'blocked', true], ['failed', 'failed', true], ['running', 'in_progress'], ['complete', 'done'], ['complete', 'waiting_human'], ['queued', 'in_progress'], ['budget_exhausted', 'blocked', true]] as const) {
     const w = new World(NOW)
     w.task('t', 'Paint the buoy', { state, cost: 1, ago: MIN, record: { state: record } })
     const m = w.done()

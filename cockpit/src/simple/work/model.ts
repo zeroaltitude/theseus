@@ -86,7 +86,7 @@ function standOfTask(t: TaskInfo, v: WorkView | undefined): Stand {
   if (asks) return 'needs'
   if (over) return over
   if (v?.paused) return 'paused'
-  if (t.starts_at_ms != null && t.turns === 0) return 'waiting'
+  if ((t.starts_at_ms != null && t.turns === 0) || (v?.state ?? t.state) === 'queued') return 'waiting'
   return 'working'
 }
 
