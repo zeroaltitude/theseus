@@ -8,7 +8,7 @@
 use crate::routing::model::OPUS;
 use crate::rsi::join::tests_publish::PassYes as _;
 pub(super) use crate::rsi::tests_tree::git;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

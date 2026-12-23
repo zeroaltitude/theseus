@@ -9,8 +9,8 @@ use theseus_protocol::exchange::ExchangeTopicsParams;
 use theseus_protocol::{error_code, method, LedgerKind};
 
 use super::tests_history::{
-    a_judgments_row, ledger, ledger_topic, of_kind, params, rows_written, run, said, timeline,
-    untouch, SAID, WORDS,
+    a_judgments_row, answering, ledger, ledger_topic, of_kind, params, rows_written, run, said,
+    timeline, untouch, SAID, WORDS,
 };
 use crate::approval::{Client, Surface};
 use crate::exchange::{self, Exchange, Opener};

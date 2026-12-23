@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use theseus_protocol::notices::name_of;
-use theseus_protocol::term::words::clip;
+use theseus_protocol::term::words::{clip, clip_before};
 use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::panel;
 use theseus_protocol::work::progress_line::{aged_said, cost_part, progress_rest, step_words};
@@ -411,6 +411,9 @@ impl<'a> Row<'a> {
     }
 }
 
+/// Before the id a panel's heading ends with: a narrow terminal cuts what is before it.
+const ID_AT: char = '\u{1f}';
+
 /// A line of the tree: a view's, a conversation's (a header), or a panel's heading.
 enum Item<'a> {
     Row(Row<'a>),
@@ -490,8 +493,12 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
     for item in &all {
         let (row, header) = match item {
             Item::Panel(indent, tag, text) => {
-                let line = format!("{}{text}", " ".repeat(*indent));
-                out.push(Line::new(*tag, clip(&line, width)));
+                let pad = " ".repeat(*indent);
+                let line = match text.rsplit_once(ID_AT) {
+                    Some((said, id)) => clip_before(&format!("{pad}{said}"), id, width),
+                    None => clip(&format!("{pad}{text}"), width),
+                };
+                out.push(Line::new(*tag, line));
                 continue;
             }
             Item::Row(r) => (r, false),
@@ -552,7 +559,7 @@ fn push_tasks<'a>(
         out.push(Item::Panel(
             depth * 2,
             tag,
-            format!("{}  {id}", g.heading()),
+            format!("{}{ID_AT}{id}", g.heading()),
         ));
         if g.failures() > 1 {
             let all = format!(

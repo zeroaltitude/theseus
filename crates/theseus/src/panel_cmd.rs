@@ -8,6 +8,7 @@ use serde_json::Value;
 use theseus_client::render::{short_id, Line, Tag};
 use theseus_client::Conn;
 use theseus_protocol::method;
+use theseus_protocol::term::words::clip_before;
 use theseus_protocol::usd;
 use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::panel::lead;
@@ -48,15 +49,16 @@ pub async fn run(conn: &mut Conn, json: bool, a: PanelArgs) -> Result<()> {
 
 /// A panel as lines: its heading, its rounds, then each role in the order they run with what it does or what came of it.
 fn lines(p: &PanelInfo, width: usize) -> Vec<Line> {
-    let clip = |s: String| theseus_protocol::term::words::clip(&s, width.max(40));
+    let width = width.max(40);
     let mut out = vec![Line::new(
         Tag::Plain,
-        clip(format!("{}  {}", p.heading(), short_id(&p.id))),
+        clip_before(&p.heading(), &short_id(&p.id), width),
     )];
     out.extend(
         p.rounds_told()
             .iter()
-            .map(|r| Line::new(Tag::Dim, clip(format!("  {}", r.line())))),
+            // Whole: the review's words are what this is read for.
+            .map(|r| Line::new(Tag::Dim, format!("  {}", r.line()))),
     );
     for r in &p.roles {
         let run = |n: &PanelRun| {
@@ -70,24 +72,20 @@ fn lines(p: &PanelInfo, width: usize) -> Vec<Line> {
                 Some(c) => c.outcome.clone(),
                 None => r.standing(),
             };
-            clip(format!(
-                "  {mark} {} {}  {said}  {}  {}",
+            let end = format!("{}  {}", usd(n.spent_usd), short_id(&n.task_id));
+            let said = format!(
+                "  {mark} {} {}  {said}",
                 Kind::Role.sign(),
-                lead(&r.role, n.round),
-                usd(n.spent_usd),
-                short_id(&n.task_id)
-            ))
+                lead(&r.role, n.round)
+            );
+            clip_before(&said, &end, width)
         };
         // What it waits for in this round leads; the rounds it has run are under it.
         if r.runs.is_empty() || !r.waits_for.is_empty() {
             let name = theseus_protocol::work::panel::role_name(&r.role);
             out.push(Line::new(
                 Tag::Dim,
-                clip(format!(
-                    "  … {} {name}  {}",
-                    Kind::Role.sign(),
-                    r.standing()
-                )),
+                format!("  … {} {name}  {}", Kind::Role.sign(), r.standing()),
             ));
         }
         out.extend(r.runs.iter().map(|n| Line::new(Tag::Plain, run(n))));

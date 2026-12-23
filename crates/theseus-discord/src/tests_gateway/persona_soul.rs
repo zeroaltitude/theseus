@@ -11,7 +11,7 @@ use theseus_protocol::PersonaAddParams;
 use theseus_sim::fake_discord::commands::Sender;
 use theseus_sim::fake_discord::Modal;
 
-use super::{bindings, guild, Rig, ANA, ANA_DM, LAB};
+use super::{bindings, guild, told, Rig, ANA, ANA_DM, LAB};
 
 fn cli() -> Answerer {
     Answerer {

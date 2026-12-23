@@ -15,6 +15,12 @@ pub fn clip(s: &str, max: usize) -> String {
     out
 }
 
+/// `said`, then two spaces and `end` (an id a command takes), in at most `max` characters: what is cut is `said`.
+pub fn clip_before(said: &str, end: &str, max: usize) -> String {
+    let room = max.saturating_sub(end.chars().count() + 2);
+    format!("{}  {end}", clip(said, room))
+}
+
 /// The first `max` characters of `s`, then `…` when there were more (`max + 1`
 /// in all).
 pub fn cut_marked(s: &str, max: usize) -> String {

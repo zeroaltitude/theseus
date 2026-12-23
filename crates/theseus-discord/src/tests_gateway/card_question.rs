@@ -14,7 +14,7 @@ use theseus_protocol::{
 use theseus_sim::fake_discord::commands::Sender;
 use theseus_sim::fake_discord::Modal;
 
-use super::{bindings, guild, Rig, ANA, ANA_DM, BEN, LAB};
+use super::{bindings, guild, told, Rig, ANA, ANA_DM, BEN, LAB};
 
 async fn rig() -> Rig {
     let model =

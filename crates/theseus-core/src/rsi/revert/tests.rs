@@ -5,7 +5,7 @@
 //! "world", that lands merges on upstream's main: a self-join is a merge with
 //! a `self.joined` row, an outer-loop join one without.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
