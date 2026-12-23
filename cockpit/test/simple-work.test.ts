@@ -47,6 +47,16 @@ test('how it stands is read from the execution, not from the record', () => {
   assert.equal(b.byId.get('ses_asks')!.line, 'Which?')
 })
 
+test('a task that ended blocked or out of its budget, its failure dismissed, is not called done', () => {
+  for (const outcome of ['blocked', 'budget_exhausted']) {
+    const w = new World(NOW)
+    w.task('t', 'Ended badly', { state: 'complete', cost: 1, ago: MIN })
+    const m = w.done()
+    Object.assign(m.views[0], { state: 'needs_you', dismissed: true, report: { outcome } })
+    assert.equal(read(m).byId.get('ses_t')!.stand, 'failed', outcome)
+  }
+})
+
 test('who started it: the daemon’s word, else its mark, else not known, and never “not Theseus”', () => {
   const w = new World(NOW)
   w.task('said', 'Said', { state: 'running', cost: 0, ago: MIN, by: 'agent', agent: 'wren', record: { self: true } })

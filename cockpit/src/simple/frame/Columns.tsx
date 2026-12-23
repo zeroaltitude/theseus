@@ -2,7 +2,7 @@
 // one column. A column with `grip` can be dragged by its right edge, or moved with the arrow keys while the edge has
 // focus (Home puts it back), and keeps its width in this browser, one width for each arrangement. Any column can take
 // the whole width: its button, or `z` for the column the pointer or the focus is in; `z` again or Escape gives it back.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { clampWidth, parseWidths, widthsKey } from './arrange'
@@ -23,7 +23,10 @@ const Row = createContext<Ctx | null>(null)
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
-export function Columns({ page, className, children, level }: { page: string; className?: string; children: ReactNode; /** on a phone, which step of the path is shown: a column's id */ level?: string }) {
+/** What a page may ask of its columns: which one fills the page, and to give it back. */
+export interface ColumnsHandle { full: string | null; restore: () => void }
+
+export function Columns({ page, className, children, level, handle, onFull }: { handle?: Ref<ColumnsHandle>; /** a column took the whole width, or gave it back */ onFull?: (id: string | null) => void; page: string; className?: string; children: ReactNode; /** on a phone, which step of the path is shown: a column's id */ level?: string }) {
   const arr = useFrame((s) => s.arr)
   const key = widthsKey(page, arr)
   const [full, setFull] = useState<string | null>(null)
@@ -38,6 +41,10 @@ export function Columns({ page, className, children, level }: { page: string; cl
     setKept({ key, w: parseWidths(raw) })
   }
   const widths = kept.w
+  useImperativeHandle(handle, () => ({ full, restore: () => setFull(null) }), [full])
+  const told = useRef(onFull)
+  useEffect(() => { told.current = onFull }, [onFull])
+  useEffect(() => { told.current?.(full) }, [full])
   // A phone shows one column always; nothing is left filling the page when the window becomes one.
   useLayoutEffect(() => { if (arr === 'phone') setFull(null) }, [arr])
   useEffect(() => {

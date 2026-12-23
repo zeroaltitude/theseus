@@ -71,9 +71,14 @@ const RECORD: Readonly<Record<string, Stand>> = {
   proposed: 'proposed', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
 
+/** The endings a report calls by another name than done. */
+const BADLY: ReadonlySet<string> = new Set(['failed', 'blocked', 'budget_exhausted'])
+
 /** An execution's stand is read from the execution: its record maps a cancellation to "suspended". */
 function standOfTask(t: TaskInfo, v: WorkView | undefined): Stand {
-  const over = ENDED[v?.state ?? t.state] ?? ENDED[t.state]
+  const ended = ENDED[v?.state ?? t.state] ?? ENDED[t.state]
+  // A task can end blocked or out of its budget: its execution is over, and what it came to is not "done".
+  const over = ended === 'done' && BADLY.has(v?.report?.outcome ?? '') ? 'failed' : ended
   const asks = !v?.dismissed && ((v?.attention ?? t.attention)?.level === 'needs_you' || (!over && t.pending_confirms > 0))
   if (asks) return 'needs'
   if (over) return over
