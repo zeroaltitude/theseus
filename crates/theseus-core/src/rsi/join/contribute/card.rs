@@ -48,6 +48,8 @@ pub enum Ask {
     Use { head: String },
     /// It was declined: go on using it (yes), or let it go (no).
     Keep { head: String },
+    /// The long parts of the setup.
+    Setup,
     /// Open an issue on the root with exactly this.
     Report {
         root: String,
@@ -185,7 +187,7 @@ impl Core {
     }
 
     /// The person's answer: kept in the answer's own frame, with the standing yes when the third button gave it.
-    /// Nothing is sent or built from here: the loop's next pass reads it.
+    /// Nothing is sent or built from here: the loop's next pass reads it (the setup's own card aside).
     pub(crate) fn answer_contribute(
         &self,
         a: &Action,
@@ -218,6 +220,12 @@ impl Core {
             ),
         };
         self.contribute_settle(a, approve, note, (by, via), always)?;
+        // The setup's own card: carried out at once, since no pass of the loop runs before it.
+        if let (true, Some(Ask::Setup), Some(core)) =
+            (approve, ask_of(a), self.tools.self_pr.core())
+        {
+            core.self_setup_go();
+        }
         self.rsi.pipeline.kick();
         Ok(theseus_protocol::ActionConfirmResult {
             correlation_id: a.correlation_id.clone(),
@@ -331,6 +339,10 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         Some(Ask::Keep { .. }) => (
             format!("go on using a fix that was declined: {}", text("title")),
             "it is your own Theseus, so you choose",
+        ),
+        Some(Ask::Setup) => (
+            "set up self-improvement".to_string(),
+            "it installs and builds on your machine, so only you may allow it",
         ),
         _ => (
             format!("use a fix in your own Theseus: {}", text("title")),

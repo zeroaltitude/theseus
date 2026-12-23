@@ -1,0 +1,238 @@
+//! A stand-in for GitHub's REST API on a loopback port, over bare repositories in a folder (`<owner>/<name>.git`):
+//! whose key it is, a repository, a fork (a bare clone, as GitHub's is), pull requests and issues. It writes down
+//! every request, so a test can say what was asked and with which key. Shared by theseusd's tests of the setup.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+pub const KEY: &str = "ghp_stand_in_key_0123456789abcdef";
+
+pub struct State {
+    pub root: PathBuf,
+    pub login: String,
+    /// The key's scopes; none for a fine-grained key.
+    pub scopes: Option<String>,
+    /// Repositories that are forks, and of what.
+    pub forks: Vec<(String, String)>,
+    pub pulls: Vec<Value>,
+    pub issues: Vec<Value>,
+    /// Every request: `METHOD path body`.
+    pub asked: Vec<String>,
+    /// Pull requests may not be opened with this key.
+    pub no_pulls: bool,
+    /// It answers nothing: each connection is closed.
+    pub down: bool,
+}
+
+pub struct Fake {
+    pub url: String,
+    state: Arc<Mutex<State>>,
+}
+
+impl Fake {
+    /// Over the bare repositories in `root`.
+    pub async fn start(root: &Path) -> Self {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let state = Arc::new(Mutex::new(State {
+            root: root.to_path_buf(),
+            login: "sailor".into(),
+            scopes: Some("public_repo".into()),
+            forks: vec![],
+            pulls: vec![],
+            issues: vec![],
+            asked: vec![],
+            no_pulls: false,
+            down: false,
+        }));
+        let s = state.clone();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = l.accept().await {
+                let s = s.clone();
+                tokio::spawn(async move {
+                    let Some((line, auth, body)) = read(&mut c).await else {
+                        return;
+                    };
+                    let (status, headers, out) = {
+                        let mut st = s.lock().unwrap();
+                        if st.down {
+                            return;
+                        }
+                        st.answer(&line, &auth, &body)
+                    };
+                    let out = out.to_string();
+                    let head = format!(
+                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{headers}connection: \
+                         close\r\n\r\n",
+                        out.len()
+                    );
+                    let _ = c.write_all(head.as_bytes()).await;
+                    let _ = c.write_all(out.as_bytes()).await;
+                });
+            }
+        });
+        Self { url, state }
+    }
+
+    pub fn st(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+impl State {
+    fn bare(&self, slug: &str) -> PathBuf {
+        self.root.join(format!("{slug}.git"))
+    }
+
+    fn repo(&self, slug: &str) -> Option<Value> {
+        self.bare(slug).is_dir().then(|| {
+            let mine = slug.starts_with(&format!("{}/", self.login));
+            let parent = self.forks.iter().find(|(f, _)| f == slug).map(|(_, p)| p);
+            json!({"full_name": slug, "private": false, "permissions": {"push": mine},
+                   "parent": parent.map(|p| json!({"full_name": p}))})
+        })
+    }
+
+    fn answer(&mut self, line: &str, auth: &str, body: &str) -> (u16, String, Value) {
+        self.asked.push(format!("{line} {body}"));
+        let no = |status: u16, why: &str| (status, String::new(), json!({"message": why}));
+        if auth != format!("Bearer {KEY}") {
+            return no(401, "Bad credentials");
+        }
+        let (method, path) = line.split_once(' ').unwrap_or((line, ""));
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let sent: Value = serde_json::from_str(body).unwrap_or_default();
+        match (method, parts.as_slice()) {
+            ("GET", ["user"]) => {
+                let scopes = (self.scopes.as_ref())
+                    .map(|s| format!("x-oauth-scopes: {s}\r\n"))
+                    .unwrap_or_default();
+                (
+                    200,
+                    scopes,
+                    json!({"login": self.login, "id": 4242, "name": "A Sailor"}),
+                )
+            }
+            ("GET", ["repos", o, n]) => match self.repo(&format!("{o}/{n}")) {
+                Some(r) => (200, String::new(), r),
+                None => no(404, "Not Found"),
+            },
+            ("POST", ["repos", o, n, "forks"]) => {
+                let (from, to) = (format!("{o}/{n}"), format!("{}/{n}", self.login));
+                let (a, b) = (self.bare(&from), self.bare(&to));
+                std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+                git(
+                    &self.root,
+                    &[
+                        "clone",
+                        "-q",
+                        "--bare",
+                        a.to_str().unwrap(),
+                        b.to_str().unwrap(),
+                    ],
+                );
+                self.forks.push((to.clone(), from));
+                (202, String::new(), self.repo(&to).unwrap_or_default())
+            }
+            ("GET", ["repos", o, n, "pulls"]) => {
+                let root = format!("{o}/{n}");
+                let head = query.split('&').find_map(|q| q.strip_prefix("head="));
+                let all: Vec<&Value> = (self.pulls.iter())
+                    .filter(|p| p["root"] == root && Some(p["from"].as_str().unwrap()) == head)
+                    .collect();
+                (200, String::new(), json!(all))
+            }
+            ("POST", ["repos", _, _, "pulls"]) if self.no_pulls => {
+                no(403, "Resource not accessible by personal access token")
+            }
+            ("POST", ["repos", o, n, "pulls"]) => {
+                let from = sent["head"].as_str().unwrap_or("").to_string();
+                let (owner, branch) = from.split_once(':').unwrap_or(("", ""));
+                let at = self.bare(&format!("{owner}/{n}"));
+                let Some(sha) = git(
+                    &at,
+                    &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+                ) else {
+                    return no(422, "Validation Failed");
+                };
+                let number = self.pulls.len() + 7;
+                let p = json!({"root": format!("{o}/{n}"), "from": from, "number": number, "state": "open",
+                               "html_url": format!("https://github.com/{o}/{n}/pull/{number}"), "merged": false,
+                               "head": {"sha": sha}, "title": sent["title"], "body": sent["body"]});
+                self.pulls.push(p.clone());
+                (201, String::new(), p)
+            }
+            ("GET", ["repos", _, _, "pulls", number]) => {
+                let found = self
+                    .pulls
+                    .iter()
+                    .find(|p| p["number"].to_string() == *number);
+                match found {
+                    Some(p) => (200, String::new(), p.clone()),
+                    None => no(404, "Not Found"),
+                }
+            }
+            ("POST", ["repos", o, n, "issues"]) => {
+                let number = self.issues.len() + 1;
+                let i = json!({"number": number, "title": sent["title"], "body": sent["body"],
+                               "html_url": format!("https://github.com/{o}/{n}/issues/{number}")});
+                self.issues.push(i.clone());
+                (201, String::new(), i)
+            }
+            _ => no(404, "Not Found"),
+        }
+    }
+}
+
+/// One request: `METHOD path`, its Authorization header, its body.
+async fn read(c: &mut tokio::net::TcpStream) -> Option<(String, String, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = c.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let Some((head, body)) = text.split_once("\r\n\r\n") else {
+            continue;
+        };
+        let of = |name: &str| {
+            head.lines().find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            })
+        };
+        let want: usize = of("content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if body.len() < want {
+            continue;
+        }
+        let first = head.lines().next()?;
+        let mut it = first.split(' ');
+        let line = format!("{} {}", it.next()?, it.next()?);
+        return Some((
+            line,
+            of("authorization").unwrap_or_default(),
+            body.to_string(),
+        ));
+    }
+}

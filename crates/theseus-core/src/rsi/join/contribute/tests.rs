@@ -1,1 +1,681 @@
+//! Contributing through the whole core (issue 160), over the join's own rig: the root is its bare upstream, the fork a
+//! bare clone of it, and GitHub a stand-in on a loopback port. No request leaves the machine.
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::json;
+use theseus_protocol::grants::GrantAnswer;
+use theseus_protocol::rsi::{SelfMode, SelfRevertParams};
+use theseus_protocol::ConfirmRequest;
+
+use super::book::{Book, PullState, Step};
+use super::card::ACK;
+use super::fake::{Fake, KEY};
+use crate::approval::Answerer;
+use crate::config::contribute::Choice;
+use crate::config::self_improve::SelfInstall;
+use crate::rsi::join::tests::{git, rig_on, Rig, PROVED, SONNET};
+use crate::rsi::join::tests_publish::{owner_in_dm, OWNER};
+use crate::rsi::join::Pass;
+use crate::rsi::tests_tree::fixture;
+use crate::secrets::{Secret, SecretBoard};
+use crate::{Config, Core};
+
+const ROOT: &str = "ship/yard";
+const FORK: &str = "sailor/yard";
+const PLANTED: &str = "zq9-planted-secret-value-4471";
+
+struct Port {
+    r: Rig,
+    hub: Fake,
+    fork: PathBuf,
+}
+
+/// The rig with a root that is somebody else's, a fork, and the stand-in; `edit` last.
+async fn port(edit: impl FnOnce(&mut Config)) -> Port {
+    let f = fixture();
+    let hub_dir = f.upstream.parent().unwrap().join("hub");
+    for o in ["ship", "sailor"] {
+        std::fs::create_dir_all(hub_dir.join(o)).unwrap();
+    }
+    std::os::unix::fs::symlink(&f.upstream, hub_dir.join("ship/yard.git")).unwrap();
+    let fork = hub_dir.join("sailor/yard.git");
+    let up = f.upstream.to_str().unwrap().to_string();
+    git(
+        &hub_dir,
+        &["clone", "-q", "--bare", &up, fork.to_str().unwrap()],
+    );
+    let hub = Fake::start(&hub_dir).await;
+    hub.st().forks.push((FORK.into(), ROOT.into()));
+    let url = hub.url.clone();
+    let r = rig_on(
+        f,
+        SelfMode::Act,
+        |c| {
+            c.contribute.root = Some(ROOT.into());
+            c.contribute.fork = Some(FORK.into());
+            c.contribute.endpoint = Some(url);
+            c.contribute.git_base = Some(format!("file://{}", hub_dir.display()));
+            edit(c);
+        },
+        |p| {
+            let names = ["github_contribute", "planted"].map(str::to_string);
+            let board = SecretBoard::new(names, std::time::Instant::now());
+            board.hold("planted", Secret::new(PLANTED.into()));
+            board.hold("github_contribute", Secret::new(KEY.into()));
+            p.secrets = board;
+        },
+    );
+    Port { r, hub, fork }
+}
+
+impl Port {
+    async fn pass(&self) -> Pass {
+        self.r.core.self_join_pass(&self.r.seams()).await.unwrap()
+    }
+
+    fn cards(&self) -> Vec<ConfirmRequest> {
+        cards(&self.r.core)
+    }
+
+    /// The one card that asks `what`.
+    fn card(&self, what: &str) -> ConfirmRequest {
+        let all = self.cards();
+        let found: Vec<_> = all
+            .iter()
+            .filter(|c| c.input["what"]["ask"] == what)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "{what}: {:?}",
+            all.iter().map(|c| &c.reason).collect::<Vec<_>>()
+        );
+        found[0].clone()
+    }
+
+    fn answer(&self, what: &str, yes: bool) {
+        let c = self.card(what);
+        self.r
+            .core
+            .confirm_action(&c.correlation_id, yes, None, owner_in_dm())
+            .unwrap();
+    }
+
+    fn fork_branches(&self) -> Vec<String> {
+        let all = git(
+            &self.fork,
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+        );
+        all.lines()
+            .filter(|b| *b != "main")
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn book(&self) -> Book {
+        Book::read(&self.r.core.store).unwrap()
+    }
+
+    fn told(&self) -> String {
+        self.r.posts().join("\n---\n")
+    }
+}
+
+fn cards(core: &Core) -> Vec<ConfirmRequest> {
+    let all = core.confirm_list().unwrap();
+    all.into_iter().filter(|c| c.tool == ACK).collect()
+}
+
+/// Everything the loop wrote down: rows, posts, META, and the clone's own config.
+fn written(p: &Port) -> String {
+    let store = p.r.f.place.state.join("store");
+    let mut all = String::new();
+    let mut todo = vec![
+        store,
+        p.r.f.place.repo.join(".git/config"),
+        p.r.f.place.root(),
+    ];
+    while let Some(at) = todo.pop() {
+        match std::fs::read_dir(&at) {
+            Ok(d) => todo.extend(d.flatten().map(|e| e.path())),
+            Err(_) => all.push_str(&String::from_utf8_lossy(
+                &std::fs::read(&at).unwrap_or_default(),
+            )),
+        }
+    }
+    all
+}
+
+/// Nothing leaves before the yes; then exactly the card's title, text and commit do, once, and nothing touches the
+/// root's main. The key is in no file.
+#[tokio::test]
+async fn what_the_card_shows_is_what_is_sent_and_nothing_else() {
+    let p = port(|_| {}).await;
+    let main = p.r.upstream_main();
+    let (branch, head) = p.r.seed("trim-the-sails", PROVED, SONNET);
+    let first = p.pass().await;
+    assert_eq!(first.reviewed, [(branch.clone(), "accept".to_string())]);
+    assert_eq!(first.parked, [(branch.clone(), head.clone())]);
+    assert!(p.fork_branches().is_empty() && p.hub.st().pulls.is_empty());
+
+    let c = p.card("send");
+    assert_eq!(
+        c.grant_offer.as_ref().unwrap().button(),
+        "Approve, and always from now on"
+    );
+    let (title, text) = (
+        c.input["what"]["sending"]["title"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        c.input["what"]["sending"]["text"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    );
+    assert_eq!(title, "Trim the sails before the wind.");
+    for want in [
+        "Propose this fix to ship/yard?",
+        "where anyone can read it",
+        &title,
+        &text,
+        "4242+sailor@users.noreply.github.com",
+        "+",
+    ] {
+        assert!(c.reason.contains(want), "{want}: {}", c.reason);
+    }
+    // A second pass asks nothing again and sends nothing.
+    p.pass().await;
+    assert_eq!(p.cards().len(), 2, "the send's card and the use's");
+
+    p.answer("send", true);
+    p.answer("use", false);
+    let done = p.pass().await;
+    assert!(done.parked.is_empty(), "{done:?}");
+    let [at] = p.fork_branches().try_into().unwrap();
+    let sent = git(&p.fork, &["rev-parse", &at]);
+    assert_eq!(c.input["what"]["sending"]["commit"], sent.as_str());
+    assert_eq!(
+        git(&p.fork, &["log", "--format=%an <%ae>", "-1", &at]),
+        "sailor <4242+sailor@users.noreply.github.com>"
+    );
+    assert_eq!(
+        git(&p.fork, &["log", "--format=%B", "-1", &at]),
+        format!("{title}\n\n{text}")
+    );
+    assert_eq!(
+        git(&p.fork, &["rev-list", "--count", &format!("main..{at}")]),
+        "1",
+        "one commit, made for sending"
+    );
+    assert_eq!(
+        git(&p.fork, &["rev-parse", &format!("{at}^{{tree}}")]),
+        git(
+            &p.r.f.place.repo,
+            &["rev-parse", &format!("{head}^{{tree}}")]
+        )
+    );
+    {
+        let st = p.hub.st();
+        assert_eq!(st.pulls.len(), 1);
+        assert_eq!(
+            (&st.pulls[0]["title"], &st.pulls[0]["body"]),
+            (&json!(title), &json!(text))
+        );
+        assert_eq!(st.pulls[0]["from"], format!("sailor:{at}"));
+    }
+    assert_eq!(
+        p.r.upstream_main(),
+        main,
+        "the root's main is not ours to move"
+    );
+    assert!(
+        p.told().contains("https://github.com/ship/yard/pull/7"),
+        "{}",
+        p.told()
+    );
+
+    // It is over: no further pass reviews, asks or sends.
+    let asked = p.hub.st().asked.len();
+    let after = p.pass().await;
+    assert!(
+        after.reviewed.is_empty() && after.parked.is_empty() && after.stopped.is_empty(),
+        "{after:?}"
+    );
+    assert_eq!(p.hub.st().asked.len(), asked);
+    let rows = p.r.rows("self.contributed");
+    assert_eq!(rows.last().unwrap()["done"], true);
+    assert!(rows.iter().all(|r| r["merge"].is_null()));
+    assert!(p.r.rows("self.joined").is_empty());
+    assert!(
+        !written(&p).contains(KEY),
+        "the key is in no file of the loop's"
+    );
+}
+
+/// A no to one question is no answer to the other, and neither is asked again.
+#[tokio::test]
+async fn a_no_sends_nothing_and_is_not_asked_again() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    assert_eq!(
+        p.cards().len(),
+        1,
+        "[self] install is off: only the send is asked"
+    );
+    p.answer("send", false);
+    p.pass().await;
+    assert!(p.cards().is_empty() && p.fork_branches().is_empty() && p.hub.st().pulls.is_empty());
+    assert_eq!(p.book().changes[0].send, Step::No);
+}
+
+/// What holds the person's own id, or a run of their own words, is held with or without a standing yes, and nothing
+/// that is said of it repeats it.
+#[tokio::test]
+async fn a_change_that_holds_the_persons_own_is_never_sent() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::Yes;
+        c.contribute.propose = Choice::Yes;
+        c.self_improve.install = SelfInstall::Off;
+    })
+    .await;
+    let own = format!("# seen in channel {OWNER}\n");
+    let mut files = PROVED.to_vec();
+    files.push(("notes.txt", own.as_str()));
+    p.r.seed("trim-the-sails", &files, SONNET);
+    p.pass().await;
+    assert!(p.fork_branches().is_empty() && p.hub.st().pulls.is_empty() && p.cards().is_empty());
+    let Step::Stopped(why) = p.book().changes[0].send.clone() else {
+        panic!("{:?}", p.book());
+    };
+    assert_eq!(
+        why,
+        "it holds something of yours: your id, in the change's added lines"
+    );
+    let said = format!("{}{:?}", p.told(), p.r.rows("self.join.stopped"));
+    assert!(
+        said.contains("your id") && !said.contains(&OWNER.to_string()),
+        "{said}"
+    );
+}
+
+/// A planted key is held by the scrubber, and is in nothing that is said.
+#[tokio::test]
+async fn a_change_that_holds_a_secret_is_never_sent() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let secret = PLANTED;
+    let own = format!("key = \"{secret}\"\n");
+    let mut files = PROVED.to_vec();
+    files.push(("notes.txt", own.as_str()));
+    p.r.seed("trim-the-sails", &files, SONNET);
+    p.pass().await;
+    assert!(p.fork_branches().is_empty() && p.cards().is_empty());
+    let said = format!(
+        "{}{:?}{:?}",
+        p.told(),
+        p.r.rows("self.join.stopped"),
+        p.book()
+    );
+    assert!(
+        said.contains("Nothing was sent") && !said.contains(secret),
+        "{said}"
+    );
+}
+
+/// The guarded parts are the project's: never proposed. Here they may be used, by the owner's own press alone.
+#[tokio::test]
+async fn a_guarded_part_is_not_proposed_and_is_used_only_by_his_press() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::Yes;
+        c.contribute.propose = Choice::Yes;
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    let mut files = PROVED.to_vec();
+    files.push(("scripts/shape.sh", "exit 0\n"));
+    p.r.seed("trim-the-sails", &files, SONNET);
+    p.pass().await;
+    assert!(p.fork_branches().is_empty() && p.hub.st().pulls.is_empty());
+    let c = p.card("use");
+    assert!(c.reason.contains("scripts/shape.sh"), "{}", c.reason);
+    let core = &p.r.core;
+    let e = core
+        .confirm_action(&c.correlation_id, true, None, "cli")
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("only your own press"), "{e:#}");
+    p.answer("use", true);
+    p.pass().await;
+    assert!(p.book().changes[0].used.is_some());
+}
+
+/// "Always" on the card: the next change goes with no card, because its review read the very text that is public. It
+/// is listed, and ended.
+#[tokio::test]
+async fn always_covers_the_next_change_until_it_is_ended() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let core = p.r.core.clone();
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let c = p.card("send");
+    let wrong = GrantAnswer {
+        pattern: "sailor/yard to somebody/else".into(),
+    };
+    assert!(core
+        .confirm_granting(&c.correlation_id, None, owner_in_dm(), &wrong)
+        .is_err());
+    let g = GrantAnswer {
+        pattern: c.grant_offer.unwrap().pattern,
+    };
+    core.confirm_granting(&c.correlation_id, None, owner_in_dm(), &g)
+        .unwrap();
+    p.pass().await;
+    assert_eq!(p.hub.st().pulls.len(), 1);
+
+    p.r.seed(
+        "coil-the-ropes",
+        &[
+            ("fix.sh", "echo coiled\n"),
+            ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
+        ],
+        SONNET,
+    );
+    p.pass().await;
+    assert!(p.cards().is_empty(), "no card");
+    assert_eq!(p.hub.st().pulls.len(), 2);
+    assert!(
+        p.told().matches("It is proposed to ship/yard").count() == 2,
+        "told each time"
+    );
+
+    let listed = core.grants_list().grants;
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].words.contains("with no card") && listed[0].until_ms == 0);
+    assert!(core.contribute_end_always("grt_other").is_none());
+    assert!(core.contribute_end_always(&listed[0].id).is_some());
+    assert!(core.grants_list().grants.is_empty());
+    p.r.seed(
+        "oil-the-winch",
+        &[
+            ("oil.sh", "echo oiled\n"),
+            ("tests/oil.sh", "[ \"$(bash oil.sh)\" = oiled ]\n"),
+        ],
+        SONNET,
+    );
+    p.pass().await;
+    assert_eq!(
+        (p.cards().len(), p.hub.st().pulls.len()),
+        (1, 2),
+        "it asks again"
+    );
+}
+
+/// An agent's process never says yes, by either button.
+#[tokio::test]
+async fn an_agents_process_is_not_the_owner() {
+    let p = port(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let c = p.card("send");
+    let agent = || Answerer {
+        agent: Some("claude".into()),
+        ..owner_in_dm()
+    };
+    let g = GrantAnswer {
+        pattern: c.grant_offer.clone().unwrap().pattern,
+    };
+    let core = &p.r.core;
+    assert!(core
+        .confirm_action(&c.correlation_id, true, None, agent())
+        .is_err());
+    assert!(core
+        .confirm_granting(&c.correlation_id, None, agent(), &g)
+        .is_err());
+    p.pass().await;
+    assert!(p.fork_branches().is_empty() && core.grants_list().grants.is_empty());
+}
+
+/// Used here: the root's main of now with every change in use, built and installed, with nothing pushed; across a
+/// restart, while the send's card still waits; and taken out again.
+#[tokio::test]
+async fn used_here_is_the_root_with_every_change_in_use() {
+    let p = port(|_| {}).await;
+    let main = p.r.upstream_main();
+    let repo = p.r.f.place.repo.clone();
+    let (_, one) = p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    p.answer("use", true);
+    let waits = p.pass().await;
+    assert_eq!(waits.parked.len(), 1, "the send still waits");
+    let used = p.book().changes[0].used.clone().unwrap();
+    let row = p.r.rows("self.contributed").last().unwrap().clone();
+    assert_eq!(
+        (row["merge"].as_str(), &row["done"]),
+        (Some(used.as_str()), &json!(false))
+    );
+    assert_eq!(row["numbers"]["heads"], json!([one]));
+
+    // The new daemon, built of that commit, knows it for its own and says so once.
+    let core = p.r.restarted();
+    assert_eq!(core.self_installed_as(&used).unwrap(), Some(used.clone()));
+    assert!(p.told().contains("is in use here"), "{}", p.told());
+
+    p.answer("send", false);
+    p.pass().await;
+    let two = [
+        ("fix.sh", "echo coiled\n"),
+        ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
+    ];
+    let (_, second) = p.r.seed("coil-the-ropes", &two, SONNET);
+    p.pass().await;
+    p.answer("use", true);
+    p.pass().await;
+    let both = p.book().changes[1].used.clone().unwrap();
+    for head in [&one, &second, &main] {
+        git(&repo, &["merge-base", "--is-ancestor", head, &both]);
+    }
+    assert_eq!(p.r.upstream_main(), main);
+    assert!(p.r.rows("self.joined").is_empty() && p.fork_branches().is_empty());
+
+    // Taken out: built again without it.
+    let seams = crate::rsi::revert::Seams {
+        installer: p.r.seams().installer,
+        ..Default::default()
+    };
+    let what = SelfRevertParams {
+        merge: used[..12].into(),
+        ..Default::default()
+    };
+    let back =
+        p.r.core
+            .self_revert(&what, &owner_in_dm(), &seams)
+            .await
+            .unwrap();
+    assert!(back.changed);
+    let has = |head: &str| git_ok(&repo, &["merge-base", "--is-ancestor", head, &back.revert]);
+    assert!(!has(&one) && has(&second));
+    assert_eq!(p.r.upstream_main(), main);
+}
+
+fn git_ok(dir: &Path, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// How a pull request ends: accepted is told, and the root's own copy takes the change's place; declined asks whether
+/// to go on using it, and a no lets it go.
+#[tokio::test]
+async fn how_a_proposal_ends_is_told_and_acted_on() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::Yes;
+        c.contribute.propose = Choice::Yes;
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    let core: Arc<Core> = p.r.core.clone();
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let two = [
+        ("fix.sh", "echo coiled\n"),
+        ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
+    ];
+    p.r.seed("coil-the-ropes", &two, SONNET);
+    p.pass().await;
+    assert_eq!(p.hub.st().pulls.len(), 2, "{:?} {}", p.book(), p.told());
+    // The root takes the first as a commit of its own, and declines the second.
+    let tree = git(
+        &p.r.f.upstream,
+        &[
+            "rev-parse",
+            &format!("{}^{{tree}}", p.book().changes[0].head),
+        ],
+    );
+    let taken = git(
+        &p.r.f.upstream,
+        &["commit-tree", &tree, "-p", "main", "-m", "Trim the sails"],
+    );
+    git(&p.r.f.upstream, &["update-ref", "refs/heads/main", &taken]);
+    {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["merged"] = json!(true);
+        st.pulls[0]["merge_commit_sha"] = json!(taken);
+        st.pulls[1]["state"] = json!("closed");
+    }
+    let later = p.book().asked_ms + 60 * 60 * 1000;
+    core.contribute_follow(later - 1).await.unwrap();
+    assert!(p.cards().is_empty(), "not yet an hour");
+    core.contribute_follow(later).await.unwrap();
+    let states: Vec<PullState> = p
+        .book()
+        .changes
+        .iter()
+        .map(|c| c.pull.clone().unwrap().state)
+        .collect();
+    assert_eq!(
+        states,
+        [PullState::Accepted(taken.clone()), PullState::Declined]
+    );
+    assert!(p.told().contains("Your fix is in the shared Theseus"));
+    p.answer("keep", false);
+    core.contribute_follow(later + 1).await.unwrap();
+    assert!(p.book().changes[1].out);
+
+    // The next line is the root's main with neither of them merged in.
+    let three = [
+        ("oil.sh", "echo oiled\n"),
+        ("tests/oil.sh", "[ \"$(bash oil.sh)\" = oiled ]\n"),
+    ];
+    let (_, third) = p.r.seed("oil-the-winch", &three, SONNET);
+    p.pass().await;
+    let row =
+        p.r.rows("self.contributed")
+            .into_iter()
+            .rfind(|r| r["merge"].is_string())
+            .unwrap();
+    assert_eq!(row["numbers"]["heads"], json!([third]));
+    assert_eq!(row["numbers"]["base"], taken.as_str());
+}
+
+/// A key that may not open a pull request leaves the last press to the person; a GitHub that does not answer is asked
+/// again, and nothing is made twice.
+#[tokio::test]
+async fn a_narrow_key_and_a_silent_github() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    p.answer("send", true);
+    p.hub.st().down = true;
+    assert_eq!(p.pass().await.parked.len(), 1);
+    assert!(p.fork_branches().is_empty());
+    {
+        let mut st = p.hub.st();
+        st.down = false;
+        st.no_pulls = true;
+        st.scopes = None;
+    }
+    p.pass().await;
+    assert_eq!(p.fork_branches().len(), 1);
+    assert!(
+        p.told()
+            .contains("https://github.com/ship/yard/compare/main...sailor:theseus/"),
+        "{}",
+        p.told()
+    );
+    p.pass().await;
+    assert_eq!(p.fork_branches().len(), 1);
+}
+
+/// Where the root is the install's own, nothing here runs: GitHub is asked nothing, and the join is today's.
+#[tokio::test]
+async fn a_fork_that_is_the_root_joins_as_ever() {
+    let p = port(|c| c.contribute.fork = Some(ROOT.into())).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    assert_eq!(
+        crate::rsi::join::tests_publish::cards(&p.r.core).len(),
+        1,
+        "the publish card, as ever"
+    );
+    assert!(p.hub.st().asked.is_empty());
+}
+
+/// The clone the setup marks never pushes a main, whatever asks it to.
+#[tokio::test]
+async fn a_marked_clone_pushes_no_main() {
+    let p = port(|_| {}).await;
+    let place = &p.r.f.place;
+    let base = git(&place.repo, &["rev-parse", "origin/main"]);
+    let t = crate::rsi::join::git::detached(place, "join", "self/x", &base).unwrap();
+    git(
+        &place.repo,
+        &["config", crate::rsi::join::git::NO_MAIN_KEY, "never"],
+    );
+    let e = crate::rsi::join::git::push_main(place, &t, "origin", &base, &base).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("the root's main is not pushed from it"),
+        "{e:#}"
+    );
+}
+
+/// Only report: nothing is built, one fault at a time is offered, and what is sent is the card's own text.
+#[tokio::test]
+async fn only_report_offers_one_fault_and_sends_the_cards_text() {
+    let p = port(|c| {
+        c.contribute.fork = None;
+        c.contribute.only_report = true;
+        c.self_improve.repo = None;
+    })
+    .await;
+    let meta = |cause: &str, source: &str, rank: u32| {
+        json!({"cause": cause, "source": source, "count": 3, "usd": 0.1, "person": true, "task_failed": true,
+               "work": 1, "last_ms": 1_790_000_000_000_u64, "rank": rank})
+    };
+    let state = json!({"items": {"tsk_a": meta("turn.failed:kernel", "turn.failed", 2),
+                                 "tsk_b": meta("a thing I said", "person", 1)}});
+    p.r.core.store.put_meta("self.backlog", &state).unwrap();
+    p.pass().await;
+    let c = p.card("report");
+    assert!(c.reason.contains("turn.failed:kernel"), "{}", c.reason);
+    p.answer("report", true);
+    p.pass().await;
+    {
+        let st = p.hub.st();
+        assert_eq!(st.issues.len(), 1);
+        assert_eq!(st.issues[0]["title"], c.input["what"]["title"]);
+        assert_eq!(st.issues[0]["body"], c.input["what"]["text"]);
+    }
+    p.pass().await;
+    assert!(
+        p.cards().is_empty(),
+        "a finding in somebody's words is not reported"
+    );
+}

@@ -1,11 +1,11 @@
-//! "self digest" and "self log" (theseus-pw1q.19): a message of exactly those
+//! "self digest", "self log" (theseus-pw1q.19) and "self setup" (issue 160): a message of exactly those
 //! two words (any case), in a place of the owner's that is private, answers
 //! with what Theseus changed about itself: the digest the weekly `self_digest`
 //! post carries, for the week so far, or the last ten changes. Anywhere else
 //! it answers that the self log is private, and nothing more. Both read the
 //! core (`self.digest`, `self.log`) and write nothing; with the mode off they
 //! say so plainly and still give the rows so far, since the log records even
-//! then.
+//! then. "self setup" shows what self-improvement still needs, as a card only the owner answers.
 
 use theseus_core::rsi::{digest_capped, digest_line};
 use theseus_protocol::rsi::{
@@ -29,9 +29,10 @@ const POST_CHARS: usize = 1_800;
 pub(super) enum Word {
     Digest,
     Log,
+    Setup,
 }
 
-/// Which word `text` is: exactly `self digest` or `self log`, any case.
+/// Which word `text` is: exactly `self digest`, `self log` or `self setup`, any case.
 pub(super) fn words(text: &str) -> Option<Word> {
     let mut w = text.split_whitespace();
     let (a, b) = (w.next()?, w.next()?);
@@ -41,6 +42,7 @@ pub(super) fn words(text: &str) -> Option<Word> {
     match b.to_ascii_lowercase().as_str() {
         "digest" => Some(Word::Digest),
         "log" => Some(Word::Log),
+        "setup" => Some(Word::Setup),
         _ => None,
     }
 }
@@ -70,6 +72,10 @@ impl Place {
         match word {
             Word::Digest => self.self_digest().await,
             Word::Log => self.self_log().await,
+            Word::Setup => match core.self_setup_ask().await {
+                Ok(said) => said,
+                Err(e) => format!("⚠️ The setup could not look: {e:#}."),
+            },
         }
     }
 
@@ -169,6 +175,7 @@ mod tests {
     fn the_words_are_exactly_two_in_any_case() {
         assert_eq!(words("self digest"), Some(Word::Digest));
         assert_eq!(words("  Self LOG "), Some(Word::Log));
+        assert_eq!(words("self setup"), Some(Word::Setup));
         assert_eq!(words("self"), None);
         assert_eq!(words("self digest please"), None);
         assert_eq!(words("my self log"), None);

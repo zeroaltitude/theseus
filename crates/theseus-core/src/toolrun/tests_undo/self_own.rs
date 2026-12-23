@@ -849,6 +849,7 @@ async fn a_reviewer_removes_the_checkout_it_made_in_its_scratch() {
         repo: base(&r.target).join("repo").display().to_string(),
         offer_fix: None,
         fixed: None,
+        public: None,
     };
     let review = CheckTurn.review(&r.core, &ask).await.unwrap();
     let session = review.session.expect("the review's session");

@@ -37,6 +37,9 @@ use crate::secrets::{Secret, Waited};
 
 pub mod book;
 pub mod card;
+mod chat;
+#[cfg(test)]
+mod fake;
 pub mod fetch;
 pub mod github;
 mod line;

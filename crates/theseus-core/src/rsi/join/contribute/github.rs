@@ -131,11 +131,14 @@ impl GitHub {
         if let Some(b) = &body {
             req = req.json(b);
         }
-        let resp = req.send().await.map_err(|e| Failed {
-            message: format!("GitHub did not answer: {}", e.without_url()),
-            status: None,
+        let resp = req.send().await.map_err(|e| {
             // A connection never made did nothing; a read changes nothing.
-            unknown: method != Method::GET && !e.is_connect(),
+            let unknown = method != Method::GET && !e.is_connect();
+            Failed {
+                message: format!("GitHub did not answer: {}", e.without_url()),
+                status: None,
+                unknown,
+            }
         })?;
         let (status, headers) = (resp.status(), resp.headers().clone());
         let text = resp.text().await.unwrap_or_default();

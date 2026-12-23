@@ -41,6 +41,9 @@ impl Core {
                     Err(_) => tokio::time::sleep(INDEX_EVERY).await,
                 }
             }
+            if let Some(c) = core.upgrade() {
+                c.self_setup_offer().await;
+            }
             tokio::time::sleep(FIRST).await;
             let seams = Seams::default();
             loop {
