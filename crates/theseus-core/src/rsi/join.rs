@@ -559,10 +559,7 @@ impl Core {
         let mut pass = Pass::default();
         let g = super::gate(&self.self_ctx());
         pass.gate = g.name().into();
-        if g != Gate::Allowed {
-            return Ok(pass);
-        }
-        if self.contribute_first().await? {
+        if g != Gate::Allowed || self.contribute_first().await? {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
