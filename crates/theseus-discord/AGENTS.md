@@ -791,8 +791,3 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   line has landed.
 - A ledger row names a Discord id as a string. Clippy's `cmp_owned` turns `row["author_id"] == ID.to_string()`
   into `== ID`, a JSON string against a number that never matches: bind the string first.
-
-## The board's failures and panels (issues 155, 156)
-
-A failure the owner has not dismissed is under Needs you, whatever its age and whatever Clear done took (`tasks.rs`, `project`).
-A panel's tasks are in `Projection::panels` and drawn by `board_v2::panel_lines`; they are in neither `working` nor `done`.

@@ -596,12 +596,10 @@ impl Board {
             .unwrap_or_default();
         // An idle task folds: nothing more will happen in it, and it was seen. A panel's is in its group.
         let in_panel = |k: &ExecutionView| d.of.contains_key(&k.session_id);
-        let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) =
-            kids.iter().copied().partition(|k| {
-                // A paused task is at rest, and the owner's to let go on: it never folds.
-                let rests = k.attention.level == Level::Idle && !(d.done)(k);
-                in_panel(k) || self.paused(&k.session_id) || !rests
-            });
+        let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) = kids
+            .iter()
+            .copied()
+            .partition(|k| in_panel(k) || !self.rests(k, children, d, depth));
         out.push(self.row(v, depth, last, (d.done)(v), folded.len()));
         let n = shown.len();
         for (i, k) in shown.into_iter().enumerate() {
@@ -627,6 +625,25 @@ impl Board {
                 }
             }
         }
+    }
+
+    /// Whether `v` and everything under it is at rest and seen. A paused task is at rest too, and the owner's to let go on:
+    /// neither it nor what it hangs from folds, and so with a panel that has not ended.
+    fn rests(
+        &self,
+        v: &ExecutionView,
+        children: &HashMap<&str, Vec<&ExecutionView>>,
+        d: &Drawn<'_>,
+        depth: usize,
+    ) -> bool {
+        let live = (d.of.get(&v.session_id)).is_some_and(|n| !d.panels[*n].folds());
+        let kids = children.get(v.session_id.as_str());
+        v.attention.level == Level::Idle
+            && !(d.done)(v)
+            && !live
+            && !self.paused(&v.session_id)
+            && (depth > MAX_DEPTH
+                || (kids.into_iter().flatten()).all(|k| self.rests(k, children, d, depth + 1)))
     }
 
     fn row(&self, v: &ExecutionView, depth: usize, last: bool, done: bool, folded: usize) -> Row {
@@ -688,8 +705,8 @@ impl Board {
             if hidden.contains(v.session_id.as_str()) {
                 continue;
             }
-            let failed = v.state == "failed";
-            if failed {
+            // One he dismissed asks for nothing, so it is counted nowhere (issue 155).
+            if v.state == "failed" && !v.dismissed {
                 t.failed += 1;
             } else if v.attention.level == Level::NeedsYou {
                 t.needs += 1;

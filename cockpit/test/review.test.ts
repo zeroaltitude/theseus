@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PanelPart } from '@protocol'
 import { boardRows, byFamily, columnsOf, othersRow, ownersRow, rowGroups, toReview, unreviewed, type OpsRow } from '../src/ops/board.ts'
-import { cardFacts, startedWords } from '../src/ops/facts.ts'
+import { cardFacts, itemNames, startedWords } from '../src/ops/facts.ts'
 import { answerOf, queueOf } from '../src/ops/queue.ts'
 import { nextReview, reviewOf } from '../src/ops/review.ts'
 import { dismissOf, runAgainOf } from '../src/ops/sections.ts'
@@ -30,6 +30,12 @@ test('a failure with a view is asked for once, not twice', () => {
   const v = view('exe_t9', 'task', 'failed', { session_id: 'ses_t9' }, 'needs_you')
   const t = info(9, 'failed', { attention: { level: 'needs_you', label: 'failed', since_ms: NOW } })
   assert.equal(queueOf({ confirms: [], views: [v], tasks: [t] }).length, 1)
+  // Under its conversation it is one row and one count, on the task's card and not on the conversation's.
+  const home = view('exe_home', 'conversation', 'ready', { session_id: 'ses_home' })
+  const w = set({ views: [home, { ...v, parent: 'exe_home' }], tasks: [t] })
+  assert.deepEqual([w.queue.length, w.waiting.length, w.counts.needs], [1, 0, 1])
+  assert.equal(w.rows.find((r) => r.sessionId === 'ses_t9')?.asks, 1)
+  assert.deepEqual(itemNames({ ...w.queue[0], title: 'it was refused' }), { title: w.queue[0].owner, owner: 'it was refused' })
 })
 
 test('a panel is one group: a role that reported stays in it under a filter, and it is not among what to review', () => {

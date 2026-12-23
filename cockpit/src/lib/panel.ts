@@ -48,7 +48,7 @@ export function named(v: { title: string; panel?: PanelPart }): { lead: string; 
 export const fullName = (v: { title: string; panel?: PanelPart }): string => { const n = named(v); return n.panel ? `${n.lead} ${MARK} ${n.panel}` : n.lead }
 
 export type GroupState = 'needs_you' | 'working' | 'waiting' | 'ended'
-export interface RoleRow<T> { role: string; newest: T; earlier: T[]; /** The earlier rounds that stay in sight: something in them waits for the owner. */ asking: T[] }
+export interface RoleRow<T> { role: string; newest: T; earlier: T[]; /** The earlier rounds that stay in sight: something in them waits for the owner, works or is paused. */ inSight: T[] }
 export interface PanelGroup<T> {
   id: string
   title: string
@@ -99,10 +99,11 @@ export function panelGroups<T extends PanelTask>(all: readonly T[], under: { wai
     const roles: RoleRow<T>[] = []
     for (const t of list) {
       const waiting = t.needs || under.waits.has(t.id)
+      const working = t.works || under.works.has(t.id)
       if (waiting) waits.push(named(t).lead)
-      else if (t.works || under.works.has(t.id)) works.push(`${named(t).lead} ${t.paused ? 'is paused' : 'works'}`)
+      else if (working) works.push(`${named(t).lead} ${t.paused ? 'is paused' : 'works'}`)
       const last = roles[roles.length - 1]
-      if (last && last.role === p(t).role) { last.earlier.push(t); if (waiting) last.asking.push(t) } else roles.push({ role: p(t).role, newest: t, earlier: [], asking: [] })
+      if (last && last.role === p(t).role) { last.earlier.push(t); if (waiting || working) last.inSight.push(t) } else roles.push({ role: p(t).role, newest: t, earlier: [], inSight: [] })
     }
     const state: GroupState = waits.length ? 'needs_you' : works.length ? 'working' : told.ended ? 'ended' : 'waiting'
     out.push({

@@ -13,6 +13,7 @@
 import type { ConfirmRequest, ExecutionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { deadlineOf } from '../lib/heldquestion.ts'
 import { fullName } from '../lib/panel.ts'
+import { isFailure } from './state.ts'
 
 export type ItemKind = 'approval' | 'budget' | 'change' | 'question' | 'failure'
 
@@ -50,7 +51,6 @@ export interface QueueInput {
   titleOf?: (sessionId: string) => string
 }
 
-const FAILED_VIEW = ['failed']
 const FAILED_EXEC = ['failed', 'blocked', 'budget_exhausted']
 
 /** A settings question (a change, an undo, a server, a restart, an install) carries the daemon's own whole words as
@@ -100,7 +100,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
         key: `q:${v.question.id}`, kind: 'question', since: v.attention.since_ms || v.question.asked_at_ms, owner: v.session_id ? title(v.session_id) : v.root,
         title: v.question.prompt, sessionId: v.session_id, expiresAt: v.question.expires_at_ms, view: v,
       })
-    } else if ((v.kind === 'task' || v.kind === 'conversation') && FAILED_VIEW.includes(v.state) && v.attention.level === 'needs_you' && !v.dismissed) {
+    } else if (isFailure(v) && v.attention.level === 'needs_you') {
       out.push({
         key: `f:${v.id}`, kind: 'failure', since: v.attention.since_ms || v.state_since_ms, owner: fullName(v) || (v.session_id ? title(v.session_id) : v.id),
         title: v.report?.reason ?? v.attention.label ?? 'it failed', sessionId: v.session_id, view: v,
@@ -131,7 +131,8 @@ export function queueOf(q: QueueInput): QueueItem[] {
  *  parent, its failed execution, its proposed record, its approval's execution or task), then its session. The Board's one work set maps each item to the first card these name (theseus-odj0m);
  *  an item no card is named by is a row of its own. */
 export function askKeysOf(i: QueueItem): string[] {
-  const keys = [i.view?.parent, i.proposal?.record.id, i.confirm?.task?.task_id, i.sessionId, i.view?.id, i.confirm?.execution_id, i.execution?.execution_id, i.task?.execution_id]
+  // A question's view hangs from who asked it; a failure's view is the failed work itself, never what it hangs from.
+  const keys = [i.kind === 'failure' ? undefined : i.view?.parent, i.proposal?.record.id, i.confirm?.task?.task_id, i.sessionId, i.view?.id, i.confirm?.execution_id, i.execution?.execution_id, i.task?.execution_id]
   return keys.filter((k): k is string => !!k)
 }
 

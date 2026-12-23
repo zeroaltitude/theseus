@@ -23,7 +23,7 @@ import { Panel, Empty } from '@/components/ui'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import type { OpsRow } from '@/ops/board'
 import type { QueueItem } from '@/ops/queue'
-import { cardFacts, itemFacts, ITEM_LOOK, lifeWords, waitingFacts } from '@/ops/facts'
+import { cardFacts, itemFacts, itemNames, ITEM_LOOK, lifeWords, waitingFacts } from '@/ops/facts'
 import { plannedRecords } from '@/lib/taskboard'
 import { rowFor } from '@/ops/sections'
 import { Answers } from '@/ops/Queue'
@@ -330,7 +330,8 @@ function WorkRow({ r, now, current, onPick, aged }: { r: OpsRow; now: number; cu
 /** Something that waits on the owner: what is asked, who asks, and for how long. */
 function ItemRow({ i, now, current, onPick }: { i: QueueItem; now: number; current: boolean; onPick: (key: string) => void }) {
   const f = itemFacts(i, now)
-  return <RowButton current={current} onPick={() => onPick(i.key)} Icon={ASK_ICON[i.kind]} tone={ITEM_LOOK[i.kind].tone} title={f.title} sub={`${f.kind} · ${f.owner} · waiting ${f.age}`} />
+  const sub = i.kind === 'failure' ? `failed ${f.age} · ${f.owner}` : `${f.kind} · ${f.owner} · waiting ${f.age}`
+  return <RowButton current={current} onPick={() => onPick(i.key)} Icon={ASK_ICON[i.kind]} tone={ITEM_LOOK[i.kind].tone} title={f.title} sub={sub} />
 }
 
 /** The selected piece of work, whole: an ask with its answers, or a session to talk to and its details. */
@@ -343,7 +344,7 @@ function Detail({ item, row, session, rows, records, confirms, now, tab, onTab, 
   const talks = !!sid && (!!item || !!session || row?.kind === 'task' || row?.kind === 'conversation')
   // An ask shows its answers over its conversation; a session shows the conversation or its details.
   const shown: PaneTab = item || session ? 'talk' : talks && tab === 'talk' ? 'talk' : 'details'
-  const title = item ? item.title : row ? fullName(row) : session ? session.title || session.label || short(session.session_id) : 'Nothing is selected'
+  const title = item ? itemNames(item).title : row ? fullName(row) : session ? session.title || session.label || short(session.session_id) : 'Nothing is selected'
   const mine = sid ? confirms.filter((c) => c.session_id === sid) : NONE
   const tabs = row && talks && (
     <div role="tablist" aria-label="What to show of it" className="flex items-center gap-0.5">
@@ -356,7 +357,7 @@ function Detail({ item, row, session, rows, records, confirms, now, tab, onTab, 
       {!item && !row && !session && <Empty>Choose anything on the left to watch it and to guide it.</Empty>}
       {item && (
         <div className="shrink-0 border-b border-line p-3">
-          <div className="simple-eyebrow mb-1">Needs you · {item.owner}</div>
+          <div className="simple-eyebrow mb-1">Needs you · {itemNames(item).owner}</div>
           <Answers i={item} whole note={note?.key === item.key ? note.text : null} onNote={onNote} past={null} />
         </div>
       )}

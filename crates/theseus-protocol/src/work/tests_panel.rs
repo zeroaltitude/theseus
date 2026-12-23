@@ -39,7 +39,7 @@ fn told(g: &Group<'_>) -> Want {
                     named(r.newest).0,
                     r.newest.id.clone(),
                     ids(&r.earlier),
-                    ids(&r.asking),
+                    ids(&r.in_sight),
                 )
             })
             .collect(),

@@ -281,7 +281,13 @@ pub fn outcome_of(report: &str) -> Option<String> {
     let lines = prose(report);
     let labelled = lines.iter().find_map(|(_, l)| {
         let (rest, had) = unlabelled(l, &RESULT_LABELS);
-        had.then(|| rest.to_string())
+        // What followed the label (`Decision: keep it`) starts the line now, so with a capital, unless its first word is a path
+        // or the like (`docs/cache.md`).
+        let word = rest.split(' ').next().unwrap_or_default();
+        had.then(|| match word.chars().all(char::is_alphabetic) {
+            true => super::panel::role_name(rest),
+            false => rest.to_string(),
+        })
     });
     let first = || {
         lines
@@ -375,7 +381,7 @@ mod tests {
         );
         is(
             "# Harbour cache\n\nDecision: keep the set in memory.",
-            "keep the set in memory.",
+            "Keep the set in memory.",
         );
         is(
             "**Report**\n\nHere is what I found:\n\n- The gate is **green** on `main`.\n- Nothing else.",
@@ -390,6 +396,10 @@ mod tests {
             "See the page for the count.",
         );
         is("Done.", "Done.");
+        is(
+            "Result: `docs/cache.md` is written.",
+            "docs/cache.md is written.",
+        );
         assert_eq!(outcome_of(""), None);
         assert_eq!(outcome_of("# Only a heading"), None);
         assert_eq!(
@@ -397,7 +407,7 @@ mod tests {
                 "Notes first.\n\n**Outcome:** the ladder holds at three rungs.\n\nMore notes."
             )
             .as_deref(),
-            Some("the ladder holds at three rungs.")
+            Some("The ladder holds at three rungs.")
         );
     }
 

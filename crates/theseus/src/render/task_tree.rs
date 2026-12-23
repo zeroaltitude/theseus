@@ -26,8 +26,11 @@ use theseus_protocol::Level;
 use super::time::fmt_starts;
 use super::{Line, Tag};
 
-/// A title is cut no shorter than this before the activity gives way.
-const TITLE_FLOOR: usize = 12;
+/// A title is cut no shorter than this before the activity gives way, where the terminal is wide enough: a row is known by
+/// its name (issue 156).
+const TITLE_FLOOR: usize = 24;
+/// The same in a narrow terminal, where the two share the room.
+const TITLE_FLOOR_NARROW: usize = 12;
 /// An activity is cut no shorter than this.
 const ACTIVITY_FLOOR: usize = 10;
 /// A long activity (a job's last line, the model's own words) takes no more
@@ -110,6 +113,8 @@ impl Counts {
     fn add(&mut self, v: &WorkView, asks: bool) {
         match v.state {
             _ if asks => self.needs_you += 1,
+            // A failure the owner dismissed asks for nothing, so it is counted nowhere (issue 155).
+            _ if v.dismissed => {}
             WorkState::Failed => self.failed += 1,
             WorkState::NeedsYou => self.needs_you += 1,
             WorkState::Done => self.done += 1,
@@ -373,7 +378,7 @@ pub fn answer_commands(q: &Question, room: usize) -> String {
 /// a linked task from the same brief, a dismissal stops it needing you. None
 /// for anything else, and for a failure already dismissed.
 pub fn failed_commands(v: &WorkView) -> Option<String> {
-    if v.kind != WorkKind::Task || v.state != WorkState::Failed || v.dismissed {
+    if v.kind != WorkKind::Task || !theseus_protocol::is_failure(v) {
         return None;
     }
     let id = short_id(v.session_id.as_deref().unwrap_or(&v.id));
@@ -501,7 +506,10 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
             out.push(Line::new(Tag::Dim, format!("{pad}{}", clip(&cmds, room))));
         }
     }
-    let mut foot = counts.words();
+    let mut foot = match counts == Counts::default() && rows.iter().any(|r| r.v.dismissed) {
+        true => "nothing waits for you".to_string(),
+        false => counts.words(),
+    };
     if more > 0 {
         foot.push_str(&format!(" · +{more} more conversations (--limit)"));
     }
@@ -547,7 +555,7 @@ fn push_tasks<'a>(
                 n => lead.push_str(&format!(" ({n} earlier)")),
             }
             for (v, lead) in std::iter::once((r.newest, lead))
-                .chain(r.asking.iter().map(|v| (*v, panel::named(v).0)))
+                .chain(r.in_sight.iter().map(|v| (*v, panel::named(v).0)))
             {
                 let row = Row::of(idx, v, depth * 2 + 2, Some(lead));
                 push_row(idx, groups, row, depth + 1, out);
@@ -609,7 +617,8 @@ impl Layout {
         let room = width.saturating_sub(prefix + 2 + elapsed_w + 2 + 2 + 6);
         if title_w + activity_w > room {
             // The titles give way first, down to a floor.
-            title_w = title_w.min(room.saturating_sub(activity_w).max(TITLE_FLOOR));
+            let floor = TITLE_FLOOR.min((room / 2).max(TITLE_FLOOR_NARROW));
+            title_w = title_w.min(room.saturating_sub(activity_w).max(floor));
         }
         if title_w + activity_w > room {
             activity_w = room

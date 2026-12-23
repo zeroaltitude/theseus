@@ -13,7 +13,7 @@ test('a panel is one group as the shared cases say', () => {
   assert.ok(cases.length >= 8)
   for (const c of cases) {
     const got = groupsOfViews(c.views.map((v) => ({ ...BASE, ...v }) as WorkView)).map((g) => ({
-      heading: `${MARK} ${g.title} · ${standing(g)}`, folds: folds(g), roles: g.roles.map((r) => [named(r.newest).lead, r.newest.id, r.earlier.map((t) => t.id), r.asking.map((t) => t.id)]),
+      heading: `${MARK} ${g.title} · ${standing(g)}`, folds: folds(g), roles: g.roles.map((r) => [named(r.newest).lead, r.newest.id, r.earlier.map((t) => t.id), r.inSight.map((t) => t.id)]),
     }))
     assert.deepEqual(got, c.groups.map(({ heading, folds, roles }) => ({ heading: heading.replace(/ · \$[\d.]+$/, ''), folds, roles })), c.name)
   }

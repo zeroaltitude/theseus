@@ -800,3 +800,58 @@ async fn a_panel_from_the_history_is_one_group_and_its_earlier_rounds_can_be_see
     r.type_text("/harbour").await;
     r.shows("A harbour draft.").await;
 }
+
+/// A task that ended blocked or out of its budget is a failure as much as one that failed: `d` puts it out in the list and
+/// in its view, and `theseus tasks` names the command. One that asks for more budget is a question, never dismissed.
+#[tokio::test(start_paused = true)]
+async fn a_task_that_ended_blocked_or_out_of_budget_is_dismissed_too() {
+    for outcome in ["blocked", "budget_exhausted"] {
+        let gulls = view(
+            json!({"id": "exe_gulls", "session_id": "ses_gulls01", "title": "Count the gulls", "state": "needs_you",
+            "position": 3, "ended_at_ms": T0, "report": {"outcome": outcome, "reason": "its limit was met"},
+            "attention": {"level": "needs_you", "label": outcome, "since_ms": T0}}),
+        );
+        assert!(theseus_protocol::is_failure(&gulls));
+        let mut r = ready(110, 30, &[conversation(), gulls.clone()]).await;
+        r.ctrl('t').await;
+        r.shows("Count the gulls").await;
+        r.press(KeyCode::Char('d')).await;
+        r.asked("execution.dismiss", 1).await;
+        let mut r = ready(110, 30, &[conversation(), gulls]).await;
+        r.ctrl('t').await;
+        r.press(KeyCode::Enter).await;
+        r.shows("d dismiss · f try again").await;
+        r.press(KeyCode::Char('f')).await;
+        r.asked("task.retry", 1).await;
+        r.press(KeyCode::Char('d')).await;
+        r.asked("execution.dismiss", 1).await;
+    }
+    // Dismissed, it is told so and counted nowhere; a paused one is told as paused.
+    let row = |id: &str, state: &str, over: Value| {
+        let mut v = json!({"id": id, "session_id": format!("ses_{id}"), "title": id, "state": state, "position": 3,
+            "attention": {"level": "idle", "label": state, "since_ms": T0}});
+        for (k, x) in over.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        view(v)
+    };
+    let gulls = row(
+        "gulls1",
+        "failed",
+        json!({"dismissed": true, "ended_at_ms": T0}),
+    );
+    let mouth = row("mouth1", "waiting", json!({"paused": true}));
+    let mut r = ready(110, 30, &[conversation(), gulls, mouth]).await;
+    r.ctrl('t').await;
+    r.shows("gulls1 · failed, dismissed").await;
+    r.shows("mouth1 · paused").await;
+    assert!(!r.text().contains("1 failed"), "{}", r.text());
+    let mut r = ready(110, 30, &[conversation(), asking(2, false)]).await;
+    r.ctrl('t').await;
+    r.press(KeyCode::Char('d')).await;
+    r.shows("only a failure that asks for you is dismissed")
+        .await;
+    r.press(KeyCode::Enter).await;
+    r.press(KeyCode::Char('f')).await;
+    r.shows("the task has not ended").await;
+}

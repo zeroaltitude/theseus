@@ -220,7 +220,7 @@ impl App {
         )
     }
 
-    /// What `X` leaves with these days, and why: ` · 162 conversations active in the last 7 days stay`.
+    /// What `X` leaves with these days, and why: ` · 162 active in the last 7 days stay`.
     pub(crate) fn bulk_stays(&self, typed: &str) -> String {
         let days = days_of(typed);
         let gone = self.bulk(days).sessions;
@@ -232,8 +232,7 @@ impl App {
         match stay {
             0 => String::new(),
             n => format!(
-                " · {} active in the last {} stay",
-                plural(n, "conversation", "conversations"),
+                " · {n} active in the last {} stay",
                 plural(days as usize, "day", "days")
             ),
         }

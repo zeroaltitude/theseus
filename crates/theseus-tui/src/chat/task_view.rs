@@ -423,16 +423,11 @@ impl Chat {
             'j' => self.join_task(task),
             'i' => self.inspect_cmd(""),
             'f' => self.follow_up(),
-            'd' if self.viewed_work().is_some_and(|w| {
-                w.state == WorkState::Failed && theseus_protocol::work::panel::needs(w)
-            }) =>
-            {
-                self.owner_call(
-                    method::EXECUTION_DISMISS,
-                    json!({ "execution_id": task.id }),
-                    Purpose::TaskTidy("dismissed: it stops asking for you".into()),
-                )
-            }
+            'd' if self.viewed_work().is_some_and(theseus_protocol::is_failure) => self.owner_call(
+                method::EXECUTION_DISMISS,
+                json!({ "execution_id": task.id }),
+                Purpose::TaskTidy("dismissed: it stops asking for you".into()),
+            ),
             'n' => return self.panel_step(1),
             'p' => return self.panel_step(-1),
             _ => return None,
@@ -557,7 +552,9 @@ impl Chat {
             self.flash("/follow works in a task's view");
             return Vec::new();
         };
-        if !self.viewed_ended() {
+        // One that ended blocked or out of budget may still be written to, and is tried again like any failure.
+        let failed = (self.viewed_work()).is_some_and(theseus_protocol::is_failure);
+        if !failed && !self.viewed_ended() {
             self.flash("the task has not ended");
             return Vec::new();
         }
@@ -909,14 +906,11 @@ pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
         facts.extend(progress_rest(w, ctx.now_ms));
     }
     let keys = match (v.join, ended) {
-        (false, false) => "j join · i inspector · Esc back to main",
-        (false, true)
-            if chat.viewed_work().is_some_and(|w| {
-                w.state == WorkState::Failed && theseus_protocol::work::panel::needs(w)
-            }) =>
-        {
+        // One that ended blocked or out of budget is over too, though its state says it needs the owner.
+        (false, _) if chat.viewed_work().is_some_and(theseus_protocol::is_failure) => {
             "d dismiss · f try again · i inspector · Esc back to main"
         }
+        (false, false) => "j join · i inspector · Esc back to main",
         (false, true) => "f follow up · i inspector · Esc back to main",
         (true, false) => "joined · /inspect · Esc back to main",
         (true, true) => "type to tell main · /follow · Esc back to main",

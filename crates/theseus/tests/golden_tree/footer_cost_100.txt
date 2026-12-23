@@ -1,3 +1,3 @@
-● Paint log                 1m  asks: write regatta/paint-log.md (37 B)                       2a329e
-◐ Buoy survey               3m  job 2m › leg 5: 4.5 fathoms · step 5 of 9 · $1.20 of $5 · s…  5a877c
-◐ Tide tables with the l…  <1m  model <1m · $0.0042 of $5                                     77c0de
+● Paint log                  1m  asks: write regatta/paint-log.md (37 B)                      2a329e
+◐ Buoy survey                3m  job 2m › leg 5: 4.5 fathoms · step 5 of 9 · $1.20 of $5 · …  5a877c
+◐ Tide tables with the lo…  <1m  model <1m · $0.0042 of $5                                    77c0de

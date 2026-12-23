@@ -1,7 +1,7 @@
 //! A panel of tasks as one group in the list (issue 156): its heading, then its roles in the order they run, each named
-//! first, a role's earlier rounds behind one row under it, which enter opens and closes. The rule is `theseus_protocol::work::panel`'s; this turns its groups
-//! into rows. A panel that ended and asks for nothing is its heading alone: enter opens it and closes it again. `x` on
-//! the heading clears the group as one.
+//! first, a role's earlier rounds behind one row under it, which enter opens and closes. The rule is
+//! `theseus_protocol::work::panel`'s; this turns its groups into rows. A panel that ended and asks for nothing is its
+//! heading alone: enter opens it and closes it again. `x` on the heading clears the group as one.
 //!
 //! Here too, whose a row is: `O` leaves out what an agent at the command line or Theseus itself started, but never a
 //! row that waits for the owner, nor what it hangs from.
@@ -36,7 +36,7 @@ pub struct Line {
     pub lead: String,
     /// Its session; `panel:<panel>#<role>` for the row a role's earlier rounds are behind.
     pub session: String,
-    /// The row it is behind. None for a role's newest round, and for an earlier one that waits for the owner.
+    /// The row it is behind. None for a role's newest round, and for an earlier one with something under way or waiting.
     pub behind: Option<String>,
 }
 
@@ -89,8 +89,8 @@ impl Board {
                         })
                     };
                     roles.extend(line(r.newest, None));
-                    roles.extend(r.asking.iter().filter_map(|v| line(v, None)));
-                    let quiet = |v: &&&_| !r.asking.iter().any(|a| std::ptr::eq(*a, **v));
+                    roles.extend(r.in_sight.iter().filter_map(|v| line(v, None)));
+                    let quiet = |v: &&&_| !r.in_sight.iter().any(|a| std::ptr::eq(*a, **v));
                     let key = format!("{}#{}", g.id, r.role);
                     let earlier: Vec<Line> = (r.earlier.iter().filter(quiet))
                         .filter_map(|v| line(v, Some(&key)))

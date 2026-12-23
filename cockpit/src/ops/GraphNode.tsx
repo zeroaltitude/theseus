@@ -12,7 +12,7 @@ import { taskShort } from '@/lib/taskgraph'
 import { stateTone, toneHex } from '@/lib/taxonomy'
 import { clock, cn, usd } from '@/lib/format'
 import type { OpsRow } from './board'
-import { bucketGlyph, bucketOfNode, bucketTone, FADED, FILTERED_OUT, isEndedState, look } from './state'
+import { bucketGlyph, bucketOfNode, bucketTone, FADED, FILTERED_OUT, isEndedState, isFailure, look } from './state'
 import { masked, NODE_W, shownTitle, type GLane, type GNode } from './graph'
 import { STEP_WORDS, toneVar, type Badge, type Progress } from './forms'
 import { PlanLine } from './planLine'
@@ -61,7 +61,7 @@ function ring(d: NodeData, tone: string): CSSProperties {
 /** The keys a needs-you node prints on itself: its answers, as the page's keys take them once it is focused. */
 function keysOf(d: NodeData): string {
   const v = d.n.view
-  if (v?.state === 'failed') return 'r retry · d dismiss'
+  if (v && isFailure(v)) return 'r retry · d dismiss'
   const choices = v?.question?.choices?.length ?? 0
   if (choices) return `1–${Math.min(6, choices)} choose`
   return 'y approve · n decline'

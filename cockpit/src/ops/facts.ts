@@ -198,14 +198,16 @@ export const ITEM_LOOK: Readonly<Record<QueueItem['kind'], { glyph: string; word
   failure: { glyph: '✗', word: 'failure', tone: 'fault' },
 }
 
+/** What an item is called and what stands beside it. A failure leads with the failed work's name, its reason after it. */
+export const itemNames = (i: QueueItem): { title: string; owner: string } => (i.kind === 'failure' ? { title: i.owner, owner: i.title } : { title: i.title, owner: i.owner })
+
 export function itemFacts(i: QueueItem, now: number): ItemFacts {
   const asked = i.confirm?.requested_at_ms ?? i.since
   const span = i.expiresAt && asked ? i.expiresAt - asked : 0
   return {
     glyph: ITEM_LOOK[i.kind].glyph,
     kind: ITEM_LOOK[i.kind].word,
-    title: i.title,
-    owner: i.owner,
+    ...itemNames(i),
     age: ago(i.since, now),
     left: span > 0 && i.expiresAt ? Math.max(0, Math.min(1, (i.expiresAt - now) / span)) : undefined,
     confirm: i.confirm,

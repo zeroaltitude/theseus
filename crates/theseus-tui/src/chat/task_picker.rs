@@ -86,12 +86,46 @@ impl Pick {
     fn to_dismiss(&self) -> Option<String> {
         match self {
             Pick::Panel(_) | Pick::Earlier { .. } => None,
-            Pick::Live(v) => {
-                (v.state == WorkState::Failed && panel::needs(v)).then(|| v.id.clone())
-            }
+            Pick::Live(v) => theseus_protocol::is_failure(v).then(|| v.id.clone()),
             Pick::Past(i) => (i.attention.as_ref())
                 .is_some_and(|a| a.level == theseus_protocol::Level::NeedsYou)
-                .then(|| i.execution_id.clone()),
+                .then_some(&i.execution_id)
+                .filter(|_| ["failed", "blocked", "budget_exhausted"].contains(&i.state.as_str()))
+                .cloned(),
+        }
+    }
+
+    /// The executions `x` on this row clears: its own, or its panel's whole, or why not.
+    fn to_clear(&self) -> Result<Vec<String>, String> {
+        let v = match self {
+            Pick::Panel(h) => {
+                return match h.state {
+                    panel::GroupState::NeedsYou => Err("its panel waits on you".into()),
+                    panel::GroupState::Working => Err("its panel is working".into()),
+                    // Between two waves the daemon says whether it is over (`task_panel::holds`).
+                    _ => Ok(h.tasks.clone()),
+                };
+            }
+            Pick::Earlier { .. } => {
+                return Err("a panel is cleared as one, with x on its heading".into())
+            }
+            Pick::Past(i) if self.to_dismiss().is_none() => {
+                return Ok(vec![i.execution_id.clone()])
+            }
+            Pick::Past(_) => {
+                return Err("it failed and still asks for you: dismiss it first (d)".into())
+            }
+            Pick::Live(v) => v,
+        };
+        if v.panel.is_some() {
+            return Err("a panel is cleared as one, with x on its heading".into());
+        }
+        match v.state {
+            _ if self.to_dismiss().is_some() => {
+                Err("it failed and still asks for you: dismiss it first (d)".into())
+            }
+            s if s.ended() => Ok(vec![v.id.clone()]),
+            _ => Err("the task is not done".into()),
         }
     }
 
@@ -216,7 +250,7 @@ impl Chat {
                     .task_picker
                     .as_ref()
                     .is_some_and(|p| p.open.contains(&key));
-                let asks = |v: &WorkView| r.asking.iter().any(|a| a.id == v.id);
+                let asks = |v: &WorkView| r.in_sight.iter().any(|a| a.id == v.id);
                 let hit = |v: &WorkView| !query.is_empty() && matches(&one(v).words());
                 let behind = r.earlier.iter().filter(|v| !asks(v)).count();
                 rows.extend(
@@ -393,34 +427,8 @@ impl Chat {
                 self.ask.focus = Some(id);
                 self.ask.typing = false;
             }
-            Action::Insert('d') if !searching => {
-                let failed = chosen.as_ref().and_then(Pick::to_dismiss);
-                let Some(id) = failed else {
-                    self.flash("only a failure that asks for you is dismissed");
-                    return Vec::new();
-                };
-                return self.owner_call(
-                    method::EXECUTION_DISMISS,
-                    json!({ "execution_id": id }),
-                    Purpose::TaskTidy("dismissed: it stops asking for you".into()),
-                );
-            }
-            // The same key, and the same mark, as the main list's (`clear.rs`): a panel goes as one.
-            Action::Insert('x') if !searching => {
-                let Some(ids) = chosen.as_ref().map(|c| self.cleared_with(c)) else {
-                    return Vec::new();
-                };
-                return match ids {
-                    Ok(ids) => self.owner_call(
-                        method::LIST_CLEAR,
-                        json!({ "executions": ids }),
-                        Purpose::TaskTidy("reviewed: cleared from every list".into()),
-                    ),
-                    Err(why) => {
-                        self.flash(format!("not cleared: {why}"));
-                        Vec::new()
-                    }
-                };
+            Action::Insert(k @ ('d' | 'x')) if !searching => {
+                return chosen.map(|c| self.tidy(k, &c)).unwrap_or_default()
             }
             // `/` starts a query that begins with a key of its own.
             Action::Insert('/') if !searching => self.search(|_| {}, true),
@@ -445,35 +453,29 @@ impl Chat {
         vec![call(m, params, purpose)]
     }
 
-    /// The executions `x` on `row` clears: its own, or its panel's whole, or why not.
-    fn cleared_with(&self, row: &Pick) -> Result<Vec<String>, String> {
-        let v = match row {
-            Pick::Panel(h) => {
-                return match h.state {
-                    panel::GroupState::NeedsYou => Err("its panel waits on you".into()),
-                    panel::GroupState::Working => Err("its panel is working".into()),
-                    // Between two waves the daemon says whether it is over (`task_panel::lives`).
-                    _ => Ok(h.tasks.clone()),
-                };
-            }
-            Pick::Earlier { .. } => {
-                return Err("a panel is cleared as one, with x on its heading".into())
-            }
-            Pick::Past(i) if row.to_dismiss().is_none() => return Ok(vec![i.execution_id.clone()]),
-            Pick::Past(_) => {
-                return Err("it failed and still asks for you: dismiss it first (d)".into())
-            }
-            Pick::Live(v) => v,
-        };
-        if v.panel.is_some() {
-            return Err("a panel is cleared as one, with x on its heading".into());
+    /// `d` dismisses the failure on the row; `x` clears it, the same key and the same mark as the main list's (`clear.rs`).
+    fn tidy(&mut self, key: char, row: &Pick) -> Vec<Effect> {
+        if key == 'd' {
+            let Some(id) = row.to_dismiss() else {
+                self.flash("only a failure that asks for you is dismissed");
+                return Vec::new();
+            };
+            return self.owner_call(
+                method::EXECUTION_DISMISS,
+                json!({ "execution_id": id }),
+                Purpose::TaskTidy("dismissed: it stops asking for you".into()),
+            );
         }
-        match v.state {
-            _ if row.to_dismiss().is_some() => {
-                Err("it failed and still asks for you: dismiss it first (d)".into())
+        match row.to_clear() {
+            Ok(ids) => self.owner_call(
+                method::LIST_CLEAR,
+                json!({ "executions": ids }),
+                Purpose::TaskTidy("reviewed: cleared from every list".into()),
+            ),
+            Err(why) => {
+                self.flash(format!("not cleared: {why}"));
+                Vec::new()
             }
-            s if s.ended() => Ok(vec![v.id.clone()]),
-            _ => Err("the task is not done".into()),
         }
     }
 
@@ -593,11 +595,15 @@ fn live_row(v: &WorkView, tag: &str, now_ms: u64, at: bool, width: usize) -> (St
         Some(_) => ("  ", panel::named(v).0),
         None => ("", task_tree::name(v)),
     };
+    let word = match v.state {
+        s if v.dismissed => format!("{}, dismissed", s.as_str()),
+        s if v.paused && !s.ended() => "paused".into(),
+        s => s.as_str().into(),
+    };
     let mut text = format!(
-        "{tag} {indent}{} {} · {} {}",
+        "{tag} {indent}{} {} · {word} {}",
         task_tree::mark(v, v.question.is_some()),
         name,
-        v.state.as_str(),
         task_tree::coarse(end.saturating_sub(v.started_at_ms)),
     );
     if let Some(c) = &v.cost {
@@ -610,6 +616,7 @@ fn live_row(v: &WorkView, tag: &str, now_ms: u64, at: bool, width: usize) -> (St
     let sty = match v.state {
         _ if at => Sty::Cyan,
         _ if v.question.is_some() => Sty::Yellow,
+        _ if v.dismissed => Sty::Dim,
         WorkState::Failed => Sty::Red,
         WorkState::Done => Sty::Green,
         s if s.working() => Sty::Plain,

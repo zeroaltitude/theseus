@@ -72,12 +72,12 @@ export function PanelGroupView({ g, sel, onPick, actions }: { g: RowGroup; sel: 
         <div className="px-1 pb-1">
           {g.roles.map((r) => {
             const all = rounds.has(r.role)
-            const shown = all ? r.earlier : r.asking
+            const shown = all ? r.earlier : r.inSight
             return (
               <div key={r.role}>
                 {line(r.newest.row, 0)}
                 {shown.map((t, i) => line(t.row, i + 1, true))}
-                {r.earlier.length > r.asking.length && (
+                {r.earlier.length > r.inSight.length && (
                   <button type="button" onClick={(e) => { e.stopPropagation(); setRounds((s) => { const n = new Set(s); if (!n.delete(r.role)) n.add(r.role); return n }) }} aria-expanded={all} className="ml-7 mb-1 text-[11px] text-live hover:underline">
                     {all ? 'hide the earlier rounds' : `${r.earlier.length} earlier ${r.earlier.length === 1 ? 'round' : 'rounds'}`}
                   </button>

@@ -155,9 +155,9 @@ pub struct RoleRow<'a> {
     pub newest: &'a WorkView,
     /// The newest first.
     pub earlier: Vec<&'a WorkView>,
-    /// The earlier rounds that stay in sight with their row folded: those that wait for the owner, or have
-    /// something under them that does.
-    pub asking: Vec<&'a WorkView>,
+    /// The earlier rounds that stay in sight with their row folded: those that wait for the owner, work or are paused, or
+    /// have something under them that does.
+    pub in_sight: Vec<&'a WorkView>,
 }
 
 /// A panel's group.
@@ -300,22 +300,23 @@ fn group_of<'a>(
     let (mut asks, mut at) = (Vec::new(), Vec::new());
     for (p, v) in &all {
         let waiting = waits.contains(v.id.as_str());
+        let working = works.contains(v.id.as_str());
         if waiting {
             asks.push(named(v).0);
-        } else if works.contains(v.id.as_str()) {
+        } else if working {
             let does = if v.paused { "is paused" } else { "works" };
             at.push(format!("{} {does}", named(v).0));
         }
         match roles.last_mut().filter(|r| r.role == p.role) {
             Some(r) => {
                 r.earlier.push(v);
-                r.asking.extend(waiting.then_some(*v));
+                r.in_sight.extend((waiting || working).then_some(*v));
             }
             None => roles.push(RoleRow {
                 role: p.role.clone(),
                 newest: v,
                 earlier: vec![],
-                asking: vec![],
+                in_sight: vec![],
             }),
         }
     }

@@ -153,6 +153,35 @@ fn an_earlier_round_is_opened_from_its_row_and_found_by_a_search() {
     assert!(first(&app), "looked at, so it is in the list");
 }
 
+/// What the owner holds or must answer is in the list whatever it hangs from: an earlier round of a role, or a task that
+/// ended and was seen.
+#[test]
+fn a_paused_or_failed_task_under_a_folded_row_is_in_the_list() {
+    let mut app = panel_app(true, "complete");
+    let mut held = task(5, "ses_held01", "ses_writ01", "waiting", 0.1);
+    held.attention.level = theseus_protocol::Level::Idle;
+    tell(&mut app, held, json!({"paused": true}));
+    tell(
+        &mut app,
+        task(6, "ses_over01", HOME, "complete", 0.1),
+        json!({}),
+    );
+    tell(
+        &mut app,
+        task(7, "ses_fail01", "ses_over01", "failed", 0.1),
+        json!({}),
+    );
+    // Everything that ended was looked at.
+    for sid in ["ses_arch01", "ses_writ01", "ses_writ02", "ses_over01"] {
+        app.focus(sid);
+    }
+    app.board.open_panels.clear();
+    let ids: Vec<String> = app.rows().into_iter().map(|r| r.session_id).collect();
+    for id in ["ses_writ01", "ses_held01", "ses_over01", "ses_fail01"] {
+        assert!(ids.iter().any(|x| x == id), "{id}: {ids:?}");
+    }
+}
+
 /// `O` leaves out an agent's rows, and never one that waits for the owner.
 #[test]
 fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {

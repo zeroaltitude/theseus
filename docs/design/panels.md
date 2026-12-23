@@ -100,7 +100,8 @@ Any roles fit this shape; the list is not fixed. The panel runs in steps. Each c
 opens the next wave of roles and waits for them in the turn, as `task.fan_out` waits for its helpers. A wave is
 the roles whose `after` roles have reported, and a check runs after the role it checks. After the last wave of a
 round, each check's verdict is read from its report's last `VERDICT:` line. If every check passes, or the rounds
-run out, the panel ends.
+run out, the panel ends, in the call that waited for that wave: a conversation that has every report makes no more
+calls, and a panel left for one more would stand as waiting on it (seen live, issue 156).
 
 The next round opens again only the roles that a check failed, and their checks. Each such role opens as a new
 task (an ended task takes no message) on the same model. It is sent, as messages: its own previous report, the
@@ -144,8 +145,9 @@ panel and its tasks need one visible unit.
 - **Groups.** `groups` gathers by the panel's id, never its title: a heading (name, round, state, cost), then the roles in the
   order they run. A role's rounds are one row, the newest on top.
 - **Nothing that waits for the owner is hidden.** A group folds to its heading only when the panel ended and nothing in it, or
-  under any of its tasks, waits for him or works. An earlier round that waits is drawn in full beside the newest. Give `groups`
-  every view a surface holds, never a filtered list.
+  under any of its tasks, waits for him or works. An earlier round that waits, works or is paused, itself or by a task under
+  it, is drawn in full beside the newest; the others are behind one row that opens. Give `groups` every view a surface holds,
+  never a filtered list.
 - **Under every filter** a panel with one matching role shows whole. It is cleared as one.
 
 **The board keeps it in sight** (`push/work/keep.rs`). `work.watch`'s snapshot listed a root only for what needed the owner or

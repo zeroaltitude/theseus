@@ -289,6 +289,19 @@ fn a_failed_task_names_retry_and_dismiss() {
         "theseus retry 0f1e2d · theseus dismiss 0f1e2d",
         "{lines:#?}"
     );
+    // So does one that ended out of its budget, which the board says needs him.
+    let mut views = regatta();
+    for v in views.iter_mut().filter(|v| v.id == "exe_rig") {
+        v.state = WorkState::NeedsYou;
+        v.report.as_mut().unwrap().outcome = "budget_exhausted".into();
+    }
+    let lines = tree(&views, NOW, 120, 0);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.text.contains("theseus dismiss 0f1e2d")),
+        "{lines:#?}"
+    );
     let mut views = regatta();
     for v in &mut views {
         if v.id == "exe_rig" {
@@ -300,6 +313,10 @@ fn a_failed_task_names_retry_and_dismiss() {
         !lines.iter().any(|l| l.text.contains("theseus retry")),
         "{lines:#?}"
     );
+    // Alone in the list, it is a row and no failure to see to; and the list is not said to be empty.
+    views.retain(|v| v.id == "exe_rig" || v.kind == WorkKind::Conversation);
+    let last = tree(&views, NOW, 120, 0).pop().unwrap().text;
+    assert_eq!(last, "nothing waits for you");
 }
 
 fn spent(views: &mut [WorkView], id: &str, usd: f64) {

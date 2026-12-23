@@ -324,7 +324,7 @@ pub(crate) fn panel_lines(panels: &[WorkView], now_ms: u64, cap: usize) -> Vec<S
                 n => format!(" · {n} earlier rounds"),
             };
             out.push(line(r.newest) + &earlier);
-            out.extend(r.asking.iter().map(|v| line(v)));
+            out.extend(r.in_sight.iter().map(|v| line(v)));
         }
     }
     if out.len() > cap {

@@ -1156,5 +1156,89 @@
     "at_work": null
    }
   ]
+ },
+ {
+  "name": "a paused task under an earlier round keeps that round in sight",
+  "views": [
+   {
+    "id": "w1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 0,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "sub",
+    "parent": "w1",
+    "state": "waiting",
+    "paused": true,
+    "attention": {
+     "level": "idle",
+     "label": "paused",
+     "since_ms": 5
+    },
+    "started_at_ms": 3
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 2 of 2 · Writer works · $0.20",
+    "folds": false,
+    "roles": [
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      [
+       "w1"
+      ]
+     ]
+    ],
+    "at_work": null
+   }
+  ]
  }
 ]
