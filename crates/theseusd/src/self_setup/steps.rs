@@ -402,8 +402,9 @@ impl Setup<'_> {
     /// The clone: beside its place first, so a stopped one is never taken for a whole one.
     pub(super) fn clone_root(&mut self, ask: &mut dyn Ask, who: Option<&Account>) -> Result<()> {
         let url = github::git_url(self.git_base(), &self.root);
-        let name = self.dir.file_name().context("--dir names no folder")?;
-        let parent = self.dir.parent().context("--dir names no folder")?;
+        let dir = self.dir.clone();
+        let name = dir.file_name().context("--dir names no folder")?;
+        let parent = dir.parent().context("--dir names no folder")?;
         std::fs::create_dir_all(parent)?;
         let part = self.scratch(parent, &format!(".{}.part", name.to_string_lossy()))?;
         let mut c = Command::new("git");
