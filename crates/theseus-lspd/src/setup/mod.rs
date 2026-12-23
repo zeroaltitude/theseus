@@ -626,7 +626,7 @@ async fn write(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
         if plan.own_code && !plan.wants.is_empty() {
             start_own_code(here, manager, plan)?;
         }
-        Ok(())
+        anyhow::Ok(())
     }
     .await;
     let Err(e) = done else { return Ok(()) };

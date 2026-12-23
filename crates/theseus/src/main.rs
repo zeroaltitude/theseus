@@ -1670,7 +1670,6 @@ async fn turn_reads(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     }
 }
 
-#[expect(clippy::cognitive_complexity, reason = "shape budget: split it")]
 /// `theseus memory` and `theseus judge`.
 async fn memory_or_judge(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     match cmd {
@@ -1680,6 +1679,7 @@ async fn memory_or_judge(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     }
 }
 
+#[expect(clippy::cognitive_complexity, reason = "shape budget: split it")]
 async fn run(cli: Cli) -> Result<()> {
     // `theseus status` connects within 100 ms, and `--short` stays silent when it cannot.
     if let Cmd::Status(a) = &cli.cmd {
