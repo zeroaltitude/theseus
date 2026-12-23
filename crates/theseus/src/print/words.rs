@@ -4,8 +4,8 @@
 //! stdout once they are known to be the reply's.
 //!
 //! - **On a pipe, or without styles**, a loop's words wait for the loop's
-//!   answer (`model.answered`), which says whether it calls tools: an
-//!   answer's print then, and planning's are held to the turn's end.
+//!   answer (`model.answered`), which says whether they are planning (`plans`):
+//!   an answer's print then, and planning's are held to the turn's end.
 //! - **On a terminal** the words are drawn as they come, as they always were,
 //!   and planning is taken back off the screen when its tools are called, with
 //!   one line on stderr in its place. Words the screen can no longer take back
@@ -14,8 +14,8 @@
 //! At the turn's end its result says which loops were planning, and any words
 //! held that were not are printed: a turn's last words, a question's own, and
 //! all of a turn that failed or was stopped, which has no reply to stand in
-//! their place. `--planning` puts the planning on stderr as it is written, and
-//! takes nothing back.
+//! their place. `--planning` puts the planning on stderr, whole, when its tools
+//! are called.
 
 use std::io::Write;
 
@@ -124,25 +124,22 @@ impl<O: Write, E: Write> Printer<O, E> {
         if words.trim().is_empty() {
             return;
         }
-        if !d.calls {
+        if !d.plans {
             if !drawn {
                 self.say(&words);
                 self.end_reply();
             }
             return;
         }
+        // Off stdout: taken back where it was drawn, or never put there.
+        let off = before.is_none_or(|b| self.take_back(b));
         if self.words.shown {
-            if !drawn {
-                self.plan_line(&words);
-            }
-        } else if let Some(b) = before {
-            if !self.take_back(b) {
-                return;
-            }
+            self.plan_line(&words);
+        } else if drawn && off {
             let line = first_line(&words, style::terminal_width());
             let _ = writeln!(self.err, "{line}");
         }
-        if !(drawn && self.words.shown) {
+        if off {
             self.words.held.push((d.loop_index, words));
         }
     }
@@ -167,7 +164,7 @@ impl<O: Write, E: Write> Printer<O, E> {
             self.answered(&ModelDelta {
                 loop_index,
                 text,
-                calls: true,
+                plans: true,
                 ..Default::default()
             });
         }
@@ -188,7 +185,7 @@ impl<O: Write, E: Write> Printer<O, E> {
     fn take_back(&mut self, b: Before) -> bool {
         self.settle();
         let rows = self.rows - b.rows;
-        if self.printed != b.others || rows >= style::terminal_height() {
+        if self.printed != b.others || rows >= self.height {
             return false;
         }
         if rows > 0 {
@@ -260,7 +257,7 @@ mod tests {
         }
         p.on(
             notify::MODEL_ANSWERED,
-            &json!({"turn_id": "turn_a", "loop_index": i, "text": words, "calls": tool.is_some()}),
+            &json!({"turn_id": "turn_a", "loop_index": i, "text": words, "plans": tool.is_some()}),
         );
         if let Some(tool) = tool {
             p.on(
@@ -331,6 +328,60 @@ mod tests {
                     .to_string()
             )
         );
+    }
+
+    /// On a terminal the words are drawn as they come, and planning is taken
+    /// off it again when its tools are called: one line in its place, or, with
+    /// `--planning`, all of it, on stderr either way. What the terminal cannot
+    /// take back stays, and is not printed again.
+    #[test]
+    fn a_terminal_takes_planning_back_and_stderr_has_it() {
+        let run = |shown, height| {
+            let mut p = printer(Mode::Text).planning_for_tests(shown);
+            p.markdown(60);
+            p.height = height;
+            turn_loop(
+                &mut p,
+                0,
+                "Let me look.\n\nThe table is long.",
+                Some("fs.read"),
+            );
+            turn_loop(&mut p, 1, "High tide is at 7.", None);
+            ended(&mut p, &[0]);
+            parts(p)
+        };
+        let back = "Let me look.\n\nThe table is long.\n\x1b[3A\r\x1b[J";
+        let reply = "High tide is at 7.\n";
+        let (out, err) = run(false, 40);
+        assert_eq!(out, format!("{back}{reply}"));
+        assert_eq!(err, "  (planning) Let me look.…\n  → fs.read\n");
+        let (out, err) = run(true, 40);
+        assert_eq!(out, format!("{back}{reply}"));
+        assert_eq!(
+            err,
+            "  (planning) Let me look.\n             \n             The table is long.\n  → fs.read\n"
+        );
+        let (out, err) = run(false, 3);
+        assert_eq!(out, format!("Let me look.\n\nThe table is long.\n{reply}"));
+        assert_eq!(err, "  → fs.read\n");
+    }
+
+    /// Words the daemon does not call planning (a question's own, an answer to
+    /// a message that joined the turn) print when they are whole, before the
+    /// tools they came with, and once.
+    #[test]
+    fn kept_words_print_before_their_tools_and_in_order() {
+        let mut p = printer(Mode::Text);
+        let words = "Two charts disagree.\nThe newer one is unsigned.";
+        p.on(
+            notify::MODEL_ANSWERED,
+            &json!({"turn_id": "turn_a", "loop_index": 0, "text": words}),
+        );
+        p.settle();
+        assert_eq!(String::from_utf8_lossy(&p.out), format!("{words}\n"));
+        turn_loop(&mut p, 1, "Using the newer one.", None);
+        ended(&mut p, &[]);
+        assert_eq!(parts(p).0, format!("{words}\nUsing the newer one.\n"));
     }
 
     /// Never hidden: a turn's last words though it called a tool after them,

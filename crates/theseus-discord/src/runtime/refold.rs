@@ -52,14 +52,17 @@ impl Place {
 /// two clocks differ.
 const SKEW_MS: u64 = 10 * 60_000;
 
-/// When Discord made message `id`, less `SKEW_MS`, in unix ms; 0 for an id
-/// that names a time yet to come, which is no time to look from.
-pub(crate) fn since(id: u64) -> u64 {
+/// The pages of rows read at most, a thousand each.
+const PAGES: usize = 20;
+
+/// When Discord made message `id`, in unix ms, `SKEW_MS` either side; all time
+/// for an id that names a time yet to come, which is no time to look at.
+pub(crate) fn around(id: u64) -> (u64, Option<u64>) {
     const DISCORD_EPOCH: u64 = 1_420_070_400_000;
     let at = (id >> 22) + DISCORD_EPOCH;
     match at > theseus_protocol::now_unix_ms() {
-        true => 0,
-        false => at - SKEW_MS,
+        true => (0, None),
+        false => (at - SKEW_MS, Some(at + SKEW_MS)),
     }
 }
 
@@ -78,34 +81,52 @@ impl Shared {
     /// The session whose turn `turn` was, from the row its end wrote, looked
     /// for from when its fold, `message`, was made.
     async fn turn_session(&self, turn: &str, message: u64) -> Option<String> {
-        let rows = self
-            .rows_since(LedgerKind::TurnEnded, since(message))
-            .await?;
-        rows.into_iter()
-            .find(|r| r.turn_id.as_deref() == Some(turn))?
-            .session_id
+        let this = |r: &LedgerEntry| r.turn_id.as_deref() == Some(turn);
+        // It ended after its fold was made, however long after.
+        let from = around(message).0;
+        let rows = self.rows_from(LedgerKind::TurnEnded, from, None, this);
+        rows.await.into_iter().find(this)?.session_id
     }
 
-    /// The first thousand rows of `kind` written since `ms`; None when they
-    /// could not be read.
-    pub(crate) async fn rows_since(&self, kind: LedgerKind, ms: u64) -> Option<Vec<LedgerEntry>> {
-        let ask = LedgerTailParams {
-            n: Some(1000),
-            kind: Some(kind.as_str().into()),
-            after: Some(0),
-            since_ms: Some(ms),
-            ..Default::default()
-        };
-        let read = self
-            .rpc
-            .call::<_, LedgerTailResult>(method::LEDGER_TAIL, ask)
-            .await;
-        match read {
-            Ok(r) => Some(r.rows),
-            Err(e) => {
-                tracing::warn!(kind = kind.as_str(), error = %e.message, "the rows of an old turn were not read back");
-                None
+    /// The rows of `kind` written from `from` to `to` (unix ms), oldest first,
+    /// a page at a time until one `ends` it; what was read, when a page could
+    /// not be.
+    pub(crate) async fn rows_from(
+        &self,
+        kind: LedgerKind,
+        from: u64,
+        to: Option<u64>,
+        ends: impl Fn(&LedgerEntry) -> bool,
+    ) -> Vec<LedgerEntry> {
+        let mut out: Vec<LedgerEntry> = Vec::new();
+        let mut after = Some(0);
+        for _ in 0..PAGES {
+            if after.is_none() || out.iter().any(&ends) {
+                break;
+            }
+            let ask = LedgerTailParams {
+                n: Some(1000),
+                kind: Some(kind.as_str().into()),
+                after,
+                since_ms: Some(from),
+                until_ms: to,
+                ..Default::default()
+            };
+            let page = self
+                .rpc
+                .call::<_, LedgerTailResult>(method::LEDGER_TAIL, ask)
+                .await;
+            match page {
+                Ok(r) => {
+                    after = r.next;
+                    out.extend(r.rows);
+                }
+                Err(e) => {
+                    tracing::warn!(kind = kind.as_str(), error = %e.message, "the rows of an old turn were not read back");
+                    break;
+                }
             }
         }
+        out
     }
 }

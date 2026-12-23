@@ -274,3 +274,33 @@ async fn planning_opens_long_after_its_turn() {
     assert_eq!(open.content, format!("-# Planning\n{FIRST}\n\n{SECOND}"));
     opens(&r, &f, "Show steps", "`fs.read`").await;
 }
+
+/// A fold with a notified call's control, its steps and its planning, whose
+/// place then hides its tools and its thinking: the steps and the control go
+/// at once and the planning stays, behind the only button left.
+#[tokio::test]
+async fn a_place_that_hides_its_steps_later_keeps_the_planning_button() {
+    let r = rig("", |_| {
+        let call = json!({"argv": ["sh", "-c", "echo tides"]});
+        vec![
+            Scripted::tools(FIRST, &[("c1", "proc_run", call)]),
+            Scripted::text(REPLY),
+        ]
+    })
+    .await;
+    r.say((ANA, "ana"), None, "When is high tide?");
+    r.until("the reply", || delivered(&r, REPLY)).await;
+    let f = folds(&r).remove(0);
+    assert_eq!(f.content, "-# 1 step: 1 command · 1 planning note");
+    let had = labels(&f);
+    assert_eq!(had.len(), 3, "the control too: {had:?}");
+    assert!(had.ends_with(&["Show steps".into(), "Show planning".into()]));
+    let words = "show_tools = false\nshow_thinking = false\n";
+    std::fs::write(r.dir.path().join("bindings.toml"), bindings(words)).unwrap();
+    r.until("the planning alone", || {
+        let f = folds(&r).remove(0);
+        f.content == "-# 1 planning note" && labels(&f) == ["Show planning"]
+    })
+    .await;
+    opens(&r, &f, "Show planning", FIRST).await;
+}

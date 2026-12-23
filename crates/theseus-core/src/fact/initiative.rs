@@ -169,7 +169,7 @@ impl Fact for LoopRetold<'_> {
             turn_id: self.turn_id.into(),
             loop_index: self.loop_index,
             text: self.text.into(),
-            calls: false,
+            plans: false,
         }))
     }
 }

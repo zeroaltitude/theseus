@@ -24,7 +24,7 @@ fn turn_loop(d: &Daemon, i: u32, words: &str, tool: Option<&str>) {
     d.notify("model.delta", at(json!({"text": words})));
     d.notify(
         "model.answered",
-        at(json!({"text": words, "calls": tool.is_some()})),
+        at(json!({"text": words, "plans": tool.is_some()})),
     );
     if let Some(tool) = tool {
         d.notify(
@@ -88,4 +88,34 @@ async fn planning_folds_when_the_reply_is_there_and_v_opens_it() {
         .contains("It is a long one."));
     rig.press(&[KeyCode::Char('v')]).await;
     rig.shows("▸ planning: 2 lines · v shows it").await;
+}
+
+/// A session opened while its turn works, or after a turn a stop or a failure
+/// ended at its tools, shows every word: there is no reply to fold them under.
+#[test]
+fn a_history_folds_only_a_turn_that_answered() {
+    let node = |pos: u64, kind: &str, i: Option<u32>, text: &str| {
+        json!({"node_id": format!("nod_{pos}"), "kind": kind, "session_id": SID, "position": pos, "at_unix_ms": 0,
+            "turn_id": "turn_b2", "loop_index": i, "text": text, "detail": {"tool": "fs.read", "input": {}}})
+    };
+    let rows = |nodes: Vec<serde_json::Value>| {
+        let mut d = crate::detail::Detail::new(SID);
+        let session = json!({"session_id": SID, "kind": "conversation", "label": null, "created_at_unix_ms": 0, "turns": 1});
+        let h = json!({"session": session, "nodes": nodes, "pending_confirms": []});
+        d.history(&serde_json::from_value(h).unwrap());
+        let lines = d.lines().iter();
+        lines
+            .filter(|(t, _)| *t == theseus_client::render::Tag::Planning)
+            .count()
+    };
+    let mut nodes = vec![
+        node(1, "user_message", None, "When is high tide?"),
+        node(2, "assistant_message", Some(0), "Let me look."),
+        node(3, "tool_call", Some(0), ""),
+        node(4, "assistant_message", Some(1), "Now the chart."),
+        node(5, "tool_call", Some(1), ""),
+    ];
+    assert_eq!(rows(nodes.clone()), 0, "at its tools");
+    nodes.push(node(6, "assistant_message", Some(2), "High tide is at 7."));
+    assert_eq!(rows(nodes), 2, "answered");
 }

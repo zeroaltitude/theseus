@@ -196,7 +196,23 @@ async fn a_plannings_message_becomes_the_fold_once_and_again() {
         (2, BOTH.to_vec()),
         "{first:#?}"
     );
+    // A press may find the fold before the post is sent again (a lane takes
+    // its presses first): the message is still never one of those that go.
+    let at = (CHANNEL, first[0].id.parse().unwrap());
+    let fold = format!("{TURN}:fold");
+    for pressed in [false, true] {
+        let mut l = restarted(&l);
+        if pressed {
+            assert_eq!(l.fold_at(&fold, at).await, Ok(()));
+        }
+        l.plan(&waits).await.unwrap();
+        l.clear_planning().await.unwrap();
+        let now = fake.messages(CHANNEL);
+        let kept = (now.len(), &now[0].id);
+        assert_eq!(kept, (2, &first[0].id), "pressed {pressed}: {now:#?}");
+    }
     let mut l = restarted(&l);
+    assert_eq!(l.fold_at(&fold, at).await, Ok(()));
     assert!(l.deliver_posts().await);
     let all = fake.messages(CHANNEL);
     assert_eq!(all.len(), 2, "{all:#?}");
@@ -206,8 +222,6 @@ async fn a_plannings_message_becomes_the_fold_once_and_again() {
     );
     // A press after another restart finds it by the rows.
     let mut l = restarted(&l);
-    let at = (CHANNEL, all[0].id.parse().unwrap());
-    let fold = format!("{TURN}:fold");
     assert_eq!(l.fold_at(&fold, at).await, Ok(()));
     let mut l = restarted(&l);
     let reply = (CHANNEL, 1);

@@ -8,12 +8,12 @@ use theseus_protocol::{Event, ModelDelta, TurnSubmitResult};
 
 use super::tests::{script, Rig, SID};
 
-fn answers(r: &Rig, i: u32, text: &str, calls: bool) {
+fn answers(r: &Rig, i: u32, text: &str, plans: bool) {
     r.tell(Event::ModelAnswered(ModelDelta {
         turn_id: "turn_p".into(),
         loop_index: i,
         text: text.into(),
-        calls,
+        plans,
     }));
 }
 

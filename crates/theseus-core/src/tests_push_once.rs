@@ -26,7 +26,7 @@ fn delta() -> Event {
         turn_id: "trn_quillmoor01".into(),
         loop_index: 1,
         text: "the ".into(),
-        calls: false,
+        plans: false,
     })
 }
 

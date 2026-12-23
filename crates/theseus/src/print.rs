@@ -101,8 +101,9 @@ pub struct Printer<O: Write = Stdout, E: Write = Stderr> {
     report: Reporter,
     /// The running turn's words, and which of them are its reply (issue 153).
     words: words::Words,
-    /// The rows of the reply drawn on a terminal so far.
+    /// The rows of the reply drawn on a terminal so far, and the terminal's own.
     rows: usize,
+    height: usize,
 }
 
 /// Colour on `err`: a terminal, `NO_COLOR` unset or empty, `TERM` not `dumb`,
@@ -128,6 +129,7 @@ impl Printer {
                 Look::Ansi,
             ));
         }
+        p.height = style::terminal_height();
         p.colour = colour_on(&io::stderr());
         p
     }
@@ -181,6 +183,7 @@ impl<O: Write, E: Write> Printer<O, E> {
             report: Reporter::off(),
             words: words::Words::of(mode == Mode::Text),
             rows: 0,
+            height: 0,
         }
     }
 
@@ -347,7 +350,7 @@ impl<O: Write, E: Write> Printer<O, E> {
             }
             Event::ModelAnswered(d) if self.words.reply_only => self.answered(d),
             // `--no-stream` prints the reply from the turn's result.
-            Event::ModelAnswered(d) if !show.reply && self.words.shown && d.calls => {
+            Event::ModelAnswered(d) if !show.reply && self.words.shown && d.plans => {
                 if !d.text.trim().is_empty() {
                     self.plan_line(&d.text);
                 }

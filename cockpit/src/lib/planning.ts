@@ -45,6 +45,9 @@ function ofTurn(nodes: NodeInfo[]): string[] {
       if ((n.detail as Record<string, unknown> | null)?.tool === OWNER_ASK) l.kept = true
     }
   }
+  // Only a turn whose last loop called nothing ended on an answer: one that runs still, or that a stop, a failure or a
+  // limit ended at its tools, has none to fold its words under.
+  if (loops.get(Math.max(-1, ...loops.keys()))?.called !== false) return []
   const last = Math.max(-1, ...[...loops].filter(([, l]) => l.text).map(([i]) => i))
   return [...loops].filter(([i, l]) => i < last && l.text && l.called && !l.kept && !l.quiet).flatMap(([, l]) => l.node ?? [])
 }

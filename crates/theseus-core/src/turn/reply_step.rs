@@ -3,7 +3,7 @@
 //! the turn was answered (`answer_at`, a thread's turn spoken in the owner's
 //! DM, theseus-sjzm), else its session's place, else where a wake was set.
 
-use theseus_protocol::planning::{of_steps, Planned};
+use theseus_protocol::planning::{of_steps, Planned, Step};
 
 use super::*;
 
@@ -109,6 +109,33 @@ impl TurnRunner {
             .filter(|(i, _)| Some(*i) == last || !t.nudge_answers.contains(i))
             .cloned()
             .collect()
+    }
+
+    /// Whether loop `i`'s answer is planning, once the turn writes anything after it (issue 153): the rule's own word,
+    /// over the turn so far, this answer, and words to come. Told with the answer, before its tools run.
+    pub(super) fn plans(t: &Turn<'_>, resp: &ModelResponse, i: u32) -> bool {
+        let uses = resp.tool_uses();
+        if uses.is_empty() || resp.text.trim().is_empty() {
+            return false;
+        }
+        let Ok(nodes) = t.tc.store.transcript(t.tc.session_id) else {
+            return false;
+        };
+        let so_far = nodes
+            .iter()
+            .map(|(_, n)| n)
+            .filter(|n| n.turn_id.as_deref() == Some(t.tc.turn_id))
+            .filter_map(|n| crate::planning::step_of(n));
+        let answer = |loop_index| Step::Answer {
+            loop_index,
+            text: true,
+        };
+        let calls = uses.iter().map(|u| Step::Call {
+            loop_index: i,
+            tool: &u.name,
+        });
+        let steps = so_far.chain([answer(i)]).chain(calls);
+        of_steps(steps.chain([answer(u32::MAX)])).contains(&i)
     }
 
     /// The turn's planning (issue 153): what its loops wrote before they called their tools, by the rule every

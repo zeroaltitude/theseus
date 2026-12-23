@@ -1314,10 +1314,11 @@ pub struct ModelDelta {
     pub turn_id: String,
     pub loop_index: u32,
     pub text: String,
-    /// On `model.answered`: the loop calls tools, so its text is the turn's planning unless the turn writes nothing
-    /// after it (issue 153). Never set on a delta, nor by a daemon before it.
+    /// On `model.answered`: the loop calls tools, and its text is the turn's planning unless the turn writes nothing
+    /// after it (issue 153). Never set on a delta, on words that stay in sight whatever follows them (an answer to a
+    /// message that joined the turn, a question's own), nor by a daemon before it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub calls: bool,
+    pub plans: bool,
 }
 
 /// A notification's params: a field it lacks reads as its default, as the

@@ -24,8 +24,8 @@ answer a harness nudge go to no place at all (theseus-emqbm), so they are no pla
 
 The core decides once, at the turn's end (`TurnRunner::planned`), and says it twice: in the turn's result (`planned`: the
 loops, and `reply`, the output without them) and in the reply's post (`planning`: the loops). A turn that was stopped or
-failed has no reply to fold under, so nothing of it folds. `model.answered` says at once whether the loop calls tools
-(`calls`), so a client knows what a loop's words are likely to be before its tools run. A surface that reads a turn back from
+failed has no reply to fold under, so nothing of it folds. `model.answered` says at once whether a loop's words are planning if the turn goes on to write more
+(`plans`), so a client knows what a loop's words are before its tools run. A surface that reads a turn back from
 its nodes uses the same function; the cockpit's `lib/planning.ts` mirrors it, and both are tested on
 `crates/theseus-protocol/tests/fixtures/planning.json`. Nothing new is stored but the post's list of loops, an optional key.
 

@@ -270,6 +270,7 @@ impl TurnRunner {
                     turn_id: t.tc.turn_id,
                     loop_index: i,
                     quiet,
+                    plans: Self::plans(t, &resp, i),
                 });
                 let node = self.settle_call(t, &action, compiled, &resp, started_ms, i)?;
                 Ok(Called::Answered(Box::new((resp, node))))

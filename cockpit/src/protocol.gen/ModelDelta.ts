@@ -6,7 +6,8 @@
  */
 export type ModelDelta = { turn_id: string, loop_index: number, text: string, 
 /**
- * On `model.answered`: the loop calls tools, so its text is the turn's planning unless the turn writes nothing
- * after it (issue 153). Never set on a delta, nor by a daemon before it.
+ * On `model.answered`: the loop calls tools, and its text is the turn's planning unless the turn writes nothing
+ * after it (issue 153). Never set on a delta, on words that stay in sight whatever follows them (an answer to a
+ * message that joined the turn, a question's own), nor by a daemon before it.
  */
-calls: boolean, };
+plans: boolean, };

@@ -34,12 +34,12 @@ impl Planning {
 }
 
 impl Chat {
-    /// A loop answered: its words, or, when it calls tools, its planning.
+    /// A loop answered: its words, or its planning (`plans`).
     pub(super) fn loop_answered(&mut self, d: ModelDelta) {
         if d.text.trim().is_empty() {
             return;
         }
-        match d.calls {
+        match d.plans {
             true => self.plans(d.loop_index, &d.text),
             false => self.say_reply(&d.text),
         }

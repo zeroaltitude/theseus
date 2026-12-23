@@ -398,7 +398,7 @@ mod tests {
                 turn_id: "turn_a".into(),
                 loop_index: 0,
                 text: t.into(),
-                calls: false,
+                plans: false,
             })
         };
         assert!(v.on_event(&started).is_empty());

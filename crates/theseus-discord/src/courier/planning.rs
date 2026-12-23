@@ -42,6 +42,8 @@ use crate::render::{self, Buttons, Op};
 pub(super) struct Folding {
     /// The planning's messages, by key: they go once the reply is written.
     pub(super) gone: Vec<String>,
+    /// The fold's key, whose message is never one of them.
+    fold: String,
     /// The fold as the post last wrote it: its place sends the same state as
     /// live progress too, after any older one still on its way here, so that
     /// an older one never comes last. The same again is not written again.
@@ -159,6 +161,7 @@ impl Lane {
             self.seal(k);
         }
         self.folding.gone = gone;
+        self.folding.fold = fold.key;
         Ok(true)
     }
 
@@ -189,7 +192,16 @@ impl Lane {
     /// says again what the fold holds.
     pub(super) async fn clear_planning(&mut self) -> Result<(), SendErr> {
         for key in self.folding.gone.clone() {
-            if let Some((c, m)) = self.find(&key).await {
+            let fold = self.msgs.get(&self.folding.fold).copied();
+            let at = self.find(&key).await;
+            // The planning's message became the fold in an earlier try, and
+            // its row still has its first name.
+            if at.is_some() && at == fold {
+                self.msgs.remove(&key);
+                self.sent.remove(&key);
+                continue;
+            }
+            if let Some((c, m)) = at {
                 let deleted = self
                     .shared
                     .http
@@ -218,9 +230,7 @@ impl Lane {
         let Some(turn) = fold.strip_suffix(SUFFIX) else {
             return false;
         };
-        let rows = self
-            .durable_since(crate::runtime::refold::since(at.1))
-            .await;
+        let rows = self.durable_around(at.1).await;
         let of_turn = |k: &str| k.strip_prefix(turn).is_some_and(|r| r.starts_with(":L"));
         match rows.get(fold) {
             Some(m) => *m == at,

@@ -161,23 +161,23 @@ fn tool_proposed() {
 
 // ------------------------------------------------------ turn.rs, loops
 
-/// A loop's words, or its whole answer, one that calls no tools: an answer
-/// that does says so (`calls`), and no other words do.
+/// A loop's words, or its whole answer, one that is no planning: an answer
+/// that is says so (`plans`), and no other words do.
 fn delta(loop_index: u32, text: &str) -> ModelDelta {
     ModelDelta {
         turn_id: T.into(),
         loop_index,
         text: text.into(),
-        calls: false,
+        plans: false,
     }
 }
 
 #[test]
-fn an_answer_that_calls_tools_says_so_and_no_other_words_do() {
-    let said = |d: &ModelDelta| serde_json::to_value(d).unwrap().get("calls").cloned();
+fn an_answer_that_is_planning_says_so_and_no_other_words_do() {
+    let said = |d: &ModelDelta| serde_json::to_value(d).unwrap().get("plans").cloned();
     let mut d = delta(0, "Look first.");
     assert_eq!(said(&d), None);
-    d.calls = true;
+    d.plans = true;
     assert_eq!(said(&d), Some(json!(true)));
 }
 

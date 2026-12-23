@@ -72,13 +72,13 @@ impl Lane {
         self.named(rows)
     }
 
-    /// The same, from the first rows since `ms` alone; none when they could
-    /// not be read. For a press on a message the lane has let go
-    /// (`planning.rs`), whose own time says where its row is.
-    pub(super) async fn durable_since(&self, ms: u64) -> HashMap<String, (u64, u64)> {
+    /// The same, from the rows written around when Discord made `message`;
+    /// none when they could not be read. For a press on a message the lane has
+    /// let go (`planning.rs`), whose own time says where its row is.
+    pub(super) async fn durable_around(&self, message: u64) -> HashMap<String, (u64, u64)> {
         let kind = theseus_protocol::LedgerKind::DiscordMessageOut;
-        let rows = self.shared.rows_since(kind, ms).await;
-        self.named(rows.unwrap_or_default())
+        let (from, to) = crate::runtime::refold::around(message);
+        self.named(self.shared.rows_from(kind, from, to, |_| false).await)
     }
 
     /// The messages `rows` say this lane wrote, by key, the newest winning.

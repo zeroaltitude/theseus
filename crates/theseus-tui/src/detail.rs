@@ -378,7 +378,7 @@ impl Detail {
                 self.streamed = 0;
             }
             Event::LoopStarted(_) => self.streamed = 0,
-            Event::ModelAnswered(d) if d.calls => self.plans(d.loop_index),
+            Event::ModelAnswered(d) if d.plans => self.plans(d.loop_index),
             Event::ModelAnswered(_) => self.streamed = 0,
             Event::TurnEnded(r) => self.turn_over(r.planned.as_ref()),
             Event::TurnFailed(_) => self.turn_over(None),

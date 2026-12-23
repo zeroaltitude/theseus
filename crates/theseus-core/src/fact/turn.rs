@@ -961,7 +961,7 @@ impl Fact for ModelDelta<'_> {
             turn_id: self.turn_id.into(),
             loop_index: self.loop_index,
             text: self.text.into(),
-            calls: false,
+            plans: false,
         }))
     }
 }
@@ -981,7 +981,7 @@ impl Fact for ModelThinking<'_> {
             turn_id: self.turn_id.into(),
             loop_index: self.loop_index,
             text: self.text.into(),
-            calls: false,
+            plans: false,
         }))
     }
 }
@@ -1002,6 +1002,9 @@ pub struct ModelAnswered<'a> {
     /// renderer that never hears of the loop files its tool lines under the
     /// loop before. The span and the trace marks are written as ever.
     pub quiet: bool,
+    /// Its words are the turn's planning, once the turn writes anything after
+    /// them (issue 153).
+    pub plans: bool,
 }
 
 impl Fact for ModelAnswered<'_> {
@@ -1015,7 +1018,7 @@ impl Fact for ModelAnswered<'_> {
                 true => String::new(),
                 false => self.resp.text.clone(),
             },
-            calls: !self.resp.tool_uses().is_empty(),
+            plans: self.plans,
         }))
     }
 
