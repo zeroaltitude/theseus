@@ -24,7 +24,7 @@ Why the page's level is decided in code and not by a container query: the same a
 - Running text stops at about 75 characters (`--measure`). More room becomes more columns.
 - **A number opens what it counts.** The owner, 2026-12-22: some numbers were links and some were not. A number that counts things is a button, and it opens exactly those things: the list it opens has as many lines as the
   number says. Where a list holds more than the number (finished in seven days, and before), the ones counted come first and the others stand under a heading of their own. Take the number from the list, never from a second
-  count. A number that opens nothing (money, a share, a zero) is not drawn as a button. `test/simple-pages.test.ts` presses every one, by pointer and by keyboard, and counts the lines.
+  count: a cap, a saved filter or a line kept for a moment must not make them differ. A number that opens nothing (money, a share) is not drawn as a button. `test/simple-pages.test.ts` presses every one, by pointer and by keyboard, and counts the lines.
 - The first column of a page of lists lies on the page's own ground with no card round it. What is open is what is bright, by day and by night.
 
 ## 2. The Work page

@@ -103,8 +103,8 @@ export class World {
   }
 }
 
-/** The world the pictures show. */
-export function made(now: number): Made {
+/** The world the pictures show; `more` adds to it before it is closed. */
+export function made(now: number, more?: (w: World) => void): Made {
   const w = new World(now)
   const midnight = new Date(new Date(now).setHours(12, 0, 0, 0)).getTime()
   const on = (days: number) => midnight + days * DAY
@@ -177,6 +177,7 @@ export function made(now: number): Made {
   const self = w.record('selflist', 'Self-improvement', { old: 90 * DAY })
   w.apart.push(self)
   w.record('selfitem', 'Shorten the start-up words', { parent: self, self: true, old: 4 * DAY })
+  more?.(w)
   return w.done()
 }
 

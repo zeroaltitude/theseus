@@ -100,9 +100,8 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
   useEffect(() => {
     if (was.current === running) return
     was.current = running
-    const r = composerStep(cs, { kind: running ? 'turn_started' : 'turn_ended' })
-    setCs(r.state)
-    if (r.effect) send(r.effect.send, r.effect.steer)
+    const effect = sid ? useComposing.getState().turn(sid, running) : null
+    if (effect) send(effect.send, effect.steer)
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cs.kind === 'idle' && running) setCs({ kind: 'running' }) }, [running, cs.kind]) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened again on what was left: what the session is doing now is known once it is read.

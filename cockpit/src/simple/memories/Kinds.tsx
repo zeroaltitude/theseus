@@ -16,8 +16,6 @@ import { useFrame } from '../frame/useFrame'
 import { childrenOf, exploreTopic, holdersOf, labelOf, lineOf, listHref, pathOf, searchHref, topicHref, topicsOf } from './find'
 import { Conversations, LinkRow, useCategories } from './parts'
 
-/** The most rows the list draws; a longer one says to narrow it. */
-const LISTED = 200
 
 export function People() {
   return <Kinds kind="person" />
@@ -58,10 +56,9 @@ function Kinds({ kind }: { kind: 'person' | 'topic' }) {
           {!data ? <Empty>reading…</Empty>
             : !all.length ? <Empty>{w.none}</Empty>
             : !list.length ? <Empty>{w.miss}</Empty>
-            : list.slice(0, LISTED).map((c) => (
+            : list.map((c) => (
               <LinkRow key={c.id} to={listHref(kind, c.id, f)} current={c.id === sel} title={c.name} sub={lineOf(cats, c)} />
             ))}
-          {list.length > LISTED && <div className="px-3 py-2 text-[12px] text-ink-faint">{count(list.length - LISTED)} more: type to narrow the list</div>}
         </div>
       </Panel></Col>
       <Col id="open" name={`The ${w.one}`}><div className="sf-scroll sf-stack">

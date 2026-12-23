@@ -244,3 +244,6 @@ html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card):is([aria-current="tru
 html.simple:root :is(.wk-row, .wk-line, .wk-card)[aria-current="true"][data-stand="needs"] { background: color-mix(in srgb, var(--color-wait) 11%, var(--color-hull)); }
 
 @media (prefers-reduced-motion: reduce) { .wk-mark svg, .wk-open, .wk-ring-f, .wk-chev { animation: none !important; transition: none !important; } }
+/* A long list is drawn whole (its number says how many), and the browser lays out only what is near the screen. */
+.wk-lines > .wk-line { content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.wk-cards > .wk-card { content-visibility: auto; contain-intrinsic-size: auto 170px; }

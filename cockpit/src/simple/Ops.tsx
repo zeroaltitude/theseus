@@ -112,7 +112,11 @@ export default function SimpleOps() {
   const { item, row, session } = selectedOf(work, sessions, sel)
   // Whatever was chosen, from a list, a panel, a link or a key, is what the keys act on from then on.
   const [at, setAt] = useState<'open' | 'beside'>('open')
-  const pick = (id: string | null) => { setAt('open'); set({ sel: id }) }
+  const grid = useRef<ColumnsHandle>(null)
+  // A list that fills the page gives it back, so what was chosen in it is in sight.
+  const reveal = () => { if (['lists', 'later'].includes(grid.current?.full ?? '')) grid.current?.restore() }
+  const choose = (id: string | null) => { setAt('open'); set({ sel: id }) }
+  const pick = (id: string | null) => { reveal(); choose(id) }
   useEffect(() => { setAt('open') }, [asked])
   // Finished work opens on its report, the transcript under it; anything else on its conversation (issue 156).
   const paneAsked: PaneTab = pane === 'details' || pane === 'talk' ? pane : row?.kind === 'task' && row.bucket === 'ended' ? 'details' : 'talk'
@@ -175,7 +179,6 @@ export default function SimpleOps() {
   // the page, else the open one; and on a phone nothing, until something is chosen.
   const beside = at === 'beside' && !!second
   const acting = beside ? besideId : lit
-  const grid = useRef<ColumnsHandle>(null)
   const unfill = () => { if (!grid.current?.full) return false; grid.current.restore(); return true }
   const leave = () => {
     if (beside) { setAt('open'); set({ beside: null }); return true }
@@ -193,14 +196,15 @@ export default function SimpleOps() {
   const actingKey = beside ? kept?.item?.key : lit === sel ? item?.key : undefined
   const note = noteOf(actingKey)
   useOpsKeys({
-    work: walked, sessions, sel: acting, pick: (id) => { setAt('open'); pick(id) }, showDetails: () => (beside ? setBesideTab('details') : set({ pane: 'details' })),
+    work: walked, sessions, sel: acting, pick: choose, showDetails: () => { reveal(); if (beside) setBesideTab('details'); else set({ pane: 'details' }) },
     note: actingKey && note !== null ? { key: actingKey, text: note } : null, setNote: (n) => { if (n) putNote(n.key, n); else if (actingKey) putNote(actingKey, null) },
     unfill, leave, write, pane: () => document.querySelector(`[data-page="ops"] > [data-col="${beside ? 'beside' : 'open'}"]`),
     modal: newTask || !!menu, keysOpen, toggleKeys: () => setKeysOpen((v) => !v), newTask: () => setNewTask(true), menu: onMenu, history: history.rows,
   })
   // A number at the top leads to its list, also while a column fills the page: the lists come back first.
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
-  const jump = (id: string) => { setUnfolded((u) => new Set([...u, id])); grid.current?.restore(); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))) }
+  // Each press opens the list whole again, also after "Show fewer".
+  const [presses, setPresses] = useState<Readonly<Record<string, number>>>({})
+  const jump = (id: string) => { setPresses((p) => ({ ...p, [id]: (p[id] ?? 0) + 1 })); grid.current?.restore(); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))) }
 
   const ofGroup = (g: (typeof work.groups)[number]) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} actions={<Reviewed r={tasksOf(g)[0].row} groups={work.groups} />} />
   const ofRow = (r: OpsRow) => <WorkRow key={r.id} r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />
@@ -221,7 +225,7 @@ export default function SimpleOps() {
               actions={<button type="button" onClick={() => setWhose(mine ? 'all' : 'mine')} aria-pressed={mine} className="text-[11.5px] text-live hover:underline" title="leave out what an agent at the command line or Theseus itself started; what waits for you always shows">{mine ? 'Show everyone’s' : 'Only mine'}</button>}>
               <div className="simple-eyebrow px-3 pb-1 pt-1" data-list="today">Today <span className="num">{lines.today}</span>{over.length + review.length > 0 && <span className="op-hint">n next to review, v reviewed</span>}</div>
               {today.groups.map(ofGroup)}
-              <Rows key={`today:${unfolded.has('ops-done')}`} all={unfolded.has('ops-done')} empty={today.groups.length ? '' : 'Nothing has finished today that you have not reviewed.'} short>{today.rows.map(ofRow)}</Rows>
+              <Rows key={`today:${presses['ops-done'] ?? 0}`} all={!!presses['ops-done']} empty={today.groups.length ? '' : 'Nothing has finished today that you have not reviewed.'} short>{today.rows.map(ofRow)}</Rows>
               {lines.older > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3" data-list="older">Before today, to review <span className="num">{lines.older}</span></div>}
               {older.groups.map(ofGroup)}
               {older.rows.length > 0 && <Rows empty="" short>{older.rows.map(ofRow)}</Rows>}
@@ -269,7 +273,7 @@ export default function SimpleOps() {
               </Rows>
             </Panel>
           </div>
-          <Planned key={`planned:${unfolded.has('ops-planned')}`} all={unfolded.has('ops-planned')} next={next} scheduled={cols.scheduled} paused={paused} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
+          <Planned key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={cols.scheduled} paused={paused} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
           {!apart && later}
         </div></Col>
         {apart && <Col id="later" name="Conversations and what finished" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{later}</div></Col>}

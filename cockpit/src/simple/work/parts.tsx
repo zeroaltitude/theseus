@@ -91,13 +91,13 @@ export function Section({ name, note, children, className }: { name: string; not
   return <section className={cn('wk-sec', className)}><h3 className="simple-eyebrow">{name}{note && <span className="wk-note"> {note}</span>}</h3>{children}</section>
 }
 
-/** A list that starts short: the rest on request. */
+/** A list that starts short: all the rest on request, as many as the button says. */
 export function More<T>({ list, first, draw, what }: { list: readonly T[]; first: number; draw: (x: T, i: number) => ReactNode; /** `more finished` */ what: string }) {
-  const [n, setN] = useState(first)
+  const [all, setAll] = useState(false)
   return (
     <>
-      {list.slice(0, n).map(draw)}
-      {list.length > n && <button type="button" className="wk-more" onClick={() => setN(n + Math.max(first, 40))}>{list.length - n} {what}</button>}
+      {(all ? list : list.slice(0, first)).map(draw)}
+      {!all && list.length > first && <button type="button" className="wk-more" onClick={() => setAll(true)}>{list.length - first} {what}</button>}
     </>
   )
 }

@@ -11,12 +11,13 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useSearchParams } from 'react-router'
 import type { ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
+import { usePref } from '@/lib/usePref'
 import { useTick } from '@/lib/hooks'
 import { useWorkBoard } from '@/lib/workwatch'
 import { clock } from '@/lib/format'
 import { Panel } from '@/components/ui'
 import { Page, Stat } from './kit'
-import { Col, Columns } from './frame/Columns'
+import { Col, Columns, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
 import { bookOf, finishedOf, isReviewed, lastWeek, looseOf, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
@@ -75,7 +76,11 @@ export default function SimpleWork() {
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
   const lately = useMemo(() => lastWeek(once, now).length, [once, now])
-  const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'working' ? working : view === 'loose' ? loose : null
+  // The finished list leaves out what is marked reviewed until it is asked for; its number says what it will show.
+  const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
+  const over = hide === 'yes' ? unmarked : once
+  const week = params.get('week') === '1'
+  const list = searching ? found.entries : view === 'finished' ? (week ? once : over) : view === 'waiting' ? waiting : view === 'working' ? working : view === 'loose' ? loose : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
   const picked = params.get('sel')
@@ -87,8 +92,12 @@ export default function SimpleWork() {
   const besideId = two ? params.get('beside') : null
   const b = besideId && besideId !== e?.id ? book.byId.get(besideId) ?? book.byRecord.get(besideId) : undefined
   const pick = useCallback((id: string) => go({ sel: id }), [go])
-  const onProject = (id: string) => { setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
-  const onView = (v: View, week = false) => { setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
+  // What is asked for comes into sight: a column that fills the page gives it back, unless it is the one that shows it.
+  const grid = useRef<ColumnsHandle>(null)
+  const reveal = (col: string) => { if (grid.current?.full && grid.current.full !== col) grid.current.restore() }
+  const open = (id: string) => { reveal('item'); pick(id) }
+  const onProject = (id: string) => { reveal('main'); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
+  const onView = (v: View, week = false) => { reveal('main'); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
   // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
   const level = picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
   const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) } }
@@ -122,7 +131,7 @@ export default function SimpleWork() {
     return () => window.removeEventListener('keydown', on)
   }, [sel, pick])
 
-  const common = { book, projects, now, sel: e?.id ?? null, onPick: pick, onBack: back }
+  const common = { book, projects, now, sel: e?.id ?? null, onPick: open, onBack: back }
   const reading = !tl.data || !pl.data || !ready
   const failed = tl.error ?? pl.error ?? (project && !view ? chosen.error : null)
   const old = !linked && (tl.data || pl.data)
@@ -138,23 +147,23 @@ export default function SimpleWork() {
       {old && <div role="status" className="sf-say">Not connected to Theseus. This is what was read at {clock(Math.max(tl.dataUpdatedAt, pl.dataUpdatedAt))}; the page reads again by itself when it is back.</div>}
       {linked && failed && <div role="status" className="sf-say">Part of this could not be read, so what is shown may be old or missing: {(failed as Error).message}</div>}
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
-      <Columns page="work" level={level} className={b && more ? 'has-beside' : undefined}>
+      <Columns page="work" handle={grid} level={level} className={b && more ? 'has-beside' : undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} counts={{ finished: unmarked.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
+          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} />
-            : view === 'finished' ? <Finished list={finished} week={params.get('week') === '1'} onWeek={(on) => go({ week: on ? '1' : null })} {...common} />
+            : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
             : view ? <Listed view={view} list={view === 'waiting' ? waiting : loose} {...common} />
-            : show ? <Outline key={show.project.id} show={show} book={book} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={pick} onBack={back} />
+            : show ? <Outline key={show.project.id} show={show} book={book} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
         </Col>
         <Col id="item" name="What is open">
           <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
-        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}
       </Columns>
     </Page>
   )
