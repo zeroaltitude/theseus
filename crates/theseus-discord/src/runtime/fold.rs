@@ -447,7 +447,7 @@ impl Place {
         }
         let old = match self.renderer.knows(&ask.turn) {
             true => None,
-            false => Some(self.one_turn(&ask.turn, ask.at.1).await),
+            false => Some(self.one_turn(&ask.turn).await),
         };
         let r = old.as_ref().unwrap_or(&self.renderer);
         let told = match self.view.press(&ask.turn, ask.open, r) {
@@ -462,6 +462,12 @@ impl Place {
             Err(Unshown::Hidden) => Told::Hidden,
             Err(Unshown::TooOld) => Told::TooOld,
         };
+        // A turn read back for this press alone is not held: the place could
+        // not make its fold again (a rebind, an outage's end), and would write
+        // it without what it holds. Its next press reads it back again.
+        if old.is_some() {
+            self.view.forget(&ask.turn);
+        }
         let _ = ask.reply.send(told);
     }
 

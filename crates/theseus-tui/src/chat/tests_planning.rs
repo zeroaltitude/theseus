@@ -82,7 +82,7 @@ fn a_replay_folds_planning_as_the_turn_did() {
             "at_unix_ms": 0, "turn_id": "turn_p", "loop_index": i, "text": text,
             "detail": if kind == "tool_call" { json!({"tool": "fs.read", "input": {"path": "tides.txt"}}) } else { json!(null) }})
     };
-    let nodes: Vec<theseus_protocol::NodeInfo> = [
+    let nodes = [
         node(1, "user_message", None, "When is high tide?"),
         node(
             2,
@@ -92,16 +92,23 @@ fn a_replay_folds_planning_as_the_turn_did() {
         ),
         node(3, "tool_call", Some(0), ""),
         node(4, "assistant_message", Some(1), "High tide is at 7."),
-    ]
-    .into_iter()
-    .map(|v| serde_json::from_value(v).unwrap())
-    .collect();
-    chat.node_lines(&nodes, None);
+    ];
+    let session = json!({"session_id": SID, "kind": "conversation", "label": null, "created_at_unix_ms": 0, "turns": 1});
+    let mut h =
+        json!({"session": session, "nodes": nodes, "planning": ["nod_2"], "pending_confirms": []});
+    let folded = serde_json::from_value(h.clone()).unwrap();
+    chat.node_lines(&folded, 0, |_| true);
     let text = chat.out.join("\n");
     assert!(text.contains("· Let me look first.… · /planning"), "{text}");
     assert!(!text.contains("The table is long."), "{text}");
     assert!(text.contains("High tide is at 7."), "{text}");
     chat.out.clear();
     chat.show_planning();
+    assert!(chat.out.join("\n").contains("The table is long."));
+    // A turn whose end called nothing planning (it runs, it failed, it was
+    // stopped) shows every word.
+    h["planning"] = json!([]);
+    chat.out.clear();
+    chat.node_lines(&serde_json::from_value(h).unwrap(), 0, |_| true);
     assert!(chat.out.join("\n").contains("The table is long."));
 }

@@ -109,6 +109,7 @@ mod persona;
 mod persona_import;
 mod persona_view;
 mod persona_write;
+mod planning;
 mod policy;
 mod profile_pins;
 pub(crate) mod project_close;

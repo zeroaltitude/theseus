@@ -134,7 +134,7 @@ impl Chat {
             *shown = (*shown).max(ended_at);
             let shown = *shown;
             self.recovery_notices(sid, &h, shown);
-            self.node_lines(&h.nodes, Some(shown));
+            self.node_lines(&h, 0, |n| n.position > shown);
         } else {
             self.recovered_away(sid, &h, running);
         }

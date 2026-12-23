@@ -107,25 +107,5 @@
      {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Continuing.", "detail": {}},
      {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u5"}},
      {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "The chart agrees.", "detail": {}}
-   ]},
-  {"name": "each turn by itself",
-   "planning": ["n2"],
-   "nodes": [
-     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
-     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
-     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
-     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "It is 7.", "detail": {}},
-     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_b", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
-     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_b", "kind": "assistant_message", "loop_index": 0, "text": "Saving.", "detail": {}},
-     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_b", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.write", "tool_use_id": "u7"}}
-   ]},
-  {"name": "a turn at its tools (running, stopped, failed or waiting) shows every word",
-   "planning": [],
-   "nodes": [
-     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
-     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
-     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
-     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Now the chart.", "detail": {}},
-     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "proc.run", "tool_use_id": "u5"}}
    ]}
 ]

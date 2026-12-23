@@ -241,7 +241,7 @@ impl Chat {
                 if turns == 1 { "" } else { "s" }
             ),
         );
-        self.node_lines(&h.nodes[from..], None);
+        self.node_lines(h, from, |_| true);
         self.say_plain(
             Sty::Dim,
             &if self.earlier.is_some() {

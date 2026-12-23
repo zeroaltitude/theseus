@@ -90,32 +90,29 @@ async fn planning_folds_when_the_reply_is_there_and_v_opens_it() {
     rig.shows("▸ planning: 2 lines · v shows it").await;
 }
 
-/// A session opened while its turn works, or after a turn a stop or a failure
-/// ended at its tools, shows every word: there is no reply to fold them under.
+/// A history folds what its turns' own ends called planning, and nothing of a
+/// turn whose end said nothing: it runs still, it failed, or it was stopped.
 #[test]
-fn a_history_folds_only_a_turn_that_answered() {
-    let node = |pos: u64, kind: &str, i: Option<u32>, text: &str| {
-        json!({"node_id": format!("nod_{pos}"), "kind": kind, "session_id": SID, "position": pos, "at_unix_ms": 0,
-            "turn_id": "turn_b2", "loop_index": i, "text": text, "detail": {"tool": "fs.read", "input": {}}})
+fn a_history_folds_what_the_turns_end_called_planning() {
+    let node = |pos: u64, i: u32, text: &str| {
+        json!({"node_id": format!("nod_{pos}"), "kind": "assistant_message", "session_id": SID, "position": pos,
+            "at_unix_ms": 0, "turn_id": "turn_b2", "loop_index": i, "text": text, "detail": {}})
     };
-    let rows = |nodes: Vec<serde_json::Value>| {
+    let folded = |planning: &[&str]| {
         let mut d = crate::detail::Detail::new(SID);
         let session = json!({"session_id": SID, "kind": "conversation", "label": null, "created_at_unix_ms": 0, "turns": 1});
-        let h = json!({"session": session, "nodes": nodes, "pending_confirms": []});
+        let nodes = [node(1, 0, "Let me look."), node(2, 1, "High tide is at 7.")];
+        let h = json!({"session": session, "nodes": nodes, "planning": planning, "pending_confirms": []});
         d.history(&serde_json::from_value(h).unwrap());
-        let lines = d.lines().iter();
-        lines
-            .filter(|(t, _)| *t == theseus_client::render::Tag::Planning)
-            .count()
+        let of = |(t, _): &&(theseus_client::render::Tag, String)| {
+            *t == theseus_client::render::Tag::Planning
+        };
+        d.lines()
+            .iter()
+            .filter(of)
+            .map(|(_, l)| l.clone())
+            .collect::<Vec<_>>()
     };
-    let mut nodes = vec![
-        node(1, "user_message", None, "When is high tide?"),
-        node(2, "assistant_message", Some(0), "Let me look."),
-        node(3, "tool_call", Some(0), ""),
-        node(4, "assistant_message", Some(1), "Now the chart."),
-        node(5, "tool_call", Some(1), ""),
-    ];
-    assert_eq!(rows(nodes.clone()), 0, "at its tools");
-    nodes.push(node(6, "assistant_message", Some(2), "High tide is at 7."));
-    assert_eq!(rows(nodes), 2, "answered");
+    assert_eq!(folded(&["nod_1"]), ["Let me look."]);
+    assert!(folded(&[]).is_empty());
 }

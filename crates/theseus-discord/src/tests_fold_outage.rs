@@ -44,12 +44,14 @@ async fn rig(script: impl FnOnce(&Path) -> Vec<Scripted>, file: &str) -> Rig {
     .await
 }
 
-/// A loop that thinks and runs a notified command; then the answer.
+/// A loop that thinks, says a line and runs a notified command; then the
+/// answer.
 fn command_turn(word: &str) -> Vec<Scripted> {
     vec![
         Scripted::Blocks {
             blocks: vec![
                 json!({"type": "thinking", "thinking": format!("The {word} chart is a command away."), "signature": "sig"}),
+                json!({"type": "text", "text": format!("Reading the {word} chart.")}),
                 json!({"type": "tool_use", "id": format!("c_{word}"), "name": "proc_run",
                     "input": {"argv": ["sh", "-c", format!("echo {word}")]}}),
             ],
@@ -107,10 +109,10 @@ async fn settled(r: &Rig, word: &str) -> Msg {
         r.posted(ANA_DM).iter().any(|m| {
             m.content
                 .contains(&format!("the {word} chart is at 06:12."))
-        }) && folds(r, ANA_DM)
-            .last()
-            .is_some_and(|f| f.content.ends_with(" · 1 step: 1 command"))
-            && r.core.outbox.status("discord").pending == 0
+        }) && folds(r, ANA_DM).last().is_some_and(|f| {
+            f.content
+                .ends_with(" · 1 step: 1 command · 1 planning note")
+        }) && r.core.outbox.status("discord").pending == 0
     })
     .await;
     folds(r, ANA_DM).pop().unwrap()
@@ -154,7 +156,10 @@ async fn a_hide_whose_edit_fails_reaches_discord_once_the_lane_is_back() {
         !m.content.contains("proc.run") && m.content.starts_with("-# 💭 thought for ")
     })
     .await;
-    assert_eq!(labels(&message(&r, ANA_DM, &f.id)), ["Hide steps"]);
+    assert_eq!(
+        labels(&message(&r, ANA_DM, &f.id)),
+        ["Hide steps", "Show planning"]
+    );
 }
 
 /// A press the lane took, whose own edit Discord refused: once Discord is

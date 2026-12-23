@@ -29,7 +29,7 @@ import { authorWord } from '@/ship/words'
 import { ReplyMarkdown } from '@/components/Cites'
 import { replySpeaker } from '@/lib/speaker'
 import { subagentBits, subagentOf, subagentOpening } from '@/lib/subagent'
-import { planningOf } from '@/lib/planning'
+import { isPlanning } from '@/lib/turns'
 
 type D = Record<string, any>
 
@@ -124,12 +124,6 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
 
   // What a turn wrote before it called its tools folds under its reply (issue 153): one press opens a turn's.
   const [planningOpen, setPlanningOpen] = useState<Set<string>>(() => new Set())
-  const running = live?.turn_id
-  const planning = useMemo(() => planningOf(nodes, (id) => {
-    const t = turns.get(id)
-    // It runs still, or it failed (neither has a stop's reason), or it was stopped.
-    return id === running || (t !== undefined && (t.stop === undefined || t.stop === 'stopped'))
-  }), [nodes, turns, running])
   const togglePlanning = (id: string) => setPlanningOpen((was) => {
     const next = new Set(was)
     if (!next.delete(id)) next.add(id)
@@ -168,7 +162,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
               {g.turn_id && !g.items.some((it) => it.kind === 'user') && <Continuation late={late.get(g.turn_id) ?? []} callOf={callOf} />}
               {g.items.map((it, ix) => it.kind === 'user' ? <UserItem key={it.node.node_id} n={it.node} steered={g.items.slice(0, ix).some((x) => x.kind === 'user')} />
                 : it.kind === 'assistant' ? <AssistantItem key={it.node.node_id} n={it.node} cites={cites} away={away} held={it.held}
-                    planning={g.turn_id && planning.has(it.node.node_id) ? { open: planningOpen.has(g.turn_id), toggle: () => togglePlanning(g.turn_id!) } : undefined} />
+                    planning={g.turn_id && isPlanning(t, it.node) ? { open: planningOpen.has(g.turn_id), toggle: () => togglePlanning(g.turn_id!) } : undefined} />
                 : it.kind === 'subagent' ? <SubagentItem key={`${it.node.node_id}:subagent`} n={it.node} />
                 : it.kind === 'queued' ? (waits && it.use ? <QueuedItem key={`${it.node.node_id}:${it.use.id}`} at={it.node.at_unix_ms} use={it.use} /> : null)
                 : <ToolItem key={it.node.node_id} call={it.node} result={it.result} asking={asking} tightened={tightened} scores={scores} noticed={noticed} away={away} />)}

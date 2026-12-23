@@ -81,6 +81,16 @@ impl Lane {
         self.named(self.shared.rows_from(kind, from, to, |_| false).await)
     }
 
+    /// The message the rows since `message` was made name `key`, read until one
+    /// does.
+    pub(super) async fn durable_until(&self, message: u64, key: &str) -> Option<(u64, u64)> {
+        let kind = theseus_protocol::LedgerKind::DiscordMessageOut;
+        let from = crate::runtime::refold::around(message).0;
+        let ends = |r: &theseus_protocol::LedgerEntry| r.data["part"].as_str() == Some(key);
+        let rows = self.shared.rows_from(kind, from, None, ends).await;
+        self.named(rows).remove(key)
+    }
+
     /// The messages `rows` say this lane wrote, by key, the newest winning.
     fn named(&self, rows: Vec<theseus_protocol::LedgerEntry>) -> HashMap<String, (u64, u64)> {
         let mut out = HashMap::new();

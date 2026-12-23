@@ -1,20 +1,22 @@
-// A turn's planning (issue 153): the cockpit's mirror of the protocol's rule, on the cases both share.
+// A turn's planning in the transcript (issue 153): the loops the turn's own end called so, from its `turn.ended` row; none
+// of a turn that runs still, failed or was stopped, whose words have no reply to fold under.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { NodeInfo } from '@protocol'
-import { planningOf } from '../src/lib/planning.ts'
+import type { LedgerEntry } from '@protocol'
+import { isPlanning, turnRows } from '../src/lib/turns.ts'
 
-interface Case { name: string; nodes: NodeInfo[]; planning: string[] }
-const cases = JSON.parse(readFileSync(new URL('../../crates/theseus-protocol/tests/fixtures/planning.json', import.meta.url), 'utf8')) as Case[]
+const row = (kind: string, data: Record<string, unknown>): LedgerEntry =>
+  ({ position: 1, at_unix_ms: 1_790_000_000_000, kind, session_id: 'ses_reef', turn_id: 'turn_a', data })
+const said = (loop_index: number) => ({ kind: 'assistant_message', loop_index })
 
-test('the rule reads the typed parts as the shared cases say', () => {
-  assert.ok(cases.length >= 10)
-  for (const c of cases) assert.deepEqual([...planningOf(c.nodes)].sort(), [...c.planning].sort(), c.name)
+test('a finished turn folds the loops its end called planning, and no other message', () => {
+  const [t] = turnRows([row('turn.started', {}), row('turn.ended', { stop_reason: 'no_tool_calls', planning: [0, 2] })])
+  assert.deepEqual([0, 1, 2, 3].map((i) => isPlanning(t, said(i))), [true, false, true, false])
+  assert.equal(isPlanning(t, { kind: 'tool_call', loop_index: 0 }), false)
 })
 
-test('a turn that runs, was stopped or failed keeps all its words in sight', () => {
-  const c = cases.find((x) => x.planning.length > 0)
-  assert.ok(c)
-  assert.equal(planningOf(c.nodes, () => true).size, 0)
+test('a turn that runs, failed or was stopped folds nothing', () => {
+  const ends = [[], [row('turn.failed', { error: 'busy' })], [row('turn.ended', { stop_reason: 'stopped' })]]
+  for (const end of ends) assert.equal(isPlanning(turnRows([row('turn.started', {}), ...end])[0], said(0)), false)
+  assert.equal(isPlanning(undefined, said(0)), false)
 })

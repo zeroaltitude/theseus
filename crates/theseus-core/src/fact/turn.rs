@@ -2001,6 +2001,10 @@ impl Fact for TurnBooked<'_> {
         if let Some(w) = self.why {
             row["why"] = json!(w);
         }
+        // Which loops wrote its planning (issue 153): a conversation read back folds what its turns' ends called so.
+        if let Some(p) = &result.planned {
+            row["planning"] = json!(p.loops);
+        }
         // The stop nudge (theseus-fh0u): the prove counts it from here.
         if let Some(n) = &result.nudged {
             row["nudged"] = json!(n);

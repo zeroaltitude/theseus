@@ -220,15 +220,17 @@ async fn a_plannings_message_becomes_the_fold_once_and_again() {
         (&all[0].id, buttons(&all[0])),
         (&first[0].id, BOTH.to_vec())
     );
-    // A press after another restart finds it by the rows.
+    // A press after another restart finds it by its own row, and takes no
+    // other message for it: not the reply, though it is a text part of the
+    // turn too, and not another turn's.
+    let reply = (CHANNEL, all[1].id.parse().unwrap());
     let mut l = restarted(&l);
+    assert!(l.fold_at(&fold, reply).await.is_err());
     assert_eq!(l.fold_at(&fold, at).await, Ok(()));
-    let mut l = restarted(&l);
-    let reply = (CHANNEL, 1);
-    assert!(
-        l.fold_at(&fold, reply).await.is_err(),
-        "no other message is"
-    );
+    for (key, at) in [(fold.as_str(), reply), ("turn_kelp:fold", at)] {
+        assert!(!l.fold_row(key, at).await, "{key} {at:?}");
+    }
+    assert!(l.fold_row(&fold, at).await);
 }
 
 /// Discord away through the whole turn: nothing was streamed, so the fold and

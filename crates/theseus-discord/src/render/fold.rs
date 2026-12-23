@@ -447,6 +447,11 @@ impl Folds {
         self.turns.retain(|(t, _)| held.contains(t));
     }
 
+    /// `turn` is forgotten.
+    pub(crate) fn forget(&mut self, turn: &str) {
+        self.turns.retain(|(t, _)| t != turn);
+    }
+
     fn fold_mut(&mut self, turn: &str) -> &mut Fold {
         let i = match self.turns.iter().position(|(t, _)| t == turn) {
             Some(i) => i,

@@ -29,4 +29,9 @@ older?: number,
  * The sources of the handles the page's replies cite (theseus-ejdk), as
  * `memory.cites` resolves them; absent when none do.
  */
-cites?: Array<Citation>, };
+cites?: Array<Citation>, 
+/**
+ * The ids of the page's messages that are their turns' planning, as each turn's own end said it (issue 153):
+ * a surface folds them. None of a turn that runs still, failed or was stopped; absent from a daemon before it.
+ */
+planning?: Array<string>, };

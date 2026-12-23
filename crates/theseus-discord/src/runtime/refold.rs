@@ -34,13 +34,13 @@ impl Place {
     }
 
     /// Turn `turn` alone, read back from its nodes: one older than the turns
-    /// the renderer holds, whose fold (`message`) is pressed. A place's
-    /// earlier conversation's (`/new`) is found by the row its end wrote.
-    pub(super) async fn one_turn(&self, turn: &str, message: u64) -> Renderer {
+    /// the renderer holds, whose fold is pressed. A place's earlier
+    /// conversation's (`/new`) is found by the row its end wrote.
+    pub(super) async fn one_turn(&self, turn: &str) -> Renderer {
         let mut r = self.shared.renderer();
         r.read_turns(vec![turn], &self.shared.nodes(&self.session_id));
         if !r.knows(turn) {
-            if let Some(session) = self.shared.turn_session(turn, message).await {
+            if let Some(session) = self.shared.turn_session(turn).await {
                 r.read_turns(vec![turn], &self.shared.nodes(&session));
             }
         }
@@ -48,8 +48,8 @@ impl Place {
     }
 }
 
-/// How long before a Discord message its rows may say they were written: the
-/// two clocks differ.
+/// How far from a Discord message's own time its rows may say they were
+/// written: the two clocks differ.
 const SKEW_MS: u64 = 10 * 60_000;
 
 /// The pages of rows read at most, a thousand each.
@@ -66,6 +66,15 @@ pub(crate) fn around(id: u64) -> (u64, Option<u64>) {
     }
 }
 
+/// When turn `turn` began, by its id (`turn_<uuid v7>`), in unix ms; the
+/// start of time for an id that does not say.
+fn began(turn: &str) -> u64 {
+    let hex = turn.strip_prefix("turn_").and_then(|t| t.get(..12));
+    hex.and_then(|h| u64::from_str_radix(h, 16).ok())
+        .filter(|at| *at <= theseus_protocol::now_unix_ms())
+        .unwrap_or(0)
+}
+
 impl Shared {
     /// A session's nodes; none when they could not be read.
     pub(super) fn nodes(&self, session: &str) -> Vec<(u64, theseus_core::node::Node)> {
@@ -78,12 +87,12 @@ impl Shared {
         }
     }
 
-    /// The session whose turn `turn` was, from the row its end wrote, looked
-    /// for from when its fold, `message`, was made.
-    async fn turn_session(&self, turn: &str, message: u64) -> Option<String> {
+    /// The session whose turn `turn` was, from the row its end wrote.
+    async fn turn_session(&self, turn: &str) -> Option<String> {
         let this = |r: &LedgerEntry| r.turn_id.as_deref() == Some(turn);
-        // It ended after its fold was made, however long after.
-        let from = around(message).0;
+        // It ended after it began; its fold may be made long after both, by
+        // a reply that waited out an outage.
+        let from = began(turn);
         let rows = self.rows_from(LedgerKind::TurnEnded, from, None, this);
         rows.await.into_iter().find(this)?.session_id
     }
@@ -128,5 +137,28 @@ impl Shared {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turns_id_says_when_it_began() {
+        let id = theseus_core::new_id("turn");
+        let now = theseus_protocol::now_unix_ms();
+        assert!(now - began(&id) < 60_000, "{id}");
+        assert_eq!(began("turn_reef"), 0);
+        assert_eq!(began("turn_ffffffffffff7099a259d600705afe7c"), 0, "not yet");
+    }
+
+    #[test]
+    fn a_messages_id_says_when_its_rows_were_written() {
+        // Discord's own example: 2016-04-30 11:18:25.796 UTC.
+        let (from, to) = around(175_928_847_299_117_063);
+        assert_eq!(from + SKEW_MS, 1_462_015_105_796);
+        assert_eq!(to, Some(from + 2 * SKEW_MS));
+        assert_eq!(around(u64::MAX), (0, None), "a time to come");
     }
 }

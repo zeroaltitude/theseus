@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use theseus_client::render::{self, Show, Tag};
 use theseus_protocol::cite::{mark_into, Citation};
 use theseus_protocol::modes::{PlanItem, SessionMode};
-use theseus_protocol::planning::{of_nodes, Planned};
+use theseus_protocol::planning::Planned;
 use theseus_protocol::{Event, NodeInfo, SessionHistoryResult};
 
 use crate::styled;
@@ -123,9 +123,8 @@ impl Detail {
 
     /// A page of the history, after the lines held.
     fn nodes(&mut self, h: &SessionHistoryResult) {
-        let planning = of_nodes(&h.nodes);
         for n in &h.nodes {
-            let plans = planning.contains(n.node_id.as_str());
+            let plans = h.planning.contains(&n.node_id);
             match render::cite::cited_node(n, &h.cites) {
                 Some((marked, notes)) => {
                     self.node_as(&marked, plans);

@@ -9,8 +9,8 @@
 //! printed as the reply they were: a turn's last words though a tool came
 //! after them, a question's own, and all of a turn that failed or was stopped.
 
-use theseus_protocol::planning::{of_nodes, Planned};
-use theseus_protocol::{ModelDelta, NodeInfo};
+use theseus_protocol::planning::Planned;
+use theseus_protocol::{ModelDelta, NodeInfo, SessionHistoryResult};
 
 use super::state::{Chat, Effect};
 use super::style::Sty;
@@ -87,14 +87,16 @@ impl Chat {
     }
 
     /// Stored nodes, oldest first, as the transcript shows them: those of
-    /// `nodes` past position `after`, a turn's planning on its one row.
-    pub(super) fn node_lines(&mut self, nodes: &[NodeInfo], after: Option<u64>) {
-        let planning = of_nodes(nodes);
-        for n in nodes {
-            if after.is_some_and(|p| n.position <= p) {
-                continue;
-            }
-            if !planning.contains(n.node_id.as_str()) {
+    /// `h` from its `from`th that `new` takes, a turn's planning, as its end
+    /// said it, on its one row.
+    pub(super) fn node_lines(
+        &mut self,
+        h: &SessionHistoryResult,
+        from: usize,
+        new: impl Fn(&NodeInfo) -> bool,
+    ) {
+        for n in h.nodes[from..].iter().filter(|n| new(n)) {
+            if !h.planning.contains(&n.node_id) {
                 self.node_line(n);
                 continue;
             }

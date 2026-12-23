@@ -21,15 +21,15 @@
 //!
 //! A turn with no steps to show here has no fold's message yet, and a new one
 //! would stand under the reply the stream has already written: the planning's
-//! first message becomes the fold instead, where it is. Its row in the
-//! ledger still names it a text part, which a press after a restart reads
-//! (`fold_row`).
+//! first message becomes the fold instead, where it is, and a row of its own
+//! says so (`became`): a restart finds that message by the fold's key, as it
+//! finds any other, and takes no other message of the turn for it.
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use theseus_kernel::Action;
-use theseus_protocol::TurnSubmitResult;
+use theseus_protocol::{LedgerKind, TurnSubmitResult};
 use twilight_model::id::Id;
 
 use super::{Lane, Plan, SendErr, Write};
@@ -124,6 +124,7 @@ impl Lane {
             return Ok(false);
         };
         let mut gone = self.planning_keys(turn, planning);
+        let mut became = None;
         if self.find(&key).await.is_none() {
             if let Some(first) = gone.first().cloned() {
                 if let Some(at) = self.find(&first).await {
@@ -133,6 +134,7 @@ impl Lane {
                     self.msgs.insert(key.clone(), at);
                     self.seal(&first);
                     gone.remove(0);
+                    became = Some((first, at));
                 }
             }
         }
@@ -154,6 +156,11 @@ impl Lane {
                 tracing::warn!(target = %self.target, turn, error = %e.message, "a turn's planning was not folded: Discord refused its fold");
                 return Ok(false);
             }
+        }
+        // The row rides with the post's settle at the latest: until then the
+        // post is sent again, and finds the message by its first key.
+        if let Some((was, at)) = became {
+            self.became(&key, &was, at);
         }
         self.folding.echo = Some((key, content, buttons));
         // The stream's later states of them are dropped, as a reply's are.
@@ -223,21 +230,33 @@ impl Lane {
         Ok(())
     }
 
-    /// Whether the rows say `at` is the message of the fold `fold`: written as
-    /// it, or, with no fold of that turn in them, one of the turn's text parts
-    /// that became it (`fold_away`).
+    /// The message `at`, written as `was`, is the fold `key` now: a row under
+    /// that key, as the create of a fold has.
+    fn became(&self, key: &str, was: &str, (channel, message): (u64, u64)) {
+        self.shared.core.binding_ledger_soon(
+            LedgerKind::DiscordMessageOut,
+            None,
+            json!({"place": self.label, "target": self.target, "message_id": message.to_string(),
+                   "channel": channel.to_string(), "part": key, "was": was, "ping": false, "held": false}),
+        );
+    }
+
+    /// Whether the rows say `at` is the message of the fold `fold`, for a turn
+    /// the lane has let go: rows written around when that message was made, or,
+    /// for one that became a fold when its reply was delivered, at any time
+    /// since the turn began.
     pub(super) async fn fold_row(&self, fold: &str, at: (u64, u64)) -> bool {
-        let Some(turn) = fold.strip_suffix(SUFFIX) else {
-            return false;
-        };
-        let rows = self.durable_around(at.1).await;
-        let of_turn = |k: &str| k.strip_prefix(turn).is_some_and(|r| r.starts_with(":L"));
-        match rows.get(fold) {
-            Some(m) => *m == at,
-            None => rows
-                .iter()
-                .any(|(k, m)| *m == at && of_turn(k) && policy::is_text_part(k)),
+        let made = self.durable_around(at.1).await;
+        if let Some(m) = made.get(fold) {
+            return *m == at;
         }
+        // Only a message of this turn can have become its fold.
+        let turn = fold.strip_suffix(SUFFIX).unwrap_or(fold);
+        let of_turn = |k: &str| k.strip_prefix(turn).is_some_and(|r| r.starts_with(":L"));
+        if !made.iter().any(|(k, m)| *m == at && of_turn(k)) {
+            return false;
+        }
+        self.durable_until(at.1, fold).await == Some(at)
     }
 
     /// Whether the turn's session is a task's: a task is a subagent (issue 28).

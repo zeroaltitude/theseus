@@ -1,7 +1,7 @@
 // A turn's row from its ledger rows (`turn.started`, `route.decided`, `turn.ended`, `turn.failed`): what a transcript's
 // turn header and the Bridge read. Moved out of derive.ts in bundle 260 so `node --test` can run it with the header
 // that draws it (test/turnheader.test.ts); derive.ts re-exports it.
-import type { Decode, LedgerEntry, TurnFallback, TurnNudge, TurnPromise, Usage } from '@protocol'
+import type { Decode, LedgerEntry, NodeInfo, TurnFallback, TurnNudge, TurnPromise, Usage } from '@protocol'
 import { endedRoute, routedOf, type TurnRouted } from './route.ts'
 
 export interface TurnRow {
@@ -24,7 +24,14 @@ export interface TurnRow {
   promised?: TurnPromise
   /** How routing placed it (`route.decided`): its mode, and route.v3's effort (theseus-qe3v). */
   route?: TurnRouted
+  /** The loops whose words are the turn's planning, as its `turn.ended` row says (issue 153); none for a turn that runs,
+   *  failed or was stopped, which has no reply to fold them under. */
+  planning?: number[]
 }
+
+/** Whether a message is its turn's planning, which the transcript folds. */
+export const isPlanning = (t: TurnRow | undefined, n: Pick<NodeInfo, 'kind' | 'loop_index'>): boolean =>
+  n.kind === 'assistant_message' && n.loop_index !== undefined && !!t?.planning?.includes(n.loop_index)
 
 /** Turns from turn.started / turn.ended / turn.failed, oldest first. */
 export function turnRows(rows: LedgerEntry[] | undefined): TurnRow[] {
@@ -42,7 +49,7 @@ export function turnRows(rows: LedgerEntry[] | undefined): TurnRow[] {
       Object.assign(t, {
         end: r.at_unix_ms, elapsed_ms: d.elapsed_ms ?? r.at_unix_ms - t.start, first_token_ms: d.first_token_ms,
         loops: d.loops, tool_calls: d.tool_calls, cost: d.cost_usd, model: d.model, level: d.level ?? undefined, stop: d.stop_reason, failed: r.kind === 'turn.failed',
-        usage: d.usage ?? undefined, decode: d.decode ?? undefined, fallback: d.fallback ?? undefined, nudged: d.nudged ?? undefined, promised: d.promised ?? undefined,
+        usage: d.usage ?? undefined, decode: d.decode ?? undefined, fallback: d.fallback ?? undefined, nudged: d.nudged ?? undefined, promised: d.promised ?? undefined, planning: Array.isArray(d.planning) ? d.planning : undefined,
         ...(r.kind === 'turn.failed' ? { error: d.error ?? d.reason ?? d.message, errorClass: d.class ?? null } : {}),
       })
       // A detour sent back says where the turn ended (build 259).

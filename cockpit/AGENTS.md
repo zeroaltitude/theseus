@@ -174,8 +174,8 @@ build.
     `wake.snooze` with the instant as `when`, a deferred start by `task.reschedule` (`ops/reschedule.ts` until ops-verbs'
     types join), each with Undo; the rest is refused with the reason on the cursor. `useOpsAct`'s `send` is the gate for
     an act whose result the page reads.
-  - **Planning** (issue 153): `lib/planning.ts` mirrors `theseus_protocol::planning` (one fixture for both), and `Transcript` folds a
-    finished turn's planning messages under **Show planning**, never a running, stopped or failed turn's.
+  - **Planning** (issue 153): `Transcript` folds the messages of the loops a turn's `turn.ended` row calls planning
+    (`lib/turns.ts` `isPlanning`) under **Show planning**; a running, stopped or failed turn's row names none.
   - **The acts** (theseus-jid7t.6; ops-act): the inspector's sections (`ops/InspectorSections.tsx` over `ops/sections.ts`: facts, the
     Record, Standing, a job's command and eta), **Live** (`ops/Live.tsx` over `ops/live.ts`: the session's narrative, the model's
     words from the push, and a followed job's output, which `ops/jobout.ts` drives by the pure `ops/follow.ts` machine: `work.peek`,

@@ -22,12 +22,14 @@ Two kinds of words stay in sight though their loop called a tool: the first word
 turn while it worked (they answer that person), and the words beside `owner_ask` (they introduce the question). Words that
 answer a harness nudge go to no place at all (theseus-emqbm), so they are no planning either.
 
-The core decides once, at the turn's end (`TurnRunner::planned`), and says it twice: in the turn's result (`planned`: the
-loops, and `reply`, the output without them) and in the reply's post (`planning`: the loops). A turn that was stopped or
-failed has no reply to fold under, so nothing of it folds. `model.answered` says at once whether a loop's words are planning if the turn goes on to write more
-(`plans`), so a client knows what a loop's words are before its tools run. A surface that reads a turn back from
-its nodes uses the same function; the cockpit's `lib/planning.ts` mirrors it, and both are tested on
-`crates/theseus-protocol/tests/fixtures/planning.json`. Nothing new is stored but the post's list of loops, an optional key.
+The core decides once, at the turn's end (`TurnRunner::planned`), and says it in three places: the turn's result (`planned`:
+the loops, and `reply`, the output without them), the reply's post (`planning`: the loops) and the `turn.ended` row (the same).
+A turn that was stopped or failed has no reply to fold under, so nothing of it folds. `model.answered` says at once whether a
+loop's words are planning if the turn goes on to write more (`plans`), so a client knows what they are before the tools run.
+
+A conversation read back folds what its turns' own ends said, never a guess from the messages: `session.history` lists the
+page's planning (`planning`, from the `turn.ended` rows), and the cockpit reads the same rows. So a turn that runs still,
+failed, was stopped, or ended before this was built shows every word. Two optional JSON keys are new in the store, and no format.
 
 ## Discord
 
@@ -44,13 +46,14 @@ While the turn runs, its planning streams into messages as before. The reply's p
 3. deletes the messages the planning was streamed to, and settles.
 
 A restart between two steps sends the post again, and each step is done again over what is there, so planning is always
-either in its own message or behind a button. When the fold cannot be made or Discord refuses it, the reply is written with
+either in its own message or behind a button (a message that became the fold has a row of its own that says so). When the fold cannot be made or Discord refuses it, the reply is written with
 its planning, as before. With no steps to show, the planning's first message becomes the fold where it stands, since a new
 message would come out under the reply.
 
 The words behind the button must stay reachable, so a press no longer depends on the turns a place holds in memory (8) or on
 the lane's map: an older turn's fold is found by the message's own row in the ledger, and its turn is read back alone from its
-session's nodes, a conversation before a `/new` included.
+session's nodes, a conversation before a `/new` included (its `turn.ended` row, looked for from when the turn's id says it
+began).
 
 A place that says `steps = "open"` keeps its planning where it was written. A task's own post or channel has no reply's post
 (its words are live progress, and its report goes to the place that started it), so its planning stays in sight there.

@@ -56,6 +56,10 @@ pub struct SessionHistoryResult {
     /// `memory.cites` resolves them; absent when none do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cites: Vec<crate::cite::Citation>,
+    /// The ids of the page's messages that are their turns' planning, as each turn's own end said it (issue 153):
+    /// a surface folds them. None of a turn that runs still, failed or was stopped; absent from a daemon before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planning: Vec<String>,
 }
 
 /// An id as people name it (theseus-glyw), as the cockpit's `short` writes

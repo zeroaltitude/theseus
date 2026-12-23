@@ -350,7 +350,7 @@ impl Chat {
                 ),
             );
         }
-        self.node_lines(&h.nodes[from..], None);
+        self.node_lines(h, from, |_| true);
         self.gap();
         if let Some(from) = self.rewound.take() {
             self.say_words(
