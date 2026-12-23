@@ -113,15 +113,15 @@ fn the_notice_says_what_went_wrong_each_time_and_the_way_back() {
     let all = tries(&t, 0);
     let text = notice("x1", "Trim the sails", &all, 3);
     assert!(
-        text.starts_with("ℹ️ FYI · Theseus stopped trying an item\n"),
+        text.starts_with("ℹ️ FYI · Theseus gave up on a change of its own: Trim the sails\n"),
         "{text}"
     );
     for want in [
-        "\"Trim the sails\" did not work out after 3 tries, so Theseus stopped building it.",
+        "It did not work out in 3 tries.",
         "Nothing waits for you.",
         "- try 1: its gate ended red in suite",
         "- try 3: its gate ended red in the door",
-        "To let it try again: `theseus self retry x1`",
+        "to try it again: `theseus self retry x1`",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }

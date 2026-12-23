@@ -163,7 +163,10 @@ fn own_work() -> Vec<(&'static str, String)> {
 }
 
 /// The lists, whose lines each name their item by its id, for the word that changes it.
-const LISTS: [&str; 5] = [
+/// And the owner's own words, to the letter (`tests_onto_notice.rs`): only their head is read here.
+const LISTS: [&str; 7] = [
+    "ontology mint card",
+    "ontology ask card",
     "self backlog night",
     "weekly self digest",
     "self notice",

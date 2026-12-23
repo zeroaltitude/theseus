@@ -333,7 +333,7 @@ async fn the_31st_notice_of_a_day_trips_the_brake_until_the_next_day() {
         said[0]["text"]
             .as_str()
             .unwrap()
-            .contains("paused until tomorrow: 31 notices today"),
+            .contains("Theseus sends no more warnings today\nThe most a day may bring is reached: 31 notices today."),
         "{}",
         said[0]
     );
@@ -401,7 +401,7 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
     assert!(said[0]["text"]
         .as_str()
         .unwrap()
-        .contains("paused until tomorrow: 3 labeled noise today"));
+        .contains("Theseus sends no more warnings today\nThe most a day may bring is reached: 3 labeled noise today."));
     flag(&core, 1).await;
     until_judged(&core.store, 5).await;
     settle().await;

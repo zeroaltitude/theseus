@@ -86,7 +86,9 @@ pub fn change_called(branch: &str) -> String {
     let last = branch.rsplit('/').next().unwrap_or(branch);
     let words: Vec<&str> = last.split('-').filter(|w| !w.is_empty()).collect();
     let dated = words.len() > 3
-        && words[..3].iter().all(|w| w.chars().all(|c| c.is_ascii_digit()))
+        && words[..3]
+            .iter()
+            .all(|w| w.chars().all(|c| c.is_ascii_digit()))
         && words[0].len() == 4;
     let words = if dated { &words[3..] } else { &words[..] };
     match words.is_empty() {
@@ -101,6 +103,18 @@ pub fn sentence(s: &str) -> String {
     c.next()
         .map(|f| f.to_uppercase().chain(c).collect())
         .unwrap_or_default()
+}
+
+/// Why something failed, as a person reads it: the words of `class (words)` alone, and the class for the small line. A reason of
+/// another form is its own words.
+pub fn plain_why(reason: &str) -> (&str, Option<&str>) {
+    let is_class = |c: &str| !c.is_empty() && c.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    match reason.split_once(" (") {
+        Some((class, words)) if is_class(class) && words.trim_end_matches(')') != "" => {
+            (words.strip_suffix(')').unwrap_or(words), Some(class))
+        }
+        _ => (reason, None),
+    }
 }
 
 /// How the last line starts. Discord draws a line that begins so small.
@@ -213,6 +227,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failure_is_said_in_its_words_and_its_code_is_apart() {
+        let long = "overloaded (the provider is busy (try la";
+        for (reason, want) in [
+            (
+                "invalid_request (invalid request (400): no such field)",
+                (
+                    "invalid request (400): no such field",
+                    Some("invalid_request"),
+                ),
+            ),
+            (long, ("the provider is busy (try la", Some("overloaded"))),
+            ("an internal error (x)", ("an internal error (x)", None)),
+            (
+                "its budget of $1.00 is spent",
+                ("its budget of $1.00 is spent", None),
+            ),
+            ("timeout ()", ("timeout ()", None)),
+        ] {
+            assert_eq!(plain_why(reason), want);
+        }
+    }
+
+    #[test]
     fn a_head_is_a_tagged_title_and_a_trigger() {
         let t = note(
             Kind::Alert,
@@ -234,7 +271,12 @@ mod tests {
 
     #[test]
     fn what_a_person_would_look_up_goes_last_and_small() {
-        let t = note(Kind::Alert, "Chart the reef stopped", "Nothing was spent.", "");
+        let t = note(
+            Kind::Alert,
+            "Chart the reef stopped",
+            "Nothing was spent.",
+            "",
+        );
         let said = detailed(&t, &["rule A4", "", "`[kernel] spend_limit_usd`"]);
         assert_eq!(
             said,
@@ -258,10 +300,16 @@ mod tests {
         ] {
             assert_eq!(jargon(good), None, "{good}");
         }
-        assert_eq!(change_called("self/2026-10-20-lsp-timeouts"), "\u{201c}lsp timeouts\u{201d}");
+        assert_eq!(
+            change_called("self/2026-10-20-lsp-timeouts"),
+            "\u{201c}lsp timeouts\u{201d}"
+        );
         assert_eq!(change_called("self/b"), "\u{201c}b\u{201d}");
         assert_eq!(could_cost(2.7968), "could have cost up to $2.80");
-        assert_eq!((money(0.0), money(0.004), money(250.0)), ("$0.00".into(), "under a cent".into(), "$250".into()));
+        assert_eq!(
+            (money(0.0), money(0.004), money(250.0)),
+            ("$0.00".into(), "under a cent".into(), "$250".into())
+        );
     }
 
     /// The kind's tag is the one icon: a title's own glyph is dropped, and a

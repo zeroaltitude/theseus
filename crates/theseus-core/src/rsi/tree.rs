@@ -1230,14 +1230,14 @@ fn wait_notice(slug: &str, waited: Duration, rule_log: &str) -> String {
     };
     let text = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("{} waits for the machine to be free", crate::owner_note::change_called(slug)),
+        &format!("Theseus's change {} waits for the machine to be free", crate::owner_note::change_called(slug)),
         &format!(
             "Theseus wants to build this change of its own and has waited {} minutes. It builds by itself when there is room.",
             waited.as_secs() / 60
         ),
         "",
     );
-    crate::owner_note::detailed(&text, &[&said])
+    crate::owner_note::detailed(&text, &[&said, &format!("branch {slug}")])
 }
 
 #[cfg(test)]

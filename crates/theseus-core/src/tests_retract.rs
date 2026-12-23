@@ -284,7 +284,10 @@ async fn a_retraction_finds_every_exposure_and_sorts_each_right() {
     assert_eq!(cards.len(), 1, "{cards:?}");
     let text = cards[0]["text"].as_str().unwrap();
     assert!(text.contains("rotate the relay's certificates"), "{text}");
-    assert!(text.contains("Re-run?"), "{text}");
+    assert!(
+        text.starts_with("❓ Decision · Run again what used a note that was wrong?"),
+        "{text}"
+    );
 
     // Recall never serves it again.
     let m = c

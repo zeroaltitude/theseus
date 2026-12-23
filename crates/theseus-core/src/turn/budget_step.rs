@@ -308,6 +308,7 @@ pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
     let d = |m: Micros| crate::owner_note::money(micros_to_usd(m));
     let over = match r.window_ms {
         0 => String::new(),
+        86_400_000 => " in the last day".to_string(),
         w => format!(" in the last {}", theseus_kernel::window_words(w)),
     };
     let who = match r.window_ms {

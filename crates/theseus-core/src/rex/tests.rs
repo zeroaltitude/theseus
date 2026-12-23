@@ -278,13 +278,19 @@ fn a_notice_names_the_pane_and_quotes_the_programs_one_line() {
     };
     let long = format!("Proceed?\n\x1b[31mred\x1b[0m {}", "x".repeat(400));
     let line = words("lab", &say, Some(&named), &long);
-    assert!(line.starts_with(&format!(
-        "Rex (lab): the pane \u{201c}agent\u{201d} in session \u{201c}tide\u{201d} ({B1}) is blocked (question); fakeagent says: \u{201c}Proceed? [31mred [0m"
-    )), "{line}");
-    assert!(!line.contains('\n') && !line.contains('\x1b'), "{line:?}");
+    let (line, small) = line
+        .split_once('\n')
+        .expect("the ids are on a line of their own");
+    assert!(line.starts_with(
+        "The pane \u{201c}agent\u{201d} of \u{201c}tide\u{201d} in Rex is blocked (question); fakeagent says: \u{201c}Proceed? [31mred [0m"
+    ), "{line}");
+    assert!(!small.contains('\n') && !line.contains('\x1b'), "{line:?}");
+    assert_eq!(small, format!("-# Details: server lab, pane {B1}"));
     assert!(line.contains("…\u{201d}"), "cut: {line}");
     assert!(
-        line.ends_with("rex_type or rex_key answers it, on your press."),
+        line.ends_with(
+            "Answer it there, or tell Theseus what to answer: it asks you before it types."
+        ),
         "{line}"
     );
     let cleared = words(
@@ -298,7 +304,7 @@ fn a_notice_names_the_pane_and_quotes_the_programs_one_line() {
     );
     assert_eq!(
         cleared,
-        format!("Rex (lab): the pane {B1} is no longer blocked: its program ended")
+        format!("A pane in Rex is no longer blocked: its program ended.\n-# Details: server lab, pane {B1}")
     );
 }
 

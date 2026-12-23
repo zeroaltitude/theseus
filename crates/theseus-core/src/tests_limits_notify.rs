@@ -172,7 +172,7 @@ async fn at_the_spend_limit_the_turn_goes_on_with_one_notice_and_one_more_at_twi
         notices[0]
     );
     assert!(
-        notices[1].contains("past 2 times its $0.50 limit"),
+        notices[1].contains(", 2 times its $0.50 limit, and goes on"),
         "{}",
         notices[1]
     );
@@ -246,7 +246,11 @@ async fn at_max_loops_the_turn_goes_on_with_a_notice_at_each_multiple() {
     assert_eq!(at, [(2, 1), (4, 2)], "{reached:?}");
     let notices = ran.notices();
     assert_eq!(notices.len(), 2, "{notices:?}");
-    assert!(notices[0].contains("2 loops"), "{}", notices[0]);
+    assert!(
+        notices[0].contains("2 steps so far, where 2 is usual"),
+        "{}",
+        notices[0]
+    );
     assert!(notices[0].contains("on_max_loops"), "{}", notices[0]);
 }
 

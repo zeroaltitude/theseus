@@ -304,7 +304,9 @@ pub(super) fn notes(r: &Rig) -> Vec<String> {
                 .as_str()
                 .map(str::to_string)
         })
-        .filter(|t| t.starts_with("ℹ️ FYI") && t.contains("sent in a request"))
+        .filter(|t| {
+            t.starts_with("ℹ️ FYI · Theseus sent \"") && t.contains("It went in one request")
+        })
         .collect()
 }
 

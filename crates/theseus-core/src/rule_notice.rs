@@ -122,7 +122,7 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D3,
         "D3",
-        "Self-improvement stopped for today: the day's money is spent",
+        "Self-improvement stopped for today: it is at the most a day may cost",
         TOMORROW,
         "[self.budget] day_usd",
     ),
@@ -144,7 +144,7 @@ pub const RULES: &[Spec] = &[
         Rule::D6,
         "D6",
         "Theseus's own notes are short for the rest of today",
-        "The money to write them is spent for the day, so they use fixed words until tomorrow.",
+        "What is left today would not pay for writing them, so they use fixed words until tomorrow.",
         "[initiative] day_usd",
     ),
     s(
@@ -199,14 +199,14 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D14,
         "D14",
-        "{} did not run: its money for the month is spent",
+        "{} did not run: too little of its month's money is left",
         "It runs again when the month turns. To have it run sooner, give it more a month.",
         "theseus routine update <id> --month <usd>",
     ),
     s(
         Rule::D15,
         "D15",
-        "{} did not run: its money for the month is spent",
+        "{} did not run: too little of its month's money is left",
         "It runs again when the month turns. To have it run sooner, give reviews more a month.",
         "[projects] review_run_usd / review_month_usd",
     ),

@@ -284,12 +284,20 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
     assert_eq!(p.decision, "shadow", "{}", p.why);
     assert!(!p.sufficient);
     assert!(
-        p.said
-            .starts_with("loop.v101 from 10 of your labels: holdout precision"),
+        p.said.starts_with(
+            "📈 Theseus learned to judge a little differently from 10 answers of yours."
+        ),
         "{}",
         p.said
     );
-    assert!(p.said.contains("replacing loop.v2 in shadow"), "{}", p.said);
+    assert!(
+        p.said
+            .contains("It tries that beside what it does now, and acts on neither.")
+            && p.said
+                .contains("loop.v101, after loop.v2 · holdout precision"),
+        "{}",
+        p.said
+    );
     assert!(
         p.diff.contains("+ ") && p.diff.contains("Plainly"),
         "{}",
@@ -678,7 +686,8 @@ async fn a_security_candidate_waits_on_the_owners_card() {
     assert_eq!(p.version.as_deref(), Some("security.v101"));
     assert!(p.question.is_some(), "{p:?}");
     assert!(
-        p.said.contains("waiting on your approval card"),
+        p.said
+            .contains("It waits for your yes, on a card of its own."),
         "{}",
         p.said
     );

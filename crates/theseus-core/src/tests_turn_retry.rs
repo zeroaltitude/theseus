@@ -234,7 +234,14 @@ async fn a_retry_with_nothing_to_do_says_why_in_one_line() {
     let said = posts(&core, "notice");
     assert_eq!(said.len(), 1, "{said:?}");
     let text = said[0]["text"].as_str().unwrap();
-    assert!(text.starts_with("Nothing to retry: "), "{text}");
+    assert!(
+        text.starts_with("There was nothing to try again: "),
+        "{text}"
+    );
     assert!(text.contains("invalid_request"), "{text}");
-    assert_eq!(text.lines().count(), 1, "one line: {text}");
+    assert_eq!(
+        text.lines().count(),
+        2,
+        "one line, and its small one: {text}"
+    );
 }

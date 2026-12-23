@@ -86,13 +86,20 @@ pub fn warning_text(account: &str, actual_cents: u64, warn_cents: u64, limit_cen
     let d = |c: u64| format!("${}.{:02}", c / 100, c % 100);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
-        &format!("AWS has cost {} this month, past the {} you want to hear about", d(actual_cents), d(warn_cents)),
+        &format!(
+            "AWS has cost {} this month, past the {} you want to hear about",
+            d(actual_cents),
+            d(warn_cents)
+        ),
         &format!("Nothing is stopped: that comes at {}.", d(limit_cents)),
         "",
     );
     crate::owner_note::detailed(
         &said,
-        &[&format!("account {account}"), &format!("`[aws.accounts.{account}] monthly_warn_usd`")],
+        &[
+            &format!("account {account}"),
+            &format!("`[aws.accounts.{account}] monthly_warn_usd`"),
+        ],
     )
 }
 
@@ -244,7 +251,7 @@ mod tests {
                     .unwrap_or("")
                     .to_string()
             })
-            .filter(|t| t.contains("Rule F1"))
+            .filter(|t| t.contains("rule F1"))
             .collect()
     }
 
@@ -319,7 +326,7 @@ mod tests {
         let stop = both.iter().find(|b| !crate::outbox::announces(b));
         let stop = stop.expect("the stop is no announcement");
         assert!(
-            stop["text"].as_str().unwrap_or("").contains("Rule F1"),
+            stop["text"].as_str().unwrap_or("").contains("rule F1"),
             "the one that does not announce is the stop: {stop:?}"
         );
     }
@@ -337,11 +344,12 @@ mod tests {
         let told = stopped_posts(&c);
         assert_eq!(told.len(), 1, "one notice: {told:?}");
         for w in [
-            "Rule F1 stopped",
+            "AWS work stops for this month",
+            "rule F1",
             "$100.00",
             "monthly_budget_usd",
-            "does not read whether it ran",
-            "budget line AWS holds",
+            "does not see whether it did",
+            "New AWS work is refused until the month turns or the budget is raised",
         ] {
             assert!(told[0].contains(w), "{w}: {}", told[0]);
         }

@@ -516,7 +516,9 @@ async fn the_hours_alert_fires_once_an_hour() {
         .filter_map(|a| crate::outbox::body_of(a)["text"].as_str().map(String::from))
         .collect();
     assert!(
-        notices.iter().any(|n| n.contains("past its $0.01 line")),
+        notices
+            .iter()
+            .any(|n| n.contains("more than the $0.01 you set")),
         "{notices:?}"
     );
     // Another group in the same hour: the meter grows, the alert does not.
@@ -949,7 +951,11 @@ async fn runaway_mode_refuses_at_ten_times_the_hours_line() {
     assert_eq!(row[0]["factor"], 10.0);
     let n = notices(&r.core);
     assert_eq!(
-        n.iter().filter(|t| t.contains("runaway mode")).count(),
+        n.iter()
+            .filter(
+                |t| t.contains("New AWS work is refused: it was costing far more than it should")
+            )
+            .count(),
         1,
         "{n:?}"
     );
@@ -959,7 +965,9 @@ async fn runaway_mode_refuses_at_ten_times_the_hours_line() {
     assert_eq!(
         notices(&r.core)
             .iter()
-            .filter(|t| t.contains("runaway mode"))
+            .filter(
+                |t| t.contains("New AWS work is refused: it was costing far more than it should")
+            )
             .count(),
         1
     );

@@ -226,7 +226,11 @@ async fn at_the_default_each_tool_runs_unasked_and_the_owner_is_told_once() {
         );
         let told = notes(&r);
         assert_eq!(told.len(), 1, "{tool}: one note for the span: {told:?}");
-        assert!(told[0].contains("flagged"), "{}", told[0]);
+        assert!(
+            told[0].contains("text that looked like it was trying to steer it"),
+            "{}",
+            told[0]
+        );
 
         let r = at(OutsideMode::default());
         r.answers_plain("hello");
@@ -631,7 +635,7 @@ async fn a_flag_raised_between_the_check_and_the_removal_stays() {
                 .as_str()
                 .map(str::to_string)
         })
-        .filter(|t| t.starts_with("ℹ️ FYI · Approve and clear left a newer flag"))
+        .filter(|t| t.starts_with("ℹ️ FYI · Approved, but the conversation is still flagged"))
         .collect();
     assert_eq!(told.len(), 1, "{told:?}");
 }

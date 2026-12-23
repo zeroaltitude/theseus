@@ -199,7 +199,11 @@ async fn a_task_that_read_it_by_history_is_named_on_the_card() {
         card.contains("count the herons"),
         "the task is named: {card}"
     );
-    assert!(card.contains(WHY) && card.contains("Re-run?"), "{card}");
+    assert!(
+        card.contains(WHY)
+            && card.starts_with("❓ Decision · Run again what used a note that was wrong?"),
+        "{card}"
+    );
     let queued = crate::retract::Notes::default();
     assert!(
         !queued.waiting(&r.core.store, &task),

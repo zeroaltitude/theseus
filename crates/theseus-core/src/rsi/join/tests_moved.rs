@@ -96,7 +96,8 @@ async fn main_moving_under_a_finished_change_sends_it_back_with_main_in_its_tree
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     assert!(
-        posts[0].contains("with its builder") && posts[0].contains("same.txt"),
+        posts[0].contains("It fits the two together and has them checked again.")
+            && posts[0].contains("same.txt"),
         "{}",
         posts[0]
     );

@@ -21,7 +21,8 @@ fn key_notes(core: &crate::Core) -> Vec<(String, serde_json::Value)> {
         .map(crate::outbox::body_of)
         .filter_map(|b| {
             let t = b["text"].as_str()?.to_string();
-            t.contains("Theseus used a key").then(|| (t, b.clone()))
+            t.contains("A task used one of your keys")
+                .then(|| (t, b.clone()))
         })
         .collect()
 }
@@ -91,7 +92,10 @@ async fn a_tasks_use_of_a_key_is_told_once_by_name() {
         text.contains("the 1Password service-account token"),
         "{text}"
     );
-    assert!(text.contains("background work `"), "{text}");
+    assert!(
+        text.contains("A task used one of your keys") && text.contains("-# Details: task "),
+        "{text}"
+    );
     assert!(!text.contains("VALUE-NEVER-TOLD"), "{text}");
     assert!(
         body.get(crate::outbox::ANNOUNCE_KEY).is_none(),
@@ -115,7 +119,7 @@ fn each_work_and_key_is_told_once() {
     assert!(super::first_time("ses_kt_b", "gh got GH_TOKEN"));
     let w = super::words("ses_kt_a", "gh got GH_TOKEN");
     assert!(
-        w.contains("gh got GH_TOKEN") && w.contains("not shown"),
+        w.contains("Gh got GH_TOKEN") && w.contains("not shown"),
         "{w}"
     );
 }

@@ -364,7 +364,8 @@ async fn a_command_that_writes_the_config_as_it_starts_is_told() {
             .filter(|a| crate::outbox::kind_of(a) == "notice")
             .filter(|a| {
                 crate::outbox::body_of(a)["text"].as_str().is_some_and(|t| {
-                    t.contains("A self run reached") && t.contains("The daemon's config")
+                    t.contains("touched something outside its own copy")
+                        && t.contains("The daemon's config")
                 })
             })
             .count();

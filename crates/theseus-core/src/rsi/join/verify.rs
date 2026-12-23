@@ -191,14 +191,21 @@ pub(crate) fn not_installed_notice(
 
 /// The owner's notice for an install whose service came back on another build.
 pub(crate) fn mismatch_notice(branch: &str, merge: &str, running: Option<&str>) -> String {
-    let now = running.map_or_else(
-        || "a build that does not say which it is".to_string(),
-        |r| format!("build {}", short(r)),
-    );
+    // A build that names no commit may be the new one: neither is claimed.
+    let (title, now) = match running {
+        Some(r) => (
+            "Theseus came back without it",
+            format!("After the restart Theseus runs build {}, not the new build. Nothing else was changed.", short(r)),
+        ),
+        None => (
+            "Theseus cannot tell whether it runs",
+            "After the restart Theseus's build does not say which it is. Nothing else was changed.".to_string(),
+        ),
+    };
     let note = owner_note::note(
         Kind::Alert,
-        &format!("{} was installed, and Theseus came back without it", called(branch)),
-        &format!("After the restart Theseus runs {now}, not the new build. Nothing else was changed."),
+        &format!("{} was installed, and {title}", called(branch)),
+        &now,
         "Something else decides which build the service starts: look there, or ask Theseus to.",
     );
     owner_note::detailed(

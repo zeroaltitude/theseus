@@ -396,7 +396,7 @@ mod tests {
             &what(&uses),
             "`theseus stop -s ses_0001`",
         );
-        assert!(text.contains("same work 6 times"), "{text}");
+        assert!(text.contains("asked for the same thing 6 times"), "{text}");
         assert!(text.contains("fs.write, proc.run"), "{text}");
         assert!(text.contains("theseus stop -s ses_0001"), "{text}");
         // The override sentence is in every notice: a turn ended by a repeat

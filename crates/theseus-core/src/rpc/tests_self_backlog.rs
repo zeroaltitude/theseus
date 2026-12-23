@@ -406,7 +406,7 @@ fn a_keel_marked_item_starts_like_any_other_and_the_starts_are_capped() {
             since_ms: 0,
         });
     assert!(
-        said.contains("in a keel class (its publish card will name what it touches)"),
+        said.contains("- new (you are asked before it goes in): "),
         "{said}"
     );
     assert!(!said.contains("waits for your word"), "{said}");

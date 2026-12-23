@@ -215,7 +215,7 @@ async fn the_label_notices_brake_is_their_own_and_never_pauses_risky() {
     assert!(said[0]["text"]
         .as_str()
         .unwrap()
-        .contains("label notices are paused until tomorrow"));
+        .contains("Theseus asks for no more labels today"));
     assert!(
         ladder_events(c).is_empty(),
         "no label notice landed on the ladder"

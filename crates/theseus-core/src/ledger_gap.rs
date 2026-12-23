@@ -55,7 +55,12 @@ pub fn notice_text(g: &LedgerGap) -> String {
     crate::owner_note::detailed(
         &said,
         &[
-            &format!("since {} {}, {}", day(g.since_ms), l.hm(), crate::narrative::count(n, "write", "writes")),
+            &format!(
+                "since {} {}, {}",
+                day(g.since_ms),
+                l.hm(),
+                crate::narrative::count(n, "write", "writes")
+            ),
             &g.reason,
             &format!("rule \"{RULE}\", `theseus health`"),
         ],
@@ -168,11 +173,17 @@ mod tests {
         let t = notice_text(&gap(3));
         assert!(crate::owner_note::is_headed(&t), "{t}");
         assert!(t.contains(RULE), "{t}");
-        assert!(t.contains("3 batches have reached the log"), "{t}");
+        assert!(t.contains(", 3 writes · "), "{t}");
         assert!(t.contains("disk full"), "{t}");
-        assert!(t.contains("no caller was refused"), "{t}");
-        assert!(t.contains("replays them from that checkpoint"), "{t}");
-        assert!(notice_text(&gap(1)).contains("1 batch has reached the log"));
+        assert!(
+            t.contains("Everything is still recorded and nothing was refused."),
+            "{t}"
+        );
+        assert!(
+            t.contains("until Theseus restarts, which puts it right"),
+            "{t}"
+        );
+        assert!(notice_text(&gap(1)).contains(", 1 write · "));
     }
 
     /// One post for a gap, however many looks see it, and none before one

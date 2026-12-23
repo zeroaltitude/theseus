@@ -676,7 +676,7 @@ pub fn create<'a>(
                 return Ok(crate::task_graph::tools::Done {
                     text,
                     ..Default::default()
-                })
+                });
             }
             crate::pursuit::Prepared::New(yes) => Some(yes),
         },
@@ -893,7 +893,7 @@ pub fn create<'a>(
                     format!("Not started: {e}. Finish the work here instead.")
                 }
                 _ => format!("Not started: {e:#}"),
-            })
+            });
         }
     };
     let task = &opened.task;
@@ -1270,7 +1270,10 @@ pub fn board_only_record(task_session: &str) -> anyhow::Result<NewRecord> {
 /// Whether the owner started this task to tell nobody: its start and its end are on the board alone. If it fails, he is told
 /// (issue 163, [`failed_unheard`]).
 pub fn is_board_only(store: &crate::store::Store, task_session: &str) -> bool {
-    matches!(store.get_meta(&board_only_key(task_session)), Ok(Some(true)))
+    matches!(
+        store.get_meta(&board_only_key(task_session)),
+        Ok(Some(true))
+    )
 }
 
 /// The notice that a task which tells nobody has failed, for the frame that ends it; none for any other.
@@ -1285,13 +1288,20 @@ pub fn failed_unheard(
     }
     let name = report.title.as_deref().unwrap_or("A task");
     let why = report.reason.as_deref().unwrap_or("It did not say why");
+    let (why, class) = crate::owner_note::plain_why(why);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
         &format!("{name} did not finish"),
-        &format!("{}.", crate::owner_note::sentence(why).trim_end_matches('.')),
+        &format!(
+            "{}.",
+            crate::owner_note::sentence(why).trim_end_matches('.')
+        ),
         "You asked for no word of it unless it failed. Its card on the board has the rest: try it again there, or let it go.",
     );
-    let text = crate::owner_note::detailed(&said, &[&format!("task {}", report.short)]);
+    let text = crate::owner_note::detailed(
+        &said,
+        &[class.unwrap_or(""), &format!("task {}", report.short)],
+    );
     outbox
         .stage_to_operator(Some(&e.session_id), json!({"kind": "notice", "text": text}))
         .map(Some)

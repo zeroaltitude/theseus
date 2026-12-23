@@ -450,7 +450,12 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         &format!("Theseus changed itself: {}", s(j, "what")),
         &format!("Why: {}", s(j, "why")),
         &format!(
-            "It is tested, reviewed, installed and running. It cost {}.",
+            "It is {}, installed and running. It cost {}.",
+            if review.is_some() {
+                "tested, reviewed"
+            } else {
+                "tested (no review of it was found)"
+            },
             crate::owner_note::money(build_usd + review_usd)
         ),
     );
@@ -458,7 +463,8 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         "tests {gate} in {secs} s, {tries}{lines}{skipped}",
         gate = s(j, "gate"),
         secs = j["numbers"]["gate_secs"].as_u64().unwrap_or(0),
-        tries = crate::narrative::count(j["numbers"]["tries"].as_u64().unwrap_or(1), "try", "tries"),
+        tries =
+            crate::narrative::count(j["numbers"]["tries"].as_u64().unwrap_or(1), "try", "tries"),
         // The change in lines, from the counter STATS.md uses (issue 45), when the join had it.
         lines = j["numbers"]["lines"]
             .as_str()
@@ -475,8 +481,16 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         &[
             &format!("review: {reviewed}"),
             &numbers,
-            &format!("build {}, review {}", crate::owner_note::money(build_usd), crate::owner_note::money(review_usd)),
-            &format!("branch {} as {}", s(j, "branch"), &merge[..merge.len().min(12)]),
+            &format!(
+                "build {}, review {}",
+                crate::owner_note::money(build_usd),
+                crate::owner_note::money(review_usd)
+            ),
+            &format!(
+                "branch {} as {}",
+                s(j, "branch"),
+                &merge[..merge.len().min(12)]
+            ),
             &format!("to take it back: `theseus self revert {merge}`"),
         ],
     )

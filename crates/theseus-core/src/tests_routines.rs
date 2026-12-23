@@ -439,7 +439,7 @@ async fn a_spent_month_skips_and_says_so_once_and_the_first_starts_it_again() {
     assert!(post.body["text"]
         .as_str()
         .unwrap()
-        .contains("this routine's own month budget of $1.00"));
+        .contains("All of its own $1.00 a month is spent."));
     assert!(after.month_told);
     // 2: skipped again, and silent.
     let (p, _) = plan(&env(&r), &after, &due).unwrap();
@@ -511,7 +511,18 @@ async fn a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review() {
         due.spent_micros = spec.month_micros;
         due.available_micros = 0;
         due.available_after_reset_micros = 0;
-        let (p, _) = plan(&env(&r), &Arc::new(spec), &due).unwrap();
+        // One that reports to his own messages says it there, once: no rule's notice beside it (issue 163).
+        let spec = Arc::new(spec);
+        let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+        assert!(
+            matches!(&p, RoutinePlan::Skip { post: Some(p), .. } if p.target == TARGET),
+            "{title}: told where it reports"
+        );
+        assert!(rule_posts(&r).is_empty(), "{title}: {:?}", rule_posts(&r));
+        // One that reports to a channel: he is told himself, with the rule's name.
+        let mut elsewhere = env(&r);
+        elsewhere.target = Some("discord:channel:42".into());
+        let (p, _) = plan(&elsewhere, &spec, &due).unwrap();
         seen.push(Arm {
             title,
             rule,

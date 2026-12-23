@@ -170,10 +170,13 @@ async fn a_persona_added_without_a_soul_awaits_it_and_asks_once() {
         .to_string();
     assert!(crate::owner_note::is_headed(&text), "{text}");
     assert!(
-        text.starts_with("✋ Action · New persona: Scout\nyou added it from the CLI"),
+        text.starts_with("✋ Action · Scout is new and waits for you to say who it is\nYou added it from the CLI"),
         "{text}"
     );
-    assert!(text.ends_with("theseus persona soul scout"), "{text}");
+    assert!(
+        text.contains("\n-# Details: `theseus persona soul scout`"),
+        "{text}"
+    );
     // Adding it again is refused, and says nothing again.
     assert!(r.core.persona_add(&add("scout", None), &owner()).is_err());
     assert_eq!(soul_notes(&r.core), 1);
