@@ -1,8 +1,9 @@
 //! The work board as a list of tasks (theseus-mnd9g): `theseus tasks`, and the
 //! chat's `/tasks`. One line for each task under its conversation, with a
-//! mark, its short id, its title, how long it has run and what it is doing
-//! now; under a task that needs you, the command that answers it; and a
-//! footer of counts. Pure: the caller passes the views, the time and the
+//! mark, its title, how long it has run and what it is doing
+//! now, its short id last; under a task that needs you, the command that
+//! answers it; and a footer of counts. A panel's roles are one group under its
+//! heading, in the order they run (`work::panel`, issue 156). Pure: the caller passes the views, the time and the
 //! width, so the same rows are drawn by the CLI, by the chat, and by a test.
 //!
 //! Marks: `●` needs you, `◐` works, `✗` failed, `✓` done, `○` anything else.
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 
 use theseus_protocol::notices::name_of;
 use theseus_protocol::term::words::clip;
+use theseus_protocol::work::panel;
 use theseus_protocol::work::progress_line::{aged_said, cost_part, progress_rest, step_words};
 use theseus_protocol::work::{DoingKind, Question, QuestionKind, WorkKind, WorkState, WorkView};
 use theseus_protocol::Level;
@@ -55,7 +57,8 @@ fn first_line(s: &str) -> &str {
 
 /// What a task is called: its title, else its kind and the end of its id.
 pub fn name(v: &WorkView) -> String {
-    let t = first_line(&v.title);
+    let full = panel::full_name(v);
+    let t = first_line(&full);
     if t.is_empty() {
         name_of(&v.work_ref())
     } else {
@@ -207,6 +210,13 @@ pub fn activity(v: &WorkView, kids: &[&WorkView], now_ms: u64, clock: fn(u64) ->
     }
     match v.state {
         WorkState::Done => {
+            // What came of it, then what is left for the owner (issue 156).
+            if let Some(c) = &v.card {
+                return match &c.left {
+                    Some(l) => format!("{} · for you: {l}", c.outcome),
+                    None => c.outcome.clone(),
+                };
+            }
             return match v.report.as_ref().and_then(|r| r.first_line.as_deref()) {
                 Some(l) if !l.trim().is_empty() => first_line(l).to_string(),
                 _ => v.attention.label.clone(),
@@ -375,6 +385,28 @@ struct Row<'a> {
     kids: &'a [&'a WorkView],
     indent: usize,
     asks: Option<&'a Question>,
+    /// What leads it under its panel's heading (`Writer · round 2`); none, its whole name.
+    lead: Option<String>,
+}
+
+impl<'a> Row<'a> {
+    fn of(idx: &'a Index<'a>, v: &'a WorkView, indent: usize, lead: Option<String>) -> Self {
+        let kids = idx.under(v);
+        Row {
+            v,
+            kids,
+            indent,
+            asks: open_question(v, kids),
+            lead,
+        }
+    }
+}
+
+/// A line of the tree: a view's, a conversation's (a header), or a panel's heading.
+enum Item<'a> {
+    Row(Row<'a>),
+    Header(Row<'a>),
+    Panel(usize, Tag, String),
 }
 
 /// The tree of tasks as lines, `width` columns at most, with the footer.
@@ -387,14 +419,14 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
         .collect();
     roots.sort_by_key(|v| (v.attention.level.rank(), v.state_since_ms, v.id.clone()));
 
+    let groups = panel::groups(views);
     let mut counts = Counts::default();
-    // Each group: an optional header row, then its task rows.
-    let mut groups: Vec<(Option<Row>, Vec<Row>)> = Vec::new();
+    let mut all: Vec<Item> = Vec::new();
     for r in &roots {
-        let mut rows = Vec::new();
+        let mut items = Vec::new();
         if listed(r.kind) {
-            push_task(&idx, r, 0, &mut rows);
-            groups.push((None, rows));
+            push_tasks(&idx, &groups, vec![*r], 0, &mut items);
+            all.extend(items);
             continue;
         }
         let mut tasks: Vec<&WorkView> = idx
@@ -406,51 +438,58 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
         // What needs you first, the longest waiting first; a task's own
         // tasks stay under it.
         tasks.sort_by_key(|k| (k.attention.level.rank(), k.state_since_ms, k.id.clone()));
-        for k in tasks {
-            push_task(&idx, k, 1, &mut rows);
-        }
-        let asks = open_question(r, idx.under(r));
-        let header_wanted = !rows.is_empty() || asks.is_some() || r.state.working();
-        if !header_wanted {
+        push_tasks(&idx, &groups, tasks, 1, &mut items);
+        let head = Row::of(&idx, r, 0, None);
+        if items.is_empty() && head.asks.is_none() && !r.state.working() {
             continue;
         }
-        let header = Row {
-            v: r,
-            kids: idx.under(r),
-            indent: 0,
-            asks,
-        };
-        groups.push((Some(header), rows));
-    }
-    for (h, rows) in &groups {
-        if let Some(h) = h.as_ref().filter(|h| h.asks.is_some()) {
-            counts.add(h.v, true);
+        if head.asks.is_some() {
+            counts.add(r, true);
         }
-        for row in rows.iter().filter(|r| r.v.kind == WorkKind::Task) {
-            counts.add(row.v, row.asks.is_some());
+        all.push(Item::Header(head));
+        all.extend(items);
+    }
+    for i in &all {
+        if let Item::Row(r) = i {
+            if r.v.kind == WorkKind::Task && r.v.panel.is_none() {
+                counts.add(r.v, r.asks.is_some());
+            }
         }
     }
-
-    let all: Vec<(&Row, bool)> = groups
-        .iter()
-        .flat_map(|(h, rows)| {
-            h.iter()
-                .map(|h| (h, true))
-                .chain(rows.iter().map(|r| (r, false)))
-        })
-        .collect();
+    // A panel's tasks are counted whether its group is folded or not.
+    for v in groups.iter().flat_map(panel::Group::tasks) {
+        counts.add(v, open_question(v, idx.under(v)).is_some());
+    }
     let mut out = Vec::new();
     if all.is_empty() {
         out.push(Line::new(Tag::Plain, "no tasks"));
         return out;
     }
-    let cells: Vec<Cells> = all
+    let rows: Vec<&Row> = all
         .iter()
-        .map(|(r, _)| Cells::of(r, now_ms, self::clock))
+        .filter_map(|i| match i {
+            Item::Row(r) | Item::Header(r) => Some(r),
+            Item::Panel(..) => None,
+        })
         .collect();
-    let layout = Layout::of(&all, &cells, width);
-    for ((row, header), cell) in all.iter().zip(&cells) {
-        out.push(layout.line(row, cell, *header));
+    let cells: Vec<Cells> = rows
+        .iter()
+        .map(|r| Cells::of(r, now_ms, self::clock))
+        .collect();
+    let layout = Layout::of(&rows, &cells, width);
+    let mut cells = cells.iter();
+    for item in &all {
+        let (row, header) = match item {
+            Item::Panel(indent, tag, text) => {
+                let line = format!("{}{text}", " ".repeat(*indent));
+                out.push(Line::new(*tag, clip(&line, width)));
+                continue;
+            }
+            Item::Row(r) => (r, false),
+            Item::Header(r) => (r, true),
+        };
+        let Some(cell) = cells.next() else { break };
+        out.push(layout.line(row, cell, header));
         let pad = " ".repeat(Layout::prefix(row));
         let room = width.saturating_sub(pad.len());
         if let Some(q) = row.asks {
@@ -470,19 +509,66 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
     out
 }
 
-fn push_task<'a>(idx: &'a Index<'a>, v: &'a WorkView, depth: usize, out: &mut Vec<Row<'a>>) {
-    let kids = idx.under(v);
-    out.push(Row {
-        v,
-        kids,
-        indent: depth * 2,
-        asks: open_question(v, kids),
-    });
-    for k in kids {
-        if k.kind == WorkKind::Task {
-            push_task(idx, k, depth + 1, out);
+/// The rows of `tasks`, siblings in their order: a panel's are one group where its first one stands, its heading and then
+/// each role, the earlier rounds of a role counted on its row. One that ended and asks for nothing is its heading alone.
+fn push_tasks<'a>(
+    idx: &'a Index<'a>,
+    groups: &[panel::Group<'a>],
+    tasks: Vec<&'a WorkView>,
+    depth: usize,
+    out: &mut Vec<Item<'a>>,
+) {
+    let mut told: Vec<&str> = Vec::new();
+    for v in tasks {
+        let group = (v.panel.as_ref()).and_then(|p| groups.iter().find(|g| g.id == p.id));
+        let Some(g) = group else {
+            push_row(idx, groups, Row::of(idx, v, depth * 2, None), depth, out);
+            continue;
+        };
+        if told.contains(&v.panel.as_ref().map_or("", |p| p.id.as_str())) {
+            continue;
+        }
+        told.push(v.panel.as_ref().map_or("", |p| p.id.as_str()));
+        let tag = match g.state {
+            panel::GroupState::NeedsYou => Tag::Level(Level::NeedsYou),
+            panel::GroupState::Working => Tag::Level(Level::Working),
+            panel::GroupState::Waiting => Tag::Plain,
+            panel::GroupState::Ended => Tag::Dim,
+        };
+        out.push(Item::Panel(depth * 2, tag, g.heading()));
+        if g.folds() {
+            continue;
+        }
+        for r in &g.roles {
+            let mut lead = panel::named(r.newest).0;
+            match r.earlier.len() {
+                0 => {}
+                1 => lead.push_str(" (1 earlier)"),
+                n => lead.push_str(&format!(" ({n} earlier)")),
+            }
+            for (v, lead) in std::iter::once((r.newest, lead))
+                .chain(r.asking.iter().map(|v| (*v, panel::named(v).0)))
+            {
+                let row = Row::of(idx, v, depth * 2 + 2, Some(lead));
+                push_row(idx, groups, row, depth + 1, out);
+            }
         }
     }
+}
+
+/// A row, then its own tasks under it.
+fn push_row<'a>(
+    idx: &'a Index<'a>,
+    groups: &[panel::Group<'a>],
+    row: Row<'a>,
+    depth: usize,
+    out: &mut Vec<Item<'a>>,
+) {
+    let kids: Vec<&WorkView> = (row.kids.iter().copied())
+        .filter(|k| k.kind == WorkKind::Task)
+        .collect();
+    out.push(Item::Row(row));
+    push_tasks(idx, groups, kids, depth + 1, out);
 }
 
 /// A row's text before it is laid out.
@@ -498,7 +584,7 @@ impl Cells {
         let sid = r.v.session_id.as_deref().unwrap_or(&r.v.id);
         Cells {
             id: short_id(sid),
-            title: name(r.v),
+            title: r.lead.clone().unwrap_or_else(|| name(r.v)),
             elapsed: elapsed(r.v, now_ms, clock),
             activity: activity(r.v, r.kids, now_ms, clock),
         }
@@ -513,18 +599,14 @@ struct Layout {
 }
 
 impl Layout {
-    fn of(rows: &[(&Row, bool)], cells: &[Cells], width: usize) -> Self {
+    fn of(rows: &[&Row], cells: &[Cells], width: usize) -> Self {
         let widest = |f: &dyn Fn(&Cells) -> usize| cells.iter().map(f).max().unwrap_or(0);
         let elapsed_w = widest(&|c| c.elapsed.chars().count());
         let mut title_w = widest(&|c| c.title.chars().count());
         let mut activity_w = widest(&|c| c.activity.chars().count()).min(ACTIVITY_MAX);
-        let prefix = rows
-            .iter()
-            .map(|(r, _)| r.indent + 2 + 6 + 2)
-            .max()
-            .unwrap_or(10);
-        // title, two spaces, elapsed, two spaces, activity.
-        let room = width.saturating_sub(prefix + 2 + elapsed_w + 2);
+        let prefix = rows.iter().map(|r| Self::prefix(r)).max().unwrap_or(2);
+        // title, two spaces, elapsed, two spaces, activity, two spaces, id.
+        let room = width.saturating_sub(prefix + 2 + elapsed_w + 2 + 2 + 6);
         if title_w + activity_w > room {
             // The titles give way first, down to a floor.
             title_w = title_w.min(room.saturating_sub(activity_w).max(TITLE_FLOOR));
@@ -541,9 +623,9 @@ impl Layout {
         }
     }
 
-    /// The columns before the title: the indent, the mark, the id.
+    /// The columns before the title: the indent and the mark.
     fn prefix(r: &Row) -> usize {
-        r.indent + 2 + 6 + 2
+        r.indent + 2
     }
 
     fn line(&self, r: &Row, c: &Cells, header: bool) -> Line {
@@ -553,13 +635,14 @@ impl Layout {
         let text = if header {
             // A conversation: its title, then how many of its tasks need
             // you or work, where a task has its time and its doing.
-            format!("{lead}{mark} {}  {title}", c.id)
+            format!("{lead}{mark} {title}  {}", c.id)
         } else {
             format!(
-                "{lead}{mark} {}  {title:<tw$}  {:>ew$}  {}",
-                c.id,
+                "{lead}{mark} {title:<tw$}  {:>ew$}  {:<aw$}  {}",
                 c.elapsed,
                 clip(&c.activity, self.activity_w),
+                c.id,
+                aw = self.activity_w,
                 tw = self.title_w,
                 ew = self.elapsed_w,
             )
@@ -585,15 +668,7 @@ pub fn footer(views: &[WorkView], now_ms: u64, width: usize, max: usize) -> Foot
     let mut all: Vec<Row> = views
         .iter()
         .filter(|v| v.kind == WorkKind::Task)
-        .map(|v| {
-            let kids = idx.under(v);
-            Row {
-                v,
-                kids,
-                indent: 0,
-                asks: open_question(v, kids),
-            }
-        })
+        .map(|v| Row::of(&idx, v, 0, None))
         .collect();
     let mut counts = Counts::default();
     for r in &all {
@@ -610,13 +685,13 @@ pub fn footer(views: &[WorkView], now_ms: u64, width: usize, max: usize) -> Foot
     });
     let more = all.len().saturating_sub(max);
     all.truncate(max);
-    let shown: Vec<(&Row, bool)> = all.iter().map(|r| (r, false)).collect();
+    let shown: Vec<&Row> = all.iter().collect();
     let cells: Vec<Cells> = all.iter().map(|r| Cells::of(r, now_ms, coarse)).collect();
     let layout = Layout::of(&shown, &cells, width);
     let rows = shown
         .iter()
         .zip(&cells)
-        .map(|((r, h), c)| layout.line(r, c, *h))
+        .map(|(r, c)| layout.line(r, c, false))
         .collect();
     // A clock on a row turns over a minute after the moment it counts from.
     let next_ms = all

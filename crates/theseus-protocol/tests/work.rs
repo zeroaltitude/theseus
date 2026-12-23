@@ -162,6 +162,10 @@ fn whole(id: &str, kind: WorkKind, state: WorkState, title: &str) -> WorkView {
         watch: None,
         project: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     };
     v.attention = attention_of(&v);
     v
@@ -304,6 +308,7 @@ fn the_work_watch_shapes() {
             limit: Some(20),
             roots: Some(vec!["ses_q7f3k2".into()]),
             interactive: Some(true),
+            ended: None,
         },
     );
     let conversation = whole(

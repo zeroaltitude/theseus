@@ -302,3 +302,9 @@ siblings. A rename of a wire field or a stored value is a store-format step, nev
 - ts-rs can't flatten an optional struct: give the outer struct optional fields instead (as `ToolStarted` does).
 - Stored floats re-parse one ULP off without serde_json's `float_roundtrip` (theseus-k52m), so a re-encoded node
   can differ from its stored bytes.
+
+## Panels and cards (issue 156)
+
+`work/panel.rs` is the one rule for naming and grouping a panel's tasks, mirrored by `cockpit/src/lib/panel.ts` on one fixture
+(`tests/fixtures/panel_groups.json`): a new case goes in the fixture. Never parse a panel's title in a surface: read
+`WorkView::panel`. A group must never fold over anything that waits for the owner, itself or by a task under it.

@@ -621,22 +621,34 @@ impl Shared {
             return self.consent_finish(i, what, first, components).await;
         }
         self.consent_finish(i, what, first, &[]).await;
-        let none = AllowedMentions::default();
         for (n, page) in rest.iter().enumerate() {
             let last = n + 1 == rest.len();
-            let content = super::command_reply::leaving(&self.core.exits, page);
-            let made = self
-                .interact
-                .interaction(i.application_id)
-                .create_followup(&i.token)
-                .content(&content)
-                .flags(MessageFlags::EPHEMERAL)
-                .allowed_mentions(Some(&none))
-                .components(if last { components } else { &[] })
+            self.follow_up(i, what, page, if last { components } else { &[] })
                 .await;
-            if let Err(e) = made {
-                self.board.error(what, None, e);
-            }
+        }
+    }
+
+    /// One more message to the presser alone, after the interaction's first response.
+    pub(super) async fn follow_up(
+        &self,
+        i: &Interaction,
+        what: &str,
+        page: &str,
+        components: &[Component],
+    ) {
+        let none = AllowedMentions::default();
+        let content = super::command_reply::leaving(&self.core.exits, page);
+        let made = self
+            .interact
+            .interaction(i.application_id)
+            .create_followup(&i.token)
+            .content(&content)
+            .flags(MessageFlags::EPHEMERAL)
+            .allowed_mentions(Some(&none))
+            .components(components)
+            .await;
+        if let Err(e) = made {
+            self.board.error(what, None, e);
         }
     }
 }

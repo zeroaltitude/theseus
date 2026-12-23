@@ -167,6 +167,88 @@ pub fn membership(store: &crate::store::Store, session: &str) -> Option<(Panel, 
     Some((p, m.role))
 }
 
+impl Panel {
+    /// The place `run` has in the panel, as its view carries it (issue 156).
+    fn part(&self, run: &Run) -> theseus_protocol::work::panel::PanelPart {
+        let order = self.waves.iter().flatten().position(|n| *n == run.role);
+        let verdict = (self.verdicts.iter()).find(|v| v.role == run.role && v.round == run.round);
+        theseus_protocol::work::panel::PanelPart {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            role: run.role.clone(),
+            order: order.unwrap_or(self.roles.len()) as u32,
+            round: run.round,
+            at_round: self.round,
+            rounds: self.rounds,
+            check_of: self.role(&run.role).and_then(|r| r.check_of.clone()),
+            verdict: verdict.map(|v| v.line.clone()),
+            passed: verdict.map(|v| v.pass),
+            ended: self.ended.clone(),
+        }
+    }
+
+    /// Every task of the panel, by its execution, with its place.
+    pub(crate) fn parts(&self) -> Vec<(String, theseus_protocol::work::panel::PanelPart)> {
+        (self.runs.iter())
+            .map(|r| (r.execution.clone(), self.part(r)))
+            .collect()
+    }
+}
+
+/// The panel `id`, as it stands.
+pub(crate) fn read(store: &crate::store::Store, id: &str) -> Option<Panel> {
+    store.get_meta(&key(id)).ok().flatten()
+}
+
+/// How long a panel its conversation has not gone on with still holds its roles in every list: past it, the owner may clear
+/// it, for nobody will end it.
+const LEFT_MS: u64 = 24 * 3_600_000;
+
+/// Why the task of `session` may not leave the lists as a role of its panel, in words: a panel goes as one (issue 156), so it
+/// stays while any of its tasks, or a task under one, works or asks for the owner, and while its conversation may still go
+/// on with it. None for a task of no panel.
+pub(crate) fn holds(
+    store: &crate::store::Store,
+    kernel: &theseus_kernel::Kernel,
+    session: &str,
+) -> anyhow::Result<Option<&'static str>> {
+    let Some((p, _)) = membership(store, session) else {
+        return Ok(None);
+    };
+    let mut last = None;
+    for r in &p.runs {
+        let Some(e) = kernel.execution(&r.execution)? else {
+            continue;
+        };
+        last = last.max(Some(e.updated_at_ms));
+        for t in kernel.task_tree(&e.id)?.iter().chain([&e]) {
+            if !t.state.is_terminal() {
+                return Ok(Some(
+                    "its panel is not done: a task of it still works or waits",
+                ));
+            }
+            if t.state.is_failure() && t.dismissal().is_none() {
+                return Ok(Some(
+                    "a task of its panel failed and still asks for you: dismiss it first",
+                ));
+            }
+        }
+    }
+    let left = last.is_none_or(|at| kernel.now_ms().saturating_sub(at) >= LEFT_MS);
+    Ok((p.ended.is_none() && !left)
+        .then_some("its panel has not ended: the conversation may still go on with it"))
+}
+
+/// The place a task's session has in its panel; none for any other task, and until the panel's step is written.
+pub(crate) fn part_of(
+    store: &crate::store::Store,
+    session: &str,
+) -> Option<theseus_protocol::work::panel::PanelPart> {
+    let (p, _) = membership(store, session)?;
+    let run = p.runs.iter().find(|r| r.session == session)?;
+    Some(p.part(run))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Args {

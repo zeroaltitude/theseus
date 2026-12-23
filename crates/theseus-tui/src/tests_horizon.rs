@@ -58,6 +58,10 @@ fn view(id: &str, kind: WorkKind, title: &str, state: WorkState, level: Level) -
         retry_of: None,
         forecast: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 

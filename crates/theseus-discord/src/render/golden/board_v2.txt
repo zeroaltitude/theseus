@@ -2,110 +2,110 @@
 📋 **Tasks** · all clear
 ids: tb:clear tb:quiet tb:new
 
-=== 1 task: components=11 chars=125
+=== 1 task: components=11 chars=127
 📋 **Tasks** · ⚙️ 1 running
 ---
 **⚙️ Now**
-⚙️ **Task number 1** `…000001` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
+⚙️ **Task number 1** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000001`
 ids: tb:clear tb:quiet tb:new tb:pick
 
-=== 8 tasks: components=21 chars=826
+=== 8 tasks: components=21 chars=842
 📋 **Tasks** · 🔴 2 needs you · ⚙️ 5 running · ✅ 1 done since you looked
 ---
 **🔴 Needs you**
 ---
-**Task number 0** `…000000`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 0**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000000`
 ---
-**Task number 1** `…000001`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 1**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000001`
 ---
 **⚙️ Now**
-⚙️ **Task number 14** `…000014` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 13** `…000013` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 12** `…000012` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 11** `…000011` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 10** `…000010` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
+⚙️ **Task number 14** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000014`
+⚙️ **Task number 13** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000013`
+⚙️ **Task number 12** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000012`
+⚙️ **Task number 11** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000011`
+⚙️ **Task number 10** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000010`
 ---
 **✅ Done, not yet seen**
-✅ **Task number 20** `…000020` · done <t:1789992800:R>
+✅ **Task number 20** · done <t:1789992800:R> · `…000020`
 ids: tb:o:exe_01J00000000000000000000000 tb:o:exe_01J00000000000000000000001 tb:clear tb:quiet tb:new tb:pick
 
-=== 30 tasks: components=37 chars=2295
+=== 30 tasks: components=37 chars=2345
 📋 **Tasks** · 🔴 10 needs you · ⚙️ 14 running · ✅ 6 done since you looked
 ---
 **🔴 Needs you**
 ---
-**Task number 0** `…000000`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 0**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000000`
 ---
-**Task number 1** `…000001`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 1**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000001`
 ---
-**Task number 2** `…000002`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 2**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000002`
 ---
-**Task number 3** `…000003`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 3**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000003`
 ---
-**Task number 4** `…000004`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 4**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000004`
 ---
-**Task number 5** `…000005`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 5**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000005`
 ---
-**Task number 6** `…000006`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 6**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000006`
 ---
 -# +3 more · /tasks
 ---
 **⚙️ Now**
-⚙️ **Task number 113** `…000113` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 112** `…000112` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 111** `…000111` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 110** `…000110` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 109** `…000109` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 108** `…000108` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 107** `…000107` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 106** `…000106` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 105** `…000105` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 104** `…000104` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 103** `…000103` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
-⚙️ **Task number 102** `…000102` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>
+⚙️ **Task number 113** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000113`
+⚙️ **Task number 112** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000112`
+⚙️ **Task number 111** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000111`
+⚙️ **Task number 110** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000110`
+⚙️ **Task number 109** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000109`
+⚙️ **Task number 108** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000108`
+⚙️ **Task number 107** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000107`
+⚙️ **Task number 106** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000106`
+⚙️ **Task number 105** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000105`
+⚙️ **Task number 104** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000104`
+⚙️ **Task number 103** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000103`
+⚙️ **Task number 102** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000102`
 -# +2 more · /tasks
 ---
 **✅ Done, not yet seen**
-✅ **Task number 200** `…000200` · done <t:1789992800:R>
-✅ **Task number 201** `…000201` · done <t:1789992800:R>
-✅ **Task number 202** `…000202` · done <t:1789992800:R>
-✅ **Task number 203** `…000203` · done <t:1789992800:R>
-✅ **Task number 204** `…000204` · done <t:1789992800:R>
-✅ **Task number 205** `…000205` · done <t:1789992800:R>
+✅ **Task number 200** · done <t:1789992800:R> · `…000200`
+✅ **Task number 201** · done <t:1789992800:R> · `…000201`
+✅ **Task number 202** · done <t:1789992800:R> · `…000202`
+✅ **Task number 203** · done <t:1789992800:R> · `…000203`
+✅ **Task number 204** · done <t:1789992800:R> · `…000204`
+✅ **Task number 205** · done <t:1789992800:R> · `…000205`
 ids: tb:o:exe_01J00000000000000000000000 tb:o:exe_01J00000000000000000000001 tb:o:exe_01J00000000000000000000002 tb:o:exe_01J00000000000000000000003 tb:o:exe_01J00000000000000000000004 tb:o:exe_01J00000000000000000000005 tb:o:exe_01J00000000000000000000006 tb:clear tb:quiet tb:new tb:pick
 
-=== needs you: components=14 chars=143
+=== needs you: components=14 chars=145
 📋 **Tasks** · 🔴 1 needs you
 ---
 **🔴 Needs you**
 ---
-**Task number 1** `…000001`
-fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>
+**Task number 1**
+fs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000001`
 ids: tb:o:exe_01J00000000000000000000001 tb:clear tb:quiet tb:new tb:pick
 
-=== planned and paused: components=11 chars=285
+=== planned and paused: components=11 chars=289
 📋 **Tasks** · ⚙️ 2 running
 ---
 **⚙️ Now**
-⏸️ **Task number 2** `…000002` · paused · fs.edit · step 3 of 5 · $0.42 of ~$1 (limit $2) · ~6 min left · since <t:1789999460:R>
-⚙️ **Task number 1** `…000001` · fs.edit · step 3 of 5 · $0.42 of ~$1 (limit $2) · ~6 min left · since <t:1789999460:R>
+⏸️ **Task number 2** · paused · fs.edit · step 3 of 5 · $0.42 of ~$1 (limit $2) · ~6 min left · since <t:1789999460:R> · `…000002`
+⚙️ **Task number 1** · fs.edit · step 3 of 5 · $0.42 of ~$1 (limit $2) · ~6 min left · since <t:1789999460:R> · `…000001`
 ids: tb:clear tb:quiet tb:new tb:pick
 
-=== all done: components=14 chars=302
+=== all done: components=11 chars=308
 📋 **Tasks** · ✅ 1 done · ❌ 1 failed · ⛔ 1 cancelled since you looked
 ---
 **✅ Done, not yet seen**
-✅ **Task number 1** `…000001` · done <t:1789992800:R>
-⛔ **Task number 2** `…000002` · cancelled <t:1789992800:R>
-❌ **Task number 3** `…000003` · failed <t:1789992800:R> · the provider refused the request (400)
-ids: tb:retry:exe_01J00000000000000000000003 tb:dismiss:exe_01J00000000000000000000003 tb:clear tb:quiet tb:new tb:pick
+✅ **Task number 1** · done <t:1789992800:R> · `…000001`
+⛔ **Task number 2** · cancelled <t:1789992800:R> · `…000002`
+❌ **Task number 3** · failed <t:1789992800:R> · the provider refused the request (400) · `…000003`
+ids: tb:clear tb:quiet tb:new tb:pick
 

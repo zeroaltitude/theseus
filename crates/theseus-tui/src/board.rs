@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::panels::Drawn;
 use crate::work::{Facts, Work};
 use theseus_client::names;
 use theseus_protocol::{
@@ -44,6 +45,10 @@ pub struct Board {
     reconnected: Option<HashSet<String>>,
     /// What `work.watch` says of the sessions: the words of a row.
     pub work: Work,
+    /// The ended panels whose roles show (`panels.rs`).
+    pub(crate) open_panels: HashSet<String>,
+    /// Only the owner's own rows show (`O`).
+    pub own_only: bool,
 }
 
 /// One row of the sidebar.
@@ -70,6 +75,9 @@ pub struct Row {
     pub folded: usize,
     /// What the work board says of it, while the daemon has one (theseus-k2vca).
     pub facts: Option<Facts>,
+    /// A task that stands alone, where nothing else tells it from a conversation: its name wears a mark. One under its
+    /// conversation has the tree's own line, and the width is its title's.
+    pub task: bool,
 }
 
 /// Which sessions the sidebar shows: all of them as a tree, or only one level
@@ -513,10 +521,31 @@ impl Board {
                 })
                 .collect();
             flat.sort_by(|a, b| queue_order(a, done(a), b, done(b)));
-            return flat
-                .into_iter()
-                .map(|v| self.row(v, 0, true, done(v), 0))
-                .collect();
+            // A panel with a row that matches shows whole: a role that reported stays beside the one at work.
+            let mut d = self.drawn(done);
+            let mut out = Vec::new();
+            for v in flat {
+                let at = d.of.get(&v.session_id).copied();
+                let Some(n) = at.filter(|_| only != Only::Cleared) else {
+                    out.push(self.row(v, 0, true, done(v), 0));
+                    continue;
+                };
+                if d.told.insert(n) {
+                    let p = d.panels[n].clone();
+                    out.push(self.heading(&p, 0, true, &d));
+                    let lines = self.lines(&p, &text);
+                    for (i, l) in lines.iter().enumerate() {
+                        let last = i + 1 == lines.len();
+                        out.extend(self.earlier_row(l, 1, last));
+                        if let Some(v) = self.views.get(&l.session) {
+                            let mut row = self.row(v, 1, last, done(v), 0);
+                            row.name.clone_from(&l.lead);
+                            out.push(row);
+                        }
+                    }
+                }
+            }
+            return out;
         }
         let mut children: HashMap<&str, Vec<&ExecutionView>> = HashMap::new();
         let mut roots = Vec::new();
@@ -540,8 +569,9 @@ impl Board {
         });
         let mut out = Vec::new();
         let mut visited = HashSet::new();
+        let mut d = self.drawn(done);
         for root in roots {
-            self.walk(root, 0, true, &children, done, &mut visited, &mut out);
+            self.walk(root, 0, true, &children, &mut d, &mut visited, &mut out);
         }
         out
     }
@@ -553,7 +583,7 @@ impl Board {
         depth: usize,
         last: bool,
         children: &HashMap<&str, Vec<&'a ExecutionView>>,
-        done: &dyn Fn(&ExecutionView) -> bool,
+        d: &mut Drawn<'_>,
         visited: &mut HashSet<&'a str>,
         out: &mut Vec<Row>,
     ) {
@@ -564,15 +594,38 @@ impl Board {
             .get(v.session_id.as_str())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        // An idle task folds: nothing more will happen in it, and it was seen.
-        let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) = kids
-            .iter()
-            .copied()
-            .partition(|k| !(k.attention.level == Level::Idle && !done(k)));
-        out.push(self.row(v, depth, last, done(v), folded.len()));
+        // An idle task folds: nothing more will happen in it, and it was seen. A panel's is in its group.
+        let in_panel = |k: &ExecutionView| d.of.contains_key(&k.session_id);
+        let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) =
+            kids.iter().copied().partition(|k| {
+                // A paused task is at rest, and the owner's to let go on: it never folds.
+                let rests = k.attention.level == Level::Idle && !(d.done)(k);
+                in_panel(k) || self.paused(&k.session_id) || !rests
+            });
+        out.push(self.row(v, depth, last, (d.done)(v), folded.len()));
         let n = shown.len();
         for (i, k) in shown.into_iter().enumerate() {
-            self.walk(k, depth + 1, i + 1 == n, children, done, visited, out);
+            let Some(at) = d.of.get(&k.session_id).copied() else {
+                self.walk(k, depth + 1, i + 1 == n, children, d, visited, out);
+                continue;
+            };
+            if !d.told.insert(at) {
+                continue;
+            }
+            let p = d.panels[at].clone();
+            out.push(self.heading(&p, depth + 1, i + 1 == n, d));
+            let lines = self.lines(&p, "");
+            for (i, l) in lines.iter().enumerate() {
+                let last = i + 1 == lines.len();
+                out.extend(self.earlier_row(l, depth + 2, last));
+                let row = out.len();
+                if let Some(v) = self.views.get(&l.session) {
+                    self.walk(v, depth + 2, last, children, d, visited, out);
+                }
+                if let Some(r) = out.get_mut(row) {
+                    r.name.clone_from(&l.lead);
+                }
+            }
         }
     }
 
@@ -596,10 +649,13 @@ impl Board {
             spent_usd: v.spent_usd,
             folded,
             facts: None,
+            task: depth == 0
+                && v.kind == SessionKind::Task
+                && self.panel_role(&v.session_id).is_none(),
         }
     }
 
-    fn matches(&self, v: &ExecutionView, text: &str) -> bool {
+    pub(crate) fn matches(&self, v: &ExecutionView, text: &str) -> bool {
         self.name(&v.session_id).to_lowercase().contains(text)
             || v.session_id.to_lowercase().contains(text)
             || v.attention.label.to_lowercase().contains(text)
@@ -658,7 +714,10 @@ impl Board {
         }
         let mut kept: HashSet<&str> = HashSet::new();
         for v in self.views.values() {
-            if matches!(v.attention.level, Level::NeedsYou | Level::Working) {
+            if matches!(v.attention.level, Level::NeedsYou | Level::Working)
+                && !(self.own_only && self.others(v) && v.attention.level == Level::Working)
+                || self.paused(&v.session_id)
+            {
                 kept.insert(v.session_id.as_str());
                 let mut at = up(v);
                 for _ in 0..MAX_DEPTH {
@@ -671,6 +730,10 @@ impl Board {
         let mut hidden = HashSet::new();
         for v in self.views.values() {
             if kept.contains(v.session_id.as_str()) {
+                continue;
+            }
+            if self.own_only && self.others(v) {
+                hidden.insert(v.session_id.as_str());
                 continue;
             }
             let mut at = Some(v);

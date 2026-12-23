@@ -82,7 +82,7 @@ impl Chat {
     pub(super) fn watch_work(sid: &str) -> Effect {
         call(
             method::WORK_WATCH,
-            json!({ "roots": [sid], "limit": 0, "interactive": true }),
+            json!({ "roots": [sid], "limit": 0, "interactive": true, "ended": 60 }),
             Purpose::WorkWatch,
         )
     }
@@ -359,6 +359,17 @@ impl Chat {
             self.say_plain(sty_of(l.tag), &l.text);
         }
         self.gap();
+    }
+
+    /// A dismissal's or a clear's answer: what was done, or the daemon's first refusal in its words. The board hears of it as
+    /// every surface does; an ended task only the list holds is read again.
+    pub(super) fn tidied(&mut self, words: &str, v: &serde_json::Value) -> Vec<Effect> {
+        let refused = v["refused"].as_array().and_then(|r| r.first());
+        match refused.and_then(|r| r["why"].as_str()) {
+            Some(why) => self.flash(format!("not cleared: {why}")),
+            None => self.flash(words.to_string()),
+        }
+        self.reread_ended()
     }
 
     /// `/cancel ID`: one `task.cancel`.

@@ -69,6 +69,10 @@ fn view(kind: WorkKind, state: WorkState) -> WorkView {
         retry_of: None,
         forecast: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 

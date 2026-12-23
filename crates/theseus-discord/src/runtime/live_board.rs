@@ -168,6 +168,7 @@ impl Place {
         p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
         p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
         p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
+        p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
         let quiet = self.shared.tasks.quiet_until(&self.target);
         // The task channel owns its scheduled items when there is one.
         let future = super::horizon::parts_for(&self.shared, &self.target, &self.session_id)
@@ -177,6 +178,7 @@ impl Place {
             needs: &p.needs,
             working: &p.working,
             done: &p.done,
+            panels: &p.panels,
             quiet_until_ms: quiet,
             future: future.as_ref(),
             now_ms: theseus_protocol::now_unix_ms(),
@@ -192,6 +194,37 @@ impl Place {
                 buttons: Buttons::V2,
             })
         });
+    }
+
+    /// Clear done is the owner's one mark of having reviewed (`list.clear`, issue 156), so the terminal's list and the web
+    /// UI leave the same tasks out. The daemon refuses what still asks for him, and that stays on every board: the
+    /// tasks it did clear come back, and when it could clear none the presser is told.
+    async fn clear_everywhere(&self, i: &Interaction, executions: Vec<String>) -> Vec<String> {
+        if executions.is_empty() {
+            return executions;
+        }
+        let params = theseus_protocol::list_clear::ListClearParams {
+            executions,
+            discord: super::origin_of(
+                i.author().map(|u| u.id.get()),
+                i.channel.as_ref().map(|c| c.id.get()),
+                i.guild_id,
+            ),
+            ..Default::default()
+        };
+        let done: Result<theseus_protocol::list_clear::ListClearResult, _> = (self.shared.rpc)
+            .call(theseus_protocol::method::LIST_CLEAR, params)
+            .await;
+        match done {
+            Ok(r) => r.cleared.into_iter().map(|c| c.execution_id).collect(),
+            Err(e) => {
+                tracing::warn!(error = %e, "discord: Clear done cleared nothing");
+                let page =
+                    "Nothing was cleared: the daemon could not do it. Press Clear done again.";
+                self.shared.follow_up(i, "clear done", page, &[]).await;
+                Vec::new()
+            }
+        }
     }
 
     /// A press on the board or on a card (`PlaceMsg::Press`).
@@ -217,7 +250,9 @@ impl Place {
                 )
                 .await;
                 if id == board_v2::CLEAR {
-                    let seen = s.tasks.clear_done(&self.session_id);
+                    let also = s.board_sessions(&self.target);
+                    let ended = s.tasks.clear_done(&self.session_id, &also);
+                    let seen = self.clear_everywhere(&p.i, ended).await;
                     s.task_posts.seen(&seen, &s.core.store);
                     s.task_posts.seen_items(&s.core.store);
                 } else {

@@ -566,6 +566,7 @@ impl Shared {
             .iter()
             .chain(&p.working)
             .chain(&p.done)
+            .chain(&p.panels)
             .filter_map(|v| Some((v.id.clone(), self.task_link(&v.id)?)))
             .collect()
     }

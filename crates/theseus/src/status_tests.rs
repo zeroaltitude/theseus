@@ -144,11 +144,12 @@ fn the_long_form_has_a_header_and_a_row_for_each_task() {
     let got = long_lines(&b, &sum, &titles, (T0, 100), &hm).join("\n");
     let want = "\
 theseus 06:26 · ● 1 needs you · ◐ 2 working · ✗ 1 failed · ⏰ 06:30
-● 2a329e  Paint the south buoy red and log it.  confirm fs.write: write regatta/paint-log.md · 4:00
-         theseus answer act_2a329e approve
-✗ 5a877c  Read the tide gauge at the pier and…  failed 06:25: the provider refused the request (400)
-◐ e527d2  (task)                                turn 5 · 2:14
-◐ 87e9c6  Fetch Saturday's forecast for the h…  turn 2 · 0:31";
+● Paint the south buoy red and log it.  confirm fs.write: write regatta/paint-log.md · 4:00  2a329e
+  theseus answer act_2a329e approve
+✗ Read the tide gauge at the pier and…  failed 06:25: the provider refused the request (400)  5a877c
+  theseus dismiss 5a877c · theseus retry 5a877c
+◐ (task)                                turn 5 · 2:14  e527d2
+◐ Fetch Saturday's forecast for the h…  turn 2 · 0:31  87e9c6";
     assert_eq!(got, want);
 }
 
@@ -167,11 +168,11 @@ fn a_row_whose_session_runs_a_job_says_its_time_against_the_usual() {
     let got = long_lines_with(&b, &sum, &titles, &jobs, &HashMap::new(), (T0, 100), &hm);
     let row = |id: &str| got.iter().find(|l| l.contains(id)).unwrap().clone();
     assert!(
-        row("87e9c6").ends_with("turn 2 · 0:31 · job 0:05 of usual 0:31"),
+        row("87e9c6").ends_with("turn 2 · 0:31 · job 0:05 of usual 0:31  87e9c6"),
         "{got:?}"
     );
     assert!(
-        row("e527d2").ends_with("turn 5 · 2:14 · job 1:05"),
+        row("e527d2").ends_with("turn 5 · 2:14 · job 1:05  e527d2"),
         "{got:?}"
     );
     // The rows of sessions with no job are as they were.

@@ -5,12 +5,15 @@ import type { DataMark } from "./DataMark";
 import type { Doing } from "./Doing";
 import type { Eta } from "./Eta";
 import type { Expect } from "./Expect";
+import type { PanelPart } from "./PanelPart";
 import type { Progress } from "./Progress";
 import type { ProjectView } from "./ProjectView";
 import type { Question } from "./Question";
 import type { Rollup } from "./Rollup";
 import type { RoutineView } from "./RoutineView";
 import type { Series } from "./Series";
+import type { Started } from "./Started";
+import type { TaskCard } from "./TaskCard";
 import type { WatchView } from "./WatchView";
 import type { Woke } from "./Woke";
 import type { WorkForecast } from "./WorkForecast";
@@ -177,4 +180,21 @@ project?: ProjectView,
 /**
  * What its data may reach, as the floor reads it (a conversation's or a task's).
  */
-data?: DataMark, };
+data?: DataMark, 
+/**
+ * A panel role's place in its panel (issue 156): what groups its rows.
+ */
+panel?: PanelPart, 
+/**
+ * Who started it, when the daemon knows.
+ */
+started?: Started, 
+/**
+ * A finished task, answered without opening it.
+ */
+card?: TaskCard, 
+/**
+ * When the owner reviewed and cleared it (`list.clear`, issue 139): every list leaves it out until something
+ * happens in it.
+ */
+cleared_at_ms?: number, };

@@ -145,6 +145,11 @@ impl Work {
         }
     }
 
+    /// Every view held.
+    pub fn all(&self) -> impl Iterator<Item = &WorkView> {
+        self.views.values()
+    }
+
     /// A session's view.
     pub fn of_session(&self, sid: &str) -> Option<&WorkView> {
         self.views.get(self.sessions.get(sid)?)
@@ -219,16 +224,26 @@ impl Work {
                 .map(|f| (f, v.started_at_ms, v.cost.map_or(0.0, |c| c.spent_usd))),
             form: form_of(v, jobs.get(v.id.as_str()).copied()),
             report: (v.state == WorkState::Done && v.kind == WorkKind::Task)
-                .then(|| {
-                    v.report
-                        .as_ref()
-                        .and_then(|r| r.first_line.as_deref())
-                        .map(first_line)
-                        .filter(|l| !l.is_empty())
-                })
+                .then(|| came_of(v))
                 .flatten(),
         })
     }
+}
+
+/// What came of a finished task, then what is left for the owner (issue 156); an older daemon's report by its first line.
+fn came_of(v: &WorkView) -> Option<String> {
+    if let Some(c) = &v.card {
+        let left = c.left.as_ref().map(|l| format!(" · for you: {l}"));
+        return Some(first_line(&format!(
+            "{}{}",
+            c.outcome,
+            left.unwrap_or_default()
+        )));
+    }
+    (v.report.as_ref())
+        .and_then(|r| r.first_line.as_deref())
+        .map(first_line)
+        .filter(|l| !l.is_empty())
 }
 
 fn form_of(v: &WorkView, job: Option<&WorkView>) -> Form {

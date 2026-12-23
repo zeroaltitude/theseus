@@ -22,6 +22,10 @@ use crate::work::Form;
 /// working.
 pub const DONE: char = '◆';
 
+/// What a task's name wears, so it is told from a conversation at a glance (issue 156): the mark the chat's own view of a
+/// task has. A panel's role stands under its `⧉` heading and needs none.
+const TASK: &str = "⚙ ";
+
 /// Draw the whole screen. Returns where the cursor goes, when a line is
 /// being typed.
 pub fn draw(app: &App, buf: &mut Buffer) -> Option<(u16, u16)> {
@@ -143,6 +147,9 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
     if app.only != Only::All {
         left.push_str(&format!(" · only {}", app.only.word()));
     }
+    if app.board.own_only {
+        left.push_str(" · only yours");
+    }
     if !app.filter.is_empty() {
         left.push_str(&format!(" · /{}", app.filter));
     }
@@ -239,9 +246,8 @@ fn draw_report(row: &Row, area: Rect, buf: &mut Buffer) {
     buf.set_stringn(x + 1, area.y, crate::work::cut(report, room), room, dim());
 }
 
-/// One row: ` ● confirm proc.run  DM        $0.42`, a task indented under its
-/// parent (`└ ◐ turn 2  task b4c5d6`).
-fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) {
+/// A row's tree line and its mark.
+fn lead_of(row: &Row) -> (String, char) {
     let mut prefix = String::from(" ");
     if row.depth > 0 {
         prefix.push_str(&"  ".repeat(row.depth));
@@ -255,11 +261,29 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         _ if row.done => DONE,
         _ => glyph(row.level),
     };
-    let cost = format!(" ${:.2} ", row.spent_usd);
-    let mut name = row.name.clone();
-    if row.folded > 0 {
-        name.push_str(&format!(" +{}", row.folded));
+    (prefix, mark)
+}
+
+/// A row's name, a task's with its mark.
+fn titled(row: &Row) -> String {
+    let mark = if row.task { TASK } else { "" };
+    format!("{mark}{}", row.name)
+}
+
+/// [`titled`], and how many idle tasks fold under it.
+fn named(row: &Row) -> String {
+    match row.folded {
+        0 => titled(row),
+        n => format!("{} +{n}", titled(row)),
     }
+}
+
+/// One row: ` ● confirm proc.run  DM        $0.42`, a task indented under its
+/// parent (`└ ◐ turn 2  task b4c5d6`).
+fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) {
+    let (prefix, mark) = lead_of(row);
+    let cost = format!(" ${:.2} ", row.spent_usd);
+    let name = named(row);
     let width = area.width as usize;
     let base = if selected {
         Style::default().add_modifier(Modifier::REVERSED)
@@ -302,13 +326,14 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         };
         let left = width.saturating_sub((x - area.x) as usize);
         let cost_room = left.saturating_sub(cost.width());
-        let whole = row.name.width() + suffix.width() + 2 + doing.width();
+        let title = titled(row);
+        let whole = title.width() + suffix.width() + 2 + doing.width();
         let (room, cost_shown) = if whole <= cost_room {
             (cost_room, true)
         } else {
             (left, false)
         };
-        let (title, doing) = crate::work::fit(&row.name, &suffix, &doing, room);
+        let (title, doing) = crate::work::fit(&title, &suffix, &doing, room);
         let (mut x, mut used) = (x, 0usize);
         let put = |text: &str, style: Style, x: &mut u16, used: &mut usize, buf: &mut Buffer| {
             let (nx, _) = buf.set_stringn(
@@ -391,6 +416,8 @@ fn detail(app: &App, area: Rect, buf: &mut Buffer) {
                 card::failure_lines(v, app.refused.get(&v.execution_id).map(String::as_str))
             })
         })
+        // A finished task answers what he asks of it, over its report (issue 156).
+        .or_else(|| app.finished().map(card::finished_lines))
         .unwrap_or_default()
         .into_iter()
         .flat_map(|(tag, text)| card_rows(&text, width).into_iter().map(move |r| (tag, r)))
@@ -651,7 +678,14 @@ fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
         Mode::Input => Some((prompt.as_str(), app.input.as_str())),
         Mode::Note(_) => Some(("decline, with a note (enter: none)> ", app.note.as_str())),
         Mode::NewTask(_) => Some((new_task.as_str(), app.brief.as_str())),
-        Mode::Bulk(days) => Some((new_task.as_str(), days.as_str())),
+        Mode::Bulk(days) => Some((
+            new_task.as_str(),
+            if days.is_empty() {
+                crate::clear::DEFAULT_DAYS
+            } else {
+                days.as_str()
+            },
+        )),
         _ => None,
     };
     if let Some((prompt, text)) = typed {
@@ -661,6 +695,11 @@ fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
         let line = format!(" {prompt}{}", tail_fit(text, room));
         buf.set_stringn(area.x, area.y, &line, area.width as usize, Style::default());
         let x = (line.width() as u16).min(area.width.saturating_sub(1));
+        // What a bulk clear leaves, and why, after the number: it goes first when the line is short.
+        if let Mode::Bulk(days) = &app.mode {
+            let room = (area.width - x) as usize;
+            buf.set_stringn(area.x + x, area.y, app.bulk_stays(days), room, dim());
+        }
         return Some((area.x + x, area.y));
     }
     if let Some(words) = app.armed_words() {
@@ -722,7 +761,7 @@ fn tail_fit(text: &str, room: usize) -> String {
 
 /// The keys (design §2.9), over the body.
 fn help(area: Rect, buf: &mut Buffer) {
-    const KEYS: [&str; 27] = [
+    const KEYS: [&str; 28] = [
         " keys",
         " ↑ ↓  j k   move (on a narrow screen's session: scroll it)",
         " enter      open the session under the cursor",
@@ -740,7 +779,8 @@ fn help(area: Rect, buf: &mut Buffer) {
         " PgUp PgDn  scroll the open session (End: back to its end)",
         " / text     filter by text (enter keeps it, esc clears)",
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
-        " x X        clear the row under the cursor from the list / in bulk (asks once; nothing is deleted)",
+        " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
+        " O          only what you started yourself, or everything",
         " r d o      on a failed row: retry (a task) / dismiss / open it",
         " L          what Theseus changed about itself (esc closes)",
         " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",

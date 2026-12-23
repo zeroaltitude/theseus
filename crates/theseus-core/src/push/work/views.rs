@@ -79,6 +79,10 @@ pub(super) fn blank(id: &str, kind: WorkKind, at_ms: u64) -> WorkView {
         watch: None,
         project: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 
@@ -142,6 +146,8 @@ impl WorkBoard {
             v.purpose = Some(crate::pursuit::PURPOSE.into());
         }
         v.ended_at_ms = v.state.ended().then_some(ei.x.at_ms);
+        v.panel = ei.panel.clone();
+        v.started = ei.started.clone();
         Some(v)
     }
 

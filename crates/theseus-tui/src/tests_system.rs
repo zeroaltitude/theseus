@@ -46,7 +46,7 @@ async fn the_header_says_the_daemons_jobs_and_follows_them_to_their_end() {
     rig.shows("⚙ importing 41/120").await;
     assert_eq!(
         rig.daemon().asked("work.watch"),
-        [json!({"interactive": true})]
+        [json!({"interactive": true, "ended": 100})]
     );
     rig.daemon().notify(
         "work.changed",

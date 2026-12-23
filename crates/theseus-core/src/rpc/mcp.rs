@@ -165,13 +165,13 @@ impl Core {
     /// [`Core::mcp_open`]'s, any other the plain open.
     pub(super) fn session_open_on(
         &self,
-        surface: Surface,
+        conn: super::server::Conn<'_>,
         p: SessionOpenParams,
     ) -> Result<theseus_protocol::SessionInfo, RpcFailure> {
         super::session_dir::check(p.dir.as_deref())?;
-        match surface {
+        match conn.surface {
             Surface::Mcp => self.mcp_open(p),
-            _ => self.session_open(p),
+            _ => self.session_open(p, &theseus_store::blocking(|| conn.answerer(None, None))),
         }
     }
 

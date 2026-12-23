@@ -57,6 +57,10 @@ pub(crate) fn view(kind: WorkKind, state: WorkState, question: Option<Question>)
         watch: None,
         project: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 

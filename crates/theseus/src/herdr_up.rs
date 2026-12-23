@@ -294,6 +294,7 @@ async fn snapshot(conn: &mut Conn) -> Result<(WorkWatchResult, Vec<(String, Valu
         limit: Some(0),
         roots: None,
         interactive: Some(false),
+        ended: None,
     };
     let v = conn
         .call(method::WORK_WATCH, serde_json::to_value(params)?, |m, p| {

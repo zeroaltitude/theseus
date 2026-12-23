@@ -132,9 +132,9 @@ fn each_task_is_one_line_under_its_conversation() {
     for id in ["2a329e", "5a877c", "77c0de", "beef01", "0f1e2d"] {
         let n = rows
             .iter()
-            .filter(|r| r.contains(&format!(" {id}  ")))
+            .filter(|r| r.ends_with(&format!("  {id}")))
             .count();
-        assert!(n >= 1, "{id} has a row");
+        assert_eq!(n, 1, "{id} has a row, and its id is the last thing on it");
     }
     // The conversation's header, five tasks (the job is no row), a command
     // under the asking one and under the failed one, and the footer.
@@ -161,8 +161,8 @@ fn the_row_that_asks_has_its_command_beneath() {
         lines[at + 1].text.trim(),
         "theseus answer 2a329e approve · theseus answer 2a329e decline --note …"
     );
-    // At 80 columns the second command gives up its repeated start.
-    let narrow = tree(&regatta(), NOW, 80, 0);
+    // At 70 columns the second command gives up its repeated start.
+    let narrow = tree(&regatta(), NOW, 70, 0);
     let at = narrow
         .iter()
         .position(|l| l.text.contains("asks: "))
@@ -209,8 +209,8 @@ fn the_title_gives_way_before_the_activity() {
         tide.text
     );
     assert!(
-        tide.text.ends_with("model 0:31"),
-        "the activity is whole: {}",
+        tide.text.contains("  model 0:31 ") && tide.text.ends_with("  77c0de"),
+        "the activity and the id are whole: {}",
         tide.text
     );
 }
@@ -220,7 +220,7 @@ fn a_job_and_a_plan_step_show_in_the_activity() {
     let lines = tree(&regatta(), NOW, 200, 0);
     let buoy = lines
         .iter()
-        .find(|l| l.text.contains("5a877c  Buoy"))
+        .find(|l| l.text.contains("Buoy survey") && l.text.ends_with("  5a877c"))
         .unwrap();
     assert!(
         buoy.text
@@ -448,14 +448,14 @@ fn a_routine_a_watch_and_a_project_are_rows_but_no_task() {
     })));
     let lines = tree(&views, NOW, 120, 0);
     let all = text(&lines);
-    for (id, what) in [
-        ("9d0939  Morning tide check", "routine · paused"),
-        ("c0ffee  Harbour gate open", "watch · next "),
-        ("feed01  Refit the hull", "project · 2 of 7 milestones"),
+    for (id, title, what) in [
+        ("9d0939", "Morning tide check", "routine · paused"),
+        ("c0ffee", "Harbour gate open", "watch · next "),
+        ("feed01", "Refit the hull", "project · 2 of 7 milestones"),
     ] {
         let row = lines
             .iter()
-            .find(|l| l.text.contains(id))
+            .find(|l| l.text.contains(title) && l.text.ends_with(id))
             .unwrap_or_else(|| panic!("{id}:\n{all}"));
         assert!(row.text.contains(what), "{}", row.text);
     }

@@ -711,6 +711,10 @@ pub(crate) mod tests {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: None,
         }
     }
 

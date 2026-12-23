@@ -416,7 +416,9 @@ async fn tasks_lists_a_routine_a_watch_and_a_project_beside_the_tasks() {
     r.press(KeyCode::Enter).await;
     r.shows("routine · paused").await;
     assert!(
-        r.text().contains("9d0939  Morning tide check"),
+        r.text()
+            .lines()
+            .any(|l| l.contains("Morning tide check") && l.trim_end().ends_with("  9d0939")),
         "{}",
         r.text()
     );
@@ -671,4 +673,130 @@ async fn the_footer_follows_a_running_jobs_last_line() {
     r.shows("census step 2/9").await;
     push(&r, 7, vec![job("census step 7/9", T0 + 1_000)]);
     r.shows("census step 7/9").await;
+}
+
+/// The chat's list (ctrl+t) shows a panel as one group: its heading, then a row a role; an ended one is its heading until
+/// enter opens it; a search for one role keeps the panel whole; and a role that waits is in sight even folded (issue 156).
+#[tokio::test(start_paused = true)]
+async fn ctrl_t_groups_a_panel_folds_an_ended_one_and_a_search_keeps_it_whole() {
+    let role = |n: u64, name: &str, order: u32, round: u32, state: &str, ended: bool| {
+        let mut p = json!({"id": "pnl_1", "title": "Cache design", "role": name, "order": order, "round": round,
+            "at_round": 2, "rounds": 2});
+        if ended {
+            p["ended"] = json!("every check passed in round 2");
+        }
+        let level = match state {
+            "done" => "idle",
+            "failed" => "needs_you",
+            _ => "working",
+        };
+        view(
+            json!({"id": format!("exe_r{n}"), "session_id": format!("ses_role0{n}"), "title": "x", "state": state,
+            "position": n, "started_at_ms": T0 + n, "panel": p,
+            "attention": {"level": level, "label": state, "since_ms": T0}}),
+        )
+    };
+    let panel = |writer_one: &str, ended: bool| {
+        let two = if ended { "done" } else { "running" };
+        vec![
+            conversation(),
+            role(1, "architect", 0, 1, "done", ended),
+            role(2, "writer", 1, 1, writer_one, ended),
+            role(3, "writer", 1, 2, two, ended),
+        ]
+    };
+    let list = |r: &Rig| {
+        let all = r.text();
+        let from = all.find("tasks · ").unwrap_or(0);
+        all[from..].to_string()
+    };
+    let mut r = ready(110, 30, &panel("done", false)).await;
+    r.ctrl('t').await;
+    r.shows("⧉ Cache design · round 2 of 2 · Writer · round 2 works")
+        .await;
+    assert!(list(&r).contains("Architect"), "{}", r.text());
+    assert_eq!(
+        list(&r).matches("Writer · round 2 · running").count(),
+        1,
+        "{}",
+        r.text()
+    );
+    r.type_text("/writer").await;
+    r.settle().await;
+    assert!(
+        list(&r).contains("Architect"),
+        "one role's match keeps the panel whole: {}",
+        r.text()
+    );
+
+    let mut r = ready(110, 30, &panel("done", true)).await;
+    r.ctrl('t').await;
+    r.shows("⧉ Cache design · ended: every check passed in round 2")
+        .await;
+    assert!(!list(&r).contains("Architect"), "folded: {}", r.text());
+    r.press(KeyCode::Enter).await;
+    r.shows("Architect").await;
+
+    let mut r = ready(110, 30, &panel("failed", true)).await;
+    r.ctrl('t').await;
+    r.shows("Writer needs you").await;
+    assert!(
+        list(&r).contains("Writer · failed"),
+        "the failed round is in sight: {}",
+        r.text()
+    );
+}
+
+/// A panel older than what the board holds is still one group, from `task.list`; one the board holds a part of is not split;
+/// and an earlier round is behind its role's row, which enter or a search shows (issue 156, review r2).
+#[tokio::test(start_paused = true)]
+async fn a_panel_from_the_history_is_one_group_and_its_earlier_rounds_can_be_seen() {
+    let part = |name: &str, order: u32, round: u32| {
+        json!({"id": "pnl_1", "title": "Cache design", "role": name, "order": order, "round": round, "at_round": 2,
+            "rounds": 2, "ended": "every check passed in round 2"})
+    };
+    let past = |n: u32, name: &str, order: u32, round: u32, said: &str| {
+        json!({"task_id": format!("ses_role0{n}"), "short": format!("role0{n}"), "execution_id": format!("exe_r{n}"),
+            "parent_session_id": SID, "parent_execution_id": "exe_conv", "title": "x", "state": "complete",
+            "spent_usd": 0.1, "limit_usd": 1.0, "cost_usd": 0.1, "turns": 1, "created_at_ms": T0 + u64::from(n),
+            "updated_at_ms": T0 + 9, "panel": part(name, order, round), "card": {"outcome": said, "changed": "changed nothing"}})
+    };
+    let list = json!({"records": [], "tasks": [
+        past(1, "architect", 0, 1, "Three ways."), past(2, "writer", 1, 1, "A harbour draft."), past(3, "writer", 1, 2, "The final.")]});
+    // The board holds the newest writer alone.
+    let held = view(
+        json!({"id": "exe_r3", "session_id": "ses_role03", "title": "x", "state": "done", "position": 3,
+        "started_at_ms": T0 + 3, "panel": part("writer", 1, 2),
+        "attention": {"level": "idle", "label": "complete", "since_ms": T0}}),
+    );
+    let base = script_with(board(&[conversation(), held]));
+    let mut r = Rig::with(
+        110,
+        30,
+        Arc::new(move |m, p| match m {
+            "task.list" => Ok(list.clone()),
+            _ => base(m, p),
+        }),
+    )
+    .await;
+    r.ready().await;
+    r.asked("work.watch", 1).await;
+    r.ctrl('t').await;
+    r.shows("⧉ Cache design · ended: every check passed in round 2 · $0.20")
+        .await;
+    assert_eq!(
+        r.text().matches("⧉").count(),
+        1,
+        "one group, not split: {}",
+        r.text()
+    );
+    r.press(KeyCode::Enter).await;
+    r.shows("▸ 1 earlier round").await;
+    assert!(
+        r.text().contains("Architect") && !r.text().contains("A harbour draft."),
+        "{}",
+        r.text()
+    );
+    r.type_text("/harbour").await;
+    r.shows("A harbour draft.").await;
 }

@@ -177,9 +177,8 @@ pub fn post_card(v: &WorkView, calls: &[String], link: Option<&str>, now_ms: u64
 /// A task's head, doing, plan, last calls and report.
 fn body(v: &WorkView, calls: &[String], now_ms: u64) -> Vec<Value> {
     let mut head = format!(
-        "**{}** `…{}`\n{}",
-        clip(v.title.trim(), 120),
-        short(&v.id),
+        "**{}**\n{}",
+        clip(theseus_protocol::work::panel::full_name(v).trim(), 120),
         state_words(v)
     );
     if v.started_at_ms > 0 && !waits_to_start(v) {
@@ -196,7 +195,18 @@ fn body(v: &WorkView, calls: &[String], now_ms: u64) -> Vec<Value> {
             }
         ));
     }
+    head.push_str(&super::board_v2::id_of(v));
     let mut inner = vec![text(head)];
+    // A finished task is told before its report: what was asked, what came of it, what is left, what it changed.
+    if let Some(c) = &v.card {
+        let mut lines = Vec::new();
+        lines.extend(c.asked.as_ref().map(|a| format!("**Asked** · {a}")));
+        lines.push(format!("**Outcome** · {}", c.outcome));
+        lines.extend(c.left.as_ref().map(|l| format!("**For you** · {l}")));
+        lines.push(format!("**Changed** · {}", c.changed));
+        lines.extend(v.started.as_ref().map(|s| format!("-# {}", s.words())));
+        inner.push(text(lines.join("\n")));
+    }
     if let Some(d) = v
         .doing
         .as_ref()
@@ -350,6 +360,10 @@ pub(crate) mod tests {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: None,
         }
     }
 
@@ -359,7 +373,8 @@ pub(crate) mod tests {
         let c = detail(&task(), &calls, None, &Comments::default(), 0);
         assert_eq!(validate(&c), Ok(()));
         let t = texts(&c).join("\n");
-        assert!(t.contains("**Rename the modules** `…task01`"), "{t}");
+        assert!(t.starts_with("**Rename the modules**\n"), "{t}");
+        assert!(t.lines().nth(1).unwrap().ends_with(" · `…task01`"), "{t}");
         assert!(t.contains("**Doing** · fs.edit · turn 4"), "{t}");
         assert!(
             t.contains("**Plan** · 2 of 5 steps · now: rename the store"),

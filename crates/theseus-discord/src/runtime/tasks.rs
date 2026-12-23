@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use theseus_protocol::work::panel;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{WorkChanged, WorkWatchParams, WorkWatchResult};
 use tokio::sync::{watch, Notify};
@@ -39,6 +40,9 @@ use super::{PlaceMsg, Shared};
 
 /// How long an ended task stays on a board as done and not yet seen.
 pub(crate) const DONE_SHOWN_MS: u64 = 24 * 3_600_000;
+
+/// The finished tasks not reviewed that a watch's snapshot brings.
+const ENDED_READ: u32 = 30;
 
 /// The whole model's numbers, for the status line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,18 +63,23 @@ pub(crate) struct Projection {
     pub working: Vec<WorkView>,
     /// Ended since the place's last Clear, the newest first.
     pub done: Vec<WorkView>,
+    /// The tasks of the panels it shows (`work::panel::groups`), with what waits or works under them (issue 156).
+    pub panels: Vec<WorkView>,
 }
 
 impl Projection {
     pub fn is_empty(&self) -> bool {
-        self.needs.is_empty() && self.working.is_empty() && self.done.is_empty()
+        self.needs.is_empty()
+            && self.working.is_empty()
+            && self.done.is_empty()
+            && self.panels.is_empty()
     }
 }
 
 #[derive(Default)]
 struct Model {
     views: HashMap<String, WorkView>,
-    /// When each place last cleared its done tasks, by its session id.
+    /// When each place last pressed Clear done, by its session id: what reads the items that are no task's.
     cleared: HashMap<String, u64>,
     /// The Home conversation's session and the session of the place that
     /// adopts its tasks, when both exist (`Tasks::set_home`).
@@ -288,8 +297,8 @@ impl Tasks {
         if roots.is_empty() {
             return Projection::default();
         }
-        let cleared = m.cleared.get(session_id).copied().unwrap_or(0);
-        project(&m.views, &roots, cleared, theseus_protocol::now_unix_ms())
+        let now = theseus_protocol::now_unix_ms();
+        project(&m.views, &roots, now)
     }
 
     /// The sessions of the conversations the place whose session is
@@ -432,32 +441,32 @@ impl Tasks {
         all
     }
 
-    /// The place's done tasks are seen: the board drops them from now. The
-    /// ended tasks under the place, which the owner has now seen (their
-    /// forum posts may leave the forum, theseus-n9dkb).
-    pub fn clear_done(&self, session_id: &str) -> Vec<String> {
+    /// Clear done, pressed at the place that shows its own work and that of the places `also`: the ended tasks to clear,
+    /// which the daemon is asked for. A task is seen by the daemon's mark on it alone (`cleared_at_ms`), never by the press:
+    /// the daemon refuses what still asks for the owner, and a clear taken back on another surface is taken back here.
+    pub fn clear_done(&self, session_id: &str, also: &[String]) -> Vec<String> {
         let mut m = self.model.lock().unwrap();
         m.cleared
             .insert(session_id.to_string(), theseus_protocol::now_unix_ms());
-        let roots = roots_of(&m, session_id);
+        let mut roots = roots_of(&m, session_id);
+        for s in also {
+            roots.extend(roots_of(&m, s));
+        }
         m.views
             .values()
             .filter(|v| roots.contains(&v.root) && counted(v) && v.state.ended())
+            // Not seen for good: a failure that still asks, or a role of a panel that lives.
+            .filter(|v| !panel::needs(v))
+            .filter(|v| v.panel.as_ref().is_none_or(|p| p.ended.is_some()))
             .map(|v| v.id.clone())
             .collect()
     }
 
-    /// Whether a place that shows the task cleared its done ones at or after
-    /// the task's own end: the owner has seen its end (theseus-wy8pt).
+    /// Whether the task was cleared since its own end, here or on another surface: the owner has seen its end
+    /// (theseus-wy8pt).
     pub fn cleared_since_end(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
-        let Some(v) = m.views.get(id).filter(|v| v.state.ended()) else {
-            return false;
-        };
-        let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
-        m.cleared
-            .iter()
-            .any(|(s, t)| *t >= at && roots_of(&m, s).contains(&v.root))
+        (m.views.get(id)).is_some_and(|v| v.state.ended() && v.cleared_at_ms.is_some())
     }
 
     /// Whether any place cleared its done ones at or after `at_ms`: the owner
@@ -698,28 +707,39 @@ fn sessions_of(m: &Model, roots: &HashSet<String>) -> HashSet<String> {
 }
 
 /// One place's three parts, from the views under `roots`.
-fn project(
-    views: &HashMap<String, WorkView>,
-    roots: &HashSet<String>,
-    cleared_ms: u64,
-    now_ms: u64,
-) -> Projection {
+fn project(views: &HashMap<String, WorkView>, roots: &HashSet<String>, now_ms: u64) -> Projection {
     let mut p = Projection::default();
-    for v in views
-        .values()
-        .filter(|v| roots.contains(&v.root) && counted(v))
-    {
-        if v.state == WorkState::NeedsYou {
-            p.needs.push(v.clone());
-        } else if v.state.working() {
-            p.working.push(v.clone());
-        } else if v.state.ended() {
-            let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
-            if at > cleared_ms && now_ms.saturating_sub(at) < DONE_SHOWN_MS {
-                p.done.push(v.clone());
-            }
+    let here = || views.values().filter(|v| roots.contains(&v.root));
+    let over = |v: &WorkView| {
+        let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
+        v.cleared_at_ms.is_none() && now_ms.saturating_sub(at) < DONE_SHOWN_MS
+    };
+    // A panel shows whole while it lives; once it has ended and asks for nothing, as a done task does.
+    let mut grouped: HashSet<&str> = HashSet::new();
+    for g in panel::groups(here()) {
+        let shown = !g.folds() && g.tasks().any(|v| v.cleared_at_ms.is_none());
+        grouped.extend(g.tasks().map(|v| v.id.as_str()));
+        if shown || g.tasks().any(over) {
+            p.panels.extend(g.tasks().cloned());
         }
     }
+    if !p.panels.is_empty() {
+        let under = |v: &&WorkView| v.panel.is_none() && (panel::needs(v) || v.state.working());
+        p.panels.extend(here().filter(under).cloned());
+    }
+    for v in here().filter(|v| counted(v)) {
+        // What waits for the owner is here whatever its age, and no Clear takes it away (issue 155).
+        if panel::needs(v) || v.state == WorkState::NeedsYou && !v.dismissed {
+            p.needs.push(v.clone());
+        } else if grouped.contains(v.id.as_str()) {
+            continue;
+        } else if v.state.working() {
+            p.working.push(v.clone());
+        } else if v.state.ended() && over(v) {
+            p.done.push(v.clone());
+        }
+    }
+    p.panels.sort_by(|a, b| a.id.cmp(&b.id));
     p.needs.sort_by_key(|v| {
         (
             v.question
@@ -804,6 +824,8 @@ pub(super) async fn ask(shared: &Arc<Shared>) -> bool {
         limit: Some(20),
         roots: Some(roots),
         interactive: Some(false),
+        // So a panel or a task that ended is still told after a restart.
+        ended: Some(ENDED_READ),
     };
     let ticket = shared.tasks.ticket();
     match shared
@@ -928,6 +950,10 @@ mod tests {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: None,
         }
     }
 
@@ -935,6 +961,11 @@ mod tests {
         /// For the archive's test: `task` ended at `ended_ms` under the
         /// conversation whose session is `ses_exe_chat`.
         pub(crate) fn ended_for_tests(&self, task: &str, ended_ms: u64) {
+            self.cleared_for_tests(task, ended_ms, None);
+        }
+
+        /// The same, with the daemon's mark of when it was cleared.
+        pub(crate) fn cleared_for_tests(&self, task: &str, ended_ms: u64, cleared: Option<u64>) {
             let chat = view(
                 "exe_chat",
                 WorkKind::Conversation,
@@ -944,6 +975,7 @@ mod tests {
             );
             let mut done = view(task, WorkKind::Task, "exe_chat", WorkState::Done, 2);
             done.ended_at_ms = Some(ended_ms);
+            done.cleared_at_ms = cleared;
             self.changed(changed_of(vec![chat, done], &[]));
         }
     }
@@ -954,8 +986,20 @@ mod tests {
         let now = theseus_protocol::now_unix_ms();
         t.ended_for_tests("exe_a", now - 1000);
         assert!(!t.cleared_since_end("exe_a"), "never cleared");
-        t.clear_done("ses_exe_chat");
+        let asked = t.clear_done("ses_exe_chat", &[]);
+        assert_eq!(asked, ["exe_a"]);
+        assert!(
+            !t.cleared_since_end("exe_a"),
+            "pressed, and the daemon has not cleared it"
+        );
+        assert_eq!(t.project("ses_exe_chat").done.len(), 1);
+        t.cleared_for_tests("exe_a", now - 1000, Some(now));
         assert!(t.cleared_since_end("exe_a"));
+        assert!(t.project("ses_exe_chat").done.is_empty());
+        // Taken back on another surface (`list.unclear`), it is back here, its end the same.
+        t.ended_for_tests("exe_a", now - 1000);
+        assert!(!t.cleared_since_end("exe_a"), "restored");
+        assert_eq!(t.project("ses_exe_chat").done.len(), 1);
         t.ended_for_tests("exe_a", now + 60_000);
         assert!(!t.cleared_since_end("exe_a"), "ended again after the clear");
         assert!(!t.cleared_since_end("exe_none"));
@@ -1448,8 +1492,108 @@ mod tests {
             1,
             "a day-old one is not shown"
         );
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        t.clear_done("ses_exe_chat");
+        let mut asked = t.clear_done("ses_exe_chat", &[]);
+        asked.sort();
+        assert_eq!(asked, ["exe_a", "exe_b"]);
+        let mut seen = t.view("exe_a").unwrap();
+        seen.cleared_at_ms = Some(now);
+        t.changed(changed_of(vec![seen], &[]));
         assert!(t.project("ses_exe_chat").done.is_empty());
+    }
+
+    /// Issue 155: a failure the owner has not dismissed is on the board whatever its age, and no Clear done takes it away;
+    /// dismissed, it goes.
+    #[test]
+    fn a_failure_waits_on_the_board_past_its_day_and_past_a_clear() {
+        let t = Tasks::default();
+        let old = theseus_protocol::now_unix_ms() - 6 * DONE_SHOWN_MS;
+        let mut v = view(
+            "exe_gulls",
+            WorkKind::Task,
+            "exe_chat",
+            WorkState::Failed,
+            2,
+        );
+        v.ended_at_ms = Some(old);
+        v.attention.level = theseus_protocol::Level::NeedsYou;
+        let home = view(
+            "exe_chat",
+            WorkKind::Conversation,
+            "exe_chat",
+            WorkState::Ready,
+            1,
+        );
+        t.changed(changed_of(vec![home, v.clone()], &[]));
+        assert!(t.clear_done("ses_exe_chat", &[]).is_empty());
+        let ids = |t: &Tasks| {
+            t.project("ses_exe_chat")
+                .needs
+                .iter()
+                .map(|v| v.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&t), ["exe_gulls"]);
+        v.dismissed = true;
+        v.attention.level = theseus_protocol::Level::Idle;
+        v.position = 3;
+        t.changed(changed_of(vec![v], &[]));
+        assert!(ids(&t).is_empty());
+    }
+
+    /// A panel's tasks are one part of the board, in neither list beside it; a role that waits is under Needs you too.
+    #[test]
+    fn a_panels_tasks_are_one_part_and_a_role_that_waits_is_never_only_there() {
+        let t = Tasks::default();
+        let home = view(
+            "exe_chat",
+            WorkKind::Conversation,
+            "exe_chat",
+            WorkState::Ready,
+            1,
+        );
+        let role = |id: &str, name: &str, order: u32, state: WorkState| {
+            let mut v = view(id, WorkKind::Task, "exe_chat", state, 2);
+            v.ended_at_ms = state.ended().then_some(1);
+            v.attention.level = match state {
+                WorkState::NeedsYou => theseus_protocol::Level::NeedsYou,
+                WorkState::Done => theseus_protocol::Level::Idle,
+                _ => theseus_protocol::Level::Working,
+            };
+            v.panel = Some(panel::PanelPart {
+                id: "pnl_1".into(),
+                title: "Cache design".into(),
+                role: name.into(),
+                order,
+                round: 1,
+                at_round: 1,
+                rounds: 2,
+                check_of: None,
+                verdict: None,
+                passed: None,
+                ended: None,
+            });
+            v
+        };
+        let views = vec![
+            home,
+            role("exe_a", "architect", 0, WorkState::Done),
+            role("exe_w", "writer", 1, WorkState::NeedsYou),
+        ];
+        t.changed(changed_of(views, &[]));
+        let p = t.project("ses_exe_chat");
+        assert!(p.done.is_empty() && p.working.is_empty());
+        assert_eq!(
+            p.needs.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
+            ["exe_w"]
+        );
+        let lines = crate::render::board_v2::panel_lines(&p.panels, 1, 14).join("\n");
+        assert!(
+            lines.contains("⧉ Cache design · round 1 of 2 · Writer needs you"),
+            "{lines}"
+        );
+        assert!(
+            lines.contains("**Architect** · reported"),
+            "an old report stays while the panel lives: {lines}"
+        );
     }
 }

@@ -350,14 +350,18 @@ impl App {
 
     /// Done until seen (design §2.2): the client's rule, from the seen state.
     pub fn is_done(&self, v: &ExecutionView) -> bool {
-        !v.dismissed && self.seen.done(v)
+        // What an agent asked once from the command line is no news of the owner's (issue 156).
+        !v.dismissed && self.seen.done(v) && !self.board.agents_ask(v)
     }
 
     /// The sidebar's rows, as the filters choose them.
     pub fn rows(&self) -> Vec<Row> {
         self.fold_one_turn(
             self.board
-                .rows(self.only, &self.filter, &|v| self.is_done(v)),
+                // The done list is what he has not reviewed: a task he only looked at stays until `x`.
+                .rows(self.only, &self.filter, &|v| {
+                    self.is_done(v) || (self.only == Only::Done && self.to_review(v))
+                }),
         )
     }
 
@@ -517,6 +521,14 @@ impl App {
     pub fn failure(&self) -> Option<&ExecutionView> {
         let v = self.board.view(self.shown()?)?;
         theseus_protocol::needs_dismissal(v).then_some(v)
+    }
+
+    /// The finished task on screen, as the work board tells it, once the daemon has made its card.
+    pub fn finished(&self) -> Option<&theseus_protocol::work::WorkView> {
+        self.board
+            .work
+            .of_session(self.shown()?)
+            .filter(|v| v.card.is_some())
     }
 
     /// The failure under the cursor: what `r` retries and `d` dismisses.
@@ -1145,6 +1157,7 @@ impl App {
     /// Focus a session: its history, then its events. The session before it
     /// is unwatched.
     pub fn focus(&mut self, sid: &str) -> Vec<Effect> {
+        self.board.open_panel_of(sid);
         self.selected = Some(sid.to_string());
         self.pane = Pane::Session;
         if self.detail.as_ref().is_some_and(|d| d.session_id == sid) {
@@ -1329,6 +1342,7 @@ impl App {
             // Clearing rows from the list (issue 139).
             KeyCode::Char('x') => return self.clear_key(),
             KeyCode::Char('X') => self.bulk_prompt(),
+            KeyCode::Char('O') => self.board.own_only = !self.board.own_only,
             KeyCode::Char('C') => self.only = Only::Cleared,
             KeyCode::Char('u') => return self.unclear_key(),
             // `a` and `e` take the card's grant when it offers one
@@ -1752,6 +1766,10 @@ impl App {
                     self.toggle_one_turn();
                     return Vec::new();
                 }
+                if let Some(id) = sid.strip_prefix(crate::panels::HEAD) {
+                    self.board.toggle_panel(id);
+                    return Vec::new();
+                }
                 return self.focus(&sid);
             }
         }
@@ -1762,10 +1780,10 @@ impl App {
     /// row shown opens (theseus-8hcg).
     fn open_first(&mut self) -> Vec<Effect> {
         let rows = self.rows();
-        match rows
-            .iter()
-            .find(|r| r.session_id != crate::one_turn::FOLD_ID)
-        {
+        match rows.iter().find(|r| {
+            r.session_id != crate::one_turn::FOLD_ID
+                && !r.session_id.starts_with(crate::panels::HEAD)
+        }) {
             Some(r) => self.focus(&r.session_id.clone()),
             None => Vec::new(),
         }
@@ -1997,10 +2015,13 @@ fn snapshot() -> Effect {
 
 /// `work.watch`, as a screen a person looks at: the rows' words, then their
 /// changes (theseus-k2vca).
+/// The finished tasks not reviewed that a snapshot brings, for the panels and the done list.
+const ENDED_READ: u32 = 100;
+
 fn work_watch() -> Effect {
     call(
         method::WORK_WATCH,
-        json!({ "interactive": true }),
+        json!({ "interactive": true, "ended": ENDED_READ }),
         Purpose::Work,
     )
 }

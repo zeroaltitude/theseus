@@ -33,6 +33,10 @@ pub struct ListClearParams {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(optional, type = "Array<string>"))]
     pub executions: Vec<String>,
+    /// Set by the Discord binding: the channel and user the press came from, which the place rule judges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub discord: Option<crate::DiscordOrigin>,
 }
 
 impl ListClearParams {

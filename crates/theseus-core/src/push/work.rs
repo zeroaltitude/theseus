@@ -28,6 +28,7 @@ mod digest;
 mod eta;
 mod forecast;
 mod horizon;
+mod keep;
 mod place;
 mod progress;
 mod system;
@@ -163,6 +164,9 @@ struct ExecIn {
     paused: bool,
     /// The task is a pursuit (issue 73, Phase 2): its view's `purpose` says so.
     pursuit: bool,
+    /// The task's place in its panel, and who started it (issue 156).
+    panel: Option<theseus_protocol::work::panel::PanelPart>,
+    started: Option<theseus_protocol::work::card::Started>,
 }
 
 /// An action the board shows: a question, or a job.
@@ -356,14 +360,28 @@ impl WorkBoard {
     /// The board as `work.watch` answers it: its position, every root that
     /// needs you or works with its open subtree (needs you first, the
     /// longest waiting first), then the `limit` most recently active other
-    /// roots alone; and how many roots it holds. `scope` cuts it to a
+    /// roots alone; and how many roots it holds. What waits for the owner is
+    /// always there with what it hangs from, however quiet or finished that
+    /// is (issue 155), and `ended` finished tasks not reviewed (issue 156). `scope` cuts it to a
     /// connection's roots.
+    #[cfg(test)]
     pub(super) fn snapshot(&self, limit: usize, scope: &Scope) -> (u64, Vec<WorkView>, u64) {
+        self.snapshot_with(limit, 0, scope)
+    }
+
+    /// The snapshot, with `ended` finished tasks not reviewed.
+    pub(super) fn snapshot_with(
+        &self,
+        limit: usize,
+        ended: usize,
+        scope: &Scope,
+    ) -> (u64, Vec<WorkView>, u64) {
+        let kept = self.kept(ended, scope);
         let (mut active, mut rest): (Vec<&WorkView>, Vec<&WorkView>) = self
             .views
             .values()
             .filter(|v| v.parent.is_none() && scope.sees(&v.id))
-            .partition(|v| is_active(v));
+            .partition(|v| is_active(v) || kept.contains(v.id.as_str()));
         let total = (active.len() + rest.len()) as u64;
         active.sort_by_key(|v| (v.attention.level.rank(), v.state_since_ms, v.id.clone()));
         rest.sort_by_key(|v| (std::cmp::Reverse(v.at_ms), v.id.clone()));
@@ -371,7 +389,7 @@ impl WorkBoard {
         let mut out = Vec::new();
         for r in active {
             out.push(r.clone());
-            self.open_below(&r.id, &mut out);
+            self.open_kept(&r.id, &kept, &mut out);
         }
         out.extend(rest.into_iter().cloned());
         // The future is kept beside the tree, whatever its root is doing.
@@ -385,8 +403,13 @@ impl WorkBoard {
         (self.position, out, total)
     }
 
-    /// The views below `id` that are not over, in tree order.
+    #[cfg(test)]
     fn open_below(&self, id: &str, out: &mut Vec<WorkView>) {
+        self.open_kept(id, &self.kept(0, &Scope::default()), out);
+    }
+
+    /// The views below `id` that are not over, or are kept (`keep.rs`), in tree order.
+    fn open_kept(&self, id: &str, kept: &HashSet<&str>, out: &mut Vec<WorkView>) {
         let Some(kids) = self.kids.get(id) else {
             return;
         };
@@ -394,12 +417,12 @@ impl WorkBoard {
             let Some(v) = self.views.get(k) else {
                 continue;
             };
-            if v.state.ended() && v.attention.level != Level::NeedsYou && v.kind != WorkKind::System
-            {
+            let over = v.state.ended() && v.kind != WorkKind::System;
+            if over && !kept.contains(v.id.as_str()) {
                 continue;
             }
             out.push(v.clone());
-            self.open_below(k, out);
+            self.open_kept(k, kept, out);
         }
     }
 
@@ -495,6 +518,7 @@ impl WorkBoard {
             self.take_routine_spec(spec.clone(), &mut d);
         }
         self.take_rows(&taken.rows, &mut d);
+        self.take_panels(core, &taken.rows, &mut d);
         for t in &taken.tasks {
             self.take_task(core, t, &mut d);
         }
@@ -1150,6 +1174,10 @@ impl WorkBoard {
                         .ok()
                         .flatten()
                         .is_some(),
+                panel: (e.kind == SessionKind::Task)
+                    .then(|| crate::task_panel::part_of(&core.store, &e.session_id))
+                    .flatten(),
+                started: crate::started::of(&core.store, &core.kernel, e),
             },
         );
         self.ensure_forecast(core, &e.id);
@@ -1181,6 +1209,8 @@ mod tests_ended_job;
 mod tests_forecast;
 #[cfg(test)]
 mod tests_horizon;
+#[cfg(test)]
+mod tests_keep;
 #[cfg(test)]
 mod tests_step;
 #[cfg(test)]

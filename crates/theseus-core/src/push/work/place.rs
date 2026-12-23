@@ -95,6 +95,9 @@ fn blank(v: &WorkView) -> WorkView {
         watch: None,
         project: None,
         forum_url: None,
+        panel: None,
+        started: None,
+        card: None,
         attention: theseus_protocol::Attention {
             label: String::new(),
             ..v.attention.clone()

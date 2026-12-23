@@ -241,6 +241,34 @@ pub fn failure_lines(
     out
 }
 
+/// A finished task's card (issue 156): what was asked, what came of it, what is left for the owner, what it changed, and who
+/// started it. Its report is the last message above.
+pub fn finished_lines(v: &theseus_protocol::work::WorkView) -> Vec<(Tag, String)> {
+    let Some(c) = &v.card else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    out.extend(
+        c.asked
+            .as_ref()
+            .map(|a| (Tag::Dim, format!("asked    {a}"))),
+    );
+    out.push((Tag::Ok, format!("outcome  {}", c.outcome)));
+    out.extend(c.left.as_ref().map(|l| (Tag::Ask, format!("for you  {l}"))));
+    out.push((Tag::Plain, format!("changed  {}", c.changed)));
+    let by = v
+        .started
+        .as_ref()
+        .map(|s| format!("{} · ", s.words()))
+        .unwrap_or_default();
+    let keys = match v.cleared_at_ms {
+        Some(_) => "reviewed",
+        None => "x marks it reviewed and clears it · tab goes to the next",
+    };
+    out.push((Tag::Dim, format!("{by}{keys}")));
+    out
+}
+
 /// The card of a question with options: the question, each option numbered
 /// (the keys 1 to 6), what happens if no one answers, and who asks.
 fn ask_lines(

@@ -21,8 +21,12 @@ Starting.
 🔔 started task `task-1` · Reef-chart: chart the reef · <#<post>>
 === the task's forum post
 --- 1 bot [v2 silent]
-**Reef-chart: chart the reef** `…task-1`
-✅ done · started <time> · $<cost> of $25
+**Reef-chart: chart the reef**
+✅ done · started <time> · $<cost> of $25 · `…task-1`
+**Asked** · START: run this as a background task, please
+**Outcome** · Written.
+**Changed** · 1 file: reef.txt
+-# started by a conversation
 **🔧 Last calls**
 `sh -c echo $$ > <tmp>/gate.pid; n=0; while [ ! -f <tmp>/go ] && [ -d …`
 **Report** · done: reported
@@ -56,7 +60,7 @@ risk: writes a file · why it asks: you set this kind of call to ask first
 --- 1 bot [v2 silent pinned]
 📋 **Tasks** · ✅ 1 done since you looked
 **✅ Done, not yet seen**
-✅ **Reef-chart: chart the reef** `…task-1` · done <time> · [↗ thread](<https://discord.com/channels/<id-1>/<post>>)
+✅ **Reef-chart: chart the reef** · done <time> · Written. · [↗ thread](<https://discord.com/channels/<id-1>/<post>>) · `…task-1`
 [✓ Clear done (2) tb:clear]
 [🔕 Quiet 1 h (2) tb:quiet]
 [➕ New task (2) tb:new]

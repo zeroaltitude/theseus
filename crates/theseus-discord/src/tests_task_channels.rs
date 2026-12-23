@@ -164,17 +164,21 @@ fn a_task_qualifies_by_steps_by_a_long_expectation_or_by_the_minutes_and_never_o
 }
 
 #[test]
-fn a_channels_name_is_the_short_id_and_the_slug_within_a_hundred_with_the_mark_at_the_end() {
+fn a_channels_name_is_the_slug_and_the_short_id_last_within_a_hundred_with_the_mark_first() {
     let id = "exe_01J00000000000000000A1B2C3";
     assert_eq!(
         channel_name(Mark::Running, id, "Fix the  flaky lifecycle test!"),
-        "a1b2c3-fix-the-flaky-lifecycle-test"
+        "fix-the-flaky-lifecycle-test-a1b2c3"
     );
-    assert_eq!(channel_name(Mark::Done, id, "x"), "✅-a1b2c3-x");
-    assert_eq!(channel_name(Mark::Failed, id, "x"), "❌-a1b2c3-x");
-    assert_eq!(channel_name(Mark::Running, id, "  "), "a1b2c3-task");
+    assert_eq!(channel_name(Mark::Done, id, "x"), "✅-x-a1b2c3");
+    assert_eq!(channel_name(Mark::Failed, id, "x"), "❌-x-a1b2c3");
+    assert_eq!(channel_name(Mark::Running, id, "  "), "task-a1b2c3");
     let long = channel_name(Mark::Failed, id, &"y".repeat(300));
     assert!(long.chars().count() <= 100, "{long}");
+    assert!(
+        long.ends_with("-a1b2c3"),
+        "a long title never costs the id: {long}"
+    );
 }
 
 /// (a) A task with two plan steps gets a private channel under the category,

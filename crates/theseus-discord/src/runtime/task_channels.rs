@@ -258,9 +258,11 @@ pub(crate) fn channel_name(mark: Mark, task: &str, title: &str) -> String {
         Mark::Done => "✅-",
         Mark::Failed => "❌-",
     };
-    let name = format!("{head}{}-{slug}", board_v2::short(task).to_lowercase());
-    let name: String = name.chars().take(NAME_MAX).collect();
-    name.trim_end_matches('-').to_string()
+    // The id last, whole: the title is what gives way (issue 156).
+    let id = board_v2::short(task).to_lowercase();
+    let room = NAME_MAX.saturating_sub(head.chars().count() + id.chars().count() + 1);
+    let slug: String = slug.chars().take(room).collect();
+    format!("{head}{}-{id}", slug.trim_end_matches('-'))
 }
 
 /// The channel's topic: the task's title and its short id.

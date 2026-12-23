@@ -169,6 +169,7 @@ impl Core {
             available: self.kernel.room(&parent),
             expect: p.expect,
             private,
+            started: crate::started::by(&who, false),
         };
         let opened =
             self.kernel
@@ -339,6 +340,7 @@ struct Draft<'a> {
     available: theseus_kernel::Micros,
     expect: Option<theseus_protocol::task_start::Expect>,
     private: bool,
+    started: Option<theseus_protocol::work::card::Started>,
 }
 
 impl Core {
@@ -391,6 +393,9 @@ impl Core {
             &rec,
         )?];
         records.push(d.brief_node.record()?);
+        if let Some(s) = &d.started {
+            records.push(crate::started::record(&rec.session_id, s)?);
+        }
         if d.by_brief {
             records.push(crate::turn::brief_step::mark(&task.session_id)?);
         }

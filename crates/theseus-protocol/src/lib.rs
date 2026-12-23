@@ -499,6 +499,22 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub check: Option<TaskCheck>,
+    /// A panel role's place in its panel (issue 156).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub panel: Option<work::panel::PanelPart>,
+    /// Who started it, when the daemon knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub started: Option<work::card::Started>,
+    /// Once it has ended: what was asked, what came of it, what is left for the owner and what it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub card: Option<work::card::TaskCard>,
+    /// When the owner reviewed and cleared it (`list.clear`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cleared_at_ms: Option<u64>,
     /// Task levels above it and including it: 1 for a conversation's task
     /// (theseus-tecj5). Absent (0) from a daemon before it.
     #[serde(default, skip_serializing_if = "is_zero_depth")]
@@ -699,6 +715,10 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub started_on: Option<String>,
+    /// Who started it, when the daemon knows (issue 156): the owner, Theseus itself, or an agent at the command line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub started: Option<work::card::Started>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub data: Option<ops::DataMark>,

@@ -586,7 +586,7 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
             let rec: SessionRecord = r.core.store.get_session(&e.session_id).ok()??;
             Some((rec.title?, e.session_id.clone()))
         })
-        .filter(|(t, _)| t.starts_with("⧉ Gulls · "))
+        .filter(|(t, _)| t.ends_with(" ⧉ Gulls"))
         .collect();
     let named = |t: &str| {
         roles
@@ -595,11 +595,8 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
             .map(|(_, s)| s.clone())
             .expect(t)
     };
-    let (w1, w2) = (
-        named("⧉ Gulls · writer · round 1"),
-        named("⧉ Gulls · writer · round 2"),
-    );
-    let r2 = named("⧉ Gulls · reviewer · round 2");
+    let (w1, w2) = (named("Writer ⧉ Gulls"), named("Writer · round 2 ⧉ Gulls"));
+    let r2 = named("Reviewer · round 2 ⧉ Gulls");
     assert_eq!(roles.len(), 4, "{roles:?}");
     // The rewrite reads its own report and the review, as outside text from the tasks that wrote them.
     let got: Vec<Node> = nodes(&r.core, &w2)
@@ -641,4 +638,40 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
         );
     }
     assert!(rows(&r.core, "task.panel").len() >= 5);
+    every_surface_is_told_the_panel(&r.core, &w2, &r2);
+}
+
+/// Each task's place in the panel, what came of it, and that a conversation started it (issue 156), as the lists carry them.
+fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
+    let list = core
+        .task_list(theseus_protocol::TaskListParams::default())
+        .unwrap()
+        .tasks;
+    let info = |s: &str| {
+        list.iter()
+            .find(|t| t.task_id == s)
+            .unwrap_or_else(|| panic!("{s}"))
+    };
+    let p = info(w2).panel.clone().expect("its place");
+    assert_eq!(
+        (p.role.as_str(), p.round, p.order, p.at_round, p.rounds),
+        ("writer", 2, 0, 2, 2)
+    );
+    assert!(p.ended.is_some_and(|w| w.contains("rounds ran out")));
+    let rev = info(r2);
+    assert_eq!(rev.panel.as_ref().unwrap().passed, Some(false));
+    assert_eq!(
+        rev.panel.as_ref().unwrap().check_of.as_deref(),
+        Some("writer")
+    );
+    assert!(
+        rev.card.as_ref().unwrap().outcome.contains("not passed"),
+        "{:?}",
+        rev.card
+    );
+    let made = info(w2).card.clone().expect("its card");
+    assert!(made.outcome.contains("there are 42"), "{made:?}");
+    assert_eq!(made.changed, "changed nothing");
+    let by = info(w2).started.clone().expect("who started it");
+    assert_eq!(by.by, theseus_protocol::work::card::StartedBy::Conversation);
 }

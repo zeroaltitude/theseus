@@ -472,11 +472,13 @@ impl Place {
                 p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
                 p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
                 p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
+                p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
                 let history = self.history(show).await;
                 let parts = Parts {
                     needs: &p.needs,
                     working: &p.working,
                     done: &p.done,
+                    panels: &p.panels,
                     history: &history,
                 };
                 let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
@@ -626,12 +628,14 @@ impl Place {
             pr.needs = crate::render::leaving::copy(exits, &pr.needs).unwrap_or_default();
             pr.working = crate::render::leaving::copy(exits, &pr.working).unwrap_or_default();
             pr.done = crate::render::leaving::copy(exits, &pr.done).unwrap_or_default();
+            pr.panels = crate::render::leaving::copy(exits, &pr.panels).unwrap_or_default();
             let show = Show::parse(show).unwrap_or_default();
             let history = self.history(show).await;
             let parts = Parts {
                 needs: &pr.needs,
                 working: &pr.working,
                 done: &pr.done,
+                panels: &pr.panels,
                 history: &history,
             };
             let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
