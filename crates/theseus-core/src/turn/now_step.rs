@@ -409,7 +409,7 @@ impl TurnRunner {
         if self.project_now(t).as_deref() == Some(offered.id.as_str()) {
             return None;
         }
-        let names = crate::chat_acts::items::WIRE.map(str::to_string);
+        let names = crate::chat_acts::ITEM_TOOLS.map(str::to_string);
         Some(RequestSpec {
             tools: spec.tools.without(&names),
             ..spec.clone()
