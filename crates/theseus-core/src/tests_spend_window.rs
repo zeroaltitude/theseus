@@ -171,7 +171,7 @@ async fn a_conversation_is_told_once_a_band_and_again_once_its_spend_has_aged_ou
     let notices = r.notices();
     assert_eq!(notices.len(), 3, "past it again: told again; {notices:?}");
     assert!(
-        notices[2].contains("past its $0.50 limit for 7 days"),
+        notices[2].contains(" in the last 7 days, past its $0.50 limit, and goes on"),
         "{}",
         notices[2]
     );

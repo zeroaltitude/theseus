@@ -119,7 +119,7 @@ fn each_work_and_key_is_told_once() {
     assert!(super::first_time("ses_kt_b", "gh got GH_TOKEN"));
     let w = super::words("ses_kt_a", "gh got GH_TOKEN");
     assert!(
-        w.contains("Gh got GH_TOKEN") && w.contains("not shown"),
+        w.contains("What it used: gh got GH_TOKEN.") && w.contains("not shown"),
         "{w}"
     );
 }
