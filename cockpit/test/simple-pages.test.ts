@@ -175,6 +175,22 @@ test('when all that finished is marked reviewed the page says that, and not that
   } finally { await all.close() }
 })
 
+test('with no work outside a project the list says what it leaves out, and a search finds that', { skip }, async () => {
+  const w = made(Date.now())
+  const loose = new Set(['tsk_compass'])
+  w.records = w.records.filter((r) => !loose.has(r.id))
+  w.tasks = w.tasks.filter((t) => !['ses_rope', 'ses_bread', 'ses_letters'].includes(t.task_id))
+  const filed = await standIn(DIST, answersOf(w))
+  try {
+    await b.size(1920, 1080)
+    await b.go(`http://127.0.0.1:${filed.port}/work?view=loose`, '[data-col="main"] .wk-empty')
+    assert.match(await b.eval<string>('document.querySelector("[data-col=main]").innerText'), /list for improving itself is kept apart/)
+    await b.key('/')
+    await b.send('Input.insertText', { text: 'start-up words' })
+    await b.until('document.querySelector("[data-col=main] [data-id=tsk_selfitem]")')
+  } finally { await filed.close() }
+})
+
 test('a column that filled the page and then left it gives the page back', { skip }, async () => {
   await b.size(2560, 1440)
   await b.go(url('/session/ses_talk1'), '[data-col="more"]')

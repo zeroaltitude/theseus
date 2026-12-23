@@ -56,4 +56,5 @@ Kind and state never share a sign. The tile that leads a row is the kind; the ci
 
 - `npm run look` takes pictures of the build; `--serve PORT` opens it for a person; `--daemon SOCKET` lets a scratch daemon of your own answer the rest, for the pages' other tabs.
 - `test/simple-pages.test.ts` opens every page at the eleven sizes of issue 158's table, by day and by night, leaves the pictures in `cockpit/shots/`, and fails on an empty margin, a page that scrolls sideways, a line too long,
-  words that do not stand out, or a complaint in the browser. It also walks through the Work page and fails if it asks for anything but its reads, or asks anyone else. With no Chrome it says so and is skipped.
+  words that do not stand out, or a complaint in the browser. It also walks through the Work page and fails if it asks for anything but its reads, or asks anyone else. Each page also names what must be in
+  sight on it (`sightOf`), so a box that shrank to nothing is found. With no Chrome it says so and is skipped: the worker machine that runs the gate has none, so run the precheck on a machine that does.
