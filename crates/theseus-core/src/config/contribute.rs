@@ -11,6 +11,8 @@
 //! A section of its own, beside `[self]`, for the reason `[self_issues]` gives: `[self]`'s type is a file the keel
 //! guard holds.
 
+use std::collections::BTreeMap;
+
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
@@ -111,7 +113,7 @@ impl ContributeConfig {
         self.key.as_deref().unwrap_or(KEY)
     }
 
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self, secrets: &BTreeMap<String, String>) -> Result<()> {
         for (name, repo) in [("root", &self.root), ("fork", &self.fork)] {
             if let Some(r) = repo.as_deref().filter(|r| !super::github_acts::repo_ok(r)) {
                 bail!("contribute.{name} = {r:?} is not owner/name (letters, digits, '-', '_' and '.')");
@@ -125,6 +127,17 @@ impl ContributeConfig {
         }
         if self.fork.is_some() && self.root().is_none() {
             bail!("contribute.fork is set and contribute.root is not: name the shared repository");
+        }
+        // Every program the daemon starts inherits its variables, the loop's own builds too.
+        if secrets
+            .get(self.key())
+            .is_some_and(|r| r.starts_with("env:"))
+        {
+            bail!(
+                "[secrets] {} is a variable, which every program Theseus starts would get: keep the GitHub key in \
+                 1Password, or in a file only you can read (file:PATH)",
+                self.key()
+            );
         }
         if self.keep == Choice::No && self.propose != Choice::No {
             bail!(
@@ -190,6 +203,8 @@ mod tests {
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
         assert!(Config::parse("[contribute]\nonly_report = true\n").is_ok());
+        let env = format!("{f}[secrets]\ngithub_contribute = \"env:KEY\"\n");
+        assert!(e(&env).contains("every program Theseus starts would get"));
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
         assert!(Config::parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
         for k in ["root", "fork", "keep", "propose", "only_report"] {

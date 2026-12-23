@@ -113,6 +113,18 @@ struct Cli {
     cmd: Option<Cmd>,
 }
 
+impl Cli {
+    /// What the flags every command takes name, for a program of the person's own that serves nothing.
+    fn named(&self) -> self_setup::Named<'_> {
+        self_setup::Named {
+            config: self.config.as_deref(),
+            token_file: self.op_token_file.as_deref(),
+            state_dir: self.state_dir.as_deref(),
+            socket: self.socket.as_deref(),
+        }
+    }
+}
+
 #[derive(Subcommand, Debug)]
 enum Cmd {
     /// Print the annotated config template (every parameter, set or commented with its default) and exit.
@@ -279,15 +291,7 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args),
-        Some(Cmd::SelfSetup(args)) => {
-            let named = self_setup::Named {
-                config: cli.config.as_deref(),
-                token_file: cli.op_token_file.as_deref(),
-                state_dir: cli.state_dir.as_deref(),
-                socket: cli.socket.as_deref(),
-            };
-            self_setup::main(args, &named)
-        }
+        Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
     if let Some(Cmd::JobWrapper { args }) = cli.cmd {

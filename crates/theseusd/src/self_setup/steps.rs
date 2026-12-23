@@ -14,7 +14,7 @@ use theseus_core::rsi::join::contribute::github::{self, Account, SCOPE};
 use theseus_core::rsi::join::git::NO_MAIN_KEY;
 use theseus_core::secrets::Secret;
 use theseus_core::Config;
-use theseus_protocol::setup::{Plan, State, Step};
+use theseus_protocol::setup::{State, Step};
 
 use super::machine::version_of;
 use super::{

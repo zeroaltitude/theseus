@@ -651,7 +651,7 @@ impl<'a> Setup<'a> {
             .or_else(|| self.made.key.clone());
         let Some(reference) = reference else {
             f.todo.push(Part::Key);
-            f.steps.push(self.key_step().into());
+            f.steps.push(Self::key_step().into());
             if !only_report {
                 f.part(
                     Part::Fork,
@@ -704,7 +704,7 @@ impl<'a> Setup<'a> {
     }
 
     /// The key as the person's own step: the words to pass on, and how it is given.
-    fn key_step(&self) -> Step {
+    fn key_step() -> Step {
         let say = format!(
             "Theseus needs a GitHub key of yours. No agent makes, sees or passes it on. At your own terminal, the command \
              below shows the page that makes it, says what it can do, and takes it with nothing shown (without 1Password: \
