@@ -471,7 +471,10 @@ mod tests {
         let last = t.lines().last().unwrap();
         assert!(last.contains("rule D1"), "{t}");
         assert!(last.contains("shadow_limit_usd_per_day"), "{t}");
-        assert!(t.contains("$1.90 of $2.00 a day is spent; the next step could have cost up to $0.41."), "{t}");
+        assert!(
+            t.contains("$1.90 of $2.00 a day is spent; the next step could have cost up to $0.41."),
+            "{t}"
+        );
         assert!(crate::owner_note::is_headed(&t), "{t}");
     }
 
@@ -539,7 +542,9 @@ mod tests {
             ..Notice::default()
         });
         assert!(
-            d18.starts_with("ℹ️ FYI · Theseus stopped trying cheaper models on past work for today\n"),
+            d18.starts_with(
+                "ℹ️ FYI · Theseus stopped trying cheaper models on past work for today\n"
+            ),
             "{d18}"
         );
     }

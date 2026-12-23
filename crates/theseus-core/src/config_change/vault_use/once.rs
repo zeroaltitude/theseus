@@ -407,14 +407,20 @@ pub(super) async fn run(
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus used \"{}\" from your vault, for one run of {program}", checked.item),
+        &format!(
+            "Theseus used \"{}\" from your vault, for one run of {program}",
+            checked.item
+        ),
         "It ends with that run, and nothing was written to the settings.",
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );
     let note = crate::owner_note::detailed(
         &said,
         &[
-            &format!("field \"{}\" in the vault \"{}\", given as {variable}", checked.field, checked.vault),
+            &format!(
+                "field \"{}\" in the vault \"{}\", given as {variable}",
+                checked.field, checked.vault
+            ),
             &format!("conversation {short}"),
         ],
     );

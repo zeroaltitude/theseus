@@ -56,7 +56,10 @@ pub(crate) fn words(session: &str, key: &str) -> String {
     let said = note(
         Kind::Fyi,
         "A task used one of your keys",
-        &format!("{}. It is one you made available, so you were not asked; its value was not shown.", crate::owner_note::sentence(key)),
+        &format!(
+            "{}. It is one you made available, so you were not asked; its value was not shown.",
+            crate::owner_note::sentence(key)
+        ),
         "You are told once for each key a task uses.",
     );
     crate::owner_note::detailed(&said, &[&format!("task {}", crate::task::short(session))])

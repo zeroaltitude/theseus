@@ -174,7 +174,10 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
         ),
         "Nothing you asked for is affected. It goes on tomorrow by itself; more a day is yours to give.",
     );
-    detailed(&said, &[&format!("rule {}", s.row), &format!("`{}`", s.key)])
+    detailed(
+        &said,
+        &[&format!("rule {}", s.row), &format!("`{}`", s.key)],
+    )
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]

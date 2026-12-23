@@ -268,7 +268,11 @@ fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus sent \"{}\" from your vault to {}", checked.item, c.host()),
+        &format!(
+            "Theseus sent \"{}\" from your vault to {}",
+            checked.item,
+            c.host()
+        ),
         "It went in one request, and nothing was written to the settings.",
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );

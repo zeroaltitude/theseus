@@ -142,7 +142,11 @@ pub(crate) fn entered(r: &Runaway) -> String {
         &said,
         &[
             &format!("account {}", r.account),
-            &format!("raise `{}` under `[aws.accounts.{}]` and restart to change it", keys(r), r.account),
+            &format!(
+                "raise `{}` under `[aws.accounts.{}]` and restart to change it",
+                keys(r),
+                r.account
+            ),
         ],
     )
 }

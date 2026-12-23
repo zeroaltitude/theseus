@@ -121,10 +121,13 @@ impl Core {
 
     /// A question's reminder (issue 163): whose it is and what it wants, by the words of its card.
     fn question_wait_words(&self, a: &Action, waited_ms: u64) -> String {
-        let who = (self.store.get_session::<crate::session::SessionRecord>(&a.session_id).ok())
-            .flatten()
-            .and_then(|r| r.label.or(r.title))
-            .map_or_else(|| "Theseus".to_string(), |t| format!("*{t}*"));
+        let who = (self
+            .store
+            .get_session::<crate::session::SessionRecord>(&a.session_id)
+            .ok())
+        .flatten()
+        .and_then(|r| r.label.or(r.title))
+        .map_or_else(|| "Theseus".to_string(), |t| format!("*{t}*"));
         let what = self
             .what_of(a)
             .unwrap_or_else(|| format!("use `{}`", a.tool));

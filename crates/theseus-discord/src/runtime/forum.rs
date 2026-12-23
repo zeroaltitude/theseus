@@ -2410,7 +2410,10 @@ mod tests {
             "exe_01J00000000000000000a1b2c3",
             &format!("Fix  {}", "x".repeat(200)),
         );
-        assert!(name.starts_with("Fix x") && name.ends_with(" · a1b2c3"), "{name}");
+        assert!(
+            name.starts_with("Fix x") && name.ends_with(" · a1b2c3"),
+            "{name}"
+        );
         assert_eq!(name.chars().count(), 100);
     }
 

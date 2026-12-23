@@ -127,7 +127,10 @@ impl Core {
         );
         crate::owner_note::detailed(
             &said,
-            &[&format!("`theseus answer {}`", crate::task::short(&a.correlation_id))],
+            &[&format!(
+                "`theseus answer {}`",
+                crate::task::short(&a.correlation_id)
+            )],
         )
     }
 

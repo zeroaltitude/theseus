@@ -289,7 +289,9 @@ pub fn words(server: &str, say: &Say, named: Option<&Named>, msg: &str) -> Strin
         first.make_ascii_uppercase();
     }
     if matches!(say, Say::Blocked { .. }) {
-        line.push_str(" Answer it there, or tell Theseus what to answer: it asks you before it types.");
+        line.push_str(
+            " Answer it there, or tell Theseus what to answer: it asks you before it types.",
+        );
     }
     crate::owner_note::detailed(&line, &[&format!("server {server}, pane {block}")])
 }

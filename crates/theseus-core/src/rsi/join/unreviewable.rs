@@ -132,6 +132,10 @@ pub(crate) fn card(branch: &str, item: &str, class: &str, repeats: usize, why: &
     );
     crate::owner_note::detailed(
         &note,
-        &[class, &format!("branch {branch}"), &format!("to check it again: `{cmd}`")],
+        &[
+            class,
+            &format!("branch {branch}"),
+            &format!("to check it again: `{cmd}`"),
+        ],
     )
 }

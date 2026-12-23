@@ -686,9 +686,10 @@ fn dump(all: &[Msg]) -> String {
 fn kind_of(text: &str) -> &'static str {
     if text.contains('❓') {
         "question"
-    } else if text.contains("📋 **Task") {
+    } else if text.starts_with("📋 **") && text.contains("** is done") {
         "finish"
-    } else if text.contains('❌') && text.contains("Task") {
+    } else if (text.contains('❌') && text.contains("Task")) || text.contains("** did not finish: ")
+    {
         "failure"
     } else if text
         .strip_prefix(SUBTEXT)

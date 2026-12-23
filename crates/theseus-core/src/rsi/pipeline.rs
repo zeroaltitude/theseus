@@ -407,7 +407,10 @@ pub(crate) fn rejected_twice_text(e: &Entry) -> String {
     );
     crate::owner_note::detailed(
         &said,
-        &[&format!("to try it again: `{}`", theseus_protocol::rsi::retry_command(&e.item))],
+        &[&format!(
+            "to try it again: `{}`",
+            theseus_protocol::rsi::retry_command(&e.item)
+        )],
     )
 }
 

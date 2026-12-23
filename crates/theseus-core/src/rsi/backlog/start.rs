@@ -637,7 +637,10 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
     // Nothing on the backlog waits for the owner's word (issue 111): his word is the publish card.
     let (kind, title) = (
         Kind::Fyi,
-        format!("What Theseus means to improve in itself: {}", counts.join(", ")),
+        format!(
+            "What Theseus means to improve in itself: {}",
+            counts.join(", ")
+        ),
     );
     note(
         kind,

@@ -74,13 +74,20 @@ pub(crate) fn words(a: &HourAlert<'_>) -> String {
     let usd = |m| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("AWS work has cost {} this hour, more than the {} you set", usd(a.micros), usd(a.line_micros)),
+        &format!(
+            "AWS work has cost {} this hour, more than the {} you set",
+            usd(a.micros),
+            usd(a.line_micros)
+        ),
         "That is what is spent and what is set aside for what runs now. Nothing was refused.",
         "",
     );
     crate::owner_note::detailed(
         &said,
-        &[&format!("account {}", a.account), &format!("`[aws.accounts.{}] hourly_alert_usd`", a.account)],
+        &[
+            &format!("account {}", a.account),
+            &format!("`[aws.accounts.{}] hourly_alert_usd`", a.account),
+        ],
     )
 }
 

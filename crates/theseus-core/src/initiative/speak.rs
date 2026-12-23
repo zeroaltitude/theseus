@@ -311,10 +311,7 @@ impl Core {
 /// persona's; the head says what kind of note it is and what brought it.
 pub fn headed(kind: &str, text: &str) -> String {
     let (title, trigger) = match kind {
-        "morning" => (
-            "Morning note",
-            "What happened in the last day.",
-        ),
+        "morning" => ("Morning note", "What happened in the last day."),
         _ => ("A note from Theseus", "You did not ask for this one."),
     };
     crate::owner_note::note(crate::owner_note::Kind::Fyi, title, trigger, text)

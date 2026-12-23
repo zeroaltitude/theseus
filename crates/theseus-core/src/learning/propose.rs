@@ -1123,7 +1123,10 @@ impl Core {
         let ((pp, prr), (cp, cr)) = (pr(e.parent), pr(e.candidate));
         let place = match p.decision.as_str() {
             "live" => "It judges by that from now on".to_string(),
-            "canary" => format!("It tries that on {:.0}% of what it judges", CANARY_SHARE * 100.0),
+            "canary" => format!(
+                "It tries that on {:.0}% of what it judges",
+                CANARY_SHARE * 100.0
+            ),
             "shadow" => "It tries that beside what it does now, and acts on neither".to_string(),
             "card" => "It waits for your yes, on a card of its own".to_string(),
             _ => format!("It changes nothing: {}", p.why),

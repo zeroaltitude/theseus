@@ -21,7 +21,10 @@ pub fn text(key: &str, name: &str, by: &str, cap: u64) -> String {
     );
     crate::owner_note::detailed(
         &said,
-        &[&format!("`theseus persona soul {key}`"), &format!("{cap} tokens at most")],
+        &[
+            &format!("`theseus persona soul {key}`"),
+            &format!("{cap} tokens at most"),
+        ],
     )
 }
 

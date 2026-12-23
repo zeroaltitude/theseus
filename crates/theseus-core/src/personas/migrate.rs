@@ -112,7 +112,10 @@ pub fn note_text(keys: &[&str], dropped: &[String]) -> String {
     );
     crate::owner_note::detailed(
         &said,
-        &["`[personas]`, `[context] default_persona`", "`theseus persona` lists them, `persona add` makes one, `persona soul` writes one"],
+        &[
+            "`[personas]`, `[context] default_persona`",
+            "`theseus persona` lists them, `persona add` makes one, `persona soul` writes one",
+        ],
     )
 }
 

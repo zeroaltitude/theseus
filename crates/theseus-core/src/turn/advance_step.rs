@@ -124,7 +124,6 @@ impl TurnRunner {
         self.notice(t, &text)?;
         Ok(())
     }
-
 }
 
 #[cfg(test)]

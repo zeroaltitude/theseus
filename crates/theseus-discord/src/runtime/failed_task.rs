@@ -96,7 +96,10 @@ impl Shared {
                     discord,
                 };
                 (self.rpc)
-                    .call::<_, theseus_protocol::ExecutionDismissResult>(method::EXECUTION_DISMISS, p)
+                    .call::<_, theseus_protocol::ExecutionDismissResult>(
+                        method::EXECUTION_DISMISS,
+                        p,
+                    )
                     .await
                     .map(|_| "✓ Let go: it stops needing you, and its record stays.".to_string())
             }
@@ -170,7 +173,13 @@ mod tests {
         assert_eq!(three[1].0, "Let it go");
         assert_eq!(parse(&three[0].1), Some(Press::Again("exe_reef".into(), 3)));
         assert_eq!(parse(&three[1].1), Some(Press::Drop("exe_reef".into())));
-        for bad in ["ftask:again:3", "ftask:again:x:exe_a", "ftask:drop:ses_a", "ftask:", "x:drop:exe_a"] {
+        for bad in [
+            "ftask:again:3",
+            "ftask:again:x:exe_a",
+            "ftask:drop:ses_a",
+            "ftask:",
+            "x:drop:exe_a",
+        ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
     }

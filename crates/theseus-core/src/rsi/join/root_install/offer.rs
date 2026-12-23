@@ -125,7 +125,10 @@ impl Core {
             self.root_tell(super::not_in(
                 what,
                 &format!("Theseus may not install it itself: {why}."),
-                &[&hand_words(step.as_deref()), &format!("commit {}", short(merge))],
+                &[
+                    &hand_words(step.as_deref()),
+                    &format!("commit {}", short(merge)),
+                ],
             ));
             return true;
         }

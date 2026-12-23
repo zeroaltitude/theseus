@@ -1148,7 +1148,10 @@ fn dm_body(s: &State, from: u8, to: u8, now: u64) -> Value {
     if hard {
         body.push_str("\nPress **Acknowledge** once you have looked: it clears this, and locks and unlocks nothing.");
     }
-    let title = format!("Theseus sees more to worry about: DEFCON {to} ({})", name(to));
+    let title = format!(
+        "Theseus sees more to worry about: DEFCON {to} ({})",
+        name(to)
+    );
     let trigger = format!("It was DEFCON {from} ({}).", name(from));
     let rows: Vec<String> = (open.iter().rev().take(8))
         .map(|x| format!("{} `{}`", x.kind, x.row))

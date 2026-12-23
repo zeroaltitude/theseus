@@ -335,10 +335,7 @@ pub fn outcome_of(report: &str) -> Option<String> {
             .iter()
             .map(|(_, l)| l)
             .find(|l| {
-                !l.ends_with(':')
-                    && l.contains(' ')
-                    && !unlabelled(l, &CHANGED).1
-                    && !only_done(l)
+                !l.ends_with(':') && l.contains(' ') && !unlabelled(l, &CHANGED).1 && !only_done(l)
             })
             .or_else(|| lines.first().map(|(_, l)| l))
             .map(|l| l.trim_end_matches(':').to_string())

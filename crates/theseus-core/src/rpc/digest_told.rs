@@ -111,7 +111,16 @@ mod tests {
             let row = LedgerRow::new(LedgerKind::ActionPlanned, Some("ses_heron"), None, data);
             NewRecord::json(kinds::LEDGER, None, &row).unwrap()
         };
-        let kinds_sent = ["report", "reply", "notice", "report", "settle", "self_join", "self_digest", "report"];
+        let kinds_sent = [
+            "report",
+            "reply",
+            "notice",
+            "report",
+            "settle",
+            "self_join",
+            "self_digest",
+            "report",
+        ];
         let mut frame: Vec<NewRecord> = kinds_sent.iter().map(|k| row(OUTBOX_TOOL, k)).collect();
         frame.push(row("proc.run", "report"));
         store.append(&frame).unwrap();

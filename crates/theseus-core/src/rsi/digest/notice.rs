@@ -221,7 +221,10 @@ fn set_aside(r: &LedgerRow) -> String {
 fn stopped_words(halts: usize) -> String {
     match halts {
         0 => String::new(),
-        n => format!(", and was stopped {}", crate::narrative::count(n as u64, "time", "times")),
+        n => format!(
+            ", and was stopped {}",
+            crate::narrative::count(n as u64, "time", "times")
+        ),
     }
 }
 
@@ -309,7 +312,10 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
     } else {
         crate::owner_note::Kind::Action
     };
-    let title = format!("What Theseus did to itself last night: {}", counts.join(", "));
+    let title = format!(
+        "What Theseus did to itself last night: {}",
+        counts.join(", ")
+    );
     let mut out = crate::owner_note::head(kind, &title, &trigger) + "\n";
     for (title, lines) in sections {
         if !lines.is_empty() {

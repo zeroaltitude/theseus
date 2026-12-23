@@ -444,7 +444,10 @@ pub(crate) fn reverted_text(
 ) -> String {
     let found = match tested {
         0 => "by time: nothing else came between".to_string(),
-        n => format!("by testing {}", crate::narrative::count(u64::from(n), "commit", "commits")),
+        n => format!(
+            "by testing {}",
+            crate::narrative::count(u64::from(n), "commit", "commits")
+        ),
     };
     // An FYI: the loop's own act, on its own signal, asking nothing (issue 100).
     let said = crate::owner_note::note(
@@ -464,7 +467,10 @@ pub(crate) fn reverted_text(
         &said,
         &[
             &format!("the {signal} signal, found {found}"),
-            &format!("branch {}, item {}, joined as {m}, undone as {r}", j.branch, j.item),
+            &format!(
+                "branch {}, item {}, joined as {m}, undone as {r}",
+                j.branch, j.item
+            ),
             &format!("to put it back: `git revert {r}`"),
         ],
     )

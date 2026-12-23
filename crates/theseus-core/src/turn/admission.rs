@@ -488,9 +488,7 @@ impl Admission {
             format!(
                 " It gives up only after {} without a free place.",
                 crate::narrative::duration(
-                    self.stuck
-                        .saturating_mul(CEILING_FACTOR)
-                        .as_millis() as u64
+                    self.stuck.saturating_mul(CEILING_FACTOR).as_millis() as u64
                 )
             )
         };
@@ -503,7 +501,12 @@ impl Admission {
         crate::owner_note::detailed(
             &said,
             &[
-                &format!("{} of {} slots held, {} waiting", s.in_use, self.ceiling, s.waiting()),
+                &format!(
+                    "{} of {} slots held, {} waiting",
+                    s.in_use,
+                    self.ceiling,
+                    s.waiting()
+                ),
                 &match holders.is_empty() {
                     true => "no named turn holds one".to_string(),
                     false => format!("held by {holders}"),

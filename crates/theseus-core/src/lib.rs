@@ -535,6 +535,8 @@ mod tests_native_hint;
 #[cfg(test)]
 mod tests_never;
 #[cfg(test)]
+mod tests_notice_book;
+#[cfg(test)]
 mod tests_notices;
 #[cfg(test)]
 mod tests_observability;
@@ -588,8 +590,6 @@ mod tests_own_file;
 mod tests_own_file_accept;
 #[cfg(test)]
 mod tests_own_file_start;
-#[cfg(test)]
-mod tests_notice_book;
 #[cfg(test)]
 mod tests_owner_note;
 #[cfg(test)]

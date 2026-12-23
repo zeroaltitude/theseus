@@ -859,7 +859,10 @@ pub(crate) fn merge_keel_card(branch: &str, item: &str, log: &str) -> String {
         &[
             &format!("the keel guard's words: {log}"),
             &format!("branch {branch}"),
-            &format!("to check it again: `{}`", theseus_protocol::rsi::retry_command(item)),
+            &format!(
+                "to check it again: `{}`",
+                theseus_protocol::rsi::retry_command(item)
+            ),
         ],
     )
 }
@@ -900,7 +903,10 @@ enum Refused {
 pub(crate) fn conflict_card(branch: &str, item: &str, why: &str) -> String {
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus starts its change {} over", crate::owner_note::change_called(branch)),
+        &format!(
+            "Theseus starts its change {} over",
+            crate::owner_note::change_called(branch)
+        ),
         "Something else changed the same place first. It builds the change again on top of that.",
         "Nothing waits for you.",
     );
@@ -912,13 +918,22 @@ pub(crate) fn conflict_dropped_card(branch: &str, item: &str, why: &str) -> Stri
     let cmd = theseus_protocol::rsi::retry_command(item);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus gave up on its change {}", crate::owner_note::change_called(branch)),
-        &format!("{MAX_CONFLICTS} times something else changed the same place first, so it was dropped."),
+        &format!(
+            "Theseus gave up on its change {}",
+            crate::owner_note::change_called(branch)
+        ),
+        &format!(
+            "{MAX_CONFLICTS} times something else changed the same place first, so it was dropped."
+        ),
         "Nothing waits for you.",
     );
     crate::owner_note::detailed(
         &said,
-        &[why, &format!("branch {branch}"), &format!("to try it again: `{cmd}`")],
+        &[
+            why,
+            &format!("branch {branch}"),
+            &format!("to try it again: `{cmd}`"),
+        ],
     )
 }
 

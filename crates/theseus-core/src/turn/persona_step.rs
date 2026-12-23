@@ -228,7 +228,10 @@ pub(crate) fn over_cap_text(name: &str, path: &str, tokens: u64, cap: u64) -> St
     );
     crate::owner_note::detailed(
         &said,
-        &[path, &format!("{tokens} tokens of {cap}, `[context] persona_max_tokens`")],
+        &[
+            path,
+            &format!("{tokens} tokens of {cap}, `[context] persona_max_tokens`"),
+        ],
     )
 }
 

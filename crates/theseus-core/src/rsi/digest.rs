@@ -190,11 +190,7 @@ pub fn capped(text: &str) -> String {
 /// line (the title and the dates) folded into it, cut to one post.
 pub fn week_post(d: &SelfDigestResult) -> String {
     let rest = d.text.split_once('\n').map_or("", |(_, r)| r);
-    let trigger = format!(
-        "From {} to {}.",
-        date(d.since_ms),
-        date(d.until_ms)
-    );
+    let trigger = format!("From {} to {}.", date(d.since_ms), date(d.until_ms));
     capped(&crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         "What Theseus changed about itself this week",

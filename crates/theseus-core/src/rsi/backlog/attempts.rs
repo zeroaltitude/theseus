@@ -152,7 +152,10 @@ pub fn notice(item: &str, title: &str, tries: &[Try], cap: u32) -> String {
     );
     crate::owner_note::detailed(
         &said,
-        &[&format!("to try it again: `{}`", theseus_protocol::rsi::retry_command(item))],
+        &[&format!(
+            "to try it again: `{}`",
+            theseus_protocol::rsi::retry_command(item)
+        )],
     )
 }
 
