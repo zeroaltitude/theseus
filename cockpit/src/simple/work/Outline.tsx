@@ -42,7 +42,7 @@ export function Outline({ show, book, now, sel, beside, folds, onPick, onBack }:
     <Panel help="simple.work.project" className="sf-fill" icon={<><button type="button" className="sf-back" onClick={onBack} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><KindTile kind="project" say={false} className="sf-hasback" /></>} title="Project" actions={<FullWidth id="main" />} bodyClassName="sf-scroll wk-main">
       <header className="wk-head" {...kindOf('project')}>
         <h2 className="wk-title">{p.title}</h2>
-        {own && (own.stand === 'needs' || own.waits) && <p className="wk-ownask"><State stand="needs" /> {own.line}. <Link to={opsHref(p.id)}>Answer it on Ops</Link></p>}
+        {own && (own.stand === 'needs' || own.waits) && <p className="wk-ownask"><State stand="needs" /> {own.line ?? own.waits}. <Link to={opsHref(p.id)}>Answer it on Ops</Link></p>}
         {p.objective && <p className="wk-goal">{p.objective}</p>}
         <dl className="wk-facts3">
           <div><dt>Next date</dt>

@@ -153,10 +153,10 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   }
   const told = new Set(tasks.map((t) => t.task_id))
   // A task that was begun works only while the one who holds it does: its claim's session, else the run of the nearest
-  // task above it, else the conversation it came from (Ops's rule, `ops/board.ts`, so the two pages count alike). One
-  // with a run at work somewhere under it is at work by that run.
+  // task above it, else the conversation it came from (Ops's rule, `carrierOf` in `ops/board.ts`). Beyond that rule, one
+  // whose holder rests is still at work while a run under it is.
   const runs = new Map(entries.map((e) => [e.id, e]))
-  const talks = new Map(views.filter((v) => v.session_id && !runs.has(v.session_id)).map((v) => [v.session_id as string, v]))
+  const talks = new Map(views.filter((v) => v.kind === 'conversation' && v.session_id && !runs.has(v.session_id)).map((v) => [v.session_id as string, v]))
   const under = new Map<string, string>()
   for (const e of entries) {
     if (e.stand !== 'working') continue
@@ -164,8 +164,6 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     for (let i = 0; up && !under.has(up.id) && i < 64; i++) { under.set(up.id, e.id); up = up.parent ? records_.get(up.parent) : undefined }
   }
   const holderOf = (r: TaskRecord): string => {
-    const below = under.get(r.id)
-    if (below) return below
     if (r.claim && (runs.has(r.claim.session) || talks.has(r.claim.session))) return r.claim.session
     let up = r.parent ? records_.get(r.parent) : undefined
     for (let i = 0; up && i < 64; i++) {
@@ -178,7 +176,8 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   const kept = new Set(apart)
   for (const r of records) {
     if (kept.has(r.id) || (r.session && told.has(r.session))) continue
-    const by = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
+    const holder = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
+    const by = holder && !atWork(holder) ? under.get(r.id) ?? holder : holder
     const left = !!by && !r.proposal && !atWork(by)
     const stand = r.proposal ? 'needs' : left ? 'paused' : RECORD[r.state] ?? 'open'
     const waits = waitsOf(r)
@@ -229,11 +228,12 @@ export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   })
 }
 
-/** What waits for the owner: an ask, a change to say yes to, and what is marked blocked. As many as Ops says need him. */
+/** What waits for the owner: an ask, a change to say yes to, and what is marked blocked. What Ops lists as needing him. */
 export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs' || !!e.waits).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
-/** What works now. A task that a run listed here holds is that run's work, and is not counted a second time. */
-export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !(e.by && b.byId.get(e.by)?.stand === 'working'))
+/** What works now. What waits for the owner is told there and not here, as on Ops; a task that a run listed here holds is
+ *  that run's work, and is not counted a second time. */
+export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !e.waits && !(e.by && b.byId.get(e.by)?.stand === 'working'))
 
 /** Work that is in no project, open first. The self loop's own items hang under a record kept apart: they are not loose. */
 export function looseOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = []): Entry[] {

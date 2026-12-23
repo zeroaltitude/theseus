@@ -8,7 +8,7 @@
 // link reopens the place; the words of a search stay in the page. The columns are a path: projects, the project, a
 // piece of its work, and next to that another. `frame/arrange.ts` says how many of them a screen shows at once.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import type { ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { usePref } from '@/lib/usePref'
@@ -95,11 +95,23 @@ export default function SimpleWork() {
   const grid = useRef<ColumnsHandle>(null)
   const reveal = useCallback((...cols: string[]) => { if (grid.current?.full && !cols.includes(grid.current.full)) grid.current.restore() }, [])
   // The search is being used while something is open: on a small screen its column stands in that one's place meanwhile.
-  // It is held with the address it was asked for at, so any other place, by a choice or the browser's own Back, ends it.
   const here = params.toString()
-  const [soughtAt, setSoughtAt] = useState<string | null>(null)
-  const seeking = soughtAt === here
-  const endSearch = useCallback(() => setSoughtAt(null), [])
+  const [seeking, setSeeking] = useState(false)
+  const endSearch = useCallback(() => setSeeking(false), [])
+  // The words go with the places they were used at: where they were typed, and what was opened from what they found. The
+  // browser's own Back (or Forward) to one of those keeps them, so the results are there again; to any other ends them.
+  const came = useNavigationType()
+  const { key } = useLocation()
+  const used = useRef({ at: new Set<string>(), key })
+  useEffect(() => {
+    const u = used.current
+    const back = u.key !== key && came === 'POP'
+    u.key = key
+    if (back) setSeeking(false)
+    if (back && !u.at.has(here)) setQ('')
+    else if (q) u.at.add(here)
+    else u.at.clear()
+  }, [here, q, key, came])
   const [asks, setAsks] = useState(0)
   const pick = useCallback((id: string) => { endSearch(); go({ sel: id }) }, [go, endSearch])
   const open = (id: string) => { reveal('item'); pick(id) }
@@ -114,8 +126,8 @@ export default function SimpleWork() {
 
   const cancel = () => { endSearch(); setQ('') }
 
-  const place = useRef({ picked, back, here, seeking, cancel })
-  useEffect(() => { place.current = { picked, back, here, seeking, cancel } })
+  const place = useRef({ picked, back, seeking, cancel })
+  useEffect(() => { place.current = { picked, back, seeking, cancel } })
 
   const [folds, setFolds] = useState<Omit<Folds, 'flip'>>({ turned: new Set(), over: new Set() })
   const flip: Folds['flip'] = (what, id) => setFolds((f) => { const s = new Set(f[what]); if (!s.delete(id)) s.add(id); return { ...f, [what]: s } })
@@ -132,7 +144,7 @@ export default function SimpleWork() {
       if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
       if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
       if (ev.key === '/') {
-        ev.preventDefault(); reveal('rail'); setSoughtAt(place.current.here); setAsks((n) => n + 1)
+        ev.preventDefault(); reveal('rail'); setSeeking(true); setAsks((n) => n + 1)
       }
       else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
       else if (ev.key === 'Escape' && place.current.seeking) { ev.preventDefault(); place.current.cancel() }

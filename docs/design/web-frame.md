@@ -36,8 +36,9 @@ holds ids only; the words of a search stay in the page.
 `work/model.ts` is its one reading, `work/outline.ts` the project's outline. What they hold to:
 
 - **State** is read from the execution where there is one. A record calls a cancelled task "suspended".
-- **Waiting and working are Ops's** two rules, so the two pages say the same: a task marked blocked or waiting for a person waits for the owner, also when its run has ended; a task that was begun works only while the one who
-  holds it does, and is paused when nobody does. A task that a listed run holds is not counted beside it. (Ops counts a conversation at work too; this page lists none.)
+- **Waiting and working** hold the same runs as Ops's "Needs you" and "In flight": a task marked blocked or waiting for a person waits for the owner, also when its run has ended, and what waits is not counted as working too. A
+  task that was begun works while the one who holds it does, or a run under it, and is paused when nobody does; one that a listed run holds is not counted beside it. Where a conversation holds a task, Ops counts the conversation
+  and this page, which lists none, the task.
 - **Cost** is each listed run's own session cost, once. It says how many runs are not listed (`tasks_more`), have no cost on record, or are filed under another project now. If no listed run can be joined there is no
   number. There is no total across projects.
 - **Next** is the next open milestone with a date, and says when that has passed. Nothing on the page says "ready".

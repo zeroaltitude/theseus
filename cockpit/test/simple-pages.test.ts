@@ -509,10 +509,10 @@ test('on Work what is asked for comes into sight: a link out of a full page, and
   await b.click('[data-col="item"] .wk-ref')
   await b.settle(120)
   assert.ok(await wide('[data-col="beside"] .wk-open-h h2') > 50, 'what was opened from it')
-  // The search, with a column that fills the page, and typed into while its own column does.
-  for (const col of ['item', 'rail']) {
+  // The search, with another column filling the page.
+  for (const col of ['item', 'main']) {
     await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
-    if (col === 'item') await b.click('[data-col="item"] .sf-icon[aria-pressed="false"]')
+    await b.click(`[data-col="${col}"] .sf-icon[aria-pressed="false"]`)
     await b.settle(60)
     await b.key('/')
     await b.settle(80)
@@ -539,7 +539,7 @@ test('on Work what is asked for comes into sight: a link out of a full page, and
   await b.until('document.querySelector("[data-col=item] .wk-open-h h2")?.textContent.includes("compass")')
   assert.ok(await wide('[data-col="item"] .wk-open-h h2') > 50, 'and what is chosen opens')
   // Each way out of the search leads somewhere: Escape from its results, the browser's Back, and Back on a phone.
-  const seek = async () => { await b.key('/'); await b.send('Input.insertText', { text: 'compass' }); await b.until('document.querySelector("[data-col=main] .wk-line")?.innerText.includes("compass")') }
+  const seek = async () => { await b.settle(80); await b.eval('document.activeElement.blur()'); await b.key('/'); await b.send('Input.insertText', { text: 'compass' }); await b.until('document.querySelector("[data-col=main] .wk-line")?.innerText.includes("compass")') }
   await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
   await seek()
   await b.eval('document.querySelector("[data-col=main] .wk-line").focus()')
@@ -553,7 +553,27 @@ test('on Work what is asked for comes into sight: a link out of a full page, and
   await b.until('location.search.includes("tsk_frameit")')
   await b.settle(80)
   assert.ok(await wide('[data-col="item"] .wk-open-h h2') > 50, 'the browser’s Back shows where it leads')
-  await b.key('Escape')
+  const project = () => b.until('document.querySelector("[data-col=main] .wk-title")?.getBoundingClientRect().width > 50')
+  await project()
+  await b.eval('history.forward()')
+  await b.until('!location.search.includes("tsk_frameit")')
+  await b.settle(80)
+  assert.ok(await wide('[data-col="item"] .wk-open-h h2') > 50, 'and Forward does not bring the search back')
+  // Back to a project with nothing open shows the project. From a result, Back shows the results.
+  await b.go(url('/work?p=tsk_tide'), '[data-col="main"] [data-id="tsk_frameit"]')
+  await b.click('[data-col="main"] [data-id="tsk_frameit"]')
+  await b.until('location.search.includes("tsk_frameit")')
+  await seek()
+  await b.eval('history.back()')
+  await b.until('!location.search.includes("sel=")')
+  await b.settle(80)
+  await project()
+  await seek()
+  await b.click('[data-col="main"] .wk-line')
+  await b.until('location.search.includes("sel=")')
+  await b.eval('history.back()')
+  await b.until('!location.search.includes("sel=")')
+  await b.until('document.querySelector("[data-col=main] .wk-line")?.getBoundingClientRect().width > 50 && document.querySelector(".wk-search input").value === "compass"')
   await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
   await seek()
   await b.size(390, 844)

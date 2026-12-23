@@ -258,7 +258,13 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     const kept = new Set(m.apart)
     const o = workSetOf({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW })
     const b = read(m)
-    return { ops: [o.queue.length + o.waiting.length, o.liveGroups.length + o.flight.length], work: [waitingOf(b).length, panelsOnce(workingOf(b), b).length] }
+    // Ops's lines by what they are about, and a conversation left out: this page lists none.
+    const talk = new Set(m.views.filter((v) => v.kind === 'conversation').map((v) => v.session_id))
+    const names = (l: Array<string | undefined>) => l.filter((x) => x && !talk.has(x)).sort()
+    return {
+      ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
+      work: [names(waitingOf(b).map((e) => e.id)), names(panelsOnce(workingOf(b), b).map((e) => b.panelOf.get(e.id)?.id ?? e.id))],
+    }
   }
   const all = both(made(NOW))
   assert.deepEqual(all.work, all.ops, 'the made-up day')
@@ -272,6 +278,12 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     const n = both(m)
     assert.deepEqual(n.work, n.ops, `${state}, its task ${record}${dismissed ? ', dismissed' : ''}`)
   }
+  const w = new World(NOW)
+  w.task('t', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN, record: {} })
+  const m = w.done()
+  m.records[0].proposal = { by: 'ses_other' } as never
+  const n = both(m)
+  assert.deepEqual([n.work, n.ops], [[['ses_t'], []], [['ses_t'], []]], 'a change to a run at work: it waits, and is not told as working too')
 })
 
 test('a task that was begun works while someone works on it, and is paused when no one does', () => {
@@ -284,6 +296,20 @@ test('a task that was begun works while someone works on it, and is paused when 
   assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'paused', 'working'])
   assert.equal(b.byId.get('tsk_left')!.line, 'begun, and nobody works on it now')
   assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
+})
+
+test('who holds a task is its conversation, whatever else of that conversation is on the board, in any order', () => {
+  const view = (id: string, kind: string, state: string, more = {}) => ({ id, kind, state, session_id: 'ses_talk1', position: 1, at_ms: NOW, title: id, place: 'web', attention: { level: state === 'running' ? 'working' : 'ready', label: state, since_ms: NOW }, started_at_ms: NOW, state_since_ms: NOW, ...more }) as never
+  const wake = view('wak_1', 'wake', 'queued', { next_at_ms: NOW + DAY })
+  const job = view('job_1', 'job', 'running')
+  for (const [talk, other, stand] of [['running', wake, 'working'], ['ready', job, 'paused']] as const) for (const flip of [false, true]) {
+    const w = new World(NOW)
+    w.record('r', 'Oil the hinge', { state: 'in_progress' })
+    const m = w.done()
+    const both = [view('exe_talk1', 'conversation', talk), other]
+    m.views = flip ? both.reverse() : both
+    assert.equal(read(m).byId.get('tsk_r')!.stand, stand, `${talk}, ${flip}`)
+  }
 })
 
 test('a milestone or a project that waits for the owner is told among what waits', () => {
