@@ -601,6 +601,13 @@ impl Shared {
                 message: text(&params, "message"),
             }),
             broker::REFRESH => self.refresh(),
+            // Its server is another one now: what was pulled from the last one is no answer of this one's.
+            broker::NOW => {
+                if let Ok(h) = serde_json::from_value::<Hello>(params) {
+                    self.lock().broker = Some(h);
+                    self.refresh();
+                }
+            }
             _ => self.event(Event::Notification { method, params }),
         }
     }

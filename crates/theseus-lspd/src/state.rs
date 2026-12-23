@@ -25,7 +25,7 @@ use theseus_lsp::jsonrpc::{self, code, Incoming};
 use theseus_protocol::now_unix_ms;
 use tokio::sync::mpsc;
 
-use crate::config::{Config, Ready};
+use crate::config::{Config, Ready, Rest};
 use crate::view::{Changes, View};
 use crate::watch::{written, Folders};
 
@@ -85,12 +85,17 @@ impl Out {
     }
 }
 
+/// The most bytes of open documents' texts kept, to open them again in a server that rested; past it, it does not rest.
+const KEPT_TEXTS: usize = 64 << 20;
+
 /// The client attached now.
 struct Client {
     conn: u64,
     out: Out,
     /// Its open documents: by URI, what is added to its version for the server's.
     docs: HashMap<String, i64>,
+    /// Their texts and language ids, while the file has a rest (`Config::rest`); a document changed by a part of it has none.
+    texts: HashMap<String, (String, String)>,
 }
 
 /// A client's request the server has not answered.
@@ -140,6 +145,24 @@ pub struct State {
     ready: bool,
     since_ms: u64,
     requests: u64,
+    /// When a client last asked anything, or the server started.
+    asked_ms: u64,
+    /// The last question about uses: what warms a server that rested.
+    last_question: Option<(String, Value)>,
+    resting_since: Option<u64>,
+    /// The broker asked that question of it since it rested.
+    warmed: bool,
+    rests: u64,
+}
+
+/// What a look at an idle server comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Nothing,
+    /// End it and start it again small.
+    Rest,
+    /// There is room again: ask it what it was last asked.
+    Warm,
 }
 
 fn text<'a>(v: &'a Value, at: &str) -> &'a str {
@@ -179,6 +202,11 @@ impl State {
             ready: false,
             since_ms: now,
             requests: 0,
+            asked_ms: now,
+            last_question: None,
+            resting_since: None,
+            warmed: false,
+            rests: 0,
         }
     }
 
@@ -387,6 +415,8 @@ impl State {
             expects_status: self.cfg.ready == Ready::Status,
             check_token: self.cfg.check_token.clone(),
             health,
+            resting_since_ms: self.resting_since,
+            rests: self.rests,
             view: self.view.is_some(),
             packages: self.packages.clone(),
         }
@@ -445,6 +475,7 @@ impl State {
             conn,
             out,
             docs: HashMap::new(),
+            texts: HashMap::new(),
         });
         After::Keep
     }
@@ -535,6 +566,10 @@ impl State {
                 let mine = self.id();
                 self.waiting.insert(mine, Waiting { conn, id });
                 self.requests += 1;
+                self.was_asked();
+                if method == "textDocument/references" && self.cfg.rest.is_some() {
+                    self.last_question = Some((method.to_string(), params.clone()));
+                }
                 self.tell(jsonrpc::request(mine, method, self.theirs(params)));
                 return;
             }
@@ -576,6 +611,7 @@ impl State {
             }
             "textDocument/didOpen" | "textDocument/didChange" => {
                 self.placed(&params);
+                self.keep_text(&params);
                 self.versioned(&mut params);
                 if self
                     .client
@@ -592,6 +628,7 @@ impl State {
                 let uri = text(&params, "/textDocument/uri").to_string();
                 if let Some(c) = &mut self.client {
                     c.docs.remove(&uri);
+                    c.texts.remove(&uri);
                 }
                 self.closed(&uri);
                 return After::Keep;
@@ -690,6 +727,136 @@ impl State {
             let said = v.reset();
             self.tell_changes(&said);
         }
+    }
+
+    /// A client asked something: whatever rested is at work again, and says so.
+    fn was_asked(&mut self) {
+        self.asked_ms = now_unix_ms();
+        self.warmed = false;
+        if self.resting_since.take().is_some() {
+            self.say_now();
+        }
+    }
+
+    /// Tell the client what the broker says of itself now.
+    fn say_now(&mut self) {
+        let hello = json!(self.hello());
+        self.pass_on(&jsonrpc::notification(broker::NOW, hello));
+    }
+
+    /// The text of a document the client opens or changes, kept to open it again.
+    fn keep_text(&mut self, params: &Value) {
+        if self.cfg.rest.is_none() {
+            return;
+        }
+        let Some(c) = &mut self.client else { return };
+        let uri = text(params, "/textDocument/uri").to_string();
+        if let Some(t) = params.pointer("/textDocument/text").and_then(Value::as_str) {
+            let lang = text(params, "/textDocument/languageId").to_string();
+            c.texts.insert(uri, (lang, t.to_string()));
+            return;
+        }
+        let whole = params["contentChanges"].as_array().and_then(|c| c.last());
+        let whole = whole
+            .filter(|c| c.get("range").is_none())
+            .and_then(|c| c["text"].as_str());
+        match (whole, c.texts.get_mut(&uri)) {
+            (Some(t), Some(kept)) => kept.1 = t.to_string(),
+            _ => {
+                c.texts.remove(&uri);
+            }
+        }
+    }
+
+    /// Whether every open document could be opened again as it is.
+    fn could_reopen(&self) -> bool {
+        self.client.as_ref().is_none_or(|c| {
+            let bytes: usize = c.texts.values().map(|(_, t)| t.len()).sum();
+            bytes <= KEPT_TEXTS && c.docs.keys().all(|u| c.texts.contains_key(u))
+        })
+    }
+
+    /// What an idle server is to do now (`Config::rest`), at `now` with `free_mib` available on the machine.
+    pub fn look_idle(&self, rest: &Rest, now: u64, held_mib: u64, free_mib: Option<u64>) -> Look {
+        let idle = now.saturating_sub(self.asked_ms) >= rest.idle_secs * 1000;
+        if !idle || !self.ready || !self.waiting.is_empty() {
+            return Look::Nothing;
+        }
+        let short = rest.keep_free_mib == 0 || free_mib.is_some_and(|f| f < rest.keep_free_mib);
+        // One that rested and was not warmed since holds what a start does: there is nothing to give back.
+        let grown = self.resting_since.is_none() || self.warmed;
+        if short && grown && (rest.over_mib == 0 || held_mib > rest.over_mib) && self.could_reopen()
+        {
+            return Look::Rest;
+        }
+        // Once for each rest, so it is never warmed and ended in turn.
+        let room = rest
+            .warm_mib
+            .is_some_and(|w| free_mib.is_some_and(|f| f >= rest.keep_free_mib + w));
+        let cold = self.resting_since.is_some() && !self.warmed;
+        match cold && room && self.last_question.is_some() && self.may_warm(now, rest) {
+            true => Look::Warm,
+            false => Look::Nothing,
+        }
+    }
+
+    /// Not in the first minutes of a rest: what wanted the memory is about to take it.
+    fn may_warm(&self, now: u64, rest: &Rest) -> bool {
+        let since = self.resting_since.unwrap_or(now);
+        now.saturating_sub(since) >= (rest.idle_secs * 1000 / 3).min(600_000)
+    }
+
+    /// Nothing more goes to the server: its queue ends when it is written.
+    pub fn unplug(&mut self) {
+        self.server = Out::new().0;
+    }
+
+    /// The server is another one from here on, `server` the way to it: everything the last one said of itself is forgotten.
+    /// The client, its documents and the view stay as they are.
+    pub fn rested(&mut self, server: Out, pid: Option<u32>) {
+        let now = now_unix_ms();
+        self.server = server;
+        self.pid = pid;
+        self.progress.clear();
+        self.status = None;
+        self.pushed.clear();
+        self.pushed_bytes = 0;
+        self.registered.clear();
+        self.ready = false;
+        self.since_ms = now;
+        self.started_ms = now;
+        self.requests = 0;
+        self.resting_since = Some(now);
+        self.warmed = false;
+        self.rests += 1;
+    }
+
+    /// The new server answered: the client's documents are opened in it as they are, and the client is told.
+    pub fn reopened(&mut self) {
+        let docs: Vec<Value> = (self.client.iter())
+            .flat_map(|c| &c.texts)
+            .map(|(uri, (lang, t))| {
+                let version = self.versions.get(uri).copied().unwrap_or(1);
+                json!({ "textDocument": { "uri": uri, "languageId": lang, "version": version, "text": t } })
+            })
+            .collect();
+        for d in docs {
+            self.tell(jsonrpc::notification(
+                "textDocument/didOpen",
+                self.theirs(d),
+            ));
+        }
+        self.say_now();
+    }
+
+    /// Ask the server what it was last asked, for nobody: its answer is dropped, and it is warm.
+    pub fn warm(&mut self) {
+        self.warmed = true;
+        let Some((method, params)) = self.last_question.clone() else {
+            return;
+        };
+        let id = self.id();
+        self.tell(jsonrpc::request(id, &method, self.theirs(params)));
     }
 
     /// The connection attached now, if one is.

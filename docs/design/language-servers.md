@@ -18,7 +18,12 @@ project root:
 - request ids and document versions are its own, so two clients in turn never meet in the server; when a client goes, its
   requests are cancelled and its open documents closed;
 - it answers the server's own questions from its config file, client or none, and never passes a client's settings;
-- it ends when the server ends, so the service manager starts the two again together.
+- it ends when the server ends, so the service manager starts the two again together;
+- where its file says `[rest]` (issue 159), it ends a server nobody has asked for a while and starts it again small, when the
+  machine is short of memory: the socket and the client stay, what is asked meanwhile waits, the client's documents are opened in
+  the new one at the versions the old one had, and once there is room the broker asks the last references question itself.
+  Off until the next question was the other way: it saves 0.8 GB more, answers no faster, and would be one more state in which
+  nothing answers.
 
 Every setting is in one file per service, and the hash of what the server was started with is in its status.
 

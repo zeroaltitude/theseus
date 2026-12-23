@@ -26,6 +26,10 @@ pub const REFRESH: &str = "theseusLspd/refresh";
 /// the view, or puts it back, and tells the server; it never reaches the root itself.
 pub const GONE: &str = "theseusLspd/gone";
 
+/// The broker's notice of what it says of itself now ([`Hello`]), to the client attached: its server was started again to give
+/// its memory back, or is warm once more (issue 159). The client's documents are open in the new server already.
+pub const NOW: &str = "theseusLspd/now";
+
 /// The error a second client gets while the broker has one.
 pub const BUSY: i64 = -32050;
 
@@ -107,6 +111,11 @@ pub struct Hello {
     /// The server's own last word on its health (`experimental/serverStatus`), when it is not "ok".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
+    /// Since when it rests: ended and started again small after nobody asked it for a while, and not asked since (issue 159).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resting_since_ms: Option<u64>,
+    /// How often it has rested since the broker started.
+    pub rests: u64,
     /// The server reads a view of the root, a tree of the broker's own: a document opened where the root has no file is a
     /// file there, and one said to be [`GONE`] is not (issue 154).
     pub view: bool,

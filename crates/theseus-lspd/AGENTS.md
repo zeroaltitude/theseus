@@ -31,7 +31,12 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
   folders, no `initialize`, `shutdown` or `exit`.
 - **A document's versions only grow for the server, across clients** (`State::versioned`), so a list for an old text is
   never taken for the new one's.
-- **The loop never waits on a peer.** Everything sent is queued; a client that reads nothing past 64 MB is dropped.
+- **The loop never waits on a peer.** Everything sent is queued; a client that reads nothing past 64 MB is dropped. The one time
+  it waits is a rest (`Lives::rest`, issue 159): what is said meanwhile is kept in `later`, in order, and read first after it.
+- **A server's words carry its number** (`Heard::Server(n, _)`): one that rested may still say something, or end, after the next
+  one began. Drop what is not `lives.n()`'s; an old one's end is not the broker's.
+- **A rest keeps the client and its documents** (`State::texts`, only with `[rest]`). A document changed by a part of its text cannot
+  be opened again, so the server does not rest while one is open. Theseus sends whole texts.
 - It holds no secret, and answers its own user alone (the socket's mode, and the peer's uid).
 
 ## Tests

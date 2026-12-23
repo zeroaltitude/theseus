@@ -85,10 +85,11 @@ pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
     let started = Arc::new(std::sync::Mutex::new(None));
     let kept = started.clone();
     let mut again: Again = Box::new(move || {
-        let (server, process) =
-            theseus_lsp::spawn::spawn(&command, &root, &env, Stdio::inherit())
-                .with_context(|| format!("starting {command:?}"))?;
-        *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(process.status);
+        let (server, process) = theseus_lsp::spawn::spawn(&command, &root, &env, Stdio::inherit())
+            .with_context(|| format!("starting {command:?}"))?;
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(process.status);
         Ok(server)
     });
     let server = again()?;
@@ -207,7 +208,12 @@ impl Life {
 
     /// Its end, once it was asked to stop and nothing more will be sent to it: within `grace`, else it is killed. What others
     /// say meanwhile is kept in `later`; its own last words are read, so its last writes do not block it.
-    async fn end(self, grace: Duration, heard: &mut mpsc::Receiver<Heard>, later: &mut VecDeque<Heard>) {
+    async fn end(
+        self,
+        grace: Duration,
+        heard: &mut mpsc::Receiver<Heard>,
+        later: &mut VecDeque<Heard>,
+    ) {
         let Self {
             n,
             kill,
@@ -330,7 +336,11 @@ impl Lives {
 fn available_mib(meminfo: &Path) -> Option<u64> {
     let text = std::fs::read_to_string(meminfo).ok()?;
     let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    line.split_whitespace().nth(1)?.parse::<u64>().ok().map(|k| k / 1024)
+    line.split_whitespace()
+        .nth(1)?
+        .parse::<u64>()
+        .ok()
+        .map(|k| k / 1024)
 }
 
 /// `initialize`, and whatever the server says before it answers.
@@ -395,10 +405,11 @@ async fn serving(
     // The attached client's reader and writer, ended when the broker lets the client go.
     let mut attached: Option<(u64, JoinHandle<()>, JoinHandle<()>)> = None;
     loop {
+        // What waited while the server was started again comes first, in its order.
+        let waited = later.pop_front();
         let h = tokio::select! {
             biased;
-            // What waited while the server was started again comes first, in its order.
-            Some(h) = std::future::ready(later.pop_front()), if !later.is_empty() => h,
+            () = std::future::ready(()), if waited.is_some() => waited.context("checked above")?,
             h = heard.recv() => h.context("the server's output is gone")?,
             _ = look.tick(), if rest.is_some() => {
                 if let Some(r) = &rest {
@@ -483,7 +494,10 @@ async fn idle(
             lives.rest(cfg, state, heard, later).await?;
         }
         state::Look::Warm => {
-            eprintln!("theseus-lspd: {}: there is room again: warmed by what it was last asked", cfg.name);
+            eprintln!(
+                "theseus-lspd: {}: there is room again: warmed by what it was last asked",
+                cfg.name
+            );
             state.warm();
         }
     }
