@@ -1099,18 +1099,18 @@ async fn a_candidate_projects_title_is_in_no_row() {
     jev.script_onto("topic", "c1", 0.9);
     let r = rig(jev);
     ledger_topic(&r.core);
-    project_named(&r.core, "tsk_crossing", "Quillfeather crossing");
+    project_named(&r.core, "tsk_crossing", "Saltmarsh causeway");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let out = run(&r.core, params(false, None)).await;
     assert_eq!((out.asked, out.touches), (1, 1), "{out:?}");
     let sent: String = r.jev.seen().iter().map(|s| s.body.to_string()).collect();
     assert!(
-        !sent.contains("Quillfeather crossing"),
+        !sent.contains("Saltmarsh causeway"),
         "the project was no candidate"
     );
     let rows = format!("{:?}", ledger(&r.core));
-    for w in WORDS {
+    for w in WORDS.into_iter().chain(["Saltmarsh"]) {
         assert!(!rows.contains(w), "{w} in a row: {rows}");
     }
     let calls = of_kind(&r.core, LedgerKind::JudgeCall);

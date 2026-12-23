@@ -28,7 +28,7 @@ import { EventDetail } from './EventDetail'
 import { Facts, RecordBlock, Section, StandingBlock } from './InspectorSections'
 import { JoinPane } from './JoinPane'
 import { Live } from './Live'
-import { bodyOf, carriedWords, dismissOf, jobFacts, jobStoppable, NONE_KEYS, NONE_WORDS, recordFacts, runAgainOf, runningJob, stepView, taskFacts } from './sections'
+import { bodyOf, carriedWords, dismissOf, jobFacts, jobStoppable, NONE_KEYS, NONE_WORDS, recordFacts, isEndedRecord, runAgainOf, runningJob, stepView, taskFacts } from './sections'
 import type { Bucket } from './address'
 import { StickyChip } from './ModelMenu'
 import { RehomeSheet, RescheduleSheet } from './TaskSheets'
@@ -146,6 +146,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
   const ended = r.bucket === 'ended'
   const done = reviewOf(r, rowGroups(cx.rows))
   const again = runAgainOf(r, cx.records)
+  const projects = cx.records.filter((t) => t.kind === 'project' && !isEndedRecord(t.state))
   const exe = r.kind === 'conversation' ? r.view?.id ?? r.session?.execution_id : undefined
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-row">
@@ -178,7 +179,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         <dt className="text-ink-faint">changed</dt><dd className="num text-ink-dim">{f.activity}</dd>
         <dt className="text-ink-faint">id</dt><dd className="num text-ink-faint" title={r.id}>{f.short}</dd>
       </dl>
-      {r.sessionId && !ended && (r.kind === 'task' || r.kind === 'conversation') && <FilingOf sessionId={r.sessionId} />}
+      {r.sessionId && r.kind === 'conversation' && <FilingOf sessionId={r.sessionId} />}
       {f.question && <div className="rounded-md bg-black/25 px-2 py-1.5 text-[12px] text-ink ring-1 ring-wait/30">? {f.question}</div>}
       <div className="flex flex-wrap gap-1.5">
         {f.pause && <ActBtn verb="pause" on={on} tone="wait" busy={busy === r.id} onClick={() => act('pause', r.id, r.paused ? 'task.resume' : 'task.pause', { task: r.id })}>{r.paused ? <><Play size={11} /> P · Resume</> : <><Pause size={11} /> P · Pause</>}</ActBtn>}
@@ -189,6 +190,13 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {done && <ActBtn verb="reviewed" on={on} tone="ok" busy={busy === `${r.id}:reviewed`} onClick={() => act('reviewed', `${r.id}:reviewed`, done.method, done.params)} title="it leaves every list, here, in the terminal and on Discord; its record stays">v · Reviewed</ActBtn>}
         {r.sessionId && <ActBtn verb="join" on={on} tone="live" onClick={() => cx.onJoin(r.sessionId!)} title={ended ? 'i: write to the conversation that started it, about it' : 'i: talk to it in the Join pane'}>{r.kind === 'task' ? (ended ? 'i · Follow up' : 'i · Message it') : 'i · Join'}</ActBtn>}
         {again && <ActBtn verb="run_again" on={on} tone="live" busy={busy === `${r.id}:again`} onClick={() => act('run_again', `${r.id}:again`, 'task.start', again, `Run “${f.title}” again? A new task starts from the same brief, with a budget of its own.`)} title="a new task from the same brief">Run again…</ActBtn>}
+        {r.kind === 'task' && r.sessionId && !ended && projects.length > 0 && (
+          <select aria-label="move it to a project" disabled={!on('attach')} value="" onChange={(e) => { if (e.target.value) void act('attach', `${r.id}:attach`, 'project.attach', { session: r.sessionId, project: e.target.value }) }}
+            className="max-w-full rounded-md bg-white/5 px-1.5 py-1 text-[11.5px] text-ink-dim ring-1 ring-line">
+            <option value="">Move to a project…</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+        )}
         {r.sessionId && <ActBtn verb="model_menu" on={on} tone="model" onClick={() => cx.onMenu('model', r.sessionId!)} title="m: the model for this session"><Box size={11} /> m · Model</ActBtn>}
         {(r.kind === 'conversation' || r.kind === 'task') && r.sessionId && <ActBtn verb="mode_menu" on={on} tone="idle" onClick={() => cx.onMenu('mode', r.sessionId!)} title="M: Ask, Edits, Plan, Auto (a task has a mode of its own)">M · Mode</ActBtn>}
         {r.task?.info?.parent_session_id && <ActBtn verb="inspect" on={on} tone="idle" onClick={() => cx.onParent(r.task!.info!.parent_session_id)} title="p: its parent">p · Parent</ActBtn>}

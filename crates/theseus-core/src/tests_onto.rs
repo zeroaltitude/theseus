@@ -781,9 +781,8 @@ fn project_of(core: &Core, sid: &str) -> Option<String> {
 
 /// Whether any request Jev saw asked about a project, or carried `title`.
 fn project_asked(jev: &FakeJev, title: &str) -> bool {
-    jev.seen().iter().any(|s| {
-        onto_questions(s).iter().any(|q| q.starts_with("project"))
-            || s.body.to_string().contains(title)
+    (jev.seen().iter()).any(|s| {
+        onto_questions(s).iter().any(|q| q == "project") || s.body.to_string().contains(title)
     })
 }
 

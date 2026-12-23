@@ -11,7 +11,7 @@ import { wordsOf } from './refusal'
 
 export { PAST_WORDS }
 
-/** A drop or a bulk attach is a command of its own, made now: what it replaces is read as it is made, and the daemon
+/** A drop, a bulk attach or a task's menu is a command of its own, made now: what it replaces is read as it is made, and the daemon
  *  refuses it if that moves in between. */
 async function seen(p: ProjectAttachParams): Promise<ProjectAttachParams> {
   const r = await call<ProjectAttachmentsResult>('project.attachments', { session: p.session })
@@ -31,7 +31,9 @@ export function useOpsAct() {
   const qc = useQueryClient()
   const { busy, run } = useAct()
   const act = (verb: Verb | ButtonAct, key: string, method: string, params: unknown, ask?: string): Promise<boolean> =>
-    enabled(verb, past) ? run(key, method, params, ask) : Promise.resolve(false)
+    !enabled(verb, past) ? Promise.resolve(false)
+      : method === 'project.attach' ? seen(params as ProjectAttachParams).catch(() => params).then((p) => run(key, method, p, ask))
+      : run(key, method, params, ask)
   const send = async <T = unknown>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<Sent<T>> => {
     if (!enabled(verb, past)) return { ok: false, words: PAST_WORDS }
     try { return { ok: true, words: 'done', result: await call<T>(method, method === 'project.attach' ? await seen(params as ProjectAttachParams) : params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
