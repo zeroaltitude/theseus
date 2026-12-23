@@ -302,7 +302,7 @@ pub fn main(args: &SelfSetupArgs, named: &Named<'_>) -> ! {
 pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
     let mut s = Setup::open(args, *named)?;
     if args.remove {
-        return steps::remove(&mut s, ask).await;
+        return steps::remove(&mut s, ask);
     }
     let at = Machine::read(&s.dir);
     let mut only_report = args.only_report || s.cfg.contribute.only_report;

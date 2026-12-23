@@ -704,7 +704,7 @@ fn away(s: &Setup<'_>) -> Away {
 }
 
 /// The way back. Your fork, your pull requests and Rust stay.
-pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
+pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
     let a = away(s);
     let plan = super::plan_of("theseus self setup --remove", &a.steps);
     let stands = super::blocked(&a.steps);
