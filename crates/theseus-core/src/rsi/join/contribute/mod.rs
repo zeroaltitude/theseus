@@ -827,7 +827,10 @@ impl Core {
         {
             return Err(format!("it holds a secret of yours, in {at}"));
         }
-        let hits = private::check(parts, &self.contribute_known(item), public);
+        // The templates' own words are Theseus's, whatever the person or the machine is called.
+        let ours = format!("{}{}", sending::template(), report::template()).to_lowercase();
+        let public = |t: &str, words: bool| ours.contains(&t.to_lowercase()) || public(t, words);
+        let hits = private::check(parts, &self.contribute_known(item), &public);
         match hits.is_empty() {
             true => Ok(()),
             false => Err(format!(

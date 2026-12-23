@@ -40,7 +40,7 @@ struct Yard {
 }
 
 const BEFORE: &str =
-    "# my own words\n[server]\nstate_dir = \"STATE\"\n\n[self]\n# off for now\nmode = \"off\"\n";
+    "# my own words\n[server]\nstate_dir = \"STATE\"\n\n[self]\n# off for now\nmode = \"off\"\n\n[secrets]\nanthropic_api_key = \"env:MODEL\"\n";
 
 fn git(dir: &Path, args: &[&str]) {
     let s = Command::new("git")
@@ -352,7 +352,7 @@ async fn taking_away_leaves_what_is_not_the_setups_any_more() {
 async fn an_install_that_joins_the_root_has_nothing_to_set_up() {
     let y = Yard::new().await;
     let own =
-        "[self]\nmode = \"act\"\nrepo = \"/srv/ship\"\nremote = \"origin\"\ninstall = \"auto\"\n";
+        "[self]\nmode = \"act\"\nrepo = \"/srv/ship\"\nremote = \"origin\"\ninstall = \"auto\"\n[secrets]\nanthropic_api_key = \"env:MODEL\"\n";
     std::fs::write(&y.config, own).unwrap();
     let (_, p) = y.run(&y.args(), &[]).await;
     assert!(

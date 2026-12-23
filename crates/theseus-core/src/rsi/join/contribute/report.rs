@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use theseus_protocol::LedgerKind;
 
 use super::book::{Book, Step};
@@ -55,6 +56,13 @@ fn words(m: &Meta) -> (String, String) {
         arch = std::env::consts::ARCH,
     );
     (format!("Fault seen: {}", m.cause), text)
+}
+
+/// The report's own words, with nothing of a fault in them.
+pub fn template() -> String {
+    let nothing = json!({"cause": "", "source": "", "count": 0, "usd": 0.0, "person": false, "task_failed": false,
+                         "work": 0, "last_ms": 0});
+    serde_json::from_value::<Meta>(nothing).map_or_else(|_| String::new(), |m| words(&m).1)
 }
 
 impl Core {
@@ -178,7 +186,6 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn meta(source: &str) -> Meta {
         serde_json::from_value(json!({

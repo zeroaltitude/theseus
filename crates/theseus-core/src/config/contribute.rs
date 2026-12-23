@@ -195,18 +195,24 @@ mod tests {
 
     #[test]
     fn what_cannot_work_is_refused_at_load() {
-        let e = |t: &str| format!("{:#}", Config::parse(t).unwrap_err());
+        let parse = |t: &str| {
+            Config::parse(&format!(
+                "{t}[secrets]\nanthropic_api_key = \"env:MODEL\"\n"
+            ))
+        };
+        let e = |t: &str| format!("{:#}", parse(t).unwrap_err());
         assert!(e("[contribute]\nfork = \"me\"\n").contains("contribute.fork"));
         let f = "[contribute]\nfork = \"me/yard\"\n";
         assert!(e("[contribute]\nkeep = \"yes\"\n").contains("names no fork"));
         assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
-        assert!(Config::parse("[contribute]\nonly_report = true\n").is_ok());
-        let env = format!("{f}[secrets]\ngithub_contribute = \"env:KEY\"\n");
-        assert!(e(&env).contains("every program Theseus starts would get"));
+        assert!(parse("[contribute]\nonly_report = true\n").is_ok());
+        let env = "[secrets]\nanthropic_api_key = \"env:MODEL\"\ngithub_contribute = \"env:KEY\"\n";
+        let refused = Config::parse(&format!("{f}{env}")).unwrap_err();
+        assert!(format!("{refused:#}").contains("every program Theseus starts would get"));
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
-        assert!(Config::parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
+        assert!(parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
         for k in ["root", "fork", "keep", "propose", "only_report"] {
             assert!(
                 Config::EXAMPLE_TOML.contains(&format!("\n# {k} = ")),

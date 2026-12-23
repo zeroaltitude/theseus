@@ -306,11 +306,18 @@ fn a_dot_git_component_is_found_wherever_it_is() {
 }
 
 /// The choke point: no file of `rsi/` but this module's own and the mint's fixtures (a
-/// repository the daemon builds in a temp dir it made, never a self tree) spawns git itself.
+/// repository the daemon builds in a temp dir it made, never a self tree) spawns git itself; nor does any but the one
+/// push of a contributed change (issue 160), from an empty repository made for it, whose point is that no config of the
+/// repo's, the user's or the system's is read, and the stand-in for GitHub its tests use.
 #[test]
 fn every_daemon_git_in_rsi_goes_through_the_one_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rsi");
-    let allowed = ["tree_git.rs", "mint/validate/fixtures.rs"];
+    let allowed = [
+        "tree_git.rs",
+        "mint/validate/fixtures.rs",
+        "join/contribute/push.rs",
+        "join/contribute/fake.rs",
+    ];
     let mut todo = vec![root.clone()];
     let mut raw = Vec::new();
     while let Some(d) = todo.pop() {

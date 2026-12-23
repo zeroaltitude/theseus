@@ -66,6 +66,11 @@ fn text_of(title: &str, files: usize, size: &str, base: &str) -> String {
     )
 }
 
+/// The text's own words, with nothing of a change in them.
+pub fn template() -> String {
+    text_of("", 0, "", "")
+}
+
 /// The commit made for sending `head`, against the root's `main`, by `by`.
 pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Result<Sending> {
     let base = git::merge_base(p, main, head)?;

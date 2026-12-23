@@ -175,6 +175,9 @@ const NOT_WIRE: &[&str] = &[
     "work/panel.rs Group",      // a panel's group, for rendering
     "work/panel.rs Round",      // a panel's round in a line, for rendering
     "work/panel.rs Ran",        // what those lines are read from
+    "setup.rs State", // a setup command's plan (issue 168): printed by the command, never on the wire
+    "setup.rs Step",
+    "setup.rs Plan",
     "work/card.rs Changed", // what a task changed, counted by the core; its words are the wire's
 ];
 
