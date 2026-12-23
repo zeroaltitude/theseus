@@ -420,7 +420,7 @@ mod tests {
         let before = read(&list);
         let mut c = Change::begin(&list, &[]).unwrap();
         c.write(&want(a.clone(), "two")).unwrap();
-        c.write(&want(b.clone(), "new")).unwrap();
+        c.write(&want(b, "new")).unwrap();
         assert!(c.undo().is_empty());
         assert_eq!((read(&a).as_str(), read(&list)), ("one", before.clone()));
         // What somebody saves meanwhile is not written over.

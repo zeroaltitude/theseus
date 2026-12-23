@@ -48,6 +48,15 @@ impl Core {
             .flatten()
     }
 
+    /// Each binding with its outbox.
+    fn bindings_health(&self) -> Vec<theseus_protocol::BindingStatus> {
+        let mut all = self.bindings.all();
+        for b in &mut all {
+            b.outbox = Some(self.outbox.status(&b.kind));
+        }
+        all
+    }
+
     pub fn health(&self) -> HealthResult {
         let (profile, _) = self.live_profile();
         let prof = self.cfg.all_profiles().get(&profile).cloned();
@@ -96,15 +105,7 @@ impl Core {
             harness_only: Some(crate::broker::harness_only(&self.cfg, &self.tools.broker)),
             cost_usd_total: totals.cost_usd,
             catalog_version: self.catalog.version.clone(),
-            bindings: self
-                .bindings
-                .all()
-                .into_iter()
-                .map(|mut b| {
-                    b.outbox = Some(self.outbox.status(&b.kind));
-                    b
-                })
-                .collect(),
+            bindings: self.bindings_health(),
             narrative: self.narrator.on(),
             context: self.context_status(),
             tightenings: self.tools.tightened.all(),
