@@ -33,7 +33,7 @@ your own DM counts on its own** — it is your surface, and the core checks that
 | command | what it does |
 |---|---|
 | `/tasks` | This place's background tasks: state, spend, and what each waits on |
-| `/task` | Open a task: its details, Stop, Follow. Or start one with `new` |
+| `/task` | Open a task: its details, Stop, Follow. Or start one with `new`. A panel opens from the board's select, with its rounds, its roles, Dismiss and Clear |
 | `/answer` | Answer a question that is waiting for you: buttons, a choice, a note, a file |
 | `/quiet` | Silence this place's task pings for a while |
 | `/cancel <id>` | Stop a background task and its jobs, or cancel a wake; `/tasks` and `/wakes` list them |

@@ -263,31 +263,34 @@ impl Place {
                 self.live_board();
             }
             board_v2::PICK => match p.values.first() {
-                Some(id) if panel_card::is_panel(id) => self.open_panel(&p, id, 4).await,
+                Some(id) if panel_card::is_panel(id) => self.open_panel(&p, id).await,
                 Some(task) => self.open_task(&p, task).await,
                 None => {}
             },
-            _ => {
-                if let Some(panel) = id.strip_prefix(panel_card::DISMISS) {
-                    self.dismiss_panel(&p, panel).await;
-                } else if let Some(panel) = id.strip_prefix(panel_card::CLEAR) {
-                    self.clear_panel(&p, panel).await;
-                } else if let Some(task) = id.strip_prefix(board_v2::OPEN) {
-                    self.open_task(&p, task).await;
-                } else if let Some(task) = id.strip_prefix(task_view::STOP) {
-                    // Stop asks once more.
-                    if let Some(v) = s.tasks.view(task) {
-                        if let Some(v) = crate::render::leaving::copy(&s.core.exits, &v) {
-                            s.respond_v2(&p.i, 7, &task_view::confirm_stop(&v), true)
-                                .await;
-                        }
-                    }
-                } else if let Some(task) = id.strip_prefix(task_view::STOP_YES) {
-                    self.stop_task(&p, task).await;
-                } else if let Some(task) = id.strip_prefix(task_view::STOP_NO) {
-                    self.open_task_in_place(&p, task).await;
-                }
+            _ => self.one_press(&p, &id).await,
+        }
+    }
+
+    /// A press that names one task or one panel.
+    async fn one_press(&mut self, p: &TaskPress, id: &str) {
+        let s = self.shared.clone();
+        if let Some(panel) = id.strip_prefix(panel_card::DISMISS) {
+            self.dismiss_panel(p, panel).await;
+        } else if let Some(panel) = id.strip_prefix(panel_card::CLEAR) {
+            self.clear_panel(p, panel).await;
+        } else if let Some(task) = id.strip_prefix(board_v2::OPEN) {
+            self.open_task(p, task).await;
+        } else if let Some(task) = id.strip_prefix(task_view::STOP) {
+            // Stop asks once more.
+            let v = s.tasks.view(task);
+            if let Some(v) = v.and_then(|v| crate::render::leaving::copy(&s.core.exits, &v)) {
+                let ask = task_view::confirm_stop(&v);
+                s.respond_v2(&p.i, 7, &ask, true).await;
             }
+        } else if let Some(task) = id.strip_prefix(task_view::STOP_YES) {
+            self.stop_task(p, task).await;
+        } else if let Some(task) = id.strip_prefix(task_view::STOP_NO) {
+            self.open_task_in_place(p, task).await;
         }
     }
 
@@ -298,11 +301,11 @@ impl Place {
         crate::render::leaving::copy(&self.shared.core.exits, &views).unwrap_or_default()
     }
 
-    /// A panel's card, to the presser alone: a new message (`kind` 4), or in place of the one he pressed in (7).
-    async fn open_panel(&self, p: &TaskPress, id: &str, kind: u8) {
+    /// A panel's card, to the presser alone.
+    async fn open_panel(&self, p: &TaskPress, id: &str) {
         let s = &self.shared;
         match panel_card::card(&self.panel_views(id), id, s.core.kernel.now_ms()) {
-            Some(c) => s.respond_v2(&p.i, kind, &c, true).await,
+            Some(c) => s.respond_v2(&p.i, 4, &c, true).await,
             None => s.tell(&p.i, GONE_PANEL.into()).await,
         }
     }

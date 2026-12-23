@@ -172,4 +172,27 @@ agent's, so the "only mine" filter cannot hide it.
 **Reviewed is cleared.** The one mark is `list.clear` (issue 139), the daemon's, the same in the terminal, the web UI and on
 Discord (whose Clear done now sends it too). The daemon refuses what still asks for him.
 
-**Left for the next build:** `theseus panel ID`, one read-only pane that follows the whole panel (the design is on issue 156).
+**A round in a line** (`panel::rounds_told`). Each review's verdict with the finding it opened with, and for a later round what the
+role changed. A role that runs again is asked to say so on a line of its report (`Changed: ...`); one that does not is told by
+its outcome, and nothing is claimed of the review. No model is called. The task page's panel card, the web list's group, the
+terminal's list and pane and Discord show the same lines.
+
+**Ended, opened, dismissed, cleared: as one, everywhere.** An ended panel is its heading with the verdict. `execution.dismiss` takes
+the panel's id and dismisses every failure in it; `list.clear` takes its tasks.
+
+| | opens | dismiss its failures | clear |
+|---|---|---|---|
+| web | the heading | "Dismiss all N" on it | on it |
+| terminal list | Enter on the heading | `d` on it | `c` on it |
+| Discord | the board's select | its card's button | its card's button, or Clear done |
+| commands | `theseus panel ID` | `theseus dismiss PANEL` | `theseus tasks clear` |
+
+**One pane for the whole panel: `theseus panel ID`** (`panel.show`; `theseus-tui`'s `chat/panel_pane.rs`). The id is the panel's, its end,
+or any of its tasks'. Read-only by construction: the pane's connection refuses every method that is not in its list of reads. It
+follows the role at work (`f`), or stays on the one you chose (`n`, `p`, a digit); it stops and keeps the last screen when the panel ends; a
+panel that waits for you says so apart from one that waits for its conversation. Without a terminal, or with `--once`, it prints.
+The four points the design left open are settled so: one role's stream fills the pane, with the others a line each; it marks nothing
+as seen; it is reachable for an ended panel too; and it names no key that would act.
+
+**What started what** (web). A task that a conversation or another task started stands under it, on the board and in the list, with a line
+that ties them (`ops/family.ts`); a family folds with its head and shows whole when anything in it waits for him.

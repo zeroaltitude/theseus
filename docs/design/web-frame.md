@@ -56,12 +56,15 @@ keys belong to the one that is lit. What is typed to a session and not sent belo
 
 ## 3. The kinds
 
-The owner, 2026-12-22, on the first look: "I can't tell exactly what I'm looking at in some cases." `lib/kinds.ts` is the answer: a table with a word, a shape, a colour by day and by night, and a meaning for each kind.
+The owner, 2026-12-22, on the first look: "I can't tell exactly what I'm looking at in some cases." The answer is one table, with a word, a shape, a colour by day and by night, a sign for a terminal, a sign for Discord, and a meaning for each kind. It is written once, in Rust (`crates/theseus-protocol/src/work/kinds.rs`); the protocol's `ts` test writes `protocol.gen/KindTable.ts` from it, and `lib/kinds.ts` adds what only a page needs.
 
 A **task** is something to be done, written down (a record with no session). A **subtask** is a task under a task. A **run** is one go at it by Theseus or an agent: it has a session and a cost (the protocol still calls it a
 task). A **role** is a run in a panel, a **weekly review** a run of a project's review routine.
 
 Kind and state never share a sign. The tile that leads a row is the kind; the circle and its word are the state. Amber, teal, green and rose belong to states, and `test/kinds.test.ts` keeps every kind's colour away from them.
+
+In a terminal the sign (`▷` a run, `♙` a role, `⧉` a panel) follows the state's mark, in lists wide enough for both, and the help overlay has the legend. On Discord it is an emoji of its own
+(`👤` a role, `▶️` a run, `📁` a project): a task's card says its kind before its state. The board's plain rows, all of them runs, carry the state's mark alone.
 
 ## 4. How it is looked at
 
