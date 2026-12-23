@@ -7,7 +7,7 @@
 // The address holds only ids (`?p=` the project, `?view=` a list, `?sel=` what is open, `?beside=` a second one), so a
 // link reopens the place; the words of a search stay in the page. The columns are a path: projects, the project, a
 // piece of its work, and next to that another. `frame/arrange.ts` says how many of them a screen shows at once.
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
@@ -91,15 +91,20 @@ export default function SimpleWork() {
   const two = arr === 'extra'
   const besideId = two ? params.get('beside') : null
   const b = besideId && besideId !== e?.id ? book.byId.get(besideId) ?? book.byRecord.get(besideId) : undefined
-  const pick = useCallback((id: string) => go({ sel: id }), [go])
   // What is asked for comes into sight: a column that fills the page gives it back, unless it is the one that shows it.
   const grid = useRef<ColumnsHandle>(null)
-  const reveal = (col: string) => { if (grid.current?.full && grid.current.full !== col) grid.current.restore() }
+  const reveal = useCallback((...cols: string[]) => { if (grid.current?.full && !cols.includes(grid.current.full)) grid.current.restore() }, [])
+  // The search is being used while something is open: on a small screen its column stands in that one's place meanwhile.
+  const [seeking, setSeeking] = useState(false)
+  const [asks, setAsks] = useState(0)
+  const pick = useCallback((id: string) => { setSeeking(false); go({ sel: id }) }, [go])
   const open = (id: string) => { reveal('item'); pick(id) }
-  const onProject = (id: string) => { reveal('main'); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
-  const onView = (v: View, week = false) => { reveal('main'); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
+  const beside = (sel: string, id: string) => { reveal('beside'); go({ sel, beside: id }) }
+  const onWords = (words: string) => { if (words) reveal(); setQ(words) }
+  const onProject = (id: string) => { reveal('main'); setSeeking(false); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
+  const onView = (v: View, week = false) => { reveal('main'); setSeeking(false); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
   // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
-  const level = picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
+  const level = seeking ? 'found' : picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
   const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) } }
 
   const place = useRef({ picked, back })
@@ -110,26 +115,30 @@ export default function SimpleWork() {
 
   // ---- the keys: `/` the search, `j` and `k` through what the middle column draws, `o` to Ops, Escape back
   const box = useRef<HTMLInputElement>(null)
+  // As soon as its column is drawn, so the first letter typed after `/` is not lost.
+  useLayoutEffect(() => { if (asks) { box.current?.focus(); box.current?.select() } }, [asks])
   useEffect(() => {
     const on = (ev: KeyboardEvent) => {
       const at = ev.target as HTMLElement
       const inBox = at === box.current
-      if (ev.key === 'Escape' && inBox) { setQ(''); box.current?.blur(); ev.preventDefault(); return }
+      if (ev.key === 'Escape' && inBox) { setQ(''); setSeeking(false); box.current?.blur(); ev.preventDefault(); return }
       if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
       if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
-      if (ev.key === '/') { ev.preventDefault(); box.current?.focus(); box.current?.select() }
+      if (ev.key === '/') {
+        ev.preventDefault(); reveal('rail'); setSeeking(true); setAsks((n) => n + 1)
+      }
       else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
       else if (ev.key === 'Escape' && place.current.picked) { ev.preventDefault(); place.current.back() }
       else if (ev.key === 'j' || ev.key === 'k') {
         const rows = [...document.querySelectorAll<HTMLElement>('[data-col="main"] [data-id]')]
         const i = rows.findIndex((r) => r.dataset.id === sel)
         const to = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (ev.key === 'j' ? 1 : -1)))]
-        if (to) { ev.preventDefault(); pick(to.dataset.id!); to.scrollIntoView({ block: 'nearest' }) }
+        if (to) { ev.preventDefault(); reveal('main', 'item'); pick(to.dataset.id!); to.scrollIntoView({ block: 'nearest' }) }
       }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [sel, pick])
+  }, [sel, pick, reveal])
 
   const common = { book, projects, now, sel: e?.id ?? null, onPick: open, onBack: back }
   const reading = !tl.data || !pl.data || !ready
@@ -149,7 +158,7 @@ export default function SimpleWork() {
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
       <Columns page="work" handle={grid} level={level} className={b && more ? 'has-beside' : undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
+          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} />
@@ -160,9 +169,9 @@ export default function SimpleWork() {
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
         </Col>
         <Col id="item" name="What is open">
-          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
+          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />
         </Col>
-        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
+        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => beside(b.id, id)} onClose={() => go({ beside: null })} /></Col>}
         {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}
       </Columns>
     </Page>

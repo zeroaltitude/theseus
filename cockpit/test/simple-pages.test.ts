@@ -500,6 +500,46 @@ test('with no work outside a project the list says what it leaves out, and a sea
   } finally { await filed.close() }
 })
 
+test('on Work what is asked for comes into sight: a link out of a full page, and the search from an open item', { skip }, async () => {
+  const wide = (q: string) => b.eval<number>(`document.querySelector('${q}')?.getBoundingClientRect().width ?? 0`)
+  await b.size(2560, 1440)
+  await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
+  await b.click('[data-col="item"] .sf-icon[aria-pressed="false"]')
+  await b.settle(60)
+  await b.click('[data-col="item"] .wk-ref')
+  await b.settle(120)
+  assert.ok(await wide('[data-col="beside"] .wk-open-h h2') > 50, 'what was opened from it')
+  // The search, with a column that fills the page, and typed into while its own column does.
+  for (const col of ['item', 'rail']) {
+    await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
+    if (col === 'item') await b.click('[data-col="item"] .sf-icon[aria-pressed="false"]')
+    await b.settle(60)
+    await b.key('/')
+    await b.settle(80)
+    await b.send('Input.insertText', { text: 'compass' })
+    await b.until('document.querySelector("[data-col=main] .wk-line")?.innerText.includes("compass")')
+    assert.ok(await wide('[data-col="main"] .wk-line') > 200 && await wide('.wk-search input') > 100, col)
+  }
+  // A laptop shows the project and the open item: `/` brings the search, Escape brings the item back.
+  await b.size(1440, 900)
+  await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
+  assert.equal(await wide('.wk-search input'), 0)
+  await b.key('/')
+  await b.until('document.activeElement.matches(".wk-search input")')
+  await b.send('Input.insertText', { text: 'compass' })
+  await b.until('document.querySelector("[data-col=main] .wk-line")?.innerText.includes("compass")')
+  await b.key('Escape')
+  await b.settle(80)
+  assert.ok(await wide('[data-col="item"] .wk-ref') > 50)
+  await b.key('/')
+  await b.settle(80)
+  await b.send('Input.insertText', { text: 'compass' })
+  await b.until('document.querySelector("[data-col=main] .wk-line")?.innerText.includes("compass")')
+  await b.click('[data-col="main"] .wk-line')
+  await b.until('document.querySelector("[data-col=item] .wk-open-h h2")?.textContent.includes("compass")')
+  assert.ok(await wide('[data-col="item"] .wk-open-h h2') > 50, 'and what is chosen opens')
+})
+
 test('a column that filled the page and then left it gives the page back', { skip }, async () => {
   await b.size(2560, 1440)
   await b.go(url('/session/ses_talk1'), '[data-col="more"]')
