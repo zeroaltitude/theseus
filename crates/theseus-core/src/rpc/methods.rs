@@ -16,8 +16,8 @@ use theseus_protocol::{
 
 use super::server::{Conn, RpcFailure};
 use super::{Core, META_LIVE_PROFILE};
-use crate::approval::Answerer;
 use crate::approval::Refusal;
+use crate::approval::{Answerer, Surface};
 use crate::bus::EventSink;
 use crate::ledger::LedgerRow;
 use crate::narrative::narrate;
@@ -437,14 +437,62 @@ impl Core {
         p: theseus_protocol::SessionListParams,
     ) -> Result<theseus_protocol::SessionListResult, RpcFailure> {
         let want = p.state;
+        let whole = p.ids.is_none() && p.dir.is_none() && p.n.is_none();
         let rule = self.cfg.sessions.rule();
-        let mut r = self.session_list_unfiltered(p)?;
+        let only = p.shelves.clone();
+        let mut r = match (&only, p.n, &p.ids, &p.dir) {
+            (Some(only), Some(n), None, None) => {
+                self.session_page_of(only, n.min(1000), p.before)?
+            }
+            _ => self.session_list_unfiltered(p)?,
+        };
+        if let Some(only) = &only {
+            r.sessions
+                .retain(|s| s.shelf.is_some_and(|x| only.contains(&x)));
+        }
         if let Some(want) = want {
             r.sessions.retain(|s| s.state == Some(want));
         }
         r.live_window_ms = Some(rule.live_window_ms);
+        if whole {
+            let talks = r
+                .sessions
+                .iter()
+                .filter(|s| s.kind == SessionKind::Conversation);
+            r.shelves = crate::shelves::count(talks.map(|s| s.shelf));
+        }
         r.empty_grace_ms = Some(rule.empty_grace_ms);
         Ok(r)
+    }
+
+    /// The newest `n` sessions listed on one of `only`, read a page at a time until they are found. A page stops after
+    /// `READ_MOST` sessions, so a store with none of them is not read whole; its cursor goes on from there.
+    fn session_page_of(
+        &self,
+        only: &[theseus_protocol::work::shelf::Shelf],
+        n: usize,
+        before: Option<u64>,
+    ) -> Result<theseus_protocol::SessionListResult, RpcFailure> {
+        const READ_MOST: usize = 2_000;
+        let (mut found, mut at, mut read) = (Vec::new(), before, 0);
+        loop {
+            // Never more than are still wanted, so that none past the cursor is left out.
+            let mut page = self.session_page((n - found.len()).max(1), at)?;
+            read += page.sessions.len();
+            let last = page.sessions.is_empty();
+            let on = |s: &theseus_protocol::SessionInfo| s.shelf.is_some_and(|x| only.contains(&x));
+            found.extend(page.sessions.drain(..).filter(on));
+            at = page.older;
+            if at.is_none() || last || found.len() >= n || read >= READ_MOST {
+                return Ok(theseus_protocol::SessionListResult {
+                    sessions: found,
+                    older: at,
+                    live_window_ms: None,
+                    empty_grace_ms: None,
+                    shelves: Default::default(),
+                });
+            }
+        }
     }
 
     fn session_list_unfiltered(
@@ -464,6 +512,7 @@ impl Core {
                 older: None,
                 live_window_ms: None,
                 empty_grace_ms: None,
+                shelves: Default::default(),
             });
         };
         let mut recs = Vec::new();
@@ -489,6 +538,7 @@ impl Core {
             older: None,
             live_window_ms: None,
             empty_grace_ms: None,
+            shelves: Default::default(),
         })
     }
 
@@ -546,6 +596,7 @@ impl Core {
             older,
             live_window_ms: None,
             empty_grace_ms: None,
+            shelves: Default::default(),
         })
     }
 
@@ -707,7 +758,7 @@ impl Core {
             .and_then(|id| self.kernel.execution(id).ok().flatten());
         i.execution_state = e.as_ref().map(|e| e.state.as_str().to_string());
         i.started_on = self.started_on(r);
-        i.started = (e.as_ref()).and_then(|e| crate::started::of(&self.store, &self.kernel, e));
+        i.started = (e.as_ref()).and_then(|e| crate::started::of(self, e));
         i.labels = r
             .data
             .as_deref()
@@ -732,9 +783,9 @@ impl Core {
                 .as_ref()
                 .map(|e| theseus_kernel::micros_to_usd(e.budget.limit_micros));
         }
-        i.attention = e.as_ref().map(|e| {
-            crate::push::view(e, asks, i.parent_session_id.clone(), 0, e.updated_at_ms).attention
-        });
+        let view = (e.as_ref())
+            .map(|e| crate::push::view(e, asks, i.parent_session_id.clone(), 0, e.updated_at_ms));
+        i.attention = view.as_ref().map(|v| v.attention.clone());
         // Busy: it runs or is queued, or it waits on the owner, so it reads
         // live whatever its age (theseus-emqx).
         let busy = matches!(i.execution_state.as_deref(), Some("running" | "queued"))
@@ -745,6 +796,19 @@ impl Core {
         let now = theseus_protocol::now_unix_ms();
         let (state, retired) = r.state_at(self.cfg.sessions.rule(), now, busy);
         (i.state, i.retired) = (Some(state), retired);
+        i.shelf = e.as_ref().zip(view.as_ref()).and_then(|(e, view)| {
+            let beside = crate::shelves::Beside {
+                agents: i.started.as_ref().is_some_and(|s| s.others),
+                paused: e.kind == SessionKind::Task && self.runner.task_paused(&e.session_id),
+                waits_ahead: e.wakes.iter().any(|w| w.paused_at_ms.is_none()),
+                retired: state == theseus_protocol::SessionState::Retired,
+                last_ms: r.last_active_ms.max(r.created_at_unix_ms),
+            };
+            {
+                let window = crate::shelves::Window::of(&self.cfg.sessions, now);
+                crate::shelves::of_execution(view, beside, window)
+            }
+        });
         i
     }
 
@@ -804,11 +868,21 @@ impl Core {
             }
             info.arrangement = crate::task::arrangement_of(&self.store, rec.as_ref());
             info.panel = crate::task_panel::part_of(&self.store, &e.session_id);
-            info.started = crate::started::of(&self.store, &self.kernel, e);
+            info.started = crate::started::of(self, e);
+            let parent = Some(info.parent_session_id.clone()).filter(|p| !p.is_empty());
+            let view = crate::push::view(e, asks, parent, 0, e.updated_at_ms);
+            info.shelf = crate::shelves::of_execution(
+                &view,
+                crate::shelves::Beside {
+                    agents: info.started.as_ref().is_some_and(|s| s.others),
+                    paused: self.runner.task_paused(&e.session_id),
+                    ..Default::default()
+                },
+                crate::shelves::Window::of(&self.cfg.sessions, self.kernel.now_ms()),
+            );
             info.card = theseus_store::blocking(|| self.task_card(e));
             info.cleared_at_ms = self.cleared_at(&e.id)?;
-            let parent = Some(info.parent_session_id.clone()).filter(|p| !p.is_empty());
-            info.attention = Some(crate::push::view(e, asks, parent, 0, e.updated_at_ms).attention);
+            info.attention = Some(view.attention);
             out.push(info);
         }
         Ok((out, total - chosen.len()))
@@ -834,14 +908,38 @@ impl Core {
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }
+        let shelves = self.record_shelves(&records);
         Ok(theseus_protocol::TaskListResult {
             tasks,
             records,
             details: Vec::new(),
+            shelves,
             apart: crate::rsi::backlog::container(&self.store)
                 .into_iter()
                 .collect(),
         })
+    }
+
+    /// Where each planned record is listed, by id (issue 166).
+    pub(super) fn record_shelves(
+        &self,
+        records: &[crate::task_graph::TaskRecord],
+    ) -> std::collections::BTreeMap<String, theseus_protocol::work::shelf::Shelf> {
+        let by = crate::shelves::by_id(records);
+        let asked = std::cell::RefCell::new(std::collections::HashMap::<String, bool>::new());
+        // Whether the session that made a record is with Agents: asked once for each.
+        let agents = |session: &str| {
+            *(asked.borrow_mut().entry(session.to_string())).or_insert_with(|| {
+                let rec = self.store.get_session::<SessionRecord>(session);
+                let exec = rec.ok().flatten().and_then(|r| r.execution_id);
+                let e = exec.and_then(|id| self.kernel.execution(&id).ok().flatten());
+                e.and_then(|e| crate::started::of(self, &e))
+                    .is_some_and(|s| s.others)
+            })
+        };
+        (records.iter())
+            .filter_map(|t| Some((t.id.clone(), crate::shelves::of_record(t, &by, &agents)?)))
+            .collect()
     }
 
     /// The task records (39a), each as it reads now: every one, or the ones
@@ -1475,16 +1573,46 @@ impl Core {
     /// Seeded first, so a failed seed leaves no subscription behind.
     pub(super) async fn session_watch(
         self: &std::sync::Arc<Self>,
-        p: theseus_protocol::SessionRef,
+        p: theseus_protocol::sessions::SessionWatchParams,
         conn: Conn<'_>,
     ) -> Result<Value, RpcFailure> {
         self.push.ensure(self).await?;
         self.bus.watch(&p.session_id, conn.client, conn.tx.clone());
+        // A person's terminal or page that has it open puts it with Humans (issue 165): judged by the process behind the
+        // connection, whose first ask walks `/proc`.
+        if p.open
+            && matches!(conn.surface, Surface::Cli | Surface::Web)
+            && theseus_store::blocking(|| conn.answerer(None, None))
+                .agent
+                .is_none()
+            && self.bus.open(&p.session_id, conn.client)
+        {
+            self.tell_again(&p.session_id);
+        }
         Ok(json!({"watching": p.session_id, "watchers": self.bus.watchers(&p.session_id)}))
+    }
+
+    /// `client` has `session` open no more.
+    pub(super) fn shut(&self, session: &str, client: &str) {
+        if self.bus.shut(session, client) {
+            self.tell_again(session);
+        }
+    }
+
+    /// The session's view once more, unchanged, so that every list that watches reads it again: which list it is in is
+    /// not in the view, and no frame says that a person opened it.
+    fn tell_again(&self, session: &str) {
+        self.push.sorted_again(self, session);
+        if let Some(v) = self.push.view_of_session(session) {
+            let again =
+                theseus_protocol::Message::from(theseus_protocol::Event::ExecutionChanged(v));
+            self.bus.publish(session, &again, None);
+        }
     }
 
     pub(super) fn session_unwatch(&self, p: theseus_protocol::SessionRef, conn: Conn<'_>) -> Value {
         self.bus.unwatch(&p.session_id, conn.client);
+        self.shut(&p.session_id, conn.client);
         json!({"watching": Value::Null})
     }
 

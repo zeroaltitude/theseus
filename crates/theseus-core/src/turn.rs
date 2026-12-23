@@ -103,6 +103,7 @@ mod model_call;
 mod noop_step;
 pub(crate) mod now_step;
 pub mod nudge_step;
+mod open_steps_step;
 pub mod overage;
 mod own_file_step;
 mod persona_engage;
@@ -1866,6 +1867,7 @@ impl TurnRunner {
                     let recs = [node.record()?]
                         .into_iter()
                         .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
+                        .chain(Self::person_with(t, t.tc.sink.arrival.as_deref()))
                         .chain(origin.clone())
                         .chain([rec]);
                     Ok(self.admit_with(t, recs.collect()))
@@ -1879,6 +1881,7 @@ impl TurnRunner {
                     [node.record()?]
                         .into_iter()
                         .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
+                        .chain(Self::person_with(t, t.tc.sink.arrival.as_deref()))
                         .chain(origin)
                         .collect(),
                 ),
@@ -2243,6 +2246,8 @@ impl TurnRunner {
             run_model = run_model || (window_failed.is_none() && self.reask_guard(t, i)?);
             // A stop over an edit's errors nobody has read: once, told of them (issue 162).
             run_model = run_model || (window_failed.is_none() && self.edit_errors(t).await?);
+            // A task's stop with steps of its own still open: once, told of them (issue 164).
+            run_model = run_model || (window_failed.is_none() && self.open_steps(t)?);
             // A stop that announced more work goes on once (theseus-fh0u).
             run_model = run_model || (window_failed.is_none() && self.stop_nudge(t, i).await?);
             // A stop that would leave command outputs or unrun edits, once (theseus-53ujg.1).

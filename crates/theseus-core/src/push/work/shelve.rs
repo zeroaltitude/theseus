@@ -1,0 +1,90 @@
+//! Where each view of the work board is listed (issue 166): the rule is the protocol's (`work::shelf`), its facts are
+//! `crate::shelves`'s, and this asks for them as a view goes on the board. A conversation goes quiet by the clock alone, so
+//! the ones whose days are over are found with the next frame ([`WorkBoard::gone_quiet`]).
+
+use theseus_protocol::work::shelf::Shelf;
+use theseus_protocol::work::{WorkKind, WorkView};
+
+use super::{Dirty, WorkBoard};
+use crate::shelves::{self, Beside};
+use crate::Core;
+
+impl WorkBoard {
+    pub(super) fn shelf_of(&self, v: &WorkView, now_ms: u64) -> Option<Shelf> {
+        match v.kind {
+            WorkKind::Conversation | WorkKind::Task => {
+                let ei = self.execs.get(&v.id)?;
+                let beside = Beside {
+                    agents: ei.started.as_ref().is_some_and(|s| s.others),
+                    paused: ei.paused,
+                    waits_ahead: ei.wakes.iter().any(|w| w.paused_at_ms.is_none()),
+                    retired: ei.retired,
+                    last_ms: ei.last_ms,
+                };
+                shelves::of_execution(&ei.x, beside, shelves::Window::of(&self.sessions, now_ms))
+            }
+            WorkKind::Step => {
+                let t = self.steps.get(&v.id)?;
+                let agents = |session: &str| {
+                    let e = self
+                        .by_session
+                        .get(session)
+                        .and_then(|id| self.execs.get(id));
+                    e.and_then(|e| e.started.as_ref()).is_some_and(|s| s.others)
+                };
+                shelves::of_record(t, &self.records(), &agents)
+            }
+            _ => {
+                let up = v.parent.as_deref().and_then(|p| self.views.get(p));
+                shelves::of_view(v, up.is_some_and(|p| p.state.working()))
+            }
+        }
+    }
+
+    /// How many conversations and tasks no person takes part in work now.
+    pub(in crate::push) fn agents_working(&self) -> u32 {
+        let run = |v: &&WorkView| {
+            matches!(v.kind, WorkKind::Conversation | WorkKind::Task)
+                && v.shelf == Some(Shelf::Agents)
+                && v.attention.level == theseus_protocol::Level::Working
+        };
+        self.views.values().filter(run).count() as u32
+    }
+
+    /// The executions' views say where each is listed as this board does.
+    pub(in crate::push) fn stamp(&self, views: &mut [theseus_protocol::ExecutionView]) {
+        for v in views {
+            v.shelf = self.views.get(&v.execution_id).and_then(|w| w.shelf);
+        }
+    }
+
+    /// The records the board holds, for the walk up from a step.
+    fn records(&self) -> std::collections::HashMap<&str, &crate::task_graph::TaskRecord> {
+        let runs = self.task_of_exec.values().map(|t| (t.id.as_str(), t));
+        let steps = self.steps.values().map(|t| (t.id.as_str(), t));
+        runs.chain(steps).collect()
+    }
+
+    /// The conversations whose days are over since they were last sent, to be built again with this frame.
+    pub(super) fn gone_quiet(&self, now_ms: u64, d: &mut Dirty) {
+        for v in self.views.values() {
+            if v.shelf == Some(Shelf::Conversation)
+                && self.shelf_of(v, now_ms) == Some(Shelf::Quiet)
+            {
+                d.execs.insert(v.id.clone());
+            }
+        }
+    }
+
+    /// Whose `session` is, and so where it is listed, said again: a person opened or left it. It goes out with the next
+    /// frame, and a new watcher has it at once.
+    pub(in crate::push) fn sorted_again(&mut self, core: &Core, session: &str) {
+        let Some(id) = self.by_session.get(session).cloned() else {
+            return;
+        };
+        self.sort_again(core, &id);
+        if let Some(new) = self.exec_view(&id) {
+            self.refresh_silent(new);
+        }
+    }
+}

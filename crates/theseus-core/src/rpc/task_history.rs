@@ -156,6 +156,8 @@ impl Core {
             records,
             details,
             apart: Vec::new(),
+            // Each of these is a run, which `tasks` places.
+            shelves: Default::default(),
         })
     }
 
@@ -214,11 +216,14 @@ impl Core {
                 paused: self.runner.task_paused(&t.task_id),
             }
         });
+        let mut shelves = self.record_shelves(records);
+        shelves.retain(|id, _| kept.iter().any(|r| r.id == *id));
         Ok(TaskListResult {
             tasks: info.cloned().into_iter().collect(),
             records: kept,
             details: detail.into_iter().collect(),
             apart: Vec::new(),
+            shelves,
         })
     }
 }

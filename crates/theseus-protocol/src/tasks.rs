@@ -401,6 +401,10 @@ pub struct TaskListResult {
     /// The record is still in `records`, so its items keep their parent; a list of plans leaves it out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apart: Vec<String>,
+    /// Where each planned record is listed (issue 166), by its id: absent for one a run works on, whose run is listed, and
+    /// for a run's own step, which its card tells.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).

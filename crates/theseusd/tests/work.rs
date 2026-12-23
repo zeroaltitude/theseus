@@ -115,7 +115,9 @@ impl Rig {
     }
 
     fn open(&self) -> String {
-        self.call("session.open", json!({})).unwrap()["session_id"]
+        // The owner's own terminal: an agent's work is in its drawer, and not in what the CLI shows (issue 165).
+        let sock = self.dir.path().join("sock");
+        common::rpc::call_at_a_terminal(&sock, "session.open", json!({})).unwrap()["session_id"]
             .as_str()
             .unwrap()
             .to_string()

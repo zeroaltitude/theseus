@@ -335,8 +335,11 @@ fn labelled_or_headed(report: &str, words: &[&str]) -> Option<String> {
     })
 }
 
-/// The words a report names what is left for the owner with, as a label or a heading.
-const LEFT: [&str; 14] = [
+/// The words a report names what is left with, for the owner or undone, as a label or a heading. A run that would end with
+/// steps of its own open is asked for a `Not done:` line (issue 164).
+const LEFT: [&str; 16] = [
+    "not done",
+    "left undone",
     "left for you",
     "left for the owner",
     "for you",

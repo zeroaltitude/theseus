@@ -167,6 +167,9 @@ struct ExecIn {
     /// The task's place in its panel, and who started it (issue 156).
     panel: Option<theseus_protocol::work::panel::PanelPart>,
     started: Option<theseus_protocol::work::card::Started>,
+    /// When something last happened in its session, and whether that is retired: a conversation's place in the lists.
+    last_ms: u64,
+    retired: bool,
 }
 
 /// An action the board shows: a question, or a job.
@@ -279,6 +282,8 @@ pub(super) struct WorkBoard {
     fired: VecDeque<(u64, LedgerRow)>,
     fired_evicted: u64,
     rules: Rules,
+    /// When a conversation goes quiet, and when one never used does (`[sessions]`).
+    sessions: crate::config::SessionsConfig,
     /// Routines and watches by their wake's id (`horizon.rs`).
     routines: HashMap<String, horizon::RoutineIn>,
     watches: HashMap<String, horizon::WatchIn>,
@@ -312,6 +317,11 @@ impl Dirty {
             && self.steps.is_empty()
             && self.system.is_empty()
     }
+}
+
+/// When something last happened in a session.
+fn last_of(s: &SessionRecord) -> u64 {
+    s.last_active_ms.max(s.created_at_unix_ms)
 }
 
 impl WorkBoard {
@@ -761,6 +771,11 @@ impl WorkBoard {
             let title = title_of(s, self.task_of_exec.get(&id));
             if e.title != title {
                 e.title = title;
+                d.execs.insert(id.clone());
+            }
+            let (last, retired) = (last_of(s), s.retired.is_some());
+            if (e.last_ms, e.retired) != (last, retired) {
+                (e.last_ms, e.retired) = (last, retired);
                 d.execs.insert(id);
             }
         }
@@ -981,6 +996,27 @@ fn title_of(s: &SessionRecord, task: Option<&TaskRecord>) -> String {
 impl WorkBoard {
     /// Executions: the board's changed views, and the records of the
     /// executions whose views did not change in what a surface shows.
+    /// Whose the execution `id` is, read again: a person who wrote in what an agent or Theseus started has it from then on,
+    /// and one who has it open has it for as long (issue 165). What he started himself stays his and is not asked again.
+    pub(super) fn sort_again(&mut self, core: &Core, id: &str) {
+        use theseus_protocol::work::card::StartedBy;
+        let theirs = |s: &theseus_protocol::work::card::Started| {
+            s.others || matches!(s.by, StartedBy::Theseus | StartedBy::Agent)
+        };
+        if self
+            .execs
+            .get(id)
+            .is_some_and(|e| e.started.as_ref().is_some_and(theirs))
+        {
+            if let Ok(Some(e)) = core.kernel.execution(id) {
+                let now = crate::started::of(core, &e);
+                self.execs
+                    .entry(id.to_string())
+                    .and_modify(|x| x.started = now);
+            }
+        }
+    }
+
     fn take_execs(
         &mut self,
         core: &Core,
@@ -1091,6 +1127,7 @@ impl WorkBoard {
                 }
             }
         }
+        self.sort_again(core, &id);
         self.ensure_forecast(core, &id);
         self.note_ended(core, &id);
         // A rested execution is no longer the wake's turn.
@@ -1177,7 +1214,9 @@ impl WorkBoard {
                 panel: (e.kind == SessionKind::Task)
                     .then(|| crate::task_panel::part_of(&core.store, &e.session_id))
                     .flatten(),
-                started: crate::started::of(&core.store, &core.kernel, e),
+                started: crate::started::of(core, e),
+                last_ms: rec.as_ref().map_or(e.updated_at_ms, last_of),
+                retired: rec.as_ref().is_some_and(|r| r.retired.is_some()),
             },
         );
         self.ensure_forecast(core, &e.id);
@@ -1199,6 +1238,7 @@ impl WorkBoard {
 
 mod seed;
 mod settle;
+mod shelve;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

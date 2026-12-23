@@ -507,6 +507,10 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub started: Option<work::card::Started>,
+    /// Where it is listed: now, or which drawer (issue 166). None: it is told inside something else, or the daemon is older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shelf: Option<work::shelf::Shelf>,
     /// Once it has ended: what was asked, what came of it, what is left for the owner and what it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -719,6 +723,10 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub started: Option<work::card::Started>,
+    /// Where it is listed: now, or which drawer (issue 166). None: it is told inside something else, or the daemon is older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shelf: Option<work::shelf::Shelf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub data: Option<ops::DataMark>,
@@ -757,6 +765,10 @@ pub struct SessionListResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub empty_grace_ms: Option<u64>,
+    /// How many conversations are in each list and drawer, over every one there is and not the page that was read (issue
+    /// 166). Only a read of every session has it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shelves: std::collections::BTreeMap<work::shelf::Shelf, u32>,
 }
 
 /// A file sent with a turn's input (theseus-9g2): a Discord attachment, or
