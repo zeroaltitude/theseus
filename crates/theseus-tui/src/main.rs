@@ -225,7 +225,8 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    if let Some(resume) = args.chat.or_else(|| args.panel.as_ref().map(|_| None)) {
+    let pane = args.panel.as_ref().map(|_| None);
+    if let Some(resume) = args.chat.clone().or(pane) {
         let chat = chat::Args {
             socket: args.socket,
             resume,

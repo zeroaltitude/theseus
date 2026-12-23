@@ -40,7 +40,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: PanelArgs) -> Result<()> {
     crate::cmd::output(json, v, |p: PanelInfo| {
         let width = theseus_client::render::style::terminal_width();
         for l in lines(&p, width) {
-            println!("{l}");
+            println!("{}", l.text);
         }
         Ok(())
     })

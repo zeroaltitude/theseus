@@ -272,7 +272,8 @@ impl Chat {
 
     pub(super) fn pane_leave(&mut self) -> Vec<Effect> {
         let info = self.pane.as_ref().and_then(|p| p.info.as_ref());
-        if let Some((id, lives)) = info.map(|i| (short_id(&i.id), i.ended.is_none())) {
+        let left = info.map(|i| (short_id(&i.id), i.ended.is_none()));
+        if let Some((id, lives)) = left {
             let on = if lives { "the panel goes on · " } else { "" };
             self.say_plain(Sty::Dim, &format!("left · {on}theseus panel {id}"));
         }
@@ -287,11 +288,11 @@ impl Chat {
         let tabs: Vec<(String, PanelRun)> = (p.tabs().into_iter())
             .map(|(r, n)| (r.role.clone(), n.clone()))
             .collect();
+        p.follow = p.follow && tabs.len() < 2;
         if tabs.len() < 2 {
             self.flash("no other role has begun");
             return Vec::new();
         }
-        p.follow = false;
         let at = (tabs.iter())
             .position(|(_, n)| Some(&n.task_id) == shown.as_ref())
             .unwrap_or(0) as isize;

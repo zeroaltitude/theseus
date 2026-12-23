@@ -142,7 +142,7 @@ pub async fn run(args: Args) -> Result<()> {
         .as_deref()
         .map(|p| env::load_history(p, &dir_text))
         .unwrap_or_default();
-    let panel = args.panel;
+    let pane = args.panel.clone();
     let cfg = Cfg {
         shown_dir: env::shown_dir(&dir_text, home.as_deref()),
         branch: env::git_branch(&dir),
@@ -150,12 +150,12 @@ pub async fn run(args: Args) -> Result<()> {
         resume: args.resume,
         start: args.start,
         task: args.task,
-        panel,
+        panel: args.panel,
         color: style::color_wanted(),
         history,
         history_path,
         // A panel's pane is no look of the owner's: it moves no mark.
-        seen_path: theseus_client::seen::Seen::default_path().filter(|_| panel.is_none()),
+        seen_path: theseus_client::seen::Seen::default_path().filter(|_| pane.is_none()),
     };
     let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
     let mut chat = Chat::new(cfg, theseus_protocol::now_unix_ms());
