@@ -195,4 +195,5 @@ The four points the design left open are settled so: one role's stream fills the
 as seen; it is reachable for an ended panel too; and it names no key that would act.
 
 **What started what** (web). A task that a conversation or another task started stands under it, on the board and in the list, with a line
-that ties them (`ops/family.ts`); a family folds with its head and shows whole when anything in it waits for him.
+that ties them (`ops/family.ts`): what started them leads, with how they stand and what they cost together. Nothing in a family is
+folded away.

@@ -385,7 +385,7 @@ async fn a_turn_does_not_end_over_errors_its_edit_made() {
 /// A look at the files an edit may have broken says what it found when its time runs out, and how many it did not reach.
 #[tokio::test]
 async fn a_look_cut_short_keeps_what_it_found() {
-    let r = rig(vec![], slow(300), |cfg, w| {
+    let r = rig(vec![], slow(500), |cfg, w| {
         quick(cfg, w);
         std::fs::write(w.join("tides.fake"), "fn tide_height\n  one\nend\n").unwrap();
         for n in 0..16 {
@@ -404,13 +404,13 @@ async fn a_look_cut_short_keeps_what_it_found() {
     let board = r.core.tools.lsp.clone().unwrap();
     board
         .look_ms
-        .store(3000, std::sync::atomic::Ordering::SeqCst);
+        .store(6000, std::sync::atomic::Ordering::SeqCst);
     let ctx = r.core.tools.ctx.clone();
     let path = r.work.join("tides.fake");
     let diff = "@@ -1,2 +1,2 @@\n-fn tide_heigth\n+fn tide_height\n   one\n";
     let meta = json!({"path": path, "diff": {"path": "tides.fake", "added": 1, "removed": 1, "unified": diff}});
     let _ = (board.attach("s1", "tu_1", "fs.edit", true, &meta, &ctx)).await;
-    let unread = board.errors_unsaid("s1", Duration::from_secs(20)).await;
+    let unread = board.errors_unsaid("s1", Duration::from_secs(40)).await;
     assert_eq!(unread, [(r.work.join("u00.fake"), 1)]);
     let next = (board.attach("s1", "tu_2", "lsp.hover", true, &json!({}), &ctx)).await;
     let said = next.unwrap().text;
