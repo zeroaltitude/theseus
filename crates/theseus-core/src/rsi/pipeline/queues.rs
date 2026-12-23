@@ -79,6 +79,17 @@ pub(crate) struct Queues {
     pub tasks: Vec<TaskRecord>,
 }
 
+/// Whether the row ends its branch, held by no one: it joined main, both questions of it are settled where the root is
+/// somebody else's (issue 160), or the owner's retry found it on main, joined by hand (`join::joining`).
+fn over(kind: &str, d: &Value) -> bool {
+    match kind {
+        "self.joined" => true,
+        "self.contributed" => d["done"] == true,
+        "self.join.stopped" => d["numbers"]["by_hand"] == true,
+        _ => false,
+    }
+}
+
 /// A green branch, as its row says it.
 struct Green {
     item: String,
@@ -247,13 +258,7 @@ impl Seen {
                         false => verdicts.insert(key, (s(d, "verdict"), why)),
                     };
                 }
-                "self.joined" => joined.push(s(d, "branch")),
-                "self.contributed" if d["done"] == true => joined.push(s(d, "branch")),
-                // The owner's retry closed a head already on main as joined by hand
-                // (`join::joining`): it is done, held by no one.
-                "self.join.stopped" if d["numbers"]["by_hand"] == true => {
-                    joined.push(s(d, "branch"));
-                }
+                kind if over(kind, d) => joined.push(s(d, "branch")),
                 // A conflict with main is no one's hold and no queue's: this head
                 // is never joined, and the item is built again (theseus-o1h3f.6).
                 "self.join.stopped" if d["numbers"]["conflict"] == true => {

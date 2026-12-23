@@ -116,9 +116,32 @@ impl Made {
     }
 }
 
+/// What theseusd's own flags name, as every command of its takes them.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Named<'a> {
+    pub config: Option<&'a str>,
+    pub token_file: Option<&'a str>,
+    pub state_dir: Option<&'a Path>,
+    pub socket: Option<&'a Path>,
+}
+
+impl Named<'_> {
+    /// The config as this daemon would hold it: the flags over the file.
+    fn over(&self, mut cfg: Config) -> Config {
+        if let Some(d) = self.state_dir {
+            cfg.server.state_dir = d.display().to_string();
+        }
+        if let Some(s) = self.socket {
+            cfg.server.socket = s.display().to_string();
+        }
+        cfg
+    }
+}
+
 /// Everything a run works from.
 struct Setup<'a> {
     args: &'a SelfSetupArgs,
+    named: Named<'a>,
     config: PathBuf,
     text: String,
     cfg: Config,
@@ -196,7 +219,7 @@ impl Found {
 }
 
 /// The program: its exit status is 0 done (or nothing to do), 2 stopped, 3 something is the person's to do.
-pub fn main(args: &SelfSetupArgs, config: Option<&str>, token_file: Option<&str>) -> ! {
+pub fn main(args: &SelfSetupArgs, named: &Named<'_>) -> ! {
     use std::io::IsTerminal as _;
     let mut ask = Terminal {
         asks: !args.yes && !args.long_parts && std::io::stdin().is_terminal(),
@@ -205,7 +228,7 @@ pub fn main(args: &SelfSetupArgs, config: Option<&str>, token_file: Option<&str>
         .enable_all()
         .build()
         .map_err(anyhow::Error::from)
-        .and_then(|rt| rt.block_on(run(args, config, token_file, &mut ask)));
+        .and_then(|rt| rt.block_on(run(args, named, &mut ask)));
     match done {
         Ok(code) => std::process::exit(code),
         Err(e) => {
@@ -216,13 +239,8 @@ pub fn main(args: &SelfSetupArgs, config: Option<&str>, token_file: Option<&str>
 }
 
 /// The whole setup.
-pub async fn run(
-    args: &SelfSetupArgs,
-    config: Option<&str>,
-    token_file: Option<&str>,
-    ask: &mut dyn Ask,
-) -> Result<i32> {
-    let mut s = Setup::open(args, config, token_file)?;
+pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
+    let mut s = Setup::open(args, *named)?;
     if args.remove {
         return steps::remove(&mut s, ask).await;
     }
@@ -312,12 +330,8 @@ fn vault_of(cfg: &Config) -> Option<String> {
 }
 
 impl<'a> Setup<'a> {
-    fn open(
-        args: &'a SelfSetupArgs,
-        config: Option<&str>,
-        token_file: Option<&str>,
-    ) -> Result<Self> {
-        let found = theseus_core::config::find_config(config);
+    fn open(args: &'a SelfSetupArgs, flags: Named<'a>) -> Result<Self> {
+        let found = theseus_core::config::find_config(flags.config);
         let named = found
             .source()
             .context("Theseus has no config yet: run `theseus init` first")?;
@@ -332,6 +346,7 @@ impl<'a> Setup<'a> {
             .with_context(|| format!("reading {}", config.display()))?;
         let (cfg, _) =
             Config::parse(&text).with_context(|| format!("loading {}", config.display()))?;
+        let cfg = flags.over(cfg);
         let state = cfg.state_dir();
         let made = Made::read(&state);
         let root = args
@@ -351,13 +366,15 @@ impl<'a> Setup<'a> {
             true => dir,
             false => std::env::current_dir()?.join(dir),
         };
-        let token = token_file
+        let token = flags
+            .token_file
             .map(str::to_string)
             .or_else(|| std::env::var("THESEUS_OP_TOKEN_FILE").ok());
         let op = OpReader::from_env(token.as_deref())
             .unwrap_or_else(|e| OpReader::absent(format!("{e:#}")));
         Ok(Self {
             args,
+            named: flags,
             config,
             text,
             cfg,

@@ -33,7 +33,7 @@ fn of_the_ledger(m: &Meta) -> bool {
 /// The issue's title and text.
 fn words(m: &Meta) -> (String, String) {
     let yes = |b: bool| if b { "yes" } else { "no" };
-    let commit = crate::build().commit.clone().unwrap_or_default();
+    let commit = crate::build().commit.unwrap_or_default();
     let day = crate::arrangement::utc(m.last_ms);
     let text = format!(
         "Theseus saw this fault in its own work.\n\n\

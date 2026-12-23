@@ -182,7 +182,7 @@ impl State {
                 let found = self
                     .pulls
                     .iter()
-                    .find(|p| p["number"].to_string() == *number);
+                    .find(|p| number.parse() == Ok(p["number"].as_u64().unwrap_or(0)));
                 match found {
                     Some(p) => (200, String::new(), p.clone()),
                     None => no(404, "Not Found"),

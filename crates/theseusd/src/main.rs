@@ -280,7 +280,13 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args),
         Some(Cmd::SelfSetup(args)) => {
-            self_setup::main(args, cli.config.as_deref(), cli.op_token_file.as_deref())
+            let named = self_setup::Named {
+                config: cli.config.as_deref(),
+                token_file: cli.op_token_file.as_deref(),
+                state_dir: cli.state_dir.as_deref(),
+                socket: cli.socket.as_deref(),
+            };
+            self_setup::main(args, &named)
         }
         _ => {}
     }

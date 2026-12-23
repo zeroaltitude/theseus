@@ -61,6 +61,8 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | Self-join keel card | `rsi/join/joining.rs` `keel_card` | a reviewed branch touches the hard keel | DM, `self_join` | Decision |
 | Self-join merge keel | `rsi/join/joining.rs` `merge_keel_card` | main's keel guard stopped the merge | DM, `self_join` | Decision |
 | Self-join unsigned | `rsi/join/joining.rs` `unsigned_card` | no `user.signingkey` in `[self] repo` | DM, `self_join` | Action |
+| Contributed change | `rsi/join/contribute/mod.rs` `contribute_tell` | a self change was sent, stays here and why, was accepted or declined, or left the build in use (issue 160) | DM, `self_join` | FYI |
+| Self-improvement setup | `rsi/join/contribute/chat.rs` `self_setup_go` | the long parts of `self setup` ended | DM, `self_join` | FYI, or Action when it stopped |
 | Keel stop | `rsi/pr.rs` `keel_text` | the keel guard stopped a self branch's push | DM, `self_keel` | Decision |
 | Revert held | `rsi/revert/doing.rs` `held_text` | an automatic revert stopped at a phase | DM, `self_join` | Action |
 | Reverted | `rsi/revert/doing.rs` `reverted_text` | a signal turned red within the revert window | DM, `self_join` | Alert |

@@ -562,9 +562,7 @@ impl Core {
         if g != Gate::Allowed {
             return Ok(pass);
         }
-        // A machine that builds nothing: a fault at a time is offered to the root (issue 160).
-        if self.cfg.contribute.only_report {
-            self.contribute_report().await?;
+        if self.contribute_first().await? {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
@@ -574,8 +572,6 @@ impl Core {
         let Some(seen) = blocking(move || seen(&store)).await? else {
             return Ok(pass);
         };
-        self.contribute_follow(theseus_protocol::now_unix_ms())
-            .await?;
         let place = self.tools.self_pr.place(&repo);
         let model = self
             .runner

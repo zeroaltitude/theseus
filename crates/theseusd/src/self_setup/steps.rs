@@ -519,7 +519,7 @@ impl Setup<'_> {
                 None => self.made.settings.push(w),
             }
         }
-        (self.text, self.cfg) = (text, cfg);
+        (self.text, self.cfg) = (text, self.named.over(cfg));
         self.made.write(&self.state)
     }
 }

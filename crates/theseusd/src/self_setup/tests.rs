@@ -77,6 +77,13 @@ impl Yard {
         Self { dir, hub, config }
     }
 
+    fn named(&self) -> Named<'_> {
+        Named {
+            config: self.config.to_str(),
+            ..Default::default()
+        }
+    }
+
     fn args(&self) -> SelfSetupArgs {
         SelfSetupArgs {
             root: Some("ship/yard".into()),
@@ -100,14 +107,14 @@ impl Yard {
             answers: answers.to_vec(),
             ..Default::default()
         };
-        let code = run(args, self.config.to_str(), None, &mut p).await.unwrap();
+        let code = run(args, &self.named(), &mut p).await.unwrap();
         (code, p)
     }
 
     /// Do the parts a test machine can, with what a look found.
     async fn parts(&self, args: &SelfSetupArgs, parts: &[Part]) -> Person {
         let mut p = Person::default();
-        let mut s = Setup::open(args, self.config.to_str(), None).unwrap();
+        let mut s = Setup::open(args, self.named()).unwrap();
         let mut f = Found::default();
         s.look_at_github(&mut f, false).await.unwrap();
         f.todo = parts.to_vec();
@@ -189,7 +196,7 @@ async fn what_it_makes_is_found_again_and_taken_away() {
     assert!(!made.contains(KEY));
 
     // A second look has only Rust (where this machine lacks it) and the proof left.
-    let s = Setup::open(&args, y.config.to_str(), None).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
     let at = Machine {
         cores: 8,
         memory_gb: 64,
@@ -304,7 +311,7 @@ async fn the_key_is_never_put_where_others_read_it() {
         key: Some("env:GITHUB_TOKEN".into()),
         ..y.args()
     };
-    let s = Setup::open(&s, y.config.to_str(), None).unwrap();
+    let s = Setup::open(&s, y.named()).unwrap();
     let mut f = Found::default();
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
@@ -318,7 +325,7 @@ async fn the_key_is_never_put_where_others_read_it() {
 
     y.hub.st().scopes = Some("repo, delete_repo".into());
     let args = y.args();
-    let s = Setup::open(&args, y.config.to_str(), None).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
     let mut f = Found::default();
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
@@ -334,7 +341,7 @@ async fn the_key_is_never_put_where_others_read_it() {
         key: None,
         ..y.args()
     };
-    let mut s = Setup::open(&args, y.config.to_str(), None).unwrap();
+    let mut s = Setup::open(&args, y.named()).unwrap();
     let mut p = Person {
         answers: vec![KEY],
         ..Default::default()
@@ -362,7 +369,7 @@ async fn what_is_in_the_way_is_not_touched() {
         dir: Some(dir.clone()),
         ..y.args()
     };
-    let s = Setup::open(&args, y.config.to_str(), None).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
     let f = s
         .look(
             false,

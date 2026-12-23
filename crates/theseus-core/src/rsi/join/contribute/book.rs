@@ -144,11 +144,7 @@ pub fn answer(store: &Store, question: &str) -> Result<Option<Said>> {
 }
 
 pub fn answer_row(question: &str, said: Said) -> Result<NewRecord> {
-    Ok(NewRecord::json(
-        kinds::META,
-        Some(&format!("{ANSWER}{question}")),
-        &said,
-    )?)
+    NewRecord::json(kinds::META, Some(&format!("{ANSWER}{question}")), &said)
 }
 
 /// The standing yes a card's third button gave: for one root and one fork, and the steps that card named.
@@ -170,7 +166,7 @@ impl Always {
     }
 
     pub fn row(&self) -> Result<NewRecord> {
-        Ok(NewRecord::json(kinds::META, Some(ALWAYS), self)?)
+        NewRecord::json(kinds::META, Some(ALWAYS), self)
     }
 
     /// Whether it covers sending as `login` from `fork` to `root`, with a pull request when `propose`.

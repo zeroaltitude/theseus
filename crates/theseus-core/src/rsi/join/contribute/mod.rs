@@ -104,9 +104,16 @@ struct Signed {
 }
 
 impl Core {
-    /// Whether changes go to a fork, and not to the root's main.
-    pub(crate) fn contributes(&self) -> bool {
-        self.cfg.contribute.ladder().is_some()
+    /// What a pass does before it looks at any change: where nothing is built, a fault at a time is offered to the
+    /// root, and that is the whole pass (true); else the open pull requests are followed.
+    pub(super) async fn contribute_first(self: &Arc<Self>) -> Result<bool> {
+        if self.cfg.contribute.only_report {
+            self.contribute_report().await?;
+            return Ok(true);
+        }
+        self.contribute_follow(theseus_protocol::now_unix_ms())
+            .await?;
+        Ok(false)
     }
 
     /// GitHub with the person's key, and the account it is; or why not, in words that hold nothing of the key.
