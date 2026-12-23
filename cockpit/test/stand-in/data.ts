@@ -127,10 +127,10 @@ export function made(now: number): Made {
   w.record('nextmonth', 'Make next month’s page on the twentieth', { parent: renew, old: 5 * DAY, deps: ['tsk_proof'] })
   w.record('clockchange', 'Say what happens when the clocks change', { parent: renew, state: 'proposed', old: 3 * DAY })
   for (const [k, t, d, c] of [['review3', 'Weekly review: a tide table anyone can read', 1.2, 0.21], ['review2', 'Weekly review: a tide table anyone can read', 8.2, 0.24]] as const) {
-    w.task(k, t, { state: 'complete', cost: c, ago: d * DAY, took: 3 * MIN, by: 'theseus', reviewed: d > 2, card: { outcome: d > 2 ? 'The numbers are settled; the drawing begins.' : 'The page has its shape. The paper waits for a choice.', changed: 'Nothing: it only read' } })
+    w.task(k, t, { state: 'complete', cost: c, ago: d * DAY, took: 3 * MIN, by: 'theseus', reviewed: d > 2, record: { project: tide }, card: { outcome: d > 2 ? 'The numbers are settled; the drawing begins.' : 'The page has its shape. The paper waits for a choice.', changed: 'Nothing: it only read' } })
     w.involve(tide, `ses_${k}`, 'weekly review')
   }
-  w.task('gauge', 'Read the old gauge book for storm heights', { state: 'complete', cost: 0.73, ago: 30 * HOUR, took: 22 * MIN, by: 'agent', agent: 'claude', card: { asked: 'Which storms went over the wall, and by how much?', outcome: 'Four in sixty years. The highest was 71 centimetres over.', left: 'Say if the page should carry a storm line.', changed: 'A list of four dates' } })
+  w.task('gauge', 'Read the old gauge book for storm heights', { state: 'complete', cost: 0.73, ago: 30 * HOUR, took: 22 * MIN, by: 'agent', agent: 'claude', record: { project: tide }, card: { asked: 'Which storms went over the wall, and by how much?', outcome: 'Four in sixty years. The highest was 71 centimetres over.', left: 'Say if the page should carry a storm line.', changed: 'A list of four dates' } })
   w.involve(tide, 'ses_gauge', 'started for it')
 
   // ---- shore birds, late

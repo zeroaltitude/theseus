@@ -191,7 +191,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
   'simple.work.feed': e(
     'Keep in sight what goes on in every project while you read one of them.',
-    'The first list is the tasks at work now; the second is what finished last, newest first, with its report\u2019s first line. Each row names its project.',
+    'The first list is the tasks at work now. The next dates are the ones the projects themselves carry, the soonest first and amber when passed; they are dates, not a judgement of what is ready. Last is what finished most recently, with its report\u2019s first line.',
     'On a very wide screen there is room to see something finish without leaving what you are reading.'),
   // ---- the simple pages (src/simple): Ops, a long-horizon task (also drawn on the Ship's Operations page)
   'simple.ops.horizon': e(

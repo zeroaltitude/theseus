@@ -1,18 +1,22 @@
 // The Work page's second column when it is not a project: the finished work as cards that answer without being opened,
 // what waits for the owner, the work in no project, and what a search found. And the last column of a very wide screen.
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { ArrowLeft, CircleCheck, FolderKanban, Search } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
+import { cn, monthDay } from '@/lib/format'
+import { lead, named, standing } from '@/lib/panel'
 import { usePref } from '@/lib/usePref'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, isOver, nameOf, STAND_WORDS, starterLine, type Book, type Entry } from './model'
+import { byDay, datesOf, dayWords, isOver, nameOf, panelsOnce, STAND_WORDS, starterLine, type Book, type Entry } from './model'
+import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
-import { Answers, cardOf, Empty, Mark, Money, More, Ring, When } from './parts'
-import { named } from '@/lib/panel'
+import { Answers, cardOf, Empty, Mark, Money, More, Ring, RoundBars, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
 const where = (e: Entry, projects: readonly ProjectInfo[]) => projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : 'in no project')
+/** The chosen one is this, or a role of the panel this stands for. */
+const holds = (e: Entry, book: Book, sel: string | null) => sel != null && (e.id === sel || (book.panelOf.has(e.id) && book.panelOf.get(e.id) === book.panelOf.get(sel)))
 const panelName = (e: Entry) => named({ title: e.title, panel: e.view?.panel ?? e.task?.panel }).panel
 
 function Shell({ onBack, icon, title, n, extra, children }: { onBack: () => void; icon: ReactNode; title: string; n: number; extra?: ReactNode; children: ReactNode }) {
@@ -25,10 +29,11 @@ function Shell({ onBack, icon, title, n, extra, children }: { onBack: () => void
 
 /** Finished work, by the day it ended or was last touched. What the daemon has marked reviewed can be left out; of the
  *  rest the page claims nothing. */
-export function Finished({ list, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
+export function Finished({ list, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
-  const marked = list.filter((e) => e.reviewedMs != null).length
-  const shown = hide === 'yes' ? list.filter((e) => e.reviewedMs == null) : list
+  const all = useMemo(() => panelsOnce(list, book), [list, book])
+  const marked = all.filter((e) => e.reviewedMs != null).length
+  const shown = hide === 'yes' ? all.filter((e) => e.reviewedMs == null) : all
   const spans = byDay(shown, now)
   return (
     <Shell onBack={onBack} icon={<CircleCheck size={14} />} title="Finished" n={shown.length}
@@ -37,21 +42,22 @@ export function Finished({ list, projects, now, sel, onPick, onBack }: Common & 
       {spans.map((s) => (
         <section key={s.label} className="wk-span" aria-label={s.label}>
           <h3 className="simple-eyebrow">{s.label} <span className="num">{s.entries.length}</span></h3>
-          <div className="wk-cards"><More list={s.entries} first={24} what="more finished" draw={(e) => <Card key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />} /></div>
+          <div className="wk-cards"><More list={s.entries} first={24} what="more finished" draw={(e) => <Card key={e.id} e={e} panel={book.panelOf.get(e.id)} at={where(e, projects)} now={now} current={holds(e, book, sel)} onPick={onPick} />} /></div>
         </section>
       ))}
     </Shell>
   )
 }
 
-function Card({ e, at, now, current, onPick }: { e: Entry; at: string; now: number; current: boolean; onPick: (id: string) => void }) {
+/** A finished piece of work; a panel is one card, told by its newest finished role, with a bar for each round of each. */
+function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf | undefined; at: string; now: number; current: boolean; onPick: (id: string) => void }) {
   const card = cardOf(e)
-  const panel = panelName(e)
   return (
     <button type="button" className="wk-card" data-id={e.id} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
-      <span className="wk-card-t"><Mark stand={e.stand} size={16} /><b>{nameOf(e)}{panel && <span> · {panel}</span>}</b></span>
+      <span className="wk-card-t"><Mark stand={e.stand} size={16} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
+      {panel && <span className="wk-card-p" title={standing(panel)}>{panel.roles.map((r) => <span key={r.role}>{lead(r.role, 1)}<i aria-hidden><RoundBars r={r} /></i></span>)}</span>}
       {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'An item, with no task of its own.' : 'It left no report.')}</span>}
-      <span className="wk-card-f"><span className="truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={e.costUsd} /></span>
+      <span className="wk-card-f"><span className="truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
     </button>
   )
 }
@@ -95,14 +101,27 @@ export function Found({ q, found, projects, now, sel, onPick, onBack, onProject 
   )
 }
 
-/** The last column of a very wide screen: what works now and what finished last, over every project. */
-export function Feed({ working, finished, projects, now, sel, onPick }: { working: readonly Entry[]; finished: readonly Entry[]; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void }) {
+/** The last column of a very wide screen: what works now, the next dates and what finished last, over every project. */
+export function Feed({ working, finished, projects, now, sel, onPick, onProject }: { working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
+  const dates = datesOf(projects)
+  const line = (e: Entry) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
   return (
     <Panel help="simple.work.feed" title="Across every project" className="sf-fill" bodyClassName="sf-scroll wk-feed" actions={<FullWidth id="feed" />}>
       <h3 className="simple-eyebrow">Working now <span className="num">{working.length}</span></h3>
-      {working.length ? <div className="wk-lines"><More list={working} first={12} what="more" draw={(e) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />} /></div> : <p className="wk-quiet">Nothing is running.</p>}
-      <h3 className="simple-eyebrow">Finished last</h3>
-      {finished.length ? <div className="wk-lines"><More list={finished} first={20} what="more" draw={(e) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />} /></div> : <p className="wk-quiet">Nothing has finished yet.</p>}
+      {working.length ? <div className="wk-lines"><More list={working} first={8} what="more" draw={line} /></div> : <p className="wk-quiet">Nothing is running.</p>}
+      {dates.length > 0 && <>
+        <h3 className="simple-eyebrow">Next dates</h3>
+        <div className="wk-lines"><More list={dates} first={8} what="more" draw={(d) => (
+          <button key={d.id} type="button" className="simple-row wk-date" onClick={() => onProject(d.id)}>
+            <time dateTime={new Date(d.at).toISOString()} data-late={d.at < now ? '' : undefined}>{monthDay(d.at)}</time>
+            <span className="min-w-0 flex-1"><span className="simple-row-title block">{d.what ?? d.title}</span><span className="simple-row-sub block"><span className={cn(d.at < now && 'text-wait')}>{dayWords(d.at, now)}</span> · {d.title}</span></span>
+          </button>
+        )} /></div>
+      </>}
+      {finished && <>
+        <h3 className="simple-eyebrow">Finished last</h3>
+        {finished.length ? <div className="wk-lines"><More list={finished} first={20} what="more" draw={line} /></div> : <p className="wk-quiet">Nothing has finished yet.</p>}
+      </>}
     </Panel>
   )
 }

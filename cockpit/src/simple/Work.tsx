@@ -18,7 +18,7 @@ import { Panel } from '@/components/ui'
 import { Page, Stat } from './kit'
 import { Col, Columns } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
-import { bookOf, finishedOf, looseOf, overAt, searchBook, waitingOf, workingOf } from './work/model'
+import { bookOf, finishedOf, looseOf, overAt, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
@@ -70,8 +70,8 @@ export default function SimpleWork() {
   const waiting = useMemo(() => waitingOf(book), [book])
   const working = useMemo(() => workingOf(book), [book])
   const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
-  const unmarked = useMemo(() => finished.filter((e) => e.reviewedMs == null), [finished])
-  const lately = finished.filter((e) => overAt(e).at > now - WEEK).length
+  const unmarked = useMemo(() => panelsOnce(finished, book).filter((e) => e.reviewedMs == null), [finished, book])
+  const lately = panelsOnce(finished, book).filter((e) => overAt(e).at > now - WEEK).length
   const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'loose' ? loose : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
@@ -145,7 +145,7 @@ export default function SimpleWork() {
           <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
-        {feed && <Col id="feed" name="Across every project"><Feed working={working} finished={unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed working={working} finished={view === 'finished' && !searching ? undefined : unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
       </Columns>
     </Page>
   )

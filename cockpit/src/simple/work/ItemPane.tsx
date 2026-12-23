@@ -9,9 +9,9 @@ import { ago, clock, cn, monthDay, short, usd } from '@/lib/format'
 import { lead, standing } from '@/lib/panel'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { dayWords, isOver, nameOf, STAND_WORDS, starterLine, type Book, type Entry } from './model'
+import { dayWords, isOver, nameOf, STAND_WORDS, starterFact, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
-import { Answers, cardOf, Empty, Mark, Money, More, Section, toneOf, When } from './parts'
+import { Answers, cardOf, Empty, Mark, Money, More, RoundBars, roundTone, Section, toneOf, When } from './parts'
 
 export const opsHref = (id: string): string => `/?sel=${encodeURIComponent(id)}`
 
@@ -96,7 +96,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
       <div className="wk-body-b">
         <Section name="Facts">
           <dl className="wk-facts">
-            <Fact k="Who started it">{sentence(starterLine(e))}</Fact>
+            <Fact k="Who started it">{starterFact(e)}</Fact>
             {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner}</Fact>}
             {e.startedMs ? <Fact k={e.task ? 'Started' : 'Written down'}>{stamp(e.startedMs)}</Fact> : null}
             {e.endedMs != null ? <Fact k="Ended">{stamp(e.endedMs)}</Fact> : <Fact k="Last update">{stamp(e.updatedMs)}</Fact>}
@@ -107,7 +107,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             <Fact k="Id"><span className="num wk-id" title={e.id}>{short(e.id)}</span></Fact>
           </dl>
         </Section>
-        {r && <Section name="Evidence on its record" note={history.length ? undefined : 'none yet'}>
+        {history.length > 0 && <Section name="Evidence on its record">
           <ol className="wk-hist"><More list={history} first={8} what="earlier" draw={(h, i) => <li key={i}><time className="num" dateTime={new Date(h.at_ms).toISOString()} title={`${monthDay(h.at_ms)}, ${clock(h.at_ms)}`}>{monthDay(h.at_ms)}</time><span>{h.note || h.identity}</span></li>} /></ol>
         </Section>}
       </div>
@@ -116,7 +116,6 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
 }
 
 const stamp = (at: number) => `${monthDay(at)}, ${clock(at).slice(0, 5)}`
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const Fact = ({ k, tone, children }: { k: string; tone?: string; children: ReactNode }) => <div><dt>{k}</dt><dd style={tone ? { color: `var(--color-${tone})` } : undefined}>{children}</dd></div>
 
 /** Another piece of work, named here. */
@@ -146,7 +145,6 @@ function Words({ text, lines }: { text: string; lines: number }) {
 function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: string) => void }) {
   const role = p.roles.find((r) => [r.newest, ...r.earlier].some((t) => t.id === at)) ?? p.roles[0]
   const rounds = [role.newest, ...role.earlier]
-  const bar = (e: Entry) => (e.task?.panel?.passed === false || e.stand === 'failed' ? 'fault' : e.stand === 'needs' ? 'wait' : e.stand === 'working' ? 'live' : isOver(e.stand) ? 'ok' : 'idle')
   return (
     <section className="wk-pan" aria-label={`The panel ${p.title}`}>
       <header><Layers size={14} aria-hidden /><b>{p.title}</b><span className={cn('wk-pan-s', p.state === 'needs_you' && 'text-wait')}>{standing(p)}</span><Money v={p.spentUsd} className="ml-auto" /></header>
@@ -157,14 +155,14 @@ function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: stri
             <button key={r.role} type="button" aria-pressed={r === role} onClick={() => onPick(e.id)}>
               <b>{lead(r.role, 1)}</b>
               <span>{e.task?.panel?.verdict ?? STAND_WORDS[e.stand].toLowerCase()}</span>
-              <i aria-hidden>{[...r.earlier].reverse().concat(r.newest).map((t) => <u key={t.id} style={{ background: `var(--color-${bar(t.entry)})` }} />)}</i>
+              <i aria-hidden><RoundBars r={r} /></i>
             </button>
           )
         })}
       </div>
       {rounds.length > 1 && <div className="wk-rounds">{rounds.map((t) => (
         <button key={t.id} type="button" className="wk-ref" aria-current={t.id === at ? 'true' : undefined} onClick={() => onPick(t.id)}>
-          {t.entry.task?.panel?.passed === false ? <X size={14} aria-hidden style={{ color: 'var(--color-fault)' }} /> : <Check size={14} aria-hidden style={{ color: `var(--color-${bar(t.entry)})` }} />}
+          {t.entry.task?.panel?.passed === false ? <X size={14} aria-hidden style={{ color: 'var(--color-fault)' }} /> : <Check size={14} aria-hidden style={{ color: `var(--color-${roundTone(t.entry)})` }} />}
           <span className="wk-row-t"><span>Round {t.panel?.round ?? 1}</span>{t.entry.line && <span className="wk-row-s">{t.entry.line}</span>}</span><Money v={t.entry.costUsd} className="wk-row-c" />
         </button>
       ))}</div>}

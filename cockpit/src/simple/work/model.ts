@@ -21,6 +21,9 @@ export const STARTER_WORDS: Readonly<Record<Starter, string>> = {
 export const starterLine = (e: Pick<Entry, 'starter' | 'agent'>): string =>
   e.starter === 'theseus' ? 'marked as started by Theseus' : e.starter === 'unknown' ? 'who started it is not known' : e.starter === 'agent' && e.agent ? `started by an agent (${e.agent})` : `started by ${STARTER_WORDS[e.starter].toLowerCase()}`
 
+/** The same as a fact's value. */
+export const starterFact = (e: Pick<Entry, 'starter' | 'agent'>): string => (e.starter === 'theseus' ? 'Theseus, by its mark' : e.starter === 'agent' && e.agent ? `An agent (${e.agent})` : STARTER_WORDS[e.starter])
+
 export interface Entry {
   /** What the address and the Ops page call it: a task's session (`ses_…`), else its record (`tsk_…`). */
   id: string
@@ -147,6 +150,18 @@ export const overAt = (e: Entry): { at: number; ended: boolean } => (e.endedMs !
 /** Finished work, the newest first by its end where it has one, else by its last update; a role goes with its panel. */
 export const finishedOf = (b: Book): Entry[] => b.entries.filter((e) => isOver(e.stand)).sort((x, y) => overAt(y).at - overAt(x).at || (x.id < y.id ? -1 : 1))
 
+/** A panel once: of its roles in `list`, only the first (the newest) stands for it. */
+export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
+  const seen = new Set<string>()
+  return list.filter((e) => {
+    const p = b.panelOf.get(e.id)
+    if (!p) return true
+    if (seen.has(p.id)) return false
+    seen.add(p.id)
+    return true
+  })
+}
+
 export const waitingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'needs').sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working')
@@ -169,6 +184,11 @@ export function byDay(list: readonly Entry[], now: number): Span[] {
   for (const e of list) out[edges.findIndex(([, from]) => overAt(e).at >= from)].entries.push(e)
   return out.filter((s) => s.entries.length > 0)
 }
+
+/** The open projects' next dates, the soonest first: dates the projects carry, never a guess at what is ready. */
+export const datesOf = (projects: readonly ProjectInfo[]): Array<{ id: string; title: string; what?: string; at: number }> =>
+  projects.filter((p) => !['done', 'failed', 'abandoned'].includes(p.state) && p.progress.next_due_ms != null)
+    .map((p) => ({ id: p.id, title: p.title, what: p.next_title, at: p.progress.next_due_ms! })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
 
 // ---------------------------------------------------------------- the search
 

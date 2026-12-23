@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
 import type { TaskCard } from '@protocol'
 import { ago, clock, cn, monthDay, usd } from '@/lib/format'
-import { overAt, STAND_WORDS, type Entry, type Stand } from './model'
+import { isOver, overAt, STAND_WORDS, type Entry, type Stand } from './model'
+import type { Panel } from './outline'
 
 /** Each state's shape and tone: the shape always goes with the colour. */
 const LOOK: Readonly<Record<Stand, { Icon: LucideIcon; tone: string }>> = {
@@ -68,6 +69,11 @@ export function Answers({ c, large }: { c: TaskCard; large?: boolean }) {
     </dl>
   )
 }
+
+/** A round of a role, as a colour: a check that did not pass is a fault though its task is done. */
+export const roundTone = (e: Entry): string => (e.task?.panel?.passed === false || e.stand === 'failed' ? 'fault' : e.stand === 'needs' ? 'wait' : e.stand === 'working' ? 'live' : isOver(e.stand) ? 'ok' : 'idle')
+/** A bar for each round of a role, the first on the left. */
+export const RoundBars = ({ r }: { r: Panel['roles'][number] }) => <>{[...r.earlier].reverse().concat(r.newest).map((t) => <u key={t.id} style={{ background: `var(--color-${roundTone(t.entry)})` }} />)}</>
 
 /** Its report's first line, where the daemon wrote no card for it. */
 export const cardOf = (e: Entry): TaskCard | undefined => e.view?.card ?? e.task?.card

@@ -68,14 +68,13 @@ function ProjectRow({ p, now, current, onPick }: { p: ProjectInfo; now: number; 
     <button type="button" className="simple-row wk-project" data-over={over ? '' : undefined} aria-current={current ? 'true' : undefined} onClick={() => onPick(p.id)} title={p.objective || undefined}>
       <Ring done={done} total={total} over={p.state === 'done'} />
       <span className="min-w-0 flex-1">
-        <span className="wk-project-t">{p.title}</span>
+        <span className="wk-project-t"><span>{p.title}</span>{running > 0 && <span className="wk-running" title={`${running} ${running === 1 ? 'task is' : 'tasks are'} still going in it`}><i aria-hidden />{running}<span className="sr-only"> still going</span></span>}</span>
         <span className="wk-project-s">
           {over ? <span>{p.state === 'done' ? 'finished' : 'dropped'}</span>
             : due != null ? <span className={cn('truncate', late && 'text-wait')}>{late ? `A date ${dayWords(due, now)}` : `Next date ${monthDay(due)}`}</span> : <span>No date set</span>}
           <span className="num ml-auto shrink-0">{done}/{total}</span>
         </span>
       </span>
-      {running > 0 && <span className="wk-running" title={`${running} ${running === 1 ? 'task is' : 'tasks are'} still going in it`}><i aria-hidden />{running}</span>}
     </button>
   )
 }
