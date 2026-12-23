@@ -1,0 +1,19 @@
+/* The look of a kind (`lib/kinds.ts`). An element with `data-kind` has its kind's colour as `--kind`, for the page's
+   mode. The tile is a pale square of it with the shape in full strength. */
+[data-kind] { --kind: var(--kn); }
+html.light [data-kind] { --kind: var(--kd); }
+.kind-tile { display: inline-grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 6px; color: var(--kind); background: color-mix(in srgb, var(--kind) 14%, transparent); }
+.kind-tile > svg { width: 13px; height: 13px; }
+.kind-tile[data-kind="subtask"] { width: 18px; height: 18px; border-radius: 5px; }
+.kind-tile[data-kind="subtask"] > svg { width: 11px; height: 11px; }
+.kind-tile[data-kind="run"] > svg { width: 11px; height: 11px; fill: currentColor; }
+.kind-tile[data-size="s"] { width: 16px; height: 16px; border-radius: 4.5px; }
+.kind-tile[data-size="s"] > svg { width: 10px; height: 10px; }
+.kind-tile[data-size="l"] { width: 30px; height: 30px; border-radius: 9px; }
+.kind-tile[data-size="l"] > svg { width: 17px; height: 17px; }
+.kind-word { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--color-ink-faint); }
+.kind-word b { font-weight: 600; color: var(--color-ink-dim); }
+.kind-legend { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-line); }
+.kind-legend > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; align-items: start; }
+.kind-legend dt { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-ink); }
+.kind-legend dd { padding-top: 2px; }

@@ -1,17 +1,18 @@
 // The Work page's second column when it is not a project: the finished work as cards that answer without being opened,
 // what waits for the owner, the work in no project, and what a search found. And the last column of a very wide screen.
 import { useMemo, type ReactNode } from 'react'
-import { ArrowLeft, CircleCheck, FolderKanban, Search } from 'lucide-react'
+import { ArrowLeft, CircleCheck, Search } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
 import { usePref } from '@/lib/usePref'
+import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, datesOf, dayWords, isOver, nameOf, panelsOnce, STAND_WORDS, starterLine, type Book, type Entry } from './model'
+import { byDay, datesOf, dayWords, isOver, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
-import { Answers, cardOf, Empty, Mark, Money, More, Ring, RoundBars, When } from './parts'
+import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
 const where = (e: Entry, projects: readonly ProjectInfo[]) => projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : 'in no project')
@@ -53,25 +54,25 @@ export function Finished({ list, book, projects, now, sel, onPick, onBack }: Com
 function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf | undefined; at: string; now: number; current: boolean; onPick: (id: string) => void }) {
   const card = cardOf(e)
   return (
-    <button type="button" className="wk-card" data-id={e.id} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
-      <span className="wk-card-t"><Mark stand={e.stand} size={16} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
+    <button type="button" className="wk-card" data-id={e.id} data-stand={e.stand} {...kindOf(panel ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
+      <span className="wk-card-t"><KindTile kind={panel ? 'panel' : e.kind} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
       {panel && <span className="wk-card-p" title={standing(panel)}>{panel.roles.map((r) => <span key={r.role}>{lead(r.role, 1)}<i aria-hidden><RoundBars r={r} /></i></span>)}</span>}
-      {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'An item, with no task of its own.' : 'It left no report.')}</span>}
-      <span className="wk-card-f"><span className="truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
+      {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'It is done; no run was kept for it.' : 'It left no report.')}</span>}
+      <span className="wk-card-f"><State stand={e.stand} /><span className="wk-card-w truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
     </button>
   )
 }
 
 /** One line a piece of work, for the lists that lead on. */
-export function Line({ e, at, now, current, onPick }: { e: Entry; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
+export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it stands for its panel */ whole?: boolean; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
   const panel = panelName(e)
   return (
-    <button type="button" className="simple-row wk-line" data-id={e.id} data-over={isOver(e.stand) ? '' : undefined} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
-      <Mark stand={e.stand} />
+    <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(whole ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
+      <KindTile kind={whole ? 'panel' : e.kind} />
       <span className="min-w-0 flex-1">
-        <span className="simple-row-title block">{nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {panel}</span>}</span>
+        <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
         {e.line && <span className="wk-line-s">{e.line}</span>}
-        <span className="simple-row-sub wk-line-f">{[at, STAND_WORDS[e.stand].toLowerCase()].filter(Boolean).join(' · ')} · <When e={e} now={now} /></span>
+        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span><When e={e} now={now} />{at && `, ${at}`}</span></span>
       </span>
       <Money v={e.costUsd} className="wk-row-c" />
     </button>
@@ -94,7 +95,7 @@ export function Found({ q, found, projects, now, sel, onPick, onBack, onProject 
     <Shell onBack={onBack} icon={<Search size={14} />} title="Found" n={n}>
       {!n && <Empty icon={Search}>Nothing Theseus lists has all of these words: {q.trim()}</Empty>}
       <div className="wk-lines">
-        {found.projects.map((p) => <button key={p.id} type="button" className="simple-row wk-line" onClick={() => onProject(p.id)}><Ring done={p.progress.steps_done} total={p.progress.steps_total} size={18} over={p.state === 'done'} /><span className="min-w-0 flex-1"><span className="simple-row-title block">{p.title}</span><span className="wk-line-s">{p.objective || 'A project'}</span></span><FolderKanban size={14} aria-hidden className="text-ink-faint" /></button>)}
+        {found.projects.map((p) => <button key={p.id} type="button" className="simple-row wk-line" onClick={() => onProject(p.id)}><ProjectRing done={p.progress.steps_done} total={p.progress.steps_total} over={p.state === 'done'} /><span className="min-w-0 flex-1"><span className="simple-row-title block">{p.title}</span><span className="wk-line-s">{p.objective || 'A project'}</span></span></button>)}
         <More list={found.entries} first={60} what="more found" draw={(e) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />} />
       </div>
     </Shell>
@@ -104,7 +105,7 @@ export function Found({ q, found, projects, now, sel, onPick, onBack, onProject 
 /** The last column of a very wide screen: what works now, the next dates and what finished last, over every project. */
 export function Feed({ working, finished, projects, now, sel, onPick, onProject }: { working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
   const dates = datesOf(projects)
-  const line = (e: Entry) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
+  const line = (e: Entry) => <Line key={e.id} e={e} whole={isOver(e.stand) && e.kind === 'role'} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
   return (
     <Panel help="simple.work.feed" title="Across every project" className="sf-fill" bodyClassName="sf-scroll wk-feed" actions={<FullWidth id="feed" />}>
       <h3 className="simple-eyebrow">Working now <span className="num">{working.length}</span></h3>
@@ -113,7 +114,7 @@ export function Feed({ working, finished, projects, now, sel, onPick, onProject 
         <h3 className="simple-eyebrow">Next dates</h3>
         <div className="wk-lines"><More list={dates} first={8} what="more" draw={(d) => (
           <button key={d.id} type="button" className="simple-row wk-date" onClick={() => onProject(d.id)}>
-            <time dateTime={new Date(d.at).toISOString()} data-late={d.at < now ? '' : undefined}>{monthDay(d.at)}</time>
+            <KindTile kind="milestone" /><time dateTime={new Date(d.at).toISOString()} data-late={d.at < now ? '' : undefined}>{monthDay(d.at)}</time>
             <span className="min-w-0 flex-1"><span className="simple-row-title block">{d.what ?? d.title}</span><span className="simple-row-sub block"><span className={cn(d.at < now && 'text-wait')}>{dayWords(d.at, now)}</span> · {d.title}</span></span>
           </button>
         )} /></div>

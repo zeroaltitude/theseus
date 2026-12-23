@@ -51,7 +51,7 @@ export default function SimpleWork() {
   const records = tl.data?.records ?? NONE
   const apart = tl.data?.apart
   const views = useMemo(() => Object.values(board.views), [board.views])
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views }), [tl.data, records, apart, views])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects }), [tl.data, records, apart, views, projects])
 
   // ---- where the page is
   const view = (params.get('view') ?? '') in VIEWS ? (params.get('view') as View) : null
@@ -123,7 +123,7 @@ export default function SimpleWork() {
     <Page fill title="Work" sub="Every project, what hangs in it and what came of it. This page only shows; acting is on Ops."
       stats={<>
         <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
-        <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} title="tasks at work now, in any project" />
+        <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} title="runs at work now, in any project" />
         <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished')} title="by their end where Theseus gives one, else by their last update" />
       </>}
       level={level}>
@@ -142,9 +142,9 @@ export default function SimpleWork() {
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
         </Col>
         <Col id="item" name="What is open">
-          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
+          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
         </Col>
-        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
+        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
         {feed && <Col id="feed" name="Across every project"><Feed working={working} finished={view === 'finished' && !searching ? undefined : unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
       </Columns>
     </Page>

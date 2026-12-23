@@ -53,6 +53,12 @@ for (const [id, path] of Object.entries(PAGES)) {
         await b.settle(90)
         await b.picture(join(SHOTS, `${id}-${st.id}${mode === 'dark' ? '-night' : ''}.png`))
         assert.deepEqual(await measure(b, st.arr, st.id === 'monitor' || st.id === 'phone'), [], `${id} at ${st.id}, ${mode}`)
+        if (id.startsWith('work') && st.id === 'monitor') {
+          // The stronger colour of each kind, while the choice is open.
+          await b.eval("document.documentElement.dataset.kinds = 'full'")
+          assert.deepEqual(await measure(b, st.arr, true), [], `${id} at ${st.id}, ${mode}, full colour`)
+          await b.eval("delete document.documentElement.dataset.kinds")
+        }
       }
     }
     assert.deepEqual(b.errors, [], 'what the browser complained of')

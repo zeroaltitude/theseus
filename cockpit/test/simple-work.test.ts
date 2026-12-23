@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, workingOf, type Book } from '../src/simple/work/model.ts'
-import { firstOf, outlineOf, walkOf } from '../src/simple/work/outline.ts'
+import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
@@ -58,6 +58,25 @@ test('who started it: the daemon’s word, else its mark, else not known, and ne
   for (const e of b.entries) assert.doesNotMatch(starterLine(e) + starterFact(e), /not (itself|theseus)/i)
 })
 
+test('what kind of thing each one is: a task, a part of one, a run of it, a role, a weekly review', () => {
+  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, projects: world.projects })
+  const kind = (id: string) => b.byId.get(id)?.kind
+  assert.equal(kind('tsk_frameit'), 'task', 'under a milestone')
+  assert.equal(kind('tsk_height'), 'subtask', 'under a task')
+  assert.equal(kind('tsk_drawer6'), 'task', 'straight under its project')
+  assert.equal(kind('tsk_compass'), 'task', 'under nothing')
+  assert.equal(kind('ses_typeface'), 'run')
+  assert.equal(kind('ses_revi02'), 'role')
+  assert.equal(kind('ses_review3'), 'review')
+  assert.equal(kind('tsk_selfitem'), 'task', 'under the self loop’s own list, which is no task')
+})
+
+test('a row is tied to what it is under by lines that end where the last one hangs', () => {
+  const row = (depth: number) => ({ kind: 'entry' as const, key: `${depth}`, depth, entry: book.entries[0], after: [] })
+  const lines = tied([0, 1, 2, 2, 1, 0, 1].map(row)).map((r) => r.ties?.join('+') ?? '')
+  assert.deepEqual(lines, ['', 'on', 'pass+on', 'pass+last', 'last', '', 'last'])
+})
+
 // ---- the cost
 
 test('the cost is each listed task’s own session, once', () => {
@@ -81,7 +100,7 @@ test('fifty-one tasks: the fifty-first is said to be missing, not summed', () =>
   const c = costOf(show, read(m))
   assert.equal(c.usd, 50)
   assert.equal(c.more, 1)
-  assert.deepEqual(costNotes(c), ['1 older task is not listed and not counted'])
+  assert.deepEqual(costNotes(c), ['1 older run is not listed and not counted'])
   assert.equal(show.tasks![0].task_id, 'ses_t0', 'one still going is listed first, however old')
 })
 

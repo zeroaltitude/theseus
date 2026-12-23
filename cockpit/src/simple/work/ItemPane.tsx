@@ -3,39 +3,42 @@
 // here is one of the page's own. All words from the records are drawn as plain text: no markup, no link, no picture.
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, ArrowUpRight, Check, FileText, Layers, MessagesSquare, Square, SquareCheckBig, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, FileText, MessagesSquare, Square, SquareCheckBig, X } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
 import { ago, clock, cn, monthDay, short, usd } from '@/lib/format'
 import { lead, standing } from '@/lib/panel'
+import { KindTile, kindOf } from '@/components/KindTile'
+import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
 import { dayWords, isOver, nameOf, STAND_WORDS, starterFact, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
-import { Answers, cardOf, Empty, Mark, Money, More, RoundBars, roundTone, Section, toneOf, When } from './parts'
+import { Answers, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
 
 export const opsHref = (id: string): string => `/?sel=${encodeURIComponent(id)}`
 
-export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onClose, onBack, active, missing }: {
+export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing }: {
   id: 'item' | 'beside'; e: Entry | undefined; book: Book; projects: readonly ProjectInfo[]; now: number; onPick: (id: string) => void
   /** Open something next to this one; the same as `onPick` where there is no room for two. */
-  onBeside: (id: string) => void; onClose?: () => void; onBack?: () => void; active?: boolean; missing?: boolean
+  onBeside: (id: string) => void; onProject: (id: string) => void; onClose?: () => void; onBack?: () => void; active?: boolean; missing?: boolean
 }) {
   if (!e) return <Panel help="simple.work.item" title="Nothing open" className="sf-fill" icon={onBack && <Back onBack={onBack} />}><Empty icon={FileText}>{missing ? 'That piece of work is not in what Theseus lists now.' : 'Choose any piece of work and it opens here.'}</Empty></Panel>
   const project = e.project ? projects.find((p) => p.id === e.project) : undefined
   const panel = book.panelOf.get(e.id)
-  const above = parentOf(e, book)
-  const crumbs = [project?.title ?? (e.project ? 'A project' : 'In no project'), above && nameOf(above)].filter(Boolean).join('  ›  ')
+  const kind = e.kind
+  const crumbs = crumbsOf(e, book, project, panel)
   return (
-    <Panel help="simple.work.item" className="sf-fill wk-item" title={<span className="wk-crumbs" title={crumbs}>{crumbs}</span>} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
+    <Panel help="simple.work.item" className="sf-fill wk-item" title={<Crumbs of={crumbs} onPick={onPick} onProject={onProject} />} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
       actions={<>
         {onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}
         <FullWidth id={id} />
       </>}>
       <article key={e.id} className="wk-open" data-active={active ? '' : undefined}>
-        <header className="wk-open-h">
+        <header className="wk-open-h" {...kindOf(kind)}>
+          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{placeWords(crumbs)}</span></p>
           <h2>{nameOf(e)}</h2>
           <p className="wk-state">
-            <span style={{ color: toneOf(e.stand) }} className="wk-state-w"><Mark stand={e.stand} /> {STAND_WORDS[e.stand]}</span>
+            <State stand={e.stand} />
             {!isOver(e.stand) && e.stand !== 'needs' && e.line && <span>{e.line}</span>}
             <span><When e={e} now={now} long /></span>
             <Money v={e.costUsd} />
@@ -53,8 +56,35 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onClose
 
 const Back = ({ onBack }: { onBack: () => void }) => <button type="button" className="sf-back" onClick={onBack} aria-label="Back"><ArrowLeft size={15} aria-hidden /></button>
 
-function parentOf(e: Entry, book: Book): Entry | undefined {
-  return e.record?.parent ? book.byRecord.get(e.record.parent) : undefined
+interface Crumb { kind: Kind; name: string; id?: string }
+
+/** Where it sits, from the outside in: the project, what it is under, and the panel it is a role of. */
+function crumbsOf(e: Entry, book: Book, project: ProjectInfo | undefined, panel: PanelOf | undefined): Crumb[] {
+  const out: Crumb[] = []
+  const seen = new Set<string>([e.id])
+  for (let at = e.record?.parent; at;) { const p = book.byRecord.get(at); if (!p || seen.has(p.id)) break; seen.add(p.id); out.unshift({ kind: p.kind, name: nameOf(p), id: p.id }); at = p.record?.parent }
+  if (project) out.unshift({ kind: 'project', name: project.title, id: project.id })
+  if (panel) out.push({ kind: 'panel', name: panel.title })
+  return out
+}
+
+/** `, in the project A tide table anyone can read`: what holds it, in words. */
+function placeWords(crumbs: readonly Crumb[]): string {
+  const last = crumbs[crumbs.length - 1]
+  if (!last) return ', in no project'
+  return `, ${last.kind === 'project' ? 'in' : last.kind === 'panel' ? 'in' : 'under'} the ${KINDS[last.kind].word.toLowerCase()} ${last.name}`
+}
+
+function Crumbs({ of, onPick, onProject }: { of: readonly Crumb[]; onPick: (id: string) => void; onProject: (id: string) => void }) {
+  if (!of.length) return <span className="wk-crumbs">In no project</span>
+  return (
+    <span className="wk-crumbs">
+      {of.map((c, i) => {
+        const body = <><KindTile kind={c.kind} size="s" /><span>{c.name}</span></>
+        return <span key={i} className="wk-crumb">{i > 0 && <i aria-hidden>›</i>}{c.id ? <button type="button" title={`${KINDS[c.kind].word}: ${c.name}`} onClick={() => (c.kind === 'project' ? onProject(c.id!) : onPick(c.id!))}>{body}</button> : <span title={`${KINDS[c.kind].word}: ${c.name}`}>{body}</span>}</span>
+      })}
+    </span>
+  )
 }
 
 function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book; panel: PanelOf | undefined; now: number; onPick: (id: string) => void; onBeside: (id: string) => void }) {
@@ -121,8 +151,8 @@ const Fact = ({ k, tone, children }: { k: string; tone?: string; children: React
 /** Another piece of work, named here. */
 function Ref({ e, onPick, say, cost }: { e: Entry; onPick: (id: string) => void; say?: string; cost?: boolean }) {
   return (
-    <button type="button" className="wk-ref" data-over={isOver(e.stand) ? '' : undefined} onClick={() => onPick(e.id)}>
-      <Mark stand={e.stand} size={14} /><span className="wk-row-t"><span>{nameOf(e)}</span>{say && <span className="wk-row-s">{say}</span>}</span>{cost && <Money v={e.costUsd} className="wk-row-c" />}
+    <button type="button" className="wk-ref" data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(e.kind)} onClick={() => onPick(e.id)}>
+      <KindTile kind={e.kind} /><span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} className="wk-st-in" />{say}</span></span>{cost && <Money v={e.costUsd} className="wk-row-c" />}
     </button>
   )
 }
@@ -146,14 +176,14 @@ function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: stri
   const role = p.roles.find((r) => [r.newest, ...r.earlier].some((t) => t.id === at)) ?? p.roles[0]
   const rounds = [role.newest, ...role.earlier]
   return (
-    <section className="wk-pan" aria-label={`The panel ${p.title}`}>
-      <header><Layers size={14} aria-hidden /><b>{p.title}</b><span className={cn('wk-pan-s', p.state === 'needs_you' && 'text-wait')}>{standing(p)}</span><Money v={p.spentUsd} className="ml-auto" /></header>
+    <section className="wk-pan" {...kindOf('panel')} aria-label={`The panel ${p.title}`}>
+      <header><KindTile kind="panel" /><b>{p.title}</b><span className={cn('wk-pan-s', p.state === 'needs_you' && 'text-wait')}>{standing(p)}</span><Money v={p.spentUsd} className="ml-auto" /></header>
       <div className="wk-roles" role="group" aria-label="Its roles, in the order they run">
         {p.roles.map((r) => {
           const e = r.newest.entry
           return (
             <button key={r.role} type="button" aria-pressed={r === role} onClick={() => onPick(e.id)}>
-              <b>{lead(r.role, 1)}</b>
+              <b><KindTile kind="role" size="s" />{lead(r.role, 1)}</b>
               <span>{e.task?.panel?.verdict ?? STAND_WORDS[e.stand].toLowerCase()}</span>
               <i aria-hidden><RoundBars r={r} /></i>
             </button>

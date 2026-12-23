@@ -4,11 +4,13 @@
 // panel adds an entry here; `test/explainers.test.ts` fails a panel whose id has none, and an entry no panel uses.
 // Pure: no imports.
 
-export interface Explainer { goal: string; read: string; why: string }
+export interface Explainer { goal: string; read: string; why: string; /** the page draws kinds of work: their table is told under the words */ kinds?: true }
 
 export const PARTS = [['goal', 'Goal'], ['read', 'How to read it'], ['why', 'Why it matters']] as const
 
 const e = (goal: string, read: string, why: string): Explainer => ({ goal, read, why })
+/** The same, with the table of kinds as a legend. */
+const k = (goal: string, read: string, why: string): Explainer => ({ goal, read, why, kinds: true })
 
 export const EXPLAINERS: Record<string, Explainer> = {
   // ---- the simple pages (src/simple): Benchmarks
@@ -197,29 +199,29 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'This is where you act. Answering, steering, pausing and stopping here are the same acts as everywhere else in Theseus, and each is written to the ledger.'),
 
   // ---- the simple pages (src/simple): Work
-  'simple.session.around': e(
-    'Show what this session sits among: the panel it is a role of, and the tasks it started.',
-    'A panel is one box: its name, how it stands, then its roles in the order they run, each with what it does or came to. Below are the tasks started from this session, the last touched first. A shape and colour say the state, and the amount is what that session cost. Press one to open its own page.',
-    'A task\u2019s report makes most sense beside the work around it. This column saves going back and forth to see it.'),
-  'simple.work.projects': e(
+  'simple.session.around': k(
+    'Show what this session sits among: the panel it is a role of, and the runs it started.',
+    'A panel is one box: its name, how it stands, then its roles in the order they run, each with what it does or came to. Below are the runs started from this session, the last touched first. A shape and colour say the state, and the amount is what that session cost. Press one to open its own page.',
+    'A run\u2019s report makes most sense beside the work around it. This column saves going back and forth to see it.'),
+  'simple.work.projects': k(
     'Find any work Theseus holds, and choose the project to look at.',
-    'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are three lists across every project, each with how many it holds. A project is one row: the ring is how many of its steps are done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its tasks are still going. Closed projects are behind their own line.',
+    'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are three lists across every project, each with how many it holds. A project is one row: the ring round its tile is how much of it is done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its runs are still going. Closed projects are behind their own line.',
     'It is the way in. An amber date is a promise that has slipped: move the date or the work. This page changes nothing, so looking around is always safe.'),
-  'simple.work.project': e(
+  'simple.work.project': k(
     'Show one project whole: what it is for, when its next date is, how far it has come and what hangs in it.',
-    'The line down the left is the project\u2019s course: a station for each milestone in the order of their dates, filled when done, gold for the next one, an amber diamond when its date has passed, and a mark where today falls. Under a station is its work: a shape and colour for the state, then its name and what holds it. A panel of roles is one box. The cost is only what is on record for the sessions of the tasks listed here, each counted once: it says when tasks are left out, and it is not a bill for the project.',
-    'It answers what is late, what is next and what is stuck in one look. An item that waits says what it comes after; one that needs you is answered on Ops.'),
-  'simple.work.item': e(
+    'The line down the left is the project\u2019s course: a station for each milestone by date, filled when done, gold when next, an amber diamond when late, and a mark for today. Under a station is its work. The tile that leads a row says what kind of thing it is (the table below); its state has its own circle and word. A part of a task hangs from it by a line. The cost counts only the runs listed, each session once, and says when some are left out: it is not a bill for the project.',
+    'It answers what is late, what is next and what is stuck in one look. A task that waits says what it comes after; one that needs you is answered on Ops.'),
+  'simple.work.item': k(
     'Open one piece of work and read it whole, without changing it.',
-    'At the top is how it stands and when it last changed: \u201cended\u201d only where Theseus has the end time, else \u201clast update\u201d. Finished work says what was asked, what came of it, what is left for you and what it changed. Below are the panel it belongs to, what it comes after, what done means, what it is for, and the evidence on its record. Who started it is said only when Theseus knows or has marked it. On a very wide screen, something you open from here stands beside it.',
+    'First it says what kind of thing it is and what it belongs to, then how it stands and when it last changed: \u201cended\u201d only where Theseus has the end time, else \u201clast update\u201d. Finished work says what was asked, what came of it, what is left for you and what it changed. Below are the panel it belongs to, what it comes after, what done means, what it is for, and the evidence on its record. Who started it is said only when Theseus knows. On a very wide screen, something you open from here stands beside it.',
     'It should be enough to judge the work without reading its conversation. To act on it, open it on Ops; to read every word, open its session.'),
-  'simple.work.list': e(
+  'simple.work.list': k(
     'Look across every project at once: what is finished, what waits for you, what belongs to no project, or what a search found.',
     'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest.',
     'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
-  'simple.work.feed': e(
+  'simple.work.feed': k(
     'Keep in sight what goes on in every project while you read one of them.',
-    'The first list is the tasks at work now. The next dates are the ones the projects themselves carry, the soonest first and amber when passed; they are dates, not a judgement of what is ready. Last is what finished most recently, with its report\u2019s first line.',
+    'The first list is the runs at work now. The next dates are the ones the projects themselves carry, the soonest first and amber when passed; they are dates, not a judgement of what is ready. Last is what finished most recently, with its report\u2019s first line.',
     'On a very wide screen there is room to see something finish without leaving what you are reading.'),
   // ---- the simple pages (src/simple): Ops, a long-horizon task (also drawn on the Ship's Operations page)
   'simple.ops.horizon': e(

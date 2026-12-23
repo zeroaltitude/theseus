@@ -3,11 +3,11 @@
 // (`task.list` and the board's views), so a state here is the state there.
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
-import { Layers } from 'lucide-react'
 import type { TaskListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { useWorkBoard } from '@/lib/workwatch'
+import { KindTile } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { bookOf, panelsOnce, type Entry } from '../work/model'
 import type { Panel as PanelOf } from '../work/outline'
@@ -41,7 +41,7 @@ export function SessionSide({ id, around }: { id: string; around: Around }) {
   const box = (p: PanelOf) => <PanelRows key={p.id} r={{ kind: 'panel', key: p.id, depth: 0, panel: p }} sel={id} beside={null} onPick={open} />
   const n = around.started.length + around.panels.length
   return (
-    <Panel help="simple.session.around" title={around.panel ? 'Its panel' : 'Its tasks'} icon={<Layers size={13} />} className="sf-hug" bodyClassName="sf-scroll p-2">
+    <Panel help="simple.session.around" title={around.panel ? 'Its panel' : 'Runs it started'} icon={<KindTile kind={around.panel ? 'panel' : 'run'} say={false} />} className="sf-hug" bodyClassName="sf-scroll p-2">
       {around.panel && box(around.panel)}
       {around.panel && n > 0 && <h3 className="simple-eyebrow px-2.5 pb-1 pt-4">Started from here</h3>}
       {around.panels.map(box)}

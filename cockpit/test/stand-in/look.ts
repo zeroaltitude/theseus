@@ -31,7 +31,15 @@ const world = answersOf(made(Date.now()))
 const sock = arg('daemon')
 const MINE = /^(project|task|work|session|execution|executions|ledger|narrative|confirm|compilation)\./
 const answers: Answers = sock ? (method, p) => (MINE.test(method) ? world(method, p) : ask(sock, method, p)) : world
-const s = await standIn(dist, answers, serve ? Number(serve) : 0)
+// The owner's choice of 2026-12-22, in the look only: how strongly a kind colours its rows (`work.css`, `data-kinds`).
+const kinds = arg('kinds') ?? 'quiet'
+const choice = serve
+  ? `{ const h = document.documentElement; const bar = document.createElement('div'); bar.setAttribute('style', 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:99;display:flex;gap:4px;align-items:center;padding:5px 6px 5px 14px;border-radius:99px;font:500 12.5px Inter Variable,sans-serif;background:#13202e;color:#dbe4f0;box-shadow:0 12px 34px -12px #000b'); bar.append('Colour of each kind (this look only)');
+      const set = (v) => { h.dataset.kinds = v; localStorage.setItem('look.kinds', v); for (const b of bar.querySelectorAll('button')) b.style.background = b.dataset.v === v ? '#d6a548' : 'none', b.style.color = b.dataset.v === v ? '#13202e' : 'inherit' };
+      for (const v of ['quiet', 'full']) { const b = document.createElement('button'); b.dataset.v = v; b.textContent = v; b.setAttribute('style', 'padding:4px 12px;border-radius:99px;font-weight:600'); b.onclick = () => set(v); bar.append(b) }
+      document.body.append(bar); set(new URLSearchParams(location.search).get('kinds') ?? localStorage.getItem('look.kinds') ?? 'quiet') }`
+  : `document.documentElement.dataset.kinds = '${kinds === 'full' ? 'full' : 'quiet'}'`
+const s = await standIn(dist, answers, serve ? Number(serve) : 0, choice)
 if (serve) console.log(`made-up data at http://127.0.0.1:${s.port}/work`)
 else {
   const out = arg('out') ?? new URL('../../shots', import.meta.url).pathname

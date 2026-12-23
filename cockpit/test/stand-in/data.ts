@@ -8,7 +8,7 @@ const DAY = 24 * HOUR
 
 export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[] }
 
-interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; project?: string; old?: number; touched?: number }
+interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
   state: string; cost: number; ago: number; took?: number; card?: TaskCard; by?: StartedBy; agent?: string; panel?: PanelPart; doing?: string; asks?: string; detail?: string; turns?: number; reviewed?: boolean; end?: boolean; ended?: string; paused?: boolean; under?: string; record?: Omit<RecordSpec, 'session'>
 }
@@ -30,7 +30,7 @@ export class World {
     this.records.push({
       id, version: 1, title, objective: s.objective ?? '', acceptance: s.accept ?? [], state: s.state ?? 'accepted', parent: s.parent, deps: s.deps ?? [], owner: s.owner ?? 'agent', session: s.session,
       origin: { session: 'ses_talk1', principal: 'owner', ...(s.self ? { self_started: true } : {}), ...(s.project ? { project: s.project } : {}) },
-      evidence: (s.notes ?? []).map(([ago, note]) => ({ identity: 'note', note, by: 'agent', at_ms: this.now - ago })), ...(s.kind ? { kind: s.kind } : {}), ...(s.due != null ? { due_at_ms: s.due } : {}),
+      evidence: (s.notes ?? []).map(([ago, note]) => ({ identity: 'note', note, by: 'agent', at_ms: this.now - ago })), ...(s.kind ? { kind: s.kind } : {}), ...(s.due != null ? { due_at_ms: s.due } : {}), ...(s.review ? { review: s.review } : {}),
       created_at_ms: made, updated_at_ms: this.now - (s.touched ?? s.notes?.[0]?.[0] ?? (s.old ?? 20 * DAY) / 2),
     })
     return id
@@ -84,7 +84,7 @@ export class World {
         return t ? [{ task_id: id, short: t.short, title: t.title ?? '', state: t.state, ended: ['complete', 'failed', 'cancelled'].includes(t.state), how, started_at_ms: t.created_at_ms, ended_at_ms: v?.ended_at_ms }] : []
       }).sort((a, b) => Number(a.ended) - Number(b.ended) || b.started_at_ms - a.started_at_ms)
       const info: ProjectInfo = {
-        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, next_title: open[0]?.title, tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
+        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, review: p.review, next_title: open[0]?.title, tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
         progress: { steps_done: steps.filter((r) => r.state === 'done').length, steps_total: steps.length, milestones_done: stones.filter((r) => r.state === 'done').length, milestones_total: stones.length, next_due_ms: open.find((r) => r.due_at_ms != null)?.due_at_ms, overdue: open.filter((r) => r.due_at_ms != null && r.due_at_ms < this.now).length },
       }
       projects.push(info)
@@ -104,7 +104,7 @@ export function made(now: number): Made {
   w.session('ses_talk3', 'Winter reading', { cost: 0.44, turns: 6, ago: 26 * HOUR, model: 'sonnet-5.6' })
 
   // ---- a tide table anyone can read
-  const tide = w.record('tide', 'A tide table anyone can read', { kind: 'project', state: 'in_progress', old: 34 * DAY, objective: 'One page a month for the harbour wall that a child and a pilot can both read, right to the minute, and that makes next month’s page by itself.', accept: ['The heights agree with the published ones to within five centimetres', 'It reads from two metres away', 'Next month’s page is on the wall before the month begins'] })
+  const tide = w.record('tide', 'A tide table anyone can read', { kind: 'project', review: 'ses_monday', state: 'in_progress', old: 34 * DAY, objective: 'One page a month for the harbour wall that a child and a pilot can both read, right to the minute, and that makes next month’s page by itself.', accept: ['The heights agree with the published ones to within five centimetres', 'It reads from two metres away', 'Next month’s page is on the wall before the month begins'] })
   const right = w.record('tide_m1', 'The numbers are right', { kind: 'milestone', parent: tide, state: 'done', due: on(-9), old: 30 * DAY })
   const page = w.record('tide_m2', 'One page a month', { kind: 'milestone', parent: tide, due: on(4), old: 30 * DAY })
   const wall = w.record('tide_m3', 'It hangs on the wall', { kind: 'milestone', parent: tide, due: on(16), old: 30 * DAY })
@@ -127,7 +127,7 @@ export function made(now: number): Made {
   w.record('nextmonth', 'Make next month’s page on the twentieth', { parent: renew, old: 5 * DAY, deps: ['tsk_proof'] })
   w.record('clockchange', 'Say what happens when the clocks change', { parent: renew, state: 'proposed', old: 3 * DAY })
   for (const [k, t, d, c] of [['review3', 'Weekly review: a tide table anyone can read', 1.2, 0.21], ['review2', 'Weekly review: a tide table anyone can read', 8.2, 0.24]] as const) {
-    w.task(k, t, { state: 'complete', cost: c, ago: d * DAY, took: 3 * MIN, by: 'theseus', reviewed: d > 2, record: { project: tide }, card: { outcome: d > 2 ? 'The numbers are settled; the drawing begins.' : 'The page has its shape. The paper waits for a choice.', changed: 'Nothing: it only read' } })
+    w.task(k, t, { state: 'complete', cost: c, ago: d * DAY, took: 3 * MIN, by: 'theseus', under: 'ses_monday', reviewed: d > 2, record: { project: tide }, card: { outcome: d > 2 ? 'The numbers are settled; the drawing begins.' : 'The page has its shape. The paper waits for a choice.', changed: 'Nothing: it only read' } })
     w.involve(tide, `ses_${k}`, 'weekly review')
   }
   w.task('gauge', 'Read the old gauge book for storm heights', { state: 'complete', cost: 0.73, ago: 30 * HOUR, took: 22 * MIN, by: 'agent', agent: 'claude', record: { project: tide }, card: { asked: 'Which storms went over the wall, and by how much?', outcome: 'Four in sixty years. The highest was 71 centimetres over.', left: 'Say if the page should carry a storm line.', changed: 'A list of four dates' } })

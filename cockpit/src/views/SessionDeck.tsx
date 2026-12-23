@@ -51,6 +51,7 @@ import { MembershipsPanel, PendingNote } from '@/components/Memberships'
 import { Col, Columns, FullWidth } from '@/simple/frame/Columns'
 import { useFrame } from '@/simple/frame/useFrame'
 import { SessionSide, useAround } from '@/simple/session/Side'
+import { KindWord } from '@/components/KindTile'
 import { AttentionPill, Btn, Empty, Field, LiveDot, Meter, Panel, Pill } from '@/components/ui'
 
 type Rows = LedgerEntry[] | undefined
@@ -181,10 +182,10 @@ function SessionDeck({ id }: { id: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
       {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
-      <Header s={s} exec={exec} onBack={() => nav('/fleet')} />
+      <Header s={s} exec={exec} role={!!around?.panel} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
       <div role="tablist" aria-label="What to show of it" className={cn('sf-steps', around && 'has-side')}>
-        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Tasks']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
+        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Runs']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
       </div>
       <Columns page="session" level={around || step !== 'side' ? step : 'talk'} className={around ? 'has-side' : undefined}>
         {around && <Col id="side" name="What is around it" grip={arr === 'wide' || arr === 'extra'}><SessionSide id={id} around={around} /></Col>}
@@ -249,7 +250,7 @@ function Follow({ children, deps }: { children: React.ReactNode; deps: unknown[]
   )
 }
 
-function Header({ s, exec, onBack }: { s: SessionHistory['session']; exec?: ExecutionInfo; onBack: () => void }) {
+function Header({ s, exec, role, onBack }: { /** it is a role of a panel */ role?: boolean; s: SessionHistory['session']; exec?: ExecutionInfo; onBack: () => void }) {
   const now = useTick(5000)
   const [busy, setBusy] = useState<string | null>(null)
   const act = async (label: string, method: string, params: unknown, ask?: string) => {
@@ -267,7 +268,7 @@ function Header({ s, exec, onBack }: { s: SessionHistory['session']; exec?: Exec
         <div className="flex items-center gap-2">
           <h1 className="truncate text-[17px] font-semibold text-ink">{s.title || s.label || 'untitled session'}</h1>
           <AttentionPill a={s.attention} state={s.execution_state} />
-          <Pill tone={s.kind === 'task' ? 'tool' : 'idle'}>{s.kind}</Pill>
+          <KindWord kind={s.kind === 'task' ? role ? 'role' : 'run' : 'conversation'} />
           <StateBadge state={s.state} retired={s.retired} />
         </div>
         {s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}

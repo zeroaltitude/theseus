@@ -8,8 +8,11 @@ import { isOver, type Book, type Entry } from './model.ts'
 
 export type Panel = PanelGroup<PanelTask & { entry: Entry }>
 export type Row =
-  | { kind: 'entry'; key: string; depth: number; entry: Entry; /** what it waits on, open */ after: Entry[] }
-  | { kind: 'panel'; key: string; depth: number; panel: Panel }
+  | { kind: 'entry'; key: string; depth: number; /** how the lines that tie it to what it is under run */ ties?: Tie[]; entry: Entry; /** what it waits on, open */ after: Entry[] }
+  | { kind: 'panel'; key: string; depth: number; ties?: Tie[]; panel: Panel }
+
+/** One level of a row's indent: a line that passes on to a sibling below, the last corner, or nothing. */
+export type Tie = 'on' | 'last' | 'none' | 'pass'
 
 export interface Group {
   id: string
@@ -68,7 +71,7 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number): Gro
     const live = branches.filter((b) => b.length && !b.every(over))
     const gone = branches.filter((b) => b.length && b.every(over)).sort((a, b) => at(b) - at(a))
     const entries = branches.flat().filter((r): r is Extract<Row, { kind: 'entry' }> => r.kind === 'entry' && r.entry.stand !== 'stopped' && !!r.entry.record)
-    return { ...g, rows: live.flat(), over: gone.flat(), items: entries.length, itemsDone: entries.filter((r) => r.entry.stand === 'done').length }
+    return { ...g, rows: tied(live.flat()), over: tied(gone.flat()), items: entries.length, itemsDone: entries.filter((r) => r.entry.stand === 'done').length }
   }
   const seen = new Set<string>()
   const stones = records.filter((r) => r.kind === 'milestone').sort((a, b) => (a.due_at_ms ?? Infinity) - (b.due_at_ms ?? Infinity) || a.created_at_ms - b.created_at_ms || (a.id < b.id ? -1 : 1))
@@ -86,6 +89,13 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number): Gro
   plain('started', 'Started for this project', as((h) => h !== 'weekly review'))
   plain('reviews', 'Weekly reviews', as((h) => h === 'weekly review'))
   return out
+}
+
+/** Each row with its lines: at its own level a corner (`last`) or a tee (`on`), at the levels above a line that passes by
+ *  where something more hangs there. */
+export function tied(rows: readonly Row[]): Row[] {
+  const more = (i: number, level: number): boolean => { for (let j = i + 1; j < rows.length && rows[j].depth >= level; j++) if (rows[j].depth === level) return true; return false }
+  return rows.map((r, i) => (r.depth === 0 ? r : { ...r, ties: Array.from({ length: r.depth }, (_, k): Tie => (k + 1 === r.depth ? (more(i, k + 1) ? 'on' : 'last') : more(i, k + 1) ? 'pass' : 'none')) }))
 }
 
 /** What opens beside a project when nothing was chosen: what waits for the owner, else what works, else what is open,

@@ -2,7 +2,7 @@
 // the page's protocol from made-up data, on 127.0.0.1 alone. It holds no model, no tool and no store: a method it does
 // not know is refused, and every method it was asked is kept, so a test can say that a page wrote nothing.
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -43,7 +43,8 @@ function read(buf: Buffer): { texts: string[]; rest: Buffer; closed: boolean } {
   return { texts, rest: buf, closed }
 }
 
-export function standIn(dist: string, answers: Answers, port = 0): Promise<StandIn> {
+/** `extra` is a script of the look's own, added to every page: a choice put to the owner, never part of the build. */
+export function standIn(dist: string, answers: Answers, port = 0, extra?: string): Promise<StandIn> {
   const sockets = new Set<Duplex>()
   const out: StandIn = { port: 0, asked: [], refused: new Set(), answers, push: (method, params) => { for (const s of sockets) s.write(frame(JSON.stringify({ jsonrpc: '2.0', method, params }))) }, drop: () => { for (const s of sockets) s.destroy() }, close: async () => {} }
   const server: Server = createServer((req, res) => {
@@ -52,6 +53,8 @@ export function standIn(dist: string, answers: Answers, port = 0): Promise<Stand
     const at = path !== '/' && file.startsWith(dist) && existsSync(file) && extname(file) ? file : join(dist, 'index.html')
     res.setHeader('content-type', TYPES[extname(at)] ?? 'application/octet-stream')
     res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'")
+    if (extra && path === '/look.js') { res.setHeader('content-type', 'text/javascript'); return res.end(extra) }
+    if (extra && at.endsWith('index.html')) return res.end(readFileSync(at, 'utf8').replace('</body>', '<script src="/look.js"></script></body>'))
     createReadStream(at).on('error', () => res.writeHead(404).end()).pipe(res)
   })
   server.on('upgrade', (req, socket) => {

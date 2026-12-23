@@ -3,6 +3,7 @@
 // it says: who started a task is "not known" unless the daemon says or marks it, when it ended is told only where there
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
 import type { ProjectInfo, ProjectShowResult, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import type { Kind } from '../../lib/kinds.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
 
 /** How a piece of work stands, and the shape and tone that say it (`parts.tsx`). */
@@ -28,6 +29,8 @@ export interface Entry {
   /** What the address and the Ops page call it: a task's session (`ses_…`), else its record (`tsk_…`). */
   id: string
   title: string
+  /** What kind of thing it is: a planned item is a task, or a subtask under another; what has a session is a run. */
+  kind: Kind
   stand: Stand
   /** It has a task: Ops can open it, and its session has a page. */
   task?: TaskInfo
@@ -95,10 +98,13 @@ export interface BookInput {
   /** The records the daemon keeps out of any plan. */
   apart?: readonly string[]
   views: readonly WorkView[]
+  /** The projects, whose weekly reviews are told apart from other runs. */
+  projects?: readonly ProjectInfo[]
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [] }: BookInput): Book {
+  const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
   const recordOf = new Map(records.filter((r) => r.session).map((r) => [r.session as string, r]))
   const records_ = new Map(records.map((r) => [r.id, r]))
@@ -118,7 +124,7 @@ export function bookOf({ tasks, records, apart = [], views }: BookInput): Book {
     const r = recordOf.get(t.task_id)
     const stand = standOfTask(t, v)
     add({
-      id: t.task_id, title: v?.title || t.title || r?.title || `task ${t.short}`, stand, task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
+      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms : undefined,
       updatedMs: t.updated_at_ms, costUsd: t.cost_usd, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
@@ -128,7 +134,8 @@ export function bookOf({ tasks, records, apart = [], views }: BookInput): Book {
   for (const r of records) {
     if (r.kind === 'project' || r.kind === 'milestone' || kept.has(r.id) || (r.session && told.has(r.session))) continue
     const stand = r.proposal ? 'needs' : RECORD[r.state] ?? 'open'
-    add({ id: r.id, title: r.title, stand, record: r, project: projectOf(r), line: r.proposal ? 'a change to it waits for your yes' : undefined, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    const above = r.parent ? records_.get(r.parent) : undefined
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line: r.proposal ? 'a change to it waits for your yes' : undefined, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -245,8 +252,8 @@ export function costOf(show: ProjectShowResult, b: Book): ListedCost {
 export function costNotes(c: ListedCost): string[] {
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
   return [
-    c.more > 0 && `${n(c.more, 'older task is', 'older tasks are')} not listed and not counted`,
-    c.missing > 0 && c.usd != null && `${n(c.missing, 'listed task has', 'listed tasks have')} no cost on record`,
+    c.more > 0 && `${n(c.more, 'older run is', 'older runs are')} not listed and not counted`,
+    c.missing > 0 && c.usd != null && `${n(c.missing, 'listed run has', 'listed runs have')} no cost on record`,
     c.elsewhere > 0 && `${n(c.elsewhere, 'of them is', 'of them are')} filed under another project now`,
   ].filter((x): x is string => !!x)
 }

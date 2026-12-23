@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
 import type { TaskCard } from '@protocol'
 import { ago, clock, cn, monthDay, usd } from '@/lib/format'
+import { KindTile, kindOf } from '@/components/KindTile'
 import { isOver, overAt, STAND_WORDS, type Entry, type Stand } from './model'
 import type { Panel } from './outline'
 
@@ -28,23 +29,26 @@ function useTurned(v: string): boolean {
   return on
 }
 
-export function Mark({ stand, size = 15 }: { stand: Stand; size?: number }) {
-  const { Icon } = LOOK[stand]
-  const turned = useTurned(stand)
-  return <span className="wk-mark" data-stand={stand} data-turned={turned ? '' : undefined} style={{ color: toneOf(stand) }}><Icon size={size} aria-hidden /><span className="sr-only">{STAND_WORDS[stand]}: </span></span>
+/** How it stands: its circle and its word, the state's own sign, apart from what kind of thing it is. */
+export function State({ stand, className }: { stand: Stand; className?: string }) {
+  return <span className={cn('wk-st', className)} data-stand={stand} style={{ color: toneOf(stand) }}><Mark stand={stand} size={13} quiet /><span>{STAND_WORDS[stand]}</span></span>
 }
 
-/** How much of a project is done, as a ring: one glance, one row high. No steps is an empty ring. */
-export function Ring({ done, total, size = 26, over }: { done: number; total: number; size?: number; over?: boolean }) {
-  const r = size / 2 - 2.5
-  const len = 2 * Math.PI * r
+export function Mark({ stand, size = 15, quiet }: { stand: Stand; size?: number; /** its word stands beside it */ quiet?: boolean }) {
+  const { Icon } = LOOK[stand]
+  const turned = useTurned(stand)
+  return <span className="wk-mark" data-stand={stand} data-turned={turned ? '' : undefined} style={{ color: toneOf(stand) }}><Icon size={size} aria-hidden />{!quiet && <span className="sr-only">{STAND_WORDS[stand]}: </span>}</span>
+}
+
+/** A project's tile inside a ring of how much of it is done: what it is and how far, in one glance. */
+export function ProjectRing({ done, total, over }: { done: number; total: number; over?: boolean }) {
+  const len = 2 * Math.PI * 14.5
   const f = total > 0 ? Math.min(1, done / total) : 0
   return (
-    <svg className="wk-ring" data-over={over ? '' : undefined} width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={total > 0 ? `${done} of ${total} done` : 'nothing counted yet'}>
-      <circle cx={size / 2} cy={size / 2} r={r} />
-      {f > 0 && <circle className="wk-ring-f" cx={size / 2} cy={size / 2} r={r} strokeDasharray={`${f * len} ${len}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
-      {over && <path d={`M${size * 0.32} ${size * 0.52}l${size * 0.13} ${size * 0.13}l${size * 0.24} -${size * 0.27}`} />}
-    </svg>
+    <span className="wk-ring" data-over={over ? '' : undefined} {...kindOf('project')} role="img" aria-label={`Project, ${total > 0 ? `${done} of ${total} done` : 'nothing counted yet'}`}>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden><circle cx="16" cy="16" r="14.5" />{f > 0 && <circle className="wk-ring-f" cx="16" cy="16" r="14.5" strokeDasharray={`${f * len} ${len}`} transform="rotate(-90 16 16)" />}</svg>
+      <KindTile kind="project" say={false} />
+    </span>
   )
 }
 
