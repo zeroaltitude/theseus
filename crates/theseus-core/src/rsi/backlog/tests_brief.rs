@@ -62,10 +62,10 @@ fn the_rules_name_no_internal_part() {
 fn the_rules_name_the_code_tools_a_builder_calls() {
     let text = rules(3);
     for want in [
-        "7. Where a language server answers in your tree",
-        "lsp_references lists a symbol's true uses",
-        "code_read reads one function by name",
-        "an edit's result carries the errors it made",
+        "7. To find your way in code, start with the code tools",
+        "Before you change a function, a type or a trait: lsp_references",
+        "To read a function or a type: code_read with its name",
+        "After an edit its result says what the language server found in that file",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }

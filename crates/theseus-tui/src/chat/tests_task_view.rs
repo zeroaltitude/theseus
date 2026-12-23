@@ -149,7 +149,7 @@ async fn enter_in_the_picker_inspects_the_task_read_only() {
     assert_eq!(r.daemon.asked("session.watch")[1]["session_id"], TASK);
     r.shows("I have read the chart").await;
     // The header names the task, what it does, and the keys.
-    r.shows(&format!("── ⚙ task {SHORT} · {TITLE} · running"))
+    r.shows(&format!("── ▷ Run {SHORT} · {TITLE} · running"))
         .await;
     r.shows("j join · i inspector · Esc back to main").await;
     // Nothing typed reaches the task: the line is kept, and the screen says why.
@@ -577,10 +577,7 @@ fn golden(name: &str, got: &str) {
 /// The dock's rows: the header, the prompt and the status line.
 fn dock(r: &Rig) -> String {
     let rows = r.screen();
-    let at = rows
-        .iter()
-        .position(|l| l.starts_with("── ⚙ task"))
-        .unwrap();
+    let at = rows.iter().position(|l| l.starts_with("── ▷ Run")).unwrap();
     rows[at..].join("\n")
 }
 

@@ -249,6 +249,8 @@ pub struct Board {
     renames: rename::Shows,
     /// Each session's edit diagnostics the bound beat (L3).
     pending: edits::Pendings,
+    /// The longest a turn waits at its end for those still to come, in ms (issue 162); 0: it does not ask.
+    pub(crate) end_wait_ms: AtomicU64,
     /// Each file's last edit block, which the next one is a delta against.
     diag_seen: delta::Seen,
     /// The sessions told that a mirror has no error reports, with the mirror's root.

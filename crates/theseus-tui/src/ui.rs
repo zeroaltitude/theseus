@@ -257,19 +257,11 @@ fn lead_of(row: &Row) -> (String, char) {
     (prefix, mark)
 }
 
-/// A row's name, with the sign of what it is.
-fn titled(row: &Row) -> String {
-    match row.kind {
-        Some(k) => format!("{} {}", k.sign(), row.name),
-        None => row.name.clone(),
-    }
-}
-
-/// [`titled`], and how many idle tasks fold under it.
+/// A row's name, and how many idle tasks fold under it.
 fn named(row: &Row) -> String {
     match row.folded {
-        0 => titled(row),
-        n => format!("{} +{n}", titled(row)),
+        0 => row.name.clone(),
+        n => format!("{} +{n}", row.name),
     }
 }
 
@@ -306,6 +298,10 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         &mut x,
         &mut used,
     );
+    // What it is, by the one table of kinds: beside how it stands, in a place of its own (issue 158).
+    if let Some(k) = row.kind {
+        put(&format!("{} ", k.sign()), dim(), &mut x, &mut used);
+    }
     if let Some(facts) = &row.facts {
         // What the work board says: the title, then what it is doing and
         // for how long. The title is cut first, then the doing, and the cost
@@ -321,7 +317,7 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         };
         let left = width.saturating_sub((x - area.x) as usize);
         let cost_room = left.saturating_sub(cost.width());
-        let title = titled(row);
+        let title = row.name.clone();
         let whole = title.width() + suffix.width() + 2 + doing.width();
         let (room, cost_shown) = if whole <= cost_room {
             (cost_room, true)

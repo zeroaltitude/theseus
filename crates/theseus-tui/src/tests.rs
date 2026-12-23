@@ -649,9 +649,9 @@ async fn a_snapshot_and_three_events_draw_the_sidebar_and_its_tree() {
         rig.screen()[..6],
         [
             head80(" theseus · ● 1 needs you · ◐ 1 working"),
-            row80(" ● confirm proc.run  spec review", "$1.20"),
-            row80(" ○ ready  DM +1", "$0.42"),
-            row80("   └ ◐ turn 2  check the tide tables", "$0.10"),
+            row80(" ● ❝ confirm proc.run  spec review", "$1.20"),
+            row80(" ○ ❝ ready  DM +1", "$0.42"),
+            row80("   └ ◐ ▷ turn 2  check the tide tables", "$0.10"),
             row80(" · cancelled  old notes", "$0.30"),
             String::new(),
         ]
@@ -696,10 +696,10 @@ async fn a_snapshot_and_three_events_draw_the_sidebar_and_its_tree() {
         rig.screen()[..7],
         [
             head80(" theseus · ● 2 need you · ◐ 1 working"),
-            row80(" ● confirm proc.run  spec review", "$1.20"),
-            row80(" ◐ turn 4  DM +1", "$0.43"),
-            row80("   └ ● confirm proc.run  check the tide tables", "$0.11"),
-            row80(" ○ ready  fresh start", "$0.00"),
+            row80(" ● ❝ confirm proc.run  spec review", "$1.20"),
+            row80(" ◐ ❝ turn 4  DM +1", "$0.43"),
+            row80("   └ ● ▷ confirm proc.run  check the tide tables", "$0.11"),
+            row80(" ○ ❝ ready  fresh start", "$0.00"),
             row80(" · cancelled  old notes", "$0.30"),
             String::new(),
         ]
@@ -729,7 +729,7 @@ async fn a_wide_screen_puts_the_sidebar_beside_the_detail_pane() {
         );
     }
     assert!(
-        screen[1].starts_with(" ● confirm proc.run  spec review"),
+        screen[1].starts_with(" ● ❝ confirm proc.run  spec review"),
         "{screen:?}"
     );
     assert!(screen[1].contains("$1.20 │ no session open"), "{screen:?}");
@@ -1668,7 +1668,7 @@ async fn a_finished_task_is_done_counted_and_told_without_a_bell() {
     let mut tide = task(140, "ses_tide01", "ses_dm0001", "complete", 0.12);
     tide.previous = Some("running".into());
     rig.daemon().notify("execution.changed", changed(&tide));
-    rig.shows("◆ done  check the tide tables").await;
+    rig.shows("◆ ▷ done  check the tide tables").await;
     assert!(
         rig.screen()[0].contains("● 1 needs you · ✓ 1 done"),
         "{:?}",
@@ -1719,7 +1719,7 @@ async fn done_until_seen_survives_a_restart() {
     let mut tide = task(140, "ses_tide01", "ses_dm0001", "complete", 0.12);
     tide.previous = Some("running".into());
     rig.daemon().notify("execution.changed", changed(&tide));
-    rig.shows("◆ done  check the tide tables").await;
+    rig.shows("◆ ▷ done  check the tide tables").await;
     assert!(rig.screen()[0].contains("1 done"), "{:?}", rig.screen());
     rig.press(&[KeyCode::Char('q')]).await;
     assert!(path.exists(), "the seen file is written on exit");
@@ -1729,7 +1729,7 @@ async fn done_until_seen_survives_a_restart() {
         replace_view(&mut w.board, &tide);
     }
     let mut rig = harbour_rig_seen(80, 24, world.clone(), &path);
-    rig.shows("◆ done  check the tide tables").await;
+    rig.shows("◆ ▷ done  check the tide tables").await;
     // Focus it: seen.
     let row = rig
         .screen()

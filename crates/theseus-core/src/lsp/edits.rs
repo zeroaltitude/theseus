@@ -890,13 +890,12 @@ fn freshness(got: &Got) -> &'static str {
 }
 
 /// What is said of a file nothing was found in: what was checked, by whom, and for Rust what was not. rust-analyzer finds
-/// a wrong type and a missing argument, and no moved value, no borrow, and nothing in another file: for those there is only a
-/// build. The servers of the other languages are those languages' own checkers.
+/// a wrong type and a missing argument, and no moved value and no borrow: for those there is only a build. The servers of the other languages are those languages' own checkers.
 pub(super) fn nothing_found(path: &Path) -> &'static str {
     match theseus_lsp::language_id(path) {
         "rust" => {
-            "nothing found in this file by the language server (it is not the compiler: a moved value, a borrow or a \
-             break elsewhere shows only in a build)"
+            "nothing found in this file by the language server (it is not the compiler and misses some errors, a moved value \
+             or a borrow among them: build to know)"
         }
         _ => "no errors in this file",
     }
@@ -1362,7 +1361,13 @@ mod tests {
             next.contains("1 still present") && !next.contains("new"),
             "{next}"
         );
+        // Of a Rust file it is said what was checked, and never that there are none (issue 162).
+        for (path, denies) in [("/w/a.rs", false), ("/w/a.ts", true)] {
+            let said = nothing_found(Path::new(path));
+            assert_eq!(said.contains("no error"), denies, "{said}");
+        }
+        assert!(nothing_found(Path::new("/w/a.rs")).contains("build to know"));
         let clean = told(Freshness::Pulled, Vec::new());
-        assert!(clean.contains("no errors; 1 fixed"), "{clean}");
+        assert!(clean.contains("no errors in this file; 1 fixed"), "{clean}");
     }
 }
