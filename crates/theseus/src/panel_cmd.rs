@@ -118,12 +118,12 @@ mod tests {
         assert_eq!(
             got,
             [
-                "⧉ Cache design · round 2 of 2 · Writer · round 2 works · $0.35  abcdef",
+                "⧉ Cache design · round 2 of 2 · Writer · round 2 works · $0.35  …abcdef",
                 "  ✗ round 1 · Reviewer did not pass it: a crash loses the set",
-                "  ◐ ♙ Writer · round 2  works  $0.10  w2w2w2",
-                "  ✓ ♙ Writer  One page on the cache.  $0.20  w1w1w1",
+                "  ◐ ♙ Writer · round 2  works  $0.10  …w2w2w2",
+                "  ✓ ♙ Writer  One page on the cache.  $0.20  …w1w1w1",
                 "  … ♙ Reviewer  waits for Writer",
-                "  ✓ ♙ Reviewer  Did not pass: a crash loses the set  $0.05  r1r1r1",
+                "  ✓ ♙ Reviewer  Did not pass: a crash loses the set  $0.05  …r1r1r1",
             ]
         );
     }

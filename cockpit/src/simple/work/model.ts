@@ -194,7 +194,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
     id: e.id, title: e.title, panel: e.view?.panel ?? e.task?.panel, state: e.task?.state, needs: e.stand === 'needs', works: e.stand === 'working' || e.stand === 'waiting' || e.stand === 'paused',
-    paused: e.stand === 'paused', spentUsd: e.costUsd, startedMs: e.startedMs, position: e.view?.position, entry: e,
+    paused: e.stand === 'paused', spentUsd: e.costUsd, startedMs: e.startedMs, position: e.view?.position, card: e.view?.card ?? e.task?.card, entry: e,
   })))
   const panelOf = new Map(panels.flatMap((g) => g.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => [t.id, g] as const)))
   return { entries, holders, byId: new Map([...entries, ...holders].map((e) => [e.id, e])), byRecord, panels, panelOf }

@@ -1600,6 +1600,11 @@ mod tests {
             ("turn/nudge_step.rs", NOTE, "the stop nudge"),
             ("turn/promise_step.rs", NOTE, "the promise guard (issue 73)"),
             (
+                "turn/edit_errors_step.rs",
+                NOTE,
+                "the errors of its edits a turn ends over (issue 162)",
+            ),
+            (
                 "turn/reask_step.rs",
                 NOTE,
                 "the re-ask guard (issue 73, Phase 3)",

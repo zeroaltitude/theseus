@@ -199,7 +199,7 @@ async fn each_row_says_what_its_task_is_doing_and_for_how_long() {
                 "step 4 of 5 · job 2:14 of usual 2:40"
             } else {
                 // The wider screen has a narrower sidebar.
-                "step 4 of 5 · job 2:14 of usua"
+                "step 4 of 5 · job 2:14 of us"
             }),
             "{s:#?}"
         );

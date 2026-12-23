@@ -120,7 +120,7 @@ pub fn detail(
     comments: &Comments,
     now_ms: u64,
 ) -> Vec<Value> {
-    let mut inner = body(v, calls, now_ms);
+    let mut inner = body(v, calls, now_ms, kind_and_state(v));
     if let Some((q, options)) = question {
         inner.push(separator());
         inner.push(text(format!(
@@ -167,7 +167,8 @@ fn comments_words(c: &Comments) -> String {
 /// without a button that acts (a post is no place that answers), the open
 /// question as text, and a link to where the task can be answered.
 pub fn post_card(v: &WorkView, calls: &[String], link: Option<&str>, now_ms: u64) -> Vec<Value> {
-    let mut inner = body(v, calls, now_ms);
+    // A post's words are the flow the owner locked: its state alone, no kind.
+    let mut inner = body(v, calls, now_ms, state_words(v));
     if let Some(q) = v.question.as_ref().filter(|_| !v.state.ended()) {
         inner.push(separator());
         inner.push(text(format!(
@@ -183,11 +184,11 @@ pub fn post_card(v: &WorkView, calls: &[String], link: Option<&str>, now_ms: u64
 }
 
 /// A task's head, doing, plan, last calls and report.
-fn body(v: &WorkView, calls: &[String], now_ms: u64) -> Vec<Value> {
+fn body(v: &WorkView, calls: &[String], now_ms: u64, stands: String) -> Vec<Value> {
     let mut head = format!(
         "**{}**\n{}",
         clip(theseus_protocol::work::panel::full_name(v).trim(), 120),
-        kind_and_state(v)
+        stands
     );
     if v.started_at_ms > 0 && !waits_to_start(v) {
         head.push_str(&format!(" · started {}", ago(v.started_at_ms)));

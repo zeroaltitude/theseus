@@ -37,8 +37,8 @@ fn text(errors: &[(PathBuf, usize)]) -> String {
         n => format!(" and {n} more"),
     };
     format!(
-        "[The harness: the language server's report on your last edits came after them, and this turn would end here: {}{more}. \\
-         Its words stand with your next tool result; lsp_diagnostics with a path lists a file's. Repair them, or say in \\
+        "[The harness: the language server's report on your last edits came after them, and this turn would end here: {}{more}. \
+         Its words stand with your next tool result; lsp_diagnostics with a path lists a file's. Repair them, or say in \
          your answer that they stand. {}]",
         named.join(", "),
         crate::content::not_for_the_person!(),

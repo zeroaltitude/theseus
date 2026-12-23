@@ -211,7 +211,7 @@ mod tests {
             "{said}"
         );
         assert!(said.contains("✓ round 2 · Reviewer passed it"), "{said}");
-        assert!(said.contains("👤 **Writer**"), "{said}");
+        assert!(said.contains("👤 **Writer · round 2**"), "{said}");
         assert_eq!(custom_ids(&c), ["tb:pclear:pnl_1", "tb:pick"]);
         assert!(card(&views, "pnl_2", 1).is_none());
     }
@@ -245,7 +245,10 @@ mod tests {
             lines[1].starts_with("-# ✗ round 1 · Reviewer did not pass it"),
             "{lines:?}"
         );
-        assert!(lines[2].contains(" 👤 **Writer** · "), "{lines:?}");
+        assert!(
+            lines[2].contains(" 👤 **Writer · round 2** · "),
+            "{lines:?}"
+        );
         let offered: Vec<String> = choices(&views).into_iter().map(|c| c.1).collect();
         assert_eq!(offered[0], "pnl_1");
         assert_eq!(

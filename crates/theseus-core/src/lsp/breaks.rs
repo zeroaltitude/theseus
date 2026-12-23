@@ -118,6 +118,21 @@ fn declared(line: &str) -> Option<&str> {
     (end > 0).then(|| &rest[..end])
 }
 
+/// Whether a line says nothing another file could break on: a comment, or an attribute that changes no meaning.
+fn idle(line: &str) -> bool {
+    const ATTRS: [&str; 6] = ["inline", "allow", "expect", "doc", "must_use", "cold"];
+    let l = line.trim();
+    let attr = l.strip_prefix("#[").map(|a| {
+        let end = a.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+        &a[..end.unwrap_or(a.len())]
+    });
+    l.is_empty()
+        || ["//", "/*", "* ", "*/", "# "]
+            .iter()
+            .any(|c| l.starts_with(c))
+        || attr.is_some_and(|a| ATTRS.contains(&a))
+}
+
 /// Whether a symbol is a function of some kind: its declaration is its signature, and its body breaks no other file.
 fn is_function(s: &Sym) -> bool {
     matches!(s.kind.name(), "function" | "method" | "constructor")
@@ -143,6 +158,7 @@ pub(super) fn names(unified: &str, lines: &[String], syms: &[Sym]) -> Vec<String
     let mut gone: Vec<&str> = Vec::new();
     for (i, r) in rows.iter().enumerate() {
         match r.kind {
+            _ if idle(&r.text) => {}
             Kind::Added => at.extend(r.new.map(|n| n.saturating_sub(1) as usize)),
             Kind::Removed => {
                 gone.extend(declared(&r.text));
@@ -389,6 +405,10 @@ mod tests {
         is(
             "@@ -8,2 +8,3 @@\n struct Buoy {\n+    colour: String,\n }\n",
             &["Buoy"],
+        );
+        is(
+            "@@ -5,3 +5,3 @@\n-/// Counts them.\n-#[inline]\n pub fn count(n: u32) -> u32 {\n     n + 1\n }\n",
+            &[],
         );
         // What is gone is followed by its old name.
         is(

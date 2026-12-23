@@ -41,7 +41,7 @@ async fn a_task_is_named_by_its_title_in_the_tree_the_prompt_and_the_notice() {
     let mut rig = Rig::new(80, 24, script(quay_world()));
     let out = Captured::default();
     rig.runner.out = Box::new(out.clone());
-    rig.shows("└ ◐ turn 2  Survey the north quay").await;
+    rig.shows("└ ◐ ▷ turn 2  Survey the north quay").await;
     assert!(
         !rig.screen().iter().any(|l| l.trim_end().ends_with("task")),
         "no row is named `task`: {:?}",
@@ -62,7 +62,7 @@ async fn a_task_is_named_by_its_title_in_the_tree_the_prompt_and_the_notice() {
     let mut tide = task(140, "ses_tide01", "ses_dm0001", "complete", 0.12);
     tide.previous = Some("running".into());
     rig.daemon().notify("execution.changed", changed(&tide));
-    rig.shows("◆ done  Survey the north quay").await;
+    rig.shows("◆ ▷ done  Survey the north quay").await;
     NOW.with(|n| n.set(T0 + 1_000));
     rig.until("the notice", |r| {
         r.screen()[23].contains("Survey the north quay reported")

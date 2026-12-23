@@ -386,7 +386,7 @@ mod tests {
             ("check_token = \"\"", "check_token is empty"),
             ("start_timeout_secs = 0", "start_timeout_secs"),
             ("socket = \"here.sock\"", "must be absolute"),
-            ("[rest]\nidle_secs = 0", "idle_secs is 0"),
+            ("[rest]\nidle_secs = 0", "idle_secs are over 0"),
             ("[rest]\nidle_secs = 5\nwhen = 1", "unknown field"),
             ("socket = \"$NOWHERE/a.sock\"", "$NOWHERE, which is not set"),
             ("initialize_from = \"x\"", "has no \"x\""),

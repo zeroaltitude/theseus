@@ -445,7 +445,8 @@ fn group_of<'a>(
         round: told.at_round,
         rounds: told.rounds,
         state,
-        spent_usd: spent.sum(),
+        // An empty sum is -0.0, which prints a sign.
+        spent_usd: spent.fold(0.0, |a, c| a + c),
         ended: told.ended.clone(),
         roles,
         waits: asks,

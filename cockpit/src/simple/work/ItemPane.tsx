@@ -6,7 +6,7 @@ import { Link } from 'react-router'
 import { ArrowLeft, ArrowUpRight, Check, FileText, MessagesSquare, Square, SquareCheckBig, X } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
 import { ago, clock, cn, monthDay, short, usd } from '@/lib/format'
-import { lead, standing } from '@/lib/panel'
+import { lead, roundsTold, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
@@ -177,10 +177,11 @@ function Words({ text, lines }: { text: string; lines: number }) {
 }
 
 /** The panel this work is a role of: every role in the order they run, a bar for each of its rounds, and the chosen
- *  role's rounds under it. */
+ *  what each round came to, then the chosen role's rounds under it. */
 function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: string) => void }) {
   const role = p.roles.find((r) => [r.newest, ...r.earlier].some((t) => t.id === at)) ?? p.roles[0]
   const rounds = [role.newest, ...role.earlier]
+  const told = roundsTold(p.roles.flatMap((r) => [r.newest, ...r.earlier]))
   return (
     <section className="wk-pan" {...kindOf('panel')} aria-label={`The panel ${p.title}`}>
       <header><KindTile kind="panel" /><b>{p.title}</b><span className={cn('wk-pan-s', p.state === 'needs_you' && 'text-wait')}>{standing(p)}</span><Money v={p.spentUsd} className="ml-auto" /></header>
@@ -196,6 +197,9 @@ function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: stri
           )
         })}
       </div>
+      {told.length > 0 && <ul className="wk-told" aria-label="What each round came to">{told.map((t) => (
+        <li key={t.round}><span aria-hidden className={t.passed === undefined ? 'text-ink-faint' : t.passed ? 'text-ok' : 'text-fault'}>{t.passed === undefined ? '·' : t.passed ? '✓' : '✗'}</span><span><b>Round {t.round}</b> {t.words}</span></li>
+      ))}</ul>}
       {rounds.length > 1 && <div className="wk-rounds">{rounds.map((t) => (
         <button key={t.id} type="button" className="wk-ref" aria-current={t.id === at ? 'true' : undefined} onClick={() => onPick(t.id)}>
           {t.entry.task?.panel?.passed === false ? <X size={14} aria-hidden style={{ color: 'var(--color-fault)' }} /> : <Check size={14} aria-hidden style={{ color: `var(--color-${roundTone(t.entry)})` }} />}

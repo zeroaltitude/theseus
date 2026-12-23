@@ -296,7 +296,7 @@ mod tests {
             vec![
                 "● ❝ Beta summary  exe_1",
                 "    theseus answer ct_ask approve · theseus answer ct_ask decline --note …",
-                "  ◐ ▷ Read the buoys  1:00  job 1:00                e_task",
+                "  ◐ ▷ Read the buoys  1:00  job 1:00                  e_task",
                 "1 needs you · 1 working",
             ]
         );
