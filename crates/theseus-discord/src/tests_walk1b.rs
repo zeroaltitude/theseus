@@ -65,7 +65,7 @@ fn boards(r: &Rig, channel: u64) -> Vec<Msg> {
 fn started(r: &Rig) -> Vec<Msg> {
     r.posted(ANA_DM)
         .into_iter()
-        .filter(|m| m.content.contains("🔔 started task"))
+        .filter(|m| m.content.starts_with("🔔 **") && m.content.contains("** has started"))
         .collect()
 }
 
@@ -76,9 +76,11 @@ async fn both_seen(r: &Rig, forum: u64, home: u64) {
     until(r, "two posts", || posts(r, forum).len() == 2).await;
     until(r, "the board in the home", || !boards(r, home).is_empty()).await;
     for p in posts(r, forum) {
-        let line = format!("🧵 <#{}>", p.id);
+        let line = format!(" · <#{}>", p.id);
         until(r, "the pointer in the home", || {
-            r.posted(home).iter().any(|m| m.content.contains(&line))
+            r.posted(home)
+                .iter()
+                .any(|m| m.content.starts_with("🧵 ") && m.content.ends_with(&line))
         })
         .await;
         let link = format!("<#{}>", p.id);
@@ -92,11 +94,11 @@ async fn both_seen(r: &Rig, forum: u64, home: u64) {
         assert!(m.silent() && m.flags & V2 == 0, "a quiet line: {m:#?}");
     }
     for p in posts(r, forum) {
-        let line = format!("🧵 <#{}>", p.id);
+        let line = format!(" · <#{}>", p.id);
         let n = r
             .posted(home)
             .iter()
-            .filter(|m| m.content.contains(&line))
+            .filter(|m| m.content.starts_with("🧵 ") && m.content.ends_with(&line))
             .count();
         assert_eq!(n, 1, "one pointer to {}", p.id);
     }

@@ -185,11 +185,11 @@ async fn a_voice_places_task_posts_nothing_in_the_voice_chat() {
     assert!(first.contains(&format!("<#{}>", post.id)), "{first}");
     until(&r, "the board in the home", || !boards(&r, home).is_empty()).await;
     assert_eq!(boards(&r, home).len(), 1, "one board");
-    let pointer = format!("🧵 <#{}>", post.id);
+    let pointer = format!(" · <#{}>", post.id);
     let pointers: Vec<Msg> = r
         .posted(home)
         .into_iter()
-        .filter(|m| m.content.contains(&pointer))
+        .filter(|m| m.content.starts_with("🧵 ") && m.content.ends_with(&pointer))
         .collect();
     assert_eq!(pointers.len(), 1, "one pointer: {pointers:#?}");
     assert!(pointers[0].silent() && pointers[0].mentions.is_empty());
@@ -311,11 +311,11 @@ async fn the_task_home_holds_the_board_reports_and_one_pointer_per_task() {
     assert_eq!(boards(&r, home).len(), 1, "one board");
     assert!(boards(&r, home)[0].silent(), "the board never pings");
     for p in posts(&r, forum) {
-        let line = format!("🧵 <#{}>", p.id);
+        let line = format!(" · <#{}>", p.id);
         let n = r
             .posted(home)
             .iter()
-            .filter(|m| m.content.contains(&line))
+            .filter(|m| m.content.starts_with("🧵 ") && m.content.ends_with(&line))
             .count();
         assert_eq!(n, 1, "one pointer to {}", p.id);
     }

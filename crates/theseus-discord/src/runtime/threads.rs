@@ -719,7 +719,7 @@ impl Shared {
                     self.replies.tasks().expect(format!("note:{post}"), &v.id);
                 }
                 // One quiet line in the channel (or the DM), linking it.
-                let line = format!("🧵 {} · <#{thread}>", clip(&v.title));
+                let line = pointer(&v.title, thread);
                 let at = self.task_posts.home.instead_of(self, &p.target);
                 // One the owner started to tell nobody has its row on the board, and no line (issue 163).
                 let quiet = (v.session_id.as_deref())
@@ -853,6 +853,11 @@ impl Shared {
             let _ = tx.send(m);
         }
     }
+}
+
+/// The quiet line that points at a task's own place: its name, then the way there.
+pub(super) fn pointer(title: &str, place: impl std::fmt::Display) -> String {
+    format!("🧵 {} · <#{place}>", clip(title))
 }
 
 /// A title for a line of the channel: one line, short.
