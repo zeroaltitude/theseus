@@ -514,6 +514,16 @@ async fn the_owner_changes_a_running_tasks_budget_from_a_surface() {
     let limit = || the_task(&r).1.budget.limit_micros;
     let was = limit();
     assert!(r.core.task_budget(&p(4.0), &stranger()).is_err());
+    // An agent's process on his own machine reaches both of his surfaces, and neither lets it raise a budget.
+    for surface in [crate::approval::Surface::Cli, crate::approval::Surface::Web] {
+        let agent = crate::approval::Answerer {
+            surface,
+            agent: Some("claude".into()),
+            ..owner_cli()
+        };
+        let why = r.core.task_budget(&p(4.0), &agent).unwrap_err();
+        assert!(format!("{why:#}").contains("an agent's process"), "{why:#}");
+    }
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e9] {
         assert!(r.core.task_budget(&p(bad), &owner_cli()).is_err(), "{bad}");
     }

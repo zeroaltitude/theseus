@@ -30,6 +30,8 @@ pub const GONE: &str = "theseusLspd/gone";
 /// its memory back, or is warm once more (issue 159). The client's documents are open in the new server already.
 pub const NOW: &str = "theseusLspd/now";
 
+const KNOWS_NOW: &str = "knowsNow";
+
 /// The error a second client gets while the broker has one.
 pub const BUSY: i64 = -32050;
 
@@ -46,7 +48,14 @@ pub struct Attach {
 impl Attach {
     /// `initializationOptions` that carry it.
     pub fn options(&self) -> Value {
-        json!({ KEY: self })
+        json!({ KEY: { "root": self.root, KNOWS_NOW: true } })
+    }
+
+    /// Whether the client that sent these params takes [`NOW`]: the broker rests no server under one that does not, since
+    /// that one would take the last server's answers for the new one's.
+    pub fn knows_now(params: &Value) -> bool {
+        let of = params.get("initializationOptions").and_then(|o| o.get(KEY));
+        of.and_then(|k| k.get(KNOWS_NOW)) == Some(&Value::Bool(true))
     }
 
     /// The one `initialize`'s params carry.

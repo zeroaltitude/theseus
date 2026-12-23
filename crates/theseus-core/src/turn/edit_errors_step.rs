@@ -4,8 +4,8 @@
 //! little for the reports still to come, and where one has errors it goes on once, told which files.
 //!
 //! One harness node of fixed words, file names and counts: the server's own words are not in it, since they come from the
-//! code and may say anything; they stand on the turn's next result, as they would have. Never twice in a turn, in a shared
-//! place, or while a job of the turn runs (`may_continue`).
+//! code and may say anything; they stand on the turn's next result, as they would have. One wait a turn, whatever it finds,
+//! and a stop ends it. Never in a shared place, or while a job of the turn runs (`may_continue`).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -14,6 +14,9 @@ use super::*;
 
 /// The note's author on its node.
 pub const EDIT_ERRORS_AUTHOR: &str = "harness:edit_errors";
+
+/// How long the wait goes on between two looks for a stop.
+const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 /// The most files it names.
 const NAMED: usize = 4;
@@ -61,11 +64,23 @@ impl TurnRunner {
         if wait.is_zero() || !board.unsaid(sid) || !self.may_continue(t)? {
             return Ok(false);
         }
-        let errors = board.errors_unsaid(sid, wait).await;
-        if errors.is_empty() {
+        // One wait a turn, whatever it finds.
+        t.edit_errors_told = true;
+        let until = tokio::time::Instant::now() + wait;
+        let errors = loop {
+            let left = until.saturating_duration_since(tokio::time::Instant::now());
+            let found = board.errors_unsaid(sid, left.min(LOOK_EVERY)).await;
+            // A `/stop` ends the wait, and the turn as it would have ended; so does the daemon's own stop.
+            if self.stopping() || stopped_by(&t.tc)?.is_some() {
+                return Ok(false);
+            }
+            if left.is_zero() || !board.awaited(sid) {
+                break found;
+            }
+        };
+        if errors.is_empty() || !self.may_continue(t)? {
             return Ok(false);
         }
-        t.edit_errors_told = true;
         let node = Node::relayed(
             sid,
             Some(t.tc.turn_id),

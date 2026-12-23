@@ -39,6 +39,8 @@ pub(super) struct Broke {
     /// How many files were asked about, and how many more say one of the names.
     pub looked: usize,
     pub more: usize,
+    /// The search for them reached a bound of its own: there may be more that nobody counted.
+    pub cut: bool,
     /// The files with errors: each with its count, and its first one as a line.
     pub files: Vec<(PathBuf, usize, String)>,
 }
@@ -55,9 +57,13 @@ impl Broke {
             1 => "1 other file that names it".to_string(),
             n => format!("{n} other files that name it"),
         };
-        let left = match self.more {
-            0 => String::new(),
-            n => format!(" ({n} more not looked at: build to know)"),
+        let left = match (self.more, self.cut) {
+            (0, false) => String::new(),
+            (0, true) => " (the search for them was cut short: build to know)".into(),
+            (n, cut) => {
+                let least = if cut { "at least " } else { "" };
+                format!(" ({least}{n} more not looked at: build to know)")
+            }
         };
         let mut out = vec![match self.files.len() {
             0 => format!(
@@ -286,19 +292,21 @@ impl Board {
         }
         let root = at.view.root(&at.live).to_path_buf();
         let (exts, reader, say) = (entry.extensions.clone(), r.clone(), names.clone());
-        let hits = tokio::task::spawn_blocking(move || {
+        let (hits, cut) = tokio::task::spawn_blocking(move || {
             let mut by: BTreeMap<PathBuf, usize> = BTreeMap::new();
+            let mut cut = false;
             for n in &say {
-                let (found, _, _) = refs_group::lexical(&root, &exts, &reader, n);
+                let (found, whole, _) = refs_group::lexical(&root, &exts, &reader, n);
                 let files: std::collections::BTreeSet<PathBuf> = (found.into_iter())
                     .map(|(p, _, _)| p)
                     .filter(|p| p.extension().is_none_or(|e| e != "md"))
                     .collect();
+                cut |= !whole;
                 for p in files {
                     *by.entry(p).or_default() += 1;
                 }
             }
-            by
+            (by, cut)
         })
         .await
         .ok()?;
@@ -306,6 +314,7 @@ impl Board {
         let mut out = Broke {
             names,
             more: all.len().saturating_sub(LOOKED),
+            cut,
             ..Broke::default()
         };
         for p in all.into_iter().take(LOOKED) {
@@ -425,6 +434,7 @@ mod tests {
             names: vec!["Tide".into()],
             looked: 3,
             more: 4,
+            cut: false,
             files: vec![],
         };
         assert_eq!(

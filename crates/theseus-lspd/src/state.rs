@@ -96,6 +96,8 @@ struct Client {
     docs: HashMap<String, i64>,
     /// Their texts and language ids, while the file has a rest (`Config::rest`); a document changed by a part of it has none.
     texts: HashMap<String, (String, String)>,
+    /// It takes [`broker::NOW`]: its server may be started again under it.
+    knows_now: bool,
 }
 
 /// A client's request the server has not answered.
@@ -476,6 +478,7 @@ impl State {
             out,
             docs: HashMap::new(),
             texts: HashMap::new(),
+            knows_now: Attach::knows_now(&params),
         });
         After::Keep
     }
@@ -768,9 +771,12 @@ impl State {
         }
     }
 
-    /// Whether every open document could be opened again as it is.
+    /// Whether the client would know of another server, and every document it has open could be opened again as it is.
     fn could_reopen(&self) -> bool {
         self.client.as_ref().is_none_or(|c| {
+            if !c.knows_now {
+                return false;
+            }
             let bytes: usize = c.texts.values().map(|(_, t)| t.len()).sum();
             bytes <= KEPT_TEXTS && c.docs.keys().all(|u| c.texts.contains_key(u))
         })
@@ -828,6 +834,8 @@ impl State {
         self.resting_since = Some(now);
         self.warmed = false;
         self.rests += 1;
+        // Before a word of the new server's: what the client held of the last one's is void.
+        self.say_now();
     }
 
     /// The new server answered: the client's documents are opened in it as they are, and the client is told.

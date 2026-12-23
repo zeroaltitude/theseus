@@ -3,8 +3,10 @@
 //! parent's carve and one `budget.limit_changed` row, in one frame. `task.update` makes the same change from his words
 //! in a conversation (`task_graph/budget.rs`), and like there an open pursuit's own budget follows.
 //!
-//! **Authority** is `task.start`'s (`Act::Task`): the owner, from a private place, and refused by the CLI inside a job
-//! (`client::OPERATORS`). A task that ended is refused by the kernel, in words.
+//! **Authority** is the owner's in person: `task.start`'s rule (`Act::Task`: a private place) and, since this is his money, no
+//! agent's process behind the connection, whatever its surface (`owner_in_person_of`), as an agent's answer to a budget
+//! question is not taken. The CLI refuses it inside a job (`client::OPERATORS`). A task that ended is refused by the kernel, in
+//! words.
 
 use std::sync::Arc;
 
@@ -42,7 +44,23 @@ impl Core {
         who: &Answerer,
     ) -> anyhow::Result<TaskBudgetResult> {
         let what = format!("Changing the budget of task {}", p.task);
-        self.judge_act(who, Act::Task { what: &what })?;
+        let act = Act::Task { what: &what };
+        self.judge_act(who, act)?;
+        if let Err(why) = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a task's budget is the owner's own money: an agent asks for more with `budget.request`, which waits for him",
+            "a task's budget is changed",
+        ) {
+            let r = crate::approval::Refusal {
+                who: who.who(),
+                via: who.via(),
+                why,
+            };
+            self.refused(act, who, &r)?;
+            return Err(r.into());
+        }
         anyhow::ensure!(
             p.limit_usd.is_finite() && p.limit_usd >= 0.01 && p.limit_usd <= MOST_USD,
             "a task's budget is from $0.01 to {}",

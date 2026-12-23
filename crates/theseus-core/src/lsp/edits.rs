@@ -450,6 +450,13 @@ impl Board {
             .is_some_and(|l| !l.is_empty())
     }
 
+    /// Whether a report of an edit this session made is still to come.
+    pub(crate) fn awaited(&self, session: &str) -> bool {
+        lock(&self.pending)
+            .get(session)
+            .is_some_and(|l| l.iter().any(|p| !p.come()))
+    }
+
     /// The errors of the session's edits that nobody has told it of, by file, waiting at most `within` for the reports that
     /// have not come (issue 162): what a turn asks before it ends. None is taken: they ride on its next result as ever.
     pub(crate) async fn errors_unsaid(
@@ -458,12 +465,7 @@ impl Board {
         within: Duration,
     ) -> Vec<(PathBuf, usize)> {
         let deadline = tokio::time::Instant::now() + within;
-        let waits = || {
-            let all = lock(&self.pending);
-            all.get(session)
-                .is_some_and(|l| l.iter().any(|p| !p.come()))
-        };
-        while self.unsaid(session) && waits() && tokio::time::Instant::now() < deadline {
+        while self.awaited(session) && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let all = lock(&self.pending);

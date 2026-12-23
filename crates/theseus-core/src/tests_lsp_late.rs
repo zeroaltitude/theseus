@@ -382,6 +382,38 @@ async fn a_turn_does_not_end_over_errors_its_edit_made() {
     assert!(note(&r.core, &sid).is_empty());
 }
 
+/// The wait at a turn's end is a stop's to end: the turn ends then, and is not sent on (issue 162).
+#[tokio::test]
+async fn a_stop_ends_the_wait_for_an_edits_errors() {
+    let script = edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n");
+    let r = rig(script, slow(15_000), quick);
+    let sid = session(&r.core, None);
+    let (core, s) = (r.core.clone(), sid.clone());
+    let run = tokio::spawn(async move { turn(&core, &s, "edit").await });
+    let nodes = || r.core.store.session_nodes(&sid).unwrap();
+    // The model has said it is done; the report is ten seconds away and more.
+    let done = |n: &crate::node::Node| crate::arrangement::text_of(n).as_deref() == Some("Done.");
+    for _ in 0..500 {
+        if nodes().iter().any(|(_, n)| done(n)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!run.is_finished(), "it waits for the report");
+    let t0 = std::time::Instant::now();
+    let open = r.core.kernel.open_executions().unwrap();
+    let e = open.into_iter().find(|e| e.session_id == sid).unwrap().id;
+    r.core.stop_execution(&e, "test").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), run)
+        .await
+        .expect("the stop ends it")
+        .unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(8));
+    let author = Some(crate::turn::edit_errors_step::EDIT_ERRORS_AUTHOR);
+    assert!(nodes().iter().all(|(_, n)| n.author.as_deref() != author));
+}
+
 /// An edit that changes what a name is has the files that say it looked at, and a later result names the one with an error;
 /// an edit of a body has none looked at (issue 162).
 #[tokio::test]

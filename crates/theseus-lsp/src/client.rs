@@ -601,15 +601,29 @@ impl Shared {
                 message: text(&params, "message"),
             }),
             broker::REFRESH => self.refresh(),
-            // Its server is another one now: what was pulled from the last one is no answer of this one's.
             broker::NOW => {
                 if let Ok(h) = serde_json::from_value::<Hello>(params) {
-                    self.lock().broker = Some(h);
-                    self.refresh();
+                    self.said_now(h);
                 }
             }
             _ => self.event(Event::Notification { method, params }),
         }
+    }
+
+    /// The broker's word of itself now. Where its server is another one, nothing the last one said holds: no list of errors,
+    /// pushed or pulled, no readiness and no check. The documents and their versions are the client's own, and stay.
+    fn said_now(&self, h: Hello) {
+        let mut st = self.lock();
+        let another = st.broker.as_ref().is_none_or(|b| b.rests != h.rests);
+        if another {
+            st.pushed.clear();
+            st.pulled.clear();
+            st.readiness = Readiness::default();
+            st.checks = Default::default();
+        }
+        st.broker = Some(h);
+        drop(st);
+        self.bump();
     }
 
     /// Every pulled list is stale: the next wait pulls again.

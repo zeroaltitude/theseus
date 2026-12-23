@@ -310,7 +310,7 @@ pub fn job_session() -> Option<String> {
 /// Operations page's verbs (theseus-5iqf8: a session's model hold, a task's home and its start), and an MCP
 /// server's sign-in and sign-out (issue 55: it keeps a credential the daemon renews unattended), and the
 /// terminal UI's clears (issue 139: a job that could clear rows would hide work from the owner's list).
-pub const OPERATORS: [(&str, &str); 116] = [
+pub const OPERATORS: [(&str, &str); 117] = [
     (method::CONFIG_HISTORY, "theseus config history"),
     (method::MCP_LOGIN_BEGIN, "theseus mcp login"),
     (method::MCP_LOGIN_FINISH, "theseus mcp login"),
@@ -432,6 +432,10 @@ pub const OPERATORS: [(&str, &str); 116] = [
     (method::OWNER_PROOF_STATUS, "theseus owner proof status"),
     (method::OWNER_PROOF_RESET, "theseus owner proof reset"),
     (method::OWNER_PROOF_LOCK, "theseus owner proof lock"),
+    (
+        method::TASK_BUDGET,
+        "a task's budget on its card in the web UI:",
+    ),
     (method::TASK_PAUSE, "theseus task pause"),
     (method::TASK_NOT_THIS, "theseus task not-this"),
     (method::TASK_RESUME, "theseus task resume"),

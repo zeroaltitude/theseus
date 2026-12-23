@@ -2,7 +2,7 @@
 //! what is tested, the client library where a real client's view is.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,12 +10,12 @@ use serde_json::{json, Value};
 use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
 use theseus_lsp::client::Server;
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
-use theseus_lsp::{framing, jsonrpc, Client, Options};
+use theseus_lsp::{framing, jsonrpc, Client, Freshness, Options};
 use theseus_lspd::config::Config;
 use tokio::io::BufReader;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 
 /// A broker on a scratch root, its server the fake as `cfg` scripts it.
 struct Rig {
@@ -41,6 +41,29 @@ fn config(dir: &Path, more: &str) -> Config {
 fn available(meminfo: &Path, mib: u64) {
     let text = format!("MemTotal: 99999999 kB\nMemAvailable:   {} kB\n", mib * 1024);
     std::fs::write(meminfo, text).unwrap();
+}
+
+/// A fake that says nothing until `gate` lets it: a server that is slow to start.
+fn held(cfg: FakeConfig, gate: Arc<Notify>) -> Server {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (r, w) = tokio::io::split(theirs);
+    tokio::spawn(async move {
+        gate.notified().await;
+        Fake::serve(cfg, r, w).await
+    });
+    let (r, w) = tokio::io::split(ours);
+    Server::pipes(r, w)
+}
+
+/// Until `is`, for ten seconds.
+async fn until(what: &str, mut is: impl FnMut() -> bool) {
+    for _ in 0..1000 {
+        if is() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("not in 10 s: {what}");
 }
 
 fn pipes(cfg: FakeConfig) -> Server {
@@ -77,8 +100,20 @@ impl Rig {
     /// A broker whose file has the server rest as `rest` says, on a machine with what `free` (`/proc/meminfo`'s words) says is
     /// available; each server started after the first is another fake. How many were started again is the last answer.
     fn resting(fake: FakeConfig, rest: &str) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        let next = fake.clone();
+        Self::resting_with(rest, 1, pipes(fake), move || pipes(next.clone()))
+    }
+
+    /// [`Rig::resting`] with its first server and the maker of the next ones, and a server's grace in seconds.
+    fn resting_with(
+        rest: &str,
+        grace: u64,
+        first: Server,
+        mut next: impl FnMut() -> Server + Send + 'static,
+    ) -> (Self, PathBuf, Arc<AtomicUsize>) {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = config(dir.path(), &format!("[rest]\n{rest}"));
+        cfg.stop_grace = Duration::from_secs(grace);
         let free = dir.path().join("meminfo");
         cfg.rest.as_mut().unwrap().meminfo = free.clone();
         available(&free, 1000);
@@ -86,19 +121,14 @@ impl Rig {
         let (stop, stopped) = oneshot::channel::<()>();
         let started = Arc::new(AtomicUsize::new(0));
         let n = started.clone();
-        let next = fake.clone();
         let again: theseus_lspd::Again = Box::new(move || {
+            let server = next();
             n.fetch_add(1, Ordering::SeqCst);
-            Ok(pipes(next.clone()))
+            Ok(server)
         });
-        let run = tokio::spawn(theseus_lspd::serve_again(
-            cfg,
-            pipes(fake),
-            Some(again),
-            async {
-                let _ = stopped.await;
-            },
-        ));
+        let run = tokio::spawn(theseus_lspd::serve_again(cfg, first, Some(again), async {
+            let _ = stopped.await;
+        }));
         let rig = Self {
             dir,
             root,
@@ -988,35 +1018,123 @@ async fn it_rests_only_where_the_machine_is_short_and_the_server_has_grown() {
     assert_eq!(started.load(Ordering::SeqCst), 0, "it is small");
 }
 
-/// A question that comes while the server is started again waits for the new one and is answered (issue 159).
+/// What is asked while the server is started again waits for the new one and is answered once (issue 159): here the new one
+/// says nothing until all of it was sent.
 #[tokio::test]
 async fn a_question_during_the_change_is_answered() {
-    // The old server ignores `exit`: its end takes the whole grace, a second.
-    let fake = FakeConfig {
-        ignore_exit: true,
-        ..FakeConfig::default()
-    };
-    let (r, _, started) = Rig::resting(fake, "idle_secs = 1\n");
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let (r, _, started) = Rig::resting_with(
+        "idle_secs = 1\n",
+        1,
+        pipes(FakeConfig::default()),
+        move || held(FakeConfig::default(), g.clone()),
+    );
     let f = r.write("a.fake", "def total\nuse total\n");
     let uri = theseus_lsp::uri::from_path(&f).unwrap();
     let (mut raw, _) = r.attached().await;
     let hover =
         json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
-    // One question at a time from the idle time on, until one was answered by the next server.
-    tokio::time::sleep(Duration::from_millis(1000)).await;
-    let mut longest = Duration::ZERO;
-    for id in 10.. {
-        let at = std::time::Instant::now();
-        let a = raw.ask(id, "textDocument/hover", hover.clone()).await;
-        assert!(a.get("result").is_some() && a.get("error").is_none(), "{a}");
-        longest = longest.max(at.elapsed());
-        if started.load(Ordering::SeqCst) > 0 {
-            break;
-        }
-        assert!(id < 40, "it never rested");
-        tokio::time::sleep(Duration::from_millis(1240)).await;
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    for id in [10, 11, 12] {
+        raw.send(jsonrpc::request(id, "textDocument/hover", hover.clone()))
+            .await;
     }
-    assert!(longest < Duration::from_secs(5), "{longest:?}");
+    raw.tell("$/cancelRequest", json!({ "id": 11 })).await;
+    let mut second = r.raw().await;
+    let refused = tokio::spawn({
+        let root = r.root.clone();
+        async move { second.initialize_refused(&root).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    gate.notify_one();
+    raw.send(jsonrpc::request(13, "textDocument/hover", hover))
+        .await;
+    let mut answers = Vec::new();
+    while !answers.iter().any(|(id, _)| *id == 13) {
+        let v = raw.next().await.expect("the client is kept");
+        if let (Some(id), None) = (v["id"].as_i64(), v.get("method")) {
+            answers.push((id, v.get("result").is_some()));
+        }
+    }
+    answers.sort_unstable();
+    // A cancelled one is answered too, as its answer or as cancelled.
+    let ids: Vec<i64> = answers.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, [10, 11, 12, 13], "each once");
+    assert!(
+        answers.iter().all(|(id, ok)| *id == 11 || *ok),
+        "{answers:?}"
+    );
+    assert_eq!(refused.await.unwrap()["error"]["code"], BUSY);
+}
+
+/// A broker told to stop while its old server has its grace leaves no server behind: that one is killed.
+#[tokio::test]
+async fn a_stop_during_the_change_leaves_no_server() {
+    let killed = Arc::new(AtomicBool::new(false));
+    let k = killed.clone();
+    let mut first = pipes(FakeConfig {
+        ignore_exit: true,
+        ..FakeConfig::default()
+    });
+    first.kill = Some(Box::new(move || k.store(true, Ordering::SeqCst)));
+    let (mut r, _, started) =
+        Rig::resting_with(
+            "idle_secs = 1\n",
+            60,
+            first,
+            || pipes(FakeConfig::default()),
+        );
+    r.up().await;
+    // Idle after a second, looked at four times in one: from here on it is in its grace, a minute of it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0);
+    assert!(!killed.load(Ordering::SeqCst));
+    let _ = r.stop.take().unwrap().send(());
+    let end = tokio::time::timeout(Duration::from_secs(10), &mut r.run).await;
+    end.expect("it does not wait the minute").unwrap().unwrap();
+    assert!(killed.load(Ordering::SeqCst));
+}
+
+/// What the last server pushed is no answer of the new one's: until that one has spoken, the client knows nothing of the file.
+#[tokio::test]
+async fn an_old_servers_errors_are_not_the_new_ones() {
+    let late = FakeConfig {
+        push_delay_ms: 3000,
+        ..FakeConfig::default()
+    };
+    let (r, _, _) = Rig::resting_with(
+        "idle_secs = 1\n",
+        1,
+        pipes(FakeConfig::default()),
+        move || pipes(late.clone()),
+    );
+    let f = r.write("a.fake", "def total\nERROR one\n");
+    let c = r.client().await;
+    c.request("fake/seen", Value::Null).await.unwrap();
+    let d = c.diagnostics(&f, Duration::from_secs(5)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
+    r.rested(1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let d = c.diagnostics(&f, Duration::from_millis(300)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Stale, 0));
+    let d = c.diagnostics(&f, Duration::from_secs(20)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
+}
+
+/// A client from before the broker could rest would take the last server's answers for the new one's: its server is left alone.
+#[tokio::test]
+async fn a_client_that_knows_no_rest_keeps_its_server() {
+    let (r, _, started) = Rig::resting(FakeConfig::default(), "idle_secs = 1\n");
+    let mut raw = r.raw().await;
+    let options = json!({ KEY: { "root": r.root } });
+    let params = json!({ "initializationOptions": options, "capabilities": {} });
+    raw.ask(1, "initialize", params).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0);
+    raw.tell("exit", Value::Null).await;
+    assert!(raw.ended().await);
+    r.rested(1).await;
 }
 
 /// Once there is room again the broker asks the last question itself, once, and nobody gets the answer.

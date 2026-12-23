@@ -183,9 +183,21 @@ pub async fn serve_again(
 /// One language server the broker started, and the tasks that read and write it.
 struct Life {
     n: u64,
-    kill: Option<theseus_lsp::client::Kill>,
+    kill: Kill,
     writing: JoinHandle<()>,
     reading: JoinHandle<()>,
+}
+
+/// The way to kill a server, used when this drops unless its end was seen: a broker that stops while an old one has its grace, or
+/// whose next one does not start, leaves none behind.
+struct Kill(Option<theseus_lsp::client::Kill>);
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        if let Some(k) = self.0.take() {
+            k();
+        }
+    }
 }
 
 impl Life {
@@ -199,7 +211,7 @@ impl Life {
         let (to_server, from_state, unwritten) = Out::new();
         let life = Self {
             n,
-            kill: server.kill,
+            kill: Kill(server.kill),
             writing: tokio::spawn(write_out(server.writer, from_state, unwritten)),
             reading: tokio::spawn(read_server(n, server.reader, names, tx.clone())),
         };
@@ -216,7 +228,7 @@ impl Life {
     ) {
         let Self {
             n,
-            kill,
+            mut kill,
             writing,
             mut reading,
         } = self;
@@ -233,11 +245,9 @@ impl Life {
                 }
             }
         };
-        if tokio::time::timeout(grace, ended).await.is_err() {
-            eprintln!("theseus-lspd: the server had not ended in its grace: killed");
-            if let Some(k) = &kill {
-                k();
-            }
+        match tokio::time::timeout(grace, ended).await {
+            Ok(()) => kill.0 = None,
+            Err(_) => eprintln!("theseus-lspd: the server had not ended in its grace: killed"),
         }
     }
 }
