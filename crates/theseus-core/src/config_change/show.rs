@@ -101,6 +101,7 @@ pub(crate) fn effective(text: &str) -> Result<Value, String> {
         ("import", serde_json::to_value(&cfg.import)),
         ("self", serde_json::to_value(&cfg.self_improve)),
         ("self_issues", serde_json::to_value(&cfg.self_issues)),
+        ("contribute", serde_json::to_value(&cfg.contribute)),
         ("places", serde_json::to_value(&cfg.places)),
     ];
     for (k, x) in tables {

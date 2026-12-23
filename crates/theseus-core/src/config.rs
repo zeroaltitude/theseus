@@ -29,6 +29,7 @@ pub use index::IndexConfig;
 pub mod card;
 mod cockpit;
 pub mod content_based_security;
+pub mod contribute;
 pub(crate) mod import;
 mod judge;
 mod limits;
@@ -311,6 +312,11 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "self_fix::SelfFixConfig::is_default")]
     pub self_fix: self_fix::SelfFixConfig,
+    /// `[contribute]`: what becomes of a self change where the root is somebody else's (issue 160), in
+    /// `config/contribute.rs`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "contribute::ContributeConfig::is_default")]
+    pub contribute: contribute::ContributeConfig,
     /// `[sandbox]`: L1 for `proc.run` (M4 17b), in `crate::sandbox`.
     #[serde(default)]
     pub sandbox: crate::sandbox::SandboxConfig,
@@ -1743,6 +1749,7 @@ impl Config {
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     pub fn validate(&self) -> Result<()> {
         self.tui.validate()?;
+        self.contribute.validate()?;
         self.owner_proof.validate()?;
         for (name, r) in &self.secrets {
             if crate::secrets::is_local(r) {

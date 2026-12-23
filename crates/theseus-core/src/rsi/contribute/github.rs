@@ -1,0 +1,330 @@
+//! GitHub, as contributing needs it (issue 160): whose key it is and what it may do, the fork, one pull request, one
+//! issue. The key goes into one place, the `Authorization` header, marked sensitive; it is in no argument, log line,
+//! error or result. GitHub's own words in an error are cut short, and the caller scrubs what it keeps.
+
+use std::time::Duration;
+
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
+use reqwest::Method;
+use serde_json::{json, Value};
+
+use crate::secrets::Secret;
+
+/// GitHub's API, when no stand-in is named.
+pub const API: &str = "https://api.github.com";
+/// Where git finds a repository, when no stand-in is named.
+pub const GIT: &str = "https://github.com";
+/// The one scope the key needs.
+pub const SCOPE: &str = "public_repo";
+
+/// Why a call did not go through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    pub message: String,
+    /// GitHub's answer; none when it did not answer.
+    pub status: Option<u16>,
+    /// It was sent and no answer was read: whether it acted is not known.
+    pub unknown: bool,
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+/// Whose key it is, and what it may do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub login: String,
+    pub id: u64,
+    pub name: Option<String>,
+    /// A classic key's scopes (`X-OAuth-Scopes`); none for a fine-grained key, which has no such list.
+    pub scopes: Option<Vec<String>>,
+    pub expires: Option<String>,
+}
+
+impl Account {
+    /// The address GitHub gives every account for commits that should not show a real one.
+    pub fn no_reply(&self) -> String {
+        format!("{}+{}@users.noreply.github.com", self.id, self.login)
+    }
+
+    /// The scopes past the one that is needed.
+    pub fn more_than_needed(&self) -> Vec<String> {
+        let all = self.scopes.iter().flatten();
+        all.filter(|s| *s != SCOPE).cloned().collect()
+    }
+
+    /// Whether the key can open a pull request on somebody else's public repository.
+    pub fn can_propose(&self) -> bool {
+        self.scopes
+            .as_ref()
+            .is_some_and(|s| s.iter().any(|s| s == SCOPE || s == "repo"))
+    }
+}
+
+/// A repository, as far as it matters here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repo {
+    pub full_name: String,
+    pub private: bool,
+    /// Whether this key's account may push to it.
+    pub push: bool,
+    /// The repository it was forked from.
+    pub parent: Option<String>,
+}
+
+/// How a pull request stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pull {
+    pub number: u64,
+    pub url: String,
+    pub open: bool,
+    /// The commit it was merged as.
+    pub merged: Option<String>,
+}
+
+/// GitHub with the person's key.
+#[derive(Clone)]
+pub struct GitHub {
+    http: reqwest::Client,
+    api: String,
+    key: Secret,
+}
+
+impl GitHub {
+    pub fn new(key: Secret, endpoint: Option<&str>) -> Result<Self, Failed> {
+        let mut http = reqwest::Client::builder()
+            .user_agent(format!("theseus/{}", crate::VERSION))
+            .timeout(Duration::from_secs(20))
+            .redirect(reqwest::redirect::Policy::none());
+        // A stand-in on this machine is reached directly, whatever proxy the environment names.
+        if endpoint.is_some() {
+            http = http.no_proxy();
+        }
+        Ok(Self {
+            http: http.build().map_err(|e| before(e.to_string()))?,
+            api: endpoint.unwrap_or(API).trim_end_matches('/').to_string(),
+            key,
+        })
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<(HeaderMap, Value), Failed> {
+        let mut auth = HeaderValue::from_str(&format!("Bearer {}", self.key.expose()))
+            .map_err(|_| before("the GitHub key holds a character no key has".into()))?;
+        auth.set_sensitive(true);
+        let mut req = self
+            .http
+            .request(method.clone(), format!("{}{path}", self.api))
+            .header(AUTHORIZATION, auth)
+            .header(ACCEPT, "application/vnd.github+json");
+        if let Some(b) = &body {
+            req = req.json(b);
+        }
+        let resp = req.send().await.map_err(|e| Failed {
+            message: format!("GitHub did not answer: {}", e.without_url()),
+            status: None,
+            // A connection never made did nothing; a read changes nothing.
+            unknown: method != Method::GET && !e.is_connect(),
+        })?;
+        let (status, headers) = (resp.status(), resp.headers().clone());
+        let text = resp.text().await.unwrap_or_default();
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok((headers, v));
+        }
+        let mut said: Vec<&str> = vec![v["message"].as_str().unwrap_or("no reason given")];
+        said.extend(
+            (v["errors"].as_array().into_iter().flatten()).filter_map(|e| e["message"].as_str()),
+        );
+        Err(Failed {
+            message: format!(
+                "GitHub answered {}: {}",
+                status.as_u16(),
+                crate::scrub::safe::head(&said.join("; "), 300).0
+            ),
+            status: Some(status.as_u16()),
+            unknown: false,
+        })
+    }
+
+    pub async fn account(&self) -> Result<Account, Failed> {
+        let (h, v) = self.call(Method::GET, "/user", None).await?;
+        let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let (Some(login), Some(id)) = (v["login"].as_str(), v["id"].as_u64()) else {
+            return Err(before("GitHub did not say whose key this is".into()));
+        };
+        Ok(Account {
+            login: login.into(),
+            id,
+            name: v["name"].as_str().map(str::to_string),
+            scopes: text("x-oauth-scopes").map(|s| {
+                s.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            }),
+            expires: text("github-authentication-token-expiration"),
+        })
+    }
+
+    /// The repository; none when GitHub knows none of that name (or this key may not see it).
+    pub async fn repo(&self, slug: &str) -> Result<Option<Repo>, Failed> {
+        match self.call(Method::GET, &format!("/repos/{slug}"), None).await {
+            Ok((_, v)) => Ok(Some(repo_of(&v, slug))),
+            Err(f) if f.status == Some(404) => Ok(None),
+            Err(f) => Err(f),
+        }
+    }
+
+    /// Ask GitHub to fork `root` into the key's account. It is made a little later; the answer names it.
+    pub async fn fork(&self, root: &str) -> Result<Repo, Failed> {
+        let body = json!({"default_branch_only": true});
+        let (_, v) = self
+            .call(Method::POST, &format!("/repos/{root}/forks"), Some(body))
+            .await?;
+        Ok(repo_of(&v, ""))
+    }
+
+    /// The pull request on `root` from `fork_owner`'s `branch`, whatever its state, newest first; none when there is
+    /// none.
+    pub async fn pull_from(
+        &self,
+        root: &str,
+        fork_owner: &str,
+        branch: &str,
+    ) -> Result<Option<Pull>, Failed> {
+        let path = format!("/repos/{root}/pulls?state=all&head={fork_owner}:{branch}&per_page=1");
+        let (_, v) = self.call(Method::GET, &path, None).await?;
+        Ok(v.get(0).and_then(pull_of))
+    }
+
+    /// Open a pull request on `root`'s main from `fork_owner`'s `branch`.
+    pub async fn open_pull(
+        &self,
+        root: &str,
+        (fork_owner, branch): (&str, &str),
+        title: &str,
+        text: &str,
+    ) -> Result<Pull, Failed> {
+        let body = json!({
+            "title": title, "body": text, "base": "main", "head": format!("{fork_owner}:{branch}"),
+            "maintainer_can_modify": true,
+        });
+        let (_, v) = self
+            .call(Method::POST, &format!("/repos/{root}/pulls"), Some(body))
+            .await?;
+        pull_of(&v).ok_or_else(|| Failed {
+            unknown: true,
+            ..before("GitHub's answer names no pull request".into())
+        })
+    }
+
+    pub async fn pull(&self, root: &str, number: u64) -> Result<Pull, Failed> {
+        let (_, v) = self
+            .call(Method::GET, &format!("/repos/{root}/pulls/{number}"), None)
+            .await?;
+        pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
+    }
+
+    /// Open an issue on `root`: its number and address.
+    pub async fn open_issue(
+        &self,
+        root: &str,
+        title: &str,
+        text: &str,
+    ) -> Result<(u64, String), Failed> {
+        let body = json!({"title": title, "body": text});
+        let (_, v) = self
+            .call(Method::POST, &format!("/repos/{root}/issues"), Some(body))
+            .await?;
+        match (v["number"].as_u64(), v["html_url"].as_str()) {
+            (Some(n), Some(u)) => Ok((n, u.into())),
+            _ => Err(Failed {
+                unknown: true,
+                ..before("GitHub's answer names no issue".into())
+            }),
+        }
+    }
+}
+
+fn before(message: String) -> Failed {
+    Failed {
+        message,
+        status: None,
+        unknown: false,
+    }
+}
+
+fn repo_of(v: &Value, asked: &str) -> Repo {
+    Repo {
+        full_name: v["full_name"].as_str().unwrap_or(asked).to_string(),
+        private: v["private"].as_bool().unwrap_or(false),
+        push: v["permissions"]["push"].as_bool().unwrap_or(false),
+        parent: v["parent"]["full_name"].as_str().map(str::to_string),
+    }
+}
+
+fn pull_of(v: &Value) -> Option<Pull> {
+    // A list names when it was merged; one asked by number says `merged` too.
+    let merged = v["merged"].as_bool() == Some(true) || v["merged_at"].is_string();
+    Some(Pull {
+        number: v["number"].as_u64()?,
+        url: v["html_url"].as_str()?.to_string(),
+        open: v["state"] == "open",
+        merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
+    })
+}
+
+/// The address git uses for `slug`.
+pub fn git_url(base: Option<&str>, slug: &str) -> String {
+    format!("{}/{slug}.git", base.unwrap_or(GIT).trim_end_matches('/'))
+}
+
+/// The page that makes the key, filled in.
+pub fn key_page(what: &str) -> String {
+    format!("https://github.com/settings/tokens/new?description={what}&scopes={SCOPE}")
+}
+
+/// GitHub's own page for a pull request, filled in: what a key that may not open one leaves to the person.
+pub fn compare_page(root: &str, fork_owner: &str, branch: &str, title: &str, text: &str) -> String {
+    let enc = |s: &str| {
+        s.bytes().fold(String::new(), |mut o, b| {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+                _ => o.push_str(&format!("%{b:02X}")),
+            }
+            o
+        })
+    };
+    format!(
+        "https://github.com/{root}/compare/main...{fork_owner}:{branch}?expand=1&title={}&body={}",
+        enc(title),
+        enc(text)
+    )
+}
+
+/// What one git process is given so that it can reach `base` with `key`: an extra header for that address alone, in
+/// its environment, where no argument list, config file or remote's address shows it.
+pub fn git_env(base: Option<&str>, key: &Secret) -> Vec<(String, String)> {
+    use base64::Engine as _;
+    let pair = zeroize::Zeroizing::new(format!("x-access-token:{}", key.expose()));
+    let coded = base64::engine::general_purpose::STANDARD.encode(pair.as_bytes());
+    let site = base.unwrap_or(GIT).trim_end_matches('/');
+    vec![
+        ("GIT_CONFIG_COUNT".into(), "2".into()),
+        // An empty helper ends the list of helpers a config named: this push is the person's key's, or it fails.
+        ("GIT_CONFIG_KEY_0".into(), "credential.helper".into()),
+        ("GIT_CONFIG_VALUE_0".into(), String::new()),
+        ("GIT_CONFIG_KEY_1".into(), format!("http.{site}/.extraHeader")),
+        ("GIT_CONFIG_VALUE_1".into(), format!("Authorization: Basic {coded}")),
+    ]
+}

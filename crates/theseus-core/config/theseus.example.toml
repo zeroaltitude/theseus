@@ -1821,6 +1821,20 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # files = 6                               # the most files one fix may change
 # turn_minutes = 60                       # the wall-clock limit of one turn of a fixer, of the approver of a fix, and of an independent reviewer
 
+# What becomes of a fix Theseus made to itself where the shared Theseus is somebody
+# else's repository (docs/self-improvement.md). `theseus self setup` checks this machine, shows
+# what it will do, and writes these for you. Each choice is "ask" (a card for each fix),
+# "yes" (your standing yes) or "no". With no fork, or a fork that is the root, a fix
+# joins the root's main as [self] says above, and these choices are not read.
+# [contribute]
+# root = "owner/theseus"                  # the shared Theseus (unset: the repository this build says it comes from)
+# fork = "you/theseus"                    # your fork of it, where a fix goes as a branch
+# keep = "ask"                            # push a reviewed fix to your fork, where anyone can read it
+# use = "ask"                             # build the shared Theseus with your fixes and install it here (unset: as [self] install says)
+# propose = "ask"                         # open a pull request on the root, under your name; it keeps the fix on your fork too
+# only_report = false                     # true: build nothing; report a fault to the root, after you have read it
+# key = "github_contribute"               # the [secrets] name of the GitHub key, which the daemon alone uses
+
 [sandbox]
 default = "l0"                          # l0 | l1: the class of every proc.run (built-in l0; "l1" runs every job in the sandbox)
 # l1_argv = [["npm", "install"], ["cargo", "build"], ["cargo", "test"]]   # programs that always run in L1, each an argv prefix, the program by its base name (default none)

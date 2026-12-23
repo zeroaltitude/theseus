@@ -25,7 +25,7 @@
 //! index, or a renamed key reaches the same keys, and each is classified.
 
 /// A top-level table every key of which is sensitive, and why.
-pub const SENSITIVE_TABLES: [(&str, &str); 21] = [
+pub const SENSITIVE_TABLES: [(&str, &str); 22] = [
     ("policy", "what needs approval"),
     ("secrets", "where secrets come from"),
     ("sandbox", "the sandbox and the hosts it allows"),
@@ -39,6 +39,10 @@ pub const SENSITIVE_TABLES: [(&str, &str); 21] = [
     (
         "self_fix",
         "self-improvement: whether a fix is made in place, and how large it may be",
+    ),
+    (
+        "contribute",
+        "self-improvement: where a change of Theseus is sent, and whether you are asked first",
     ),
     ("aws", "AWS accounts, roles and budgets"),
     ("google", "Google access: credentials and trusted senders"),
