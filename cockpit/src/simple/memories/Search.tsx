@@ -24,7 +24,7 @@ const NOTES = 20
 export default function Search() {
   const [params, setParams] = useSearchParams()
   const q = wordsOf(params.get('q'))
-  const ask = (t: string) => setParams((p) => { const w = wordsOf(t); if (w) p.set('q', w); else p.delete('q'); return p })
+  const ask = (t: string) => setParams((p) => { const w = wordsOf(t); if (w) p.set('q', w); else p.delete('q'); p.delete('open'); return p })
   const arr = useFrame((s) => s.arr)
   const open = params.get('open')
   const set = (id: string | null) => setParams((p) => { if (id) p.set('open', id); else p.delete('open'); return p })
@@ -35,7 +35,7 @@ export default function Search() {
   const note = open ? recalled?.admitted.find((i) => noteKey(i) === open) : undefined
   const apart = arr === 'extra'
   return (
-    <Columns page="memories" level={open ? 'open' : 'find'} className={q ? undefined : 'no-words'}>
+    <Columns page="memories" level={q && open ? 'open' : 'find'} className={q ? undefined : 'no-words'}>
      <Col id="find" name="The search" grip={arr === 'wide' || arr === 'extra'}><div className="sf-scroll sf-stack">
       <Panel help="simple.memories.search" title="Search what Theseus remembers" icon={<SearchIcon size={13} />} className="shrink-0">
         <Box key={q} initial={q} submit={ask} />

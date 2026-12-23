@@ -38,6 +38,8 @@ export interface Entry {
   view?: WorkView
   /** The project it is filed under now: its record's place in the tree, else the one it was started for. */
   project?: string
+  /** A change to it waits for the owner's yes, whatever the work itself is doing. */
+  change?: boolean
   /** What it says for itself: what it is doing, waits for or came to. One line. */
   line?: string
   starter: Starter
@@ -86,6 +88,9 @@ const starterOf = (t: TaskInfo | undefined, v: WorkView | undefined, r: TaskReco
   return { starter: r?.origin.self_started ? 'theseus' : 'unknown' }
 }
 
+/** What a pending change to a record says. */
+export const CHANGE = 'a change to it waits for your yes'
+
 const first = (s: string | undefined): string | undefined => s?.split('\n', 1)[0].trim() || undefined
 
 function lineOf(stand: Stand, t: TaskInfo, v: WorkView | undefined): string | undefined {
@@ -132,7 +137,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     add({
       id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
-      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
+      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, change: !!r?.proposal, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
@@ -140,15 +145,16 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   for (const r of records) {
     if (kept.has(r.id) || (r.session && told.has(r.session))) continue
     const stand = r.proposal ? 'needs' : RECORD[r.state] ?? 'open'
-    const line = r.proposal ? 'a change to it waits for your yes' : stand === 'needs' ? 'it waits for a person' : undefined
+    const change = !!r.proposal
+    const line = change ? CHANGE : stand === 'needs' ? 'it waits for a person' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
-      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
+      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, change, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
       byRecord.set(r.id, e)
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line, change, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -187,7 +193,7 @@ export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   })
 }
 
-export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs').sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
+export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs' || e.change).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working')
 
@@ -228,8 +234,9 @@ export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string)
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return { projects: [], entries: [] }
   const has = (text: string) => words.every((w) => text.includes(w))
+  const whole = (id: string) => { const e = b.byId.get(id); return e ? textOf(e) : '' }
   return {
-    projects: projects.filter((p) => has(`${p.title}\n${p.objective}\n${p.id}`.toLowerCase())),
+    projects: projects.filter((p) => has(`${p.title}\n${p.objective}\n${p.id}`.toLowerCase() + whole(p.id))),
     entries: [...b.entries, ...b.holders.filter((e) => e.kind === 'milestone')].filter((e) => has(textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
   }
 }

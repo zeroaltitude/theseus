@@ -12,6 +12,8 @@ interface Ctx {
   full: string | null
   setFull: (id: string | null) => void
   near: (id: string) => void
+  /** A column left the page: it can fill it no more. */
+  gone: (id: string) => void
   width: (id: string) => number | undefined
   /** Draw a width while it is dragged; `keep` writes it. Undefined puts the page's own back. */
   size: (id: string, px: number | undefined, keep: boolean) => void
@@ -40,7 +42,7 @@ export function Columns({ page, className, children, level }: { page: string; cl
   useLayoutEffect(() => { if (arr === 'phone') setFull(null) }, [arr])
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('[role="dialog"]')) return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('[role="dialog"], [data-drawer]')) return
       if (e.key === 'z' && near.current) setFull((f) => (f ? null : near.current))
       else if (e.key === 'Escape' && filled.current) { e.preventDefault(); setFull(null) }
     }
@@ -50,6 +52,7 @@ export function Columns({ page, className, children, level }: { page: string; cl
   const ctx = useMemo<Ctx>(() => ({
     full, setFull,
     near: (id) => { near.current = id },
+    gone: (id) => { if (near.current === id) near.current = null; setFull((f) => (f === id ? null : f)) },
     width: (id) => widths[id],
     size: (id, px, keep) => {
       if (px === undefined) grid.current?.style.removeProperty(`--w-${id}`)
@@ -73,6 +76,10 @@ export function Columns({ page, className, children, level }: { page: string; cl
 
 export function Col({ id, name, grip, className, children }: { id: string; /** what the column holds, for a reader and its edge */ name: string; grip?: boolean; className?: string; children: ReactNode }) {
   const c = useContext(Row)!
+  const { gone } = c
+  const left = useRef(gone)
+  useEffect(() => { left.current = gone }, [gone])
+  useEffect(() => () => left.current(id), [id])
   return (
     <section aria-label={name} data-col={id} data-isfull={c.full === id ? '' : undefined} className={cn('sf-col', className)} onPointerEnter={() => c.near(id)} onFocusCapture={() => c.near(id)}>
       {children}

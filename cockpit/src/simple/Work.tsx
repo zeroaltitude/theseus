@@ -106,7 +106,7 @@ export default function SimpleWork() {
       const inBox = at === box.current
       if (ev.key === 'Escape' && inBox) { setQ(''); box.current?.blur(); ev.preventDefault(); return }
       if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
-      if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
       if (ev.key === '/') { ev.preventDefault(); box.current?.focus(); box.current?.select() }
       else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
       else if (ev.key === 'Escape' && place.current.picked) { ev.preventDefault(); place.current.back() }

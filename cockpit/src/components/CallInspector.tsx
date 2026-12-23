@@ -187,7 +187,7 @@ export function Drawer({ head, onClose, children }: { head: React.ReactNode; onC
     return () => window.removeEventListener('keydown', onKey)
   })
   return (
-    <motion.aside
+    <motion.aside data-drawer=""
       initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.18 }}
       className="fixed bottom-0 right-0 top-12 z-40 flex w-[min(640px,48vw)] flex-col border-l border-line-strong bg-deck/95 shadow-[-24px_0_48px_-24px_rgba(0,0,0,0.9)] backdrop-blur"
     >

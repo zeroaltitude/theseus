@@ -54,7 +54,7 @@ export function SimpleShell() {
         </Link>
         <nav aria-label="Sections" className="sf-nav">
           {SECTIONS.map(({ to, label, brief, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className="simple-nav-link shrink-0">
+            <NavLink key={to} to={to} end={end} aria-label={to === '/' && waiting > 0 ? `${label}, ${waiting} ${waiting === 1 ? 'thing waits' : 'things wait'} for you` : label} className="simple-nav-link shrink-0">
               <Icon size={15} aria-hidden />
               <span className="sf-label">{label}</span><span className="sf-brief" aria-hidden>{brief}</span>
               {to === '/' && waiting > 0 && (

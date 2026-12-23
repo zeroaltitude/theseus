@@ -10,7 +10,7 @@ import { lead, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { costNotes, costOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
+import { CHANGE, costNotes, costOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
 import { outlineOf, type Group, type Row, type Tie } from './outline'
 import { opsHref } from './ops'
 import { Empty, Money, State, When } from './parts'
@@ -42,7 +42,7 @@ export function Outline({ show, book, now, sel, beside, folds, onPick, onBack }:
     <Panel help="simple.work.project" className="sf-fill" icon={<><button type="button" className="sf-back" onClick={onBack} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><KindTile kind="project" say={false} className="sf-hasback" /></>} title="Project" actions={<FullWidth id="main" />} bodyClassName="sf-scroll wk-main">
       <header className="wk-head" {...kindOf('project')}>
         <h2 className="wk-title">{p.title}</h2>
-        {own?.stand === 'needs' && <p className="wk-ownask"><State stand="needs" /> {own.line}. <Link to={opsHref(p.id)}>Answer it on Ops</Link></p>}
+        {own && (own.stand === 'needs' || own.change) && <p className="wk-ownask"><State stand="needs" /> {own.line}. <Link to={opsHref(p.id)}>Answer it on Ops</Link></p>}
         {p.objective && <p className="wk-goal">{p.objective}</p>}
         <dl className="wk-facts3">
           <div><dt>Next date</dt>
@@ -128,7 +128,7 @@ function EntryRow({ r, now, sel, beside, onPick }: { r: Extract<Row, { kind: 'en
       <button type="button" className="wk-row" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} aria-current={sel === e.id ? 'true' : undefined} data-beside={beside === e.id ? '' : undefined}
         {...kindOf(e.kind)} onClick={() => onPick(e.id)} title={e.task ? starterLine(e) : undefined}>
         <KindTile kind={e.kind} />
-        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} className="wk-st-in" />{say}</span></span>
+        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} className="wk-st-in" />{say}{e.change && e.stand !== 'needs' && <span className="text-wait"> {CHANGE}</span>}</span></span>
         <State stand={e.stand} className="wk-row-w" />
         <span className="wk-row-d"><When e={e} now={now} /></span>
         <span className="wk-row-c"><Money v={e.costUsd} /></span>

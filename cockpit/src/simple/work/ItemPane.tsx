@@ -104,6 +104,12 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             <p className="wk-quiet !p-0">{q ? `Asked ${ago(q.asked_at_ms, now)}. ` : ''}It is answered on Ops.</p>
           </div>
         )}
+        {e.change && e.stand !== 'needs' && (
+          <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
+            <p className="wk-ask !mb-0">A change to it waits for your yes.</p>
+            <p className="wk-quiet !p-0">It is answered on Ops, where it was proposed.</p>
+          </div>
+        )}
         {isOver(e.stand) && (card || e.line) && (
           <div className="wk-box" style={{ '--c': toneOf(e.stand) } as React.CSSProperties}>
             {card ? <Answers c={card} large /> : <dl className="wk-qa" data-large=""><dt>Its report begins</dt><dd className="wk-came">{e.line}</dd></dl>}

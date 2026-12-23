@@ -9,7 +9,7 @@ import { usePref } from '@/lib/usePref'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, datesOf, dayWords, isOver, isReviewed, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
+import { byDay, CHANGE, datesOf, dayWords, isOver, isReviewed, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
 import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
@@ -57,7 +57,7 @@ function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf
     <button type="button" className="wk-card" data-id={e.id} data-stand={e.stand} {...kindOf(panel ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
       <span className="wk-card-t"><KindTile kind={panel ? 'panel' : e.kind} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
       {panel && <span className="wk-card-p" title={standing(panel)}>{panel.roles.map((r) => <span key={r.role}>{lead(r.role, 1)}<i aria-hidden><RoundBars r={r} /></i></span>)}</span>}
-      {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'It is done; no run was kept for it.' : 'It left no report.')}</span>}
+      {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'No run was kept for it.' : 'It left no report.')}</span>}
       <span className="wk-card-f"><State stand={e.stand} /><span className="wk-card-w truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
     </button>
   )
@@ -72,6 +72,7 @@ export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it 
       <span className="min-w-0 flex-1">
         <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
         {e.line && <span className="wk-line-s">{e.line}</span>}
+        {e.change && e.line !== CHANGE && <span className="wk-line-s text-wait">{CHANGE}</span>}
         <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span><When e={e} now={now} />{at && `, ${at}`}</span></span>
       </span>
       <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />

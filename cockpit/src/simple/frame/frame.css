@@ -80,7 +80,7 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 .sf-frame[data-arr="phone"] .sf-stats .simple-stat { padding: 7px 4px; align-items: center; }
 .sf-frame[data-arr="phone"] .sf-stats .simple-stat-n { font-size: 17px; }
 .sf-frame[data-arr="phone"] .sf-stats .simple-stat-l { font-size: 10.5px; }
-.sf-frame[data-arr="phone"] .sf-page[data-level]:not([data-level="rail"]) > .sf-head { display: none; }
+.sf-frame[data-arr="phone"] .sf-page:is([data-level="main"], [data-level="found"], [data-level="item"], [data-level="open"]) > .sf-head { display: none; }
 .sf-frame[data-arr="phone"] .sf-back { display: grid; width: 32px; height: 32px; }
 .sf-frame[data-arr="phone"] .sf-hasback { display: none; }
 .sf-frame[data-arr="phone"] .sf-icon { width: 34px; height: 34px; }

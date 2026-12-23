@@ -144,6 +144,30 @@ test('two columns dragged as far as they go leave the third one readable, also a
   await b.eval('localStorage.clear()')
 })
 
+test('a column that filled the page and then left it gives the page back', { skip }, async () => {
+  await b.size(2560, 1440)
+  await b.go(url('/session/ses_talk1'), '[data-col="more"]')
+  await b.click('[data-col="more"] .sf-icon[aria-pressed]')
+  await b.settle(60)
+  await b.size(1440, 900)
+  await b.settle(120)
+  assert.ok(await b.eval<number>('document.querySelector("[data-col=talk]").getBoundingClientRect().width') > 400, 'the conversation is back')
+  await b.size(2560, 1440)
+  await b.go(url('/work?p=tsk_tide&sel=tsk_frameit&beside=ses_paper'), '[data-col="beside"]')
+  await b.click('[data-col="beside"] .sf-icon[aria-pressed]')
+  await b.settle(60)
+  await b.click('[data-col="beside"] .sf-icon[aria-label="Close it"]')
+  await b.settle(120)
+  assert.ok(await b.eval<number>('document.querySelector("[data-col=main]").getBoundingClientRect().width') > 400, 'and so are the columns when it is closed')
+})
+
+test('on a phone every section says its name, and an address that names nothing to open still shows the search', { skip }, async () => {
+  await b.size(390, 844)
+  await b.go(url('/memories?open=cat_t1'), '[data-col]')
+  assert.deepEqual(await b.eval<string[]>('[...document.querySelectorAll(".sf-nav a")].map((a) => a.getAttribute("aria-label").split(",")[0])'), ['Ops', 'Work', 'Benchmarks', 'Telemetry', 'Configuration', 'Memories'])
+  assert.ok(await b.eval<number>('document.querySelector("[data-col=find] input").getBoundingClientRect().height') > 10)
+})
+
 test('on a phone a search is typed, changed, opened and come back to', { skip }, async () => {
   await b.size(390, 844)
   await b.go(url('/work'), '.wk-project')

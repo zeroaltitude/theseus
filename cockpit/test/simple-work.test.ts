@@ -211,6 +211,15 @@ test('a panel is reviewed when every finished run of it is: one mark hides nothi
   assert.equal(isReviewed(head, b), true)
 })
 
+test('a change proposed to a record whose run is at work waits for the owner too, and the run still says it works', () => {
+  const w = new World(NOW)
+  w.task('t', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN, record: {} })
+  const m = w.done()
+  m.records[0].proposal = { by: 'ses_other' } as never
+  const b = read(m)
+  assert.deepEqual(waitingOf(b).map((e) => [e.id, e.stand, e.change]), [['ses_t', 'working', true]])
+})
+
 test('a milestone or a project that waits for the owner is told among what waits', () => {
   const w = new World(NOW)
   const p = w.record('p', 'Harbour lights', { kind: 'project' })
@@ -235,6 +244,14 @@ test('a search reads everything on the page: an item with no task, evidence, wha
   assert.deepEqual(searchBook(book, world.projects, 'forty birds').projects.map((p) => p.id), ['tsk_birds'])
   assert.deepEqual(ids('   '), [])
   assert.deepEqual(ids('rope zebra'), [], 'every word must be there')
+})
+
+test('a project is found by what done means and by its evidence', () => {
+  const w = new World(NOW)
+  w.record('p', 'Buoys', { kind: 'project', accept: ['Every bell rings in fog'], notes: [[MIN, 'The third one is cracked.']] })
+  const m = w.done()
+  const b = read(m)
+  for (const q of ['rings in fog', 'cracked']) assert.deepEqual(searchBook(b, m.projects, q).projects.map((p) => p.id), ['tsk_p'], q)
 })
 
 // ---- the outline
