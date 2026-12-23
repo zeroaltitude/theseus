@@ -95,6 +95,7 @@ pub mod rsi;
 pub mod rsi_backlog;
 pub mod rsi_base_red;
 pub mod rsi_budget;
+pub mod rsi_contribute;
 pub mod rsi_exams;
 pub mod rsi_fix;
 pub mod rsi_graduate;
@@ -603,6 +604,7 @@ facts![
     rsi_exams::ExamCounted<'static>,
     rsi_exams::ExamRejected<'static>,
     rsi_exams::ExamPass,
+    rsi_contribute::SelfContributed,
     rsi_join::SelfReviewVerdict,
     rsi_join::SelfJoined,
     rsi_join::SelfInstalled,

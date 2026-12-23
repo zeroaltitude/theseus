@@ -333,6 +333,7 @@ ledger_kinds! {
     SelfJoinReopened = "self.join.reopened",
     SelfJoinAgain = "self.join.again",
     SelfJoined = "self.joined",
+    SelfContributed = "self.contributed",
     SelfReviewVerdict = "self.review.verdict",
     SelfFixStarted = "self.fix.started",
     SelfFixMade = "self.fix.made",

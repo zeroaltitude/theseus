@@ -37,6 +37,9 @@ pub struct SelfReviewVerdict {
     pub proof_check: Option<String>,
     pub reasons: Vec<String>,
     pub cost_usd: f64,
+    /// The commit made for sending that the reviewer was given whole, where the change goes to a root that is
+    /// somebody else's (issue 160). Absent for any other review.
+    pub public: Option<String>,
 }
 
 impl Fact for SelfReviewVerdict {
@@ -54,6 +57,9 @@ impl Fact for SelfReviewVerdict {
                "undo": null});
         if let Some(how) = &self.proof_check {
             row["proof_check"] = json!(how);
+        }
+        if let Some(commit) = &self.public {
+            row["public"] = json!(commit);
         }
         row
     }

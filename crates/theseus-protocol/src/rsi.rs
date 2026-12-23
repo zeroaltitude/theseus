@@ -233,6 +233,13 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
               with the numbers it fired on. The frozen copy is never deleted.",
     },
     SelfRowKind {
+        name: "self.contributed",
+        fields: &["item", "branch", "head", "merge", "pull", "fork", "done"],
+        doc: "A reviewed change where the root is somebody else's (issue 160): sent to the person's \
+              fork, proposed to the root, or built in here as `merge`; `done` once nothing more is \
+              asked of it.",
+    },
+    SelfRowKind {
         name: "self.halted",
         fields: &["by", "place"],
         doc: "The kill switch thrown: every self step stops before its next phase.",

@@ -389,7 +389,7 @@ impl Core {
         };
         // The joins must be read to tell this loop's unit from a stranger's: an index still being built, or a ledger
         // that cannot be read, leaves discovery not done.
-        let joined = match crate::rsi::join::rows_of(&self.store, &["self.joined"]) {
+        let joined = match crate::rsi::join::rows_of(&self.store, &crate::rsi::join::BUILT) {
             Ok(Some(rows)) => rows,
             Ok(None) => {
                 set(Err(

@@ -206,6 +206,7 @@ impl Seen {
                 "self.branch.built",
                 "self.review.verdict",
                 "self.joined",
+                "self.contributed",
                 "self.join.stopped",
                 "self.join.reopened",
                 "self.join.again",
@@ -247,6 +248,7 @@ impl Seen {
                     };
                 }
                 "self.joined" => joined.push(s(d, "branch")),
+                "self.contributed" if d["done"] == true => joined.push(s(d, "branch")),
                 // The owner's retry closed a head already on main as joined by hand
                 // (`join::joining`): it is done, held by no one.
                 "self.join.stopped" if d["numbers"]["by_hand"] == true => {

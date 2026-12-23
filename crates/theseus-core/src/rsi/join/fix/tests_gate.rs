@@ -834,6 +834,7 @@ async fn a_reviewers_turn_is_offered_no_self_verb_and_builds_no_branch() {
         offer_fix: None,
         fixed: None,
         proof: String::new(),
+        public: None,
     };
     r.queue_call(WIRE, input());
     let review = CheckTurn.review(&r.core, &ask).await.unwrap();

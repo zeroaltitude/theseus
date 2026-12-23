@@ -350,6 +350,7 @@ fn the_review_offers_a_fix_only_when_one_may_be_made() {
         offer_fix: offer,
         fixed: fixed.map(str::to_string),
         proof: String::new(),
+        public: None,
     };
     let off = prompt(&ask(None, None));
     assert!(off.contains("`VERDICT: accept` or `VERDICT: reject`"));

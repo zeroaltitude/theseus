@@ -44,6 +44,10 @@ impl Run<'_> {
     /// the one card, and the owner's yes to it is the gate. When that card named any, main's gate on
     /// the merge takes his press as the keel's acknowledgement for this head alone.
     pub(super) async fn join(&mut self, remote: &str) -> Result<bool> {
+        // A root that is somebody else's: the change is offered to it, and never joined from here (issue 160).
+        if !self.core.cfg.contribute.joins_the_root() {
+            return self.contribute(remote).await;
+        }
         if !self.phase("keel") {
             return Ok(false);
         }
@@ -91,9 +95,14 @@ impl Run<'_> {
         let Some(merge) = done? else {
             return Ok(false);
         };
+        let standing = self.core.cfg.self_improve.install.standing_ok();
+        self.installs(merge, standing).await
+    }
+
+    /// The install of `merge`, when the setting or the owner's word (`standing`) has it. True.
+    pub(super) async fn installs(&mut self, merge: String, standing: bool) -> Result<bool> {
         // A root-owned layout is the helper's (issue 22): a card for `"ask"`, none for `"auto"`. Any other layout
         // installs only on the owner's standing word, as before.
-        let standing = self.core.cfg.self_improve.install.standing_ok();
         let root = self.core.root_install_applies().await;
         if !((root || standing) && self.phase("install")) {
             return Ok(true);
@@ -124,7 +133,7 @@ impl Run<'_> {
     /// store format and config defaults, its packages, and main's keel guard over the branch from where
     /// it left main. Nothing is held for any of them (issue 111): they are the card's to name. A guard
     /// that could not run is named too, in its own words.
-    async fn protected(&mut self, remote: &str) -> Result<Vec<keel::Hit>> {
+    pub(super) async fn protected(&mut self, remote: &str) -> Result<Vec<keel::Hit>> {
         let (p, r, h, b) = (
             self.place.clone(),
             remote.to_string(),
@@ -327,7 +336,8 @@ impl Run<'_> {
             close(self);
             return Ok(Try::Stopped);
         };
-        if !self.phase("push") {
+        // Asked again where main is pushed, whatever led here (issue 160).
+        if !self.core.cfg.contribute.joins_the_root() || !self.phase("push") {
             close(self);
             return Ok(Try::Stopped);
         }

@@ -482,6 +482,10 @@ impl Core {
             }
             Gate::Allowed => self.rsi.pipeline.halt_swept.store(false, Ordering::SeqCst),
         }
+        // Nothing is built where faults are only reported (issue 160).
+        if self.cfg.contribute.only_report {
+            return Ok(tick);
+        }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return Ok(tick);
         };

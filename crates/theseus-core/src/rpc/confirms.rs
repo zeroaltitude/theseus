@@ -32,6 +32,7 @@ pub(super) fn has_call(a: &Action) -> bool {
         crate::config_change::ACK,
         crate::rsi::join::root_install::ACK,
         crate::rsi::join::publish::ACK,
+        crate::rsi::join::contribute::card::ACK,
     ]
     .contains(&a.tool.as_str())
 }
@@ -65,6 +66,8 @@ pub struct Rides<'a> {
     /// The answer was typed or spoken as words: it can carry no proof and is
     /// covered by no window (`proof_gate`).
     pub typed: bool,
+    /// The offer taken, on a card of a change to contribute (issue 160): checked against what the card offered.
+    pub grant: Option<&'a theseus_protocol::grants::GrantAnswer>,
 }
 
 impl Core {
@@ -114,6 +117,12 @@ impl Core {
         if a.tool == crate::rsi::join::publish::ACK {
             let ttl = self.kernel.config().confirm_ttl_ms;
             return Some(crate::rsi::join::publish::confirm_request(a, session, ttl));
+        }
+        if a.tool == crate::rsi::join::contribute::card::ACK {
+            let ttl = self.kernel.config().confirm_ttl_ms;
+            return Some(crate::rsi::join::contribute::card::confirm_request(
+                a, session, ttl,
+            ));
         }
         let (tool, input, gate, turn_id) = nodes.iter().find_map(|(_, n)| match &n.body {
             Body::ToolCall {
@@ -423,6 +432,7 @@ impl Core {
             ask,
             code,
             typed,
+            grant,
         } = rides;
         let who = by.into();
         let a = self
@@ -619,6 +629,13 @@ impl Core {
             self.admission.notify_waiters();
             return Ok(done);
         }
+        // A change to contribute, to use here, or a fault to report (issue 160): kept, and read by the loop's next pass.
+        if a.tool == crate::rsi::join::contribute::card::ACK {
+            self.judge_contribute(&a, &who, approve)?;
+            let done = self.answer_contribute(&a, approve, note, (by, &via), grant)?;
+            self.admission.notify_waiters();
+            return Ok(done);
+        }
         // The answer is one frame, a kernel transaction (theseus-jj9f): the
         // bind or the decline, the answer's row, and the wake. So no surface
         // sees the execution waiting on a question it no longer has.
@@ -793,11 +810,13 @@ impl Core {
         let mut next = u64::MAX;
         let mut expired = 0;
         // A budget question holds until it is answered; so does a self change waiting to be
-        // published (issue 53): nothing answers it by time.
-        for a in pending
-            .iter()
-            .filter(|a| a.tool != BUDGET_TOOL && a.tool != crate::rsi::join::publish::ACK)
-        {
+        // published (issue 53), and one to contribute (issue 160): nothing answers it by time.
+        let holds = [
+            BUDGET_TOOL,
+            crate::rsi::join::publish::ACK,
+            crate::rsi::join::contribute::card::ACK,
+        ];
+        for a in pending.iter().filter(|a| !holds.contains(&a.tool.as_str())) {
             // A routine's run waits its run deadline, not the confirm lifetime
             // (theseus-52tut).
             let ttl = self.ask_ttl_ms(&a.session_id, self.is_task_session(&a.session_id));

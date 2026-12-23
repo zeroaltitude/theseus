@@ -83,6 +83,8 @@ pub struct Pull {
     pub number: u64,
     pub url: String,
     pub open: bool,
+    /// The commit its branch holds.
+    pub head: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
 }
@@ -178,7 +180,10 @@ impl GitHub {
 
     /// The repository; none when GitHub knows none of that name (or this key may not see it).
     pub async fn repo(&self, slug: &str) -> Result<Option<Repo>, Failed> {
-        match self.call(Method::GET, &format!("/repos/{slug}"), None).await {
+        match self
+            .call(Method::GET, &format!("/repos/{slug}"), None)
+            .await
+        {
             Ok((_, v)) => Ok(Some(repo_of(&v, slug))),
             Err(f) if f.status == Some(404) => Ok(None),
             Err(f) => Err(f),
@@ -280,6 +285,7 @@ fn pull_of(v: &Value) -> Option<Pull> {
         number: v["number"].as_u64()?,
         url: v["html_url"].as_str()?.to_string(),
         open: v["state"] == "open",
+        head: v["head"]["sha"].as_str().unwrap_or("").to_string(),
         merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
     })
 }
@@ -299,7 +305,9 @@ pub fn compare_page(root: &str, fork_owner: &str, branch: &str, title: &str, tex
     let enc = |s: &str| {
         s.bytes().fold(String::new(), |mut o, b| {
             match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    o.push(b as char)
+                }
                 _ => o.push_str(&format!("%{b:02X}")),
             }
             o
@@ -324,7 +332,13 @@ pub fn git_env(base: Option<&str>, key: &Secret) -> Vec<(String, String)> {
         // An empty helper ends the list of helpers a config named: this push is the person's key's, or it fails.
         ("GIT_CONFIG_KEY_0".into(), "credential.helper".into()),
         ("GIT_CONFIG_VALUE_0".into(), String::new()),
-        ("GIT_CONFIG_KEY_1".into(), format!("http.{site}/.extraHeader")),
-        ("GIT_CONFIG_VALUE_1".into(), format!("Authorization: Basic {coded}")),
+        (
+            "GIT_CONFIG_KEY_1".into(),
+            format!("http.{site}/.extraHeader"),
+        ),
+        (
+            "GIT_CONFIG_VALUE_1".into(),
+            format!("Authorization: Basic {coded}"),
+        ),
     ]
 }

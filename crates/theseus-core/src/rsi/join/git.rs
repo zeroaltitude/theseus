@@ -387,9 +387,17 @@ pub enum Pushed {
     Moved(String),
 }
 
+/// The clone's own word that its remote's main is somebody else's: `never`.
+pub const NO_MAIN_KEY: &str = "theseus.pushmain";
+
 /// Push the signed `merge` to `remote`'s main, never forced, after checking
 /// that main is still `base`. An unsigned commit never goes.
 pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> Result<Pushed> {
+    // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
+    let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
+    if told.stdout.starts_with(b"never") {
+        bail!("refused: this clone contributes from a fork, and the root's main is not pushed from it");
+    }
     if !signed(p, merge)? {
         bail!("refused: {merge} is not signed, and an unsigned merge never reaches main");
     }

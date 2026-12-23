@@ -50,6 +50,8 @@ pub struct Ask {
     pub offer_fix: Option<(u64, u64)>,
     /// This head is a fix's: what was repaired, by whom, and what approved it.
     pub fixed: Option<String>,
+    /// The change goes to a root that is somebody else's (issue 160): the title and text that would be public with it.
+    pub public: Option<(String, String)>,
 }
 
 /// The reviewer's verdict.
@@ -98,7 +100,7 @@ pub fn prompt(a: &Ask) -> String {
         "{}\n\n{proof}You are the independent reviewer of a change Theseus made to its own source. Judge \
          whether the diff does what the report claims, fixes what the evidence shows, and breaks \
          nothing else; a test that would pass without the fix proves nothing. Then end your reply \
-         with one line, {verdicts}, and after it one line per reason.{offer}\n\n\
+         with one line, {verdicts}, and after it one line per reason.{offer}{public}\n\n\
          If you need a checkout or a build to check this, make them under `{scratch}`. That \
          directory is yours for this review and is removed when you have answered, so there is \
          nothing to clean up. Take the checkout from the self repository (`git -C {repo} worktree \
@@ -111,9 +113,24 @@ pub fn prompt(a: &Ask) -> String {
             None => "`VERDICT: accept` or `VERDICT: reject`",
         },
         offer = offer(a),
+        public = public(a),
         scratch = a.scratch,
         repo = a.repo,
         head = a.head,
+    )
+}
+
+/// What the reviewer is told of a change that would be public.
+fn public(a: &Ask) -> String {
+    let Some((title, text)) = &a.public else {
+        return String::new();
+    };
+    format!(
+        "\n\nIf it is accepted, this change is proposed to a public project that is not this person's: its files, and \
+         the title and text below, would be read by anyone. Answer reject if any of them says anything of a particular \
+         person's life, work, messages, names, places, machines or files; an example made up for a test must be plainly \
+         made up. The report and the evidence above stay here and are not sent.\n\n<title>\n{title}\n</title>\n\
+         <text>\n{text}\n</text>"
     )
 }
 

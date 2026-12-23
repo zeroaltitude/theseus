@@ -1,10 +1,12 @@
 //! `[contribute]` (issue 160): what becomes of a fix Theseus made to itself, on every install by one path.
 //!
-//! Three choices, each `ask`, `yes` or `no`: **keep** the change on the person's fork, **use** it in their own
-//! Theseus, and **propose** it to the root, the shared repository, as a pull request. `fork` is what turns the path
-//! on: `theseus self setup` writes it for a person who cannot push to the root. With no `fork`, or one that is the
-//! root itself, the loop joins the change to the root's main as it always did (`rsi::join`), and none of the three
-//! is read.
+//! Three choices: **keep** the change on the person's fork and **propose** it to the root, the shared repository, as
+//! a pull request, each `ask`, `yes` or `no` here; and use it in their own Theseus, which is `[self] install` as it
+//! always was (`ask`, `auto`, `off`). `fork` is what turns the path on: `theseus self setup` writes it for a person
+//! who cannot push to the root. With no section at all, or a fork that is the root itself, this install is the root's
+//! own: the loop joins the change to the root's main as it always did (`rsi::join`), and neither choice is read. A
+//! section that names neither a fork nor `only_report` does not load, so nothing half set up is taken for the
+//! root's own.
 //!
 //! A section of its own, beside `[self]`, for the reason `[self_issues]` gives: `[self]`'s type is a file the keel
 //! guard holds.
@@ -12,9 +14,7 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use super::self_improve::SelfInstall;
-
-/// One of the three choices.
+/// One of the two choices.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Choice {
@@ -50,9 +50,6 @@ pub struct ContributeConfig {
     /// Push the change to the fork.
     #[serde(default)]
     pub keep: Choice,
-    /// Install it in this Theseus. Unset: what `[self] install` says.
-    #[serde(default, rename = "use", skip_serializing_if = "Option::is_none")]
-    pub use_here: Option<Choice>,
     /// Open a pull request on the root.
     #[serde(default)]
     pub propose: Choice,
@@ -98,20 +95,16 @@ impl ContributeConfig {
         self.root.clone().or_else(built_from)
     }
 
-    /// The fork, when changes go there and not to the root's main. None: today's join.
+    /// Whether this install joins its changes to the root's main itself.
+    pub fn joins_the_root(&self) -> bool {
+        !self.only_report && self.ladder().is_none()
+    }
+
+    /// The fork, when changes go there and not to the root's main.
     pub fn ladder(&self) -> Option<&str> {
         let fork = self.fork.as_deref()?;
         let same = self.root().is_some_and(|r| r.eq_ignore_ascii_case(fork));
         (!same).then_some(fork)
-    }
-
-    /// Whether the change may be used here, from `[contribute] use`, else `[self] install`.
-    pub fn use_here(&self, install: SelfInstall) -> Choice {
-        self.use_here.unwrap_or(match install {
-            SelfInstall::Off => Choice::No,
-            SelfInstall::Ask => Choice::Ask,
-            SelfInstall::Auto | SelfInstall::Legacy => Choice::Yes,
-        })
     }
 
     pub fn key(&self) -> &str {
@@ -123,6 +116,15 @@ impl ContributeConfig {
             if let Some(r) = repo.as_deref().filter(|r| !super::github_acts::repo_ok(r)) {
                 bail!("contribute.{name} = {r:?} is not owner/name (letters, digits, '-', '_' and '.')");
             }
+        }
+        if !self.is_default() && self.fork.is_none() && !self.only_report {
+            bail!(
+                "[contribute] names no fork, so where a fix goes is not known: run `theseus self setup`, or take the \
+                 section out (this install then joins its fixes to the root itself)"
+            );
+        }
+        if self.fork.is_some() && self.root().is_none() {
+            bail!("contribute.fork is set and contribute.root is not: name the shared repository");
         }
         if self.keep == Choice::No && self.propose != Choice::No {
             bail!(
@@ -136,7 +138,11 @@ impl ContributeConfig {
                  a loopback address, then a port"
             );
         }
-        if let Some(b) = self.git_base.as_ref().filter(|b| !b.starts_with("file:///")) {
+        if let Some(b) = self
+            .git_base
+            .as_ref()
+            .filter(|b| !b.starts_with("file:///"))
+        {
             bail!("contribute.git_base = {b:?} is not a stand-in on this machine: it must begin file:///");
         }
         Ok(())
@@ -152,12 +158,21 @@ mod tests {
     fn it_is_todays_join_until_a_fork_is_named() {
         let none = Config::from_toml("").unwrap().contribute;
         assert!(none.is_default() && none.ladder().is_none());
-        assert_eq!(none.root(), built_from(), "the root is the build's own word");
+        assert_eq!(
+            none.root(),
+            built_from(),
+            "the root is the build's own word"
+        );
         assert!(built_from().is_some());
         let own = Config::from_toml("[contribute]\nroot = \"Ship/Yard\"\nfork = \"ship/yard\"\n")
             .unwrap()
             .contribute;
-        assert_eq!(own.ladder(), None, "a fork that is the root is the root's own person");
+        assert_eq!(
+            own.ladder(),
+            None,
+            "a fork that is the root is the root's own install"
+        );
+        assert!(own.joins_the_root() && none.joins_the_root());
         let other = Config::from_toml("[contribute]\nroot = \"ship/yard\"\nfork = \"me/yard\"\n")
             .unwrap()
             .contribute;
@@ -165,32 +180,19 @@ mod tests {
         assert_eq!((other.keep, other.propose), (Choice::Ask, Choice::Ask));
     }
 
-    /// `use`, unset, is what `[self] install` has always said.
-    #[test]
-    fn use_reads_the_install_setting_until_it_is_set() {
-        let of = |t: &str| {
-            let c = Config::from_toml(t).unwrap();
-            c.contribute.use_here(c.self_improve.install)
-        };
-        assert_eq!(of(""), Choice::Ask);
-        assert_eq!(of("[self]\ninstall = \"auto\"\n"), Choice::Yes);
-        assert_eq!(of("[self]\ninstall = \"off\"\n"), Choice::No);
-        assert_eq!(
-            of("[self]\ninstall = \"auto\"\n[contribute]\nuse = \"no\"\n"),
-            Choice::No
-        );
-    }
-
     #[test]
     fn what_cannot_work_is_refused_at_load() {
         let e = |t: &str| format!("{:#}", Config::from_toml(t).unwrap_err());
         assert!(e("[contribute]\nfork = \"me\"\n").contains("contribute.fork"));
-        assert!(e("[contribute]\nkeep = \"no\"\n").contains("leaves nothing to propose"));
-        assert!(e("[contribute]\nendpoint = \"https://api.github.com\"\n").contains("stand-in"));
-        assert!(e("[contribute]\ngit_base = \"https://github.com\"\n").contains("stand-in"));
+        let f = "[contribute]\nfork = \"me/yard\"\n";
+        assert!(e("[contribute]\nkeep = \"yes\"\n").contains("names no fork"));
+        assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
+        assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
+        assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
+        assert!(Config::from_toml("[contribute]\nonly_report = true\n").is_ok());
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
-        assert!(Config::from_toml("[contribute]\nkeep = \"no\"\npropose = \"no\"\n").is_ok());
-        for k in ["root", "fork", "keep", "use", "propose", "only_report"] {
+        assert!(Config::from_toml(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
+        for k in ["root", "fork", "keep", "propose", "only_report"] {
             assert!(
                 Config::EXAMPLE_TOML.contains(&format!("\n# {k} = ")),
                 "the template names {k}"

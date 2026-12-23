@@ -1,0 +1,196 @@
+//! What became of each change that is not joined to a main of the person's own (issue 160): one record in the store's
+//! META, written as each step ends, so a restart between two steps goes on with the next one.
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use theseus_store::{kinds, NewRecord};
+
+use super::sending::Sending;
+use crate::store::Store;
+
+/// The META record.
+const BOOK: &str = "self.contribute.book";
+/// The META key prefix of a question's answer, written in the answer's own frame.
+const ANSWER: &str = "self.contribute.answer.";
+/// The META record of the person's standing yes ([`Always`]).
+const ALWAYS: &str = "self.contribute.always";
+
+/// One of a change's two questions: send it, use it here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// Not come to yet.
+    #[default]
+    Open,
+    /// Its card waits: the question's id.
+    Asked(String),
+    /// Yes, and not done yet (`by` a card, or the standing yes).
+    Agreed,
+    /// Done.
+    Done,
+    /// The person said no.
+    No,
+    /// It ended without being done, and why.
+    Stopped(String),
+}
+
+impl Step {
+    pub fn settled(&self) -> bool {
+        matches!(self, Self::Done | Self::No | Self::Stopped(_))
+    }
+}
+
+/// A pull request that was opened, and how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    pub root: String,
+    pub number: u64,
+    pub url: String,
+    pub state: PullState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    /// Merged, as this commit of the root's.
+    Accepted(String),
+    Declined,
+}
+
+/// One change, by its branch and head.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub branch: String,
+    pub head: String,
+    pub item: String,
+    pub title: String,
+    pub at_ms: u64,
+    pub send: Step,
+    /// What was sent, once it was.
+    pub sent: Option<Sending>,
+    pub pull: Option<Opened>,
+    pub here: Step,
+    /// The commit it was built into here.
+    pub used: Option<String>,
+    /// The card that asks whether to go on using it, once it was declined.
+    pub kept: Option<String>,
+    /// Why it waits, as it was last written.
+    pub waits: Option<String>,
+    /// It was in use and is not any more: the root holds it, or the person let it go.
+    pub out: bool,
+    /// Its end is in the ledger (`self.contributed`, `done`).
+    pub ended: bool,
+}
+
+impl Change {
+    /// In use here now.
+    pub fn in_use(&self) -> bool {
+        self.used.is_some() && !self.out
+    }
+}
+
+/// Every change, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Book {
+    pub changes: Vec<Change>,
+    /// The faults offered to the root, where nothing is built here (`report`).
+    #[serde(default)]
+    pub reports: Vec<super::report::Reported>,
+    /// When GitHub was last asked about the open pull requests.
+    pub asked_ms: u64,
+}
+
+impl Book {
+    pub fn read(store: &Store) -> Result<Self> {
+        Ok(store.get_meta::<Self>(BOOK)?.unwrap_or_default())
+    }
+
+    pub fn write(&self, store: &Store) -> Result<()> {
+        store.put_meta(BOOK, self)
+    }
+
+    pub fn find(&self, branch: &str, head: &str) -> Option<&Change> {
+        self.changes
+            .iter()
+            .find(|c| c.branch == branch && c.head == head)
+    }
+
+    /// Put `c` in place of its own earlier record, or last.
+    pub fn put(&mut self, c: &Change) {
+        let same = |o: &&mut Change| o.branch == c.branch && o.head == c.head;
+        match self.changes.iter_mut().find(same) {
+            Some(o) => *o = c.clone(),
+            None => self.changes.push(c.clone()),
+        }
+    }
+
+    pub fn open_pulls(&self) -> usize {
+        let open = |c: &&Change| (c.pull.as_ref()).is_some_and(|p| p.state == PullState::Open);
+        self.changes.iter().filter(open).count()
+    }
+}
+
+/// The person's answer to a question, as its frame wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Said {
+    Yes,
+    No,
+}
+
+pub fn answer(store: &Store, question: &str) -> Result<Option<Said>> {
+    store.get_meta::<Said>(&format!("{ANSWER}{question}"))
+}
+
+pub fn answer_row(question: &str, said: Said) -> Result<NewRecord> {
+    Ok(NewRecord::json(
+        kinds::META,
+        Some(&format!("{ANSWER}{question}")),
+        &said,
+    )?)
+}
+
+/// The standing yes a card's third button gave: for one root and one fork, and the steps that card named.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Always {
+    /// Its id, which `theseus grants end` takes; empty once it was ended.
+    pub id: String,
+    /// The GitHub account the card named.
+    pub login: String,
+    pub root: String,
+    pub fork: String,
+    pub propose: bool,
+}
+
+impl Always {
+    pub fn read(store: &Store) -> Result<Option<Self>> {
+        let a = store.get_meta::<Self>(ALWAYS)?;
+        Ok(a.filter(|a| !a.id.is_empty()))
+    }
+
+    pub fn row(&self) -> Result<NewRecord> {
+        Ok(NewRecord::json(kinds::META, Some(ALWAYS), self)?)
+    }
+
+    /// Whether it covers sending as `login` from `fork` to `root`, with a pull request when `propose`.
+    pub fn covers(&self, login: &str, root: &str, fork: &str, propose: bool) -> bool {
+        self.login.eq_ignore_ascii_case(login)
+            && self.root.eq_ignore_ascii_case(root)
+            && self.fork.eq_ignore_ascii_case(fork)
+            && (self.propose || !propose)
+    }
+
+    pub fn words(&self) -> String {
+        match self.propose {
+            true => format!(
+                "send every accepted fix of Theseus to {} and propose it to {}, with no card",
+                self.fork, self.root
+            ),
+            false => format!(
+                "send every accepted fix of Theseus to {}, with no card",
+                self.fork
+            ),
+        }
+    }
+}

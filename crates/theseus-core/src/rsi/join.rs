@@ -64,6 +64,7 @@
 //! there after the owner's yes.
 
 mod contains;
+pub mod contribute;
 mod dead;
 pub mod dependencies;
 pub(crate) mod fix;
@@ -269,6 +270,9 @@ struct Seen {
     stops: Vec<(String, String, unreviewable::Stop)>,
 }
 
+/// The rows that name a commit this loop built to install: a join's merge, and a line in use (issue 160).
+pub(crate) const BUILT: [&str; 2] = ["self.joined", "self.contributed"];
+
 /// The rows of `kinds` oldest first; none while the index's shape is built.
 pub(crate) fn rows_of(
     store: &crate::store::Store,
@@ -315,6 +319,7 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
             "self.branch.built",
             "self.review.verdict",
             "self.joined",
+            "self.contributed",
             "self.join.stopped",
             "self.join.reopened",
             "self.fix.verdict",
@@ -377,6 +382,8 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
                     .collect(),
             }),
             "self.joined" => out.joined.push(s(d, "branch")),
+            // Sent, used here, both or neither (issue 160): nothing more is asked of it.
+            "self.contributed" if d["done"] == true => out.joined.push(s(d, "branch")),
             // A head already on main, closed as joined by hand on the owner's retry
             // (`joining`): done, so it is not joined, reviewed or held again.
             "self.join.stopped" if d["numbers"]["by_hand"] == true => {
@@ -477,6 +484,8 @@ struct Run<'a> {
     /// How main's gate on the merge judges the keel: the owner's press on a card that named
     /// protected things, once he gave it for this head (issue 111).
     keel: super::tree::KeelRange,
+    /// The commit made for sending that this review was given whole (`contribute`, issue 160).
+    public: Option<String>,
     pass: &'a mut Pass,
 }
 
@@ -553,6 +562,11 @@ impl Core {
         if g != Gate::Allowed {
             return Ok(pass);
         }
+        // A machine that builds nothing: a fault at a time is offered to the root (issue 160).
+        if self.cfg.contribute.only_report {
+            self.contribute_report().await?;
+            return Ok(pass);
+        }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return Ok(pass);
         };
@@ -560,6 +574,8 @@ impl Core {
         let Some(seen) = blocking(move || seen(&store)).await? else {
             return Ok(pass);
         };
+        self.contribute_follow(theseus_protocol::now_unix_ms())
+            .await?;
         let place = self.tools.self_pr.place(&repo);
         let model = self
             .runner
@@ -605,6 +621,7 @@ impl Core {
                     .collect(),
                 asked: vec![],
                 keel: super::tree::KeelRange::Main,
+                public: None,
                 pass: &mut pass,
             };
             let (verdict, asked) = match mine {

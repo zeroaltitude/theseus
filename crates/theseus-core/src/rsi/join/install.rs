@@ -352,7 +352,12 @@ impl Core {
     fn self_installed_row(&self, commit: &str, verified: bool) -> Result<Option<String>> {
         let Some(rows) = super::rows_of(
             &self.store,
-            &["self.joined", "self.installed", "self.review.verdict"],
+            &[
+                "self.joined",
+                "self.contributed",
+                "self.installed",
+                "self.review.verdict",
+            ],
         )?
         else {
             anyhow::bail!("the ledger's index is still being built");
@@ -367,7 +372,8 @@ impl Core {
         if of("self.installed").any(|d| d["merge"] == commit) {
             return Ok(None);
         }
-        let Some(j) = of("self.joined").filter(|d| d["merge"] == commit).last() else {
+        let built = of("self.joined").chain(of("self.contributed"));
+        let Some(j) = built.filter(|d| d["merge"] == commit).last() else {
             return Ok(None);
         };
         let branch = j["branch"].as_str().unwrap_or("").to_string();
@@ -445,8 +451,13 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         .and_then(|r| r["numbers"]["cost_usd"].as_f64())
         .unwrap_or(0.0);
     let build_usd = j["cost_usd"].as_f64().unwrap_or(0.0);
+    // A line in use (issue 160) joined no main: it is this Theseus's own.
+    let how = match j.get("done") {
+        Some(_) => "is in use here, in the build",
+        None => "joined main as",
+    };
     let trigger = format!(
-        "self branch {} ({}) joined main as {} and is installed and running",
+        "self branch {} ({}) {how} {} and is installed and running",
         s(j, "branch"),
         s(j, "item"),
         &merge[..merge.len().min(12)]

@@ -73,7 +73,7 @@ impl Core {
         if running == Some(merge.as_str()) {
             return Ok(None);
         }
-        let Some(rows) = super::rows_of(&self.store, &["self.joined"])? else {
+        let Some(rows) = super::rows_of(&self.store, &super::BUILT)? else {
             anyhow::bail!("the ledger's index is still being built");
         };
         let branch = rows
