@@ -144,7 +144,7 @@ export function Btn({ children, onClick, tone = 'live', busy, title }: { childre
 /** A compact segmented control for ranges and modes. */
 export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: readonly T[]; onChange: (v: T) => void }) {
   return (
-    <div className="flex items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line">
+    <div className="segmented flex items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line">
       {options.map((o) => (
         <button
           key={o}

@@ -183,11 +183,11 @@ function SessionDeck({ id }: { id: string }) {
       {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
       <Header s={s} exec={exec} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
-      <div role="tablist" aria-label="What to show of it" className="sf-steps">
-        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Tasks']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
+      <div role="tablist" aria-label="What to show of it" className={cn('sf-steps', around && 'has-side')}>
+        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Tasks']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
       </div>
       <Columns page="session" level={around || step !== 'side' ? step : 'talk'} className={around ? 'has-side' : undefined}>
-        {around && <Col id="side" name="What is around it" grip><SessionSide id={id} around={around} /></Col>}
+        {around && <Col id="side" name="What is around it" grip={arr === 'wide' || arr === 'extra'}><SessionSide id={id} around={around} /></Col>}
         <Col id="talk" name="The conversation" grip={arr === 'wide' || arr === 'extra' || arr === 'compact'}>
           <Panel help="deck.transcript" title={<>transcript · {nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="sf-fill sf-talk"
             bodyClassName="min-h-0"
@@ -261,7 +261,7 @@ function Header({ s, exec, onBack }: { s: SessionHistory['session']; exec?: Exec
   const u = s.usage
   const chips = chipsOf(s.labels)
   return (
-    <div className="panel relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+    <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <button onClick={onBack} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
@@ -480,7 +480,7 @@ function TimelineTab({ turns, traces, rows }: { turns: TurnRow[]; traces: Map<st
   if (!withTrace.length) return <Empty>no turn traces in this session’s rows</Empty>
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
+      <div data-slides="" className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
         {withTrace.map((t, i) => (
           <button key={t.turn_id} onClick={() => { setPick(t.turn_id); setSpan(null); replay.stop() }} title={t.failed ? 'this turn failed' : undefined}
             className={cn('num shrink-0 rounded-md px-2 py-1 text-left text-[10.5px] ring-1 ring-inset transition-colors',
@@ -507,7 +507,7 @@ function TimelineTab({ turns, traces, rows }: { turns: TurnRow[]; traces: Map<st
           ? <div className="h-full overflow-auto"><ChartTable {...spansTable(flat)} /></div>
           : <Flame trace={trace} onPick={setSpan} cursor={replay.t} />}
       </div>
-      <div className="h-44 shrink-0 overflow-auto border-t border-line p-2">
+      <div className={cn('shrink-0 overflow-auto border-t border-line p-2', replay.t != null || span ? 'h-44' : 'h-9')}>
         {replay.t != null ? <AtInstant trace={trace} t={replay.t} /> : span ? (
           <>
             <div className="mb-1 flex items-baseline gap-2 text-[12px]">
@@ -516,7 +516,7 @@ function TimelineTab({ turns, traces, rows }: { turns: TurnRow[]; traces: Map<st
             </div>
             <JsonView value={span.attrs ?? {}} maxHeight="120px" />
           </>
-        ) : <Empty>click a span for its attributes</Empty>}
+        ) : <p className="text-center text-[12px] leading-5 text-ink-faint">Press a span for its attributes</p>}
       </div>
     </div>
   )

@@ -129,6 +129,22 @@ export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], row
   return out
 }
 
+// ---------------------------------------------------------------- the newest turns
+
+export interface NewestTurn { id: string; session: string | null; at: number; took?: number; cost?: number; model?: string; failed: boolean }
+
+/** The last `n` turns that ended or failed, the newest first. */
+export function newestTurns(rows: readonly LedgerEntry[], n = 12): NewestTurn[] {
+  const out: NewestTurn[] = []
+  for (let i = rows.length - 1; i >= 0 && out.length < n; i--) {
+    const r = rows[i]
+    if ((r.kind !== 'turn.ended' && r.kind !== 'turn.failed') || !r.turn_id) continue
+    const d = (r.data ?? {}) as { elapsed_ms?: number; cost_usd?: number; model?: string }
+    out.push({ id: r.turn_id, session: r.session_id, at: r.at_unix_ms, took: d.elapsed_ms, cost: d.cost_usd, model: d.model, failed: r.kind === 'turn.failed' })
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- failures
 
 export interface FailureKind { kind: string; n: number; last: number }

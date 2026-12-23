@@ -77,7 +77,10 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number): Gro
     (kids.get(m.id) ?? []).map((k) => branch(k, 0, seen)),
   ))
   const plain = (id: string, title: string, branches: Row[][]) => { const g = group({ id, title, done: false, late: false }, branches); if (g.rows.length || g.over.length) out.push(g) }
-  plain('none', stones.length ? 'Under no milestone' : 'Items', (kids.get(show.project.id) ?? []).filter((r) => r.kind !== 'milestone').map((k) => branch(k, 0, seen)))
+  const loose = (kids.get(show.project.id) ?? []).filter((r) => r.kind !== 'milestone').map((k) => branch(k, 0, seen))
+  // Records that hang only from each other are reached from nowhere: they are drawn too, the first of them on top.
+  for (const r of records) if (!seen.has(r.id)) loose.push(branch(r, 0, seen))
+  plain('none', stones.length ? 'Under no milestone' : 'Items', loose)
   const rest = (show.tasks ?? []).filter((t) => !shown.has(t.task_id))
   const as = (how: (h: string) => boolean) => rest.filter((t) => how(t.how)).flatMap((t) => { const e = book.byId.get(t.task_id); return e ? [e] : [] }).map((e) => one(e, 0))
   plain('started', 'Started for this project', as((h) => h !== 'weekly review'))

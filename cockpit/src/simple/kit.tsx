@@ -36,7 +36,7 @@ export function useTab<T extends string>(tabs: readonly TabDef<T>[]): [T, (t: T)
 
 export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: readonly TabDef<T>[]; value: T; onChange: (t: T) => void; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="flex flex-wrap items-center gap-1">
+    <div role="tablist" aria-label={label} className="sf-tabs flex flex-wrap items-center gap-1">
       {tabs.map((t) => (
         <button key={t.id} type="button" role="tab" aria-selected={t.id === value} title={t.hint} onClick={() => onChange(t.id)} className="simple-tab">{t.label}</button>
       ))}

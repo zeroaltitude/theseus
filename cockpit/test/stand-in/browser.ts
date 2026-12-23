@@ -71,7 +71,7 @@ export class Browser {
     await this.until(`location.href.startsWith(${JSON.stringify(url.split('#')[0])}) && document.readyState === 'complete' && !!document.querySelector(${JSON.stringify(ready)})`)
     await this.settle()
   }
-  settle = () => this.eval('document.fonts.ready.then(() => new Promise((ok) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => ok(1))), 220)))')
+  settle = (ms = 220) => this.eval(`document.fonts.ready.then(() => new Promise((ok) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => ok(1))), ${ms})))`)
 
   async until(js: string, ms = 15_000): Promise<void> {
     const end = Date.now() + ms

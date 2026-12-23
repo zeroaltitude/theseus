@@ -120,6 +120,14 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 .sf-frame[data-arr="tall"] [data-page="session"].has-side { grid-template: "side about" minmax(0, 0.62fr) "talk talk" minmax(0, 1fr) / minmax(0, 0.72fr) minmax(0, 1fr); }
 .sf-frame[data-arr="compact"] [data-page="session"] { grid-template: "talk about" minmax(0, 1fr) / minmax(0, var(--w-talk, 1.45fr)) minmax(0, 1fr); }
 .sf-frame[data-arr="compact"] [data-page="session"].has-side { grid-template: "talk side" fit-content(40%) "talk about" minmax(0, 1fr) / minmax(0, var(--w-talk, 1.45fr)) minmax(0, 1fr); }
+/* Two columns and little height: what is around it and how it ran take turns in the second. */
+@container frame (max-height: 1000px) {
+  .sf-frame[data-arr="compact"] .sf-steps.has-side { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0; }
+  .sf-frame[data-arr="compact"] .sf-steps.has-side > [data-step="talk"] { display: none; }
+  .sf-frame[data-arr="compact"] [data-page="session"].has-side { grid-template: "talk about" minmax(0, 1fr) / minmax(0, var(--w-talk, 1.45fr)) minmax(0, 1fr); }
+  .sf-frame[data-arr="compact"] [data-page="session"].has-side:not([data-level="side"]) > [data-col="side"], .sf-frame[data-arr="compact"] [data-page="session"].has-side[data-level="side"] > [data-col="about"] { display: none; }
+  .sf-frame[data-arr="compact"] [data-page="session"].has-side > [data-col="side"] { grid-area: about; }
+}
 .sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="side"] { grid-area: side; }
 .sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="talk"] { grid-area: talk; }
 .sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="about"] { grid-area: about; }
@@ -135,8 +143,21 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 @container col (min-width: 900px) {
   .sf-talk [data-turn], .sf-talk .sf-composer { width: 100%; max-width: var(--talk); margin-inline: auto; }
 }
-html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 74ch; }
-html.simple:root [data-turn] > .sticky { box-shadow: none; border-top: 0; background: color-mix(in srgb, var(--color-hull) 94%, transparent); }
+html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4), html.simple:root [data-turn] .whitespace-pre-wrap { max-width: 74ch; }
+html.simple:root [data-turn] > .sticky { box-shadow: none; border-top: 0; background: var(--color-hull); }
+/* A narrow composer gives its words the whole line, and what goes with them the next. */
+.sf-composer { container: composer / inline-size; }
+@container composer (max-width: 520px) {
+  .sf-composer > :last-child { flex-wrap: wrap; justify-content: flex-end; }
+  .sf-composer textarea { flex: 1 0 100%; }
+  .sf-composer select { flex: 1; min-width: 0; }
+}
+/* On a phone a session's heading is its name and its numbers; the rest is under Facts, and a turn's line is short. */
+.sf-frame[data-arr="phone"] .sf-shead { padding: 10px 12px; gap: 8px; }
+.sf-frame[data-arr="phone"] .sf-shead > button:first-child, .sf-frame[data-arr="phone"] .sf-shead > .w-56 { display: none; }
+.sf-frame[data-arr="phone"] .sf-shead > .flex.gap-6 { gap: 18px; width: 100%; overflow-x: auto; scrollbar-width: none; }
+.sf-frame[data-arr="phone"] .sf-shead > .flex.gap-6 > * { flex: none; white-space: nowrap; }
+.sf-frame[data-arr="phone"] [data-turn] > .sticky > :nth-child(n + 7) { display: none; }
 
 /* A step along the path slides in on a phone, where the last one is gone from sight; elsewhere it is only drawn. */
 @keyframes sf-in { from { opacity: 0; transform: translateX(14px); } }
@@ -176,13 +197,20 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-frame[data-arr="wide"] [data-page="settings"] { grid-template-columns: minmax(0, var(--w-list, 0.9fr)) minmax(0, 1fr); }
 .sf-frame[data-arr="extra"] [data-page="settings"] { grid-template-columns: minmax(0, var(--w-list, 0.9fr)) minmax(0, 1fr) minmax(0, 0.9fr); }
 
+/* On a phone the sections of a page are one row that slides, and a page of panes simply runs on. */
+.sf-frame[data-arr="phone"] .sf-acts { margin-left: 0; min-width: 0; max-width: 100%; }
+.sf-frame[data-arr="phone"] .sf-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(var(--gut) * -1); padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 34px), transparent); }
+.sf-frame[data-arr="phone"] .sf-tabs > * { flex: none; }
+.sf-frame[data-arr="phone"] :is(.sf-fillpage, .sf-charts) { flex: none; }
+.sf-frame[data-arr="phone"] .sf-hosted > .sf-fillpage { flex: none; }
+
 /* ---- Telemetry: as many charts beside each other as stay readable, in rows that fill the height */
 .sf-charts { display: grid; gap: var(--gap); flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr); }
 .sf-frame:not([data-arr="phone"]) .sf-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(236px, 1fr); overflow: auto; }
 .sf-frame:not([data-arr="phone"]) .sf-charts > .panel > div:last-child { flex: 1 1 0; }
 .sf-frame:not([data-arr="phone"]) .sf-charts .viz-body { height: 100% !important; }
 .sf-frame[data-arr="wide"] .sf-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sf-frame[data-arr="wide"] .sf-charts > .sf-double { grid-column: span 2; }
+.sf-frame:is([data-arr="tall"], [data-arr="compact"], [data-arr="extra"]) .sf-charts > .sf-double, .sf-frame[data-arr="extra"] .sf-charts > .sf-double-extra { grid-column: span 2; }
 .sf-frame[data-arr="extra"] .sf-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sf-figures { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-content: space-evenly; gap: 4px; overflow: auto; }
 .sf-machine { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-content: space-evenly; gap: 8px 28px; padding: 0 6px; overflow: auto; }
@@ -192,10 +220,24 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-bars { flex: 1; min-height: 70px; display: flex; align-items: stretch; gap: clamp(2px, 0.5cqi, 5px); border-bottom: 1px solid var(--color-line-strong); background: linear-gradient(var(--color-line), var(--color-line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--color-line), var(--color-line)) 0 50% / 100% 1px no-repeat; }
 .sf-bars > span { flex: 1; display: flex; align-items: flex-end; min-width: 0; }
 .sf-bars > span:hover { background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
-.sf-bars i { width: 100%; max-width: 46px; margin: 0 auto; min-height: 1px; border-radius: 3px 3px 0 0; background: var(--color-money); }
-[data-what="turns"] .sf-bars i { background: var(--color-live); }
+.sf-bars i { width: 100%; max-width: 34px; margin: 0 auto; min-height: 1px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--color-money) 74%, var(--color-hull)); }
+[data-what="turns"] .sf-bars i { background: color-mix(in srgb, var(--color-live) 78%, var(--color-hull)); }
+.sf-bars > span:hover i { background: var(--color-money); }
+[data-what="turns"] .sf-bars > span:hover i { background: var(--color-live); }
 .sf-bars [data-now] i { opacity: 0.45; }
 .sf-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-ink-faint); }
+
+/* The newest turns: the name takes what room there is. */
+.sf-newest { display: flex; flex-direction: column; height: 100%; overflow: auto; }
+.sf-newest > * { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; padding: 6px 8px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink-faint); }
+.sf-newest > a:hover { background: color-mix(in srgb, var(--color-ink) 4.5%, transparent); }
+.sf-newest i { width: 7px; height: 7px; border-radius: 9px; flex: none; }
+.sf-newest b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; color: var(--color-ink); }
+.sf-newest em { font-style: normal; color: var(--color-fault); }
+.sf-newest .num, .sf-newest time { flex: none; min-width: 52px; text-align: right; }
+.sf-newest time { min-width: 76px; }
+.sf-newest-m { flex: none; }
+.sf-frame:not([data-arr="extra"]) .sf-newest-m { display: none; }
 
 /* ---- Memories: where to look | what was found | the one opened | where it comes from */
 .sf-frame:not([data-arr="phone"]) :is([data-page="memories"], [data-page="kinds"]) > .sf-col { display: flex; }

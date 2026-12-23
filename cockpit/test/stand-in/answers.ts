@@ -19,7 +19,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'execution.list': return { executions }
       case 'narrative.watch': return { lines: [] }
       case 'confirm.list': return { confirms: [] }
-      case 'session.list': return { sessions: w.sessions }
+      case 'session.list': return { sessions: Array.isArray(p.ids) ? w.sessions.filter((s) => (p.ids as string[]).includes(s.session_id)) : w.sessions }
       case 'health': return healthOf(now, rows.length)
       case 'ledger.tail': {
         const own = p.session_id ? rows.filter((r) => r.session_id === p.session_id) : rows

@@ -88,7 +88,7 @@ test('the sentence above the table counts the build\'s own files and says why th
   assert.ok(s.includes(`holds ${reports.length} reports`), s)
   assert.ok(s.includes(`in ${fam.families.length} families of benchmark`), s)
   assert.ok(s.includes(`ranks ${fam.ranked.length} of them`), s)
-  assert.ok(s.includes(`The other ${fam.rest.length} are listed under it with the reason each is not ranked`), s)
+  assert.ok(s.includes(`The other ${fam.rest.length} are listed with the reason each is not ranked`), s)
   assert.match(s, /measured beside another harness/)
   assert.ok(!/\n/.test(s) && s.split('. ').length <= 4, 'one plain passage')
   // The edges: one family, nothing ranked, nothing left over.

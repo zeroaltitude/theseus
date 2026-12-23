@@ -12,8 +12,7 @@ export const PAGES: Record<string, string> = {
   config: '/config',
   memories: '/memories?q=tides&open=cat_t1',
   'memories-topic': '/memories?v=topics&sel=cat_t1',
-  ops: '/',
 }
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id === 'ops' ? '.simple-row' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id === 'ops' ? '.simple-row' : '.sf-page [data-col]')

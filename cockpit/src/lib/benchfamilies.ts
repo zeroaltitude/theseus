@@ -107,5 +107,5 @@ export function summaryWords(f: Families): string {
   if (f.ranked.length === 0) return `${held} None of them can be ranked yet: ${rest === 1 ? 'it is' : 'they are'} listed below with the reason.`
   const table = `The table ranks ${f.ranked.length} of them: the ones where Theseus’s pass rate was measured beside another harness’s, on enough trials to speak.`
   if (rest === 0) return `${held} ${table}`
-  return `${held} ${table} The other ${rest} ${rest === 1 ? 'is' : 'are'} listed under it with the reason ${rest === 1 ? 'it is' : 'each is'} not ranked.`
+  return `${held} ${table} The other ${rest} ${rest === 1 ? 'is' : 'are'} listed with the reason ${rest === 1 ? 'it is' : 'each is'} not ranked.`
 }

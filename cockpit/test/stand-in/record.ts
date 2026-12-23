@@ -57,14 +57,14 @@ export function talkOf(session: string, rows: readonly LedgerEntry[], now: numbe
     node('tool_call', turn, ago, JSON.stringify(input), { tool_use_id: id, tool: name, input })
     node('tool_result', turn, ago - 900, said, { tool_use_id: id, tool: name, is_error: false })
   }
-  node('user', a, 5.4 * HOUR, 'How should a tide read at a glance? I want one page a month on the harbour wall. Let an architect, a writer and a reviewer work it out, and keep the reviewer blind to the notes.')
+  node('user_message', a, 5.4 * HOUR, 'How should a tide read at a glance? I want one page a month on the harbour wall. Let an architect, a writer and a reviewer work it out, and keep the reviewer blind to the notes.')
   tool(a, 5.39 * HOUR, 'fs.read', { path: 'notes/harbour-wall.md' }, 'Seen from two metres, in wind, by people holding a rope.')
-  node('assistant', a, 5.38 * HOUR, 'I’ll set up a panel of three. The architect settles **what a person looks for first**, the writer draws it, and the reviewer reads only the drawing.\n\nIt may take two rounds. I’ll come back with the page and what is left for you to choose.')
-  node('user', b, 4.2 * HOUR, 'Why did the first round not pass?')
-  node('assistant', b, 4.19 * HOUR, 'The reviewer had to read the legend before the page made sense, which is one step too many for someone on a quay.\n\nThree things change in the second drawing:\n\n- the legend goes, and each high water carries its own time and height;\n- the grid goes, and only the noon line stays, so the month still lines up;\n- the figures sit *on* the curve and not beside it.\n\nNothing else moves. If a third round were needed I would ask you first.')
-  node('user', c, 14 * MIN, 'And the paper?')
+  node('assistant_message', a, 5.38 * HOUR, 'I’ll set up a panel of three. The architect settles **what a person looks for first**, the writer draws it, and the reviewer reads only the drawing.\n\nIt may take two rounds. I’ll come back with the page and what is left for you to choose.')
+  node('user_message', b, 4.2 * HOUR, 'Why did the first round not pass?')
+  node('assistant_message', b, 4.19 * HOUR, 'The reviewer had to read the legend before the page made sense, which is one step too many for someone on a quay.\n\nThree things change in the second drawing:\n\n- the legend goes, and each high water carries its own time and height;\n- the grid goes, and only the noon line stays, so the month still lines up;\n- the figures sit *on* the curve and not beside it.\n\nNothing else moves. If a third round were needed I would ask you first.')
+  node('user_message', c, 14 * MIN, 'And the paper?')
   tool(c, 13.6 * MIN, 'web.search', { query: 'matt or gloss print outdoors salt air low sun' }, 'Four pages, two of them makers’ own figures.')
-  node('assistant', c, 12 * MIN, 'That one is yours to choose. **Matt** is easier to read in low sun. **Gloss** lasts about twice as long in salt air, by the makers’ own figures. Both cost the same, and the page is changed every month, so I would take matt: it never has to last.')
+  node('assistant_message', c, 12 * MIN, 'That one is yours to choose. **Matt** is easier to read in low sun. **Gloss** lasts about twice as long in salt air, by the makers’ own figures. Both cost the same, and the page is changed every month, so I would take matt: it never has to last.')
   return out
 }
 
@@ -77,13 +77,15 @@ export const healthOf = (now: number, rows: number) => ({
   spool: { files: 0, bytes: 0 }, store: { refused_records: 0 }, resident: { rss_bytes: 412_000_000 }, index: { state: 'ok', status: { nodes: 48_210 } }, started_at_ms: now - 412_300_000,
 })
 
+const MEMBERS: Array<[string, string[]]> = [['cat_t1', ['ses_talk1', 'ses_gauge', 'ses_constituents', 'ses_checkyear']], ['cat_t2', ['ses_paper', 'ses_typeface']], ['cat_t5', ['ses_talk2', 'ses_openings', 'ses_lens']], ['cat_p1', ['ses_talk1', 'ses_gauge']]]
+
 /** People and topics, for the Memories page. */
 export function ontology() {
   const c = (id: string, kind: string, name: string, description: string, members: number, parent?: string) => ({ id, kind, name, description, members, parent, added_by: 'theseus', handles: [], guidance: null })
   return {
-    kinds: [], proposals: [], memberships: [], categories: [
-      c('cat_p1', 'person', 'The harbour master', 'Knows every mooring by its rope', 14), c('cat_p2', 'person', 'The lamp keeper', 'Tends the light and the garden', 9), c('cat_p3', 'person', 'The printer', 'Prints the monthly page', 4), c('cat_p4', 'person', 'The bird warden', '', 6),
-      c('cat_t1', 'topic', 'Tides', 'Heights, times and how people read them', 31), c('cat_t2', 'topic', 'Printing', 'Paper, ink and what lasts outdoors', 12), c('cat_t3', 'topic', 'Spring tides', 'The two high weeks of the month', 7, 'cat_t1'), c('cat_t4', 'topic', 'Shore birds', 'Told apart by how they move', 18), c('cat_t5', 'topic', 'Lighthouses', 'Lenses, wiring and the words they flash', 16), c('cat_t6', 'topic', 'Ropes and knots', '', 5),
+    kinds: [], proposals: [], memberships: MEMBERS.flatMap(([category, sessions]) => sessions.map((session_id, i) => ({ session_id, kind: category.startsWith('cat_p') ? 'person' : 'topic', category, origin: 'judge', as_of_ms: 1000 - i }))), categories: [
+      c('cat_p1', 'person', 'The harbour master', 'Knows every mooring by its rope', 2), c('cat_p2', 'person', 'The lamp keeper', 'Tends the light and the garden', 9), c('cat_p3', 'person', 'The printer', 'Prints the monthly page', 4), c('cat_p4', 'person', 'The bird warden', '', 6),
+      c('cat_t1', 'topic', 'Tides', 'Heights, times and how people read them', 4), c('cat_t2', 'topic', 'Printing', 'Paper, ink and what lasts outdoors', 2), c('cat_t3', 'topic', 'Spring tides', 'The two high weeks of the month', 7, 'cat_t1'), c('cat_t4', 'topic', 'Shore birds', 'Told apart by how they move', 18), c('cat_t5', 'topic', 'Lighthouses', 'Lenses, wiring and the words they flash', 3), c('cat_t6', 'topic', 'Ropes and knots', '', 5),
     ],
   }
 }

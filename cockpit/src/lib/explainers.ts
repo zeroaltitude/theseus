@@ -33,6 +33,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show when Theseus worked over the last 24 hours.',
     'One bar is one hour and its height is how many turns ended in it; the lighter bar at the right is the hour running now. The table view has the figures.',
     'An empty stretch when work was due means something was held or waiting. A busy one beside a cheap one on the spend chart means many small turns.'),
+  'simple.telemetry.newest': e(
+    'List the turns that ended last, so you can open the one you are wondering about.',
+    'One row is one turn, the newest first: a dot for how it ended (it says failed when it did), the conversation or task it was in, the model that answered, how long it took, what it cost and how long ago it ended. Press a row to see that turn whole. The table view has the exact times.',
+    'Numbers above say that something was slow or costly; this is the way to the turn that was.'),
   'simple.telemetry.latency': e(
     'Show how long each model takes to answer, so a slow model is noticed.',
     'One block is one model. Typical is the middle call of the window; slow is the one in twenty that took longest. The first word is how long until anything came back; in all is until the answer was complete. The bar compares the models by their typical whole answer. The table view has every figure.',

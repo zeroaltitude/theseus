@@ -1,0 +1,160 @@
+// The simple pages in a real browser (GitHub issue 158), at each of the issue's eleven sizes, over made-up data: each
+// size has its arrangement, the columns reach both margins, nothing runs past the edge, lines stay readable, by day and
+// by night; and the Work page, opened, searched and walked through, asks only to read and asks nobody but Theseus
+// (issue 157). The pictures are left in `cockpit/shots/`, which git does not hold.
+//
+// It needs Chrome (`CHROME=` names another place), and builds the page for itself when the last such build is older
+// than the source. With no Chrome it says so and is skipped: the pure tests still hold the rules.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { STAGES } from '../src/simple/frame/arrange.ts'
+import { answersOf } from './stand-in/answers.ts'
+import { Browser, chromeAt } from './stand-in/browser.ts'
+import { big, made } from './stand-in/data.ts'
+import { measure } from './stand-in/measure.ts'
+import { PAGES, readyOf } from './stand-in/pages.ts'
+import { standIn, type StandIn } from './stand-in/server.ts'
+
+const HERE = new URL('..', import.meta.url).pathname
+const DIST = join(HERE, 'node_modules/.tmp/look')
+const SHOTS = join(HERE, 'shots')
+const skip = !chromeAt() ? 'no Chrome on this machine' : process.env.THESEUS_LOOK === 'off' ? 'THESEUS_LOOK=off' : false
+
+const newest = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((n, f) => Math.max(n, f.isDirectory() ? newest(join(dir, f.name)) : statSync(join(dir, f.name)).mtimeMs), 0)
+let b: Browser
+let s: StandIn
+const url = (path: string, mode = 'light') => `http://127.0.0.1:${s.port}${path}${path.includes('?') ? '&' : '?'}mode=${mode}`
+
+before(async () => {
+  if (skip) return
+  if (!existsSync(join(DIST, 'index.html')) || statSync(join(DIST, 'index.html')).mtimeMs < Math.max(newest(join(HERE, 'src')), statSync(join(HERE, 'package-lock.json')).mtimeMs)) {
+    execFileSync(process.execPath, [join(HERE, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', relative(HERE, DIST), '--emptyOutDir', '--logLevel', 'error'], { cwd: HERE, stdio: 'inherit' })
+  }
+  mkdirSync(SHOTS, { recursive: true })
+  s = await standIn(DIST, answersOf(made(Date.now())))
+  b = await Browser.open()
+  await b.calm()
+})
+after(async () => { await b?.close(); await s?.close() })
+
+for (const [id, path] of Object.entries(PAGES)) {
+  test(`${id}: every size has its arrangement, and no empty margins`, { skip }, async () => {
+    b.errors.length = 0
+    for (const mode of ['light', 'dark']) {
+      // By night the shapes are the same: two sizes are enough to see its colours.
+      const stages = STAGES.filter((x) => mode === 'light' || x.id === 'monitor' || x.id === 'phone')
+      await b.size(stages[0].width, stages[0].height)
+      await b.go(url(path, mode), readyOf(id))
+      for (const st of stages) {
+        await b.size(st.width, st.height)
+        await b.settle(90)
+        await b.picture(join(SHOTS, `${id}-${st.id}${mode === 'dark' ? '-night' : ''}.png`))
+        assert.deepEqual(await measure(b, st.arr, st.id === 'monitor' || st.id === 'phone'), [], `${id} at ${st.id}, ${mode}`)
+      }
+    }
+    assert.deepEqual(b.errors, [], 'what the browser complained of')
+  })
+}
+
+/** What the Work page may ask for: its four reads, and the frame's own. */
+const READS = new Set(['project.list', 'project.show', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+
+test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
+  await b.size(2560, 1440)
+  s.asked.length = 0
+  b.requests.length = 0
+  await b.go(url('/work'), '[data-col="main"] [data-id]')
+  await b.click('.wk-project:nth-of-type(2)')
+  await b.until('document.querySelector(".wk-title")?.textContent.includes("shore birds")')
+  await b.click('[data-col="main"] [data-id="ses_waders"], [data-col="main"] [data-id]')
+  await b.key('j')
+  await b.key('k')
+  await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
+  await b.click('[data-col="item"] .wk-ref')
+  await b.until('document.querySelector("[data-col=beside] .wk-open-h h2")?.textContent.includes("paper")')
+  for (const n of [1, 2, 3]) { await b.click(`.wk-views button:nth-child(${n})`); await b.settle(60) }
+  await b.key('/')
+  await b.send('Input.insertText', { text: 'lens' })
+  await b.until('document.querySelector("[data-col=main] .wk-lines [data-id]")')
+  assert.ok(!(await b.eval<string>('location.href')).includes('lens'), 'the words of a search are not in the address')
+  // Theseus says something changed, and then the connection goes and comes back: the page reads again, both times.
+  const reads = () => s.asked.filter((a) => a.method === 'task.list').length
+  const was = reads()
+  s.push('task.changed', {})
+  await b.until('true')
+  for (let i = 0; i < 60 && reads() === was; i++) await b.settle(50)
+  assert.ok(reads() > was, 'read again on a change')
+  const then = reads()
+  s.drop()
+  await b.until('document.querySelector(".sf-say")')
+  for (let i = 0; i < 100 && reads() === then; i++) await b.settle(50)
+  assert.ok(reads() > then, 'read again after a reconnect')
+  await b.until('!document.querySelector(".sf-say")')
+  assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), [])
+  const shows = s.asked.filter((a) => a.method === 'project.show').map((a) => (a.params as { id: string }).id)
+  assert.ok(shows.every((id) => id === 'tsk_tide' || id === 'tsk_birds'), `only the chosen projects are read whole: ${[...new Set(shows)]}`)
+  const elsewhere = b.requests.filter((r) => !r.startsWith(`http://127.0.0.1:${s.port}/`) && !r.startsWith(`ws://127.0.0.1:${s.port}/`) && !/^(data|blob|about):/.test(r))
+  assert.deepEqual(elsewhere, [], 'no address but its own')
+  const kept = await b.eval<string>('JSON.stringify(localStorage)')
+  assert.doesNotMatch(kept, /tide|bird|lens|ses_|tsk_/i, 'nothing of the work is kept in the browser')
+})
+
+test('a dragged column keeps its width, and any column can have the whole page and give it back', { skip }, async () => {
+  await b.size(1920, 1080)
+  await b.go(url('/work?p=tsk_tide'), '[data-col="main"] [data-id]')
+  const width = (c: string) => b.eval<number>(`document.querySelector('[data-col="${c}"]').getBoundingClientRect().width`)
+  const was = await width('rail')
+  const at = await b.eval<{ x: number; y: number }>(`(() => { const r = document.querySelector('[data-col="rail"] .sf-grip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 200 } })()`)
+  await b.mouse('mousePressed', at.x, at.y)
+  await b.mouse('mouseMoved', at.x + 60, at.y)
+  await b.mouse('mouseMoved', at.x + 120, at.y)
+  await b.mouse('mouseReleased', at.x + 120, at.y)
+  await b.settle(60)
+  assert.ok(Math.abs((await width('rail')) - was - 120) < 3, `${was} became ${await width('rail')}`)
+  await b.go(url('/work?p=tsk_birds'), '[data-col="main"] [data-id]')
+  assert.ok(Math.abs((await width('rail')) - was - 120) < 3, 'the width is kept')
+  assert.equal(await b.eval<string>('Object.keys(localStorage).filter((k) => k.startsWith("cockpit.cols")).join()'), 'cockpit.cols.work.wide')
+  await b.click('[data-col="item"] .sf-icon[aria-pressed]')
+  await b.settle(60)
+  assert.ok((await width('item')) > 1800, 'one column has the page')
+  assert.equal(await width('main'), 0)
+  await b.key('Escape')
+  await b.settle(60)
+  assert.ok((await width('main')) > 500, 'and gives it back')
+})
+
+test('on a phone each step is one screen, and back is back', { skip }, async () => {
+  await b.size(390, 844)
+  await b.go(url('/work'), '.wk-project')
+  const level = () => b.eval<string>('document.querySelector(".sf-cols").dataset.level')
+  assert.equal(await level(), 'rail')
+  await b.click('.wk-project')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "main"')
+  await b.until('document.querySelector("[data-col=main] [data-id]")')
+  await b.click('[data-col="main"] [data-id]')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "item"')
+  await b.eval('history.back()')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "main"')
+  await b.click('[data-col="main"] .sf-back')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "rail"')
+})
+
+test('six thousand pieces of work open in a few seconds, and a search answers at once', { skip }, async () => {
+  const many = await standIn(DIST, answersOf(big(6000, Date.now())))
+  try {
+    await b.size(1920, 1080)
+    const from = Date.now()
+    await b.go(`http://127.0.0.1:${many.port}/work`, '[data-col="main"] [data-id]')
+    const open = Date.now() - from
+    await b.key('/')
+    const typed = Date.now()
+    await b.send('Input.insertText', { text: 'fathoms' })
+    await b.until('document.querySelector("[data-col=main] .wk-lines [data-id]")')
+    const found = Date.now() - typed
+    console.log(`opened in ${open} ms, found in ${found} ms`)
+    assert.ok(open < 12_000 && found < 4_000, `opened in ${open} ms, found in ${found} ms`)
+  } finally { await many.close() }
+})

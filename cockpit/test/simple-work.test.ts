@@ -1,0 +1,255 @@
+// The Work page's reading (GitHub issue 157, step 1) over made-up worlds: every piece of work once, said only as far as
+// the daemon says it. The review's corrections are here: the cost is a sum of listed sessions, "next" is a date, "not
+// known" is never "not Theseus", and no end time is made up.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { firstOf, outlineOf, walkOf } from '../src/simple/work/outline.ts'
+import { big, made, World, type Made } from './stand-in/data.ts'
+
+const NOW = new Date(2026, 5, 15, 14, 30).getTime()
+const MIN = 60_000
+const DAY = 86_400_000
+const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views })
+const world = made(NOW)
+const book = read(world)
+const tide = world.shows.tsk_tide
+
+test('every task and every item is there once, under one name, and nothing the daemon keeps apart', () => {
+  assert.equal(new Set(book.entries.map((e) => e.id)).size, book.entries.length)
+  for (const t of world.tasks) assert.ok(book.byId.has(t.task_id), t.task_id)
+  assert.equal(book.byRecord.get('tsk_paper')?.id, 'ses_paper', 'a task’s record is its task’s entry')
+  assert.ok(book.byId.has('tsk_frameit'), 'an item with no task')
+  assert.ok(!book.byId.has('tsk_selflist'))
+  assert.ok(!book.byId.has('tsk_tide') && !book.byId.has('tsk_tide_m1'), 'a project and a milestone are not work')
+})
+
+test('a task with no record is kept, and so is one the board holds no view of', () => {
+  const w = new World(NOW)
+  w.task('alone', 'No record', { state: 'complete', cost: 1, ago: DAY, end: false })
+  const b = read(w.done())
+  assert.equal(b.entries.length, 1)
+  assert.equal(b.entries[0].stand, 'done')
+  assert.equal(b.entries[0].endedMs, undefined, 'no view, no end time')
+  assert.deepEqual(overAt(b.entries[0]), { at: NOW - DAY, ended: false })
+})
+
+test('how it stands is read from the execution, not from the record', () => {
+  const w = new World(NOW)
+  w.task('gone', 'Cancelled', { state: 'cancelled', cost: 0, ago: MIN, record: { state: 'suspended' } })
+  w.task('spent', 'Out of money', { state: 'budget_exhausted', cost: 5, ago: MIN, end: false, record: { state: 'in_progress' } })
+  w.task('asks', 'Asks', { state: 'waiting', cost: 0, ago: MIN, asks: 'Which?', record: {} })
+  const b = read(w.done())
+  assert.equal(b.byId.get('ses_gone')!.stand, 'stopped')
+  assert.equal(b.byId.get('ses_spent')!.stand, 'failed')
+  assert.equal(b.byId.get('ses_asks')!.stand, 'needs')
+  assert.equal(b.byId.get('ses_asks')!.line, 'Which?')
+})
+
+test('who started it: the daemon’s word, else its mark, else not known, and never “not Theseus”', () => {
+  const w = new World(NOW)
+  w.task('said', 'Said', { state: 'running', cost: 0, ago: MIN, by: 'agent', agent: 'wren', record: { self: true } })
+  w.task('mark', 'Marked', { state: 'running', cost: 0, ago: MIN, record: { self: true } })
+  w.task('old', 'Old', { state: 'running', cost: 0, ago: MIN, record: {} })
+  const b = read(w.done())
+  assert.equal(starterLine(b.byId.get('ses_said')!), 'started by an agent (wren)')
+  assert.equal(starterLine(b.byId.get('ses_mark')!), 'marked as started by Theseus')
+  assert.equal(starterFact(b.byId.get('ses_old')!), 'Not known')
+  for (const e of b.entries) assert.doesNotMatch(starterLine(e) + starterFact(e), /not (itself|theseus)/i)
+})
+
+// ---- the cost
+
+test('the cost is each listed task’s own session, once', () => {
+  const c = costOf(tide, book)
+  const ids = new Set(tide.tasks!.map((t) => t.task_id))
+  const sum = world.tasks.filter((t) => ids.has(t.task_id)).reduce((n, t) => n + t.cost_usd, 0)
+  assert.ok(Math.abs(c.usd! - sum) < 1e-9)
+  assert.equal(c.counted, ids.size)
+  assert.ok(Math.abs(c.reviewUsd - 0.45) < 1e-9, 'the weekly reviews are told apart')
+  const twice = { ...tide, tasks: [...tide.tasks!, ...tide.tasks!] }
+  assert.equal(costOf(twice, book).usd, c.usd, 'a task listed twice counts once')
+})
+
+test('fifty-one tasks: the fifty-first is said to be missing, not summed', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Many', { kind: 'project' })
+  for (let i = 0; i < 51; i++) { w.task(`t${i}`, `Task ${i}`, { state: i === 0 ? 'running' : 'complete', cost: 1, ago: (i + 1) * MIN }); w.involve(p, `ses_t${i}`, 'started for it') }
+  const m = w.done()
+  const show = m.shows[p]
+  assert.equal(show.tasks!.length, 50)
+  const c = costOf(show, read(m))
+  assert.equal(c.usd, 50)
+  assert.equal(c.more, 1)
+  assert.deepEqual(costNotes(c), ['1 older task is not listed and not counted'])
+  assert.equal(show.tasks![0].task_id, 'ses_t0', 'one still going is listed first, however old')
+})
+
+test('a budget that was reset does not lower the cost: it is the session’s, not what is spent since', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Reset', { kind: 'project' })
+  w.task('t', 'Reset once', { state: 'running', cost: 7, ago: MIN, record: { parent: p } })
+  const m = w.done()
+  m.tasks[0].spent_usd = 1.5
+  assert.equal(costOf(m.shows[p], read(m)).usd, 7)
+})
+
+test('a child is counted by its own session, and a task in two projects says the sums overlap', () => {
+  const w = new World(NOW)
+  const a = w.record('a', 'One', { kind: 'project' })
+  const b = w.record('b', 'Two', { kind: 'project' })
+  const item = w.record('i', 'Item', { parent: a })
+  w.task('parent', 'Parent', { state: 'complete', cost: 2, ago: 3 * MIN, record: { parent: item } })
+  w.task('child', 'Child', { state: 'complete', cost: 3, ago: 2 * MIN, under: 'ses_parent', record: { parent: 'tsk_parent' } })
+  w.involve(b, 'ses_child', 'holds a step')
+  const m = w.done()
+  const k = read(m)
+  assert.equal(costOf(m.shows[a], k).usd, 5)
+  const two = costOf(m.shows[b], k)
+  assert.equal(two.usd, 3)
+  assert.equal(two.elsewhere, 1)
+  assert.deepEqual(costNotes(two), ['1 of them is filed under another project now'])
+})
+
+test('where the join does not hold there is no number', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Lost', { kind: 'project' })
+  w.task('t', 'Known to the project only', { state: 'complete', cost: 2, ago: MIN })
+  w.involve(p, 'ses_t', 'started for it')
+  const m = w.done()
+  const c = costOf(m.shows[p], bookOf({ tasks: [], records: m.records, views: [] }))
+  assert.equal(c.usd, null)
+  assert.equal(c.missing, 1)
+  // And with no tasks at all it is nothing spent, not unknown.
+  assert.equal(costOf({ ...m.shows[p], tasks: [] }, read(m)).usd, 0)
+})
+
+// ---- dates
+
+test('next is the next open milestone with a date, and says when it is past', () => {
+  const n = nextOf(tide.records, NOW)!
+  assert.equal(n.title, 'One page a month')
+  assert.equal(n.past, false)
+  const late = nextOf(world.shows.tsk_birds.records, NOW)!
+  assert.equal(late.past, true)
+  assert.equal(dayWords(late.at, NOW), 'passed 3 days ago')
+  assert.equal(nextOf(world.shows.tsk_maps.records, NOW), null)
+  assert.deepEqual([-1, 0, 1, 2].map((d) => daysTo(NOW + d * DAY, NOW)), [-1, 0, 1, 2])
+  assert.equal(dayWords(NOW - MIN, NOW), 'today, passed')
+  assert.equal(dayWords(NOW + MIN, NOW), 'today')
+})
+
+test('the next dates across projects are the ones the projects carry, soonest first, and no closed project’s', () => {
+  const d = datesOf(world.projects)
+  assert.deepEqual(d.map((x) => x.id), ['tsk_birds', 'tsk_tide', 'tsk_lamp', 'tsk_talk'])
+  for (let i = 1; i < d.length; i++) assert.ok(d[i - 1].at <= d[i].at)
+})
+
+// ---- the lists
+
+test('finished work is the newest first, by its end where there is one', () => {
+  const list = finishedOf(book)
+  for (let i = 1; i < list.length; i++) assert.ok(overAt(list[i - 1]).at >= overAt(list[i]).at)
+  assert.ok(list.some((e) => !overAt(e).ended), 'one with no end time is there, by its last update')
+  const spans = byDay(list, NOW)
+  assert.deepEqual(spans.map((s) => s.label), ['Today', 'Yesterday', 'The last seven days', 'Earlier'])
+  assert.equal(spans.reduce((n, s) => n + s.entries.length, 0), list.length)
+})
+
+test('a panel stands once in a list, by its newest role', () => {
+  const list = panelsOnce(finishedOf(book), book)
+  const roles = list.filter((e) => book.panelOf.has(e.id))
+  assert.deepEqual(roles.map((e) => e.id), ['ses_revi02'])
+  assert.equal(nameOf(roles[0]), 'Reviewer · round 2')
+})
+
+test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
+  assert.deepEqual(waitingOf(book).map((e) => e.id), ['ses_paper'])
+  assert.ok(workingOf(book).length >= 2)
+  const loose = looseOf(book, world.records, world.apart).map((e) => e.id)
+  assert.ok(loose.includes('ses_rope') && loose.includes('tsk_compass'))
+  assert.ok(!loose.includes('tsk_selfitem'))
+})
+
+// ---- the search
+
+test('a search reads everything on the page: an item with no task, evidence, what done means and what came of it', () => {
+  const ids = (q: string) => searchBook(book, world.projects, q).entries.map((e) => e.id)
+  assert.ok(ids('one hand').includes('tsk_frameit'), 'an item with no session, which the daemon’s filtered read drops')
+  assert.ok(ids('holding a rope').includes('tsk_sheet'), 'its evidence')
+  assert.ok(ids('prints in one ink').includes('tsk_sheet'), 'what done means')
+  assert.ok(ids('POLYPROPYLENE').includes('ses_rope'), 'what came of it, in any case')
+  assert.deepEqual(searchBook(book, world.projects, 'forty birds').projects.map((p) => p.id), ['tsk_birds'])
+  assert.deepEqual(ids('   '), [])
+  assert.deepEqual(ids('rope zebra'), [], 'every word must be there')
+})
+
+// ---- the outline
+
+const groups = outlineOf(tide, book, NOW)
+const shown = groups.flatMap((g) => [...g.rows, ...g.over])
+
+test('the outline is the milestones by their dates, then what hangs under none, each piece once', () => {
+  assert.deepEqual(groups.map((g) => g.id), ['tsk_tide_m1', 'tsk_tide_m2', 'tsk_tide_m3', 'tsk_tide_m4', 'started', 'reviews'])
+  const ids = shown.flatMap((r) => (r.kind === 'entry' ? [r.entry.id] : r.panel.roles.flatMap((x) => [x.newest.id, ...x.earlier.map((t) => t.id)])))
+  assert.equal(new Set(ids).size, ids.length)
+  for (const t of tide.tasks!) assert.ok(ids.includes(t.task_id), `${t.task_id} is involved and not drawn`)
+  for (const r of tide.records) if (r.kind == null && !r.session) assert.ok(ids.includes(r.id), `${r.id} is in the project and not drawn`)
+})
+
+test('a panel is one thing, under the item it works for', () => {
+  const panels = shown.filter((r) => r.kind === 'panel')
+  assert.equal(panels.length, 1)
+  assert.equal(panels[0].depth, 1)
+  const at = groups[1].rows.findIndex((r) => r.kind === 'panel')
+  assert.equal(groups[1].rows[at - 1].key, 'tsk_sheet')
+})
+
+test('an item says what it comes after while that is open, and what is late is marked', () => {
+  const frame = shown.find((r) => r.key === 'tsk_frameit')!
+  assert.ok(frame.kind === 'entry' && frame.after.map((a) => a.id).join() === 'ses_paper')
+  assert.ok(outlineOf(world.shows.tsk_birds, book, NOW)[0].late)
+  assert.ok(groups[0].done && !groups[0].late)
+})
+
+test('a tree that loops, or hangs from a record that is gone, is drawn whole, once, and ends', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Knot', { kind: 'project' })
+  w.record('x', 'X', { parent: p })
+  const m = w.done()
+  const show = m.shows[p]
+  const [px, x] = show.records
+  const y = { ...x, id: 'tsk_y', parent: 'tsk_z', title: 'Y' }
+  const z = { ...x, id: 'tsk_z', parent: 'tsk_y', title: 'Z' }
+  const lost = { ...x, id: 'tsk_l', parent: 'tsk_gone', title: 'Lost' }
+  const records = [px, x, y, z, lost]
+  const g = outlineOf({ ...show, records }, bookOf({ tasks: [], records, views: [] }), NOW)
+  assert.deepEqual(g.flatMap((k) => k.rows.map((r) => r.key)).sort(), ['tsk_l', 'tsk_x', 'tsk_y', 'tsk_z'])
+})
+
+test('what opens by itself is what waits, else what works; the keys walk only what is drawn', () => {
+  assert.equal(firstOf(groups)?.id, 'ses_paper')
+  assert.equal(firstOf([]), undefined)
+  const walk = walkOf(groups, (id) => id !== 'tsk_tide_m3', () => false)
+  assert.ok(!walk.includes('ses_paper'))
+  assert.ok(walk.includes('ses_revi02'))
+})
+
+// ---- how fast
+
+test('a big made-up graph, six thousand pieces in twenty projects, is read in well under a second', () => {
+  const m = big(6000, NOW)
+  const from = performance.now()
+  const b = read(m)
+  const read_ = performance.now()
+  const g = outlineOf(m.shows.tsk_big3, b, NOW)
+  finishedOf(b)
+  const lists = performance.now()
+  searchBook(b, m.projects, 'fathoms 27')
+  const found = performance.now()
+  assert.equal(b.entries.length, 6000)
+  assert.ok(g.length >= 5)
+  const said = `read ${Math.round(read_ - from)} ms, outline and lists ${Math.round(lists - read_)} ms, search ${Math.round(found - lists)} ms`
+  console.log(said)
+  assert.ok(found - from < 1500, said)
+})

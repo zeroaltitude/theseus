@@ -42,7 +42,7 @@ export default function BenchBoard() {
   if (loading) return <div className="p-6 text-[13px] text-ink-faint">Loading…</div>
   return (
     <div className="flex flex-col gap-4">
-      <p className="max-w-[110ch] px-1 text-[13.5px] leading-snug text-ink-dim">{summaryWords(families)}</p>
+      <p className="max-w-[84ch] px-1 text-[13.5px] leading-snug text-ink-dim">{summaryWords(families)}</p>
       <div className="sf-stands">
       <Panel help="simple.bench.standing" title="Where Theseus stands" icon={<Trophy size={14} />}>
         {ranked.length === 0 ? <Empty>No run in this build supports a pass rate for Theseus.</Empty> : (
