@@ -109,6 +109,7 @@ pub mod routines;
 pub mod rsi;
 pub mod sandbox;
 pub mod sessions;
+pub mod setup;
 pub mod signals;
 mod speed;
 pub mod standing;
