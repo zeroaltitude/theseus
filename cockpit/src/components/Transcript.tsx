@@ -82,10 +82,13 @@ function items(nodes: NodeInfo[]): Item[] {
 /** What a session's current turn is doing that no node holds yet: the streamed text and thinking, and the tools running. */
 export interface LiveTurn { turn_id: string; text: string; thinking?: string; running?: { id: string; tool: string; startedAt: number }[] }
 
-export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, deck }: {
+export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck }: {
   nodes: NodeInfo[]; turns: Map<string, TurnRow>; live?: LiveTurn | null
   /** The sources the session's replies cite (`session.history`'s `cites`). */
   cites?: Citation[]
+  /** The messages that are their turns' planning (`session.history`'s `planning`), for a turn with no row in `turns`: one
+   *  a fork inherited, whose rows are another session's. */
+  planning?: string[]
   /** The correlation ids of the calls waiting for the operator, and the tools "should have asked" tightened. */
   asking?: Set<string>; tightened?: Map<string, Tightening>
   /** Each notified call's score, by its correlation id (M5 step 24). */
@@ -162,7 +165,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
               {g.turn_id && !g.items.some((it) => it.kind === 'user') && <Continuation late={late.get(g.turn_id) ?? []} callOf={callOf} />}
               {g.items.map((it, ix) => it.kind === 'user' ? <UserItem key={it.node.node_id} n={it.node} steered={g.items.slice(0, ix).some((x) => x.kind === 'user')} />
                 : it.kind === 'assistant' ? <AssistantItem key={it.node.node_id} n={it.node} cites={cites} away={away} held={it.held}
-                    planning={g.turn_id && isPlanning(t, it.node) ? { open: planningOpen.has(g.turn_id), toggle: () => togglePlanning(g.turn_id!) } : undefined} />
+                    planning={g.turn_id && isPlanning(t, it.node, planning) ? { open: planningOpen.has(g.turn_id), toggle: () => togglePlanning(g.turn_id!) } : undefined} />
                 : it.kind === 'subagent' ? <SubagentItem key={`${it.node.node_id}:subagent`} n={it.node} />
                 : it.kind === 'queued' ? (waits && it.use ? <QueuedItem key={`${it.node.node_id}:${it.use.id}`} at={it.node.at_unix_ms} use={it.use} /> : null)
                 : <ToolItem key={it.node.node_id} call={it.node} result={it.result} asking={asking} tightened={tightened} scores={scores} noticed={noticed} away={away} />)}

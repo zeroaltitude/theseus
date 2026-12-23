@@ -1390,7 +1390,7 @@ impl Core {
         let known = cards.as_deref().unwrap_or(&page.nodes);
         let asks = self.pending_by_execution(&mine, Some((&p.session_id, known)));
         let cites = self.page_cites(&p.session_id, &page.nodes)?;
-        let planning = self.page_planning(&p.session_id, &page.nodes)?;
+        let planning = self.page_planning(&page.nodes)?;
         let info = self.session_info(&rec, &asks);
         Ok(theseus_protocol::SessionHistoryResult {
             turn_running: Some(

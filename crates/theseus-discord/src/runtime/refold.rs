@@ -9,7 +9,6 @@ use theseus_protocol::{
 };
 
 use super::{LaneMsg, Place, Shared};
-use crate::render::Renderer;
 
 impl Place {
     /// Before an event is read: if it names a turn, or a call, this place's
@@ -33,18 +32,22 @@ impl Place {
         let _ = self.lane.send(LaneMsg::Held(held));
     }
 
-    /// Turn `turn` alone, read back from its nodes: one older than the turns
-    /// the renderer holds, whose fold is pressed. A place's earlier
-    /// conversation's (`/new`) is found by the row its end wrote.
-    pub(super) async fn one_turn(&self, turn: &str) -> Renderer {
-        let mut r = self.shared.renderer();
-        r.read_turns(vec![turn], &self.shared.nodes(&self.session_id));
-        if !r.knows(turn) {
+    /// Read turn `turn` back alone from its nodes: one older than the turns the
+    /// renderer holds, whose fold is pressed. It is held as they are, so a
+    /// rebind or an outage's end writes its fold again as any other, until the
+    /// place's next turn starts. A place's earlier conversation's (`/new`) is
+    /// found by the row its end wrote.
+    pub(super) async fn read_old(&mut self, turn: &str) {
+        self.renderer
+            .read_old(turn, &self.shared.nodes(&self.session_id));
+        if !self.renderer.knows(turn) {
             if let Some(session) = self.shared.turn_session(turn).await {
-                r.read_turns(vec![turn], &self.shared.nodes(&session));
+                self.renderer.read_old(turn, &self.shared.nodes(&session));
             }
         }
-        r
+        let held = self.renderer.held();
+        self.view.hold(&held);
+        let _ = self.lane.send(LaneMsg::Held(held));
     }
 }
 

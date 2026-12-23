@@ -16,7 +16,7 @@
 //! made before a restart opens after it, and a press and the turn's own
 //! updates are written in the place's order, running or finished. A turn older
 //! than those the renderer holds is read back by itself for its press
-//! (`one_turn`), so the words a fold hides can always be shown again. What
+//! (`read_old`), so the words a fold hides can always be shown again. What
 //! refuses a press is said, in one line, to the presser alone. A press not
 //! taken within `WAIT` is cancelled: it can never apply after, and the
 //! presser is told nothing changed.
@@ -435,7 +435,7 @@ impl Place {
 
     /// A press its lane will write: the fold as it shows now, from the
     /// renderer, which reads the session's turns back once when it does not
-    /// hold the turn, else from that turn read back alone (`one_turn`), sent
+    /// hold the turn, and else that turn alone (`read_old`), sent
     /// to the lane as the fold's latest state. A press
     /// its presser has stopped waiting for changes nothing.
     pub(super) async fn fold_show(&mut self, ask: Ask) {
@@ -445,12 +445,10 @@ impl Place {
         if !self.renderer.knows(&ask.turn) && !self.renderer.was_rebuilt() {
             self.read_back();
         }
-        let old = match self.renderer.knows(&ask.turn) {
-            true => None,
-            false => Some(self.one_turn(&ask.turn).await),
-        };
-        let r = old.as_ref().unwrap_or(&self.renderer);
-        let told = match self.view.press(&ask.turn, ask.open, r) {
+        if !self.renderer.knows(&ask.turn) {
+            self.read_old(&ask.turn).await;
+        }
+        let told = match self.view.press(&ask.turn, ask.open, &self.renderer) {
             Ok((content, buttons)) => {
                 let _ = self.lane.send(LaneMsg::Live(Op::Upsert {
                     key: format!("{}{SUFFIX}", ask.turn),
@@ -462,12 +460,6 @@ impl Place {
             Err(Unshown::Hidden) => Told::Hidden,
             Err(Unshown::TooOld) => Told::TooOld,
         };
-        // A turn read back for this press alone is not held: the place could
-        // not make its fold again (a rebind, an outage's end), and would write
-        // it without what it holds. Its next press reads it back again.
-        if old.is_some() {
-            self.view.forget(&ask.turn);
-        }
         let _ = ask.reply.send(told);
     }
 

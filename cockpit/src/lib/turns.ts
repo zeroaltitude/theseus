@@ -29,9 +29,10 @@ export interface TurnRow {
   planning?: number[]
 }
 
-/** Whether a message is its turn's planning, which the transcript folds. */
-export const isPlanning = (t: TurnRow | undefined, n: Pick<NodeInfo, 'kind' | 'loop_index'>): boolean =>
-  n.kind === 'assistant_message' && n.loop_index !== undefined && !!t?.planning?.includes(n.loop_index)
+/** Whether a message is its turn's planning, which the transcript folds: by the turn's own row, which a moment before its
+ *  end does not have (the time machine), else by the history's list (`known`), for a turn whose rows are not here. */
+export const isPlanning = (t: TurnRow | undefined, n: Pick<NodeInfo, 'node_id' | 'kind' | 'loop_index'>, known?: string[]): boolean =>
+  n.kind === 'assistant_message' && n.loop_index !== undefined && (t ? !!t.planning?.includes(n.loop_index) : !!known?.includes(n.node_id))
 
 /** Turns from turn.started / turn.ended / turn.failed, oldest first. */
 export function turnRows(rows: LedgerEntry[] | undefined): TurnRow[] {

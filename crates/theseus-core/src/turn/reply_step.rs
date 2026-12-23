@@ -138,6 +138,18 @@ impl TurnRunner {
         of_steps(steps.chain([answer(u32::MAX)])).contains(&i)
     }
 
+    /// The turn's planning, kept by its id in its last frame, for a conversation read back.
+    pub(super) fn keep_planning(t: &Turn<'_>, result: &TurnSubmitResult) {
+        let Some(p) = &result.planned else {
+            return;
+        };
+        let kept =
+            crate::planning::record(t.tc.turn_id, &p.loops).and_then(|r| t.tc.store.defer(r));
+        if let Err(e) = kept {
+            tracing::warn!(error = %format!("{e:#}"), turn = t.tc.turn_id, "a turn's planning was not kept; its words show whole when read back");
+        }
+    }
+
     /// The turn's planning (issue 153): what its loops wrote before they called their tools, by the rule every
     /// surface shares (`theseus_protocol::planning`), of the words the place gets alone. None when it wrote none, or
     /// when its nodes could not be read: then nothing is folded, as nothing is of a turn a stop or a failure ended,

@@ -240,11 +240,6 @@ impl View {
         self.folds.write_as(turn, &head, true)
     }
 
-    /// The place holds no fold of `turn` now; its message stays as it is.
-    pub(crate) fn forget(&mut self, turn: &str) {
-        self.folds.forget(turn);
-    }
-
     /// Turn `turn`'s process messages, for a fold this place does not hold (a
     /// restart), as it shows them now: none where it shows neither half.
     fn seed(&self, turn: &str, r: &Renderer) -> Vec<Op> {

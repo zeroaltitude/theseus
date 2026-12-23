@@ -440,6 +440,7 @@ impl TurnRunner {
         self.initiative_rows(&mut t, &mut result, late);
         // A pursuit's turn that would report is driven on instead (issue 73, Phase 2).
         self.pursue(&mut t, &end, late, &result);
+        Self::keep_planning(&t, &result);
         let back = t.route.back.clone();
         t.record(&fact::turn::TurnBooked {
             result: &result,

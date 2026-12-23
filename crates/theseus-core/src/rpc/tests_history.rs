@@ -416,3 +416,69 @@ async fn history_reports_a_held_turn_and_its_release() {
         Some(false)
     );
 }
+
+/// One turn in `sid`; its id.
+async fn turn_in(core: &Arc<Core>, sid: &str) -> String {
+    let rec = core.store.get_session::<SessionRecord>(sid).unwrap();
+    let (live, _) = core.live_profile();
+    let target = core.runner.resolve_target(&live, None, None, None).unwrap();
+    let r = core.runner.run(TurnRequest {
+        prompt: None,
+        surface: None,
+        session: rec.unwrap(),
+        input: Some("when is high tide?".into()),
+        target,
+        sink: EventSink::new(core.bus.clone(), sid, None),
+        author: "test".into(),
+        attachments: vec![],
+        arrived: None,
+        reply_to: None,
+        answer_at: None,
+    });
+    r.await.unwrap().turn_id
+}
+
+/// A page says which of its messages are their turns' planning (issue 153), as
+/// each turn's end decided: on a page that holds none of the turn's calls,
+/// whatever came after the turn, and in a fork, whose inherited turns ended in
+/// another session. A turn's reply is never among them.
+#[tokio::test]
+async fn a_page_names_its_turns_planning_wherever_the_page_is_cut_and_in_a_fork() {
+    let read = Scripted::tools(
+        "Let me look.",
+        &[("t1", "fs_read", json!({"path": "a.txt"}))],
+    );
+    let (core, dir) = rig(vec![read, Scripted::text("High tide is at 7.")]);
+    std::fs::write(dir.path().join("work").join("a.txt"), "07:00\n").unwrap();
+    let sid = open(&core);
+    let turn = turn_in(&core, &sid).await;
+    assert_eq!(crate::planning::kept(&core.store, &turn).unwrap(), [0]);
+    let all = history(&core, &sid, None, None, None);
+    let said = |text: &str| all.nodes.iter().find(|n| n.text == text).unwrap();
+    let (planning, reply) = (said("Let me look."), said("High tide is at 7."));
+    assert_eq!(all.planning, std::slice::from_ref(&planning.node_id));
+
+    // The planning alone on its page, its call on the next.
+    let alone = history(&core, &sid, Some(1), None, Some(planning.position + 1));
+    assert_eq!(alone.nodes.len(), 1);
+    assert_eq!(alone.planning, all.planning);
+    let last = history(&core, &sid, Some(1), Some(planning.position), None);
+    assert!(last.planning.is_empty(), "{:?}", last.nodes);
+
+    let fork = core.session_fork(
+        theseus_protocol::SessionForkParams {
+            session: sid.clone(),
+            at: reply.node_id.clone(),
+            ..Default::default()
+        },
+        crate::approval::Surface::Cli,
+    );
+    let fork = fork.unwrap().session_id;
+    assert_ne!(fork, sid);
+    let inherited = history(&core, &fork, None, None, None);
+    assert!(inherited
+        .nodes
+        .iter()
+        .any(|n| n.node_id == planning.node_id));
+    assert_eq!(inherited.planning, all.planning);
+}

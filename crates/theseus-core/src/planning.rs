@@ -5,8 +5,29 @@
 //! reads back after a restart (`theseus-discord`'s `render/refold.rs`).
 
 use theseus_protocol::planning::{of_steps, Step};
+use theseus_store::{kinds, NewRecord};
 
 use crate::node::{Body, Node};
+use crate::store::Store;
+
+/// The loops of turn `<id>` that were its planning, as its end decided:
+/// `planning.<turn id>`, by turn and not by session, so that a page of a
+/// conversation, one that a fork inherited included, asks for its own turns'
+/// alone. Written in the turn's last frame, when there are any.
+const PREFIX: &str = "planning.";
+
+/// The record of it.
+pub fn record(turn_id: &str, loops: &[u32]) -> anyhow::Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(&format!("{PREFIX}{turn_id}")), &loops)
+}
+
+/// What turn `turn_id`'s end called planning: none for a turn that wrote none,
+/// runs still, failed, was stopped, or ended before this was kept.
+pub fn kept(store: &Store, turn_id: &str) -> anyhow::Result<Vec<u32>> {
+    Ok(store
+        .get_meta(&format!("{PREFIX}{turn_id}"))?
+        .unwrap_or_default())
+}
 
 /// A node as a step of its turn; None for one the rule does not read.
 pub fn step_of(n: &Node) -> Option<Step<'_>> {

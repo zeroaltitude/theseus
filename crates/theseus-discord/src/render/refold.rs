@@ -90,6 +90,17 @@ impl Renderer {
             .collect();
         // Newest first.
         self.read_turns(missing, nodes);
+        self.drop_past_recent();
+    }
+
+    /// Read `turn` back alone, before the turns held and beside them: they
+    /// leave no room for it, and the next turn's start drops it first. At most
+    /// as many so as are held for their own sake.
+    pub(crate) fn read_old(&mut self, turn: &str, nodes: &[(u64, Node)]) {
+        if self.turns.len() >= 2 * RECENT_TURNS {
+            self.turns.pop_front();
+        }
+        self.read_turns(vec![turn], nodes);
     }
 
     /// Fold `turns` (newest first) back from `nodes`, before the turns held.
@@ -134,7 +145,6 @@ impl Renderer {
         for view in views {
             self.turns.push_front(view);
         }
-        self.drop_past_recent();
     }
 }
 

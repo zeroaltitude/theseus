@@ -27,9 +27,11 @@ the loops, and `reply`, the output without them), the reply's post (`planning`: 
 A turn that was stopped or failed has no reply to fold under, so nothing of it folds. `model.answered` says at once whether a
 loop's words are planning if the turn goes on to write more (`plans`), so a client knows what they are before the tools run.
 
-A conversation read back folds what its turns' own ends said, never a guess from the messages: `session.history` lists the
-page's planning (`planning`, from the `turn.ended` rows), and the cockpit reads the same rows. So a turn that runs still,
-failed, was stopped, or ended before this was built shows every word. Two optional JSON keys are new in the store, and no format.
+A conversation read back folds what its turns' own ends said, never a guess from the messages. Each turn that had planning
+keeps its loops under `planning.<turn id>`, and `session.history` lists the page's (`planning`), wherever the page is cut and
+in a fork too; the cockpit reads the turn's row first, so the time machine shows a turn as it was. So a turn that runs still,
+failed, was stopped, or ended before this was built shows every word. The store's format is unchanged: a new meta key and two
+optional JSON keys.
 
 ## Discord
 
@@ -53,7 +55,7 @@ message would come out under the reply.
 The words behind the button must stay reachable, so a press no longer depends on the turns a place holds in memory (8) or on
 the lane's map: an older turn's fold is found by the message's own row in the ledger, and its turn is read back alone from its
 session's nodes, a conversation before a `/new` included (its `turn.ended` row, looked for from when the turn's id says it
-began).
+began). It is then held as the newest turns are, until the place's next turn starts.
 
 A place that says `steps = "open"` keeps its planning where it was written. A task's own post or channel has no reply's post
 (its words are live progress, and its report goes to the place that started it), so its planning stays in sight there.

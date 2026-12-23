@@ -273,21 +273,16 @@ async fn planning_opens_long_after_its_turn() {
     let open = opens(&r, &f, "Show planning", SECOND).await;
     assert_eq!(open.content, format!("-# Planning\n{FIRST}\n\n{SECOND}"));
     opens(&r, &f, "Show steps", "`fs.read`").await;
-    opens(&r, &f, "Show planning", SECOND).await;
-    // Opened, it is not held: the place set to hide its steps does not write
-    // it again without the planning it could no longer make.
+    // Opened, it is held as any fold is: a place set to hide its steps takes
+    // them out of it at once, and its planning stays behind its button.
     let hidden = "show_tools = false\nshow_thinking = false\n";
     let text = bindings(hidden);
-    let revision = crate::bindings::Bindings::parse(&text).unwrap().revision;
     std::fs::write(r.dir.path().join("bindings.toml"), text).unwrap();
-    r.until("the change bound", || {
-        let all = r.core.bindings.all();
-        all.first().and_then(|b| b.revision.clone()) == Some(revision.clone())
+    r.until("the steps gone, the planning not", || {
+        let now = folds(&r).into_iter().find(|m| m.id == f.id).unwrap();
+        now.content == "-# 2 planning notes" && labels(&now) == ["Show planning"]
     })
     .await;
-    let still = folds(&r).into_iter().find(|m| m.id == f.id).unwrap();
-    assert_eq!(still.content, open.content);
-    opens(&r, &f, "Hide planning", "2 planning notes").await;
     opens(&r, &f, "Show planning", FIRST).await;
 }
 
