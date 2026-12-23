@@ -134,51 +134,73 @@ fn an_old_settings_file_with_compactions_summary_profile_loads() {
     assert!(parse("[memory]\nsummary_profil = \"off\"\n").is_err());
 }
 
-/// A settings table for the retired `version` loads, is named in the one line, and applies to nothing.
-fn named_retired(version: &str, rung: &str) {
-    let table = format!("judge.packs.\"{version}\"");
-    let (cfg, warnings) = parse(&format!("[{table}]\nrung = \"{rung}\"\n")).unwrap();
-    let lines = trimmed(&warnings);
-    assert_eq!(lines.len(), 1, "{warnings:?}");
-    assert!(lines[0].contains(&table), "{}", lines[0]);
-    assert_eq!(cfg.judge.retired(), [table]);
-}
-
 /// A settings file written for route.v11, retired by route.v12 (issue 46), still loads: its table is read,
 /// named in the one line, and applies to nothing. No alias carries it to the new version.
 #[test]
 fn a_settings_table_for_route_v11_loads_and_is_named_retired() {
-    named_retired("route.v11", "shadow");
+    let (cfg, warnings) = parse("[judge.packs.\"route.v11\"]\nrung = \"shadow\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(
+        lines[0].contains("judge.packs.\"route.v11\""),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"route.v11\""]);
     assert!(crate::judge::WIRED.iter().all(|(p, _)| *p != "route.v11"));
 }
 
 /// The same for classify.v4, retired by classify.v5 (issue 46).
 #[test]
 fn a_settings_table_for_classify_v4_loads_and_is_named_retired() {
-    named_retired("classify.v4", "shadow");
+    let (cfg, warnings) = parse("[judge.packs.\"classify.v4\"]\nrung = \"shadow\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(
+        lines[0].contains("judge.packs.\"classify.v4\""),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"classify.v4\""]);
 }
 
 /// The same for onto.v1, retired by onto.v2 (issue 46).
 #[test]
 fn a_settings_table_for_onto_v1_loads_and_is_named_retired() {
-    named_retired("onto.v1", "shadow");
+    let (cfg, warnings) = parse("[judge.packs.\"onto.v1\"]\nrung = \"shadow\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(lines[0].contains("judge.packs.\"onto.v1\""), "{}", lines[0]);
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"onto.v1\""]);
 }
 
 /// The same for loop.v1, retired by loop.v2 (issue 46).
 #[test]
 fn a_settings_table_for_loop_v1_loads_and_is_named_retired() {
-    named_retired("loop.v1", "off");
+    let (cfg, warnings) = parse("[judge.packs.\"loop.v1\"]\nrung = \"off\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(lines[0].contains("judge.packs.\"loop.v1\""), "{}", lines[0]);
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"loop.v1\""]);
 }
 
 /// The same for undo.v1, retired by undo.v2 (issue 46). A table that lowered undo.v1 lowers nothing now:
 /// the gate holds on undo.v2 (`toolrun::tests_undo`).
 #[test]
 fn a_settings_table_for_undo_v1_loads_and_is_named_retired() {
-    named_retired("undo.v1", "off");
+    let (cfg, warnings) = parse("[judge.packs.\"undo.v1\"]\nrung = \"off\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(lines[0].contains("judge.packs.\"undo.v1\""), "{}", lines[0]);
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"undo.v1\""]);
 }
 
 /// The same for undo.v2, retired by undo.v3 (issue 97): a table that lowered undo.v2 lowers nothing now.
 #[test]
 fn a_settings_table_for_undo_v2_loads_and_is_named_retired() {
-    named_retired("undo.v2", "off");
+    let (cfg, warnings) = parse("[judge.packs.\"undo.v2\"]\nrung = \"off\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(lines[0].contains("judge.packs.\"undo.v2\""), "{}", lines[0]);
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"undo.v2\""]);
 }
