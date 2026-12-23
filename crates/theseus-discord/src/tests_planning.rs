@@ -189,16 +189,17 @@ async fn a_turns_last_words_are_never_hidden() {
         ]
     })
     .await;
+    // The words are in sight while the turn runs too: wait for its end.
+    let ended = |n| r.ledger("turn.ended").len() == n;
     r.say((ANA, "ana"), None, "When is high tide?");
-    r.until("the first reply", || {
-        delivered(&r, "Checking it once more.")
+    r.until("the first reply, its planning folded", || {
+        ended(1) && delivered(&r, "Checking it once more.") && holds(&r, FIRST) == 0
     })
     .await;
-    assert_eq!(holds(&r, FIRST), 0);
     assert!(folds(&r)[0].content.ends_with("· 1 planning note"));
     r.say((ANA, "ana"), None, "And low tide?");
     r.until("the second reply and its fold", || {
-        delivered(&r, "Low tide is at 1.") && folds(&r).len() == 2
+        ended(2) && delivered(&r, "Low tide is at 1.") && folds(&r).len() == 2
     })
     .await;
     assert_eq!(labels(&folds(&r)[1]), ["Show steps"], "no planning");

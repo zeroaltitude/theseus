@@ -475,6 +475,21 @@ async fn a_voice_places_task_reports_to_the_dm_when_the_home_is_off() {
     assert!(boards(&r, LAB).is_empty() && report(&r, LAB, "Reef charted.").is_none());
 }
 
+/// The DM has "Started." and all its reply sends: the reply folds the turn's
+/// planning away (issue 153), and only after that does the DM lose nothing but
+/// its board.
+async fn started(r: &Rig) {
+    until(r, "the reply, and all it sends", || {
+        let has = |words: &str| {
+            r.posted(ANA_DM)
+                .iter()
+                .any(|m| m.content.starts_with(words))
+        };
+        has("Started.") && !has("Starting.") && r.core.outbox.status("discord").pending == 0
+    })
+    .await;
+}
+
 /// The DM drew its board before the home answered (here: the home was off at
 /// the start and the binding looks for it afterwards, as a start whose first
 /// look failed would); once the home stands the DM's board is gone and the
@@ -493,13 +508,7 @@ async fn the_home_standing_removes_the_dms_board() {
     r.say((ANA, "ana"), None, ASK);
     until(&r, "the post", || posts(&r, forum).len() == 1).await;
     until(&r, "the board in the DM", || !boards(&r, ANA_DM).is_empty()).await;
-    // The reply folds the turn's planning away (issue 153): only then does
-    // the DM lose nothing but its board.
-    until(&r, "the reply, and all it sends", || {
-        let replied = |m: &Msg| m.content.starts_with("Started.");
-        r.posted(ANA_DM).iter().any(replied) && r.core.outbox.status("discord").pending == 0
-    })
-    .await;
+    started(&r).await;
     let board = boards(&r, ANA_DM)[0].id.clone();
     let dm_before: Vec<String> = r.posted(ANA_DM).into_iter().map(|m| m.id).collect();
     let shared = crate::runtime::task_home::daemon_for_tests(&r.core).expect("the binding runs");
@@ -567,6 +576,7 @@ async fn a_restart_removes_the_earlier_runs_dm_board_once_the_home_stands() {
     r.say((ANA, "ana"), None, ASK);
     until(&r, "the post", || posts(&r, forum).len() == 1).await;
     until(&r, "the board in the DM", || !boards(&r, ANA_DM).is_empty()).await;
+    started(&r).await;
     let board = boards(&r, ANA_DM)[0].id.clone();
     let before: Vec<String> = r.posted(ANA_DM).into_iter().map(|m| m.id).collect();
     // The first process ends: it takes no event and posts nothing more.
