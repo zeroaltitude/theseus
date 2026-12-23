@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint src test",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "look": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/stand-in/look.ts",
     "preview": "vite preview"
   },
   "dependencies": {

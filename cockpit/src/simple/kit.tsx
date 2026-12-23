@@ -4,16 +4,18 @@ import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { cn } from '@/lib/format'
 
-/** A page: its name, one sentence of what it is for, and its own controls at the right. */
-export function Page({ title, sub, actions, children, fill }: { title: string; sub: string; actions?: ReactNode; children: ReactNode; /** the page fills the window and scrolls inside itself */ fill?: boolean }) {
+/** A page: its name, one sentence of what it is for, the few numbers that say how things stand, and its own controls at
+ *  the right. It takes the width it is given; the margins grow a little with the screen (`frame/frame.css`). */
+export function Page({ title, sub, stats, actions, children, fill, level }: { title: string; sub: string; /** `Stat`s, beside the name */ stats?: ReactNode; actions?: ReactNode; children: ReactNode; /** the page fills the window and scrolls inside itself */ fill?: boolean; /** on a phone, the step of the page's path in sight: past the first, the heading makes room */ level?: string }) {
   return (
-    <div className={cn('mx-auto flex w-full max-w-[1680px] flex-col gap-4 px-6 py-5', fill && 'h-full min-h-[560px]')}>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="min-w-0">
+    <div className={cn('sf-page', fill && 'sf-page-fill')} data-level={level}>
+      <div className="sf-head">
+        <div className="sf-head-t">
           <h1 className="simple-h1">{title}</h1>
           <p className="simple-sub">{sub}</p>
         </div>
-        {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+        {stats && <div className="sf-stats">{stats}</div>}
+        {actions && <div className="sf-acts">{actions}</div>}
       </div>
       {children}
     </div>

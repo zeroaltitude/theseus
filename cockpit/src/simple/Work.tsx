@@ -1,0 +1,152 @@
+// Work, the simple page (GitHub issue 157, step 1): every project and everything in it, what is finished, and all the
+// rest, searchable. It only shows. Nothing here writes, marks anything reviewed or asks anyone but Theseus: its four
+// reads are `project.list`, `project.show` (the chosen project alone), `task.list` and the page's one `work.watch`,
+// read again when Theseus says something changed and after a reconnect. What can be done to a piece of work is on Ops,
+// and every open item leads there.
+//
+// The address holds only ids (`?p=` the project, `?view=` a list, `?sel=` what is open, `?beside=` a second one), so a
+// link reopens the place; the words of a search stay in the page. The columns are a path: projects, the project, a
+// piece of its work, and next to that another. `frame/arrange.ts` says how many of them a screen shows at once.
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import type { ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
+import { useConn, useRpc } from '@/lib/rpc'
+import { useTick } from '@/lib/hooks'
+import { useWorkBoard } from '@/lib/workwatch'
+import { clock } from '@/lib/format'
+import { Panel } from '@/components/ui'
+import { Page, Stat } from './kit'
+import { Col, Columns } from './frame/Columns'
+import { useFrame } from './frame/useFrame'
+import { bookOf, finishedOf, looseOf, overAt, searchBook, waitingOf, workingOf } from './work/model'
+import { firstOf, outlineOf } from './work/outline'
+import { isClosed, Rail, VIEWS, type View } from './work/Rail'
+import { Outline, type Folds } from './work/Outline'
+import { ItemPane, opsHref } from './work/ItemPane'
+import { Feed, Finished, Found, Listed } from './work/Lists'
+import { Empty } from './work/parts'
+import './work/work.css'
+
+const NONE: never[] = []
+const ALL = { all: true }
+const WEEK = 7 * 86_400_000
+type Place = Partial<Record<'p' | 'view' | 'sel' | 'beside', string | null>>
+
+export default function SimpleWork() {
+  const [params, setParams] = useSearchParams()
+  const { arr, more } = useFrame()
+  const phone = arr === 'phone'
+  const go = useCallback((patch: Place) => setParams(() => {
+    const next = new URLSearchParams(window.location.search)
+    for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k)
+    return next
+  }), [setParams])
+
+  const now = useTick(30_000)
+  const linked = useConn((s) => s.status === 'open')
+  const { board, ready, error } = useWorkBoard()
+  const tl = useRpc<TaskListResult>('task.list', {}, 0)
+  const pl = useRpc<ProjectListResult>('project.list', ALL, 0)
+  const projects = pl.data?.projects ?? NONE
+  const records = tl.data?.records ?? NONE
+  const apart = tl.data?.apart
+  const views = useMemo(() => Object.values(board.views), [board.views])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views }), [tl.data, records, apart, views])
+
+  // ---- where the page is
+  const view = (params.get('view') ?? '') in VIEWS ? (params.get('view') as View) : null
+  const asked = params.get('p')
+  const project = asked ?? (view || phone ? null : projects.find((p) => !isClosed(p))?.id ?? null)
+  const chosen = useRpc<ProjectShowResult>('project.show', { id: project ?? '' }, 0, { enabled: linked && !!project && !view })
+  // The last project's answer stands in while the next is read: never shown under the other's name.
+  const show = project && chosen.data?.project.id === project ? chosen.data : undefined
+
+  // ---- the lists
+  const [q, setQ] = useState('')
+  const words = useDeferredValue(q.trim())
+  const searching = words.length > 0
+  const found = useMemo(() => searchBook(book, projects, words), [book, projects, words])
+  const finished = useMemo(() => finishedOf(book), [book])
+  const waiting = useMemo(() => waitingOf(book), [book])
+  const working = useMemo(() => workingOf(book), [book])
+  const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
+  const unmarked = useMemo(() => finished.filter((e) => e.reviewedMs == null), [finished])
+  const lately = finished.filter((e) => overAt(e).at > now - WEEK).length
+  const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'loose' ? loose : null
+
+  // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
+  const picked = params.get('sel')
+  const roomy = arr === 'wide' || arr === 'extra' || arr === 'tall'
+  const first = useMemo(() => (list ? list[0] : show && firstOf(outlineOf(show, book, now))), [list, show, book, now])
+  const sel = picked ?? (roomy ? first?.id ?? null : null)
+  const e = sel ? book.byId.get(sel) ?? book.byRecord.get(sel) : undefined
+  const two = arr === 'extra'
+  const besideId = two ? params.get('beside') : null
+  const b = besideId && besideId !== e?.id ? book.byId.get(besideId) ?? book.byRecord.get(besideId) : undefined
+  const pick = useCallback((id: string) => go({ sel: id }), [go])
+  const onProject = (id: string) => { setQ(''); go({ p: id, view: null, sel: null, beside: null }) }
+  const onView = (v: View) => { setQ(''); go({ view: v, p: null, sel: null, beside: null }) }
+  const level = picked ? 'item' : searching || view || asked ? 'main' : 'rail'
+  const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, sel: null, beside: null }) } }
+
+  const [folds, setFolds] = useState<Omit<Folds, 'flip'>>({ turned: new Set(), over: new Set() })
+  const flip: Folds['flip'] = (what, id) => setFolds((f) => { const s = new Set(f[what]); if (!s.delete(id)) s.add(id); return { ...f, [what]: s } })
+
+  // ---- the keys: `/` the search, `j` and `k` through what the middle column draws, `o` to Ops, Escape back
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const on = (ev: KeyboardEvent) => {
+      const at = ev.target as HTMLElement
+      const inBox = at === box.current
+      if (ev.key === 'Escape' && inBox) { setQ(''); box.current?.blur(); ev.preventDefault(); return }
+      if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
+      if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      if (ev.key === '/') { ev.preventDefault(); box.current?.focus(); box.current?.select() }
+      else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
+      else if (ev.key === 'j' || ev.key === 'k') {
+        const rows = [...document.querySelectorAll<HTMLElement>('[data-col="main"] [data-id]')]
+        const i = rows.findIndex((r) => r.dataset.id === sel)
+        const to = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (ev.key === 'j' ? 1 : -1)))]
+        if (to) { ev.preventDefault(); pick(to.dataset.id!); to.scrollIntoView({ block: 'nearest' }) }
+      }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [sel, pick])
+
+  const common = { book, projects, now, sel: e?.id ?? null, onPick: pick, onBack: back }
+  const reading = !tl.data || !pl.data || !ready
+  const failed = tl.error ?? pl.error ?? (project && !view ? chosen.error : null)
+  const old = !linked && (tl.data || pl.data)
+  const feed = two && (more || !b)
+  return (
+    <Page fill title="Work" sub="Every project, what hangs in it and what came of it. This page only shows; acting is on Ops."
+      stats={<>
+        <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
+        <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} title="tasks at work now, in any project" />
+        <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished')} title="by their end where Theseus gives one, else by their last update" />
+      </>}
+      level={level}>
+      {old && <div role="status" className="sf-say">Not connected to Theseus. This is what was read at {clock(Math.max(tl.dataUpdatedAt, pl.dataUpdatedAt))}; the page reads again by itself when it is back.</div>}
+      {linked && failed && <div role="status" className="sf-say">Part of this could not be read, so what is shown may be old or missing: {(failed as Error).message}</div>}
+      {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
+      <Columns page="work" level={level} className={b && more ? 'has-beside' : undefined}>
+        <Col id="rail" name="Projects" grip>
+          <Rail projects={projects} counts={{ finished: unmarked.length, waiting: waiting.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
+        </Col>
+        <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
+          {searching ? <Found q={q} found={found} onProject={onProject} {...common} />
+            : view === 'finished' ? <Finished list={finished} {...common} />
+            : view ? <Listed view={view} list={view === 'waiting' ? waiting : loose} {...common} />
+            : show ? <Outline key={show.project.id} show={show} book={book} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={pick} onBack={back} />
+            : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
+        </Col>
+        <Col id="item" name="What is open">
+          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
+        </Col>
+        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed working={working} finished={unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} /></Col>}
+      </Columns>
+    </Page>
+  )
+}

@@ -172,6 +172,27 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Talk is its conversation, live, with a box to write to it: a message sent while it works steers the running turn. Anything it has asked you is answered at the top. Details holds its facts, its controls (pause, stop, cancel, change the model or the mode) and its record. With nothing chosen, the first thing waiting on you is shown. Keys work here: j and k move, tab goes to the next thing that waits on you, y and n answer it; ? lists them all.',
     'This is where you act. Answering, steering, pausing and stopping here are the same acts as everywhere else in Theseus, and each is written to the ledger.'),
 
+  // ---- the simple pages (src/simple): Work
+  'simple.work.projects': e(
+    'Find any work Theseus holds, and choose the project to look at.',
+    'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are three lists across every project, each with how many it holds. A project is one row: the ring is how many of its steps are done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its tasks are still going. Closed projects are behind their own line.',
+    'It is the way in. An amber date is a promise that has slipped: move the date or the work. This page changes nothing, so looking around is always safe.'),
+  'simple.work.project': e(
+    'Show one project whole: what it is for, when its next date is, how far it has come and what hangs in it.',
+    'The line down the left is the project\u2019s course: a station for each milestone in the order of their dates, filled when done, gold for the next one, an amber diamond when its date has passed, and a mark where today falls. Under a station is its work: a shape and colour for the state, then its name and what holds it. A panel of roles is one box. The cost is only what is on record for the sessions of the tasks listed here, each counted once: it says when tasks are left out, and it is not a bill for the project.',
+    'It answers what is late, what is next and what is stuck in one look. An item that waits says what it comes after; one that needs you is answered on Ops.'),
+  'simple.work.item': e(
+    'Open one piece of work and read it whole, without changing it.',
+    'At the top is how it stands and when it last changed: \u201cended\u201d only where Theseus has the end time, else \u201clast update\u201d. Finished work says what was asked, what came of it, what is left for you and what it changed. Below are the panel it belongs to, what it comes after, what done means, what it is for, and the evidence on its record. Who started it is said only when Theseus knows or has marked it. On a very wide screen, something you open from here stands beside it.',
+    'It should be enough to judge the work without reading its conversation. To act on it, open it on Ops; to read every word, open its session.'),
+  'simple.work.list': e(
+    'Look across every project at once: what is finished, what waits for you, what belongs to no project, or what a search found.',
+    'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest.',
+    'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
+  'simple.work.feed': e(
+    'Keep in sight what goes on in every project while you read one of them.',
+    'The first list is the tasks at work now; the second is what finished last, newest first, with its report\u2019s first line. Each row names its project.',
+    'On a very wide screen there is room to see something finish without leaving what you are reading.'),
   // ---- the simple pages (src/simple): Ops, a long-horizon task (also drawn on the Ship's Operations page)
   'simple.ops.horizon': e(
     'Show a long-horizon task whole: what Theseus plans for it, what comes next, and what it is waiting on, and let you change the list of steps.',

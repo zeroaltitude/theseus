@@ -21,6 +21,7 @@ const Ship = lazy(loadShip)
 // Arriving at the Ship, its chunk starts loading at once, beside the app's own start.
 if (/^\/ship\/?$/.test(window.location.pathname)) void loadShip()
 const SimpleOps = lazy(() => import('./simple/Ops'))
+const SimpleWork = lazy(() => import('./simple/Work'))
 const SimpleBench = lazy(() => import('./simple/Bench'))
 const SimpleTelemetry = lazy(() => import('./simple/Telemetry'))
 const SimpleConfig = lazy(() => import('./simple/Config'))
@@ -62,7 +63,7 @@ const wrapShip = (el: React.ReactNode) => <Suspense fallback={<div className="sh
 const router = createBrowserRouter(
   [
     {
-      // The simple pages: the five sections under one bar. Each is its own chunk (the frame's Suspense waits for it).
+      // The simple pages: the six sections under one bar. Each is its own chunk (the frame's Suspense waits for it).
       path: '/',
       element: <SimpleShell />,
       children: [
@@ -70,6 +71,7 @@ const router = createBrowserRouter(
           errorElement: <Crash />,
           children: [
             { index: true, element: <SimpleOps /> },
+            { path: 'work', element: <SimpleWork /> },
             { path: 'bench', element: <SimpleBench /> },
             { path: 'telemetry', element: <SimpleTelemetry /> },
             { path: 'config', element: <SimpleConfig /> },

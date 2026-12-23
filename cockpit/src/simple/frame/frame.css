@@ -1,0 +1,115 @@
+/* The simple pages' frame (GitHub issue 158). It takes the whole width it is given, and gains structure as it grows:
+   `Shell.tsx` measures the frame's own box and writes the arrangement on it (`data-arr`: phone, tall, compact, wide,
+   extra; `frame/arrange.ts`), each page's columns are laid out here from that, and everything inside a column answers
+   to the column (`container: col`), never to the window. Running text stops at about 75 characters (`--measure`): more
+   room is more columns, not longer lines. */
+
+.sf-frame {
+  container: frame / size;
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr);
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+.sf-bar, .sf-page {
+  --gut: clamp(12px, 1.35cqi, 44px);
+  --gap: clamp(12px, 0.75cqi, 20px);
+  --measure: 66ch;
+}
+.sf-bar { position: relative; z-index: 20; display: flex; align-items: center; gap: clamp(14px, 1.6cqi, 32px); padding: 0 var(--gut); min-width: 0; }
+.sf-nav { display: flex; align-items: center; gap: clamp(12px, 1.35cqi, 26px); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sf-nav .simple-nav-link { flex: none; }
+.sf-brief { display: none; }
+.sf-main { min-height: 0; min-width: 0; overflow: auto; }
+
+.sf-page { display: flex; flex-direction: column; gap: var(--gap); width: 100%; padding: clamp(12px, 1.05cqi, 22px) var(--gut) var(--gap); }
+.sf-page-fill { height: 100%; min-height: 480px; }
+.sf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px clamp(20px, 3cqi, 72px); flex: none; min-width: 0; }
+.sf-head-t { min-width: 0; }
+.sf-stats { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.sf-stats .simple-stat { padding: 3px 14px; gap: 0; }
+.sf-stats .simple-stat-n { font-size: 21px; }
+.sf-stats .simple-stat-l { white-space: nowrap; }
+.sf-acts { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sf-say { flex: none; border-radius: 9px; padding: 8px 12px; font-size: 12.5px; color: var(--color-wait); background: color-mix(in srgb, var(--color-wait) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-wait) 28%, transparent); }
+
+/* ---- the columns */
+.sf-cols { display: grid; flex: 1 1 0; min-height: 0; min-width: 0; gap: var(--gap); grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.sf-col { position: relative; container: col / inline-size; display: none; flex-direction: column; gap: var(--gap); min-width: 0; min-height: 0; }
+.sf-fill { flex: 1 1 0; min-height: 0; }
+.sf-scroll { overflow-x: hidden; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+/* A column on the page's own ground: the lists recede, what is open is what is bright. */
+html.simple:root .panel.sf-ground { background: none; border-color: transparent; box-shadow: none; flex: 1 1 0; }
+.sf-icon, .sf-back { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 7px; color: var(--color-ink-faint); transition: color 120ms, background-color 120ms; }
+.sf-icon:hover, .sf-back:hover { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
+.sf-back { display: none; margin: -4px 0 -4px -8px; }
+.sf-frame :focus-visible { outline: 2px solid color-mix(in srgb, var(--color-live) 65%, transparent); outline-offset: 1px; }
+
+/* The edge that sizes a column: nothing to see until it is near. */
+.sf-grip { position: absolute; inset: 0 calc(var(--gap) * -1) 0 auto; width: var(--gap); z-index: 3; cursor: col-resize; touch-action: none; display: grid; place-items: center; border-radius: 6px; }
+.sf-grip::after { content: ""; width: 3px; height: 40px; border-radius: 3px; background: var(--color-line-strong); opacity: 0; transition: opacity 140ms, height 140ms, background-color 140ms; }
+.sf-grip:hover::after, .sf-grip:focus-visible::after { opacity: 1; }
+.sf-grip[data-held]::after { opacity: 1; height: 72px; background: var(--simple-accent); }
+.sf-frame[data-arr="phone"] .sf-grip { display: none; }
+
+/* One column has the whole width. */
+.sf-cols[data-full] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) !important; }
+.sf-cols[data-full] > .sf-col { display: none !important; }
+.sf-cols[data-full] > .sf-col[data-isfull] { display: flex !important; grid-area: auto !important; }
+
+/* ---- 1 phone: one step of the path at a time, the sections under the thumb */
+.sf-frame[data-arr="phone"] { grid-template-rows: 50px minmax(0, 1fr) calc(56px + env(safe-area-inset-bottom)); }
+.sf-frame[data-arr="phone"] .sf-bar { height: 50px; }
+.sf-frame[data-arr="phone"] .sf-nav {
+  position: fixed; inset: auto 0 0; z-index: 30; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; background: var(--color-hull); border-top: 1px solid var(--color-line);
+}
+.sf-frame[data-arr="phone"] .simple-nav-link { position: relative; flex-direction: column; justify-content: center; gap: 3px; height: 56px; font-size: 10.5px; }
+.sf-frame[data-arr="phone"] .simple-nav-link svg { width: 18px; height: 18px; }
+.sf-frame[data-arr="phone"] .simple-nav-link[aria-current="page"]::after { inset: -1px 16px auto; }
+.sf-frame[data-arr="phone"] .sf-label { display: none; }
+.sf-frame[data-arr="phone"] .sf-brief { display: inline; }
+.sf-frame[data-arr="phone"] .sf-badge { position: absolute; top: 4px; left: calc(50% + 5px); height: 15px; min-width: 15px; font-size: 10px; background: var(--color-wait); color: var(--color-hull); }
+.sf-frame[data-arr="phone"] .sf-notphone, .sf-frame:not([data-arr="extra"], [data-arr="wide"]) .sf-wideonly { display: none; }
+.sf-frame[data-arr="phone"] .sf-page-fill { min-height: 0; }
+.sf-frame[data-arr="phone"] .sf-head .simple-sub { display: none; }
+.sf-frame[data-arr="phone"] .sf-stats { order: 3; flex: 1 0 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--color-hull); border: 1px solid var(--color-line); border-radius: 12px; }
+.sf-frame[data-arr="phone"] .sf-stats .simple-stat { padding: 7px 4px; align-items: center; }
+.sf-frame[data-arr="phone"] .sf-stats .simple-stat-n { font-size: 17px; }
+.sf-frame[data-arr="phone"] .sf-stats .simple-stat-l { font-size: 10.5px; }
+.sf-frame[data-arr="phone"] .sf-page[data-level]:not([data-level="rail"]) > .sf-head { display: none; }
+.sf-frame[data-arr="phone"] .sf-back { display: grid; width: 32px; height: 32px; }
+.sf-frame[data-arr="phone"] .sf-hasback { display: none; }
+.sf-frame[data-arr="phone"] .sf-icon { width: 34px; height: 34px; }
+/* ---- 2 tall and 3 compact: the bar drops what it can spare */
+@container frame (min-width: 700px) and (max-width: 1080px) { .sf-roomy, .sf-nav svg { display: none; } }
+@container frame (min-width: 700px) and (max-width: 1240px) { .sf-head .simple-sub { display: none; } }
+
+/* ---- Work: the projects > a project > a piece of its work > another beside it (and what goes on everywhere) */
+.sf-frame[data-arr="phone"] [data-page="work"][data-level="rail"] > [data-col="rail"],
+.sf-frame[data-arr="phone"] [data-page="work"][data-level="main"] > [data-col="main"],
+.sf-frame[data-arr="phone"] [data-page="work"][data-level="item"] > [data-col="item"] { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="work"] { grid-template: "rail main" minmax(0, 1fr) "item item" minmax(0, 0.96fr) / minmax(0, var(--w-rail, 0.44fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="tall"] [data-page="work"] > :is([data-col="rail"], [data-col="main"], [data-col="item"]) { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="work"] > [data-col="item"] { grid-area: item; }
+.sf-frame[data-arr="compact"] [data-page="work"] { grid-template-columns: minmax(0, var(--w-rail, clamp(272px, 27cqi, 330px))) minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="work"][data-level="item"] { grid-template-columns: minmax(0, var(--w-main, 0.84fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="work"]:not([data-level="item"]) > :is([data-col="rail"], [data-col="main"]),
+.sf-frame[data-arr="compact"] [data-page="work"][data-level="item"] > :is([data-col="main"], [data-col="item"]) { display: flex; }
+.sf-frame[data-arr="compact"] [data-page="work"][data-level="item"] > [data-col="main"] .sf-back { display: grid; }
+.sf-frame[data-arr="compact"] [data-page="work"][data-level="item"] > [data-col="main"] .sf-hasback { display: none; }
+.sf-frame[data-arr="wide"] [data-page="work"] { grid-template-columns: minmax(0, var(--w-rail, 312px)) minmax(0, var(--w-main, 1fr)) minmax(0, 0.94fr); }
+.sf-frame[data-arr="wide"] [data-page="work"] > .sf-col, .sf-frame[data-arr="extra"] [data-page="work"] > .sf-col { display: flex; }
+.sf-frame[data-arr="extra"] [data-page="work"] { grid-template-columns: minmax(0, var(--w-rail, 330px)) minmax(0, var(--w-main, 1.12fr)) minmax(0, 1fr) minmax(0, 0.72fr); }
+.sf-frame[data-arr="extra"] [data-page="work"]:has(> [data-col="beside"]) { grid-template-columns: minmax(0, var(--w-rail, 330px)) minmax(0, var(--w-main, 1.08fr)) minmax(0, 1fr) minmax(0, 1fr); }
+.sf-frame[data-arr="extra"] [data-page="work"].has-beside { grid-template-columns: minmax(0, var(--w-rail, 360px)) minmax(0, var(--w-main, 1.1fr)) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.68fr); }
+
+/* A step along the path slides in on a phone, where the last one is gone from sight; elsewhere it is only drawn. */
+@keyframes sf-in { from { opacity: 0; transform: translateX(14px); } }
+@keyframes sf-fade { from { opacity: 0; } }
+.sf-frame[data-arr="phone"] .sf-col { animation: sf-in 170ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.sf-cols[data-full] > [data-isfull] { animation: sf-fade 160ms ease-out; }
+html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .sf-frame .sf-col, .sf-cols[data-full] > [data-isfull] { animation: none; } }
