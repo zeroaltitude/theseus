@@ -9,6 +9,7 @@ use theseus_protocol::routines::RoutineInfo;
 use theseus_protocol::usd;
 use theseus_protocol::watches::WatchInfo;
 use theseus_protocol::work::horizon::{AgendaLine, AgendaWhat};
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::progress_line::progress_line;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 
@@ -55,15 +56,21 @@ impl FutureParts {
 
 /// The emoji of an occurrence: its kind, as `theseus agenda` marks it.
 pub fn emoji(l: &AgendaLine) -> &'static str {
-    match (l.what, l.purpose.as_deref()) {
-        (AgendaWhat::Run, _) => "🔁",
-        (AgendaWhat::Starts, _) => "▷",
-        (AgendaWhat::Expires, _) => "👁",
-        (AgendaWhat::Milestone, _) => "◎",
-        (AgendaWhat::Due, Some("watch")) => "👁",
-        (AgendaWhat::Due, Some("remind")) => "⏰",
-        (AgendaWhat::Due, _) => "💬",
-    }
+    let kind = match (l.what, l.purpose.as_deref()) {
+        (AgendaWhat::Run, _) => Kind::Routine,
+        (AgendaWhat::Starts, _) => Kind::Run,
+        (AgendaWhat::Expires, _) => Kind::Watch,
+        (AgendaWhat::Milestone, _) => Kind::Milestone,
+        (AgendaWhat::Due, Some("watch")) => Kind::Watch,
+        (AgendaWhat::Due, Some("remind")) => Kind::Reminder,
+        (AgendaWhat::Due, _) => Kind::Conversation,
+    };
+    kind.emoji()
+}
+
+/// A section's heading: `**🔁 Routines**`.
+pub fn heading(k: Kind) -> String {
+    format!("**{} {}**", k.emoji(), k.look().many)
 }
 
 /// An occurrence's time: Discord's clock stamp inside a day and a half, its
@@ -174,10 +181,11 @@ pub fn going(views: &[WorkView]) -> Vec<WorkView> {
     v
 }
 
-/// One line of a task going: `▶ title · since <t:…:R> · $0.40 of $2`, the daemon's own progress line after it.
+/// One line of a task going: `▶️ title · since <t:…:R> · $0.40 of $2`, the daemon's own progress line after it.
 pub fn going_line(v: &WorkView, now_ms: u64) -> String {
     let mut s = format!(
-        "▶ {} · since <t:{}:R>",
+        "{} {} · since <t:{}:R>",
+        Kind::Run.emoji(),
         clip(&v.title.replace('\n', " "), 50),
         v.started_at_ms / 1000
     );
@@ -234,7 +242,12 @@ pub fn routine_line(r: &RoutineInfo, rec: Option<(u32, u32)>) -> String {
         }
     };
     let mut bits = vec![
-        format!("🔁 **{}** `…{}`", clip(&r.title, 50), r.short),
+        format!(
+            "{} **{}** `…{}`",
+            Kind::Routine.emoji(),
+            clip(&r.title, 50),
+            r.short
+        ),
         next,
         last_mark(r),
     ];
@@ -266,11 +279,11 @@ pub fn routine_row(r: &RoutineInfo) -> Value {
     ])
 }
 
-/// A project's one line: `◎ Harbour survey ▰▰▰▱▱▱▱ 3/7 · next: milestone 2, Oct 21`.
+/// A project's one line: `📁 Harbour survey ▰▰▰▱▱▱▱ 3/7 · next: milestone 2, Oct 21`.
 pub fn project_line(v: &WorkView) -> String {
-    let title = clip(v.title.trim(), 40);
+    let title = format!("{} {}", Kind::Project.emoji(), clip(v.title.trim(), 40));
     let Some(p) = &v.project else {
-        return format!("◎ {title}");
+        return title;
     };
     let total = p.steps.total.max(p.milestones.total);
     let done = if p.steps.total >= p.milestones.total {
@@ -287,7 +300,7 @@ pub fn project_line(v: &WorkView) -> String {
     let bar: String = (0..width)
         .map(|i| if i < filled { '▰' } else { '▱' })
         .collect();
-    let mut s = format!("◎ {title}");
+    let mut s = title;
     if total > 0 {
         s.push_str(&format!(" {bar} {done}/{total}"));
     }
@@ -321,7 +334,7 @@ pub fn coming_text(
 
 /// Projects as one text display.
 pub fn projects_text(projects: &[WorkView], cap: usize) -> Value {
-    let mut out = vec!["**◎ Projects**".to_string()];
+    let mut out = vec![heading(Kind::Project)];
     out.extend(projects.iter().take(cap).map(project_line));
     if projects.len() > cap {
         out.push(format!("-# +{} more · /agenda", projects.len() - cap));
@@ -396,7 +409,7 @@ pub fn agenda_text(
         out.push(format!("-# +{} more", coming.len() - 15));
     }
     if !routines.is_empty() {
-        out.push("**🔁 Routines**".into());
+        out.push(heading(Kind::Routine));
         out.extend(routines.iter().take(8).map(|r| routine_line(r, None)));
         if routines.len() > 8 {
             out.push(format!("-# +{} more · /routine list", routines.len() - 8));
@@ -422,7 +435,7 @@ pub fn agenda_text(
         }
     }
     if !projects.is_empty() && span == Span::All {
-        out.push("**◎ Projects**".into());
+        out.push(heading(Kind::Project));
         out.extend(projects.iter().take(5).map(project_line));
     }
     clip_to(&out.join("\n"), 1_900)
@@ -739,7 +752,7 @@ pub(crate) mod tests {
         let said: Vec<&str> = before.lines().collect();
         let line_going = extra
             .iter()
-            .position(|l| l.starts_with("▶ "))
+            .position(|l| l.starts_with("▶️ "))
             .unwrap_or_else(|| panic!("no going line: {after}"));
         let going = extra.remove(line_going);
         assert_eq!(extra, said, "every existing line is as it was: {after}");
@@ -786,7 +799,7 @@ pub(crate) mod tests {
             !t.contains("nothing dated"),
             "a task going is something: {t}"
         );
-        assert_eq!(t.lines().filter(|l| l.starts_with("▶ ")).count(), 2, "{t}");
+        assert_eq!(t.lines().filter(|l| l.starts_with("▶️ ")).count(), 2, "{t}");
         let none = agenda_text(Span::All, NOW, &[], &[], &[], &[], &[]);
         assert!(none.contains("nothing dated"), "{none}");
     }
@@ -806,7 +819,7 @@ pub(crate) mod tests {
         let t = agenda_text(Span::All, NOW, &[], &[], &[], &[], &going(&many));
         assert!(t.chars().count() <= 2000, "{}", t.chars().count());
         assert!(
-            t.lines().filter(|l| l.starts_with("▶ ")).count() <= 8,
+            t.lines().filter(|l| l.starts_with("▶️ ")).count() <= 8,
             "{t}"
         );
         assert!(t.contains("-# +"), "the rest is named, not dropped: {t}");

@@ -672,53 +672,71 @@ impl Place {
 
     /// Retry or dismiss a failed task, as the presser; the core judges it.
     async fn failure_verb(&self, i: &Interaction, task: &str, retry: bool) -> String {
-        use theseus_protocol::method;
         let s = &self.shared;
         if s.tasks.view_in_place(&self.session_id, task).is_none() {
             return "That task is not on this board any more.".into();
         }
-        let discord = super::origin_of(
-            i.author().map(|u| u.id.get()),
-            i.channel.as_ref().map(|c| c.id.get()),
-            i.guild_id,
-        );
-        let r = if retry {
-            s.rpc
-                .call::<_, theseus_protocol::TaskRetryResult>(
-                    method::TASK_RETRY,
-                    theseus_protocol::TaskRetryParams {
-                        execution_id: task.to_string(),
-                        note: None,
-                        discord,
-                    },
-                )
-                .await
-                .map(|r| {
-                    format!(
-                        "↻ Tried again as `…{}` with ${:.2}; the failed one is dismissed.",
-                        short_of(&r.task_id),
-                        r.limit_usd
-                    )
-                })
-        } else {
-            s.rpc
-                .call::<_, theseus_protocol::ExecutionDismissResult>(
-                    method::EXECUTION_DISMISS,
-                    theseus_protocol::ExecutionDismissParams {
-                        execution_id: task.to_string(),
-                        discord,
-                    },
-                )
-                .await
-                .map(|_| "✓ Dismissed: it stops needing you, and its record stays.".to_string())
-        };
-        match r {
-            Ok(line) => line,
-            Err(e) if e.code == theseus_protocol::error_code::REFUSED => {
-                format!("🔐 That did not count: {}.", e.message)
-            }
-            Err(e) => format!("⚠️ {e}"),
+        if !retry {
+            return self.dismiss(i, task).await;
         }
+        let r = (s.rpc)
+            .call::<_, theseus_protocol::TaskRetryResult>(
+                theseus_protocol::method::TASK_RETRY,
+                theseus_protocol::TaskRetryParams {
+                    execution_id: task.to_string(),
+                    note: None,
+                    discord: origin(i),
+                },
+            )
+            .await
+            .map(|r| {
+                format!(
+                    "↻ Tried again as `…{}` with ${:.2}; the failed one is dismissed.",
+                    short_of(&r.task_id),
+                    r.limit_usd
+                )
+            });
+        judged(r)
+    }
+
+    /// Dismiss a failed task, or a panel's failures as one, as the presser; the core judges it.
+    pub(super) async fn dismiss(&self, i: &Interaction, id: &str) -> String {
+        let r = (self.shared.rpc)
+            .call::<_, theseus_protocol::ExecutionDismissResult>(
+                theseus_protocol::method::EXECUTION_DISMISS,
+                theseus_protocol::ExecutionDismissParams {
+                    execution_id: id.to_string(),
+                    discord: origin(i),
+                },
+            )
+            .await
+            .map(|_| match crate::render::panel_card::is_panel(id) {
+                true => {
+                    "✓ Dismissed: its failures stop needing you, and their records stay.".into()
+                }
+                false => "✓ Dismissed: it stops needing you, and its record stays.".into(),
+            });
+        judged(r)
+    }
+}
+
+/// The presser and his place, for the core to judge.
+fn origin(i: &Interaction) -> Option<theseus_protocol::DiscordOrigin> {
+    super::origin_of(
+        i.author().map(|u| u.id.get()),
+        i.channel.as_ref().map(|c| c.id.get()),
+        i.guild_id,
+    )
+}
+
+/// What the presser reads of a verb the core judged.
+fn judged(r: Result<String, crate::rpc_client::CallError>) -> String {
+    match r {
+        Ok(line) => line,
+        Err(e) if e.code == theseus_protocol::error_code::REFUSED => {
+            format!("🔐 That did not count: {}.", e.message)
+        }
+        Err(e) => format!("⚠️ {e}"),
     }
 }
 

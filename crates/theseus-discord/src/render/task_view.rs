@@ -103,6 +103,14 @@ fn state_words(v: &WorkView) -> String {
     }
 }
 
+/// What it is, then how it stands: `▶️ Run · ⚙️ running` (issue 158).
+fn kind_and_state(v: &WorkView) -> String {
+    match theseus_protocol::work::kinds::Kind::of(v) {
+        Some(k) => format!("{} {} · {}", k.emoji(), k.word(), state_words(v)),
+        None => state_words(v),
+    }
+}
+
 /// The view of task `v`: `calls` are the commands of its latest jobs (newest
 /// first), `question` its open question with the options the card would draw.
 pub fn detail(
@@ -179,7 +187,7 @@ fn body(v: &WorkView, calls: &[String], now_ms: u64) -> Vec<Value> {
     let mut head = format!(
         "**{}**\n{}",
         clip(theseus_protocol::work::panel::full_name(v).trim(), 120),
-        state_words(v)
+        kind_and_state(v)
     );
     if v.started_at_ms > 0 && !waits_to_start(v) {
         head.push_str(&format!(" · started {}", ago(v.started_at_ms)));
