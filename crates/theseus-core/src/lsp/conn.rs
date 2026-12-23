@@ -276,7 +276,8 @@ impl Board {
                     edit_blocks: Default::default(),
                     lost: Default::default(),
                     gate: Default::default(),
-                    fresh: std::sync::atomic::AtomicBool::new(true),
+                    laid: Default::default(),
+                    warm: Mutex::default(),
                 });
                 *lock(&s.state) = State::Up(live.clone());
                 self.record(&LspConnected {
