@@ -1671,6 +1671,15 @@ async fn turn_reads(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
 }
 
 #[expect(clippy::cognitive_complexity, reason = "shape budget: split it")]
+/// `theseus memory` and `theseus judge`.
+async fn memory_or_judge(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
+    match cmd {
+        Cmd::Memory { cmd } => cmd::memory(c, json, cmd).await,
+        Cmd::Judge { cmd } => cmd::judge(c, json, cmd).await,
+        _ => unreachable!("the caller names the two"),
+    }
+}
+
 async fn run(cli: Cli) -> Result<()> {
     // `theseus status` connects within 100 ms, and `--short` stays silent when it cannot.
     if let Cmd::Status(a) = &cli.cmd {
@@ -1752,8 +1761,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Profile { cmd } => cmd::profile(c, json, cmd.unwrap_or(ProfileCmd::List)).await,
         l @ Cmd::Ledger { .. } => ledger_cmd(c, json, l).await,
         Cmd::Herdr { cmd } => herdr_sync::run(c, json, cmd, (!spawned).then(|| &*cli.socket)).await,
-        Cmd::Memory { cmd } => cmd::memory(c, json, cmd).await,
-        Cmd::Judge { cmd } => cmd::judge(c, json, cmd).await,
+        cmd @ (Cmd::Memory { .. } | Cmd::Judge { .. }) => memory_or_judge(c, json, cmd).await,
         Cmd::Packs { cmd } => packs::run(c, json, cmd.unwrap_or(packs::PacksCmd::List)).await,
         Cmd::Import { cmd } => import::run(c, json, cmd.unwrap_or(import::ImportCmd::List)).await,
         Cmd::Mcp { cmd } => mcp::run(c, json, cmd).await,

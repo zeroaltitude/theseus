@@ -1094,7 +1094,7 @@ impl Hub {
                 "--property=PrivateUsers=yes",
             ])
             .args(
-                self.cfg
+                self.cfg()
                     .hidden_for(language)
                     .iter()
                     .map(|p| format!("--property=InaccessiblePaths=\"-{}\"", p.display())),
