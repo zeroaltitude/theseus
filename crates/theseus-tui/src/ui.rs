@@ -257,6 +257,9 @@ fn lead_of(row: &Row) -> (String, char) {
     (prefix, mark)
 }
 
+/// The width from which every row of the list has the sign of its kind; a narrower one keeps it for the top rows.
+const SIGNS_FROM: u16 = 44;
+
 /// A row's name, and how many idle tasks fold under it.
 fn named(row: &Row) -> String {
     match row.folded {
@@ -298,8 +301,12 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         &mut x,
         &mut used,
     );
-    // What it is, by the one table of kinds: beside how it stands, in a place of its own (issue 158).
-    if let Some(k) = row.kind {
+    // What it is, by the one table of kinds: beside how it stands, in a place of its own (issue 158). In a narrow list a row
+    // under another keeps its columns for its name: the tree's line, or a panel's heading, says what it is there.
+    if let Some(k) = row
+        .kind
+        .filter(|_| row.depth == 0 || area.width >= SIGNS_FROM)
+    {
         put(&format!("{} ", k.sign()), dim(), &mut x, &mut used);
     }
     if let Some(facts) = &row.facts {

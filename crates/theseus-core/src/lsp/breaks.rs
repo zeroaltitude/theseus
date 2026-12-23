@@ -73,12 +73,11 @@ impl Broke {
                 names.join(", ")
             ),
         }];
-        for (path, n, first) in self.files.iter().take(NAMED) {
-            let count = match n {
-                1 => "1 error".to_string(),
-                n => format!("{n} errors, the first"),
-            };
-            out.push(format!("  {}: {count}: {first}", path.display()));
+        for (_, n, first) in self.files.iter().take(NAMED) {
+            out.push(match n {
+                1 => format!("  {first}"),
+                n => format!("  {first} (the first of {n} there)"),
+            });
         }
         if self.files.len() > NAMED {
             out.push(format!("  …and {} more files", self.files.len() - NAMED));
@@ -134,7 +133,7 @@ fn declaration_end(s: &Sym, lines: &[String]) -> usize {
             let l = lines.get(*n).map_or("", |l| l.trim_end());
             l.contains('{') || l.ends_with(';') || l.ends_with(':')
         })
-        .unwrap_or(s.end)
+        .unwrap_or(s.at)
 }
 
 /// The names a diff changed the meaning of, in the new text `lines` with the symbols `syms`.
@@ -422,7 +421,7 @@ mod tests {
             b.lines(),
             [
                 "This edit changed `Tide`, and 1 of 3 other files that name it has errors now:",
-                "  /w/a.rs: 2 errors, the first: /w/a.rs:4:1 [E0046] missing: `low`"
+                "  /w/a.rs:4:1 [E0046] missing: `low` (the first of 2 there)"
             ]
         );
         assert_eq!(b.errors(), 2);

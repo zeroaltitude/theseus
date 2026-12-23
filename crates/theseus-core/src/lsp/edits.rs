@@ -101,15 +101,20 @@ impl Pending {
         lock(&self.report).is_some()
     }
 
-    /// How many errors the report that has come tells of, and in which files.
-    fn errors(&self) -> Vec<(PathBuf, usize)> {
+    /// How many errors the report that has come tells of, and in which files: of the edited one, those its last report did not
+    /// have (`seen`), all of them where it is the first.
+    fn errors(&self, seen: &super::delta::Seen) -> Vec<(PathBuf, usize)> {
         let report = lock(&self.report);
         let Some(Some(f)) = report.as_ref() else {
             return Vec::new();
         };
         match &f.got {
             Got::Diagnostics(d) if d.freshness != Freshness::Stale => {
-                vec![(f.path.clone(), d.errors().count())]
+                let n = match seen.get(&f.path) {
+                    Some(b) => super::delta::delta(&b, &d.items, &f.text).new.len(),
+                    None => d.errors().count(),
+                };
+                vec![(f.path.clone(), n)]
             }
             Got::Others(b) => b.files.iter().map(|(p, n, _)| (p.clone(), *n)).collect(),
             _ => Vec::new(),
@@ -467,7 +472,7 @@ impl Board {
             .get(session)
             .into_iter()
             .flatten()
-            .flat_map(Pending::errors)
+            .flat_map(|p| p.errors(&self.diag_seen))
         {
             if n > 0 {
                 out.insert(p, n);

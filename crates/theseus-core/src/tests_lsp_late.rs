@@ -370,9 +370,12 @@ async fn a_turn_does_not_end_over_errors_its_edit_made() {
     );
 
     let r = rig(
-        edit("e1", "a.fake", "let y = 2\n", "let y = 3\n"),
+        edit("e1", "calm.fake", "low", "high"),
         slow(300),
-        quick,
+        |cfg, w| {
+            quick(cfg, w);
+            std::fs::write(w.join("calm.fake"), "low water\n").unwrap();
+        },
     );
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "edit").await;
@@ -420,7 +423,7 @@ async fn an_edit_that_breaks_another_file_says_so() {
         "{said}"
     );
     assert!(
-        said.contains("uses.fake: 1 error:") && !said.contains("other.fake"),
+        said.contains("uses.fake:2:1 [F1] planted error") && !said.contains("other.fake"),
         "{said}"
     );
     let body = "@@ -1,2 +1,2 @@\n fn tide_height\n-  two\n+  one\n";
