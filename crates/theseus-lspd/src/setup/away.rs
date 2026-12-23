@@ -199,7 +199,8 @@ fn take(here: &Here, manager: &Manager, units: &[OwnUnit], away: &Away) -> Resul
     let served = own_code::clone_at(p);
     folders.extend(served.ancestors().skip(1).take(2).map(Path::to_path_buf));
     folders.extend(p.broker.parent().map(Path::to_path_buf));
-    folders.extend([p.config.clone(), p.own.clone()]);
+    // Theseus's own folder for this stays: it is guarded only while it is there.
+    folders.push(p.config.clone());
     for f in change.finish_removal(&folders)? {
         println!(
             "  {} was written by this command too, and is not where it looks now: it stays.",

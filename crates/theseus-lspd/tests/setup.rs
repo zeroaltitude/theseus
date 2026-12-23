@@ -227,7 +227,12 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
         let mode = std::fs::metadata(r.at(p)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{p}");
     }
+    nothing_to_do_again(&r);
+    taken_away(&r, &before);
+}
 
+/// Run again with nothing to change: it only looks.
+fn nothing_to_do_again(r: &Rig) {
     let set_up = r.home();
     let calls = r.read("fake/calls").lines().count();
     let (code, said) = r.apply(&["setup"]);
@@ -247,7 +252,11 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
         more.iter().all(|c| c.starts_with("show")),
         "it only asked: {more:?}"
     );
+}
 
+/// Taken away again: not without a yes, and then the home is as it was.
+fn taken_away(r: &Rig, before: &BTreeMap<PathBuf, Vec<u8>>) {
+    let set_up = r.home();
     let (code, said) = r.run(&["setup", "--remove"]);
     assert_eq!(code, 3, "{said}");
     assert!(set_up == r.home(), "not without a yes");
