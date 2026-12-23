@@ -228,6 +228,18 @@ fn stopped_words(halts: usize) -> String {
     }
 }
 
+/// A tool of Theseus's own that joined as Rust.
+fn made_in_rust(d: &Value) -> String {
+    let why = d["why"].as_str().filter(|w| !w.is_empty());
+    format!(
+        "• rust {}: {}\n  joined {}\n  undo: {}",
+        s(d, "branch"),
+        sentence(why.unwrap_or(s(d, "branch"))),
+        short(s(d, "merge")),
+        s(d, "undo")
+    )
+}
+
 /// The notice, from the night's rows (oldest first) and what is waiting; none
 /// when there is nothing to say.
 pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
@@ -238,21 +250,7 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
         .partition(|r| n.mint_items.contains(s(&r.data, "item")));
     let fixed_lines: Vec<String> = fixes.iter().map(|r| fixed(r, rows)).collect();
     let mut made_lines: Vec<String> = of("self.mint.deployed").map(made).collect();
-    made_lines.extend(rust.iter().map(|r| {
-        let d = &r.data;
-        format!(
-            "• rust {}: {}\n  joined {}\n  undo: {}",
-            s(d, "branch"),
-            sentence(
-                d["why"]
-                    .as_str()
-                    .filter(|w| !w.is_empty())
-                    .unwrap_or(s(d, "branch"))
-            ),
-            short(s(d, "merge")),
-            s(d, "undo")
-        )
-    }));
+    made_lines.extend(rust.iter().map(|r| made_in_rust(&r.data)));
     let retired_lines: Vec<String> = of("self.mint.retired").map(retired).collect();
     let aside_lines: Vec<String> = of("self.pipeline.cleared")
         .filter(|r| s(&r.data, "reason") == crate::rsi::pipeline::REASON_SET_ASIDE)

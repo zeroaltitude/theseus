@@ -110,7 +110,7 @@ pub fn sentence(s: &str) -> String {
 pub fn plain_why(reason: &str) -> (&str, Option<&str>) {
     let is_class = |c: &str| !c.is_empty() && c.chars().all(|c| c.is_ascii_lowercase() || c == '_');
     match reason.split_once(" (") {
-        Some((class, words)) if is_class(class) && words.trim_end_matches(')') != "" => {
+        Some((class, words)) if is_class(class) && !words.trim_end_matches(')').is_empty() => {
             (words.strip_suffix(')').unwrap_or(words), Some(class))
         }
         _ => (reason, None),
