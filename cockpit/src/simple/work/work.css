@@ -228,24 +228,16 @@ html.dark .wk-card { background: color-mix(in srgb, var(--color-ink) 2.5%, var(-
 .wk-empty { display: grid; place-items: center; place-content: center; gap: 10px; min-height: 180px; height: 100%; padding: 28px; text-align: center; font-size: 13.5px; color: var(--color-ink-faint); }
 .wk-empty p { max-width: 38ch; text-wrap: balance; }
 
-/* ---- how strongly a kind colours what it leads. What waits, what failed and what is chosen stay the strongest. */
+/* ---- a kind's own colour: the tile, and a faint wash behind the head of a project, of an open thing and of a panel (the
+   owner's choice, 2026-12-22, over whole rows in colour). What waits, what failed and what is chosen stay the strongest. */
 .wk-head { background: linear-gradient(color-mix(in srgb, var(--kind) 6%, transparent), transparent); }
 .wk-open-h { margin: -18px -20px 0; padding: 18px 20px 4px; background: linear-gradient(color-mix(in srgb, var(--kind) 7%, transparent), transparent); }
 @container col (min-width: 640px) { .wk-open-h { margin: -24px -28px 0; padding: 24px 28px 4px; } }
-html[data-kinds="full"] :is(.wk-row, .wk-ref, .wk-line)[data-kind] { background: color-mix(in srgb, var(--kind) 9%, var(--color-hull)); }
-html[data-kinds="full"] .wk-tied + .wk-tied, html[data-kinds="full"] .wk-role + .wk-role, html[data-kinds="full"] .wk-line + .wk-line, html[data-kinds="full"] .wk-ref + .wk-ref { margin-top: 3px; }
-html[data-kinds="full"] .wk-ties > i { top: -3px; }
-html[data-kinds="full"] :is(.wk-row, .wk-ref, .wk-line)[data-kind]:hover { background: color-mix(in srgb, var(--kind) 15%, var(--color-hull)); }
-html[data-kinds="full"] .wk-panel { background: color-mix(in srgb, var(--kind) 13%, var(--color-hull)); }
-html[data-kinds="full"] .wk-card { background: color-mix(in srgb, var(--kind) 8%, var(--color-hull)); }
-html[data-kinds="full"] .wk-head { background: color-mix(in srgb, var(--kind) 8%, var(--color-hull)); }
-html[data-kinds="full"] .wk-open-h { background: color-mix(in srgb, var(--kind) 11%, var(--color-hull)); padding-bottom: 18px; }
-html[data-kinds="full"] .wk-project { background: color-mix(in srgb, #3a2cb4 7%, var(--color-hull)); }
 html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card)[data-stand="needs"] { background: color-mix(in srgb, var(--color-wait) 11%, var(--color-hull)); box-shadow: inset 3px 0 0 var(--color-wait); }
 html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card)[data-stand="failed"] { background: color-mix(in srgb, var(--color-fault) 8%, var(--color-hull)); box-shadow: inset 3px 0 0 var(--color-fault); }
 html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card)[aria-current="true"] { background: color-mix(in srgb, var(--color-live) 14%, var(--color-hull)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-live) 62%, transparent); }
 /* On a coloured ground the faint ink is a step stronger. */
-html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card):is([aria-current="true"], [data-stand="needs"], [data-stand="failed"]), html[data-kinds="full"] :is(.wk-row, .wk-ref, .wk-line, .wk-card, .wk-panel-h, .wk-head, .wk-open-h, .wk-project) { --color-ink-faint: var(--color-ink-dim); --color-idle: var(--color-ink-dim); }
+html.simple:root :is(.wk-row, .wk-ref, .wk-line, .wk-card):is([aria-current="true"], [data-stand="needs"], [data-stand="failed"]) { --color-ink-faint: var(--color-ink-dim); --color-idle: var(--color-ink-dim); }
 html.simple:root :is(.wk-row, .wk-line, .wk-card)[aria-current="true"][data-stand="needs"] { background: color-mix(in srgb, var(--color-wait) 11%, var(--color-hull)); }
 
 @media (prefers-reduced-motion: reduce) { .wk-mark svg, .wk-open, .wk-ring-f, .wk-chev { animation: none !important; transition: none !important; } }
