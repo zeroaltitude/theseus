@@ -3,7 +3,8 @@
 // (`lib/taskboard.ts`'s `rowsOf`, unchanged); conversations, jobs, and the wakes and routine runs due today join them,
 // as the TUI's board shows every session. Pure: `npm test` runs it (test/ops-board.test.ts), and it imports only the
 // protocol's types and other pure modules.
-import type { DataMark, SessionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
+import type { DataMark, PanelPart, SessionInfo, Started, TaskCard, TaskInfo, TaskRecord, WorkView } from '@protocol'
+import { fullName, heldBy, panelGroups, type PanelGroup, type PanelTask } from '../lib/panel.ts'
 import { rowsOf, type TaskRow } from '../lib/taskboard.ts'
 import { progressLine } from '../lib/progressLine.ts'
 import { midnight } from '../lib/agenda.ts'
@@ -68,6 +69,14 @@ export interface OpsRow {
   data?: DataMark
   /** The ask itself, on an ask row. */
   item?: QueueItem
+  /** A panel role's place in its panel (issue 156): what groups it. */
+  panel?: PanelPart
+  /** Who started it, when the daemon knows. */
+  started?: Started
+  /** A finished task's card: what was asked, what came of it, what is left, what it changed. */
+  card?: TaskCard
+  /** When the owner reviewed and cleared it (`list.clear`): no list shows it until something happens in it. */
+  clearedMs?: number
   activityMs: number
 }
 
@@ -261,9 +270,66 @@ export function boardRows({ views, tasks, sessions, lines = {}, records = [], qu
       sessionId: i.sessionId, item: i, activityMs: i.since,
     })
   }
-  for (const r of out) r.data = r.view?.data ?? r.session?.data
+  for (const r of out) {
+    const info = r.task?.info
+    r.data = r.view?.data ?? r.session?.data
+    r.panel = r.view?.panel ?? info?.panel
+    r.started = r.view?.started ?? info?.started ?? r.session?.started
+    r.card = r.view?.card ?? info?.card
+    r.clearedMs = r.view ? r.view.cleared_at_ms : info?.cleared_at_ms
+  }
   return out
 }
+
+/** A row as the panel rule reads it (`lib/panel.ts`). */
+export const panelTask = (r: OpsRow): PanelTask & { row: OpsRow } => ({
+  id: r.view?.id ?? r.task?.info?.execution_id ?? r.id, title: r.title, panel: r.kind === 'task' ? r.panel : undefined, state: r.state, needs: r.bucket === 'needs',
+  works: r.bucket === 'working' || r.bucket === 'paused' || r.bucket === 'scheduled', paused: r.paused, spentUsd: r.view?.cost?.spent_usd ?? r.task?.info?.spent_usd,
+  startedMs: r.view?.started_at_ms ?? r.task?.info?.created_at_ms, position: r.view?.position, row: r,
+})
+
+export type RowGroup = PanelGroup<PanelTask & { row: OpsRow }>
+/** The panels of the work set, from every row of it: a filter never hides a role of a panel one of whose rows it keeps. */
+export const rowGroups = (rows: readonly OpsRow[], views: readonly WorkView[] = rows.flatMap((r) => (r.view ? [r.view] : []))): RowGroup[] =>
+  panelGroups(rows.filter((r) => r.kind === 'task').map(panelTask), heldBy(views))
+
+/** `rows` with the tasks of one conversation or task together, under it where it is listed too: two or more of them stand
+ *  where the first does (issue 156). The order within, and of all else, is kept. */
+export function byFamily(rows: readonly OpsRow[], all: readonly OpsRow[]): OpsRow[] {
+  const parentOf = (r: OpsRow) => (r.kind === 'task' && r.parent ? all.find((x) => selects(x, r.parent!)) : undefined)
+  const kids = new Map<string, OpsRow[]>()
+  for (const r of rows) { const p = parentOf(r); if (p) kids.set(p.id, [...(kids.get(p.id) ?? []), r]) }
+  const listed = new Set(rows.map((r) => r.id))
+  const out = new Set<OpsRow>()
+  const put = (r: OpsRow) => { if (out.has(r)) return; out.add(r); for (const k of kids.get(r.id) ?? []) put(k) }
+  for (const r of rows) {
+    const p = parentOf(r)
+    if (p && listed.has(p.id)) continue
+    for (const x of p ? kids.get(p.id)! : [r]) put(x)
+  }
+  for (const r of rows) put(r)
+  return [...out]
+}
+
+/** Not the owner's own work: an agent's, Theseus's, or under one of theirs. An unknown starter is never called another's. */
+export const othersRow = (r: OpsRow): boolean => r.started?.others === true
+
+/** What "Only mine" keeps: the owner's own work, and anyone's that is his to act on: it asks him, or he paused it. */
+export const ownersRow = (r: OpsRow): boolean => !othersRow(r) || r.asks > 0 || r.bucket === 'needs' || r.paused
+
+/** The columns with what the owner reviewed taken out of Done (issue 156). The counters still count it: it did finish
+ *  today. Nothing but ended work can be cleared, and what asks for him again is in no Done column. */
+export function unreviewed(c: BoardColumns): BoardColumns {
+  const left = (r: OpsRow) => r.clearedMs == null
+  return { ...c, done: c.done.filter(left), older: c.older.filter(left) }
+}
+
+/** How long a finished task waits in the list of what to review before it is only history. */
+export const REVIEW_MS = 7 * 86_400_000
+/** Finished work the owner has not reviewed: a task that ended and asks for nothing, not cleared, within a week. A role
+ *  of a panel that lives is not among them: it stays with its panel. */
+export const toReview = (r: OpsRow, now: number): boolean =>
+  r.kind === 'task' && r.column === 'done' && r.clearedMs == null && !(r.panel && !r.panel.ended) && now - (r.endedMs ?? r.activityMs) < REVIEW_MS
 
 /** A row's time of need: within Needs you the longest waiting comes first, as in the queue. */
 const needSince = (r: OpsRow): number => r.view?.attention.since_ms ?? r.task?.info?.attention?.since_ms ?? r.activityMs
@@ -360,7 +426,7 @@ export function matchesFilters(r: OpsRow, f: Filters, cx: FilterContext): boolea
 export function searchText(r: OpsRow, now: number, records: readonly TaskRecord[] = []): string {
   const brief = records.find((t) => t.session === r.id)?.objective ?? r.task?.info?.title ?? ''
   const line = r.view ? progressLine(r.view, now) ?? '' : ''
-  return `${r.title}\n${brief}\n${r.task?.reportLine ?? r.view?.report?.first_line ?? ''}\n${line}\n${r.short}`.toLowerCase()
+  return `${fullName(r)}\n${brief}\n${r.task?.reportLine ?? r.view?.report?.first_line ?? ''}\n${line}\n${r.short}`.toLowerCase()
 }
 
 /** Every word of the search, found in any case. */

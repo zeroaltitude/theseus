@@ -13,7 +13,7 @@ const EXPECT: Record<string, string> = {
   routine_run: 'routine.run_now|ask', routine_skip: 'routine.skip|ask', routine_delete: 'routine.delete|ask', wake_snooze: 'wake.snooze|do', wake_pause: 'wake.pause wake.resume|do', wake_cancel: 'wake.cancel|ask',
   watch_cancel: 'wake.cancel|ask', stop: 'execution.stop|arm', stop_all: 'execution.stop|ask', cancel: 'task.cancel|arm', not_this: 'task.not_this|arm', job_stop: 'job.stop|arm', answer: 'work.answer|floor',
   unlabel: 'content.unlabel|ask', retry: 'task.retry|do', dismiss: 'execution.dismiss|do', new_task: 'task.start|do',
-  attach: 'project.attach|do',
+  attach: 'project.attach|do', reviewed: 'list.clear|do', run_again: 'task.start|ask',
   mode: 'session.mode|do', mode_auto: 'session.mode|ask', nudge: 'session.nudge|do', fork: 'session.fork|do', retire: 'session.retire|ask',
   reopen: 'session.reopen|do', model_turn: 'turn.submit|do', model_sticky: 'session.profile|do', profile_live: 'profile.use|ask', rehome: 'task.rehome|ask', reschedule: 'task.reschedule|do',
 }

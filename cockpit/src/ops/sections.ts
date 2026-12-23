@@ -92,9 +92,22 @@ export const jobStoppable = (r: OpsRow): boolean => !isEndedState(r.state)
  *  failure already dismissed (or one no longer asking) has nothing left to clear. */
 export function dismissOf(r: OpsRow): { method: 'execution.dismiss'; params: { execution_id: string } } | null {
   const v = r.view
+  const info = r.task?.info
+  if (!v && info && info.attention?.level === 'needs_you' && ['failed', 'blocked', 'budget_exhausted'].includes(info.state)) return { method: 'execution.dismiss', params: { execution_id: info.execution_id } }
   if (!v || v.state !== 'failed' || v.dismissed || r.bucket !== 'needs') return null
   if (r.kind === 'job') return { method: 'execution.dismiss', params: { execution_id: r.id } }
   return r.kind === 'task' || r.kind === 'conversation' ? { method: 'execution.dismiss', params: { execution_id: v.id } } : null
+}
+
+/** Has a record closed? */
+export const isEndedRecord = (state: string): boolean => state === 'done' || state === 'failed' || state === 'abandoned'
+
+/** The `task.start` that runs an ended task again: the same brief under the same conversation. Null while it lives, for a
+ *  panel's role (its panel runs it), and where the brief is not known. A failure still asking has Retry instead. */
+export function runAgainOf(r: OpsRow, records: readonly TaskRecord[]): { brief: string; title: string; home?: string } | null {
+  if (r.kind !== 'task' || r.bucket !== 'ended' || r.panel) return null
+  const rec = r.record ?? records.find((t) => t.session === r.sessionId)
+  return rec?.objective.trim() ? { brief: rec.objective, title: r.title, home: r.task?.info?.parent_session_id || undefined } : null
 }
 
 /** The job to follow for a session: its first running job on the board. */

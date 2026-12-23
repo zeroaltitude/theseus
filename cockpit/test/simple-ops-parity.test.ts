@@ -86,8 +86,9 @@ test('a running job whose conversation is at rest is listed on its own: the coun
 test('the order j and k walk is every entry of every list once, top to bottom', () => {
   const w = workSetOf(store())
   assert.equal(new Set(w.order).size, w.order.length, 'no entry twice')
-  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.cols.scheduled.map((r) => r.id), ...w.cols.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id), ...w.cols.done.map((r) => r.id)]
+  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.cols.scheduled.map((r) => r.id), ...w.cols.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id), ...w.review.map((r) => r.id), ...w.rest.map((r) => r.id)]
   assert.deepEqual(w.order, shown)
+  for (const r of w.cols.done) assert.ok(w.order.includes(r.id) || r.clearedMs != null, `${r.id} is in a list unless it was reviewed`)
   assert.ok(w.resting.some((x) => x.session_id === 'ses_rest'), 'a conversation at rest is listed')
 })
 

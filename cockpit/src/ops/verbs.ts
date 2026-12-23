@@ -50,6 +50,8 @@ export const VERBS: readonly VerbDef[] = [
   { id: 'unlabel', label: 'Remove a label', on: ['session', 'conversation'], methods: ['content.unlabel'], posture: 'ask' },
   { id: 'retry', label: 'Retry the failed task', on: ['task'], methods: ['task.retry'], posture: 'do' },
   { id: 'dismiss', label: 'Dismiss the failure', on: ['task', 'conversation', 'job'], methods: ['execution.dismiss'], posture: 'do' },
+  { id: 'reviewed', label: 'Reviewed: clear it from every list', on: ['task', 'conversation'], methods: ['list.clear'], posture: 'do' },
+  { id: 'run_again', label: 'Run it again, as a new task', on: ['task'], methods: ['task.start'], posture: 'ask' },
   { id: 'new_task', label: 'Start a task', on: ['daemon', ...SESSIONISH], methods: ['task.start'], posture: 'do' },
   { id: 'attach', label: 'Attach to a project', on: ['task', 'conversation'], methods: ['project.attach'], posture: 'do' },
   { id: 'mode', label: 'Set the mode', on: ['session', 'conversation'], methods: ['session.mode'], posture: 'do' },
@@ -74,6 +76,7 @@ export const verbsOn = (kind: Kind): VerbDef[] => VERBS.filter((v) => v.on.inclu
 export const KEY_VERB: Readonly<Record<string, string>> = {
   approve: 'answer', decline: 'answer', choice: 'answer', grant: 'answer',
   retry: 'retry', dismiss: 'dismiss', pause: 'task_pause', stop: 'stop', stop_all: 'stop_all', cancel: 'cancel', not_this: 'not_this', cancel_wake: 'wake_cancel',
+  reviewed: 'reviewed',
   new_task: 'new_task', model_menu: 'model_sticky', mode_menu: 'mode',
   // ops-timeline (theseus-jid7t.5): the Horizon's keys on a focused mark.
   mark_snooze: 'wake_snooze', mark_pause: 'wake_pause', mark_run: 'routine_run', mark_cancel: 'wake_cancel',

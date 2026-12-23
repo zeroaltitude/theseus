@@ -10,8 +10,9 @@
 //   it): retry, dismiss or open. Under the time machine it is an execution that ended failed, blocked or out of budget.
 // The cursor is an item's key, never an index: a new item slides in where its age puts it and the cursor stays on the
 // item it was on (`keepCursor`).
-import type { ConfirmRequest, ExecutionInfo, TaskRecord, WorkView } from '@protocol'
+import type { ConfirmRequest, ExecutionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { deadlineOf } from '../lib/heldquestion.ts'
+import { fullName } from '../lib/panel.ts'
 
 export type ItemKind = 'approval' | 'budget' | 'change' | 'question' | 'failure'
 
@@ -31,12 +32,16 @@ export interface QueueItem {
   view?: WorkView
   execution?: ExecutionInfo
   proposal?: { record: TaskRecord }
+  /** The failed task, where the board holds no view of it. */
+  task?: TaskInfo
 }
 
 export interface QueueInput {
   confirms: readonly ConfirmRequest[]
   views: readonly WorkView[]
   records?: readonly TaskRecord[]
+  /** `task.list`'s tasks: a failure the board holds no view of is still one to dismiss (issue 155). */
+  tasks?: readonly TaskInfo[]
   /** Under the time machine: the executions as they stood (the board holds no views then). */
   executions?: readonly ExecutionInfo[]
   /** The time machine shows the past (`world != null`). Absent, it is guessed from the views, as before the page passed it. */
@@ -97,12 +102,20 @@ export function queueOf(q: QueueInput): QueueItem[] {
       })
     } else if ((v.kind === 'task' || v.kind === 'conversation') && FAILED_VIEW.includes(v.state) && v.attention.level === 'needs_you' && !v.dismissed) {
       out.push({
-        key: `f:${v.id}`, kind: 'failure', since: v.attention.since_ms || v.state_since_ms, owner: v.title || (v.session_id ? title(v.session_id) : v.id),
+        key: `f:${v.id}`, kind: 'failure', since: v.attention.since_ms || v.state_since_ms, owner: fullName(v) || (v.session_id ? title(v.session_id) : v.id),
         title: v.report?.reason ?? v.attention.label ?? 'it failed', sessionId: v.session_id, view: v,
       })
     }
   }
-  if (q.past ?? q.views.length === 0) {
+  const viewed = new Set(q.views.map((v) => v.id))
+  for (const t of q.past ? [] : q.tasks ?? []) {
+    if (viewed.has(t.execution_id) || !FAILED_EXEC.includes(t.state) || t.attention?.level !== 'needs_you') continue
+    out.push({
+      key: `f:${t.execution_id}`, kind: 'failure', since: t.attention.since_ms || t.updated_at_ms, owner: fullName({ title: t.title ?? `task ${t.short}`, panel: t.panel }),
+      title: t.ended_reason ?? t.attention.label ?? 'it failed', sessionId: t.task_id, task: t,
+    })
+  }
+  if (q.past ?? (q.views.length === 0 && !q.tasks?.length)) {
     for (const e of q.executions ?? []) {
       if (!FAILED_EXEC.includes(e.state)) continue
       out.push({
@@ -118,7 +131,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
  *  parent, its failed execution, its proposed record, its approval's execution or task), then its session. The Board's one work set maps each item to the first card these name (theseus-odj0m);
  *  an item no card is named by is a row of its own. */
 export function askKeysOf(i: QueueItem): string[] {
-  const keys = [i.view?.parent, i.proposal?.record.id, i.confirm?.task?.task_id, i.sessionId, i.view?.id, i.confirm?.execution_id, i.execution?.execution_id]
+  const keys = [i.view?.parent, i.proposal?.record.id, i.confirm?.task?.task_id, i.sessionId, i.view?.id, i.confirm?.execution_id, i.execution?.execution_id, i.task?.execution_id]
   return keys.filter((k): k is string => !!k)
 }
 
@@ -205,12 +218,12 @@ export function answerOf(i: QueueItem, a: Answer): { method: string; params: Rec
       return { method: 'work.answer', params: { question_id: qid, option, note: a.n === 0 ? a.note?.trim() || undefined : undefined } }
     }
     case 'retry': {
-      const exe = i.view?.id ?? i.execution?.execution_id
-      return i.kind === 'failure' && exe && (i.view?.kind ?? i.execution?.kind) === 'task'
+      const exe = i.view?.id ?? i.execution?.execution_id ?? i.task?.execution_id
+      return i.kind === 'failure' && exe && (i.view?.kind ?? i.execution?.kind ?? 'task') === 'task'
         ? { method: 'task.retry', params: { execution_id: exe }, ask: `Try ${i.owner} again? A new task starts from its brief.` } : null
     }
     case 'dismiss': {
-      const exe = i.view?.id ?? i.execution?.execution_id
+      const exe = i.view?.id ?? i.execution?.execution_id ?? i.task?.execution_id
       return i.kind === 'failure' && exe ? { method: 'execution.dismiss', params: { execution_id: exe } } : null
     }
   }

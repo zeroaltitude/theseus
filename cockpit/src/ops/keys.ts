@@ -12,6 +12,7 @@ export type Ctx = 'dock' | 'answer' | 'choice' | 'grant' | 'failure' | 'task' | 
 export type Verb =
   | 'down' | 'up' | 'left' | 'right' | 'inspect' | 'open' | 'back' | 'next' | 'prev'
   | 'approve' | 'decline' | 'choice' | 'grant' | 'retry' | 'dismiss' | 'pause' | 'stop' | 'stop_all'
+  | 'reviewed' | 'next_review'
   | 'cancel' | 'not_this' | 'cancel_wake' | 'follow' | 'new_task'
   | 'lens_graph' | 'lens_board' | 'lens_timeline' | 'home' | 'search'
   | 'fold_queue' | 'fold_inspector' | 'fold_dock' | 'keys'
@@ -63,6 +64,9 @@ export const KEYS: readonly KeyDef[] = [
   { verb: 'cancel', keys: ['c'], ctx: 'task', words: 'twice: cancel the task', act: true, twice: true },
   { verb: 'not_this', keys: ['u'], ctx: 'task', words: 'twice: not this: cancel the task, and tell Theseus not to start work like it', act: true, twice: true },
   { verb: 'cancel_wake', keys: ['x'], ctx: 'wake', words: 'on a wake: cancel it (asks), the TUI’s x', act: true },
+  // issue 156: finished work is reviewed one after another, and the one mark is the daemon's clear.
+  { verb: 'reviewed', keys: ['v'], ctx: 'card', words: 'on finished work: reviewed. It leaves every list, here, in the terminal and on Discord (a panel goes as one)', act: true },
+  { verb: 'next_review', keys: ['n'], ctx: 'page', words: 'the next finished work to review (on a question, n declines)' },
   { verb: 'new_task', keys: ['N'], ctx: 'page', words: 'new task (its home: the conversation under the cursor)', act: true },
   // ops-act (theseus-jid7t.6): the acting keys. Where the TUI and the web differ, the overlay says which wins.
   { verb: 'model_menu', keys: ['m'], ctx: 'session', words: 'the model menu: this turn only, or from now on (greyed: the floor refuses it)', act: true },
@@ -133,6 +137,8 @@ export const BUTTON_ACTS = ['answer', 'mark',
   'project_item_add', 'project_item_close',
   // issue 37: the owner's end of a project, from its panel's sheet.
   'project_close',
+  // issue 40: an ended task started again, and a task moved to a project, from its panel.
+  'run_again', 'attach',
   'bulk_pause', 'bulk_stop', 'bulk_cancel', 'bulk_rehome', 'bulk_approve', 'bulk_decline', 'bulk_attach', 'drop'] as const
 export type ButtonAct = (typeof BUTTON_ACTS)[number]
 export const ACTS: ReadonlySet<string> = new Set<string>([...KEYS.filter((k) => k.act).map((k) => k.verb), ...BUTTON_ACTS])

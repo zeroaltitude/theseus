@@ -1,9 +1,10 @@
 // What each Operations card shows, field by field (theseus-jid7t.3). The cards render these and nothing else, so the
 // parity test (test/ops-parity.test.ts) can hold every field the old pages showed to a function that makes it. Pure:
 // it imports only the protocol's types and other pure modules.
-import type { ConfirmRequest } from '@protocol'
+import type { ConfirmRequest, Started } from '@protocol'
 import { progressLine } from '../lib/progressLine.ts'
 import { ago, until, usd, when } from '../lib/figures.ts'
+import { fullName } from '../lib/panel.ts'
 import { alive, type OpsRow } from './board.ts'
 import { isEndedState } from './state.ts'
 import type { QueueItem } from './queue.ts'
@@ -72,7 +73,18 @@ export interface CardFacts {
    *  when the registry is set), and once the row is dropped (a day after the task ends, up
    *  to 30 days unread), and then no link is drawn and none is claimed. */
   links: CardLink[]
+  /** A finished task, told without being opened (issue 156). */
+  told?: ToldFacts
+  /** `started by you`, `started by an agent (claude)`; absent when the daemon does not know. */
+  startedBy?: string
 }
+
+/** The four answers of a finished card. */
+export interface ToldFacts { asked?: string; outcome: string; left?: string; changed: string }
+
+const STARTED: Readonly<Record<Started['by'], string>> = { owner: 'started by you', conversation: 'started by a conversation', theseus: 'started by Theseus', agent: 'started by an agent' }
+/** `theseus_protocol::work::card::Started::words`. */
+export const startedWords = (s: Started): string => (s.by === 'agent' && s.name ? `${STARTED.agent} (${s.name})` : STARTED[s.by])
 
 export interface CardLink { label: string; href: string; title: string; external?: boolean }
 
@@ -107,7 +119,7 @@ export function cardFacts(r: OpsRow, now: number): CardFacts {
   return {
     pill: r.paused ? '⏸ paused' : r.state ?? '—',
     paused: r.paused,
-    title: r.title,
+    title: fullName(r),
     href: r.sessionId ? `/session/${r.sessionId}` : undefined,
     place: r.place,
     placeTip: r.task?.target ?? r.place,
@@ -127,6 +139,8 @@ export function cardFacts(r: OpsRow, now: number): CardFacts {
     question: r.column === 'needs' && q ? `${q.prompt}${q.choices?.length ? ` · ${q.choices.join(' · ')}` : ''}` : undefined,
     due: r.dueMs != null ? `due ${when(r.dueMs, now)}${r.dueMs > now ? `, ${until(r.dueMs, now)}` : ''}` : undefined,
     links: linksOf(r, living),
+    told: done && r.card ? { asked: r.card.asked, outcome: r.card.outcome, left: r.card.left, changed: r.card.changed } : undefined,
+    startedBy: r.started && startedWords(r.started),
   }
 }
 
@@ -154,7 +168,7 @@ export function waitingFacts(r: OpsRow, now: number): WaitingFacts {
     : pending > 0 ? `${pending} ${pending === 1 ? 'question' : 'questions'} pending, none in the list`
     : r.view?.attention.label ?? r.state ?? 'it waits for you'
   const since = r.view?.attention.since_ms || r.task?.info?.attention?.since_ms || r.activityMs
-  return { key: r.id, glyph: '●', kind: rec === 'blocked' ? 'blocked' : 'waiting', title: r.title, why, age: ago(since, now), href: r.sessionId ? `/session/${r.sessionId}` : undefined }
+  return { key: r.id, glyph: '●', kind: rec === 'blocked' ? 'blocked' : 'waiting', title: fullName(r), why, age: ago(since, now), href: r.sessionId ? `/session/${r.sessionId}` : undefined }
 }
 
 /** A Coming up row's two times: when it is (`20:00`, `tomorrow 08:00`) and how far off (`in 2h 46m`). */

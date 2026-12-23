@@ -10,7 +10,8 @@ import { short, usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
 import { progressLine } from '@/lib/progressLine'
 import { Btn, Pill, StatePill } from '@/components/ui'
-import { joinable, panelRole, type TaskContext } from '@/lib/taskpage'
+import { joinable, type TaskContext } from '@/lib/taskpage'
+import { named } from '@/lib/panel'
 
 export function TaskHeader({ s, task, view, parentTitle, lastTurn, tabs = [] }: { s: SessionInfo; task: TaskContext; view?: WorkView; parentTitle?: string; lastTurn?: string; tabs?: WorkView[] }) {
   const [busy, setBusy] = useState(false)
@@ -52,16 +53,15 @@ export function TaskHeader({ s, task, view, parentTitle, lastTurn, tabs = [] }: 
 /** A panel's roles, one tab each (issue 148): each tab is that role's own task page, with its live stream; the one
  *  shown is marked. Messages between roles show in both: the sender's `task_message` call, the receiver's message. */
 function PanelTabs({ tabs, here }: { tabs: WorkView[]; here: string }) {
-  const panel = panelRole(tabs[0]?.title ?? '')?.panel
+  const panel = tabs[0] && named(tabs[0]).panel
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px]" data-testid="panel-tabs">
       <span className="text-ink-dim">⧉ {panel}</span>
       {tabs.map((t) => {
-        const r = panelRole(t.title)
         const on = t.session_id === here
         return (
           <Link key={t.id} to={`/session/${t.session_id}`} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ring-1 ${on ? 'text-ink ring-live' : 'text-ink-dim ring-line hover:text-ink'}`}>
-            {r?.role ?? t.title} <span className="num text-[11px]">r{r?.round}</span> <StatePill state={t.state} />
+            {named(t).lead} <StatePill state={t.state} />
           </Link>
         )
       })}
