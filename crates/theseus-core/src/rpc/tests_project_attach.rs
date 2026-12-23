@@ -610,6 +610,32 @@ async fn an_attach_beside_a_move_to_others_finds_the_new_place() {
     assert_eq!(of(&r, &task), None);
 }
 
+/// A task that was put in a project before there was a mark of it keeps its report private too, once it is taken out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_attached_before_the_mark_keeps_its_report_private() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let sid = session(&r.core);
+    let quay = shared(&r);
+    let task = running(&r, &sid).await;
+    r.core
+        .store
+        .update_session(&task, |s| {
+            s.project = Some(old.clone());
+            Ok(vec![])
+        })
+        .unwrap();
+    let cli = who(Surface::Cli, None, None);
+    change(&r, &task, (&old, "none"), cli.clone()).unwrap();
+    let to = |home: &str| serde_json::from_value(json!({"task": task, "home": home})).unwrap();
+    let e = r.core.task_rehome(&to(&quay), &cli).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("was shown one of your projects"),
+        "{e:#}"
+    );
+    r.core.task_rehome(&to(&sid), &cli).unwrap();
+}
+
 /// A run that hangs under a plan is shown its place in it, attached or not: that is where it was started. One whose
 /// words go to others is not.
 #[tokio::test(flavor = "multi_thread")]

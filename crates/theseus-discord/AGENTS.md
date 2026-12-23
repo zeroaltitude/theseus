@@ -542,7 +542,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     harness's header cut off), and a failed one's refusal is a refusal; on a task that is still going it is taken and does
     nothing. 👀 no call to the core: `follow_in_dm` opens the owner's DM and starts a Follow mirror of the task there
     (`follow`). 📌 `project.create` (the task's title, its brief as the objective) then `Core::project_pin` of the task's
-    conversation; a task already in a project is refused with `📌 It is in project …`. 👎 `task.not_this`, only on a
+    conversation; one already in a project is refused with `📌 It is in project …`. 👎 `task.not_this`, only on a
     self-started task: see the next entry, which this one does not repeat.
   - **The order `on_reaction` tries its readers in** (`runtime/route.rs`): (1) the bot's own reaction, ignored; (2)
     `task_reaction` (this module), whose `true` ends it; (3) a reply's turn (`Shared.replies`), without which nothing is left;

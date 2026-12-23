@@ -367,7 +367,8 @@ impl Core {
             NewRecord::json(kinds::SESSION, Some(&r.session_id), r)?,
             fact::row(&changed, Some(&r.session_id), None)?,
         ];
-        if to.is_some() && r.task.is_some() {
+        // Of the one it leaves too: an attachment of before the mark has none.
+        if r.task.is_some() {
             let key = format!("{CARRIED}{}", r.session_id);
             frame.push(NewRecord::json(kinds::META, Some(&key), &true)?);
         }
