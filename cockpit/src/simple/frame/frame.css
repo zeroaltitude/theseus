@@ -236,7 +236,6 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-newest { display: flex; flex-direction: column; height: 100%; overflow: auto; }
 .sf-newest > * { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; padding: 6px 8px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink-faint); }
 .sf-newest > a:hover { background: color-mix(in srgb, var(--color-ink) 4.5%, transparent); }
-.sf-newest i { width: 7px; height: 7px; border-radius: 9px; flex: none; }
 .sf-newest b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; color: var(--color-ink); }
 .sf-newest em { font-style: normal; color: var(--color-fault); }
 .sf-newest .num, .sf-newest time { flex: none; min-width: 52px; text-align: right; }

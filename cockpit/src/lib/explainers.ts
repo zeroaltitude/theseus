@@ -37,7 +37,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'An empty stretch when work was due means something was held or waiting. A busy one beside a cheap one on the spend chart means many small turns.'),
   'simple.telemetry.newest': e(
     'List the turns that ended last, so you can open the one you are wondering about.',
-    'One row is one turn, the newest first: a dot for how it ended (it says failed when it did), the conversation or task it was in, the model that answered, how long it took, what it cost and how long ago it ended. Press a row to see that turn whole. The table view has the exact times.',
+    'One row is one turn, the newest first: a tile that says whether it was in a conversation or in a run of some work, that one\u2019s name (and \u201cfailed\u201d when the turn did), the model that answered, how long it took, what it cost and how long ago it ended. Press a row to see that turn whole. The table view has the exact times.',
     'Numbers above say that something was slow or costly; this is the way to the turn that was.'),
   'simple.telemetry.latency': e(
     'Show how long each model takes to answer, so a slow model is noticed.',

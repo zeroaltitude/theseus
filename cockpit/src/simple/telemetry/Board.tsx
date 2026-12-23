@@ -9,6 +9,7 @@ import { Link, useSearchParams } from 'react-router'
 import { AlertTriangle, ChartColumn, Clock, Coins, Cpu, Gauge, ListEnd, Rocket } from 'lucide-react'
 import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
+import { KindTile } from '@/components/KindTile'
 import { Segmented } from '@/components/ui'
 import { providerCalls } from '@/lib/derive'
 import { ago, bytes, ms, pct, stamp, tokens, uptime, usd } from '@/lib/format'
@@ -58,6 +59,7 @@ export default function TelemetryBoard() {
   const headroom = useMemo(() => headroomOf(calls), [calls])
   const spend = useMemo(() => spendOf(calls, callsIn, now), [calls, callsIn, now])
   const hours = useMemo(() => hoursOf(calls, rows, now), [calls, rows, now])
+  const runs = useMemo(() => new Set((sl?.sessions ?? []).filter((s) => s.kind === 'task').map((s) => s.session_id)), [sl])
   const newest = useMemo(() => newestTurns(rows), [rows])
   const machine = useMemo(() => machineOf(h, { bytes, uptime }), [h])
 
@@ -81,7 +83,7 @@ export default function TelemetryBoard() {
         <HeadroomPane rows={headroom} now={now} />
         <MachinePane facts={machine} />
         <HoursPane id="t-hours-turns" what="turns" hours={hours} className="sf-double-extra" />
-        <NewestPane turns={newest} title={title} now={now} className="sf-double-extra" />
+        <NewestPane turns={newest} title={title} runs={runs} now={now} className="sf-double-extra" />
       </div>
     </div>
   )
@@ -282,7 +284,7 @@ function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 
 
 // ---------------------------------------------------------------- the newest turns
 
-function NewestPane({ turns, title, now, className }: { turns: NewestTurn[]; title: (sid: string | null | undefined) => string; now: number; className?: string }) {
+function NewestPane({ turns, title, runs, now, className }: { turns: NewestTurn[]; /** the sessions that are runs; the others are conversations */ runs: ReadonlySet<string>; title: (sid: string | null | undefined) => string; now: number; className?: string }) {
   const table: TableSpec<NewestTurn> = {
     caption: 'the newest turns, whole', rows: turns, rowKey: (r) => r.id,
     columns: [
@@ -298,7 +300,7 @@ function NewestPane({ turns, title, now, className }: { turns: NewestTurn[]; tit
     <ChartPanel id="t-newest" help="simple.telemetry.newest" title="The newest turns" icon={<ListEnd size={13} />} className={className} height={230} table={table} empty={turns.length ? undefined : 'no turn has ended yet'}>
       <div className="sf-newest">
         {turns.map((t) => {
-          const body = <><i style={{ background: `var(--color-${t.failed ? 'fault' : 'ok'})` }} /><b title={title(t.session)}>{title(t.session)}</b>{t.failed && <em>failed</em>}<span className="sf-newest-m">{t.model}</span><span className="num">{ms(t.took)}</span><span className="num">{usd(t.cost, 2)}</span><time>{ago(t.at, now)}</time></>
+          const body = <><KindTile kind={t.session && runs.has(t.session) ? 'run' : 'conversation'} /><b title={title(t.session)}>{title(t.session)}</b>{t.failed && <em>failed</em>}<span className="sf-newest-m">{t.model}</span><span className="num">{ms(t.took)}</span><span className="num">{usd(t.cost, 2)}</span><time>{ago(t.at, now)}</time></>
           return t.session ? <Link key={t.id} to={`/session/${t.session}/turn/${t.id}`}>{body}</Link> : <div key={t.id}>{body}</div>
         })}
       </div>

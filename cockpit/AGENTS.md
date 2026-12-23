@@ -9,10 +9,10 @@ build.
 ## What's here
 
 - `src/simple/`: **the simple pages, the front door** (GitHub issue 17; the owner's ask of 2026-11-14). `/` is Ops
-  and four more sections sit beside it under one top bar: `/bench`, `/telemetry`, `/config`, `/memories`. The Ship and
+  and five more sections sit beside it under one top bar: `/work`, `/bench`, `/telemetry`, `/config`, `/memories`. The Ship and
   every instrument page keep their addresses and their brass frame (`components/Shell.tsx`), one link away under
   "Creative takes". The two frames are two layout routes in `main.tsx`; a page belongs to exactly one.
-  - `Shell.tsx` is the frame: the coin and wordmark (the way home), the five sections, the Ship's link, the
+  - `Shell.tsx` is the frame: the coin and wordmark (the way home), the six sections, the Ship's link, the
     connection's dot and the look. While it is mounted <html> wears `simple`, and it returns the time machine to now:
     these pages show the present only.
   - `simple.css` is the plain look, by night and by day: it re-points the theme's tokens under `html.simple:root`
@@ -57,7 +57,7 @@ build.
 
 - **Telemetry board and Configuration map** (issue 17, step 5; `simple/telemetry/`, `simple/config/`). Telemetry's first tab is
   `Board.tsx`: six `ChartPanel`s (running, failures, latency, headroom, spend, the machine), each with its "?" and its table view,
-  whose numbers are `board.ts`'s reading of `health`, the lists and the ledger's provider calls (tested in
+  and the last day by the hour and the newest turns, whose numbers are `board.ts`'s reading of `health`, the lists and the ledger's provider calls (tested in
   `test/simple-telemetry.test.ts`); the Ship's pages stay behind it as tabs. Configuration's first tab is `Settings.tsx`, over
   the inventory `settings.ts`: LIVE (a control a tab or link away), FIXED (the configuration file's sections, read only at
   start) and CLI_ONLY (changeable live, but the daemon answers only its own command line: Google's four methods).
@@ -526,3 +526,11 @@ Inspector, so both Operations pages draw the one component.
   queries): put them in a column, never give them one.
 - `workSetOf` holds `groups` and `review`. The one mark of having reviewed is `list.clear` (`ops/review.ts`): never add a second.
 - A failure is listed from the board's view, else from `task.list`'s row, so it can always be dismissed.
+
+## The frame, the Work page and the kinds (issues 157, 158): `docs/design/web-frame.md`
+
+- **No page has a width of its own.** `simple/frame/arrange.ts` turns the frame's own box into one of five arrangements (`data-arr`), `frame.css` lays each page's `Columns`/`Col` out from it, and what is inside a column
+  answers to the column (`@container col`). A new page: a `data-page`, a rule for each arrangement, a row in `test/stand-in/pages.ts`.
+- **`simple/Work.tsx` only reads**: `project.list`, `project.show` (the chosen one), `task.list`, `work.watch`. `simple/work/model.ts` joins them and says what it cannot know. Never add an act to it: acts are on Ops.
+- **`lib/kinds.ts` is the one table of kinds** (project, task, subtask, run, panel, ...): word, shape, colour. A row leads with `KindTile`; its state keeps its own circle and word (`State`). No kind's colour may be near a state's.
+- **Look at your change**: `npm run build && npm run look` (pictures at eleven sizes, made-up data, no daemon), `npm run look -- --serve 7476` to open it. `test/simple-pages.test.ts` measures them in Chrome.

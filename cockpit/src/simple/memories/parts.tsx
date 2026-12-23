@@ -6,6 +6,8 @@ import { Link } from 'react-router'
 import type { ImportSessionsResult, ImportedEpisode, OntologyListResult, SessionListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { short } from '@/lib/format'
+import { KindTile } from '@/components/KindTile'
+import type { Kind } from '@/lib/kinds'
 import { Empty, Pill } from '@/components/ui'
 import { namedParams, sensitivityWords, when } from '@/lib/explorer'
 import { SHOWN, episodeHere, sessionHref } from './find'
@@ -16,9 +18,10 @@ export function useCategories() {
 }
 
 /** A row that is a link: what it is, one line under it, and something at its right. */
-export function LinkRow({ to, current, title, sub, aside }: { to: string; current?: boolean; title: ReactNode; sub?: ReactNode; aside?: ReactNode }) {
+export function LinkRow({ to, current, kind, title, sub, aside }: { to: string; /** the kind of work it is, when it is work */ kind?: Kind; current?: boolean; title: ReactNode; sub?: ReactNode; aside?: ReactNode }) {
   return (
     <Link to={to} aria-current={current ? 'true' : undefined} className="simple-row">
+      {kind && <KindTile kind={kind} />}
       <span className="min-w-0 flex-1">
         <span className="simple-row-title block truncate">{title}</span>
         {sub ? <span className="simple-row-sub block truncate">{sub}</span> : null}
@@ -57,7 +60,7 @@ export function Conversations({ imported, native, total }: { imported: string[];
       {shownNative.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-1">Conversations with Theseus</div>}
       {shownNative.map((id) => {
         const s = own.get(id)
-        return <LinkRow key={id} to={sessionHref(id)} title={s?.title ?? s?.label ?? `session ${short(id)}`} sub={s ? `${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}` : 'a session'} />
+        return <LinkRow key={id} to={sessionHref(id)} kind={s?.kind === 'task' ? 'run' : 'conversation'} title={s?.title ?? s?.label ?? `session ${short(id)}`} sub={s ? `${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}` : 'a session'} />
       })}
       {shownImported.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">From imported history</div>}
       {error ? <div className="px-3 py-2 text-[12px] text-fault">Theseus could not read these: {(error as Error).message}</div>

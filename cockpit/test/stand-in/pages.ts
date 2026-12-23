@@ -14,6 +14,9 @@ export const PAGES: Record<string, string> = {
   'memories-topic': '/memories?v=topics&sel=cat_t1',
 }
 
+/** Ops, which joins `PAGES` with its own arrangements. */
+export const OPS: Record<string, string> = { ops: '/', 'ops-open': '/?sel=ses_typeface' }
+
 /** The pages' other tabs, the Ship's own views: they need a daemon's answers (`npm run look -- --daemon SOCKET`). */
 export const TABS: Record<string, string> = Object.fromEntries([
   ...['now', 'spend', 'budgets', 'system', 'safety', 'judgment', 'ledger'].map((v) => [`telemetry-${v}`, `/telemetry?v=${v}`]),
