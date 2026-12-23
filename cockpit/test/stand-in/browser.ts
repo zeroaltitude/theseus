@@ -109,6 +109,11 @@ export class Browser {
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text })
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key })
   }
+  /** The key that presses a button. */
+  async enter() {
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  }
   async click(selector: string) {
     const at = await this.eval<{ x: number; y: number } | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
     if (!at) throw new Error(`nothing to click: ${selector}`)

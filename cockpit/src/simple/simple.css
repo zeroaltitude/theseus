@@ -202,6 +202,10 @@ html.simple:root .wordmark {
 
 /* A number that says where things stand. */
 .simple-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; text-align: left; border-radius: 10px; transition: background-color 120ms; }
+/* A number that opens what it counts says so; one that opens nothing has no line under its name. */
+button.simple-stat { cursor: pointer; }
+button.simple-stat .simple-stat-l { text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; transition: color 120ms, text-decoration-color 120ms; }
+button.simple-stat:hover .simple-stat-l { color: var(--color-ink); text-decoration-color: currentColor; }
 button.simple-stat:hover { background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
 .simple-stat-n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 600; line-height: 1.1; color: var(--color-ink); }
 .simple-stat-l { font-size: 12px; color: var(--color-ink-faint); }

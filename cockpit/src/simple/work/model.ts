@@ -210,12 +210,17 @@ export function looseOf(b: Book, records: readonly TaskRecord[], apart: readonly
   return b.entries.filter((e) => !e.project && !under(e.record)).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs)
 }
 
+/** The first moment of the last seven days: today and the six before it, by the clock on the wall. The number at the top of
+ *  the page and the headings of the list it opens are both counted from here. */
+export function weekFrom(now: number): number { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 6).getTime() }
+export const lastWeek = (list: readonly Entry[], now: number): Entry[] => list.filter((e) => overAt(e).at >= weekFrom(now))
+
 /** The days finished work is told by. */
 export interface Span { label: string; entries: Entry[] }
 export function byDay(list: readonly Entry[], now: number): Span[] {
   const d = new Date(now)
   const day = (back: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime()
-  const edges: Array<[string, number]> = [['Today', day(0)], ['Yesterday', day(1)], ['The last seven days', day(6)], ['Earlier', -Infinity]]
+  const edges: Array<[string, number]> = [['Today', day(0)], ['Yesterday', day(1)], ['Earlier this week', weekFrom(now)], ['Before that', -Infinity]]
   const out: Span[] = edges.map(([label]) => ({ label, entries: [] }))
   for (const e of list) out[edges.findIndex(([, from]) => overAt(e).at >= from)].entries.push(e)
   return out.filter((s) => s.entries.length > 0)

@@ -1,7 +1,7 @@
 // The Work page's first column: the search, three ways to look across every project, and the projects. It lies on the
 // page's own ground, with no card round it, so that what is open is what is bright.
 import { useState, type Ref } from 'react'
-import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, Search, X, type LucideIcon } from 'lucide-react'
+import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleDot, Search, X, type LucideIcon } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
@@ -9,9 +9,10 @@ import { Panel } from '@/components/ui'
 import { dayWords } from './model'
 import { ProjectRing } from './parts'
 
-export type View = 'finished' | 'waiting' | 'loose'
+export type View = 'finished' | 'waiting' | 'working' | 'loose'
 export const VIEWS: Readonly<Record<View, { label: string; Icon: LucideIcon; tone: string }>> = {
   waiting: { label: 'Waiting for you', Icon: CircleAlert, tone: 'wait' },
+  working: { label: 'Working', Icon: CircleDot, tone: 'live' },
   finished: { label: 'Finished', Icon: CircleCheck, tone: 'ok' },
   loose: { label: 'In no project', Icon: CircleDashed, tone: 'idle' },
 }

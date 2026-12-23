@@ -205,7 +205,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A run\u2019s report makes most sense beside the work around it. This column saves going back and forth to see it.'),
   'simple.work.projects': k(
     'Find any work Theseus holds, and choose the project to look at.',
-    'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are three lists across every project, each with how many it holds. A project is one row: the ring round its tile is how much of it is done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its runs are still going. Closed projects are behind their own line.',
+    'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are four lists across every project, each with how many it holds. A project is one row: the ring round its tile is how much of it is done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its runs are still going. Closed projects are behind their own line.',
     'It is the way in. An amber date is a promise that has slipped: move the date or the work. This page changes nothing, so looking around is always safe.'),
   'simple.work.project': k(
     'Show one project whole: what it is for, when its next date is, how far it has come and what hangs in it.',
@@ -216,7 +216,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'First it says what kind of thing it is and what it belongs to, then how it stands and when it last changed: \u201cended\u201d only where Theseus has the end time, else \u201clast update\u201d. Finished work says what was asked, what came of it, what is left for you and what it changed. Below are the panel it belongs to, what it comes after, what done means, what it is for, and the evidence on its record. Who started it is said only when Theseus knows. On a very wide screen, something you open from here stands beside it.',
     'It should be enough to judge the work without reading its conversation. To act on it, open it on Ops; to read every word, open its session.'),
   'simple.work.list': k(
-    'Look across every project at once: what is finished, what waits for you, what belongs to no project, or what a search found.',
+    'Look across every project at once: what waits for you, what works, what is finished, what belongs to no project, or what a search found.',
     'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest.',
     'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
   'simple.work.feed': k(

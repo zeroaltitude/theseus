@@ -7,6 +7,8 @@ export const PAGES: Record<string, string> = {
   'work-beside': '/work?p=tsk_tide&sel=tsk_frameit&beside=ses_paper',
   'work-finished': '/work?view=finished',
   'work-project': '/work?p=tsk_birds',
+  'work-working': '/work?view=working',
+  'work-week': '/work?view=finished&week=1',
   session: '/session/ses_talk1',
   'session-role': '/session/ses_revi02',
   telemetry: '/telemetry',

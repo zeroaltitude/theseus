@@ -18,20 +18,19 @@ import { Panel } from '@/components/ui'
 import { Page, Stat } from './kit'
 import { Col, Columns } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
-import { bookOf, finishedOf, isReviewed, looseOf, overAt, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
+import { bookOf, finishedOf, isReviewed, lastWeek, looseOf, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
 import { opsHref } from './work/ops'
-import { Feed, Finished, Found, Listed } from './work/Lists'
+import { Feed, Finished, Found, Listed, Working } from './work/Lists'
 import { Empty } from './work/parts'
 import './work/work.css'
 
 const NONE: never[] = []
 const ALL = { all: true }
-const WEEK = 7 * 86_400_000
-type Place = Partial<Record<'p' | 'view' | 'sel' | 'beside', string | null>>
+type Place = Partial<Record<'p' | 'view' | 'week' | 'sel' | 'beside', string | null>>
 
 export default function SimpleWork() {
   const [params, setParams] = useSearchParams()
@@ -70,12 +69,13 @@ export default function SimpleWork() {
   const found = useMemo(() => searchBook(book, projects, words), [book, projects, words])
   const finished = useMemo(() => finishedOf(book), [book])
   const waiting = useMemo(() => waitingOf(book), [book])
-  const working = useMemo(() => workingOf(book), [book])
+  // A panel is one line, by its role at work: here, behind the number at the top, and across every project.
+  const working = useMemo(() => panelsOnce(workingOf(book), book), [book])
   const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
-  const lately = once.filter((e) => overAt(e).at > now - WEEK).length
-  const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'loose' ? loose : null
+  const lately = useMemo(() => lastWeek(once, now).length, [once, now])
+  const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'working' ? working : view === 'loose' ? loose : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
   const picked = params.get('sel')
@@ -87,11 +87,11 @@ export default function SimpleWork() {
   const besideId = two ? params.get('beside') : null
   const b = besideId && besideId !== e?.id ? book.byId.get(besideId) ?? book.byRecord.get(besideId) : undefined
   const pick = useCallback((id: string) => go({ sel: id }), [go])
-  const onProject = (id: string) => { setQ(''); go({ p: id, view: null, sel: null, beside: null }) }
-  const onView = (v: View) => { setQ(''); go({ view: v, p: null, sel: null, beside: null }) }
+  const onProject = (id: string) => { setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
+  const onView = (v: View, week = false) => { setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
   // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
   const level = picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
-  const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, sel: null, beside: null }) } }
+  const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) } }
 
   const place = useRef({ picked, back })
   useEffect(() => { place.current = { picked, back } })
@@ -131,8 +131,8 @@ export default function SimpleWork() {
     <Page fill title="Work" sub="Every project, what hangs in it and what came of it. This page only shows; acting is on Ops."
       stats={<>
         <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
-        <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} title="runs at work now, in any project" />
-        <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished')} title="by their end where Theseus gives one, else by their last update" />
+        <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} onClick={() => onView('working')} title="what works now, in any project; a panel counts once" />
+        <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished', true)} title="today and the six days before it, by their end where Theseus gives one, else by their last update" />
       </>}
       level={level}>
       {old && <div role="status" className="sf-say">Not connected to Theseus. This is what was read at {clock(Math.max(tl.dataUpdatedAt, pl.dataUpdatedAt))}; the page reads again by itself when it is back.</div>}
@@ -140,11 +140,12 @@ export default function SimpleWork() {
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
       <Columns page="work" level={level} className={b && more ? 'has-beside' : undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} counts={{ finished: unmarked.length, waiting: waiting.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
+          <Rail projects={projects} counts={{ finished: unmarked.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={setQ} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} />
-            : view === 'finished' ? <Finished list={finished} {...common} />
+            : view === 'finished' ? <Finished list={finished} week={params.get('week') === '1'} onWeek={(on) => go({ week: on ? '1' : null })} {...common} />
+            : view === 'working' ? <Working list={working} {...common} />
             : view ? <Listed view={view} list={view === 'waiting' ? waiting : loose} {...common} />
             : show ? <Outline key={show.project.id} show={show} book={book} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={pick} onBack={back} />
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}

@@ -160,6 +160,53 @@ test('what is typed into a form of Configuration is still there after the window
   assert.ok(s.asked.every((a) => !/^project\.(create|trust|untrust)$/.test(a.method)), 'and nothing was sent')
 })
 
+test('every number on Work opens a list that holds as many, by pointer and by keyboard', { skip }, async () => {
+  await b.size(1920, 1080)
+  const number = (i: number) => b.eval<number>(`Number(document.querySelectorAll('.sf-stats .simple-stat-n')[${i}].textContent)`)
+  const lines = (q: string) => b.eval<number>(`document.querySelectorAll('[data-col="main"] ${q}').length`)
+  for (const by of ['pointer', 'keyboard']) {
+    for (const [i, q] of [[0, '.wk-line'], [1, '.wk-line'], [2, '.wk-card']] as const) {
+      await b.go(url('/work'), '[data-col="main"] [data-id]')
+      const n = await number(i)
+      if (by === 'pointer') await b.click(`.sf-stats > :nth-child(${i + 1})`)
+      else { await b.eval(`document.querySelectorAll('.sf-stats > button')[${i}].focus()`); await b.enter() }
+      await b.until(`location.search.includes('view=${['waiting', 'working', 'finished'][i]}')`)
+      await b.settle(60)
+      if (i < 2) assert.equal(await lines(q), n, `${by}: ${i}`)
+      else {
+        assert.equal(await b.eval<number>('Number(document.querySelector(".wk-when").dataset.count)'), n, 'the week’s heading')
+        const before = await b.eval<number>('(() => { const old = [...document.querySelectorAll(".wk-when")].find((h) => h.textContent.startsWith("Before")); return [...document.querySelectorAll(".wk-card")].filter((c) => !old || old.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING).length })()')
+        assert.equal(before, n, 'as many cards before the older ones')
+      }
+    }
+  }
+  // The first column's numbers too.
+  for (const i of [1, 2, 3, 4]) {
+    await b.click(`.wk-views button:nth-child(${i})`)
+    await b.settle(60)
+    const n = await b.eval<number>(`Number(document.querySelector('.wk-views button:nth-child(${i}) .wk-n').textContent)`)
+    assert.equal(await b.eval<number>('Number(document.querySelector("[data-col=main] .panel-title .num").textContent)'), n)
+  }
+})
+
+test('a line of the Working list that ends shows how it ended for a moment, and then goes', { skip }, async () => {
+  const w = made(Date.now())
+  const live = await standIn(DIST, answersOf(w))
+  try {
+    await b.size(1920, 1080)
+    await b.go(`http://127.0.0.1:${live.port}/work?view=working`, '[data-id="ses_loads"]')
+    const t = w.tasks.find((x) => x.task_id === 'ses_loads')!
+    const v = w.views.find((x) => x.session_id === 'ses_loads')!
+    Object.assign(t, { state: 'complete' })
+    Object.assign(v, { state: 'done', ended_at_ms: Date.now(), at_ms: Date.now(), position: 9000, doing: undefined, report: { outcome: 'done', first_line: 'The third circuit carries most.' }, attention: { level: 'ready', label: 'done', since_ms: Date.now() } })
+    live.push('work.changed', { position: 9000, at_ms: Date.now(), views: [v] })
+    live.push('task.changed', {})
+    await b.until('document.querySelector("[data-id=ses_loads]")?.innerText.includes("The third circuit carries most.")')
+    assert.match(await b.eval<string>('document.querySelector("[data-id=ses_loads]").innerText'), /Done/)
+    await b.until('!document.querySelector("[data-id=ses_loads]")', 14_000)
+  } finally { await live.close() }
+})
+
 test('when all that finished is marked reviewed the page says that, and not that nothing finished', { skip }, async () => {
   const w = made(Date.now())
   for (const t of w.tasks) if (['complete', 'failed', 'cancelled'].includes(t.state)) t.cleared_at_ms = Date.now()

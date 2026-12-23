@@ -1,15 +1,15 @@
 // The Work page's second column when it is not a project: the finished work as cards that answer without being opened,
 // what waits for the owner, the work in no project, and what a search found. And the last column of a very wide screen.
-import { useMemo, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, CircleCheck, Search } from 'lucide-react'
 import type { ProjectInfo } from '@protocol'
-import { cn, monthDay } from '@/lib/format'
+import { clock, cn, monthDay, span } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
 import { usePref } from '@/lib/usePref'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, CHANGE, datesOf, dayWords, isOver, isReviewed, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
+import { byDay, CHANGE, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
 import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
@@ -30,21 +30,28 @@ function Shell({ onBack, icon, title, n, extra, children }: { onBack: () => void
 
 /** Finished work, by the day it ended or was last touched. What the daemon has marked reviewed can be left out; of the
  *  rest the page claims nothing. */
-export function Finished({ list, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
+export function Finished({ list, week, onWeek, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[]; /** opened from the number of what finished in seven days: all of those are drawn, marked reviewed or not */ week: boolean; onWeek: (on: boolean) => void }) {
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
   const all = useMemo(() => panelsOnce(list, book), [list, book])
   const marked = all.filter((e) => isReviewed(e, book)).length
-  const shown = hide === 'yes' ? all.filter((e) => !isReviewed(e, book)) : all
+  const hidden = hide === 'yes' && !week
+  const shown = hidden ? all.filter((e) => !isReviewed(e, book)) : all
+  const recent = lastWeek(shown, now).length
   const spans = byDay(shown, now)
   return (
     <Shell onBack={onBack} icon={<CircleCheck size={14} />} title="Finished" n={shown.length}
-      extra={marked > 0 && <button type="button" className="wk-toggle" aria-pressed={hide === 'no'} onClick={() => setHide(hide === 'yes' ? 'no' : 'yes')} title="Marked on Ops, in the terminal or on Discord">{hide === 'yes' ? `Show ${marked} marked reviewed` : 'Hide those marked reviewed'}</button>}>
+      extra={marked > 0 && <button type="button" className="wk-toggle" aria-pressed={!hidden} onClick={() => { setHide(hidden ? 'no' : 'yes'); onWeek(false) }} title="Marked on Ops, in the terminal or on Discord">{hidden ? `Show ${marked} marked reviewed` : 'Hide those marked reviewed'}</button>}>
       {!shown.length && <Empty icon={CircleCheck}>{list.length ? 'Everything finished is marked reviewed.' : 'Nothing has finished yet.'}</Empty>}
+      {(recent > 0 || (week && shown.length > 0)) && <h2 className="wk-when" data-count={recent}>Finished in the last 7 days <span className="num">{recent}</span></h2>}
+      {week && recent === 0 && shown.length > 0 && <p className="wk-quiet !px-[18px]">Nothing finished in these days.</p>}
       {spans.map((s) => (
-        <section key={s.label} className="wk-span" aria-label={s.label}>
-          <h3 className="simple-eyebrow">{s.label} <span className="num">{s.entries.length}</span></h3>
-          <div className="wk-cards"><More list={s.entries} first={24} what="more finished" draw={(e) => <Card key={e.id} e={e} panel={book.panelOf.get(e.id)} at={where(e, projects)} now={now} current={holds(e, book, sel)} onPick={onPick} />} /></div>
+        <Fragment key={s.label}>
+        {s.label === 'Before that' && <h2 className="wk-when" data-count={s.entries.length}>Before that <span className="num">{s.entries.length}</span></h2>}
+        <section className="wk-span" aria-label={s.label}>
+          {s.label !== 'Before that' && <h3 className="simple-eyebrow">{s.label} <span className="num">{s.entries.length}</span></h3>}
+          <div className="wk-cards"><More list={s.entries} first={s.label === 'Before that' ? 24 : 200} what="more finished" draw={(e) => <Card key={e.id} e={e} panel={book.panelOf.get(e.id)} at={where(e, projects)} now={now} current={holds(e, book, sel)} onPick={onPick} />} /></div>
         </section>
+        </Fragment>
       ))}
     </Shell>
   )
@@ -64,7 +71,7 @@ function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf
 }
 
 /** One line a piece of work, for the lists that lead on. */
-export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it stands for this panel, whole */ whole?: PanelOf; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
+export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; /** say when it began, not when it last changed */ since?: boolean; /** it stands for this panel, whole */ whole?: PanelOf; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
   const panel = panelName(e)
   return (
     <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(whole ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
@@ -73,14 +80,51 @@ export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it 
         <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
         {e.line && <span className="wk-line-s">{e.line}</span>}
         {e.change && e.line !== CHANGE && <span className="wk-line-s text-wait">{CHANGE}</span>}
-        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span><When e={e} now={now} />{at && `, ${at}`}</span></span>
+        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}{at && `, ${at}`}</span></span>
       </span>
       <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />
     </button>
   )
 }
 
-export function Listed({ view, list, projects, now, sel, onPick, onBack }: Common & { view: Exclude<View, 'finished'>; list: readonly Entry[] }) {
+/** How long a line that ended stays in the Working list, with what it came to. */
+const LINGER = 9000
+
+/** The lines, with those that have just ended still in their place for a moment: a run that finishes is seen to finish. */
+function useLeaving(list: readonly Entry[], book: Book): Entry[] {
+  const [held, setHeld] = useState<ReadonlyArray<{ id: string; after: string | null }>>([])
+  const was = useRef<readonly Entry[]>(list)
+  const timers = useRef<Array<ReturnType<typeof setTimeout>>>([])
+  useEffect(() => {
+    const ids = new Set(list.map((e) => e.id))
+    const before = was.current
+    const left = before.flatMap((e, i) => (!ids.has(e.id) && isOver(book.byId.get(e.id)?.stand ?? 'open') ? [{ id: e.id, after: before[i - 1]?.id ?? null }] : []))
+    was.current = list
+    if (!left.length) return
+    setHeld((h) => [...h.filter((x) => !left.some((l) => l.id === x.id)), ...left])
+    // Each goes on its own time, whatever else changes meanwhile; a page that is left takes its timers with it.
+    const t = setTimeout(() => setHeld((h) => h.filter((x) => !left.some((l) => l === x))), LINGER)
+    timers.current.push(t)
+  }, [list, book])
+  useEffect(() => { const all = timers.current; return () => all.forEach(clearTimeout) }, [])
+  const out = [...list]
+  for (const h of held) { const e = book.byId.get(h.id); if (e && isOver(e.stand) && !out.some((x) => x.id === e.id)) out.splice(h.after ? out.findIndex((x) => x.id === h.after) + 1 : 0, 0, e) }
+  return out
+}
+
+/** What works now: what it is, where, since when, what it does at this moment and what it has cost. A panel is one line,
+ *  by the role at work. */
+export function Working({ list, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
+  const lines = useLeaving(list, book)
+  return (
+    <Shell onBack={onBack} icon={<VIEWS.working.Icon size={14} />} title="Working" n={list.length}>
+      {!lines.length ? <Empty icon={VIEWS.working.Icon}>Nothing is working right now.</Empty>
+        : <div className="wk-lines" aria-live="polite">{lines.map((e) => <Line key={e.id} e={e} whole={book.panelOf.get(e.id)} at={where(e, projects)} since now={now} current={holds(e, book, sel)} onPick={onPick} />)}</div>}
+    </Shell>
+  )
+}
+
+export function Listed({ view, list, projects, now, sel, onPick, onBack }: Common & { view: Exclude<View, 'finished' | 'working'>; list: readonly Entry[] }) {
   const { label, Icon } = VIEWS[view]
   return (
     <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>

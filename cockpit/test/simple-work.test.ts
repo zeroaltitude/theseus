@@ -3,7 +3,7 @@
 // known" is never "not Theseus", and no end time is made up.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, lastWeek, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
@@ -188,8 +188,30 @@ test('finished work is the newest first, by its end where there is one', () => {
   for (let i = 1; i < list.length; i++) assert.ok(overAt(list[i - 1]).at >= overAt(list[i]).at)
   assert.ok(list.some((e) => !overAt(e).ended), 'one with no end time is there, by its last update')
   const spans = byDay(list, NOW)
-  assert.deepEqual(spans.map((s) => s.label), ['Today', 'Yesterday', 'The last seven days', 'Earlier'])
+  assert.deepEqual(spans.map((s) => s.label), ['Today', 'Yesterday', 'Earlier this week', 'Before that'])
   assert.equal(spans.reduce((n, s) => n + s.entries.length, 0), list.length)
+})
+
+test('what finished in seven days is counted as the list’s own headings count it', () => {
+  const list = panelsOnce(finishedOf(book), book)
+  const spans = byDay(list, NOW)
+  assert.equal(lastWeek(list, NOW).length, spans.filter((s) => s.label !== 'Before that').reduce((n, s) => n + s.entries.length, 0))
+  // The edge is midnight six days back, for the number and for the list alike.
+  const edge = weekFrom(NOW)
+  const at = (ms: number) => ({ ...list[0], endedMs: ms })
+  assert.deepEqual(lastWeek([at(edge), at(edge - 1)], NOW).length, 1)
+  assert.deepEqual(byDay([at(edge), at(edge - 1)], NOW).map((s) => s.label), ['Earlier this week', 'Before that'])
+})
+
+test('a panel at work is one line, by the role that works', () => {
+  const w = new World(NOW)
+  const part = (role: string, order: number) => ({ id: 'pnl', title: 'Two voices', role, order, round: 1, at_round: 1, rounds: 2 })
+  w.task('a', 'a', { state: 'complete', cost: 1, ago: 5 * MIN, panel: part('writer', 1) })
+  w.task('b', 'b', { state: 'running', cost: 1, ago: MIN, panel: part('editor', 2), doing: 'Reading it aloud' })
+  w.task('c', 'Alone', { state: 'running', cost: 1, ago: 2 * MIN })
+  const b = read(w.done())
+  const lines = panelsOnce(workingOf(b), b)
+  assert.deepEqual(lines.map((e) => [e.id, nameOf(e)]), [['ses_b', 'Editor'], ['ses_c', 'Alone']])
 })
 
 test('a panel stands once in a list, by its newest role', () => {
