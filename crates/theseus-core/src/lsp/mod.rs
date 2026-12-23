@@ -19,6 +19,7 @@
 //! - **Seen in** its facts (`fact::lsp`: `lsp.connected`, `lsp.failed`, `lsp.timeout`), health's `lsp` block, and each
 //!   request's `lsp.request` span under its call's, which telemetry's `theseus.lsp.request.duration` reads.
 
+mod breaks;
 mod calls;
 mod code_read;
 mod code_replace;

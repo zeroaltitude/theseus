@@ -45,5 +45,5 @@ pub use view::{DEVICES, MORE_DEVICES};
 /// `seccomp::denied()` against the parity rule it is built from.
 #[cfg(test)]
 mod complete {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../complete.rs"));
+    include!("../../complete.rs");
 }

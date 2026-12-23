@@ -10,7 +10,8 @@
 //!   ([`Role::ceiling`]), the mechanism a place's ceiling already is: the model is offered only those
 //!   tools, and the gate refuses any other call in words that name the role.
 //!   - a builder: no ceiling of its own (its place's, as before it had a role);
-//!   - a fixer: its tree's file and command tools (`fs`, `proc`, `git`, `job`), and the history tool
+//!   - a fixer: its tree's file and command tools (`fs`, `proc`, `git`, `job`), the code tools (`lsp`, `code`; issue 162:
+//!     it was offered none, and the largest repair of its first weeks was made with sed and grep), and the history tool
 //!     (`context.history`), which reads and acts on nothing;
 //!   - an approver: no tool (it is given the fix's diff; a tool would only reach beyond it);
 //!   - a reviewer: the read-only file and git tools, and `proc.run` with `job.*`, which its
@@ -55,6 +56,8 @@ const FIXER_TOOLS: &[&str] = &[
     "proc",
     "git",
     "job",
+    "lsp",
+    "code",
     crate::view::history::HISTORY_TOOL,
 ];
 const REVIEWER_TOOLS: &[&str] = &[

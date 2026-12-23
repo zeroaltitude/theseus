@@ -82,6 +82,7 @@ mod cut_step;
 pub(crate) mod data_step;
 mod defer_step;
 mod deferred_step;
+pub mod edit_errors_step;
 pub mod effort_step;
 pub mod end_note_step;
 mod end_step;
@@ -427,6 +428,8 @@ struct Turn<'a> {
     /// loop's words answer the harness and not the person (theseus-emqbm,
     /// `nudge_step::relayed`). Taken by that loop's call.
     nudged: bool,
+    /// It went on once for errors of its edits that came after them (issue 162).
+    edit_errors_told: bool,
     /// The loops whose words answered one: streamed nowhere and left out of
     /// the reply's post, which keeps the turn's last words whatever prompted
     /// them (`reply_step::posted_loops`). The nodes are written as ever.
@@ -622,6 +625,7 @@ impl<'a> Turn<'a> {
             stop_reason: String::new(),
             said: Vec::new(),
             nudged: false,
+            edit_errors_told: false,
             nudge_answers: std::collections::BTreeSet::new(),
             reply_to: None,
             answer_at: None,
@@ -2237,6 +2241,8 @@ impl TurnRunner {
             t.last = Some(resp);
             // A stop that asks the owner while a pursuit carries his yes: held once, first (issue 73, Phase 3).
             run_model = run_model || (window_failed.is_none() && self.reask_guard(t, i)?);
+            // A stop over an edit's errors nobody has read: once, told of them (issue 162).
+            run_model = run_model || (window_failed.is_none() && self.edit_errors(t).await?);
             // A stop that announced more work goes on once (theseus-fh0u).
             run_model = run_model || (window_failed.is_none() && self.stop_nudge(t, i).await?);
             // A stop that would leave command outputs or unrun edits, once (theseus-53ujg.1).

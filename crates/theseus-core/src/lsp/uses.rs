@@ -24,6 +24,16 @@ use super::{Asked, Board, Live};
 /// The most files opened for one question: under the client's own bound of open documents, so none is closed for another.
 const MOST: usize = 48;
 
+/// Whether an error says that a file an `include!` names could not be loaded, and the file is there: rust-analyzer does not
+/// follow a path with a `..` in it, and said so of every edit of the file, as if the edit had made it (issue 162).
+fn loads_after_all(message: &str) -> bool {
+    let Some(rest) = message.strip_prefix("failed to load file `") else {
+        return false;
+    };
+    let path = rest.split('`').next().unwrap_or_default();
+    Path::new(path).is_file()
+}
+
 impl Board {
     /// Have `at`'s server open the files of its checkout that may use `name`, when it answers only for what is open.
     /// Best effort: a file that does not open is left to the answer's text mentions.
@@ -68,6 +78,9 @@ impl Board {
             i.message = view.said(std::mem::take(&mut i.message));
         }
         let lang = Lang::of(&live.entry);
+        if lang == Lang::Rust {
+            d.items.retain(|i| !loads_after_all(&i.message));
+        }
         if !matches!(lang, Lang::Python | Lang::TypeScript) || d.items.is_empty() {
             return;
         }
