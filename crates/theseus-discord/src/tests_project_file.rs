@@ -2,7 +2,7 @@
 //! act on this conversation or another he picks, in words; in a channel, his own private one too, they say nothing of
 //! his projects and change nothing, and their options complete to nothing.
 
-use theseus_core::approval::Answerer;
+use theseus_core::approval::{Answerer, Surface};
 use theseus_core::provider::Scripted;
 use theseus_core::session::SessionRecord;
 use theseus_protocol::projects::ProjectCreateParams;
@@ -14,8 +14,14 @@ use crate::tests_war_room::answered;
 
 const TITLE: &str = "Quillfeather survey";
 
+/// The owner at the CLI on this machine, who makes the project.
 fn owner() -> Answerer {
-    Answerer::from("the CLI")
+    Answerer {
+        label: "the CLI".into(),
+        surface: Surface::Cli,
+        discord: None,
+        agent: None,
+    }
 }
 
 async fn with_a_project(private: bool) -> (Rig, String) {

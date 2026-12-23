@@ -82,6 +82,7 @@ These the core judges as the owner's, from a private place.
 | command | what it does |
 |---|---|
 | `/project trust\|untrust\|trusted` | A repository's own instruction files: trust them, take the trust back, or list them |
+| `/project show\|attach\|detach` | In your direct messages: which project this conversation (or another you pick) files its work under, and changing it. Future work only |
 | `/project item add\|close\|list` | A project's own list of items: add one, close one, or list the open ones |
 | `/orders` | Your standing orders, preferences and facts, kept in every prompt of their scope, with Revoke |
 | `/extensions` | The loaded extensions: each one's digest, tools, and who acked it, with Revoke |

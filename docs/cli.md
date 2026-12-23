@@ -288,7 +288,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`publish`**: put one item (a node, a file, or `--text`) into a place's conversation as your message.
   `theseus publish --to '#general' --text "hello"`.
 - **`project`**: long-term work with a goal and dated milestones (also `projects`). `theseus project new "Launch"
-  --milestone "ship@fri"`; `project show|attach|detach`; `project trust|untrust [PATH]` and
+  --milestone "ship@fri"`; `project show`; `project attached [SESSION]` says which project each private
+  conversation files its work under, and `project attach SESSION PROJECT` and `project detach SESSION` change it, from your
+  own terminal alone (future work only: tasks already started and weekly reviews stay as they are); `project trust|untrust [PATH]` and
   `project trusted` grant, take back and list a repository's own AGENTS.md and CLAUDE.md (yours to give, not from a job).
   The same three are Discord slash commands, `/project trust|untrust|trusted`: see [discord.md](discord.md).
   `project item add PROJECT TITLE`, `project item close ITEM` and `project item list PROJECT [--all]` keep a project's
