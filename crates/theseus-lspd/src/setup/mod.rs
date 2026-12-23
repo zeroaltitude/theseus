@@ -15,8 +15,9 @@
 //! Where a project folder holds a checkout of Theseus itself, its own always-on servers are a question of their own
 //! ([`own_code`]).
 //!
-//! `remove` takes away what the list has; `update` replaces the program when this one's version is newer, and asks nothing.
+//! [`away`] takes away what the list has; `update` replaces the program when this one's version is newer, and asks nothing.
 
+mod away;
 mod files;
 mod hub_file;
 mod machine;
@@ -184,7 +185,7 @@ async fn run(a: Args) -> Result<i32> {
     allowed()?;
     let here = Here::look()?;
     if a.remove {
-        return remove(&here, &a);
+        return away::remove(&here, &a);
     }
     let theirs = |p: &Path| here.sums.whose(p) == Whose::Theirs;
     if theirs(&here.places.hub_file()) || theirs(&here.places.hub_unit()) {
@@ -838,165 +839,6 @@ fn theseus_next(here: &Here, manager: &Manager, plan: &Plan, who: Answers) -> Re
         "`theseus health` shows the servers. `theseus lsp setup --remove` takes all of this away."
     );
     Ok(())
-}
-
-/// A unit of the setup's, the file it is read from, and the drop-ins that are the setup's own.
-type OwnUnit = (String, PathBuf, Vec<PathBuf>);
-
-/// Every unit the setup may have started here.
-fn own_units(here: &Here) -> Vec<OwnUnit> {
-    let p = &here.places;
-    let mut out = vec![(HUB_UNIT.to_string(), p.hub_unit(), Vec::new())];
-    if own_code::is_set_up(p, &here.sums) {
-        let file = |unit: &str| {
-            let (name, kind) = (unit.split('@').next(), unit.rsplit('.').next());
-            p.units.join(format!(
-                "{}@.{}",
-                name.unwrap_or(unit),
-                kind.unwrap_or("service")
-            ))
-        };
-        let more = own_code::units(p).into_iter();
-        out.extend(more.map(|(u, limits)| (u.clone(), file(&u), limits)));
-    }
-    out
-}
-
-/// The files that make a running or enabled unit somebody else's: it is read from another file, that file is not as the setup
-/// wrote it, or a drop-in that is not changes it. None for one that is the setup's, or is off.
-fn not_ours(here: &Here, manager: &Manager, u: &OwnUnit) -> Result<Vec<PathBuf>> {
-    let unit = manager.unit(&u.0)?;
-    if !unit.active && !unit.enabled {
-        return Ok(Vec::new());
-    }
-    let ours = |f: &PathBuf| here.sums.whose(f) == Whose::Ours;
-    let mut out: Vec<PathBuf> = unit
-        .file
-        .into_iter()
-        .filter(|f| *f != u.1 || !ours(f))
-        .collect();
-    out.extend(
-        unit.drop_ins
-            .into_iter()
-            .filter(|d| !u.2.contains(d) || !ours(d)),
-    );
-    Ok(out)
-}
-
-/// Take away what the list has, and only that.
-fn remove(here: &Here, a: &Args) -> Result<i32> {
-    let (p, who) = (&here.places, a.who());
-    if !p.sums().exists() {
-        let said = "nothing here was set up by this command, so there is nothing to take away";
-        let step = steps::Step::new("remove", said, steps::State::Done);
-        return steps::print(&steps::plan(a.command(), vec![step], &[]), a.json);
-    }
-    let manager = Manager::here(&p.runtime)?;
-    let units = own_units(here);
-    for u in &units {
-        let theirs = not_ours(here, &manager, u)?;
-        if !theirs.is_empty() {
-            let files: Vec<String> = theirs.iter().map(|f| here.short(f)).collect();
-            let stop = format!("systemctl --user disable --now {}", u.0);
-            let step = steps::Step::yours(
-                "service",
-                format!("{} is not as this command set it up any more, so it is yours, and nothing is taken away: {}", u.0, files.join(", ")),
-                &format!("You changed {}. Stop it yourself, then the rest can be taken away.", u.0),
-                &stop,
-                &format!("{} --plan", a.command()),
-            );
-            steps::print(&steps::plan(a.command(), vec![step], &[]), a.json)?;
-            return Ok(if a.plan { 0 } else { NOTHING });
-        }
-    }
-    let mut all = vec![p.hub_file(), p.hub_unit(), p.lsp_file(), p.broker.clone()];
-    all.extend(own_code::places(p));
-    let whose = |f: &PathBuf| here.sums.whose(f);
-    let mut goes: Vec<&PathBuf> = all.iter().filter(|f| whose(f) == Whose::Ours).collect();
-    let mut shown = vec![steps::Step::new(
-        "services",
-        "stop the language servers, and take their services out",
-        steps::State::ToDo,
-    )];
-    let mut stays = |f: &Path, why: &str| {
-        shown.push(steps::Step::new(
-            "stays",
-            format!("{} stays: {why}", here.short(f)),
-            steps::State::Done,
-        ));
-    };
-    // A service made by hand may run the same program, from the same unit.
-    if let Some(s) = other_service(here) {
-        let shared = [p.broker.clone(), p.units.join("theseus-lsp@.service")];
-        stays(
-            &p.broker,
-            &format!("{} is yours and may use it", here.short(&s)),
-        );
-        goes.retain(|f| !shared.contains(f));
-    }
-    for f in all.iter().filter(|f| whose(f) == Whose::Changed) {
-        stays(f, "you changed it");
-    }
-    let clone = own_code::clone_at(p);
-    let cloned = own_code::is_set_up(p, &here.sums) && clone.exists();
-    let keeps = cloned.then(|| own_code::keeps(p)).flatten();
-    if let Some(why) = &keeps {
-        stays(&clone, why);
-    }
-    let gone = goes
-        .iter()
-        .map(|f| f.as_path())
-        .chain((cloned && keeps.is_none()).then_some(clone.as_path()));
-    shown.extend(gone.map(|f| {
-        steps::Step::new(
-            "delete",
-            format!("delete {}", here.short(f)),
-            steps::State::ToDo,
-        )
-    }));
-    let shown = steps::plan(a.command(), shown, &[]);
-    match who {
-        Answers::Nobody => {
-            steps::print(&shown, a.json)?;
-            return Ok(if a.plan { 0 } else { NOTHING });
-        }
-        Answers::Plan => steps::same(&shown, a.apply.as_deref())?,
-        Answers::Person => {
-            print!("This is what will be taken away\n{}", steps::lines(&shown));
-            if !who.yes("Take it away? [y/N]") {
-                println!("Nothing was taken away.");
-                return Ok(0);
-            }
-        }
-    }
-    let looked: Vec<_> = all.iter().map(|f| (f.clone(), whose(f))).collect();
-    let mut change = Change::begin(&p.sums(), &looked)?;
-    for (unit, ..) in &units {
-        manager.call(&["disable", "--now", unit])?;
-    }
-    for f in goes {
-        change.remove(f)?;
-    }
-    manager.call(&["daemon-reload"])?;
-    // Looked at once more, now that nothing moves it.
-    if cloned && keeps.is_none() && own_code::keeps(p).is_none() {
-        std::fs::remove_dir_all(&clone).with_context(|| clone.display().to_string())?;
-    }
-    let mut folders: Vec<PathBuf> = units
-        .iter()
-        .flat_map(|u| &u.2)
-        .filter_map(|l| Some(l.parent()?.to_path_buf()))
-        .collect();
-    folders.extend(clone.parent().map(Path::to_path_buf));
-    folders.extend([p.config.clone(), p.broker.with_file_name("")]);
-    for f in change.finish_removal(&folders)? {
-        println!(
-            "  {} was written by this command too, and is not where it looks now: it stays.",
-            f.display()
-        );
-    }
-    println!("Taken away. Theseus goes on without language servers from its next start.");
-    Ok(0)
 }
 
 /// A service's settings in `~/.config/theseus-lsp` that the person made by hand.

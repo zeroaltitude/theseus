@@ -151,13 +151,13 @@ async fn answer(socket: &Path, t: &Target) -> Result<String> {
     let names = match c.document_symbols(&t.file).await? {
         DocumentSymbols::Nested(all) => all,
         DocumentSymbols::Flat(all) => {
-            let said = format!("{} names.", all.len());
+            let said = format!("{}.", named(all.len()));
             c.notify("exit", serde_json::Value::Null);
             return Ok(said);
         }
     };
     let said = match first_named(&names) {
-        None => format!("{} names.", count(&names)),
+        None => format!("{}.", named(count(&names))),
         Some(s) => {
             let at = c
                 .references(&t.file, s.selection_range.start, false)
@@ -167,12 +167,19 @@ async fn answer(socket: &Path, t: &Target) -> Result<String> {
                 1 => "used in one place".into(),
                 n => format!("used in {n} places"),
             };
-            format!("{} names; `{}` is {times}.", count(&names), s.name)
+            format!("{}; `{}` is {times}.", named(count(&names)), s.name)
         }
     };
     // The connection ends; the server stays, warm, for the next question.
     c.notify("exit", serde_json::Value::Null);
     Ok(said)
+}
+
+fn named(n: usize) -> String {
+    match n {
+        1 => "one name in it".into(),
+        n => format!("{n} names in it"),
+    }
 }
 
 fn count(all: &[DocumentSymbol]) -> usize {

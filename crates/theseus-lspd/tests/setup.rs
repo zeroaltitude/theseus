@@ -209,7 +209,7 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
     let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     assert!(
-        said.contains("ty answered: ") && said.contains("`total` is used in 2 places"),
+        said.contains("ty answered: ") && said.contains("`total` is used in 3 places"),
         "{said}"
     );
     assert!(r.runs(UNIT));
