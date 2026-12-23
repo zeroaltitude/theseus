@@ -196,6 +196,7 @@ async fn a_turns_last_words_are_never_hidden() {
         ended(1) && delivered(&r, "Checking it once more.") && holds(&r, FIRST) == 0
     })
     .await;
+    assert_eq!(holds(&r, FIRST), 0);
     assert!(folds(&r)[0].content.ends_with("· 1 planning note"));
     r.say((ANA, "ana"), None, "And low tide?");
     r.until("the second reply and its fold", || {
