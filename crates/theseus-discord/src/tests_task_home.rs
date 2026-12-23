@@ -493,6 +493,13 @@ async fn the_home_standing_removes_the_dms_board() {
     r.say((ANA, "ana"), None, ASK);
     until(&r, "the post", || posts(&r, forum).len() == 1).await;
     until(&r, "the board in the DM", || !boards(&r, ANA_DM).is_empty()).await;
+    // The reply folds the turn's planning away (issue 153): only then does
+    // the DM lose nothing but its board.
+    until(&r, "the reply, and all it sends", || {
+        let replied = |m: &Msg| m.content.starts_with("Started.");
+        r.posted(ANA_DM).iter().any(replied) && r.core.outbox.status("discord").pending == 0
+    })
+    .await;
     let board = boards(&r, ANA_DM)[0].id.clone();
     let dm_before: Vec<String> = r.posted(ANA_DM).into_iter().map(|m| m.id).collect();
     let shared = crate::runtime::task_home::daemon_for_tests(&r.core).expect("the binding runs");
