@@ -218,6 +218,7 @@ export type * from './FactRetractParams';
 export type * from './FactRetractResult';
 export type * from './Features';
 export type * from './FileChange';
+export type * from './Filed';
 export type * from './FilesChangesParams';
 export type * from './FilesChangesResult';
 export type * from './FilesLeft';
