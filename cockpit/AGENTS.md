@@ -19,7 +19,7 @@ build.
     and flattens the brass classes (`.panel`, `.brass-card`, `.brass-button`, `.kbd`, the engraved titles), so every
     component drawn inside the frame, and every popover and sheet drawn at the end of <body>, takes the look with no
     change of its own. A new brass class needs its plain step here. Nothing in it applies on the Ship's pages.
-  - `Ops.tsx` is the one page with a body of its own: five numbers, then the lists (needs you, in flight, planned,
+  - `Ops.tsx` has a body of its own (as `Work.tsx` has, below): five numbers, then the lists (needs you, in flight, planned,
     conversations, done today), and the selected one open beside them (Talk: `ops/JoinPane.tsx`; Details:
     `ops/Inspector.tsx`). It reads the Operations page's one work set (`ops/board.ts`'s `boardRows`, `ops/queue.ts`'s
     `queueOf`) and adds only the conversations at rest, which are `session.list`'s. Its address is `?sel=` and

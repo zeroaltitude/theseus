@@ -113,10 +113,9 @@ export default function SimpleOps() {
   // Whatever was chosen, from a list, a panel, a link or a key, is what the keys act on from then on.
   const [at, setAt] = useState<'open' | 'beside'>('open')
   const grid = useRef<ColumnsHandle>(null)
-  // A list that fills the page gives it back, so what was chosen in it is in sight.
-  const reveal = () => { if (['lists', 'later'].includes(grid.current?.full ?? '')) grid.current?.restore() }
-  const choose = (id: string | null) => { setAt('open'); set({ sel: id }) }
-  const pick = (id: string | null) => { reveal(); choose(id) }
+  // What is chosen, asked for or acted on is in sight: another column that fills the page gives it back first.
+  const reveal = (...cols: string[]) => { if (grid.current?.full && !cols.includes(grid.current.full)) grid.current.restore() }
+  const pick = (id: string | null) => { reveal('open', 'details'); setAt('open'); set({ sel: id }) }
   useEffect(() => { setAt('open') }, [asked])
   // Finished work opens on its report, the transcript under it; anything else on its conversation (issue 156).
   const paneAsked: PaneTab = pane === 'details' || pane === 'talk' ? pane : row?.kind === 'task' && row.bucket === 'ended' ? 'details' : 'talk'
@@ -189,14 +188,14 @@ export default function SimpleOps() {
   // Writing to it: its conversation comes into sight first, out of its details and from behind a column that fills the page.
   const write = () => {
     const col = beside ? 'beside' : 'open'
-    if (grid.current?.full && grid.current.full !== col) grid.current.restore()
+    reveal(col)
     if (beside) setBesideTab('talk'); else set({ pane: 'talk' })
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-page="ops"] > [data-col="${col}"] [data-testid="join-pane"] textarea`)?.focus()))
   }
   const actingKey = beside ? kept?.item?.key : lit === sel ? item?.key : undefined
   const note = noteOf(actingKey)
   useOpsKeys({
-    work: walked, sessions, sel: acting, pick: choose, showDetails: () => { reveal(); if (beside) setBesideTab('details'); else set({ pane: 'details' }) },
+    work: walked, sessions, sel: acting, pick, showDetails: () => { reveal(beside ? 'beside' : splits ? 'details' : 'open'); if (beside) setBesideTab('details'); else set({ pane: 'details' }) },
     note: actingKey && note !== null ? { key: actingKey, text: note } : null, setNote: (n) => { if (n) putNote(n.key, n); else if (actingKey) putNote(actingKey, null) },
     unfill, leave, write, pane: () => document.querySelector(`[data-page="ops"] > [data-col="${beside ? 'beside' : 'open'}"]`),
     modal: newTask || !!menu, keysOpen, toggleKeys: () => setKeysOpen((v) => !v), newTask: () => setNewTask(true), menu: onMenu, history: history.rows,

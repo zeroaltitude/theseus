@@ -181,10 +181,11 @@ test('every number on Work opens a list that holds as many, by pointer and by ke
     }
   }
   // The first column's numbers too.
-  for (const i of [1, 2, 3, 4]) {
-    await b.click(`.wk-views button:nth-child(${i})`)
+  for (const i of [1, 2, 3, 4, -1, -2, -3, -4]) {
+    if (i > 0) await b.click(`.wk-views button:nth-child(${i})`)
+    else { await b.eval(`document.querySelector('.wk-views button:nth-child(${-i})').focus()`); await b.enter() }
     await b.settle(60)
-    const n = await b.eval<number>(`Number(document.querySelector('.wk-views button:nth-child(${i}) .wk-n').textContent)`)
+    const n = await b.eval<number>(`Number(document.querySelector('.wk-views button:nth-child(${Math.abs(i)}) .wk-n').textContent)`)
     assert.equal(await b.eval<number>('Number(document.querySelector("[data-col=main] .panel-title .num").textContent)'), n)
   }
 })
@@ -214,8 +215,10 @@ test('every number on Telemetry and Benchmarks that opens something opens as man
   }
   await b.go(url('/bench'), '.sf-stands button.sf-n')
   const all = await b.eval<number>('document.querySelectorAll(".sf-stands button.sf-n").length')
-  for (let i = 0; i < all; i++) {
-    await b.eval(`document.querySelectorAll('.sf-stands button.sf-n')[${i}].click()`)
+  for (const by of ['pointer', 'keyboard']) for (let i = 0; i < all; i++) {
+    if (by === 'keyboard') await b.go(url('/bench'), '.sf-stands button.sf-n')
+    await b.eval(`document.querySelectorAll('.sf-stands button.sf-n')[${i}].${by === 'pointer' ? 'click' : 'focus'}()`)
+    if (by === 'keyboard') await b.enter()
     await b.settle(20)
     const [n, rows] = await b.eval<number[]>(`(() => { const e = document.querySelectorAll('.sf-stands button.sf-n')[${i}]; return [parseInt(e.textContent, 10), e.nextElementSibling.children.length] })()`)
     assert.equal(rows, n)
@@ -251,7 +254,7 @@ test('a number opens all it counts, however many, whatever was hidden or filled 
   const base = answersOf(w)
   const many = await standIn(DIST, (m, p) => {
     const a = base(m, p) as any
-    return m === 'ontology.list' ? { ...a, categories: [...a.categories, ...Array.from({ length: 230 }, (_, i) => ({ ...a.categories[0], id: `cat_px${i}`, name: `Keeper ${i}` }))] } : a
+    return m === 'ontology.list' ? { ...a, categories: [...a.categories, ...['person', 'topic'].flatMap((kind) => Array.from({ length: 230 }, (_, i) => ({ ...a.categories[0], kind, id: `cat_${kind}${i}`, name: `Keeper ${i}` })))] } : a
   })
   const at = `http://127.0.0.1:${many.port}`
   const top = (i: number) => b.eval<number>(`Number(document.querySelectorAll('.sf-stats .simple-stat-n')[${i}].textContent)`)
@@ -282,10 +285,11 @@ test('a number opens all it counts, however many, whatever was hidden or filled 
     }
     await b.eval('localStorage.removeItem("cockpit.work.reviewed.hide")')
     // Memories: everyone on file.
-    for (const by of ['pointer', 'keyboard']) {
+    for (const by of ['pointer', 'keyboard']) for (const i of [0, 1]) {
       await b.go(`${at}/memories`, '.sf-figures button')
-      const n = await b.eval<number>('Number(document.querySelector(".sf-figures button .simple-stat-n").textContent)')
-      if (by === 'pointer') await b.click('.sf-figures button'); else { await b.eval('document.querySelector(".sf-figures button").focus()'); await b.enter() }
+      const n = await b.eval<number>(`Number(document.querySelectorAll('.sf-figures button .simple-stat-n')[${i}].textContent)`)
+      await b.eval(`document.querySelectorAll('.sf-figures button')[${i}].${by === 'pointer' ? 'click' : 'focus'}()`)
+      if (by === 'keyboard') await b.enter()
       await b.until('document.querySelector("[role=list] .simple-row")')
       assert.equal(await b.eval<number>('document.querySelectorAll("[role=list] .simple-row").length'), n)
       assert.ok(n > 200)
@@ -431,6 +435,29 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
     await b.settle(80)
     assert.ok(await b.eval<number>('document.querySelector("[data-col=lists]").getBoundingClientRect().width') > 200)
     assert.deepEqual([await note('open'), await note('beside')], ['matt, I think', 'the old one'])
+    // And the other way: the conversation fills the page, and Enter brings the details out.
+    await b.go(`${at}/?sel=ses_typeface`, '[data-col="details"] [data-testid="inspector-row"]')
+    await b.click('[data-col="open"] .sf-icon[aria-pressed]')
+    await b.settle(60)
+    await b.eval('document.activeElement.blur()')
+    await b.enter()
+    await b.settle(120)
+    assert.ok(await b.eval<number>('document.querySelector("[data-col=details]").getBoundingClientRect().width') > 200)
+    // What is kept beside fills the page: the next to review comes into sight, and is what `v` marks.
+    await b.size(2560, 1440)
+    await b.go(`${at}/?sel=ses_rope&beside=ses_letters`, '[data-col="beside"] .op-pane')
+    await b.click('[data-col="beside"] .sf-icon[aria-pressed]')
+    await b.settle(60)
+    await b.key('n')
+    await b.settle(120)
+    assert.ok(await b.eval<number>('document.querySelector("[data-col=open]").getBoundingClientRect().width') > 200)
+    const next = await b.eval<string>('new URLSearchParams(location.search).get("sel")')
+    assert.ok(next && !['ses_rope', 'ses_letters'].includes(next))
+    await b.key('v')
+    await b.settle(80)
+    const cleared = own.asked.filter((a) => a.method === 'list.clear').map((a) => JSON.stringify(a.params))
+    assert.equal(cleared.length, 1)
+    assert.ok(cleared[0].includes(next.replace(/^ses_/, 'exe_')) && !/exe_(rope|letters)/.test(cleared[0]), cleared[0])
     // Two asks of one session, and a message held for its turn's end: it goes once.
     await b.go(`${at}/?sel=q:act_second&beside=q:act_third`, '[data-col="beside"] textarea')
     own.push('turn.started', { session_id: 'ses_talk2', turn_id: 'trn_x' })
