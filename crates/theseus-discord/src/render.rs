@@ -483,6 +483,9 @@ pub struct Renderer {
     /// The held turns were read back from the session's nodes once, as an
     /// event for a turn this renderer never saw start asked (`refold.rs`).
     rebuilt: bool,
+    /// The held turns that are held only because their folds were pressed,
+    /// the one read back longest ago first (`refold.rs`, `read_old`).
+    read_old: Vec<String>,
 }
 
 /// Where else an approval can be answered: the owner's own surfaces, the web

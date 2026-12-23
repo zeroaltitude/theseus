@@ -29,6 +29,10 @@ export interface TurnRow {
   planning?: number[]
 }
 
+/** The history's planning list, for the moment shown: now, or none while the time machine shows the past, since the list
+ *  does not say when each turn ended (a turn whose row is here says it itself). */
+export const planningNow = (planning: string[] | undefined, asOf: number | null): string[] | undefined => (asOf === null ? planning : undefined)
+
 /** Whether a message is its turn's planning, which the transcript folds: by the turn's own row, which a moment before its
  *  end does not have (the time machine), else by the history's list (`known`), for a turn whose rows are not here. */
 export const isPlanning = (t: TurnRow | undefined, n: Pick<NodeInfo, 'node_id' | 'kind' | 'loop_index'>, known?: string[]): boolean =>

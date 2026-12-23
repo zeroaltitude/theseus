@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LedgerEntry } from '@protocol'
-import { isPlanning, turnRows } from '../src/lib/turns.ts'
+import { isPlanning, planningNow, turnRows } from '../src/lib/turns.ts'
 
 const row = (kind: string, data: Record<string, unknown>): LedgerEntry =>
   ({ position: 1, at_unix_ms: 1_790_000_000_000, kind, session_id: 'ses_reef', turn_id: 'turn_a', data })
@@ -26,4 +26,9 @@ test("a turn a fork inherited has no row here: the history's list says", () => {
   assert.equal(isPlanning(undefined, said(1), ['n0']), false)
   // A turn whose row is here and says nothing (before its end, in the time machine) shows every word.
   assert.equal(isPlanning(turnRows([row('turn.started', {})])[0], said(0), ['n0']), false)
+})
+
+test('the time machine folds no turn it cannot date: an inherited turn before its end shows its words', () => {
+  assert.equal(isPlanning(undefined, said(0), planningNow(['n0'], null)), true)
+  assert.equal(isPlanning(undefined, said(0), planningNow(['n0'], 1_790_000_000_000)), false)
 })

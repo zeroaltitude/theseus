@@ -93,13 +93,22 @@ impl Renderer {
         self.drop_past_recent();
     }
 
-    /// Read `turn` back alone, before the turns held and beside them: they
-    /// leave no room for it, and the next turn's start drops it first. At most
-    /// as many so as are held for their own sake.
+    /// Read `turn` back alone, before the turns held and beside them, until
+    /// the next turn's start drops it. At most `RECENT_TURNS` are held so: past
+    /// it, the one read longest ago goes, and never a turn held for its own
+    /// sake, whose job or approval may still end.
     pub(crate) fn read_old(&mut self, turn: &str, nodes: &[(u64, Node)]) {
-        if self.turns.len() >= 2 * RECENT_TURNS {
-            self.turns.pop_front();
+        let of = |(_, n): &(u64, Node)| n.turn_id.as_deref() == Some(turn);
+        if self.knows(turn) || !nodes.iter().any(of) {
+            return;
         }
+        let held: Vec<String> = self.held();
+        self.read_old.retain(|t| held.contains(t));
+        if self.read_old.len() >= RECENT_TURNS {
+            let gone = self.read_old.remove(0);
+            self.turns.retain(|t| t.turn_id != gone);
+        }
+        self.read_old.push(turn.to_string());
         self.read_turns(vec![turn], nodes);
     }
 
@@ -617,6 +626,81 @@ mod tests {
             tools.matches("wrote 2 files to scratch").count(),
             1,
             "{tools}"
+        );
+    }
+
+    /// Reading an old turn back for its fold's press puts none out that is held
+    /// for its own sake: with every place taken, the recent turns' and those of
+    /// turns that wait for a background job, the oldest job's end still shows
+    /// on its line. The turns read back are bounded among themselves, a turn
+    /// with no nodes changes nothing, and the next turn's start drops them.
+    #[test]
+    fn a_turn_read_back_never_puts_out_one_that_still_waits() {
+        let mut r = Renderer::default();
+        let say = |r: &mut Renderer, m: &str, p: serde_json::Value| r.on_notification(m, &p);
+        for n in 0..RECENT_TURNS {
+            let (t, u) = (format!("job_{n}"), format!("use_{n}"));
+            say(
+                &mut r,
+                "turn.started",
+                json!({"session_id": "s", "turn_id": t}),
+            );
+            say(
+                &mut r,
+                "tool.proposed",
+                json!({"turn_id": t, "tool_use_id": u, "tool": "proc.run",
+                "input": {"argv": ["sleep", "75"]}, "gate": {"result": {"gate": "allow"}}}),
+            );
+            say(
+                &mut r,
+                "tool.ended",
+                json!({"turn_id": t, "tool_use_id": u, "status": "background", "duration_ms": 9}),
+            );
+            say(&mut r, "turn.ended", ended(&t, None));
+        }
+        for n in 0..RECENT_TURNS {
+            let t = format!("recent_{n}");
+            say(
+                &mut r,
+                "turn.started",
+                json!({"session_id": "s", "turn_id": t}),
+            );
+            say(&mut r, "turn.ended", ended(&t, None));
+        }
+        let own = r.held();
+        assert_eq!(own.len(), 2 * RECENT_TURNS);
+        r.read_old("gone", &[]);
+        assert_eq!(r.held(), own, "no nodes, nothing changed");
+        for n in 0..RECENT_TURNS + 3 {
+            let t = format!("old_{n}");
+            r.read_old(&t, &before_the_restart(&t));
+            assert!(r.knows(&t));
+        }
+        let held = r.held();
+        assert_eq!(held.len(), own.len() + RECENT_TURNS, "bounded: {held:?}");
+        assert!(own.iter().all(|t| held.contains(t)), "{held:?}");
+        assert!(!r.knows("old_0") && r.running_turn().is_none() && !r.busy());
+        let mut ops = say(
+            &mut r,
+            "tool.ended",
+            json!({"turn_id": "recent_0", "tool_use_id": "use_0", "status": "ok", "duration_ms": 75_000}),
+        );
+        ops.extend(r.tick());
+        let shown = upserts(&ops);
+        let line = shown.iter().find(|(k, _)| k == "job_0:L0:tools");
+        assert!(
+            line.is_some_and(|(_, c)| c.contains("75000 ms")),
+            "{shown:?}"
+        );
+        say(
+            &mut r,
+            "turn.started",
+            json!({"session_id": "s", "turn_id": "next"}),
+        );
+        assert!(
+            !r.held().iter().any(|t| t.starts_with("old_")),
+            "{:?}",
+            r.held()
         );
     }
 }
