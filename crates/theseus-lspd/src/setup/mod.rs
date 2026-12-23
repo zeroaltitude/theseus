@@ -10,11 +10,15 @@
 //! 5. **Proved** ([`proof`]): the hub is asked for a server and the server one question, as Theseus asks. A question that is
 //!    not answered is said, and changes nothing.
 //!
+//! Where a project folder holds a checkout of Theseus itself, its own always-on servers are a question of their own
+//! ([`own_code`]).
+//!
 //! `remove` takes away what the list has; `update` replaces the program when this one's version is newer, and asks nothing.
 
 mod files;
 mod hub_file;
 mod machine;
+mod own_code;
 mod place;
 mod proof;
 mod talk;
@@ -37,6 +41,7 @@ Language servers for Theseus: it asks them who uses what, where a name comes fro
       --folder DIR               a folder that holds your projects (again for each more)
       --yes                      yes to what is shown, without asking
       --dry-run                  show it, and change nothing
+      --theseus                  the always-on servers for a checkout of Theseus itself too (--yes alone does not)
       --remove                   take away what this command set up
   theseus lsp update             bring the servers' program up to this Theseus's, when it is older
 
@@ -55,6 +60,7 @@ struct Args {
     yes: bool,
     dry: bool,
     remove: bool,
+    theseus: bool,
 }
 
 fn args(given: &[String]) -> Result<Args> {
@@ -68,6 +74,7 @@ fn args(given: &[String]) -> Result<Args> {
             "--yes" | "-y" => a.yes = true,
             "--dry-run" => a.dry = true,
             "--remove" => a.remove = true,
+            "--theseus" => a.theseus = true,
             other => bail!("{other} is no argument of setup; theseus lsp --help"),
         }
     }
@@ -196,6 +203,8 @@ struct Plan {
     folders: Vec<PathBuf>,
     /// The servers that go in the file.
     servers: Vec<Server>,
+    /// The always-on servers for Theseus's own code too.
+    own_code: bool,
     wants: Vec<Want>,
     /// Each of the setup's places as it was looked at.
     looked: Vec<(PathBuf, Whose)>,
@@ -217,7 +226,8 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     let Some(folders) = folders(here, a, before.as_deref(), who)? else {
         return Ok(NOTHING);
     };
-    let mut plan = plan(here, folders, servers)?;
+    let own_code = own_code(here, a, &folders, who)?;
+    let mut plan = plan(here, folders, servers, own_code)?;
     let unit = manager.unit(HUB_UNIT)?;
     if plan.wants.is_empty() {
         println!("\nEverything is set up as it would be now: nothing to change.");
@@ -329,11 +339,33 @@ fn folders(
     Ok(Some(named))
 }
 
-fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>) -> Result<Plan> {
+/// Whether the always-on servers for Theseus's own code are part of it: they are there from before, or a checkout of it is in
+/// the folders, no service of the person's own serves one, and they say yes to what it costs.
+fn own_code(here: &Here, a: &Args, folders: &[PathBuf], who: Answers) -> Result<bool> {
+    if own_code::is_set_up(&here.places, &here.sums) {
+        return Ok(true);
+    }
+    let named = here
+        .settings
+        .lsp
+        .as_ref()
+        .is_some_and(|l| l.contains_key("servers"));
+    let found = own_code::checkout(folders).filter(|_| !named && other_service(here).is_none());
+    match found {
+        Some(c) => Ok(a.theseus || who.yes(&own_code::question(&here.machine, &c), false)),
+        None if a.theseus => {
+            bail!("--theseus: no checkout of Theseus is in the folders, or it is served already")
+        }
+        None => Ok(false),
+    }
+}
+
+fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own_code: bool) -> Result<Plan> {
     let p = &here.places;
     let mut plan = Plan {
         folders,
         servers,
+        own_code,
         wants: Vec::new(),
         looked: Vec::new(),
         notes: Vec::new(),
@@ -350,18 +382,26 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>) -> Result<Plan
         _ => plan.hub(here)?,
     }
     plan.want(here, p.hub_unit(), UNIT_TEXT.into(), 0o644, |_| false);
+    let mut lines = lsp_text(p);
+    if own_code {
+        let (files, servers) = own_code::wants(&here.machine, p, &plan.servers);
+        for w in files {
+            plan.want(here, w.path, w.bytes, w.mode, |_| false);
+        }
+        lines.push_str(&servers);
+    }
     match &here.settings.lsp {
         None => {
             let head = "# Where Theseus finds the language servers. Written by `theseus lsp setup`; read only while Theseus's own\n\
                         # settings have no [lsp].\n";
-            let text = format!("{head}{}", lsp_text(p));
+            let text = format!("{head}{lines}");
             plan.want(here, p.lsp_file(), text.into(), 0o600, |_| false);
         }
         Some(_) if here.settings.asks(&p.home, &p.hub_socket()) => {}
         Some(_) => plan.notes.push(format!(
             "Theseus's settings, {}, have an [lsp] of their own that does not use this. For it to, these lines go there:\n{}",
             here.settings.file.clone().unwrap_or_default().display(),
-            inset("    ", &lsp_text(p))
+            inset("    ", &lines)
         )),
     }
     Ok(plan)
@@ -490,6 +530,9 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
         (p.broker.clone(), "the program it runs, from this Theseus"),
         (p.lsp_file(), "where Theseus finds it"),
     ];
+    let more = own_code::places(p);
+    let more = more.iter().map(|f| (f.clone(), "for Theseus's own code"));
+    let what: Vec<(PathBuf, &str)> = what.into_iter().chain(more).collect();
     let mut lead = "  Written     ";
     for (at, for_what) in what.iter().filter(|(at, _)| plan.writes(at).is_some()) {
         println!("{lead}{:<52} {for_what}", m.short(at));
@@ -559,20 +602,31 @@ fn leave_out_old_node(here: &Here, plan: &mut Plan) -> Result<()> {
 async fn write(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
     let was = manager.unit(HUB_UNIT)?;
     let mut change = Change::begin(&here.places.sums(), &plan.looked)?;
+    let mut cloned = false;
     let done = async {
         for w in &plan.wants {
             change.write(w)?;
         }
+        if plan.own_code {
+            if let Some(mark) = own_code::clone_it(&here.places, &here.sums)? {
+                cloned = true;
+                change.write(&mark)?;
+            }
+        }
         manager.call(&["daemon-reload"])?;
         manager.call(&["enable", HUB_UNIT])?;
         // A hub that runs reads its settings again and takes over its new program by itself; its unit is read at a start alone.
-        let verb = match (was.active, plan.writes(&here.places.hub_unit())) {
-            (true, None) => return hub_has_read(here, plan).await,
-            (true, Some(_)) => "restart",
-            (false, _) => "start",
-        };
-        manager.call(&[verb, HUB_UNIT])?;
-        proof::hub_up(&here.places.hub_socket()).await
+        match (was.active, plan.writes(&here.places.hub_unit())) {
+            (true, None) => hub_has_read(here, plan).await?,
+            (on, _) => {
+                manager.call(&[if on { "restart" } else { "start" }, HUB_UNIT])?;
+                proof::hub_up(&here.places.hub_socket()).await?;
+            }
+        }
+        if plan.own_code && !plan.wants.is_empty() {
+            start_own_code(here, manager, plan)?;
+        }
+        Ok(())
     }
     .await;
     let Err(e) = done else { return Ok(()) };
@@ -582,6 +636,11 @@ async fn write(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
     }
     if !was.enabled {
         let _ = manager.call(&["disable", HUB_UNIT]);
+    }
+    if plan.own_code && cloned {
+        stop_own_code(here, manager);
+        // Made a moment ago, by this very run.
+        let _ = std::fs::remove_dir_all(own_code::clone_at(&here.places));
     }
     let left = change.undo();
     let _ = manager.call(&["daemon-reload"]);
@@ -598,6 +657,31 @@ async fn write(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
     Err(e.context(format!(
         "the service did not start{said}; everything is as it was before"
     )))
+}
+
+/// The services for Theseus's own code, those whose files were written: started, or started again.
+fn start_own_code(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
+    manager.call(&["enable", "--now", own_code::TIMER])?;
+    for (unit, limits) in own_code::units(&here.places)
+        .iter()
+        .filter(|(_, l)| !l.is_empty())
+    {
+        if limits.iter().any(|l| l.exists()) {
+            manager.call(&["enable", unit])?;
+            let changed = limits.iter().any(|l| plan.writes(l).is_some());
+            manager.call(&[if changed { "restart" } else { "start" }, unit])?;
+        }
+    }
+    println!(
+        "The always-on servers for Theseus's own code are reading it: ready in a minute or two."
+    );
+    Ok(())
+}
+
+fn stop_own_code(here: &Here, manager: &Manager) {
+    for (unit, _) in own_code::units(&here.places) {
+        let _ = manager.call(&["disable", "--now", &unit]);
+    }
 }
 
 /// Until the hub that runs has read its settings again, when they were written: at its next look.
@@ -679,6 +763,49 @@ fn theseus_next(here: &Here, manager: &Manager, plan: &Plan, who: Answers) -> Re
     Ok(())
 }
 
+/// A unit of the setup's, the file it is read from, and the drop-ins that are the setup's own.
+type OwnUnit = (String, PathBuf, Vec<PathBuf>);
+
+/// Every unit the setup may have started here.
+fn own_units(here: &Here) -> Vec<OwnUnit> {
+    let p = &here.places;
+    let mut out = vec![(HUB_UNIT.to_string(), p.hub_unit(), Vec::new())];
+    if own_code::is_set_up(p, &here.sums) {
+        let file = |unit: &str| {
+            let (name, kind) = (unit.split('@').next(), unit.rsplit('.').next());
+            p.units.join(format!(
+                "{}@.{}",
+                name.unwrap_or(unit),
+                kind.unwrap_or("service")
+            ))
+        };
+        let more = own_code::units(p).into_iter();
+        out.extend(more.map(|(u, limits)| (u.clone(), file(&u), limits)));
+    }
+    out
+}
+
+/// The files that make a running or enabled unit somebody else's: it is read from another file, that file is not as the setup
+/// wrote it, or a drop-in that is not changes it. None for one that is the setup's, or is off.
+fn not_ours(here: &Here, manager: &Manager, u: &OwnUnit) -> Result<Vec<PathBuf>> {
+    let unit = manager.unit(&u.0)?;
+    if !unit.active && !unit.enabled {
+        return Ok(Vec::new());
+    }
+    let ours = |f: &PathBuf| here.sums.whose(f) == Whose::Ours;
+    let mut out: Vec<PathBuf> = unit
+        .file
+        .into_iter()
+        .filter(|f| *f != u.1 || !ours(f))
+        .collect();
+    out.extend(
+        unit.drop_ins
+            .into_iter()
+            .filter(|d| !u.2.contains(d) || !ours(d)),
+    );
+    Ok(out)
+}
+
 /// Take away what the list has, and only that.
 fn remove(here: &Here, who: Answers) -> Result<i32> {
     let p = &here.places;
@@ -687,80 +814,111 @@ fn remove(here: &Here, who: Answers) -> Result<i32> {
         return Ok(0);
     }
     let manager = Manager::here(&p.runtime)?;
-    let unit = manager.unit(HUB_UNIT)?;
-    let own_unit = here.sums.whose(&p.hub_unit()) == Whose::Ours
-        && unit.drop_ins.is_empty()
-        && unit.file.as_deref().is_none_or(|f| f == p.hub_unit());
-    if !own_unit && (unit.active || unit.enabled) {
-        println!("{HUB_UNIT} is not as this command wrote it any more, so it is yours, and nothing was taken away:");
-        for f in unit.file.iter().chain(&unit.drop_ins) {
-            println!("  {}", f.display());
+    let units = own_units(here);
+    for u in &units {
+        let theirs = not_ours(here, &manager, u)?;
+        if !theirs.is_empty() {
+            println!("{} is not as this command set it up any more, so it is yours, and nothing was taken away:", u.0);
+            print!(
+                "{}",
+                inset(
+                    "  ",
+                    &theirs
+                        .iter()
+                        .map(|f| here.short(f))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            );
+            println!(
+                "Stop it yourself (systemctl --user disable --now {}), then run this again.",
+                u.0
+            );
+            return Ok(NOTHING);
         }
-        println!(
-            "Stop it yourself (systemctl --user disable --now {HUB_UNIT}), then run this again."
-        );
-        return Ok(NOTHING);
     }
-    let all = [p.hub_file(), p.hub_unit(), p.lsp_file(), p.broker.clone()];
-    let mut goes: Vec<&PathBuf> = all
-        .iter()
-        .filter(|f| here.sums.whose(f) == Whose::Ours)
-        .collect();
-    // A service made by hand may run the same program.
-    if let Some(s) = other_service(p) {
+    let mut all = vec![p.hub_file(), p.hub_unit(), p.lsp_file(), p.broker.clone()];
+    all.extend(own_code::places(p));
+    let whose = |f: &PathBuf| here.sums.whose(f);
+    let mut goes: Vec<&PathBuf> = all.iter().filter(|f| whose(f) == Whose::Ours).collect();
+    // A service made by hand may run the same program, from the same unit.
+    if let Some(s) = other_service(here) {
+        let shared = [p.broker.clone(), p.units.join("theseus-lsp@.service")];
         println!(
-            "{} stays: {} may use it.",
-            here.short(&p.broker),
-            here.short(&s)
+            "{} is yours: {} stays for it.",
+            here.short(&s),
+            here.short(&p.broker)
         );
-        goes.retain(|f| **f != p.broker);
+        goes.retain(|f| !shared.contains(f));
     }
     println!("This is what will be taken away");
-    println!("  the service {HUB_UNIT}, and every language server it runs");
-    for f in &goes {
-        println!("  {}", here.short(f));
-    }
-    for f in all.iter().filter(|f| here.sums.whose(f) == Whose::Changed) {
+    println!(
+        "  the language servers that run, and their service{}",
+        if units.len() > 1 { "s" } else { "" }
+    );
+    print!(
+        "{}",
+        inset(
+            "  ",
+            &goes
+                .iter()
+                .map(|f| here.short(f))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    );
+    for f in all.iter().filter(|f| whose(f) == Whose::Changed) {
         println!("  {} stays: you changed it.", here.short(f));
+    }
+    let clone = own_code::clone_at(p);
+    let cloned = own_code::is_set_up(p, &here.sums) && clone.exists();
+    let keeps = cloned.then(|| own_code::keeps(p)).flatten();
+    match (&keeps, cloned) {
+        (Some(why), _) => println!("  {} stays: {why}.", here.short(&clone)),
+        (None, true) => println!("  {}", here.short(&clone)),
+        _ => {}
     }
     if !who.yes("Take it away? [y/N]", true) {
         println!("Nothing was taken away.");
         return Ok(if who == Answers::Person { 0 } else { NOTHING });
     }
-    let looked: Vec<_> = all
-        .iter()
-        .map(|f| (f.clone(), here.sums.whose(f)))
-        .collect();
+    let looked: Vec<_> = all.iter().map(|f| (f.clone(), whose(f))).collect();
     let mut change = Change::begin(&p.sums(), &looked)?;
-    if unit.active || unit.enabled {
-        manager.call(&["disable", "--now", HUB_UNIT])?;
+    for (unit, ..) in &units {
+        manager.call(&["disable", "--now", unit])?;
     }
     for f in goes {
         change.remove(f)?;
     }
     manager.call(&["daemon-reload"])?;
-    let folders = [
-        p.config.clone(),
-        p.broker.parent().map(Path::to_path_buf).unwrap_or_default(),
-    ];
+    // Looked at once more, now that nothing moves it.
+    if cloned && keeps.is_none() && own_code::keeps(p).is_none() {
+        std::fs::remove_dir_all(&clone).with_context(|| clone.display().to_string())?;
+    }
+    let mut folders: Vec<PathBuf> = units
+        .iter()
+        .flat_map(|u| &u.2)
+        .filter_map(|l| Some(l.parent()?.to_path_buf()))
+        .collect();
+    folders.extend(clone.parent().map(Path::to_path_buf));
+    folders.extend([p.config.clone(), p.broker.with_file_name("")]);
     for f in change.finish_removal(&folders)? {
-        if f != p.broker {
-            println!(
-                "  {} was written by this command too, and is not where it looks now: it stays.",
-                f.display()
-            );
-        }
+        println!(
+            "  {} was written by this command too, and is not where it looks now: it stays.",
+            f.display()
+        );
     }
     println!("Taken away. Theseus goes on without language servers from its next start.");
     Ok(0)
 }
 
-/// A service's settings in `~/.config/theseus-lsp` beside the hub's, made by hand.
-fn other_service(p: &Places) -> Option<PathBuf> {
-    let all = std::fs::read_dir(&p.config).ok()?;
-    all.flatten()
-        .map(|e| e.path())
-        .find(|f| f.extension().is_some_and(|x| x == "toml") && *f != p.hub_file())
+/// A service's settings in `~/.config/theseus-lsp` that the person made by hand.
+fn other_service(here: &Here) -> Option<PathBuf> {
+    let all = std::fs::read_dir(&here.places.config).ok()?;
+    all.flatten().map(|e| e.path()).find(|f| {
+        let toml = f.extension().is_some_and(|x| x == "toml");
+        toml && *f != here.places.hub_file() && here.sums.whose(f) != Whose::Ours
+    })
 }
 
 /// The program that was set up, replaced by this one when it is older. Nothing is asked and nothing else changes: the hub

@@ -927,6 +927,7 @@ fn exit(core: &Core) -> Exit {
 /// script's (a self install) has no other moment for it.
 fn language_servers_program(state: &Path) {
     use theseus_core::lsp::own;
+    use theseus_kernel::children;
     let Some(program) = std::env::current_exe()
         .ok()
         .map(|p| p.with_file_name("theseus-lspd"))

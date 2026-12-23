@@ -17,7 +17,10 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "served-checkout: $dir holds edits: it is left as it is" >&2
   exit 1
 fi
-git fetch --quiet --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+# A clone that `theseus lsp setup` made has the one address it follows written in it, whatever its origin says since.
+from=origin
+[ -f "$dir/.git/theseus-lsp-setup" ] && from=$(cat "$dir/.git/theseus-lsp-setup")
+git fetch --quiet --no-tags "$from" "+refs/heads/$branch:refs/remotes/origin/$branch"
 want=$(git rev-parse "refs/remotes/origin/$branch")
 have=$(git rev-parse HEAD)
 [ "$have" != "$want" ] || exit 0
@@ -25,5 +28,5 @@ if ! git merge-base --is-ancestor "$have" "$want"; then
   echo "served-checkout: $dir is at $have, which origin/$branch does not hold: it is left as it is" >&2
   exit 1
 fi
-git -c advice.detachedHead=false checkout --quiet --detach "$want"
+git -c advice.detachedHead=false checkout --quiet --no-overwrite-ignore --detach "$want"
 echo "served-checkout: $dir moved from ${have:0:9} to ${want:0:9}"
