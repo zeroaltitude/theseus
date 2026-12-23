@@ -489,17 +489,6 @@ async fn loaded(
     Ok(())
 }
 
-/// What the machine has available, in MiB, as `/proc/meminfo` says it.
-fn available_mib(meminfo: &Path) -> Option<u64> {
-    let text = std::fs::read_to_string(meminfo).ok()?;
-    let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    line.split_whitespace()
-        .nth(1)?
-        .parse::<u64>()
-        .ok()
-        .map(|k| k / 1024)
-}
-
 /// `initialize`, and whatever the server says before it answers.
 async fn handshake(
     cfg: &Config,
@@ -605,7 +594,7 @@ async fn idle(
     clients: &mut Clients,
 ) -> Result<()> {
     let held = state.hello().memory_kib.unwrap_or(0) / 1024;
-    let free = available_mib(&rest.meminfo);
+    let free = config::memory_mib(&rest.meminfo, "MemAvailable");
     let now = theseus_protocol::now_unix_ms();
     match state.look_idle(rest, now, held, free) {
         state::Look::Nothing => {}
