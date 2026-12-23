@@ -27,6 +27,8 @@
 //!   core still refuses anything that is not absolute after that, as it
 //!   refuses the CLI's relative path.
 //!
+//! `/project show`, `attach` and `detach` are `project_file`'s; this file answers the command they hang under.
+//!
 //! Every answer is ephemeral, so the command adds no noise to the place.
 
 use std::sync::Arc;
@@ -41,7 +43,7 @@ use twilight_model::application::command::{Command, CommandType};
 use twilight_model::application::interaction::application_command::{
     CommandDataOption, CommandOptionValue,
 };
-use twilight_model::application::interaction::{Interaction, InteractionData};
+use twilight_model::application::interaction::{Interaction, InteractionData, InteractionType};
 use twilight_model::channel::message::{AllowedMentions, MessageFlags};
 use twilight_model::http::interaction::{
     InteractionResponse, InteractionResponseData, InteractionResponseType,
@@ -67,9 +69,9 @@ const NO_PATH: &str = "⚠️ Name the repository: `/project trust path:~/projec
 /// `/project trust path:`, `/project untrust path:` and `/project trusted`.
 pub(super) fn command() -> Command {
     let path = |what: &str| StringBuilder::new("path", what).required(true);
-    CommandBuilder::new(
+    let command = CommandBuilder::new(
         "project",
-        "A repository's own instruction files: trust them, take the trust back, or list them",
+        "The project a conversation works for, a project's items, and a repository's instruction files",
         CommandType::ChatInput,
     )
     .option(
@@ -109,8 +111,10 @@ pub(super) fn command() -> Command {
                     .required(true),
             ),
         ]),
-    )
-    .build()
+    );
+    (super::project_file::options().into_iter())
+        .fold(command, |c, o| c.option(o))
+        .build()
 }
 
 /// `/project item add|close|list`: the subcommand inside the group and its
@@ -141,7 +145,7 @@ fn parsed(options: &[CommandDataOption]) -> Option<(&str, Vec<(&str, String)>)> 
 }
 
 /// The place a command was typed in, as the bindings file names it.
-fn typed_in(d: &DiscordOrigin) -> String {
+pub(super) fn typed_in(d: &DiscordOrigin) -> String {
     match d.guild_id {
         Some(_) => format!("discord:channel:{}", d.channel_id),
         None => format!("discord:dm:{}", d.user_id),
@@ -220,6 +224,10 @@ impl Shared {
         if c.name != "project" {
             return false;
         }
+        if i.kind == InteractionType::ApplicationCommandAutocomplete {
+            self.project_choices(i, &c.options, discord.as_ref()).await;
+            return true;
+        }
         self.core.binding_ledger(
             LedgerKind::DiscordCommand,
             None,
@@ -239,7 +247,11 @@ impl Shared {
                 }
             },
             Some(("trusted", _)) => self.project_trusted_said(discord).await,
-            _ => "⚠️ `/project trust path:`, `untrust path:`, `trusted` or `item add|close|list`."
+            Some((sub, args)) if super::project_file::SUBS.contains(&sub) => {
+                self.project_file_said(i, (sub, &args), who, discord).await
+            }
+            _ => "⚠️ `/project show`, `attach`, `detach`, `item add|close|list`, `trust path:`, `untrust path:` or \
+                  `trusted`."
                 .to_string(),
         };
         self.project_respond(i, said).await;
@@ -394,14 +406,17 @@ impl Shared {
 mod tests {
     use super::*;
 
-    /// The command's shape: three subcommands, one effect each, and `path`
+    /// The command's shape: the trust's three subcommands, one effect each, and `path`
     /// required on the two that write and absent from the read.
     #[test]
     fn the_project_command_has_one_effect_per_subcommand() {
         let c = command();
         assert_eq!(c.name, "project");
         let subs: Vec<&str> = c.options.iter().map(|o| o.name.as_str()).collect();
-        assert_eq!(subs, ["trust", "untrust", "trusted", "item"]);
+        assert_eq!(
+            subs,
+            ["trust", "untrust", "trusted", "item", "show", "attach", "detach"]
+        );
         for name in ["trust", "untrust"] {
             let o = c.options.iter().find(|o| o.name == name).unwrap();
             let opts = o.options.as_ref().expect("the path option");

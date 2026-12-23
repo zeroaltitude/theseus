@@ -3,8 +3,10 @@
 //! and the revoke of it (`docs/design/project-context.md` §7).
 
 use serde_json::{json, Value};
+use theseus_protocol::projects::SessionProjectChanged;
 use theseus_protocol::LedgerKind;
-use theseus_protocol::NarrativePart::{Approval, Context};
+use theseus_protocol::NarrativePart::{Approval, Context, Session};
+use theseus_protocol::{notify, Event};
 
 use super::{Fact, Say};
 
@@ -100,6 +102,44 @@ impl Fact for ProjectChanged<'_> {
                 "Context: {} {what} in the trusted repository {}: {did}.",
                 self.path, self.id
             ),
+        );
+    }
+}
+
+/// What a conversation files its work under changed (issue 157): its row, the notification that has every open page read
+/// it again, and a line. Ids alone: a project's title is private, and the row is read wherever the session's are.
+pub struct SessionProject<'a> {
+    pub session_id: &'a str,
+    pub was: Option<&'a str>,
+    pub project: Option<&'a str>,
+    pub by: &'a str,
+    pub via: &'a str,
+}
+
+impl Fact for SessionProject<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::SessionProject);
+    const METHOD: Option<&'static str> = Some(notify::SESSION_PROJECT);
+
+    fn row(&self) -> Value {
+        json!({"was": self.was, "project": self.project, "by": self.by, "via": self.via})
+    }
+
+    fn event(&self) -> Option<Event> {
+        Some(Event::SessionProject(SessionProjectChanged {
+            session_id: self.session_id.into(),
+            project: self.project.map(str::to_string),
+            by: self.by.into(),
+        }))
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        let what = match self.project {
+            Some(p) => format!("files its work under {p}"),
+            None => "is in no project".into(),
+        };
+        say.line(
+            Session,
+            format!("Project: {} {what} now ({}).", self.session_id, self.by),
         );
     }
 }

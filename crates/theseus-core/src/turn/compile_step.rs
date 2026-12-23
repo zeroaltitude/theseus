@@ -40,6 +40,10 @@ impl TurnRunner {
         i: u32,
     ) -> Result<Result<Compiled, Failure>> {
         let sid = t.tc.session_id;
+        // The owner took the conversation out of its project since the turn's tools were settled (issue 157): the
+        // project's item tools, whose words name it, go with it.
+        let unfiled = self.unfiled(t, spec);
+        let spec = unfiled.as_ref().unwrap_or(spec);
         let c0 = t.trace.now_us();
         let mut ph = crate::compiler::phases::Phases::new("compile_step");
         let nodes = t.tc.store.transcript(sid)?;

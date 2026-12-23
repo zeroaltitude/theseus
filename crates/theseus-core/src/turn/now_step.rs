@@ -15,7 +15,7 @@
 //! - **Within a turn** the block says what was true at the turn's first call. A tool that changes a task,
 //!   a wake or the branch says so in its own result; the next turn composes afresh. The parts rendered
 //!   from records the owner can take back keep those records' ids (the surface's standing records, the
-//!   day's observations): before every call they are read again (`now_stale`, from `view_gone`), and a
+//!   day's observations, the project he attached): before every call they are read again (`now_stale`, from `view_gone`), and a
 //!   part one of whose records is gone is rendered again from its producer and the view re-frozen on a
 //!   new chain (`now_refreshed`), never sent stale. A record added during the turn applies from the next.
 
@@ -24,6 +24,7 @@ use theseus_protocol::tasks::TaskViewSummary;
 
 use super::{Turn, TurnRunner};
 use crate::compiler::view::Frozen;
+use crate::compiler::RequestSpec;
 use crate::node::{Body, Node};
 use crate::session::SessionRecord;
 use crate::task_graph::view::BYTES_PER_TOKEN;
@@ -393,7 +394,31 @@ impl TurnRunner {
                 out.push(Name::Noted);
             }
         }
+        // The owner took the conversation out of the project it was shown (issue 157).
+        if (r.project.as_ref()).is_some_and(|p| self.project_now(t) != Some(p.project.clone())) {
+            out.extend([Name::Tasks, Name::Project]);
+        }
         out
+    }
+
+    /// `spec` without the project's item tools, when the project they were offered for is no longer the
+    /// conversation's; none when nothing changed.
+    pub(super) fn unfiled(&self, t: &Turn<'_>, spec: &RequestSpec) -> Option<RequestSpec> {
+        let acts = &self.tools.chat_acts;
+        let offered = acts.project_offered(t.tc.session_id, t.tc.turn_id)?;
+        if self.project_now(t).as_deref() == Some(offered.id.as_str()) {
+            return None;
+        }
+        let names = crate::chat_acts::items::WIRE.map(str::to_string);
+        Some(RequestSpec {
+            tools: spec.tools.without(&names),
+            ..spec.clone()
+        })
+    }
+
+    /// The project this turn's conversation is attached to now.
+    pub(super) fn project_now(&self, t: &Turn<'_>) -> Option<String> {
+        crate::project::involved::attached(&self.store, t.tc.session_id)
     }
 
     /// The stale parts rendered again from their producers, the turn's surface block with them (its check
@@ -413,6 +438,19 @@ impl TurnRunner {
             let part = self.noted_now()?;
             if let Some(r) = t.now.as_mut() {
                 r.sourced(Name::Noted, part);
+            }
+        }
+        if stale.contains(&Name::Project) {
+            let session = (self.store)
+                .get_session::<SessionRecord>(t.tc.session_id)?
+                .ok_or_else(|| anyhow::anyhow!("this session has no record"))?;
+            let tasks = crate::task_graph::view::shown(&self.store, &self.kernel, &session);
+            let project = crate::project::slice::shown(&self.store, &self.kernel, &session);
+            if let Some(r) = t.now.as_mut() {
+                r.set(Name::Tasks, tasks.as_ref().map(|v| v.text.clone()));
+                r.tasks = tasks.map(|v| v.summary);
+                r.set(Name::Project, project.as_ref().map(|s| s.text.clone()));
+                r.project = project.map(|s| s.summary);
             }
         }
         Ok(())

@@ -365,6 +365,7 @@ ledger_kinds! {
     SessionMode = "session.mode",
     SessionOpened = "session.opened",
     SessionProfileSet = "session.profile_set",
+    SessionProject = "session.project",
     SessionReopened = "session.reopened",
     SessionRetired = "session.retired",
     SessionSuperseded = "session.superseded",

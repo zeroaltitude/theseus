@@ -219,8 +219,8 @@ pub struct ProjectShowResult {
     pub tasks_more: u32,
 }
 
-/// `project.attach`: the session carries the project's slice in every
-/// request from its next loop on. Without `project`, it detaches.
+/// `project.attach`: the conversation files its work under `project` from now on, and its requests carry the project's
+/// slice. Without `project`, or with `none`, it detaches. The owner's own act, in person. `was` names what it replaces.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProjectAttachParams {
@@ -228,8 +228,12 @@ pub struct ProjectAttachParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,
-    /// Who asked, and from where, for the Discord binding (a reaction on a task's message makes
-    /// a project, theseus-bh3t.2): the core judges them as it does `project.create`.
+    /// The project it was under when the asker looked (its whole id), or `none`: a change over anything else is
+    /// refused, and so is one that does not say (issue 157).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub was: Option<String>,
+    /// Who asked, and from where, for the Discord binding: the core judges them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub author: Option<String>,
@@ -245,6 +249,128 @@ pub struct ProjectAttachResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,
+    /// The result in words, the same on every surface.
+    #[serde(default)]
+    pub said: String,
+}
+
+/// `project.attachments`: which project a conversation files its work under (issue 157). A read: it changes nothing.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProjectAttachmentsParams {
+    /// One conversation or task: its id, the end of it, or a private conversation's title. Without it, the private
+    /// conversations, the one used last first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub session: Option<String>,
+}
+
+/// The project a conversation is attached to, as it stands now.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedProject {
+    pub id: String,
+    /// Empty when its record is gone.
+    pub title: String,
+    /// It has ended, or its record is gone: nothing new belongs under it, and the conversation can still detach.
+    #[serde(default)]
+    pub closed: bool,
+}
+
+/// One conversation, and what it files its work under.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub session: String,
+    /// What it is called: its label, its title, or the end of its id.
+    pub title: String,
+    /// Where it is spoken in, by the place's name.
+    pub place: String,
+    /// Others can read it: it can be detached and not attached.
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<AttachedProject>,
+    pub last_active_ms: u64,
+}
+
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProjectAttachmentsResult {
+    pub conversations: Vec<Attachment>,
+    /// How many more there are than are listed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: u32,
+}
+
+/// `session.project`'s notification: what a conversation files its work under changed. Ids alone.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionProjectChanged {
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<String>,
+    pub by: String,
+}
+
+/// What every surface says beside a change of a conversation's project.
+pub const FUTURE_ONLY: &str =
+    "Future work only. Tasks already started and weekly reviews stay as they are.";
+
+/// How `was` and `project` say that there is none.
+pub const NO_PROJECT: &str = "none";
+
+impl AttachedProject {
+    /// Its name in a sentence, with what became of it.
+    pub fn said(&self) -> String {
+        match (self.title.is_empty(), self.closed) {
+            (true, _) => format!("a project that is gone ({})", self.id),
+            (_, true) => format!("\u{201c}{}\u{201d} (closed)", self.title),
+            _ => format!("\u{201c}{}\u{201d}", self.title),
+        }
+    }
+}
+
+impl Attachment {
+    /// `Project: X`, as each surface shows it.
+    pub fn line(&self) -> String {
+        match &self.project {
+            Some(p) => format!("Project: {}", p.said()),
+            None => "Project: none".into(),
+        }
+    }
+
+    /// The `was` of a change made by someone who saw this.
+    pub fn seen(&self) -> String {
+        (self.project.as_ref()).map_or_else(|| NO_PROJECT.into(), |p| p.id.clone())
+    }
+}
+
+/// What a change came to, in the words every surface shows: `now` is the conversation after it, `was` the project it
+/// was under.
+pub fn attach_said(now: &Attachment, was: Option<&AttachedProject>) -> String {
+    let name = &now.title;
+    let same = now.project.as_ref().map(|p| &p.id) == was.map(|p| &p.id);
+    let head = match (&now.project, same) {
+        (Some(p), true) => {
+            return format!(
+                "\u{201c}{name}\u{201d} files its work under {} already. Nothing changed.",
+                p.said()
+            )
+        }
+        (None, true) => {
+            return format!("\u{201c}{name}\u{201d} is in no project already. Nothing changed.")
+        }
+        (Some(p), false) => format!(
+            "\u{201c}{name}\u{201d} now files its work under {}.",
+            p.said()
+        ),
+        (None, false) => format!("\u{201c}{name}\u{201d} is in no project now."),
+    };
+    let before = was.map_or(String::new(), |p| format!(" It was under {}.", p.said()));
+    format!("{head}{before} {FUTURE_ONLY}")
 }
 
 /// `project.item.add`: a step on the project's own list. An item is a task

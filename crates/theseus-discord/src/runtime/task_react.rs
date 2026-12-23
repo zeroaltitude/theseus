@@ -515,12 +515,13 @@ impl Shared {
                 ProjectAttachParams {
                     session,
                     project: Some(made.project.id.clone()),
+                    was: Some(theseus_protocol::projects::NO_PROJECT.into()),
                     author: Some(by.to_string()),
                     discord: Some(attach_from),
                 },
             )
             .await
-            .map_err(|e| format!("⚠️ {e}"))?;
+            .map_err(|e| format!("⚠️ The project is made, and the task is not in it: {e}"))?;
         Ok(true)
     }
 }

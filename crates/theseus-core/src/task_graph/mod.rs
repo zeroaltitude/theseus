@@ -354,6 +354,35 @@ pub fn scope<'a>(tasks: &'a [TaskRecord], session_id: &str) -> Vec<&'a TaskRecor
     out
 }
 
+/// `tasks` without what a conversation attached to `project` (or to none) is not shown of the others' plans (issue
+/// 157): a project he planned, its milestones and its steps are in a conversation's requests only while it is attached
+/// there, wherever they were made. What runs stays, and a run's own checklist: they are what the conversation started.
+pub fn filed(tasks: Vec<TaskRecord>, project: Option<&str>) -> Vec<TaskRecord> {
+    let by_id: std::collections::HashMap<&str, &TaskRecord> =
+        tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    let elsewhere = |t: &TaskRecord| {
+        let mut at = t;
+        for _ in 0..32 {
+            if at.session.is_some() {
+                return false;
+            }
+            if crate::project::is_project(at) {
+                return Some(at.id.as_str()) != project;
+            }
+            match at.parent.as_deref().and_then(|p| by_id.get(p)) {
+                Some(p) => at = p,
+                None => return false,
+            }
+        }
+        false
+    };
+    let out: std::collections::HashSet<String> = (tasks.iter())
+        .filter(|t| elsewhere(t))
+        .map(|t| t.id.clone())
+        .collect();
+    tasks.into_iter().filter(|t| !out.contains(&t.id)).collect()
+}
+
 /// The session whose place a task's changes show in (39b's board): its root
 /// task's origin session, or, when that is a task session (which no place
 /// routes), that task's own home.

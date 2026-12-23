@@ -761,7 +761,7 @@ impl Shared {
 
     /// The session of the place an interaction came from: its channel's, else
     /// its author's DM's.
-    fn place_session(&self, i: &Interaction) -> Option<String> {
+    pub(super) fn place_session(&self, i: &Interaction) -> Option<String> {
         let channel = i.channel.as_ref()?.id.get();
         let user = i.author()?.id.get();
         let tx = {

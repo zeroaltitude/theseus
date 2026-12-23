@@ -610,6 +610,8 @@ events! {
     WakeNoticed(crate::wakes::WakeNoticed) = notify::WAKE_NOTICED,
     /// A conversation's mode or plan changed (theseus-lyxy).
     SessionMode(crate::modes::SessionModeChanged) = notify::SESSION_MODE,
+    /// What a conversation files its work under changed (issue 157).
+    SessionProject(crate::projects::SessionProjectChanged) = notify::SESSION_PROJECT,
     /// A frame changed the work board (theseus-hkx30).
     WorkChanged(crate::work_watch::WorkChanged) = notify::WORK_CHANGED,
     /// The notification policy's notice for a work view's change.
@@ -650,6 +652,7 @@ impl Event {
             Event::WakeNoticed(e) => Some(&e.session_id),
             Event::StandingNoticed(e) => Some(&e.session_id),
             Event::SessionMode(e) => Some(&e.session_id),
+            Event::SessionProject(e) => Some(&e.session_id),
             Event::WorkChanged(_)
             | Event::WorkNotice(_)
             | Event::ActionOutputChunk(_)
@@ -699,6 +702,7 @@ impl Event {
             | Event::TaskChanged(_)
             | Event::WakeNoticed(_)
             | Event::SessionMode(_)
+            | Event::SessionProject(_)
             | Event::WorkChanged(_)
             | Event::WorkNotice(_)
             | Event::ActionOutputChunk(_)

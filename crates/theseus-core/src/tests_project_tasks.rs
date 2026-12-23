@@ -35,7 +35,8 @@ fn home(r: &Rig) -> String {
 }
 
 async fn attach(r: &Rig, project: Option<&str>) {
-    let mut p = json!({"session": home(r)});
+    let was = crate::project::involved::attached(&r.core.store, &home(r));
+    let mut p = json!({"session": home(r), "was": was.as_deref().unwrap_or("none")});
     if let Some(id) = project {
         p["project"] = json!(id);
     }
@@ -253,7 +254,7 @@ async fn a_models_task_is_marked_by_its_conversation_never_by_its_call() {
     rpc(
         &r.core,
         "project.attach",
-        json!({"session": chat, "project": a}),
+        json!({"session": chat, "project": a, "was": "none"}),
     )
     .await
     .unwrap();

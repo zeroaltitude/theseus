@@ -132,7 +132,7 @@ pub mod method {
         WATCH_CREATE = "watch.create", WATCH_LIST = "watch.list",
         /// Projects (theseus-n5ui2, `projects.rs`): long-term work on the task graph, with milestones, a weekly
         /// review, and a slice in every session that attaches.
-        PROJECT_CREATE = "project.create", PROJECT_LIST = "project.list", PROJECT_SHOW = "project.show", PROJECT_ATTACH = "project.attach", PROJECT_TRUST = "project.trust", PROJECT_UNTRUST = "project.untrust", PROJECT_TRUSTED = "project.trusted",
+        PROJECT_CREATE = "project.create", PROJECT_LIST = "project.list", PROJECT_SHOW = "project.show", PROJECT_ATTACH = "project.attach", PROJECT_ATTACHMENTS = "project.attachments", PROJECT_TRUST = "project.trust", PROJECT_UNTRUST = "project.untrust", PROJECT_TRUSTED = "project.trusted",
         /// A project's items (issue 13): a step of the project's own list, added, closed and listed.
         PROJECT_ITEM_ADD = "project.item.add", PROJECT_ITEM_CLOSE = "project.item.close", PROJECT_ITEM_LIST = "project.item.list",
         /// The end of a project (issue 37): its open items, its review and its reminders end with it.
@@ -353,8 +353,9 @@ pub mod notify {
         JUDGE_NOTICED = "judge.noticed",
         /// A task record changed (39a): `tasks::TaskChanged`.
         TASK_CHANGED = "task.changed",
-        /// A notice wake fired (theseus-8ux6x), to every connection; a mode or plan changed (theseus-lyxy).
-        WAKE_NOTICED = "wake.noticed", SESSION_MODE = "session.mode",
+        /// A notice wake fired (theseus-8ux6x), to every connection; a mode or plan changed (theseus-lyxy); a
+        /// conversation's project changed (issue 157).
+        WAKE_NOTICED = "wake.noticed", SESSION_MODE = "session.mode", SESSION_PROJECT = "session.project",
         /// The work board's frame (theseus-hkx30): `work_watch::WorkChanged`, to
         /// every `work.watch` subscriber; and the policy's `notices::Notice`.
         WORK_CHANGED = "work.changed", WORK_NOTICE = "work.notice",

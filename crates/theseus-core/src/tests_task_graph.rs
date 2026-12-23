@@ -40,6 +40,8 @@ pub(crate) struct Model {
     /// While set, a task's own turns wait before answering, so the task
     /// stays open (theseus-ext.10).
     pub(crate) hold_tasks: std::sync::atomic::AtomicBool,
+    /// Runs once, after the next request is taken and before it is answered.
+    pub(crate) before_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 fn answers_a_call(req: &ProviderRequest) -> bool {
@@ -85,6 +87,10 @@ impl Provider for Model {
     ) -> ProviderFuture<'a> {
         Box::pin(async move {
             self.requests.lock().unwrap().push(req.clone());
+            let first = self.before_answer.lock().unwrap().take();
+            if let Some(f) = first {
+                f();
+            }
             let task = first_user(req).starts_with("[Task ");
             while task && self.hold_tasks.load(std::sync::atomic::Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -154,6 +160,7 @@ pub(crate) fn rig_parts(
         requests: Mutex::default(),
         report: Mutex::new("Charted every buoy in the outer harbour.".into()),
         hold_tasks: std::sync::atomic::AtomicBool::new(false),
+        before_answer: Mutex::default(),
     });
     let mut p = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
     parts(&mut p);

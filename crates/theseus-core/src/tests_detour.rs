@@ -63,6 +63,7 @@ fn attached(core: &Arc<Core>) -> String {
         &theseus_protocol::projects::ProjectAttachParams {
             session: rec.session_id.clone(),
             project: Some(p.project.id),
+            was: Some("none".into()),
             ..Default::default()
         },
         "the CLI",

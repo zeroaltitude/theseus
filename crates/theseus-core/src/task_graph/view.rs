@@ -224,14 +224,18 @@ pub fn shown(
     session: &crate::session::SessionRecord,
 ) -> Option<View> {
     let session_id = session.session_id.as_str();
+    let attached = session.project.as_deref();
     let check = session.task.as_ref().and_then(|t| t.check.as_ref());
     let tasks = match super::all_shown(store, kernel) {
-        Ok(t) if !t.is_empty() => t,
-        Ok(_) => return None,
+        Ok(t) if session.task.is_none() => super::filed(t, attached),
+        Ok(t) => t,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "the task graph was not read for the view");
             return None;
         }
     };
+    if tasks.is_empty() {
+        return None;
+    }
     render_for(&tasks, session_id, check)
 }

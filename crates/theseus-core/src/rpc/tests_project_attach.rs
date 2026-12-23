@@ -1,0 +1,475 @@
+//! Which project a conversation files its work under (issue 157), through the whole core: who may change it, over
+//! what, onto what, and that it stays where he put it, with the old project's title in no request after a detach.
+
+use serde_json::json;
+use theseus_protocol::projects::{
+    ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams, ProjectCloseParams,
+    ProjectCreateParams, FUTURE_ONLY,
+};
+use theseus_protocol::DiscordOrigin;
+
+use super::super::server::RpcFailure;
+use crate::approval::{Answerer, Surface};
+use crate::provider::ProviderRequest;
+use crate::session::SessionRecord;
+use crate::tests_task_graph::{results, rig, rig_on, rows, session, turn, Rig};
+
+const OLD: &str = "Quillfeather migration";
+const NEW: &str = "Harbour survey";
+
+fn project(r: &Rig, title: &str) -> String {
+    let p = ProjectCreateParams {
+        title: title.into(),
+        objective: Some(format!("The goal of {title}")),
+        review: Some("none".into()),
+        ..Default::default()
+    };
+    r.core.project_create(&p, "the CLI").unwrap().project.id
+}
+
+fn of(r: &Rig, sid: &str) -> Option<String> {
+    let rec: SessionRecord = r.core.store.get_session(sid).unwrap().unwrap();
+    rec.project
+}
+
+fn change(
+    r: &Rig,
+    sid: &str,
+    (was, to): (&str, &str),
+    who: impl Into<Answerer>,
+) -> Result<ProjectAttachResult, RpcFailure> {
+    let p = ProjectAttachParams {
+        session: sid.into(),
+        project: Some(to.into()),
+        was: Some(was.into()),
+        ..Default::default()
+    };
+    r.core.project_attach(&p, who)
+}
+
+fn who(surface: Surface, agent: Option<&str>, discord: Option<(&str, Option<&str>)>) -> Answerer {
+    Answerer {
+        label: "someone".into(),
+        surface,
+        agent: agent.map(str::to_string),
+        discord: discord.map(|(user, guild)| DiscordOrigin {
+            user_id: user.into(),
+            channel_id: "77".into(),
+            guild_id: guild.map(str::to_string),
+        }),
+    }
+}
+
+/// Whether anything of `q` holds `words`: its system blocks, its messages, its tools.
+fn holds(q: &ProviderRequest, words: &str) -> bool {
+    format!("{q:?}").contains(words)
+}
+
+fn last(r: &Rig) -> ProviderRequest {
+    r.model.requests.lock().unwrap().last().unwrap().clone()
+}
+
+/// The conversation bound to a channel others read.
+fn shared(r: &Rig) -> String {
+    let rec = SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    r.core.store.put_session(&rec.session_id, &rec).unwrap();
+    r.core
+        .runner
+        .place_rule
+        .bind_more(crate::places::BoundPlace {
+            target: "discord:channel:77".into(),
+            name: "#quay".into(),
+            guild: Some("9".into()),
+            ..Default::default()
+        });
+    r.core
+        .outbox
+        .bind_place("channel:77", &rec.session_id)
+        .unwrap();
+    rec.session_id
+}
+
+/// KEY: he takes the conversation out of an old project, and it stays out: through a second message, one that names
+/// the project's work, and a restart of the daemon; the words say what stays as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_detach_stays_through_later_messages_and_a_restart() {
+    let r = rig();
+    let sid = session(&r.core);
+    let old = project(&r, OLD);
+    let said = change(&r, &sid, ("none", &old), "the CLI").unwrap().said;
+    assert!(said.contains(OLD) && said.ends_with(FUTURE_ONLY), "{said}");
+    turn(&r.core, &sid, "good morning").await;
+    let said = change(&r, &sid, (&old, "none"), "the CLI").unwrap().said;
+    assert!(
+        said.contains("is in no project now. It was under"),
+        "{said}"
+    );
+    assert!(said.ends_with(FUTURE_ONLY), "{said}");
+    for words in ["and the second message", "the ledger's new store, please"] {
+        turn(&r.core, &sid, words).await;
+        assert_eq!(of(&r, &sid), None, "after {words:?}");
+    }
+    let changes = rows(&r.core, "session.project");
+    assert_eq!(
+        changes.len(),
+        2,
+        "a row for each change and no other: {changes:?}"
+    );
+    assert_eq!(changes[1].data["was"], json!(old));
+    assert!(!changes[1].data.to_string().contains(OLD), "ids alone");
+    let dir = tempfile::tempdir().unwrap();
+    let copy = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    use theseus_store::Store as _;
+    let frame: Vec<theseus_store::NewRecord> = (r.core.store.inner().scan(1, None, usize::MAX))
+        .unwrap()
+        .iter()
+        .map(|rec| theseus_store::NewRecord {
+            kind: rec.kind,
+            key: rec.key.clone(),
+            scope: rec.scope.clone(),
+            payload: rec.payload.clone(),
+        })
+        .collect();
+    copy.append(&frame).unwrap();
+    drop(copy);
+    let again = rig_on(dir, |_| {});
+    turn(&again.core, &sid, "after the restart").await;
+    assert_eq!(of(&again, &sid), None);
+    assert!(!holds(&last(&again), OLD));
+}
+
+/// KEY: after a detach the old project's title is in no request: not in the slice, not in the task view (he made it
+/// from this very conversation's place, so its record's origin is here), not in an item tool's words. A task that runs
+/// is still shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_projects_title_is_in_no_request_after_a_detach() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let sid = r.core.home().unwrap().session_id;
+    assert_eq!(r.task(&old).origin.session, sid, "made from here");
+    r.core
+        .project_item_add(
+            &theseus_protocol::projects::ProjectItemAddParams {
+                project: old.clone(),
+                title: "Quillfeather's first step".into(),
+                ..Default::default()
+            },
+            "the CLI",
+        )
+        .unwrap();
+    change(&r, &sid, ("none", &old), "the CLI").unwrap();
+    turn(&r.core, &sid, "good morning").await;
+    assert!(holds(&last(&r), OLD), "attached, its slice is shown");
+    change(&r, &sid, (&old, "none"), "the CLI").unwrap();
+    let from = r.model.requests.lock().unwrap().len();
+    r.calls(&[(
+        "task_create",
+        json!({"title": "A loose step of this conversation"}),
+    )]);
+    turn(&r.core, &sid, "note a step").await;
+    turn(&r.core, &sid, "and what is next?").await;
+    let after = r.model.requests.lock().unwrap()[from..].to_vec();
+    assert!(after.len() >= 3);
+    for q in &after {
+        assert!(!holds(q, "Quillfeather"), "{:?}", q.messages.last());
+    }
+    assert!(holds(
+        after.last().unwrap(),
+        "A loose step of this conversation"
+    ));
+    // Attached to another, that one is shown and the old one is not.
+    let new = project(&r, NEW);
+    change(&r, &sid, ("none", &new), "the CLI").unwrap();
+    turn(&r.core, &sid, "and now?").await;
+    assert!(holds(&last(&r), NEW) && !holds(&last(&r), "Quillfeather"));
+}
+
+/// KEY: what a turn that was already running does after the detach: its next request is made without the project and
+/// without its item tools, the model's late `project_attach` changes nothing, and its late item is not added.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_model_call_puts_nothing_back() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let sid = session(&r.core);
+    change(&r, &sid, ("none", &old), "the CLI").unwrap();
+    // The detach lands while the turn's first call is out: the model's calls come back after it.
+    let core = r.core.clone();
+    let (s, o) = (sid.clone(), old.clone());
+    *r.model.before_answer.lock().unwrap() = Some(Box::new(move || {
+        let p = ProjectAttachParams {
+            session: s.clone(),
+            was: Some(o.clone()),
+            ..Default::default()
+        };
+        core.project_attach(&p, "the CLI").unwrap();
+    }));
+    r.calls(&[
+        ("project_attach", json!({"project": old})),
+        (
+            "project_item_add",
+            json!({"title": "Quillfeather's late item"}),
+        ),
+    ]);
+    let from = r.model.requests.lock().unwrap().len();
+    turn(&r.core, &sid, "file this where it belongs").await;
+    assert_eq!(of(&r, &sid), None);
+    let (_, text) = results(&r.core, &sid, "project.attach").pop().unwrap();
+    assert!(
+        text.starts_with("Nothing changed: only the owner"),
+        "{text}"
+    );
+    assert!(r.tasks().iter().all(|t| !t.title.contains("late item")));
+    let asked = r.model.requests.lock().unwrap()[from..].to_vec();
+    assert!(asked.len() >= 2, "{}", asked.len());
+    assert!(holds(&asked[0], crate::project::slice::HEAD));
+    for q in &asked[1..] {
+        assert!(
+            !holds(q, crate::project::slice::HEAD),
+            "the slice is gone at the next call"
+        );
+        assert!(
+            !format!("{:?}", q.tools).contains("project_item"),
+            "and so are its tools"
+        );
+    }
+}
+
+/// KEY: of two changes from one look one wins and the other is told; so is a page drawn before; and a change that
+/// does not say what it replaces is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_over_what_moved_is_refused() {
+    let r = rig();
+    let sid = session(&r.core);
+    let (a, b) = (project(&r, OLD), project(&r, NEW));
+    let done: Vec<_> = std::thread::scope(|s| {
+        let both = [&a, &b].map(|p| s.spawn(|| change(&r, &sid, ("none", p), "the CLI")));
+        both.map(|h| h.join().unwrap()).into_iter().collect()
+    });
+    let won: Vec<_> = done.iter().filter_map(|d| d.as_ref().ok()).collect();
+    assert_eq!(won.len(), 1);
+    assert_eq!(of(&r, &sid), won[0].project);
+    let lost = done.iter().find_map(|d| d.as_ref().err()).unwrap();
+    assert!(
+        lost.message.contains("It changed since you looked"),
+        "{}",
+        lost.message
+    );
+    assert!(
+        lost.message.ends_with("Nothing changed."),
+        "{}",
+        lost.message
+    );
+    // The page drawn before still says none.
+    let before = of(&r, &sid);
+    assert!(change(&r, &sid, ("none", "none"), "the CLI").is_err());
+    let silent = ProjectAttachParams {
+        session: sid.clone(),
+        ..Default::default()
+    };
+    let e = r.core.project_attach(&silent, "the CLI").unwrap_err();
+    assert!(
+        e.message.contains("names the project it replaces"),
+        "{}",
+        e.message
+    );
+    assert_eq!(of(&r, &sid), before);
+    // Pressed twice, the second says so and writes nothing.
+    let now = before.unwrap();
+    let n = rows(&r.core, "session.project").len();
+    let same = change(&r, &sid, (&now, &now), "the CLI").unwrap();
+    assert!(
+        same.said.ends_with("already. Nothing changed."),
+        "{}",
+        same.said
+    );
+    assert_eq!(rows(&r.core, "session.project").len(), n);
+}
+
+/// A closed project takes no more work, and a conversation still under one, or under one whose record is gone, is
+/// shown so and can leave it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_project_is_not_attached_and_can_be_left() {
+    let r = rig();
+    let sid = session(&r.core);
+    let other = session(&r.core);
+    let old = project(&r, OLD);
+    change(&r, &sid, ("none", &old), "the CLI").unwrap();
+    let close = ProjectCloseParams {
+        project: old.clone(),
+        ..Default::default()
+    };
+    r.core.project_close(&close, "the CLI").await.unwrap();
+    let e = change(&r, &other, ("none", &old), "the CLI").unwrap_err();
+    assert!(e.message.contains("takes no more work"), "{}", e.message);
+    assert_eq!(of(&r, &other), None);
+    let look = |s: &str| {
+        let p = ProjectAttachmentsParams {
+            session: Some(s.into()),
+        };
+        r.core
+            .project_attachments(&p)
+            .unwrap()
+            .conversations
+            .remove(0)
+    };
+    assert_eq!(look(&sid).line(), format!("Project: “{OLD}” (closed)"));
+    change(&r, &sid, (&look(&sid).seen(), "none"), "the CLI").unwrap();
+    r.core
+        .store
+        .update_session(&sid, |s| {
+            s.project = Some("tsk_gone".into());
+            Ok(vec![])
+        })
+        .unwrap();
+    assert!(look(&sid).project.unwrap().closed);
+    change(&r, &sid, ("tsk_gone", "none"), "the CLI").unwrap();
+    assert_eq!(of(&r, &sid), None);
+}
+
+/// A conversation others read is attached to nothing, by anyone; one that is attached already is listed, and he can
+/// take it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_conversation_is_not_attached_and_can_be_left() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let quay = shared(&r);
+    let e = change(&r, &quay, ("none", &old), "the CLI").unwrap_err();
+    assert!(e.message.contains("Others can read"), "{}", e.message);
+    let listed = || {
+        let all = r.core.project_attachments(&Default::default()).unwrap();
+        all.conversations
+            .into_iter()
+            .map(|a| a.session)
+            .collect::<Vec<_>>()
+    };
+    assert!(!listed().contains(&quay));
+    r.core
+        .store
+        .update_session(&quay, |s| {
+            s.project = Some(old.clone());
+            Ok(vec![])
+        })
+        .unwrap();
+    assert!(listed().contains(&quay), "so that he can take it out");
+    change(&r, &quay, (&old, "none"), "the CLI").unwrap();
+    assert_eq!(of(&r, &quay), None);
+}
+
+/// KEY: only he changes it, in person: his terminal, his page, his direct messages. Not an agent on either, not
+/// another program, not a connection no one named, not a channel (his private one included), not another person.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_in_person_changes_it() {
+    let r = rig();
+    let sid = session(&r.core);
+    let old = project(&r, OLD);
+    r.core
+        .runner
+        .place_rule
+        .bind_more(crate::places::BoundPlace {
+            target: "discord:channel:77".into(),
+            name: "#desk".into(),
+            private: true,
+            guild: Some("9".into()),
+            ..Default::default()
+        });
+    let no = [
+        (
+            "an agent at the terminal",
+            who(Surface::Cli, Some("claude"), None),
+        ),
+        (
+            "a job",
+            who(Surface::Cli, Some(crate::peer_proc::JOB), None),
+        ),
+        ("an agent's page", who(Surface::Web, Some("codex"), None)),
+        (
+            "a page no one can place",
+            who(Surface::Web, Some(crate::peer_proc::UNTRACED), None),
+        ),
+        ("another program", who(Surface::Mcp, None, None)),
+        ("an unnamed connection", who(Surface::Unnamed, None, None)),
+        (
+            "a private channel",
+            who(Surface::Discord, None, Some(("42", Some("9")))),
+        ),
+        (
+            "another person",
+            who(Surface::Discord, None, Some(("43", None))),
+        ),
+    ];
+    for (name, w) in no {
+        let n = rows(&r.core, "approval.refused").len();
+        let e = change(&r, &sid, ("none", &old), w).unwrap_err();
+        assert_eq!(
+            e.code,
+            theseus_protocol::error_code::REFUSED,
+            "{name}: {}",
+            e.message
+        );
+        assert!(
+            !e.message.contains(OLD),
+            "{name} learns no title: {}",
+            e.message
+        );
+        assert_eq!(of(&r, &sid), None, "{name}");
+        assert_eq!(rows(&r.core, "approval.refused").len(), n + 1, "{name}");
+    }
+    let mut at = "none".to_string();
+    for (name, w) in [
+        ("his terminal", who(Surface::Cli, None, None)),
+        ("his page", who(Surface::Web, None, None)),
+        (
+            "his direct messages",
+            who(Surface::Discord, None, Some(("42", None))),
+        ),
+    ] {
+        let to = if at == "none" {
+            old.clone()
+        } else {
+            "none".into()
+        };
+        change(&r, &sid, (&at, &to), w).unwrap_or_else(|e| panic!("{name}: {}", e.message));
+        at = to;
+    }
+}
+
+/// The read: his private conversations, the one used last first, each by what it is called, and one found by the end
+/// of its id or its title. It changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_read_lists_private_conversations_and_finds_one_by_its_name() {
+    let r = rig();
+    let (first, second) = (session(&r.core), session(&r.core));
+    turn(&r.core, &first, "Chart the outer harbour").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    turn(&r.core, &second, "Paint the lighthouse").await;
+    let old = project(&r, OLD);
+    change(&r, &first, ("none", &old), "the CLI").unwrap();
+    let all = r.core.project_attachments(&Default::default()).unwrap();
+    let names: Vec<_> = all
+        .conversations
+        .iter()
+        .map(|a| a.session.as_str())
+        .collect();
+    assert_eq!(names, [second.as_str(), first.as_str()]);
+    let find = |name: &str| {
+        let p = ProjectAttachmentsParams {
+            session: Some(name.into()),
+        };
+        r.core
+            .project_attachments(&p)
+            .map(|l| l.conversations[0].clone())
+    };
+    for name in [
+        first.as_str(),
+        &first[first.len() - 6..],
+        &all.conversations[1].title,
+    ] {
+        let a = find(name).unwrap_or_else(|e| panic!("{name}: {}", e.message));
+        assert_eq!(
+            (a.session.as_str(), a.seen().as_str()),
+            (first.as_str(), old.as_str())
+        );
+    }
+    assert!(find("no such conversation").is_err());
+    assert_eq!(of(&r, &first), Some(old), "a look detaches nothing");
+}

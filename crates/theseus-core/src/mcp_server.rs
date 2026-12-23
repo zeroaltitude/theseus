@@ -382,6 +382,7 @@ mod tests {
         method::PROJECT_LIST,
         method::PROJECT_SHOW,
         method::PROJECT_ATTACH,
+        method::PROJECT_ATTACHMENTS,
         method::PROJECT_ITEM_ADD,
         method::PROJECT_ITEM_CLOSE,
         method::PROJECT_ITEM_LIST,

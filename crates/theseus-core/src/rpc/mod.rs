@@ -112,6 +112,7 @@ mod persona_write;
 mod planning;
 mod policy;
 mod profile_pins;
+mod project_attach;
 pub(crate) mod project_close;
 mod project_items;
 mod project_look;

@@ -31,12 +31,6 @@ fn step_row(s: &Step) -> Value {
         } => {
             json!({"kind": kind, "outcome": "asked", "confidence": confidence})
         }
-        Step::Attached {
-            project,
-            confidence,
-            ..
-        } => json!({"kind": "project", "outcome": "attached", "project": project,
-                    "confidence": confidence}),
         Step::Other { names, confidence } => {
             json!({"kind": "kind_of_thing", "outcome": "other", "names": names,
                    "confidence": confidence})
@@ -72,7 +66,7 @@ impl Fact for OntoFiled<'_> {
                         Step::Unnamed { kind, .. } => format!("a new {kind} with no name yet"),
                         Step::Refused { kind, why, .. } => format!("refused for the {kind}: {why}"),
                         Step::Other { .. } => "a kind none of the listed ones names".into(),
-                        Step::Filed { .. } | Step::Attached { .. } => String::new(),
+                        Step::Filed { .. } => String::new(),
                     })
                     .collect::<Vec<_>>()
                     .join(", ")
