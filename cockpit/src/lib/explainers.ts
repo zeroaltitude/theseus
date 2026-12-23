@@ -29,11 +29,11 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A kind that repeats is a fault, not bad luck. Open the Ledger tab to read the rows around it, or the Safety tab when the kind is a refusal.'),
   'simple.telemetry.hours': e(
     'Show what each of the last 24 hours cost, so a costly stretch is seen for when it happened.',
-    'One bar is one hour, from the left the oldest to the right the hour running now, which is lighter because it is not over. The height is what the model calls of that hour cost; the line above says the whole and the dearest hour. Hold the pointer over a bar for its figure. The table view adds the calls and the turns.',
+    'One bar is one hour, from the left the oldest to the right the hour running now; those two are lighter because each is only part of an hour. The height is what the model calls of that hour cost; the line above says the whole and the dearest hour. Hold the pointer over a bar for its figure. The table view adds the calls and the turns.',
     'A tall bar at an hour you were not working is work Theseus did on its own. Open the Spend tab to see which model and which session it was.'),
   'simple.telemetry.turns': e(
     'Show when Theseus worked over the last 24 hours.',
-    'One bar is one hour and its height is how many turns ended in it; the lighter bar at the right is the hour running now. The table view has the figures.',
+    'One bar is one hour and its height is how many turns ended in it; the lighter bars at the ends are parts of an hour. The table view has the figures.',
     'An empty stretch when work was due means something was held or waiting. A busy one beside a cheap one on the spend chart means many small turns.'),
   'simple.telemetry.newest': e(
     'List the turns that ended last, so you can open the one you are wondering about.',

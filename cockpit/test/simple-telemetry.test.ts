@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { ExecutionInfo, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
 import type { ProviderCall } from '../src/lib/calls.ts'
-import { autoRange, failuresOf, headroomOf, headroomWord, latencyOf, machineOf, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
+import { autoRange, failuresOf, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, newestTurns, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
 
 const NOW = Date.parse('2026-11-14T15:00:00')
 const MIN = 60_000
@@ -112,4 +112,27 @@ test('the range: the smallest window with 25 rows, and the first row for all of 
   assert.equal(autoRange(rows.slice(0, 5), NOW), 'all')
   assert.equal(rangeStart('6h', NOW, rows), NOW - 6 * 3600_000)
   assert.equal(rangeStart('all', NOW, rows), rows[0].at_unix_ms, 'the first row, when it is older than a minute')
+})
+
+test('the last day by the hour is the last 24 hours: the oldest part of an hour is in it, and what is older is not', () => {
+  const now = new Date(2026, 5, 15, 14, 30).getTime()
+  const H = 3600_000
+  const call = (ago: number, cost: number) => ({ at: now - ago, cost })
+  const ended = (ago: number) => ({ kind: 'turn.ended', at_unix_ms: now - ago })
+  const hours = hoursOf([call(23.75 * H, 1), call(24.1 * H, 50), call(0, 2)], [ended(23.75 * H), ended(24.1 * H), { kind: 'tool.failed', at_unix_ms: now }], now)
+  assert.equal(hours.length, 25)
+  assert.equal(new Date(hours[0].at).getHours(), 14)
+  assert.equal(hours[0].cost, 1)
+  assert.equal(hours[0].turns, 1)
+  assert.equal(hours[24].cost, 2)
+  assert.equal(hours.reduce((n, h) => n + h.cost, 0), 3)
+  // On the hour itself, too: the first is then a whole hour and the last has just begun.
+  const sharp = new Date(2026, 5, 15, 14, 0).getTime()
+  assert.equal(hoursOf([{ at: sharp - 24 * H, cost: 1 }, { at: sharp, cost: 1 }], [], sharp).reduce((n, h) => n + h.cost, 0), 2)
+})
+
+test('the newest turns are the last to end, a failed one among them, and rows that are no turn are passed over', () => {
+  const row = (position: number, kind: string, turn: string | null) => ({ position, at_unix_ms: position, kind, session_id: 'ses_a', turn_id: turn, data: { elapsed_ms: 5, cost_usd: 0.1, model: 'm' } }) as LedgerEntry
+  const rows = [row(1, 'turn.ended', 'a'), row(2, 'provider.call', 'b'), row(3, 'turn.failed', 'b'), row(4, 'turn.ended', null), row(5, 'turn.ended', 'c')]
+  assert.deepEqual(newestTurns(rows, 2).map((t) => [t.id, t.failed]), [['c', false], ['b', true]])
 })

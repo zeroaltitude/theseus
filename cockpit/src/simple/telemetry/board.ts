@@ -117,15 +117,19 @@ export function spendOf(all: ProviderCall[], inRange: ProviderCall[], now: numbe
 
 export interface HourRow { at: number; cost: number; calls: number; turns: number }
 
-/** The last 24 whole hours and the one running, oldest first: what the model calls cost and how many turns ended. */
-export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], rows: readonly Pick<LedgerEntry, 'kind' | 'at_unix_ms'>[], now: number, n = 24): HourRow[] {
-  const top = new Date(now)
-  top.setMinutes(0, 0, 0)
-  const from = top.getTime() - (n - 1) * 3600_000
+/** The last 24 hours by the clock's hours, oldest first: what the model calls cost and how many turns ended. The first and
+ *  the last are parts of an hour, unless it is exactly the hour: the sum is the last 24 hours', no more and no less. */
+export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], rows: readonly Pick<LedgerEntry, 'kind' | 'at_unix_ms'>[], now: number): HourRow[] {
+  const start = now - 24 * 3600_000
+  const first = new Date(start)
+  first.setMinutes(0, 0, 0)
+  const from = first.getTime()
+  const n = Math.floor((now - from) / 3600_000) + 1
+  const inside = (at: number) => at >= start && at <= now
   const out: HourRow[] = Array.from({ length: n }, (_, i) => ({ at: from + i * 3600_000, cost: 0, calls: 0, turns: 0 }))
   const hour = (at: number) => out[Math.floor((at - from) / 3600_000)]
-  for (const c of calls) { const h = c.at >= from ? hour(c.at) : undefined; if (h) { h.cost += c.cost; h.calls++ } }
-  for (const r of rows) if (r.kind === 'turn.ended' && r.at_unix_ms >= from) { const h = hour(r.at_unix_ms); if (h) h.turns++ }
+  for (const c of calls) { const h = inside(c.at) ? hour(c.at) : undefined; if (h) { h.cost += c.cost; h.calls++ } }
+  for (const r of rows) if (r.kind === 'turn.ended' && inside(r.at_unix_ms)) { const h = hour(r.at_unix_ms); if (h) h.turns++ }
   return out
 }
 

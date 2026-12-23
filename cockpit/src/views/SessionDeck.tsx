@@ -52,6 +52,7 @@ import { MembershipsPanel, PendingNote } from '@/components/Memberships'
 import { Col, Columns, FullWidth } from '@/simple/frame/Columns'
 import { useFrame } from '@/simple/frame/useFrame'
 import { SessionSide, useAround } from '@/simple/session/Side'
+import { tabsOf, type TabId } from '@/simple/session/tabs'
 import { KindWord } from '@/components/KindTile'
 import type { Kind } from '@/lib/kinds'
 import { AttentionPill, Btn, Empty, Field, LiveDot, Meter, Panel, Pill } from '@/components/ui'
@@ -176,8 +177,7 @@ function SessionDeck({ id }: { id: string }) {
   const arr = useFrame((f) => f.arr)
   const [step, setStep] = useState<Step>('talk')
   const two = arr === 'extra' || (arr === 'wide' && !around)
-  const tab1 = deckParams.get('tab') ?? 'timeline'
-  const tab2 = deckParams.get('tab2') ?? (tab1 === 'context' ? 'timeline' : 'context')
+  const [tab1, tab2] = tabsOf(deckParams.get('tab'), deckParams.get('tab2'))
 
   if (!s || !hist || !nodes) return <Panel help={false} title="session" bodyClassName="h-64"><Empty>{isLoading ? 'reading the session…' : `no session ${short(id)}`}</Empty></Panel>
 
@@ -213,8 +213,8 @@ function SessionDeck({ id }: { id: string }) {
             </div>
           </Panel>
         </Col>
-        <Col id="about" name="How it ran" grip={two}><Inspector param="tab" first="timeline" not={two ? tab2 : undefined} {...inspected} /></Col>
-        {two && <Col id="more" name="What it holds"><Inspector param="tab2" first="context" not={tab1} {...inspected} /></Col>}
+        <Col id="about" name="How it ran" grip={two}><Inspector param="tab" tab={tab1} not={two ? tab2 : undefined} {...inspected} /></Col>
+        {two && <Col id="more" name="What it holds"><Inspector param="tab2" tab={tab2} not={tab1} {...inspected} /></Col>}
       </Columns>
       <CallInspector sessionId={id} />
       <ModelInspector sessionId={id} />
@@ -365,13 +365,11 @@ const TABS = [
 
 /** The session's numbers, as tabs. Where two stand side by side each has its own query, and a tab open in one is not
  *  offered in the other. */
-function Inspector({ param, first, not, turns, traces, comps, rows, calls, session, nodes }: {
-  param: 'tab' | 'tab2'; first: string; not?: string
+function Inspector({ param, tab, not, turns, traces, comps, rows, calls, session, nodes }: {
+  param: 'tab' | 'tab2'; tab: TabId; not?: TabId
   turns: TurnRow[]; traces: Map<string, Span>; comps: CompilationInfo[]; rows: Rows; calls: ProviderCall[]; session: SessionHistory['session']; nodes: SessionHistory['nodes']
 }) {
-  const [params, setParams] = useSearchParams()
-  const asked = params.get(param) ?? (first === not ? 'timeline' : first)
-  const tab = asked === not ? TABS.find((t) => t.v !== not)!.v : asked
+  const [, setParams] = useSearchParams()
   return (
     <Tabs.Root value={tab} onValueChange={(v) => setParams((p) => { p.set(param, v); return p }, { replace: true })} className="panel sf-fill flex min-h-0 flex-col">
       <Tabs.List className="flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5 [scrollbar-width:none]">

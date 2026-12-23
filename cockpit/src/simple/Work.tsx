@@ -72,8 +72,9 @@ export default function SimpleWork() {
   const waiting = useMemo(() => waitingOf(book), [book])
   const working = useMemo(() => workingOf(book), [book])
   const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
-  const unmarked = useMemo(() => panelsOnce(finished, book).filter((e) => !isReviewed(e, book)), [finished, book])
-  const lately = panelsOnce(finished, book).filter((e) => overAt(e).at > now - WEEK).length
+  const once = useMemo(() => panelsOnce(finished, book), [finished, book])
+  const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
+  const lately = once.filter((e) => overAt(e).at > now - WEEK).length
   const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'loose' ? loose : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
@@ -152,7 +153,7 @@ export default function SimpleWork() {
           <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
-        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
       </Columns>
     </Page>
   )

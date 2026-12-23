@@ -252,7 +252,7 @@ function SpendPane({ spend, limit, total }: { spend: ReturnType<typeof spendOf>;
 
 const hourWord = (at: number) => `${String(new Date(at).getHours()).padStart(2, '0')}:00`
 
-/** The last day by the hour: a bar an hour, the one running now lighter. */
+/** The last day by the hour: a bar an hour, the parts of an hour at either end lighter. */
 function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 'turns'; hours: HourRow[]; className?: string }) {
   const top = Math.max(what === 'cost' ? 0.0001 : 1, ...hours.map((h) => h[what]))
   const say = (h: HourRow) => (what === 'cost' ? usd(h.cost, 2) : `${h.turns} ${h.turns === 1 ? 'turn' : 'turns'}`)
@@ -272,7 +272,7 @@ function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 
     <div className="sf-hours" data-what={what}>
       <p><span className="num">{what === 'cost' ? usd(all, 2) : all}</span> in 24 hours, the most from {hourWord(most.at)}: {say(most)}</p>
       <div className="sf-bars" role="img" aria-label={`${what === 'cost' ? 'spend' : 'turns'} by the hour over the last day; the table has every figure`}>
-        {hours.map((h, i) => <span key={h.at} title={`${hourWord(h.at)}: ${say(h)}`} data-now={i === hours.length - 1 ? '' : undefined}><i style={{ height: `${(h[what] / top) * 100}%` }} /></span>)}
+        {hours.map((h, i) => <span key={h.at} title={`${hourWord(h.at)}: ${say(h)}`} data-now={i === hours.length - 1 || i === 0 ? '' : undefined}><i style={{ height: `${(h[what] / top) * 100}%` }} /></span>)}
       </div>
       <div className="sf-axis" aria-hidden>{[0, 6, 12, 18].map((i) => <span key={i}>{hourWord(hours[i].at)}</span>)}<span>now</span></div>
     </div>

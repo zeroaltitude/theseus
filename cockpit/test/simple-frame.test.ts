@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { TAB_IDS, tabsOf } from '../src/simple/session/tabs.ts'
 import { arrangementOf, clampWidth, EDGES, NARROWEST, parseWidths, slotsOf, STAGES, widthsKey } from '../src/simple/frame/arrange.ts'
 
 test('each of issue 158’s eleven sizes has its arrangement', () => {
@@ -41,6 +42,16 @@ test('what this browser keeps is a column’s name and its pixels, one set for e
   assert.equal(widthsKey('work', 'wide'), 'cockpit.cols.work.wide')
   assert.deepEqual(parseWidths('{"rail":320,"main":701.5}'), { rail: 320, main: 701.5 })
   for (const bad of [null, '', '{', '[1]', '"x"', 'null', '{"rail":"320"}', '{"rail":12}', '{"rail":1e9}', '{"a b":300}', '{"rail":null}']) assert.deepEqual(parseWidths(bad), {}, String(bad))
+})
+
+test('the two inspectors of a session never show the same tab, and the first keeps the one it was asked for', () => {
+  assert.deepEqual(tabsOf(null, null), ['timeline', 'context'])
+  assert.deepEqual(tabsOf('context', null), ['context', 'timeline'])
+  assert.deepEqual(tabsOf('spend', 'timeline'), ['spend', 'timeline'])
+  // Chosen while there was only one: the second gives way when it comes back.
+  assert.deepEqual(tabsOf('timeline', 'timeline'), ['timeline', 'context'])
+  assert.deepEqual(tabsOf('nonsense', 'nonsense'), ['timeline', 'context'])
+  for (const a of TAB_IDS) for (const b of TAB_IDS) { const [x, y] = tabsOf(a, b); assert.equal(x, a); assert.notEqual(x, y) }
 })
 
 const SIMPLE = new URL('../src/simple', import.meta.url).pathname

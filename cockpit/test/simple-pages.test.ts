@@ -138,6 +138,21 @@ test('two columns dragged as far as they go leave the third one readable, also a
   await b.eval('localStorage.clear()')
 })
 
+test('when all that finished is marked reviewed the page says that, and not that nothing finished', { skip }, async () => {
+  const w = made(Date.now())
+  for (const t of w.tasks) if (['complete', 'failed', 'cancelled'].includes(t.state)) t.cleared_at_ms = Date.now()
+  for (const v of w.views) if (['done', 'failed', 'cancelled'].includes(v.state)) v.cleared_at_ms = Date.now()
+  for (const r of w.records) if (!r.session && ['done', 'failed', 'abandoned'].includes(r.state)) r.state = 'accepted'
+  const all = await standIn(DIST, answersOf(w))
+  try {
+    await b.size(2560, 1440)
+    await b.go(`http://127.0.0.1:${all.port}/work?p=tsk_tide`, '[data-col="feed"] h3')
+    const said = await b.eval<string>('document.querySelector("[data-col=feed]").innerText')
+    assert.match(said, /Everything finished is marked reviewed \(\d+\)/)
+    assert.doesNotMatch(said, /Nothing has finished/)
+  } finally { await all.close() }
+})
+
 test('a column that filled the page and then left it gives the page back', { skip }, async () => {
   await b.size(2560, 1440)
   await b.go(url('/session/ses_talk1'), '[data-col="more"]')
