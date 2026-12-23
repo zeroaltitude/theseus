@@ -3,7 +3,7 @@
 // (`lib/taskboard.ts`'s `rowsOf`, unchanged); conversations, jobs, and the wakes and routine runs due today join them,
 // as the TUI's board shows every session. Pure: `npm test` runs it (test/ops-board.test.ts), and it imports only the
 // protocol's types and other pure modules.
-import type { DataMark, PanelPart, SessionInfo, Started, TaskCard, TaskInfo, TaskRecord, WorkView } from '@protocol'
+import type { DataMark, PanelPart, SessionInfo, Shelf, Started, TaskCard, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { fullName, heldBy, panelGroups, type PanelGroup, type PanelTask } from '../lib/panel.ts'
 import { rowsOf, type TaskRow } from '../lib/taskboard.ts'
 import { progressLine } from '../lib/progressLine.ts'
@@ -73,6 +73,8 @@ export interface OpsRow {
   panel?: PanelPart
   /** Who started it, when the daemon knows. */
   started?: Started
+  /** Where it is listed, as the daemon says it (issue 166); none for what is told only inside something else. */
+  shelf?: Shelf
   /** A finished task's card: what was asked, what came of it, what is left, what it changed. */
   card?: TaskCard
   /** When the owner reviewed and cleared it (`list.clear`): no list shows it until something happens in it. */
@@ -101,6 +103,8 @@ export interface BoardInput {
   lines?: Readonly<Record<string, string>>
   /** The task records: each is a plan or a step (a task's own keeps its row), and a suspended one keeps its task open. */
   records?: readonly TaskRecord[]
+  /** Where each planned record is listed (`task.list`'s `shelves`). */
+  shelves?: Readonly<Record<string, Shelf | undefined>>
   /** What waits on the owner (`queueOf`): each item is an ask on a card, or a row of its own. */
   queue?: readonly QueueItem[]
   now: number
@@ -115,7 +119,7 @@ export interface BoardInput {
  *  Tasks, conversations, jobs, the wakes and routine runs, the plans and steps of the records, and the asks no card
  *  owns. Under the time machine the board holds no views: the rows are the tasks and sessions as they stood. In the
  *  present, a conversation at rest is a row too, flagged resting, on no column and in no count (theseus-zo72s). */
-export function boardRows({ views, tasks, sessions, lines = {}, records = [], queue = [], now, past = views.length === 0, calls = OWNER_CALLS }: BoardInput): OpsRow[] {
+export function boardRows({ views, tasks, sessions, lines = {}, records = [], shelves = {}, queue = [], now, past = views.length === 0, calls = OWNER_CALLS }: BoardInput): OpsRow[] {
   const bySession = new Map(sessions.map((s) => [s.session_id, s]))
   const out: OpsRow[] = []
   const draft = (r: Omit<OpsRow, 'bucket' | 'column' | 'counted' | 'asks'>): OpsRow => ({ ...r, bucket: 'rest', column: null, counted: false, asks: 0 })
@@ -275,6 +279,8 @@ export function boardRows({ views, tasks, sessions, lines = {}, records = [], qu
     r.data = r.view?.data ?? r.session?.data
     r.panel = r.view?.panel ?? info?.panel
     r.started = r.view?.started ?? info?.started ?? r.session?.started
+    // An ask no view carries yet still puts its row first.
+    r.shelf = r.asks > 0 || r.kind === 'ask' ? 'needs_you' : r.kind === 'step' ? (r.recordId ? shelves[r.recordId] : r.view?.shelf) : r.view?.shelf ?? info?.shelf ?? (r.kind === 'task' || r.kind === 'conversation' ? r.session?.shelf : undefined)
     r.card = r.view?.card ?? info?.card
     r.clearedMs = r.view ? r.view.cleared_at_ms : info?.cleared_at_ms
   }
@@ -315,9 +321,6 @@ export function byFamily(rows: readonly OpsRow[], all: readonly OpsRow[]): OpsRo
 
 /** Not the owner's own work: an agent's, Theseus's, or under one of theirs. An unknown starter is never called another's. */
 export const othersRow = (r: OpsRow): boolean => r.started?.others === true
-
-/** What "Only mine" keeps: the owner's own work, and anyone's that is his to act on: it asks him, or he paused it. */
-export const ownersRow = (r: OpsRow): boolean => !othersRow(r) || r.asks > 0 || r.bucket === 'needs' || r.paused
 
 /** The columns with what the owner reviewed taken out of Done (issue 156). The counters still count it: it did finish
  *  today. Nothing but ended work can be cleared, and what asks for him again is in no Done column. */
