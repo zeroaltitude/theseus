@@ -7,7 +7,8 @@ import type { DiscordOrigin } from "./DiscordOrigin";
 export type ExecutionDismissParams = { 
 /**
  * The whole id (`exe_…`) of a failed, blocked or budget-exhausted
- * execution, or the call id (`act_…`) of a job that failed.
+ * execution, the call id (`act_…`) of a job that failed, or a panel's id
+ * (`pnl_…`): every failure in the panel and under it, as one (issue 156).
  */
 execution_id: string, 
 /**

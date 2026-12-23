@@ -47,6 +47,10 @@ pub struct PanelPart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub passed: Option<bool>,
+    /// What the review said beside its verdict, in words (`a crash loses the set`); absent when it said nothing more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub finding: Option<String>,
     /// Why the panel ended: absent while it lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -160,6 +164,83 @@ pub struct RoleRow<'a> {
     pub in_sight: Vec<&'a WorkView>,
 }
 
+/// One round of a panel in a line: what each review said of the work, and what a later round changed because of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub round: u32,
+    /// Whether every review of it passed; none while no review of it is counted.
+    pub passed: Option<bool>,
+    pub words: String,
+}
+
+impl Round {
+    /// `✓ round 2 · Writer changed: the set is written first · Reviewer passed it`.
+    pub fn line(&self) -> String {
+        let mark = match self.passed {
+            Some(true) => "✓",
+            Some(false) => "✗",
+            None => "·",
+        };
+        format!("{mark} round {} · {}", self.round, self.words)
+    }
+}
+
+/// What the rounds' lines are read from: one task of a panel.
+#[derive(Debug, Clone, Copy)]
+pub struct Ran<'a> {
+    pub role: &'a str,
+    pub round: u32,
+    /// It is a review.
+    pub check: bool,
+    pub passed: Option<bool>,
+    pub finding: Option<&'a str>,
+    /// Its card, once it has ended.
+    pub card: Option<&'a super::card::TaskCard>,
+}
+
+/// A panel's rounds, the first one first, each with something to say. A review speaks once the panel has counted it. A
+/// role that ran again says what the review made it change by its own report's words; where its report does not say so,
+/// what came of it, and nothing is claimed of the review.
+pub fn rounds_told<'a>(ran: impl IntoIterator<Item = Ran<'a>>) -> Vec<Round> {
+    let mut by: BTreeMap<u32, Vec<Ran<'a>>> = BTreeMap::new();
+    for r in ran {
+        by.entry(r.round.max(1)).or_default().push(r);
+    }
+    by.into_iter()
+        .filter_map(|(round, all)| {
+            let verdicts: Vec<bool> = (all.iter())
+                .filter(|r| r.check)
+                .filter_map(|r| r.passed)
+                .collect();
+            let words: Vec<String> = (all.iter())
+                .filter_map(|r| {
+                    let who = role_name(r.role);
+                    if r.check {
+                        let said = match r.passed? {
+                            true => format!("{who} passed it"),
+                            false => format!("{who} did not pass it"),
+                        };
+                        return Some(match r.finding {
+                            Some(f) => format!("{said}: {f}"),
+                            None => said,
+                        });
+                    }
+                    let card = r.card.filter(|_| round > 1)?;
+                    Some(match &card.after_review {
+                        Some(c) => format!("{who} changed: {c}"),
+                        None => format!("{who}: {}", card.outcome),
+                    })
+                })
+                .collect();
+            (!words.is_empty()).then(|| Round {
+                round,
+                passed: (!verdicts.is_empty()).then(|| verdicts.iter().all(|p| *p)),
+                words: words.join(" · "),
+            })
+        })
+        .collect()
+}
+
 /// A panel's group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group<'a> {
@@ -176,6 +257,8 @@ pub struct Group<'a> {
     pub waits: Vec<String>,
     /// The names of its tasks at work the same way, with `is paused` said of one the owner holds.
     pub works: Vec<String>,
+    /// The failures in it and under it that he has not dismissed.
+    pub failed: usize,
 }
 
 /// Whether a view waits for the owner.
@@ -192,6 +275,26 @@ impl<'a> Group<'a> {
     /// Every task of it, role by role, the newest round first.
     pub fn tasks(&self) -> impl Iterator<Item = &'a WorkView> + '_ {
         (self.roles.iter()).flat_map(|r| std::iter::once(r.newest).chain(r.earlier.iter().copied()))
+    }
+
+    /// Each round in a line: the reviews' verdicts, and what a later round changed.
+    pub fn rounds_told(&self) -> Vec<Round> {
+        rounds_told(self.tasks().filter_map(|v| {
+            let p = v.panel.as_ref()?;
+            Some(Ran {
+                role: &p.role,
+                round: p.round,
+                check: p.check_of.is_some(),
+                passed: p.passed,
+                finding: p.finding.as_deref(),
+                card: v.card.as_ref(),
+            })
+        }))
+    }
+
+    /// Its failures that still ask for him: `execution.dismiss` with the panel's id dismisses them as one.
+    pub fn failures(&self) -> usize {
+        self.failed
     }
 
     /// The role at work: its newest task that runs, or the one that asks.
@@ -228,9 +331,12 @@ impl<'a> Group<'a> {
     }
 }
 
-/// The panel tasks that `is` holds of, themselves or by anything under them, by id: a question a role's own task asks
-/// is that role's to show, however its panel is folded.
-fn held_by<'a>(views: &[&'a WorkView], is: impl Fn(&WorkView) -> bool) -> HashSet<&'a str> {
+/// The panel tasks that `is` holds of, themselves or by anything under them, by id, each with the ids of what it holds of: a
+/// question a role's own task asks is that role's to show, however its panel is folded.
+fn held_by<'a>(
+    views: &[&'a WorkView],
+    is: impl Fn(&WorkView) -> bool,
+) -> HashMap<&'a str, Vec<&'a str>> {
     let mut by_id: HashMap<&str, &WorkView> = HashMap::new();
     for v in views {
         by_id.insert(v.id.as_str(), v);
@@ -240,13 +346,13 @@ fn held_by<'a>(views: &[&'a WorkView], is: impl Fn(&WorkView) -> bool) -> HashSe
             by_id.insert(s, v);
         }
     }
-    let mut out = HashSet::new();
+    let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
     for v in views.iter().filter(|v| is(v)) {
         let mut at = Some(*v);
         for _ in 0..32 {
             let Some(x) = at else { break };
             if x.panel.is_some() {
-                out.insert(x.id.as_str());
+                out.entry(x.id.as_str()).or_default().push(v.id.as_str());
             }
             at = x.parent.as_deref().and_then(|p| by_id.get(p).copied());
         }
@@ -269,11 +375,17 @@ pub fn groups<'a>(views: impl IntoIterator<Item = &'a WorkView>) -> Vec<Group<'a
         return Vec::new();
     }
     let waits = held_by(&views, needs);
+    let failures = held_by(&views, crate::is_failure);
     let works = held_by(&views, |v| {
         v.kind == WorkKind::Task && (v.state.working() || v.state == WorkState::Unknown)
     });
     let mut out: Vec<(u64, Group<'_>)> = (by.into_values())
-        .map(|all| group_of(all, &waits, &works))
+        .map(|all| {
+            let (at, mut g) = group_of(all, &waits, &works);
+            let under = g.tasks().filter_map(|v| failures.get(v.id.as_str()));
+            g.failed = under.flatten().collect::<HashSet<_>>().len();
+            (at, g)
+        })
         .collect();
     out.sort_by_key(|(at, g)| (g.state != GroupState::NeedsYou, std::cmp::Reverse(*at)));
     out.into_iter().map(|(_, g)| g).collect()
@@ -282,8 +394,8 @@ pub fn groups<'a>(views: impl IntoIterator<Item = &'a WorkView>) -> Vec<Group<'a
 /// One panel's group, and when its newest task began.
 fn group_of<'a>(
     mut all: Vec<(&'a PanelPart, &'a WorkView)>,
-    waits: &HashSet<&str>,
-    works: &HashSet<&str>,
+    waits: &HashMap<&str, Vec<&str>>,
+    works: &HashMap<&str, Vec<&str>>,
 ) -> (u64, Group<'a>) {
     all.sort_by_key(|(p, v)| (p.order, std::cmp::Reverse((p.round, v.started_at_ms))));
     // What the panel is in is its newest word: a view sent before the panel's last step says less.
@@ -299,8 +411,8 @@ fn group_of<'a>(
     let mut roles: Vec<RoleRow<'_>> = Vec::new();
     let (mut asks, mut at) = (Vec::new(), Vec::new());
     for (p, v) in &all {
-        let waiting = waits.contains(v.id.as_str());
-        let working = works.contains(v.id.as_str());
+        let waiting = waits.contains_key(v.id.as_str());
+        let working = works.contains_key(v.id.as_str());
         if waiting {
             asks.push(named(v).0);
         } else if working {
@@ -338,6 +450,7 @@ fn group_of<'a>(
         roles,
         waits: asks,
         works: at,
+        failed: 0,
     };
     (began, g)
 }

@@ -628,6 +628,15 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
     let rec: SessionRecord = r.core.store.get_session(&r2).unwrap().unwrap();
     let blind = rec.task.unwrap().check.unwrap().excluded_sessions;
     assert!(blind.contains(&w1) && blind.contains(&w2), "{blind:?}");
+    // Only the one a review sent back is asked what that made it change.
+    let asked = |s: &str| {
+        let texts: Vec<String> = nodes(&r.core, s)
+            .iter()
+            .filter_map(crate::arrangement::text_of)
+            .collect();
+        texts.iter().any(|t| t.contains("starts with `Changed:`"))
+    };
+    assert!(asked(&w2) && !asked(&w1) && !asked(&r2));
     // Every role opened visible: long, so Discord gives each its own channel at once.
     for (_, s) in &roles {
         assert_eq!(
@@ -734,6 +743,32 @@ fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
     let made = info(w2).card.clone().expect("its card");
     assert!(made.outcome.contains("There are 42"), "{made:?}");
     assert_eq!(made.changed, "changed nothing");
+    // The panel whole, by the end of its id, or by a role's task.
+    let show = |panel: &str| core.panel_show_for_tests(panel);
+    let whole = show(&p.id[p.id.len() - 6..]).unwrap();
+    assert_eq!(show(w2).unwrap(), whole);
+    let told: Vec<(&str, usize)> = (whole.roles.iter())
+        .map(|r| (r.role.as_str(), r.runs.len()))
+        .collect();
+    assert_eq!(told, [("writer", 2), ("reviewer", 2)]);
+    assert!(whole.roles.iter().all(|r| r.waits_for.is_empty()));
+    let review = &whole.roles[1].runs[0];
+    assert_eq!((review.task_id.as_str(), review.passed), (r2, Some(false)));
+    assert!(review
+        .report
+        .as_deref()
+        .is_some_and(|t| t.contains("CHECKED")));
+    assert!(
+        whole.roles[0].runs[0].report.is_none(),
+        "a role's own report is its task's"
+    );
+    let rounds = whole.rounds_told();
+    assert_eq!(rounds.len(), 2, "{rounds:?}");
+    assert!(
+        rounds[1].words.starts_with("Writer: "),
+        "its report does not say what it changed: {rounds:?}"
+    );
+    assert!(show("zz").is_err() && show("nope99").is_err());
     let by = info(w2).started.clone().expect("who started it");
     assert_eq!(by.by, theseus_protocol::work::card::StartedBy::Conversation);
 }

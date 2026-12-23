@@ -681,6 +681,21 @@ fn ops_verbs() {
         previous: 1_789_990_000_000,
     };
     wire("ops/task_reschedule", &both(json!(p), json!(r)));
+    let p = theseus_protocol::ops::TaskBudgetParams {
+        task: "ses_t1".into(),
+        limit_usd: 3.5,
+        author: None,
+        discord: None,
+    };
+    let r = theseus_protocol::ops::TaskBudgetResult {
+        task: "ses_t1".into(),
+        from_usd: 2.0,
+        to_usd: 3.5,
+        spent_usd: 1.25,
+        changed: true,
+        note: "it goes on with the new budget".into(),
+    };
+    wire("ops/task_budget", &both(json!(p), json!(r)));
 }
 
 /// An older daemon's `session.list` and `profile.list` rows, which carry neither

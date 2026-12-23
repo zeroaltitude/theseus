@@ -1570,6 +1570,7 @@ mod tests {
                 check_of: None,
                 verdict: None,
                 passed: None,
+                finding: None,
                 ended: None,
             });
             v

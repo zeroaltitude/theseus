@@ -40,6 +40,8 @@ pub const ROUNDS_MAX: u32 = 4;
 pub const ROUNDS_DEFAULT: u32 = 2;
 /// The most of each role's last report the end's result carries, in characters.
 pub const END_REPORT_CHARS: usize = 3_000;
+/// The most panels one look over all of them reads.
+const MOST: usize = 10_000;
 /// The line a check's report ends with.
 pub const VERDICT: &str = "VERDICT:";
 
@@ -183,6 +185,7 @@ impl Panel {
             check_of: self.role(&run.role).and_then(|r| r.check_of.clone()),
             verdict: verdict.map(|v| v.line.clone()),
             passed: verdict.map(|v| v.pass),
+            finding: verdict.and_then(|v| finding_of(&v.line)),
             ended: self.ended.clone(),
         }
     }
@@ -198,6 +201,14 @@ impl Panel {
 /// The panel `id`, as it stands.
 pub(crate) fn read(store: &crate::store::Store, id: &str) -> Option<Panel> {
     store.get_meta(&key(id)).ok().flatten()
+}
+
+/// Every panel's id.
+pub(crate) fn ids(store: &crate::store::Store) -> anyhow::Result<Vec<String>> {
+    let prefix = key("");
+    let all = (store.inner()).first_with_prefix(kinds::META, &prefix, MOST)?;
+    let id = |r: &theseus_store::Record| Some(r.key.as_deref()?.strip_prefix(&prefix)?.to_string());
+    Ok(all.iter().filter_map(id).collect())
 }
 
 /// How long a panel its conversation has not gone on with still holds its roles in every list: past it, the owner may clear
@@ -366,6 +377,18 @@ pub fn verdict_of(report: Option<&str>) -> (bool, String) {
         }
         None => (false, "no VERDICT line: counted as not passed".into()),
     }
+}
+
+/// What a verdict line says beside its verdict, in words: `a crash loses the set`, of `VERDICT: fail, a crash loses the
+/// set`. None for a bare verdict, and for a line that is none.
+pub fn finding_of(line: &str) -> Option<String> {
+    if !line.to_ascii_uppercase().starts_with(VERDICT) {
+        return None;
+    }
+    let rest = line[VERDICT.len()..].trim_start_matches(['*', '`', ' ']);
+    let (_, said) = rest.split_once([',', ':', '.', ';', ' '])?;
+    let said = said.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' ']);
+    theseus_protocol::work::card::asked_of(said.trim())
 }
 
 /// `task.panel`'s toollet side. The core runs it ([`run`]).
@@ -559,13 +582,7 @@ impl Core {
 
 /// Every panel with nothing left to open that no call ended, ended.
 fn end_left(core: &Core) -> anyhow::Result<()> {
-    const MOST: usize = 10_000;
-    let prefix = key("");
-    let all = (core.store.inner()).first_with_prefix(kinds::META, &prefix, MOST)?;
-    for id in all
-        .iter()
-        .filter_map(|r| r.key.as_deref()?.strip_prefix(&prefix))
-    {
+    for id in &ids(&core.store)? {
         let Some(p) = read(&core.store, id).filter(|p| p.ended.is_none()) else {
             continue;
         };
@@ -965,6 +982,10 @@ fn brief_for(p: &Panel, role: &Role) -> String {
             "\n\nEnd your report with one line: `VERDICT: pass` if {c}'s claim holds as it stands, or \
              `VERDICT: fail` followed by the findings {c} must address."
         ),
+        // It runs again because of a review: its report says what that changed, and the panel's card shows the line.
+        None if p.round > 1 => "\n\nYou reported before, and a review sent the work back. In your report, give one line \
+             that starts with `Changed:` and says what you changed because of the review."
+            .into(),
         None => String::new(),
     };
     format!("{head}\n\n{}{tail}", role.brief.trim())
@@ -1317,6 +1338,21 @@ mod tests {
         assert!(!verdict_of(Some("VERDICT: pass\nlater\nVERDICT: fail, see 2")).0);
         assert!(!verdict_of(Some("it looks fine")).0);
         assert!(!verdict_of(None).0);
+    }
+
+    #[test]
+    fn a_verdicts_finding_is_what_stands_beside_it() {
+        let is = |line: &str, want: Option<&str>| assert_eq!(finding_of(line).as_deref(), want);
+        is(
+            "VERDICT: fail, a crash loses the set",
+            Some("a crash loses the set"),
+        );
+        is("VERDICT: fail", None);
+        is(
+            "VERDICT: pass. The figures hold.",
+            Some("The figures hold."),
+        );
+        is("no VERDICT line: counted as not passed", None);
     }
 
     #[test]

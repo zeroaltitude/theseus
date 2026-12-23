@@ -19,4 +19,9 @@ left?: string,
 /**
  * What it changed: `2 files: a.rs, b.rs · 1 commit`, or `changed nothing`.
  */
-changed: string, };
+changed: string, 
+/**
+ * A panel's role that ran again: what it changed because of the review, by its own report's words. Absent when its
+ * report does not say.
+ */
+after_review?: string, };
