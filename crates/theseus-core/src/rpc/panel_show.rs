@@ -108,11 +108,34 @@ impl Core {
             id: p.id.clone(),
             title: p.title.clone(),
             session_id: p.session.clone(),
+            root_session_id: self.root_session(&p.session)?,
             round: p.round,
             rounds: p.rounds,
             ended: p.ended.clone(),
             roles,
         })
+    }
+
+    /// The session at the root of the tree `session` is in.
+    fn root_session(&self, session: &str) -> anyhow::Result<String> {
+        let own = self
+            .store
+            .get_session::<crate::session::SessionRecord>(session)?;
+        let mut at = own.and_then(|r| r.execution_id);
+        let mut root = session.to_string();
+        for _ in 0..32 {
+            let Some(e) = at
+                .as_deref()
+                .map(|id| self.kernel.execution(id))
+                .transpose()?
+                .flatten()
+            else {
+                break;
+            };
+            root = e.session_id;
+            at = e.parent;
+        }
+        Ok(root)
     }
 
     /// Whether the role `name` has not reported yet in the round the panel is in.

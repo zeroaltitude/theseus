@@ -100,6 +100,7 @@ pub fn cfg(history_path: std::path::PathBuf) -> Cfg {
         history_path: Some(history_path),
         seen_path: None,
         task: None,
+        panel: None,
     }
 }
 

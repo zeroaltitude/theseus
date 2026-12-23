@@ -11,6 +11,7 @@
 
 use serde_json::json;
 use theseus_client::render::task_tree;
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::panel;
 use theseus_protocol::work::{joinable, WorkKind, WorkState, WorkView};
 use theseus_protocol::{method, TaskInfo, TaskListResult};
@@ -55,6 +56,8 @@ enum Pick {
         n: usize,
         open: bool,
     },
+    /// A panel's round in a line, under its open heading.
+    Round(panel::Round),
     Live(Box<WorkView>),
     Past(Box<TaskInfo>),
 }
@@ -67,6 +70,8 @@ struct Head {
     state: panel::GroupState,
     /// Every task of it, the earlier rounds with them.
     tasks: Vec<String>,
+    /// The failures in it that still ask for him.
+    failed: usize,
 }
 
 impl Pick {
@@ -75,6 +80,7 @@ impl Pick {
             Pick::Panel(h) => h.words.clone(),
             Pick::Earlier { n: 1, .. } => "1 earlier round".into(),
             Pick::Earlier { n, .. } => format!("{n} earlier rounds"),
+            Pick::Round(r) => r.line(),
             Pick::Live(v) => task_tree::name(v),
             Pick::Past(i) => {
                 panel::role_first(i.title.as_deref().unwrap_or("untitled")).into_owned()
@@ -85,7 +91,9 @@ impl Pick {
     /// The execution to dismiss, when it is a failure that still asks for the owner.
     fn to_dismiss(&self) -> Option<String> {
         match self {
-            Pick::Panel(_) | Pick::Earlier { .. } => None,
+            // A panel's failures go as one, by its own id.
+            Pick::Panel(h) => (h.failed > 0).then(|| h.id.clone()),
+            Pick::Earlier { .. } | Pick::Round(_) => None,
             Pick::Live(v) => theseus_protocol::is_failure(v).then(|| v.id.clone()),
             Pick::Past(i) => (i.attention.as_ref())
                 .is_some_and(|a| a.level == theseus_protocol::Level::NeedsYou)
@@ -106,7 +114,7 @@ impl Pick {
                     _ => Ok(h.tasks.clone()),
                 };
             }
-            Pick::Earlier { .. } => {
+            Pick::Earlier { .. } | Pick::Round(_) => {
                 return Err("a panel is cleared as one, with x on its heading".into())
             }
             Pick::Past(i) if self.to_dismiss().is_none() => {
@@ -132,7 +140,7 @@ impl Pick {
     /// What a query is matched against: the title and the report's first line.
     fn words(&self) -> String {
         let report = match self {
-            Pick::Panel(_) | Pick::Earlier { .. } => None,
+            Pick::Panel(_) | Pick::Earlier { .. } | Pick::Round(_) => None,
             Pick::Live(v) => came_of(v.card.as_ref(), v.report.as_ref()),
             Pick::Past(i) => came_of(i.card.as_ref(), None),
         };
@@ -234,6 +242,7 @@ impl Chat {
                 words: head,
                 state: g.state,
                 tasks: g.tasks().map(|t| t.id.clone()).collect(),
+                failed: g.failures(),
             })));
             let opened = self
                 .task_picker
@@ -241,6 +250,9 @@ impl Chat {
                 .is_some_and(|p| p.open.contains(&g.id));
             if g.folds() && !opened && query.is_empty() {
                 continue;
+            }
+            if query.is_empty() {
+                rows.extend(g.rounds_told().into_iter().map(Pick::Round));
             }
             for r in &g.roles {
                 rows.push(one(r.newest));
@@ -492,7 +504,7 @@ impl Chat {
     fn picked(&mut self, chosen: Option<Pick>, join: bool) -> Vec<Effect> {
         let (t, joins) = match chosen {
             None => return Vec::new(),
-            Some(Pick::Panel(_) | Pick::Earlier { .. }) => {
+            Some(Pick::Panel(_) | Pick::Earlier { .. } | Pick::Round(_)) => {
                 self.flash("choose one of its roles");
                 return Vec::new();
             }
@@ -552,6 +564,10 @@ pub fn rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
                 let sty = if i == at { Sty::Cyan } else { Sty::Dim };
                 (format!("{tag}     {mark} {}", r.title()), sty)
             }
+            Pick::Round(r) => {
+                let sty = if i == at { Sty::Cyan } else { Sty::Dim };
+                (format!("{tag}   {}", r.line()), sty)
+            }
             Pick::Live(v) => live_row(v, tag, ctx.now_ms, i == at, ctx.width),
             Pick::Past(t) => past_row(t, tag, i == at, ctx.width),
         };
@@ -601,9 +617,9 @@ fn live_row(v: &WorkView, tag: &str, now_ms: u64, at: bool, width: usize) -> (St
         s => s.as_str().into(),
     };
     let mut text = format!(
-        "{tag} {indent}{} {} · {word} {}",
+        "{tag} {indent}{} {} {name} · {word} {}",
         task_tree::mark(v, v.question.is_some()),
-        name,
+        Kind::of(v).unwrap_or(Kind::Run).sign(),
         task_tree::coarse(end.saturating_sub(v.started_at_ms)),
     );
     if let Some(c) = &v.cost {
@@ -634,7 +650,8 @@ fn past_row(t: &TaskInfo, tag: &str, at: bool, width: usize) -> (String, Sty) {
         _ => ("✗", "failed", Sty::Red),
     };
     let text = format!(
-        "{tag} {mark} {} · {word} {} · {}",
+        "{tag} {mark} {} {} · {word} {} · {}",
+        Kind::Run.sign(),
         panel::role_first(t.title.as_deref().unwrap_or("untitled")),
         task_tree::coarse(t.updated_at_ms.saturating_sub(t.created_at_ms)),
         theseus_protocol::usd(t.spent_usd),

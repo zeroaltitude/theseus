@@ -3,7 +3,8 @@
 //! linked task from the same brief. Each is one call (`execution.dismiss`,
 //! `task.retry`) the daemon answers in one frame. ID is the whole id of the
 //! task or its execution, or at least the last four characters of either
-//! (`resolve.rs`'s rule). Both are the operator's: refused inside a Theseus
+//! (`resolve.rs`'s rule). A panel's id dismisses every failure in it as one
+//! (issue 156). Both are the operator's: refused inside a Theseus
 //! job (`client::OPERATORS`).
 
 use anyhow::{bail, Result};
@@ -74,12 +75,19 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: crate::Cmd) -> Result<()> {
 /// `theseus dismiss ID`.
 pub async fn dismiss(conn: &mut Conn, json: bool, id: String) -> Result<()> {
     // A failed job is named by its whole call id (`act_…`), as the Ops page shows it.
-    let execution_id = if id.starts_with("act_") {
+    let execution_id = if id.starts_with("act_") || id.starts_with("pnl_") {
         id
     } else {
         resolve::long_enough(&id, "task")?;
         let execs = resolve::executions(conn).await?;
-        target(&id, &execs, false)?.execution_id.clone()
+        match target(&id, &execs, false) {
+            Ok(e) => e.execution_id.clone(),
+            // No task ends so: a panel may, as its heading shows it.
+            Err(no_task) => match crate::panel_cmd::named(conn, &id).await {
+                Some(p) if p.id.ends_with(&id) => p.id,
+                _ => return Err(no_task),
+            },
+        }
     };
     let v = conn
         .request(
@@ -91,8 +99,17 @@ pub async fn dismiss(conn: &mut Conn, json: bool, id: String) -> Result<()> {
         )
         .await?;
     output(json, v, |r: ExecutionDismissResult| {
+        let what = match r.execution_id.starts_with("pnl_") {
+            true => "the failures of panel ",
+            false => "",
+        };
+        let (they, their) = if what.is_empty() {
+            ("it stops", "its record stays")
+        } else {
+            ("they stop", "their records stay")
+        };
         println!(
-            "{} dismissed: it stops needing you, and its record stays",
+            "{what}{} dismissed: {they} needing you, and {their}",
             short_id(&r.execution_id)
         );
         Ok(())

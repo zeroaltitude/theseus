@@ -73,6 +73,7 @@ pub const VERBS: &[Entry] = &[
     e("watch", &[], Unserved),
     e("tasks", &["forecast"], Unserved),
     e("tasks", &[], Unserved),
+    e("panel", &[], Unserved),
     e("agenda", &[], Unserved),
     e("digest", &[], Unserved),
     e("places", &[], Unserved),

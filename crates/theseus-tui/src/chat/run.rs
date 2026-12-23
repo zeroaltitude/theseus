@@ -316,6 +316,8 @@ impl Runner {
         if self.chat.tick((self.clock)()) {
             self.dirty = true;
         }
+        let effects = self.chat.pane_due((self.clock)());
+        self.apply(effects).await;
         // The banner or a notice ended: its lines are waiting.
         if !self.chat.out.is_empty() {
             self.dirty = true;
@@ -498,6 +500,9 @@ impl Runner {
                         let _ = tx.send(walk(std::path::Path::new(&dir), &roots));
                     }));
                 }
+                // A panel's pane asks for nothing but its reads, whatever made the call.
+                Effect::Call(call)
+                    if self.chat.is_pane() && !super::panel_pane::READS.contains(&call.method) => {}
                 Effect::Call(call) => {
                     let Some(conn) = self.conn.as_mut() else {
                         // Not connected: the answer to a send is lost, and the

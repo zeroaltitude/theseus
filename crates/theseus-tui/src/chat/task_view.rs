@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 use theseus_client::render::task_tree;
 use theseus_protocol::modes::{PlanItem, SessionMode};
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::{joinable, task_redirect_line, WorkKind, WorkState, WorkView};
 use theseus_protocol::{
     method, ConfirmRequest, Event, RpcError, SessionInfo, SessionKind, SessionListResult,
@@ -307,6 +308,9 @@ impl Chat {
         } else {
             title
         };
+        if let Some(head) = self.pane_head(&v.task.title, &v.task.short()) {
+            return Some(head);
+        }
         Some(format!(
             "task {} · {turns} turn{} · {title}",
             v.task.short(),
@@ -804,8 +808,13 @@ impl Chat {
             WorkState::Cancelled => "cancelled",
             _ => "ended",
         });
+        let of_panel = self.pane_role_ended(word);
         let Some(v) = self.view.as_mut() else { return };
         v.told_end = true;
+        if let Some(line) = of_panel {
+            self.say_words(Sty::Dim, &line);
+            return;
+        }
         let line = format!(
             "🏁 {} {word} · what you type now goes to main · esc goes back",
             v.task.short()
@@ -880,7 +889,7 @@ fn panel_row(chat: &Chat, ctx: &DockCtx) -> Option<Line> {
     ))
 }
 
-/// `── ⚙ task a1b2c3 · Sound the north channel · running 4m · $0.31 ── j join …`
+/// `── ▷ Run a1b2c3 · Sound the north channel · running 4m · $0.31 ── j join …`
 pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
     let Some(v) = chat.view.as_ref() else {
         return Vec::new();
@@ -920,7 +929,10 @@ pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
     } else {
         format!(" · {}", facts.join(" · "))
     };
-    let fixed = format!("── ⚙ task {} · ", v.task.short()).chars().count()
+    // What it is comes first, in the words of the one table of kinds (issue 158).
+    let kind = chat.viewed_work().and_then(Kind::of).unwrap_or(Kind::Run);
+    let what = format!("{} {}", kind.sign(), kind.word());
+    let fixed = format!("── {} {} · ", what, v.task.short()).chars().count()
         + tail.chars().count()
         + " ── ".chars().count()
         + keys.chars().count();
@@ -928,7 +940,7 @@ pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
     let title = theseus_protocol::term::words::clip(&v.task.title, room);
     let mut rows = vec![one(
         Sty::Cyan,
-        format!("── ⚙ task {} · {title}{tail} ── {keys}", v.task.short()),
+        format!("── {what} {} · {title}{tail} ── {keys}", v.task.short()),
     )];
     rows.extend(panel_row(chat, ctx));
     rows

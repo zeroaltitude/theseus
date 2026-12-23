@@ -29,6 +29,7 @@ mod footer;
 mod guard;
 mod keys;
 mod live;
+mod panel_pane;
 mod picker;
 mod planning;
 mod queue;
@@ -60,6 +61,8 @@ mod tests_atfile;
 mod tests_commands;
 #[cfg(test)]
 mod tests_mode;
+#[cfg(test)]
+mod tests_panel_pane;
 #[cfg(test)]
 mod tests_pin;
 #[cfg(test)]
@@ -106,6 +109,8 @@ pub struct Args {
     pub start: Start,
     /// `--task ID [--inspect]`: a task's view, joined unless inspecting.
     pub task: Option<(String, bool)>,
+    /// `panel ID`: the read-only pane of one panel, and nothing of a chat.
+    pub panel: Option<String>,
 }
 
 /// Run the chat on the terminal in front of us.
@@ -137,6 +142,7 @@ pub async fn run(args: Args) -> Result<()> {
         .as_deref()
         .map(|p| env::load_history(p, &dir_text))
         .unwrap_or_default();
+    let panel = args.panel;
     let cfg = Cfg {
         shown_dir: env::shown_dir(&dir_text, home.as_deref()),
         branch: env::git_branch(&dir),
@@ -144,10 +150,12 @@ pub async fn run(args: Args) -> Result<()> {
         resume: args.resume,
         start: args.start,
         task: args.task,
+        panel,
         color: style::color_wanted(),
         history,
         history_path,
-        seen_path: theseus_client::seen::Seen::default_path(),
+        // A panel's pane is no look of the owner's: it moves no mark.
+        seen_path: theseus_client::seen::Seen::default_path().filter(|_| panel.is_none()),
     };
     let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
     let mut chat = Chat::new(cfg, theseus_protocol::now_unix_ms());
@@ -171,7 +179,8 @@ pub async fn run(args: Args) -> Result<()> {
     // The conversation's state, told to a terminal that reads it (issue 78): where
     // stdout is a terminal (a direct `theseus-tui chat >file` has none) and
     // colour is, which is not under NO_COLOR or TERM=dumb.
-    let shown = runner.chat.cfg.color && std::io::stdout().is_terminal();
+    // A panel's pane has no conversation of its own to tell of.
+    let shown = runner.chat.cfg.color && !runner.chat.is_pane() && std::io::stdout().is_terminal();
     runner.reporter = Reporter::new(Sink::here(shown), None);
     runner.signals = Some(signals);
     let ran = runner.run().await;

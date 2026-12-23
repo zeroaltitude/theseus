@@ -24,6 +24,8 @@ pub struct PanelInfo {
     pub title: String,
     /// The conversation or the task that set it up, and goes on with it.
     pub session_id: String,
+    /// The conversation at its root: what `work.watch` names to tell of its tasks. The same, unless a task set it up.
+    pub root_session_id: String,
     pub round: u32,
     /// The most rounds it runs.
     pub rounds: u32,
@@ -202,6 +204,7 @@ mod tests {
             id: "pnl_a".into(),
             title: "Cache design".into(),
             session_id: "ses_c".into(),
+            root_session_id: "ses_c".into(),
             round: 1,
             rounds: 2,
             ended: None,
@@ -243,6 +246,7 @@ mod tests {
             id: "pnl_a".into(),
             title: "Cache design".into(),
             session_id: "ses_c".into(),
+            root_session_id: "ses_c".into(),
             round: 2,
             rounds: 2,
             ended: Some("every check passed in round 2".into()),

@@ -15,6 +15,7 @@
 use theseus_protocol::work::horizon::{
     bucket_at, horizon_of, AgendaLine, AgendaWhat, Horizon, LocalDay,
 };
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 
 use super::time::{fmt_hm, fmt_starts, local_day_at};
@@ -93,12 +94,12 @@ fn name_of(kind: WorkKind, id: &str, session: Option<&str>) -> String {
 
 fn icon(kind: WorkKind, purpose: Option<&str>) -> &'static str {
     match (kind, purpose) {
-        (WorkKind::Routine, _) => "🔁",
-        (WorkKind::Watch, _) => "👁",
-        (WorkKind::Project, _) => "◆",
+        (WorkKind::Routine, _) => Kind::Routine.sign(),
+        (WorkKind::Watch, _) => Kind::Watch.sign(),
+        (WorkKind::Project, _) => Kind::Project.sign(),
         (WorkKind::Task, Some(PURSUIT)) => "▶",
-        (WorkKind::Task, _) => "▷",
-        (_, Some("remind")) => "⏰",
+        (WorkKind::Task, _) => Kind::Run.sign(),
+        (_, Some("remind")) => Kind::Reminder.sign(),
         _ => "⏳",
     }
 }
@@ -245,7 +246,7 @@ fn header(sections: &[Section], open: &[&WorkView], now_ms: u64) -> String {
         ("📅", "this week", count(Horizon::Week)),
         ("🔁", "recurring", count(Horizon::Recurring)),
         ("👁", "watching", count(Horizon::World)),
-        ("◆", "projects", count(Horizon::Projects)),
+        (Kind::Project.sign(), "projects", count(Horizon::Projects)),
     ] {
         if n > 0 {
             parts.push(format!("{glyph} {n} {word}"));
@@ -425,9 +426,15 @@ fn project_row(v: &WorkView, now_ms: u64) -> Row {
         } else {
             Tag::Plain
         },
-        format!("◆ {}  {}{tallies}{next}", short(&v.id), clip(&v.title, 40)),
         format!(
-            "◆ {}{}",
+            "{} {}  {}{tallies}{next}",
+            Kind::Project.sign(),
+            short(&v.id),
+            clip(&v.title, 40)
+        ),
+        format!(
+            "{} {}{}",
+            Kind::Project.sign(),
             clip(&v.title, 28),
             p.map_or_else(String::new, |p| format!(
                 " · {}/{}",

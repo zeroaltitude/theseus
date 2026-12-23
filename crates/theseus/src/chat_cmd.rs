@@ -64,9 +64,15 @@ fn bare_on_a_terminal(args: usize, stdin_tty: bool, stdout_tty: bool) -> bool {
 
 /// `theseus tui [ARGS]` and `theseus chat [SESSION]`: exec `theseus-tui`.
 /// None: another command.
-pub fn exec_tui(cmd: &crate::Cmd, socket: &str, spawn: bool) -> Option<Result<()>> {
+pub fn exec_tui(cmd: &crate::Cmd, socket: &str, spawn: bool, json: bool) -> Option<Result<()>> {
     match cmd {
         crate::Cmd::Tui { args } => Some(cmd::tui(socket, spawn, args)),
+        // A panel followed, on a screen; printed in a pipe (`panel_cmd::run`).
+        crate::Cmd::Panel(a) if !a.once && !json && !line_mode_wanted(false) => Some(cmd::tui(
+            socket,
+            spawn,
+            &["panel".to_string(), a.id.trim().to_string()],
+        )),
         crate::Cmd::Chat {
             session,
             cont,

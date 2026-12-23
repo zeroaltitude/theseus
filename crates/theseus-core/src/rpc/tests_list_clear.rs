@@ -15,7 +15,7 @@ use crate::approval::{Answerer, Refusal, Surface};
 use crate::provider::{FakeProvider, ProviderError, Scripted};
 use crate::rpc::Parts;
 use crate::test_support::{ledger_rows_2k as rows, turn, until};
-use crate::tests_tasks::{answers_a_call, arranged, first_user, last_user, rig, Rig, ASK};
+use crate::tests_tasks::{answers_a_call, arranged, exec, first_user, last_user, rig, Rig, ASK};
 use crate::Core;
 
 fn cli() -> Answerer {

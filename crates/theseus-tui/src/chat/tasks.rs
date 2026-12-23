@@ -103,7 +103,8 @@ impl Chat {
         self.board.position = r.position;
         self.board.views = r.views.into_iter().map(|v| (v.id.clone(), v)).collect();
         let waiting: Vec<TaskQ> = self.task_questions();
-        for p in waiting {
+        // A panel's pane says a question in its dock.
+        for p in waiting.into_iter().filter(|_| !self.is_pane()) {
             self.tell_question(&p);
         }
         self.board_changed();
@@ -114,6 +115,7 @@ impl Chat {
     /// keeps its frame's position and takes a later time (theseus-hwv3t).
     pub(super) fn work_changed(&mut self, c: WorkChanged) {
         self.board.position = self.board.position.max(c.position);
+        self.pane_moved(&c.views);
         for v in c.views {
             let prev = self.board.views.get(&v.id);
             if prev.is_some_and(|p| (p.position, p.at_ms) >= (v.position, v.at_ms)) {
@@ -133,6 +135,10 @@ impl Chat {
                 })
                 .collect();
             for (line, asked) in events {
+                // A panel's pane tells its own panel's roles alone, in its dock.
+                if self.is_pane() {
+                    break;
+                }
                 self.say(&line);
                 self.board.told.extend(asked);
             }
@@ -149,6 +155,9 @@ impl Chat {
     /// task's own events were printed from its views; the rest are printed
     /// here, as the notice says them.
     pub(super) fn work_notice(&mut self, n: &Notice) -> Vec<Effect> {
+        if self.is_pane() {
+            return Vec::new();
+        }
         let delivery = notices::deliver(n, &self.viewer(n));
         if delivery == notices::Delivery::Nothing {
             return Vec::new();

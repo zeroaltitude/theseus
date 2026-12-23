@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::panels::Drawn;
 use crate::work::{Facts, Work};
 use theseus_client::names;
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::{
     Attention, ConfirmRequest, ConfirmResolved, ExecutionView, ExecutionsWatchResult, Level,
     PendingConfirm, SessionInfo, SessionKind,
@@ -75,9 +76,11 @@ pub struct Row {
     pub folded: usize,
     /// What the work board says of it, while the daemon has one (theseus-k2vca).
     pub facts: Option<Facts>,
-    /// A task that stands alone, where nothing else tells it from a conversation: its name wears a mark. One under its
-    /// conversation has the tree's own line, and the width is its title's.
-    pub task: bool,
+    /// What kind of thing it is, by the one table every surface reads (issue 158): its sign stands before its name. None for
+    /// a row that is no piece of work, and for a panel's heading, whose words begin with its sign.
+    pub kind: Option<Kind>,
+    /// Lines under it: each round of an open panel, under its heading.
+    pub under: Vec<String>,
 }
 
 /// Which sessions the sidebar shows: all of them as a tree, or only one level
@@ -666,9 +669,12 @@ impl Board {
             spent_usd: v.spent_usd,
             folded,
             facts: None,
-            task: depth == 0
-                && v.kind == SessionKind::Task
-                && self.panel_role(&v.session_id).is_none(),
+            kind: Some(match v.kind {
+                SessionKind::Conversation => Kind::Conversation,
+                SessionKind::Task if self.panel_role(&v.session_id).is_some() => Kind::Role,
+                SessionKind::Task => Kind::Run,
+            }),
+            under: Vec::new(),
         }
     }
 
