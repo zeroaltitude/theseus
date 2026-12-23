@@ -16,18 +16,23 @@ before main is pushed and at both of the revert's ways to main (`rsi/revert.rs`)
   builder's own commits never leave. `push.rs` pushes it by its full id from an empty repository that borrows the clone's objects, in
   a cleared environment, to a branch that must not be there; and reads it back.
 - *use here*: `line.rs` works out the line in use each time: the root's main of now, then each change in use. No private main is
-  kept. It is gated as a branch is, and installed by the join's own install under `[self] install`.
+  kept. A change in use that no longer fits stops the build and is the person's to take out; none is dropped. It is gated as a branch is, and installed by the join's own install under `[self] install`.
 
 **A standing yes** (`keep`/`propose = "yes"`, or the card's third button, kept in META as `book::Always` for one account, root, fork
 and set of steps) skips a card only when the review that accepted the change was given this very commit whole
 (`self.review.verdict`'s `public`). Else the card asks.
+
+**The origin is the root.** What the checkout calls `origin/main` decides the parent of what is sent and what counts as public, so
+nothing is sent from a checkout whose origin is not the root's address.
 
 **What is never sent** is decided in `contribute_checked` and `private.rs`, before any card: a guarded part (`join/keel.rs`), `.github/`,
 a file that is not text, a secret, the project's own scrub, the person's own marks, and eight words in a row of what the fix was made
 from. What the root's tree holds already is public and no hit. A hit is told by its kind and place, never by its words: the card, the row
 and the log are read in more places than the change.
 
-**The record.** `contribute/book.rs` holds each change by branch and head, written as each step ends. `self.contributed` rows say
+**The record.** `contribute/book.rs` holds each change by branch and head, written as each step ends, with one writer at a time and each
+writer its own fields. What was agreed is kept whole (`agreed`: the account, the places, the steps, the commit, the text), and a try
+after a cut one does exactly that or asks again. A build is `built` when it is made and `used` when this Theseus has run it. `self.contributed` rows say
 what happened: the one with a `merge` is written before the install that restarts the daemon, names every head in the build, and is what
 the install's check, its notice and a restart's adoption read beside `self.joined` (`join::BUILT`); `done` retires the change from the
 queues. The automatic revert reads neither.

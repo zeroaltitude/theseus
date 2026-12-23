@@ -30,7 +30,8 @@ account's GitHub no-reply address. Nothing else leaves: not the fault's evidence
 
 At most three of your pull requests are open at once. Once an hour Theseus asks GitHub how they stand. When one is
 accepted, the root's own copy takes the fix's place in your next build. When one is declined, you choose: go on using it
-here, or let it go. `theseus self revert COMMIT` takes a fix you use out again.
+here, or let it go. `theseus self revert COMMIT` takes a fix you use out again. A fix you use that no longer fits the root's
+code stops the next build, and you say whether it goes: nothing you use is dropped by itself.
 
 ## Setting it up
 
@@ -49,7 +50,8 @@ command you run, and how the agent sees that it is done. No key is in any plan.
 It checks the machine and its tools, helps you make a GitHub key, makes your fork and a clone, installs the pinned Rust and
 the two tools the checks need, writes the settings (your old file is kept beside them), and builds Theseus once as a proof.
 Run it again whenever something is missing: what is done is found again and not done twice. It never runs anything as
-root; a missing system package is yours to install, and it says which.
+root; a missing system package is yours to install, and it says which. It writes over nothing it did not make: what is in its
+way it names and leaves.
 
 In your private chat, `self setup` shows the same plan on a card. A yes there does the long parts. The key and the settings
 are finished at a terminal, because a key is never typed in a chat.
@@ -75,7 +77,8 @@ or gate is given it.
 A fine-grained key for your fork alone is narrower and works too, with `--key`: then a yes puts the fix on your fork, and
 Theseus gives you GitHub's own page, filled in, for the last press.
 
-End the key at <https://github.com/settings/tokens> when you no longer want it.
+End the key at <https://github.com/settings/tokens> when you no longer want it. `--remove` empties nothing in 1Password:
+it tells you which item to take out.
 
 ## By hand
 
