@@ -84,7 +84,7 @@ export function Listed({ view, list, projects, now, sel, onPick, onBack }: Commo
   const { label, Icon } = VIEWS[view]
   return (
     <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>
-      {!list.length ? <Empty icon={Icon}>{view === 'waiting' ? 'Nothing waits for you.' : 'Everything Theseus lists belongs to a project.'}</Empty>
+      {!list.length ? <Empty icon={Icon}>{view === 'waiting' ? 'Nothing waits for you.' : 'No work stands outside a project. Theseus’s own list for improving itself is kept apart, and a search finds it.'}</Empty>
         : <div className="wk-lines"><More list={list} first={60} what="more" draw={(e) => <Line key={e.id} e={e} at={view === 'waiting' ? where(e, projects) : undefined} now={now} current={sel === e.id} onPick={onPick} />} /></div>}
     </Shell>
   )

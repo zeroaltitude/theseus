@@ -15,7 +15,7 @@ import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { big, made } from './stand-in/data.ts'
 import { measure } from './stand-in/measure.ts'
-import { PAGES, readyOf } from './stand-in/pages.ts'
+import { PAGES, readyOf, sightOf } from './stand-in/pages.ts'
 import { standIn, type StandIn } from './stand-in/server.ts'
 
 const HERE = new URL('..', import.meta.url).pathname
@@ -50,7 +50,7 @@ for (const [id, path] of Object.entries(PAGES)) {
         await b.size(st.width, st.height)
         await b.settle(90)
         await b.picture(join(SHOTS, `${id}-${st.id}${mode === 'dark' ? '-night' : ''}.png`))
-        assert.deepEqual(await measure(b, st.arr, st.id === 'monitor' || st.id === 'phone'), [], `${id} at ${st.id}, ${mode}`)
+        assert.deepEqual(await measure(b, st.arr, st.id === 'monitor' || st.id === 'phone', sightOf(id, st.arr)), [], `${id} at ${st.id}, ${mode}`)
       }
     }
     assert.deepEqual(b.errors, [], 'what the browser complained of')
@@ -136,6 +136,28 @@ test('two columns dragged as far as they go leave the third one readable, also a
     assert.ok(rail >= 240 && main >= 240 && item >= 280, `${w}: ${rail}, ${main}, ${item}`)
   }
   await b.eval('localStorage.clear()')
+})
+
+test('what is typed into a form of Configuration is still there after the window is made wider and narrower', { skip }, async () => {
+  await b.size(1440, 900)
+  await b.go(url('/config?v=controls'), '#projects input')
+  s.asked.length = 0
+  const fields = '[...document.querySelectorAll("#projects input, #projects textarea")]'
+  const n = await b.eval<number>(`${fields}.length`)
+  assert.ok(n >= 3)
+  for (let i = 0; i < n; i++) {
+    await b.eval(`${fields}[${i}].focus()`)
+    await b.send('Input.insertText', { text: `typed ${i}` })
+  }
+  const said = () => b.eval<string[]>(`${fields}.map((e) => e.value)`)
+  const typed = await said()
+  assert.ok(typed.every((v, i) => v.includes(`typed ${i}`)), JSON.stringify(typed))
+  for (const [w, h] of [[1920, 1080], [1440, 900], [820, 1180], [2560, 1440]]) {
+    await b.size(w, h)
+    await b.settle(90)
+    assert.deepEqual(await said(), typed, `${w} by ${h}`)
+  }
+  assert.ok(s.asked.every((a) => !/^project\.(create|trust|untrust)$/.test(a.method)), 'and nothing was sent')
 })
 
 test('when all that finished is marked reviewed the page says that, and not that nothing finished', { skip }, async () => {

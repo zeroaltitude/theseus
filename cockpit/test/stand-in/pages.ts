@@ -1,4 +1,6 @@
 // The simple pages the pictures are taken of, by name.
+import type { Arrangement } from '../../src/simple/frame/arrange.ts'
+
 export const PAGES: Record<string, string> = {
   work: '/work',
   'work-open': '/work?p=tsk_tide&sel=ses_revi02',
@@ -27,3 +29,21 @@ export const TABS: Record<string, string> = Object.fromEntries([
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
 export const readyOf = (id: string): string => (id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id === 'ops' ? '.simple-row' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+
+/** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
+export function sightOf(id: string, arr: Arrangement): string[] {
+  const phone = arr === 'phone'
+  switch (id) {
+    case 'work': return ['.wk-search input', ...(phone ? ['.wk-project'] : ['[data-col="main"] [data-id]']), ...(phone || arr === 'compact' ? [] : ['[data-col="item"] .wk-open-h'])]
+    case 'work-finished': return ['[data-col="main"] .wk-card', ...(phone ? [] : ['.wk-search input'])]
+    case 'work-open': case 'work-beside': return ['[data-col="item"] .wk-doors a', ...(id === 'work-beside' && arr === 'extra' ? ['[data-col="beside"] .wk-doors a'] : []), ...(phone ? ['[data-col="item"] .sf-back'] : ['[data-col="main"] [data-id]'])]
+    case 'work-project': return ['.wk-title', '.wk-facts3']
+    case 'session': case 'session-role': return ['[data-turn]', '.sf-composer textarea', '.sf-shead h1', ...(phone ? ['.sf-steps button'] : ['[data-col="about"] [role="tab"]']), ...(arr === 'wide' || arr === 'extra' || arr === 'tall' ? ['[data-col="side"] .wk-row'] : [])]
+    case 'telemetry': return phone ? ['.sf-figures'] : ['.sf-bars', '.sf-figures']
+    case 'config': return phone ? ['[data-col="list"] .simple-row'] : ['[data-col="list"] .simple-row', '[data-col="told"] h2']
+    case 'memories': return phone ? ['[data-col="open"] .panel', '[data-col="open"] .sf-back'] : ['[data-col="find"] input', '[data-col="found"] .simple-row', '[data-col="open"] .panel', ...(arr === 'extra' ? ['[data-col="from"] .panel'] : [])]
+    case 'memories-topic': return phone ? ['[data-col="open"] .panel', '[data-col="open"] .sf-back'] : ['[data-col="list"] input', '[data-col="open"] .panel']
+    case 'bench': return ['.sf-stands table']
+    default: return []
+  }
+}

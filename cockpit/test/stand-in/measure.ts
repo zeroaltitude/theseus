@@ -1,12 +1,16 @@
 // What a page at a size must hold, measured in the browser (GitHub issue 158): the arrangement its size has, columns
 // that reach both margins, nothing past the edge and nothing that scrolls sideways, lines a person can read, and words
-// that stand out from what is behind them. It returns what is wrong, in words; an empty list is a pass.
+// that stand out from what is behind them, and in sight what the page is for (`sight`). It returns what is wrong, in words; an empty list is a pass.
 import type { Browser } from './browser.ts'
 import type { Arrangement } from '../../src/simple/frame/arrange.ts'
 
 /** Runs in the page: no imports, nothing outside itself. */
-function inPage(arr: string, contrast: boolean): string[] {
+function inPage(arr: string, contrast: boolean, sight: string[]): string[] {
   const out = new Set<string>()
+  for (const q of sight) {
+    const seen = [...document.querySelectorAll<HTMLElement>(q)].some((e) => { const r = e.getBoundingClientRect(); let h = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0); for (let at = e.parentElement; at; at = at.parentElement) if (getComputedStyle(at).overflowY !== 'visible') { const c = at.getBoundingClientRect(); h = Math.min(h, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) } return r.width > 8 && h > 8 })
+    if (!seen) out.add(`not in sight: ${q}`)
+  }
   const name = (e: Element) => `${e.tagName.toLowerCase()}.${String((e as HTMLElement).className?.toString() ?? '').split(' ').slice(0, 3).join('.')} “${(e.textContent ?? '').trim().slice(0, 28)}”`
   const frame = document.querySelector<HTMLElement>('.sf-frame')!
   if (frame.dataset.arr !== arr) out.add(`the arrangement is ${frame.dataset.arr}, not ${arr}`)
@@ -62,4 +66,4 @@ function inPage(arr: string, contrast: boolean): string[] {
   return [...out].slice(0, 12)
 }
 
-export const measure = (b: Browser, arr: Arrangement, contrast: boolean): Promise<string[]> => b.eval<string[]>(`(${inPage.toString()})(${JSON.stringify(arr)}, ${contrast})`)
+export const measure = (b: Browser, arr: Arrangement, contrast: boolean, sight: string[] = []): Promise<string[]> => b.eval<string[]>(`(${inPage.toString()})(${JSON.stringify(arr)}, ${contrast}, ${JSON.stringify(sight)})`)

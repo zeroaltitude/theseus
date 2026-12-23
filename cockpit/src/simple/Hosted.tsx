@@ -11,24 +11,23 @@ export function Hosted<T extends string>({ title, sub, tabs, rail }: { title: st
   const [tab, setTab] = useTab(tabs)
   const wide = useFrame((f) => f.arr === 'wide' || f.arr === 'extra')
   const View = tabs.find((t) => t.id === tab)!.view
-  const body = (
-    <div className="sf-hosted">
-      <Suspense fallback={<div className="p-6 text-[13px] text-ink-faint">Loading…</div>}>
-        <View key={tab} />
-      </Suspense>
-    </div>
-  )
   const aside = rail && wide
+  // One tree at every size: the view stays where it is as the sections come and go beside it, so what a person has typed
+  // into a form is still there after the window is made wider.
   return (
     <Page fill title={title} sub={sub} actions={tabs.length > 1 && !aside ? <Tabs tabs={tabs} value={tab} onChange={setTab} label={`${title}: what to show`} /> : undefined}>
-      {aside ? (
-        <div className="sf-aside">
-          <div role="tablist" aria-orientation="vertical" aria-label={`${title}: what to show`} className="sf-scroll sf-sections">
+      <div className="sf-aside" data-rail={aside ? '' : undefined}>
+        {aside && (
+          <div key="sections" role="tablist" aria-orientation="vertical" aria-label={`${title}: what to show`} className="sf-scroll sf-sections">
             {tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)}><b>{t.label}</b>{t.hint && <span>{t.hint}</span>}</button>)}
           </div>
-          {body}
+        )}
+        <div key="view" className="sf-hosted">
+          <Suspense fallback={<div className="p-6 text-[13px] text-ink-faint">Loading…</div>}>
+            <View key={tab} />
+          </Suspense>
         </div>
-      ) : body}
+      </div>
     </Page>
   )
 }
