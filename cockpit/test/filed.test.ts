@@ -1,10 +1,10 @@
 // Which project a conversation files its work under, as the page draws and sends it (GitHub issue 157).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Attachment, ProjectInfo } from '../src/protocol.ts'
+import type { Filed, ProjectInfo } from '../src/protocol.ts'
 import { choicesOf, fileCall, projectWords, seenOf } from '../src/lib/filed.ts'
 
-const conv = (project?: Attachment['project']): Attachment => ({ session: 'ses_a', title: 'Harbour notes', place: 'Discord, direct messages', shared: false, project, last_active_ms: 1 })
+const conv = (project?: Filed['project']): Filed => ({ session: 'ses_a', title: 'Harbour notes', place: 'Discord, direct messages', shared: false, project, last_active_ms: 1 })
 const survey = { id: 'tsk_survey', title: 'Harbour survey', closed: false }
 const info = (id: string, title: string, state: string) => ({ id, title, state }) as unknown as ProjectInfo
 

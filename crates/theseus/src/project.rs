@@ -600,8 +600,8 @@ mod tests {
     /// Each conversation's line: its id's end, its name, where it is, and its project, a closed one said so.
     #[test]
     fn an_attached_line_names_the_conversation_and_its_project() {
-        use theseus_protocol::projects::{AttachedProject, Attachment};
-        let one = |project| Attachment {
+        use theseus_protocol::projects::{AttachedProject, Filed};
+        let one = |project| Filed {
             session: "ses_00a1b2c3".into(),
             title: "Harbour notes".into(),
             place: "Discord, direct messages".into(),

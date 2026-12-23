@@ -4,7 +4,7 @@
 import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, FolderMinus, FolderPlus } from 'lucide-react'
-import type { Attachment, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
+import type { Filed, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { cn } from '@/lib/format'
@@ -20,7 +20,7 @@ export function FilingOf({ sessionId, className }: { sessionId: string; classNam
   return a ? <Filing key={a.session} a={a} className={className} /> : null
 }
 
-export function Filing({ a, className }: { a: Attachment; className?: string }) {
+export function Filing({ a, className }: { a: Filed; className?: string }) {
   const qc = useQueryClient()
   const past = useAsOf((x) => x.t !== null)
   const { data } = useRpc<ProjectListResult>('project.list', ALL, 0)

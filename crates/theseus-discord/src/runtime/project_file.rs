@@ -7,7 +7,7 @@
 //! say so and ask nothing, and the options complete to nothing.
 
 use theseus_protocol::projects::{
-    Attachment, ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams,
+    Filed, ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams,
     ProjectAttachmentsResult, ProjectListParams, ProjectListResult,
 };
 use theseus_protocol::{error_code, method, DiscordOrigin};
@@ -78,7 +78,7 @@ fn matching(all: Vec<(String, String)>, typed: &str) -> Vec<(String, String)> {
 }
 
 /// A conversation as a choice: its name first, then where it is and its project.
-fn choice(a: &Attachment) -> (String, String) {
+fn choice(a: &Filed) -> (String, String) {
     let name = crate::render::clip(&a.title, 48);
     let under = a
         .project
@@ -106,7 +106,7 @@ fn sentence(s: &str) -> String {
     }
 }
 
-fn shown(a: &Attachment) -> String {
+fn shown(a: &Filed) -> String {
     let next = match &a.project {
         Some(_) => "`/project detach` takes it out, `/project attach` moves it.",
         None => "`/project attach` files its work under a project.",
@@ -122,7 +122,7 @@ impl Shared {
         })
     }
 
-    async fn attachments(&self, session: Option<String>) -> Result<Vec<Attachment>, CallError> {
+    async fn attachments(&self, session: Option<String>) -> Result<Vec<Filed>, CallError> {
         let p = ProjectAttachmentsParams { session };
         let r: ProjectAttachmentsResult = self.rpc.call(method::PROJECT_ATTACHMENTS, p).await?;
         Ok(r.conversations)

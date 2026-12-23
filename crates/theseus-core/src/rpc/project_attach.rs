@@ -13,7 +13,7 @@
 
 use anyhow::Result;
 use theseus_protocol::projects::{
-    attach_said, AttachedProject, Attachment, ProjectAttachParams, ProjectAttachResult,
+    attach_said, AttachedProject, Filed, ProjectAttachParams, ProjectAttachResult,
     ProjectAttachmentsParams, ProjectAttachmentsResult, NO_PROJECT,
 };
 use theseus_protocol::tasks::TaskRecord;
@@ -138,7 +138,7 @@ impl Core {
         Err(failure(r.into()))
     }
 
-    fn attachment(&self, tasks: &[TaskRecord], r: &SessionRecord) -> Attachment {
+    fn attachment(&self, tasks: &[TaskRecord], r: &SessionRecord) -> Filed {
         let place = match self.runner.target_of(&r.session_id) {
             None => "the terminal or the web".to_string(),
             Some(t) => {
@@ -152,7 +152,7 @@ impl Core {
                 }
             }
         };
-        Attachment {
+        Filed {
             session: r.session_id.clone(),
             title: called(r),
             place,

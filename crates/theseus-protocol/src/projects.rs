@@ -280,7 +280,7 @@ pub struct AttachedProject {
 /// One conversation, and what it files its work under.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attachment {
+pub struct Filed {
     pub session: String,
     /// What it is called: its label, its title, or the end of its id.
     pub title: String,
@@ -298,7 +298,7 @@ pub struct Attachment {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProjectAttachmentsResult {
-    pub conversations: Vec<Attachment>,
+    pub conversations: Vec<Filed>,
     /// How many more there are than are listed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more: u32,
@@ -333,7 +333,7 @@ impl AttachedProject {
     }
 }
 
-impl Attachment {
+impl Filed {
     /// `Project: X`, as each surface shows it.
     pub fn line(&self) -> String {
         match &self.project {
@@ -350,7 +350,7 @@ impl Attachment {
 
 /// What a change came to, in the words every surface shows: `now` is the conversation after it, `was` the project it
 /// was under.
-pub fn attach_said(now: &Attachment, was: Option<&AttachedProject>) -> String {
+pub fn attach_said(now: &Filed, was: Option<&AttachedProject>) -> String {
     let name = &now.title;
     let same = now.project.as_ref().map(|p| &p.id) == was.map(|p| &p.id);
     let head = match (&now.project, same) {
