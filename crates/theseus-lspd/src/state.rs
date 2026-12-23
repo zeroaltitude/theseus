@@ -860,6 +860,8 @@ impl State {
     /// asked: where memory comes and goes it would be warmed and ended in turn, for nobody.
     pub fn warm(&mut self) {
         self.warmed = true;
+        // It has an idle time of its own before it may rest again.
+        self.asked_ms = now_unix_ms();
         let Some((method, params)) = self.last_question.take() else {
             return;
         };

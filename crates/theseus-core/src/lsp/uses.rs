@@ -25,13 +25,14 @@ use super::{Asked, Board, Live};
 const MOST: usize = 48;
 
 /// Whether an error says that a file an `include!` names could not be loaded, and the file is there: rust-analyzer does not
-/// follow a path with a `..` in it, and said so of every edit of the file, as if the edit had made it (issue 162).
-fn loads_after_all(message: &str) -> bool {
+/// follow a path with a `..` in it, and said so of every edit of the file, as if the edit had made it (issue 162). It names the
+/// path as the `include!` does, from the file's own folder, `dir`, or whole.
+fn loads_after_all(message: &str, dir: &Path) -> bool {
     let Some(rest) = message.strip_prefix("failed to load file `") else {
         return false;
     };
     let path = rest.split('`').next().unwrap_or_default();
-    Path::new(path).is_file()
+    !path.is_empty() && dir.join(path).is_file()
 }
 
 impl Board {
@@ -79,7 +80,8 @@ impl Board {
         }
         let lang = Lang::of(&live.entry);
         if lang == Lang::Rust {
-            d.items.retain(|i| !loads_after_all(&i.message));
+            let dir = ask.parent().unwrap_or(ask);
+            d.items.retain(|i| !loads_after_all(&i.message, dir));
         }
         if !matches!(lang, Lang::Python | Lang::TypeScript) || d.items.is_empty() {
             return;
@@ -205,6 +207,20 @@ fn by_project(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that an `include!` names and that is there is no error, however the path is written; one that is not there is.
+    #[test]
+    fn a_file_that_is_there_was_loaded_after_all() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("one/src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(d.path().join("shared.rs"), "").unwrap();
+        let is = |path: &str| loads_after_all(&format!("failed to load file `{path}`"), &src);
+        assert!(is("../../shared.rs"));
+        assert!(is(&d.path().join("shared.rs").display().to_string()));
+        assert!(!is("../../gone.rs") && !is(""));
+        assert!(!loads_after_all("no such value in this scope", &src));
+    }
 
     /// A module of the project's own that was deleted is its own still: by the served checkout, and by the last commit.
     #[test]
