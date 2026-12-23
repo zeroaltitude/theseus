@@ -113,7 +113,7 @@ impl Core {
             .ok_or_else(|| invalid(format!("{home_session} has no conversation to carve from")))?;
         let want = self.carve_of(p, &parent, &home_session)?;
         let target = self.target_of(p, &parent_rec)?;
-        self.pays_one_call(p, want)?;
+        self.pays_one_call(p, &parent, want)?;
         let report_to = p.report_to.unwrap_or_default();
         let reports_to = self.reports_to_of(report_to, &home_session, home_target);
         let title = title_of(p, brief, &cuts);
@@ -202,11 +202,12 @@ impl Core {
     fn pays_one_call(
         &self,
         p: &TaskStartParams,
+        parent: &theseus_kernel::Execution,
         want: theseus_kernel::Micros,
     ) -> Result<(), RpcFailure> {
         let costs = crate::one_call::costs(&self.cfg, &self.catalog);
-        let k = self.kernel.config();
-        match crate::one_call::too_small(k, &costs, p.profile.as_deref(), want) {
+        let profile = p.profile.as_deref();
+        match crate::one_call::refused(&self.kernel, parent, &costs, profile, want) {
             Some(why) => Err(refused(format!("Not started: {why}."))),
             None => Ok(()),
         }

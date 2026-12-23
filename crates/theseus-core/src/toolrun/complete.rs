@@ -45,16 +45,16 @@ impl ToolRuntime {
         let (Some(core), Some(_)) = (self.jobs.core(), input["brief"].as_str()) else {
             return Ok(());
         };
+        let Ok(Some(parent)) = tc.kernel.execution(tc.execution_id) else {
+            return Ok(());
+        };
         let limit = match input["budget_usd"].as_f64() {
             Some(b) => theseus_kernel::usd_to_micros(b),
-            None => match tc.kernel.execution(tc.execution_id) {
-                Ok(Some(parent)) => crate::task::default_carve(tc.kernel, &parent),
-                _ => return Ok(()),
-            },
+            None => crate::task::default_carve(tc.kernel, &parent),
         };
         let costs = crate::one_call::costs(&core.cfg, &core.catalog);
         let profile = input["profile"].as_str();
-        match crate::one_call::too_small(tc.kernel.config(), &costs, profile, limit) {
+        match crate::one_call::refused(tc.kernel, &parent, &costs, profile, limit) {
             Some(why) => Err(format!("Not started: {why}. Nothing was opened.")),
             None => Ok(()),
         }

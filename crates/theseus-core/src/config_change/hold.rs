@@ -266,9 +266,12 @@ pub(crate) fn note_text(session_id: &str, cause: &Cause, what: &str) -> String {
     };
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus went ahead with {what} after reading outside text"),
+        &format!("Outside text did not hold up {what}"),
         &trigger,
-        &format!("You are not told of the next one here {until}. If you would rather be asked first, say so."),
+        &format!(
+            "Its other checks still apply, so it may still ask, or be refused. You are not told of the next one here {until}. If \
+             outside text should always make it ask, say so."
+        ),
     );
     crate::owner_note::detailed(
         &said,

@@ -133,6 +133,7 @@ fn the_hard_stop_is_judged_within_the_window_and_lifts_as_spend_ages_out() {
     assert_eq!(
         *stop,
         HardStop {
+            of: e.id.clone(),
             multiple: 10,
             limit: 1_000_000,
             spent: 9_500_000,

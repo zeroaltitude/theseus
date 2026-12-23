@@ -86,7 +86,10 @@ impl Core {
         conn: Conn<'_>,
     ) -> Result<TaskRetryResult, RpcFailure> {
         let who = conn.answerer(None, p.discord.clone());
-        let more = p.limit_usd.map(|usd| self.money_given(usd, &who)).transpose();
+        let more = p
+            .limit_usd
+            .map(|usd| self.money_given(usd, &who))
+            .transpose();
         more.and_then(|more| self.retry_failed_with(&p.execution_id, p.note.as_deref(), more, &who))
             .map_err(failure)
     }
@@ -210,11 +213,11 @@ impl Core {
         let copy = self.copy_of(&failed)?;
         let correlation_id = crate::new_id("act");
         let target = copy.task_of.target.clone();
-        let opened = self
-            .kernel
-            .open_retry_with(failed_id, &correlation_id, more, |failed, task| {
-                copy.records(self, &correlation_id, failed, task, (note, by))
-            })?;
+        let opened =
+            self.kernel
+                .open_retry_with(failed_id, &correlation_id, more, |failed, task| {
+                    copy.records(self, &correlation_id, failed, task, (note, by))
+                })?;
         let (task, failed) = (&opened.task, &opened.failed);
         if let Some(t) = &target {
             self.outbox.task_bound(&task.session_id, t);
@@ -405,6 +408,10 @@ impl Copy {
         }
         if let Some(t) = &task_of.target {
             records.push(core.outbox.task_record(&task.session_id, t)?);
+        }
+        // One that told nobody tells nobody again, and is told of again if it fails (issue 163).
+        if crate::task::is_board_only(&core.store, &failed.session_id) {
+            records.push(crate::task::board_only_record(&task.session_id)?);
         }
         records.extend(self.graph_record(task)?);
         records.push(fact::row(

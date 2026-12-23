@@ -682,15 +682,20 @@ fn stopped_text(r: &Reached, what: &str, line: &str, key: &str) -> String {
     let usd = |m| money(theseus_kernel::micros_to_usd(m));
     let said = note(
         Kind::Alert,
-        "Theseus has stopped for today: the day's money is spent",
+        "Theseus asks no model anything more today: the day is at the most it may cost",
         &format!(
-            "{} is spent or in use today, and {} is the most a day may cost.",
-            usd(r.spent.saturating_add(r.held)),
+            "{} is spent today{}, {} is the most a day may cost, and the next call {}.",
+            usd(r.spent),
+            match r.held {
+                0 => String::new(),
+                h => format!(" and {} is set aside for calls under way", usd(h)),
+            },
             usd(r.limit),
+            crate::owner_note::could_cost(theseus_kernel::micros_to_usd(r.needed)),
         ),
         &format!(
-            "Nothing that needs a model runs until {}. What was under way has ended and does not start again by itself. To go \
-             on today, raise the most a day may cost and restart Theseus.",
+            "New calls are refused until {}, however small. A turn or a task that needs one ends, and does not start again by \
+             itself; a call or a program under way goes on. To go on today, raise the most a day may cost and restart Theseus.",
             r.turns_at,
         ),
     );
@@ -711,7 +716,8 @@ pub fn warning_text(w: &theseus_kernel::Warning, stop_now: &str) -> String {
         0 => None,
         step => {
             let at = w.limit.saturating_add(step.saturating_mul(w.level));
-            (w.runaway == 0 || at < w.runaway).then(|| format!("You are told again at {}. ", usd(at)))
+            (w.runaway == 0 || at < w.runaway)
+                .then(|| format!("You are told again at {}. ", usd(at)))
         }
     }
     .unwrap_or_default();

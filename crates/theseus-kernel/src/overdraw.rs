@@ -40,9 +40,14 @@ impl Kernel {
                 .execution(p)
                 .ok()
                 .flatten()
-                .is_some_and(|parent| !parent.budget.pinned || parent.is_routine()),
+                .is_some_and(|parent| self.task_overdraws(&parent)),
             _ => !e.budget.pinned,
         }
+    }
+
+    /// Whether the limit of a task under `parent` notifies, asked before the task is there (issue 163): the one rule for both.
+    pub fn task_overdraws(&self, parent: &Execution) -> bool {
+        self.config().spend_limit_notify && (!parent.budget.pinned || parent.is_routine())
     }
 
     /// Whether a reservation for `tool` may pass `e`'s limit: a provider
@@ -123,6 +128,7 @@ impl Kernel {
             return Ok(());
         }
         Err(KernelError::HardStop(Box::new(HardStop {
+            of: x.id.clone(),
             multiple,
             limit,
             spent,
@@ -153,6 +159,8 @@ pub fn default_hard_multiple() -> u64 {
 /// A provider call the hard multiple refused (theseus-jse4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HardStop {
+    /// The execution whose limit it is: the one that called, or one above it.
+    pub of: String,
     pub multiple: u64,
     pub limit: Micros,
     /// Its spend in the limit's window, or its whole spend (`window_ms` 0).
@@ -185,7 +193,10 @@ impl std::fmt::Display for HardStop {
         };
         let held = match self.held {
             0 => String::new(),
-            h => format!(", and {} may still be spent by calls under way", usd_short(h)),
+            h => format!(
+                ", and {} may still be spent by calls under way",
+                usd_short(h)
+            ),
         };
         write!(
             f,

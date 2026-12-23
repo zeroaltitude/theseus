@@ -1020,9 +1020,9 @@ fn the_example_config_documents_both_routine_ceilings_with_their_defaults() {
 /// The words a spent month says: whose figure it is, not "the" limit (theseus-tclcj).
 #[test]
 fn a_spent_month_says_the_figure_is_the_routines_own() {
-    let text = crate::routine::month_spent_text("Digest", 1.0, "ab12");
+    let text = crate::routine::month_spent_text("Digest", 1.0, 0.2, 0.5, "ab12");
     assert!(
-        text.contains("All of its own $1.00 a month is spent"),
+        text.contains("$0.20 of its own $1.00 a month is left, and a run may cost up to $0.50"),
         "{text}"
     );
     assert!(!text.contains("this month's $1.00 is spent"), "{text}");

@@ -134,8 +134,7 @@ impl TurnRunner {
         });
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
         // The stop may be of what started this task, whose figures those are then (issue 90).
-        let own = t.tc.task.is_none()
-            || h.window_ms == 0 && e.as_ref().is_none_or(|e| e.budget.limit_micros == h.limit);
+        let own = h.of == t.tc.execution_id;
         let small = own && h.window_ms == 0 && h.spent == 0 && h.held == 0;
         let on = match t.target.profile.as_str() {
             "" => t.target.model.clone(),
@@ -184,9 +183,13 @@ impl TurnRunner {
     /// Rule A4's notice, once a session.
     fn tell_hard_stop(t: &Turn<'_>, h: &theseus_kernel::HardStop, small: bool, words: &str) {
         let sid = t.tc.session_id;
-        let title = (t.tc.store.get_session::<crate::session::SessionRecord>(sid).ok())
-            .flatten()
-            .and_then(|r| r.label.or(r.title));
+        let title = (t
+            .tc
+            .store
+            .get_session::<crate::session::SessionRecord>(sid)
+            .ok())
+        .flatten()
+        .and_then(|r| r.label.or(r.title));
         let (kind, short) = match t.tc.task {
             Some(_) => ("task", crate::task::short(sid)),
             None => ("conversation", crate::narrative::short(sid)),
@@ -337,7 +340,13 @@ pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
 }
 
 /// A long turn's words, as [`spend_notice`]'s: what happened, and how he stops it.
-pub(crate) fn loops_notice(who: &str, loops: u32, max: u32, profile: &str, session_id: &str) -> String {
+pub(crate) fn loops_notice(
+    who: &str,
+    loops: u32,
+    max: u32,
+    profile: &str,
+    session_id: &str,
+) -> String {
     let said = format!(
         "⏳ {who} is still working on one message: {loops} steps so far, where {max} is usual. It goes on, and you are told \
          again at {}. To stop it now: `/stop`, or Stop in the web UI.",

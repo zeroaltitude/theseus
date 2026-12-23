@@ -31,16 +31,21 @@ pub fn costs(cfg: &Config, catalog: &Catalog) -> Costs {
         .collect()
 }
 
-/// Why a task on `profile` (none: its brief picks) with a budget of `limit` could not make one call; none when it could, or where
-/// a budget stops nothing.
-pub fn too_small(
-    k: &KernelConfig,
+/// Why a task under `parent` on `profile` (none: its brief picks) with a budget of `limit` could not make one call; none when it
+/// could, or where its budget stops nothing: one that asks at its limit asks the owner, as before.
+pub fn refused(
+    kernel: &theseus_kernel::Kernel,
+    parent: &theseus_kernel::Execution,
     costs: &Costs,
     profile: Option<&str>,
     limit: Micros,
 ) -> Option<String> {
-    let times = k.spend_hard_multiple;
-    if !k.spend_limit_notify || times == 0 {
+    let times = kernel.config().spend_hard_multiple;
+    too_small(times, costs, profile, limit).filter(|_| kernel.task_overdraws(parent))
+}
+
+fn too_small(times: u64, costs: &Costs, profile: Option<&str>, limit: Micros) -> Option<String> {
+    if times == 0 {
         return None;
     }
     let fits = |need: Micros| need <= limit.saturating_mul(times);
@@ -90,7 +95,9 @@ pub fn more_after(
     if e.state != theseus_kernel::ExecState::Failed {
         return None;
     }
-    let rec = runner.store.get_session::<crate::session::SessionRecord>(&e.session_id);
+    let rec = runner
+        .store
+        .get_session::<crate::session::SessionRecord>(&e.session_id);
     let profile = rec.ok().flatten()?.last_target?.profile;
     let costs = costs(&runner.cfg, &runner.catalog);
     let money = (e.budget.spent_micros, e.budget.limit_micros);
@@ -101,10 +108,10 @@ pub fn more_after(
 mod tests {
     use super::*;
 
-    fn kernel(times: u64, notify: bool) -> KernelConfig {
+    fn kernel(times: u64) -> KernelConfig {
         KernelConfig {
             spend_hard_multiple: times,
-            spend_limit_notify: notify,
+            spend_limit_notify: true,
             ..KernelConfig::default()
         }
     }
@@ -114,13 +121,16 @@ mod tests {
         let costs: Costs = [("opus", 2_796_816), ("haiku", 90_000)]
             .map(|(p, c)| (p.to_string(), c))
             .into();
-        let k = kernel(10, true);
-        let said = |p, limit| too_small(&k, &costs, p, limit);
+        let said = |p, limit| too_small(10, &costs, p, limit);
         assert_eq!(
             said(Some("opus"), 10_000).unwrap(),
             "a budget of $0.01 is too small for one call on opus. Give it at least $0.28, or have it run on haiku"
         );
-        assert_eq!(said(Some("opus"), 280_000), None, "what it says would do does");
+        assert_eq!(
+            said(Some("opus"), 280_000),
+            None,
+            "what it says would do does"
+        );
         assert_eq!(said(Some("haiku"), 10_000), None);
         assert_eq!(said(None, 10_000), None, "its brief may pick haiku");
         assert_eq!(
@@ -128,20 +138,26 @@ mod tests {
             "a budget of under a cent is too small for one call on any model here. Give it at least $0.01"
         );
         assert_eq!(said(Some("unpriced"), 1), None);
-        for k in [kernel(0, true), kernel(10, false)] {
-            assert_eq!(too_small(&k, &costs, Some("opus"), 1), None, "nothing stops it");
-        }
+        assert_eq!(
+            too_small(0, &costs, Some("opus"), 1),
+            None,
+            "nothing stops it"
+        );
     }
 
     #[test]
     fn a_task_its_budget_stopped_is_offered_enough() {
         let costs: Costs = [("opus".to_string(), 2_796_816)].into();
-        let k = kernel(10, true);
+        let k = kernel(10);
         let more = |spent, limit| more_for(&k, &costs, Some("opus"), (spent, limit));
         assert_eq!(more(0, 10_000), Some(3), "one call's worst case");
         assert_eq!(more(48_000_000, 5_000_000), Some(10), "twice what it had");
-        assert_eq!(more(1_000_000, 5_000_000), None, "something else stopped it");
-        assert_eq!(more_for(&kernel(0, true), &costs, Some("opus"), (0, 1)), None);
+        assert_eq!(
+            more(1_000_000, 5_000_000),
+            None,
+            "something else stopped it"
+        );
+        assert_eq!(more_for(&kernel(0), &costs, Some("opus"), (0, 1)), None);
     }
 
     /// The shipped profiles: each has a price, and a budget of a dollar is enough for one call of any.
@@ -152,7 +168,7 @@ mod tests {
         let costs = costs(&cfg, &catalog);
         assert!(!costs.is_empty());
         for p in costs.keys() {
-            assert_eq!(too_small(&kernel(10, true), &costs, Some(p), 1_000_000), None, "{p}");
+            assert_eq!(too_small(10, &costs, Some(p), 1_000_000), None, "{p}");
         }
     }
 }

@@ -176,7 +176,7 @@ fn card_families() -> Vec<(&'static str, String)> {
     });
     let paused = crate::judge::notice::paused_text("more than 30 notices today", false);
     let routine = crate::rpc::routines_watch::routine_note("✗ Tide check failed: a timeout");
-    let routine_month = crate::routine::month_spent_text("Tide check", 1.0, "ab12cd");
+    let routine_month = crate::routine::month_spent_text("Tide check", 1.0, 0.2, 0.5, "ab12cd");
     let watch = crate::watch::run::notice_text(
         &theseus_kernel::ProbeVerdict::Met { turn: false },
         "the deploy landed",
@@ -278,8 +278,7 @@ fn the_backlog_night_says_each_item_in_plain_words() {
         format!("- started work on: Calls from harness fail (tsk_ef56): seen 3 times since {day} (item tsk_ef56)")
     );
     assert!(
-        lines[4]
-            .starts_with("- new (you are asked before it goes in): "),
+        lines[4].starts_with("- new (you are asked before it goes in): "),
         "{text}"
     );
     assert!(lines
