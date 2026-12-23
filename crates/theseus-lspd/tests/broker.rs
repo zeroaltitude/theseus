@@ -11,7 +11,7 @@ use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
 use theseus_lsp::client::Server;
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
 use theseus_lsp::{framing, jsonrpc, Client, Freshness, Options};
-use theseus_lspd::config::Config;
+use theseus_lspd::config::{Config, Ready};
 use tokio::io::BufReader;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
@@ -1112,7 +1112,10 @@ async fn a_new_server_that_never_gets_ready_answers_nothing_from_half_a_project(
         "idle_secs = 1\n",
         pipes(loads(1)),
         move || pipes(loads(600_000)),
-        |c| c.start_timeout = Duration::from_secs(1),
+        |c| {
+            c.start_timeout = Duration::from_secs(1);
+            c.ready = Ready::Status;
+        },
     );
     let f = r.write("a.fake", "def total\nuse total\n");
     let uri = theseus_lsp::uri::from_path(&f).unwrap();

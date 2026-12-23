@@ -167,7 +167,7 @@ mod tests {
         let catalog = Catalog::configured(&cfg.catalog, cfg.all_providers());
         let costs = costs(&cfg, &catalog);
         let (mut priced, mut all): (Vec<_>, Vec<_>) =
-            (costs.keys().collect(), cfg.profiles.keys().collect());
+            (costs.keys().collect(), cfg.all_profiles().keys().collect());
         priced.sort();
         all.sort();
         assert_eq!(priced, all, "each has a price");

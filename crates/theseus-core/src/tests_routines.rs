@@ -439,7 +439,7 @@ async fn a_spent_month_skips_and_says_so_once_and_the_first_starts_it_again() {
     assert!(post.body["text"]
         .as_str()
         .unwrap()
-        .contains("under a cent of its own $1.00 a month is left"));
+        .contains("$0.00 of its own $1.00 a month is left"));
     assert!(after.month_told);
     // 2: skipped again, and silent.
     let (p, _) = plan(&env(&r), &after, &due).unwrap();
