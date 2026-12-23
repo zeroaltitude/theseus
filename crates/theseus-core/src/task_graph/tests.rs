@@ -80,6 +80,33 @@ fn a_scope_is_the_conversations_tasks_or_a_tasks_subtree() {
     );
 }
 
+/// A project's plan is shown to a conversation only while it is attached there, the one its own model made included
+/// (issue 157); a loose step stays, and so do what runs under the plan and that run's own checklist.
+#[test]
+fn a_plan_is_shown_only_where_it_is_attached() {
+    let mut project = task("tsk_plan01", "ses_lighthouse", None, TaskState::Accepted);
+    project.kind = theseus_protocol::tasks::TaskKind::Project;
+    let under =
+        |id: &str, parent: &str| task(id, "ses_lighthouse", Some(parent), TaskState::Accepted);
+    let mut run = under("tsk_run001", "tsk_step01");
+    run.session = Some("ses_run001".into());
+    let all = vec![
+        project,
+        under("tsk_step01", "tsk_plan01"),
+        run,
+        under("tsk_check1", "tsk_run001"),
+        task("tsk_loose1", "ses_lighthouse", None, TaskState::Accepted),
+    ];
+    let ids = |p: Option<&str>| {
+        let kept = filed(all.clone(), p);
+        kept.into_iter().map(|t| t.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(Some("tsk_plan01")).len(), 5);
+    for elsewhere in [None, Some("tsk_other1")] {
+        assert_eq!(ids(elsewhere), ["tsk_run001", "tsk_check1", "tsk_loose1"]);
+    }
+}
+
 fn exec(state: theseus_kernel::ExecState, wake: Option<Wake>) -> Execution {
     let mut e: Execution = serde_json::from_value(serde_json::json!({
         "id": "exe_aaaa02", "schema": 2, "session_id": "ses_aaaa02", "kind": "task",

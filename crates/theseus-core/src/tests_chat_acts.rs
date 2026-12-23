@@ -1314,7 +1314,7 @@ async fn the_item_tools_are_offered_in_a_private_place_alone() {
         &r.core,
         owner_cli(),
         method::PROJECT_ATTACH,
-        json!({"session": sid, "project": pid}),
+        json!({"session": sid, "project": pid, "was": "none"}),
     )
     .await
     .expect("project.attach");
@@ -1382,7 +1382,7 @@ async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_i
         &r.core,
         owner_cli(),
         method::PROJECT_ATTACH,
-        json!({"session": sid, "project": pid}),
+        json!({"session": sid, "project": pid, "was": "none"}),
     )
     .await
     .expect("project.attach");

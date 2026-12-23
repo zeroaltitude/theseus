@@ -1,8 +1,7 @@
 //! The owner's verbs on projects (theseus-n5ui2): `project.create`,
-//! `project.list`, `project.show` and `project.attach`. Making one is the
-//! owner's act, like a routine's (`judge_act(Act::Routine)`: it makes a
-//! routine, its weekly review); attaching a conversation is the owner's like
-//! any change to a session (`Act::Session`). Each write is one frame. A
+//! `project.list` and `project.show`; `project.attach` is `project_attach`'s.
+//! Making one is the owner's act, like a routine's (`judge_act(Act::Routine)`:
+//! it makes a routine, its weekly review). Each write is one frame. A
 //! milestone's reminders are set in Home right after (`project::remind`).
 
 use std::sync::Arc;
@@ -10,10 +9,9 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde_json::{json, Value};
 use theseus_protocol::projects::{
-    ProjectAttachParams, ProjectAttachResult, ProjectCloseParams, ProjectCreateParams,
-    ProjectCreateResult, ProjectInfo, ProjectItemAddParams, ProjectItemCloseParams,
-    ProjectListParams, ProjectListResult, ProjectShowParams, ProjectShowResult, ProjectTask,
-    PROJECT_TASKS_LISTED,
+    ProjectAttachParams, ProjectCloseParams, ProjectCreateParams, ProjectCreateResult, ProjectInfo,
+    ProjectItemAddParams, ProjectItemCloseParams, ProjectListParams, ProjectListResult,
+    ProjectShowParams, ProjectShowResult, ProjectTask, PROJECT_TASKS_LISTED,
 };
 use theseus_protocol::tasks::{TaskOrigin, TaskRecord};
 use theseus_protocol::{error_code, method};
@@ -25,11 +23,12 @@ use crate::approval::{Answerer, Refusal};
 use crate::project::{self, create::NewProject, remind};
 
 /// The projects' methods, routed by `rpc_prefixed`.
-pub(super) const OWN: [&str; 8] = [
+pub(super) const OWN: [&str; 9] = [
     method::PROJECT_CREATE,
     method::PROJECT_LIST,
     method::PROJECT_SHOW,
     method::PROJECT_ATTACH,
+    method::PROJECT_ATTACHMENTS,
     method::PROJECT_ITEM_ADD,
     method::PROJECT_ITEM_CLOSE,
     method::PROJECT_ITEM_LIST,
@@ -90,6 +89,7 @@ impl Core {
                 self.project_item_close(&p, who)
             }),
             method::PROJECT_ITEM_LIST => route(params, |p| self.project_item_list(&p)),
+            method::PROJECT_ATTACHMENTS => route(params, |p| self.project_attachments(&p)),
             method::PROJECT_CLOSE => {
                 let p: ProjectCloseParams = super::server::parse(params)?;
                 let who = conn.answerer(p.author.clone(), p.discord.clone());
@@ -401,42 +401,6 @@ impl Core {
             records,
             tasks: involved,
             tasks_more: more,
-        })
-    }
-
-    /// `project.attach`: the session carries the project's slice from its
-    /// next turn; without `project`, it detaches.
-    pub fn project_attach(
-        &self,
-        p: &ProjectAttachParams,
-        who: impl Into<Answerer>,
-    ) -> Result<ProjectAttachResult, RpcFailure> {
-        let who = who.into();
-        let rec = self.session(&p.session)?;
-        self.judge_act(
-            &who,
-            Act::Session {
-                method: method::PROJECT_ATTACH,
-                what: &format!("the project of {}", rec.session_id),
-            },
-        )
-        .map_err(failure)?;
-        let id = match p.project.as_deref().map(str::trim) {
-            None | Some("") | Some("none") => None,
-            Some(name) => {
-                let tasks = crate::task_graph::all(&self.store)?;
-                Some(Self::project_named(&tasks, name)?.id.clone())
-            }
-        };
-        self.store
-            .update_session(&rec.session_id, |r| {
-                r.project.clone_from(&id);
-                Ok(vec![])
-            })?
-            .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, "no such session"))?;
-        Ok(ProjectAttachResult {
-            session: rec.session_id,
-            project: id,
         })
     }
 }

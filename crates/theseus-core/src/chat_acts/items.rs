@@ -22,6 +22,13 @@ use crate::project::items;
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
+/// The three tools as a request names them.
+pub(crate) const WIRE: [&str; 3] = [
+    "project_item_add",
+    "project_item_close",
+    "project_item_list",
+];
+
 type Done = Result<(String, Value), String>;
 
 /// The project a conversation is attached to, and its open items as
@@ -264,6 +271,11 @@ impl Board {
         })
     }
 
+    /// The project whose item tools `session`'s turn was offered.
+    pub(crate) fn project_offered(&self, session: &str, turn: &str) -> Option<ProjectOffer> {
+        self.offered(session, turn)?.project
+    }
+
     fn project_of_turn(
         &self,
         tc: &TurnCtx<'_>,
@@ -273,6 +285,14 @@ impl Board {
             "This conversation is attached to no project (or its project is closed). Nothing was \
              done.",
         )?;
+        // He may have taken the conversation out of it since the turn began (issue 157).
+        if crate::project::involved::attached(&core.store, tc.session_id).as_deref() != Some(&p.id)
+        {
+            return Err(
+                "The operator moved this conversation out of that project since this turn began. Nothing was done."
+                    .into(),
+            );
+        }
         Ok((core, offered, p))
     }
 

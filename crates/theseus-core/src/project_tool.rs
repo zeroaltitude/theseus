@@ -1,11 +1,9 @@
-//! `project.attach`: the model ties this conversation to a project
-//! (theseus-n5ui2). From the next turn on, every request ends with the
-//! project's slice (`project::slice`): its goal, its open milestones with
-//! their dates, and its next steps, which no compaction can take. The owner's
-//! verb is `project.attach { session, project }`, the same record.
+//! `project.attach`, as the model has it (theseus-n5ui2; issue 157): it says which project fits this conversation, and
+//! nothing changes. Where a conversation files its work is the owner's own to change (`rpc::project_attach`), so the
+//! answer gives the model the words and the control that he presses. It once wrote the session itself.
 //!
-//! Private places only, as the other tools that change what the model
-//! committed to are (`places::public_tool` does not list it).
+//! Private places only, as the other tools that speak of what the owner planned are (`places::public_tool` does not
+//! list it).
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -33,8 +31,8 @@ impl Tool for ProjectAttach {
     }
 
     fn description(&self) -> &'static str {
-        "Attach this conversation to a project (kind `project`): from the next turn every request \
-         ends with its slice (goal, milestones, next steps). `none` detaches."
+        "Propose the project (kind `project`) this conversation's work belongs under, or `none`. \
+         It changes nothing: only the owner attaches, and the answer says how."
     }
 
     fn input_schema(&self) -> Value {
@@ -49,7 +47,7 @@ impl Tool for ProjectAttach {
     }
 
     fn class(&self) -> ToolClass {
-        ToolClass::Write
+        ToolClass::Read
     }
 
     fn backend(&self) -> Backend {
@@ -64,15 +62,16 @@ impl Tool for ProjectAttach {
         let i: Input = parse(input)?;
         Ok(Plan {
             summary: match i.project.trim() {
-                "none" => "detach this conversation from its project".into(),
-                p => format!("attach this conversation to project {p}"),
+                "none" => "propose that this conversation leaves its project".into(),
+                p => format!("propose project {p} for this conversation"),
             },
             ..Default::default()
         })
     }
 }
 
-/// Run `project.attach` (the harness's side).
+/// Run `project.attach` (the harness's side): what the model may say, and no write. It names the project by its id
+/// alone: the owner may have taken the conversation out since the call was made, and then its title is not told again.
 pub fn attach(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
     if let Some(why) = crate::places::refusal(tc.class, ATTACH, &Plan::default(), &[]) {
         return Err(format!("Refused: {why}."));
@@ -93,21 +92,35 @@ pub fn attach(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String
         }
         Some(p.clone())
     };
-    let id = target.as_ref().map(|p| p.id.clone());
-    tc.store
-        .update_session(tc.session_id, |rec| {
-            rec.project.clone_from(&id);
-            Ok(vec![])
-        })
-        .map_err(|e| format!("{e:#}"))?
-        .ok_or("this session has no record")?;
-    let text = match &target {
-        Some(p) => format!(
-            "Attached to project {} (\"{}\"). From the next turn, every request ends with its \
-             slice.",
-            p.id, p.title
+    if let Some(p) = target.as_ref().filter(|p| p.state.is_closed()) {
+        return Err(format!(
+            "project {} is {}: it takes no more work",
+            p.id,
+            p.state.as_str()
+        ));
+    }
+    let end = crate::task::short(tc.session_id);
+    let (what, chat, shell) = match &target {
+        Some(p) => {
+            let id = crate::task::short(&p.id);
+            (
+                format!("attach this conversation to project {id}"),
+                format!("`/project attach project:{id}`"),
+                format!("`theseus project attach {end} {id}`"),
+            )
+        }
+        None => (
+            "detach this conversation from its project".into(),
+            "`/project detach`".into(),
+            format!("`theseus project detach {end}`"),
         ),
-        None => "Detached: this conversation has no project.".into(),
     };
-    Ok((text, json!({"project": id})))
+    let text = format!(
+        "Nothing changed: only the owner can {what}. If it fits, tell him so and why in one line, and how: {chat} in \
+         his Discord messages, the project control on this conversation's page on the web, or {shell}."
+    );
+    Ok((
+        text,
+        json!({"proposed": target.as_ref().map_or("none", |p| p.id.as_str())}),
+    ))
 }

@@ -1,5 +1,6 @@
 // What the stand-in answers: the made-up world of `data.ts` in the protocol's own shapes, for the reads the simple
-// pages make. Reads only: nothing here changes, so a page that asks for anything else is told so.
+// pages make. One thing changes: the project a conversation files its work under (issue 157), as Theseus changes it. A
+// page that asks for anything else is told so.
 import { refuse, type Answers } from './server.ts'
 import type { Made } from './data.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
@@ -8,10 +9,27 @@ export function answersOf(w: Made, now = Date.now()): Answers {
   const rows = ledgerOf(w.sessions, now)
   const executions = w.sessions.map((s) => ({ execution_id: s.execution_id, session_id: s.session_id, kind: s.kind, state: s.execution_state, turns: s.turns, interrupted: 0, outstanding: 0, queued_results: 0, budget: { limit_usd: 25, spent_usd: s.cost_usd, reserved_usd: 0, held_unknown_usd: 0, available_usd: 25 - s.cost_usd, resets: 0 }, created_at_ms: s.created_at_unix_ms, updated_at_ms: s.last_active_ms }))
   const zero = { position: 1, seq: 1 }
+  const under = new Map<string, string>([['ses_talk1', 'tsk_tide']])
+  const attached = (id: string | undefined) => { const p = w.projects.find((x) => x.id === id); return id ? { id, title: p?.title ?? '', closed: !p || ['done', 'abandoned', 'failed'].includes(p.state) } : undefined }
+  const filed = (s: Made['sessions'][number]) => ({ session: s.session_id, title: s.label ?? s.title ?? s.session_id, place: s.started_on === 'discord' ? 'DM @ana' : 'the terminal or the web', shared: false, project: attached(under.get(s.session_id)), last_active_ms: s.last_active_ms })
   return (method, p) => {
     switch (method) {
       case 'project.list': return { projects: p.all ? w.projects : w.projects.filter((x) => !['done', 'abandoned', 'failed'].includes(x.state)) }
       case 'project.show': return w.shows[String(p.id)] ?? refuse()
+      case 'project.attachments': {
+        const all = w.sessions.filter((s) => (p.session ? s.session_id === p.session : s.kind === 'conversation')).sort((a, b) => b.last_active_ms - a.last_active_ms)
+        return all.length || !p.session ? { conversations: all.map(filed) } : refuse()
+      }
+      case 'project.attach': {
+        const s = w.sessions.find((x) => x.session_id === p.session)
+        const was = under.get(String(p.session))
+        const to = p.project && p.project !== 'none' ? String(p.project) : undefined
+        if (!s || p.was !== (was ?? 'none')) return refuse()
+        if (to) under.set(s.session_id, to)
+        else under.delete(s.session_id)
+        const now = filed(s)
+        return { session: s.session_id, project: to, said: `“${now.title}” ${now.project ? `now files its work under “${now.project.title}”.` : 'is in no project now.'}${was ? ` It was under “${attached(was)!.title}”.` : ''} Future work only. Tasks already started and weekly reviews stay as they are.` }
+      }
       case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart }
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}

@@ -2,12 +2,16 @@
 import type { DiscordOrigin } from "./DiscordOrigin";
 
 /**
- * `project.attach`: the session carries the project's slice in every
- * request from its next loop on. Without `project`, it detaches.
+ * `project.attach`: the conversation files its work under `project` from now on, and its requests carry the project's
+ * slice. Without `project`, or with `none`, it detaches. The owner's own act, in person. `was` names what it replaces.
  */
 export type ProjectAttachParams = { session: string, project?: string, 
 /**
- * Who asked, and from where, for the Discord binding (a reaction on a task's message makes
- * a project, theseus-bh3t.2): the core judges them as it does `project.create`.
+ * The project it was under when the asker looked (its whole id), or `none`: a change over anything else is
+ * refused, and so is one that does not say (issue 157).
+ */
+was?: string, 
+/**
+ * Who asked, and from where, for the Discord binding: the core judges them.
  */
 author?: string, discord?: DiscordOrigin, };

@@ -1,7 +1,8 @@
 //! `theseus projects` and `theseus project …` (theseus-n5ui2): long-term work
 //! on the task graph. `projects` lists them (a bar of milestones done, the next
 //! milestone and its date, the weekly review's next run); `project show ID`
-//! prints the tree with dates; `project new`, `attach` and `detach` are the
+//! prints the tree with dates; `project attached` says which project each conversation files its work under, and bare
+//! `project` lists the attached ones under the projects (issue 157); `project new`, `attach` and `detach` are the
 //! owner's acts (refused inside a job, `client::OPERATORS`), as are `trust` and
 //! `untrust` (a repository's own instruction files, theseus-wadu); `trusted` lists them. The review's run
 //! log is `theseus routine runs <review>`.
@@ -11,11 +12,12 @@ use clap::Subcommand;
 use theseus_client::Conn;
 use theseus_protocol::method;
 use theseus_protocol::projects::{
-    MilestoneSpec, ProjectAttachParams, ProjectAttachResult, ProjectCloseParams,
-    ProjectCloseResult, ProjectCreateParams, ProjectCreateResult, ProjectEnd, ProjectGrant,
-    ProjectInfo, ProjectItemAddParams, ProjectItemCloseParams, ProjectItemListParams,
-    ProjectItemsResult, ProjectListParams, ProjectListResult, ProjectShowParams, ProjectShowResult,
-    ProjectTrustParams, ProjectTrustedParams, ProjectTrustedResult,
+    MilestoneSpec, ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams,
+    ProjectAttachmentsResult, ProjectCloseParams, ProjectCloseResult, ProjectCreateParams,
+    ProjectCreateResult, ProjectEnd, ProjectGrant, ProjectInfo, ProjectItemAddParams,
+    ProjectItemCloseParams, ProjectItemListParams, ProjectItemsResult, ProjectListParams,
+    ProjectListResult, ProjectShowParams, ProjectShowResult, ProjectTrustParams,
+    ProjectTrustedParams, ProjectTrustedResult,
 };
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 
@@ -53,9 +55,12 @@ pub enum ProjectCmd {
         #[arg(long)]
         review_budget: Option<f64>,
     },
-    /// Attach a session to a project: every request it makes ends with the project's slice.
+    /// Which project a conversation files its work under; without SESSION, every private conversation's.
+    Attached { session: Option<String> },
+    /// File a conversation's work under a project from now on (ID is its id, the end of it, or its title). Tasks
+    /// already started and weekly reviews stay as they are. Yours alone, from your own terminal.
     Attach { session: String, id: String },
-    /// Detach a session from its project.
+    /// Take a conversation out of its project. What is already filed stays.
     Detach { session: String },
     /// A project's own list of items: add one, close one, or list them.
     Item {
@@ -176,6 +181,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
             yes,
         } => close(conn, json, (project, dropped, reason), yes).await,
         ProjectCmd::Item { cmd } => item(conn, json, cmd).await,
+        ProjectCmd::Attached { session } => attached(conn, json, session).await,
         ProjectCmd::Attach { session, id } => attach(conn, json, session, Some(id)).await,
         ProjectCmd::Detach { session } => attach(conn, json, session, None).await,
         ProjectCmd::Trust { path } => trust(conn, json, method::PROJECT_TRUST, path).await,
@@ -341,40 +347,80 @@ async fn trust(conn: &mut Conn, json: bool, name: &str, path: Option<String>) ->
     })
 }
 
-/// `theseus projects`.
+/// `theseus projects`: them, and the conversations that file their work under one.
 pub async fn list(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
     let v = conn
         .request(method::PROJECT_LIST, ProjectListParams { all })
         .await?;
+    let mut filed = match json {
+        true => ProjectAttachmentsResult::default(),
+        false => serde_json::from_value(attachments(conn, None).await?)?,
+    };
+    filed.conversations.retain(|a| a.project.is_some());
+    filed.more = 0;
     output(json, v, |r: ProjectListResult| {
         for l in list_lines(&r.projects, theseus_protocol::now_unix_ms()) {
+            println!("{l}");
+        }
+        if !filed.conversations.is_empty() {
+            println!("\nConversations that file their work under one (`theseus project detach ID` takes one out):");
+            for l in attached_lines(&filed) {
+                println!("  {l}");
+            }
+        }
+        Ok(())
+    })
+}
+
+/// `project.attachments`, for the conversation `session` names (its id, the end of it, or its title) or for them all.
+async fn attachments(conn: &mut Conn, session: Option<String>) -> Result<serde_json::Value> {
+    let named = session.map(|s| theseus_client::resolve::trimmed(&s).to_string());
+    let p = ProjectAttachmentsParams { session: named };
+    conn.request(method::PROJECT_ATTACHMENTS, p).await
+}
+
+/// `theseus project attached`: a read.
+async fn attached(conn: &mut Conn, json: bool, session: Option<String>) -> Result<()> {
+    let v = attachments(conn, session).await?;
+    output(json, v, |r: ProjectAttachmentsResult| {
+        for l in attached_lines(&r) {
             println!("{l}");
         }
         Ok(())
     })
 }
 
+/// `a1b2c3 Harbour notes · Project: “Harbour survey”`
+pub fn attached_lines(r: &ProjectAttachmentsResult) -> Vec<String> {
+    let mut lines: Vec<String> = (r.conversations.iter())
+        .map(|a| format!("{} {} · {}", short(&a.session), a.named(), a.line()))
+        .collect();
+    if r.more > 0 {
+        lines.push(format!("… and {} more, in no project", r.more));
+    }
+    if lines.is_empty() {
+        lines.push("no private conversation yet".into());
+    }
+    lines
+}
+
+/// `project attach` and `detach`: the conversation is read, and the change names what it replaces, so one that moved
+/// in between is refused and not written over.
 async fn attach(conn: &mut Conn, json: bool, session: String, id: Option<String>) -> Result<()> {
-    let session = theseus_client::resolve::session(conn, &session).await?;
-    let v = conn
-        .request(
-            method::PROJECT_ATTACH,
-            ProjectAttachParams {
-                session,
-                project: id,
-                ..Default::default()
-            },
-        )
-        .await?;
+    let r: ProjectAttachmentsResult =
+        serde_json::from_value(attachments(conn, Some(session)).await?)?;
+    let Some(seen) = r.conversations.first() else {
+        anyhow::bail!("no such conversation");
+    };
+    let p = ProjectAttachParams {
+        session: seen.session.clone(),
+        project: id,
+        was: Some(seen.seen()),
+        ..Default::default()
+    };
+    let v = conn.request(method::PROJECT_ATTACH, p).await?;
     output(json, v, |r: ProjectAttachResult| {
-        match &r.project {
-            Some(p) => println!(
-                "session {} is attached to {}: its requests carry the project's slice",
-                short(&r.session),
-                short(p)
-            ),
-            None => println!("session {} has no project", short(&r.session)),
-        }
+        println!("{}", r.said);
         Ok(())
     })
 }
@@ -541,6 +587,40 @@ mod tests {
         assert!(l[0].contains("1 overdue"), "{}", l[0]);
         assert!(l[0].contains("steps 1/4"), "{}", l[0]);
         assert!(l[0].contains("review "), "{}", l[0]);
+    }
+
+    /// Each conversation's line: its id's end, its name, where it is, and its project, a closed one said so.
+    #[test]
+    fn an_attached_line_names_the_conversation_and_its_project() {
+        use theseus_protocol::projects::{AttachedProject, Filed};
+        let one = |project| Filed {
+            session: "ses_00a1b2c3".into(),
+            title: "Harbour notes".into(),
+            place: "Discord, direct messages".into(),
+            project,
+            ..Default::default()
+        };
+        let old = AttachedProject {
+            id: "tsk_1".into(),
+            title: "Pier repairs".into(),
+            closed: true,
+        };
+        let r = ProjectAttachmentsResult {
+            conversations: vec![one(Some(old)), one(None)],
+            more: 3,
+        };
+        assert_eq!(
+            attached_lines(&r),
+            [
+                "a1b2c3 Harbour notes · Discord, direct messages · Project: “Pier repairs” (closed)",
+                "a1b2c3 Harbour notes · Discord, direct messages · Project: none",
+                "… and 3 more, in no project",
+            ]
+        );
+        assert_eq!(
+            attached_lines(&Default::default()),
+            ["no private conversation yet"]
+        );
     }
 
     /// A milestone is `Title@when`; the last `@` splits.

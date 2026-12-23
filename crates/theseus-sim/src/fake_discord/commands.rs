@@ -122,6 +122,40 @@ impl FakeDiscord {
         self.send_interaction(from, |i| fake_gateway::slash_command(i, None, data))
     }
 
+    /// `/<command> <sub> key:value…`: a subcommand's string options.
+    pub fn slash_sub(
+        &self,
+        from: &Sender<'_>,
+        command: &str,
+        sub: &str,
+        options: &[(&str, &str)],
+    ) -> Result<String, String> {
+        let options: Vec<Value> = options
+            .iter()
+            .map(|(k, v)| json!({"name": k, "type": 3, "value": v}))
+            .collect();
+        let data = json!({"id": "1000000000000000004", "name": command, "type": 1,
+            "options": [{"name": sub, "type": 1, "options": options}]});
+        self.send_interaction(from, |i| fake_gateway::slash_command(i, None, data))
+    }
+
+    /// The option `focused` of `/<command> <sub>` as it is typed.
+    pub fn autocomplete_sub(
+        &self,
+        from: &Sender<'_>,
+        command: &str,
+        (sub, focused): (&str, &str),
+        typed: &str,
+    ) -> Result<String, String> {
+        let data = json!({"id": "1000000000000000004", "name": command, "type": 1, "options": [
+            {"name": sub, "type": 1, "options": [{"name": focused, "type": 3, "value": typed, "focused": true}]}]});
+        self.send_interaction(from, |i| {
+            let mut d = fake_gateway::slash_command(i, None, data);
+            d["type"] = json!(4);
+            d
+        })
+    }
+
     /// The autocomplete of `command`'s option `focused`, after `typed`.
     pub fn autocomplete_typed(
         &self,
@@ -325,7 +359,10 @@ impl FakeDiscord {
                 let o = pairs("options");
                 let o: Vec<(&str, &str)> =
                     o.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-                self.slash(&from, s("command"), &o)
+                match s("sub") {
+                    "" => self.slash(&from, s("command"), &o),
+                    sub => self.slash_sub(&from, s("command"), sub, &o),
+                }
             }
             "autocomplete" => {
                 self.autocomplete_typed(&from, s("command"), s("focused"), s("typed"))

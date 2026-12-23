@@ -456,7 +456,7 @@ fn rig_with_posture() -> Rig {
 
 /// The model plans a milestone under no project: refused with the words. A
 /// milestone under a project lands with its date, and the model's attach
-/// writes the session's project.
+/// is a proposal that writes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_model_plans_a_milestone_and_attaches_its_conversation() {
     let r = rig();
@@ -483,19 +483,32 @@ async fn the_model_plans_a_milestone_and_attaches_its_conversation() {
     );
     assert!(added.due_at_ms.is_some());
     assert_eq!(reminders(&r.core).len(), 8, "its two wakes joined the six");
+    // The model says which project fits and changes nothing (issue 157): the owner does.
+    let mine = || {
+        let rec: crate::session::SessionRecord = r.core.store.get_session(&s).unwrap().unwrap();
+        rec.project
+    };
     r.calls(&[("project_attach", json!({"project": id}))]);
     turn(&r.core, &s, "attach this conversation").await;
-    let rec: crate::session::SessionRecord = r.core.store.get_session(&s).unwrap().unwrap();
-    assert_eq!(rec.project.as_deref(), Some(id.as_str()));
+    assert_eq!(mine().as_deref(), None);
+    let (_, text) = results(&r.core, &s, "project.attach").pop().unwrap();
+    assert!(text.contains("only the owner can attach"), "{text}");
+    assert!(text.contains("/project attach project:"), "{text}");
     // A task is no project.
     r.calls(&[("project_attach", json!({"project": added.id}))]);
     turn(&r.core, &s, "attach to the milestone").await;
     let (status, text) = results(&r.core, &s, "project.attach").pop().unwrap();
     assert_eq!(status, crate::node::ResultStatus::Error, "{text}");
+    r.core
+        .store
+        .update_session(&s, |rec| {
+            rec.project = Some(id.clone());
+            Ok(vec![])
+        })
+        .unwrap();
     r.calls(&[("project_attach", json!({"project": "none"}))]);
     turn(&r.core, &s, "detach").await;
-    let rec: crate::session::SessionRecord = r.core.store.get_session(&s).unwrap().unwrap();
-    assert_eq!(rec.project, None);
+    assert_eq!(mine(), Some(id), "nor does it take the conversation out");
 }
 
 // ------------------------------------------------------------- the slice

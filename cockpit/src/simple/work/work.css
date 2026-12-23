@@ -24,6 +24,14 @@
 .wk-fold:hover { color: var(--color-ink); }
 .wk-chev { flex: none; transition: transform 140ms; color: var(--color-ink-faint); }
 [aria-expanded="true"] > .wk-chev { transform: rotate(90deg); }
+.wk-filings { padding: 10px 11px 14px; border-top: 1px solid var(--color-line); margin-top: 2px; }
+.wk-filing { margin: 0 -11px; border-radius: 10px; }
+.wk-filing[data-open] { box-shadow: inset 0 0 0 1px var(--color-line-strong); }
+.wk-filing > .simple-row { width: 100%; align-items: flex-start; gap: 8px; padding: 7px 11px; }
+.wk-filing .wk-chev { margin-top: 3px; }
+.wk-filing-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--color-ink); }
+.wk-filing-s { display: block; font-size: 12px; line-height: 1.4; color: var(--color-ink-faint); overflow-wrap: anywhere; }
+.wk-filing-c { padding: 2px 11px 11px 32px; }
 .wk-ring { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; }
 .wk-ring > svg { position: absolute; inset: 0; }
 .wk-ring circle { fill: none; stroke: color-mix(in srgb, var(--kind) 18%, transparent); stroke-width: 2.5; }

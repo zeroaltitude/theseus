@@ -1,4 +1,5 @@
-// The Work page's first column: the search, three ways to look across every project, and the projects. It lies on the
+// The Work page's first column: the search, the ways to look across every project, the projects, and where each
+// conversation's new work goes. It lies on the
 // page's own ground, with no card round it, so that what is open is what is bright.
 import { useState, type Ref } from 'react'
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleDot, Search, X, type LucideIcon } from 'lucide-react'
@@ -7,6 +8,7 @@ import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
 import { Panel } from '@/components/ui'
 import { dayWords } from './model'
+import { Filings } from './Filings'
 import { ProjectRing } from './parts'
 
 export type View = 'finished' | 'waiting' | 'working' | 'loose'
@@ -53,6 +55,7 @@ export function Rail({ projects, counts, project, view, q, onQ, onProject, onVie
         {closed.length > 0 && <button type="button" className="wk-fold" aria-expanded={all} onClick={() => setShown(!shown)}><ChevronRight size={13} aria-hidden className="wk-chev" /> Closed <span className="num">{closed.length}</span></button>}
         {all && closed.map((p) => <ProjectRow key={p.id} p={p} now={now} current={!q && project === p.id} onPick={onProject} />)}
       </div>
+      <Filings now={now} />
     </Panel>
   )
 }

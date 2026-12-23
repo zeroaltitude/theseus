@@ -779,54 +779,130 @@ fn project_of(core: &Core, sid: &str) -> Option<String> {
         .project
 }
 
-/// KEY (theseus-jrf4c): `project = c1` at the act band attaches the session to
-/// the project, whose slice reaches its next compile; the footer says so, the
-/// `onto.filed` row records it, and no category is minted.
+/// Whether any request Jev saw asked about a project, or carried `title`.
+fn project_asked(jev: &FakeJev, title: &str) -> bool {
+    (jev.seen().iter()).any(|s| {
+        onto_questions(s).iter().any(|q| q == "project") || s.body.to_string().contains(title)
+    })
+}
+
+/// KEY (issue 157; the name is from when it did attach): Jev is never asked which project a conversation serves, and
+/// an answer that lands all the same attaches nothing, says nothing and writes nothing. No project's title goes out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_answer_at_the_act_band_attaches_an_unattached_session() {
     let jev = FakeJev::start().unwrap();
     jev.script_onto("project", "c1", 0.9);
     let r = rig(jev);
-    project_named(&r.core, "tsk_ledger", "Lantern Ledger migration");
+    project_named(&r.core, "tsk_ledger", "Quillfeather migration");
     let sid = bound(&r.core);
     assert_eq!(project_of(&r.core, &sid), None);
     said(&r, &sid, SAID).await;
-    assert_eq!(project_of(&r.core, &sid).as_deref(), Some("tsk_ledger"));
-    assert_eq!(
-        reply(&r.core)["result"]["filed"],
-        "filed: project › Lantern Ledger migration"
+    assert_eq!(project_of(&r.core, &sid).as_deref(), None);
+    let filed = reply(&r.core)["result"]["filed"].to_string();
+    assert!(!filed.contains("project"), "{filed}");
+    let rows = kinds(&r.core.store, "onto.filed");
+    assert!(
+        rows.iter().all(|r| !r.data.to_string().contains("project")),
+        "{rows:?}"
     );
-    let filed = kinds(&r.core.store, "onto.filed");
-    assert_eq!(filed[0].data["steps"][0]["outcome"], "attached");
     let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
     assert!(
         o.member_list(&sid, "project").is_none(),
         "no list is written"
     );
-    assert!(cards(&r.core).is_empty(), "a plain attach sends no card");
+    assert!(cards(&r.core).is_empty(), "and no card is sent");
+    assert!(!project_asked(&r.jev, "Quillfeather"), "nor was it asked");
 }
 
-/// A project the session already has is never moved by Jev, and the confirm
-/// band attaches nothing: it asks, with the command that does.
+/// The title of the project a conversation is in goes to Jev with its messages while it is his alone, and never from a
+/// place others read: a record of before the rule, or a place opened to others since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_conversations_project_is_not_told_to_jev() {
+    for shared in [false, true] {
+        let r = rig(FakeJev::start().unwrap());
+        project_named(&r.core, "tsk_ledger", "Quillfeather migration");
+        let sid = match shared {
+            true => bound_to(&r.core, "dm:77"),
+            false => bound(&r.core),
+        };
+        r.core
+            .store
+            .update_session(&sid, |s| {
+                s.project = Some("tsk_ledger".into());
+                Ok(vec![])
+            })
+            .unwrap();
+        said(&r, &sid, SAID).await;
+        assert!(!r.jev.seen().is_empty());
+        assert_eq!(
+            project_asked(&r.jev, "Quillfeather"),
+            !shared,
+            "shared {shared}"
+        );
+    }
+}
+
+/// A judgment asked before the rule and landing after it: what it says of a project comes to nothing, at every band.
+#[test]
+fn a_pending_project_answer_comes_to_nothing() {
+    use crate::judge::onto::{
+        decide::{decide, Bands},
+        ONTO_PACK,
+    };
+    use theseus_judge::client::Answer;
+    use theseus_ontology::Ontology;
+    let bands = Bands {
+        act: 0.85,
+        confirm: 0.5,
+    };
+    for confidence in [0.7, 0.99] {
+        let answer = Answer::Choice {
+            choice: "c1".into(),
+            probabilities: vec![("c1".into(), confidence)],
+            confidence,
+        };
+        let thresholds = theseus_judge::pack::by_name("delay.v1")
+            .and_then(|p| p.question("course").map(|q| q.thresholds))
+            .expect("a pack's thresholds");
+        let answers = vec![theseus_judge::judge::AnswerRecord {
+            question: "project".into(),
+            def: "project".into(),
+            about: None,
+            band: theseus_judge::band::band(&answer, thresholds),
+            no_match: None,
+            answer,
+        }];
+        let j: theseus_judge::Judgment = serde_json::from_value(json!({
+            "id": "jdg_late", "pack": ONTO_PACK, "version": 2, "pack_sha256": "00",
+            "point": "inbound", "mode": "live", "model": "jev-1.13.0",
+            "answered_by": "jev-1.13.0", "model_drift": false,
+            "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 2500,
+                "builder": "inbound", "builder_version": 1, "truncated": [], "dropped": []},
+            "questions": 1, "answers": answers, "call": null,
+            "timing": {"queued_ms": 0, "http_ms": 9, "total_ms": 9},
+            "usage": null, "cost_micros": 1, "reserve_micros": 1,
+            "outcome": {"outcome": "answered"}, "circuit": null, "rate_limit": {},
+            "context": {"session": "ses_a", "onto": {"shared": false, "names": [],
+                "kinds": {"project": ["tsk_ledger"]}, "projects": {"tsk_ledger": "Quillfeather migration"}}},
+        }))
+        .unwrap();
+        let plan = decide(&j, &Ontology::seeded(), bands, 1);
+        assert!(plan.is_empty(), "at {confidence}: {plan:?}");
+    }
+}
+
+/// A project the session has is never moved by Jev, and no band asks about one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jev_never_moves_a_project_and_the_confirm_band_only_asks() {
     let jev = FakeJev::start().unwrap();
     jev.script_onto("project", "c1", 0.7);
     let r = rig(jev);
-    project_named(&r.core, "tsk_ledger", "Lantern Ledger migration");
+    project_named(&r.core, "tsk_ledger", "Quillfeather migration");
+    project_named(&r.core, "tsk_other", "Harbour survey");
     let sid = bound(&r.core);
     said(&r, &sid, SAID).await;
     assert_eq!(project_of(&r.core, &sid), None, "nothing is attached");
-    let cards = cards(&r.core);
-    assert_eq!(cards.len(), 1);
-    let text = cards[0]["text"].as_str().unwrap();
-    assert!(text.contains("Lantern Ledger migration"), "{text}");
-    assert!(
-        text.contains(&format!("theseus project attach {sid} tsk_ledger")),
-        "{text}"
-    );
-    // The owner attaches another; a later act-band answer leaves it alone.
-    project_named(&r.core, "tsk_other", "Harbour survey");
+    assert_eq!(cards(&r.core).len(), 0, "and nothing is asked");
     r.core
         .store
         .update_session(&sid, |s| {
@@ -834,8 +910,11 @@ async fn jev_never_moves_a_project_and_the_confirm_band_only_asks() {
             Ok(vec![])
         })
         .unwrap();
-    crate::judge::onto::stage::attach(&r.core, &sid, "tsk_ledger");
+    r.jev.script_onto("project", "c1", 0.99);
+    said(&r, &sid, SAID).await;
     assert_eq!(project_of(&r.core, &sid).as_deref(), Some("tsk_other"));
+    assert!(cards(&r.core).is_empty(), "nor is he asked to move it");
+    assert!(!project_asked(&r.jev, "Quillfeather"));
 }
 
 /// KEY (theseus-jrf4c): recall's category term reads what two sessions share:

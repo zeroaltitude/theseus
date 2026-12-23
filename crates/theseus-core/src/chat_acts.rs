@@ -115,6 +115,7 @@ use crate::approval::Answerer;
 use crate::Core;
 
 mod items;
+pub(crate) use items::WIRE as ITEM_TOOLS;
 pub mod judged;
 mod run;
 pub(crate) mod tools;

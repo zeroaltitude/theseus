@@ -26,7 +26,10 @@ fn invalid(e: impl std::fmt::Display) -> RpcFailure {
 
 /// The project `name` means: its id or an end of it, else the one open
 /// project with that title (case aside).
-fn project_by<'a>(tasks: &'a [TaskRecord], name: &str) -> Result<&'a TaskRecord, RpcFailure> {
+pub(super) fn project_by<'a>(
+    tasks: &'a [TaskRecord],
+    name: &str,
+) -> Result<&'a TaskRecord, RpcFailure> {
     match Core::project_named(tasks, name) {
         Ok(p) => Ok(p),
         Err(first) => {

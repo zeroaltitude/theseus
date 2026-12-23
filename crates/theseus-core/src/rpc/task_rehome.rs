@@ -26,6 +26,7 @@ use theseus_protocol::ops::{TaskRehomeParams, TaskRehomeResult};
 use theseus_store::{kinds, NewRecord};
 
 use super::confirms::Act;
+use super::project_attach::CARRIED;
 use super::server::{route, Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
@@ -91,6 +92,22 @@ impl Core {
         Ok(Home { target })
     }
 
+    /// Whether the task's requests have carried a project of the owner's: it is in one, it was in one once (`CARRIED`,
+    /// kept past a detach), or it hangs under a project's plan, whose line it is shown.
+    fn shown_a_project(&self, rec: &SessionRecord) -> anyhow::Result<bool> {
+        let sid = rec.session_id.as_str();
+        if rec.project.is_some()
+            || (self.store)
+                .get_meta::<bool>(&format!("{CARRIED}{sid}"))?
+                .is_some()
+        {
+            return Ok(true);
+        }
+        let tasks = crate::task_graph::all(&self.store)?;
+        let own = tasks.iter().find(|t| t.session.as_deref() == Some(sid));
+        Ok(own.is_some_and(|t| crate::project::project_of(&tasks, t).is_some()))
+    }
+
     /// Give the task `p.task` the home `p.home`, for `who`.
     pub fn task_rehome(
         &self,
@@ -112,6 +129,14 @@ impl Core {
         let from = self
             .store
             .with_session(sid, |mut rec| {
+                // What it was shown of a project it may say in its report, so the report stays private (issue 157).
+                let shared = self.runner.place_rule.class(&self.cfg, home.target.as_deref())
+                    == crate::places::PlaceClass::Shared;
+                anyhow::ensure!(
+                    !(shared && self.shown_a_project(&rec)?),
+                    "Task {sid} was shown one of your projects, which are private, and others can read there: its \
+                     report stays where you alone read it. Nothing changed."
+                );
                 let task = rec
                     .task
                     .as_mut()
@@ -133,13 +158,18 @@ impl Core {
                     ex.reports_to = home.target.clone();
                     Ok(((), vec![session, row, place]))
                 })?;
+                // Before the lock is let go: an attach that waits for it reads where the report goes now (issue 157).
+                match home.target.as_deref() {
+                    Some(t) => self.outbox.task_bound(sid, t),
+                    None => self.outbox.task_unbound(sid),
+                }
+                #[cfg(test)]
+                if let Some(f) = AFTER_FRAME.lock().unwrap().take() {
+                    f();
+                }
                 Ok(from)
             })?
             .ok_or_else(|| anyhow::anyhow!("no session {sid}"))?;
-        match home.target.as_deref() {
-            Some(t) => self.outbox.task_bound(sid, t),
-            None => self.outbox.task_unbound(sid),
-        }
         self.rec_for(sid).announce(&fact::ops::TaskRehomed {
             task: &e.id,
             session_id: sid,
@@ -160,6 +190,11 @@ impl Core {
         })
     }
 }
+
+/// Runs once, after a move's frame and before its lock is let go.
+#[cfg(test)]
+pub(crate) static AFTER_FRAME: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(test)]
 #[path = "tests_task_rehome.rs"]

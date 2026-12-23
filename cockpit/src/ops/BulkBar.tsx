@@ -11,7 +11,9 @@ import { ago, cn } from '@/lib/format'
 import type { OpsRow } from './board'
 import { settingsQuestion, type QueueItem } from './queue'
 import { PAST_WORDS } from './keys'
-import { useOpsAct } from './act'
+import type { Filed } from '@protocol'
+import { projectWords, seenOf } from '@/lib/filed'
+import { readFiled, useOpsAct } from './act'
 import { useSelection } from './useSelection'
 import { bulkVerbs, fanOut, type BulkItem, type BulkOffer, type BulkVerb, type RunResult } from './selection'
 import { dragOf, dropOf, budgetWords, type DropTarget } from './rehome'
@@ -47,7 +49,8 @@ type Asking =
   | { verb: 'stop' | 'cancel' | 'decline'; items: BulkItem[]; keep: boolean }
   | { verb: 'approve'; items: BulkItem[]; floor: QueueItem[]; ticked: ReadonlySet<string>; keep: boolean }
   | { verb: 'rehome'; items: BulkItem[]; to: DropTarget | null; keep: boolean }
-  | { verb: 'attach'; items: BulkItem[]; to: DropTarget | null; keep: boolean }
+  /** `filed`: what each is under, by its key, as read when the sheet opened; the sheet shows it, and an attach names it. */
+  | { verb: 'attach'; items: BulkItem[]; to: DropTarget | null; keep: boolean; filed?: Record<string, Filed | null> }
 
 export interface BulkInput {
   rows: readonly OpsRow[]
@@ -85,7 +88,11 @@ export function useBulk({ rows, queue, homes, projects, titleOf, now, onResults 
     if (!o || !o.items.length) return
     if (verb === 'pause') void run(verb, o.items, keep)
     else if (verb === 'approve') setAsking({ verb, items: o.items, floor: o.oneByOne ?? [], ticked: new Set(o.items.map((i) => i.key)), keep })
-    else if (verb === 'rehome' || verb === 'attach') setAsking({ verb, items: o.items, to: null, keep })
+    else if (verb === 'attach') {
+      setAsking({ verb, items: o.items, to: null, keep })
+      void Promise.all(o.items.map(async (i) => [i.key, i.row?.sessionId ? await readFiled(i.row.sessionId) : null] as const))
+        .then((all) => setAsking((a) => (a?.verb === 'attach' && a.items === o.items ? { ...a, filed: Object.fromEntries(all) } : a)))
+    } else if (verb === 'rehome') setAsking({ verb, items: o.items, to: null, keep })
     else setAsking({ verb, items: o.items, keep })
   }
 
@@ -142,12 +149,14 @@ export function useBulk({ rows, queue, homes, projects, titleOf, now, onResults 
   } else if (asking?.verb === 'rehome' || asking?.verb === 'attach') {
     const a = asking
     const rehome = a.verb === 'rehome'
-    const plan = a.to ? a.items.map((i) => ({ i, d: dropOf(dragOf(i.row!, titleOf), a.to!, past) })) : []
+    const filed = a.verb === 'attach' ? a.filed : undefined
+    const was = (i: BulkItem) => { const f = filed?.[i.key]; return f ? { was: seenOf(f) } : {} }
+    const plan = a.to ? a.items.map((i) => ({ i, d: dropOf({ ...dragOf(i.row!, titleOf), ...was(i) }, a.to!, past) })) : []
     const ok = plan.flatMap(({ i, d }) => ('refused' in d ? [] : [{ ...i, method: d.method, params: d.params }]))
     const refused = plan.flatMap(({ i, d }) => ('refused' in d ? [{ id: i.id, key: i.key, label: i.label, ok: false, words: d.refused }] : []))
     sheet = (
       <Sheet title={rehome ? `Re-home ${a.items.length}` : `Attach ${a.items.length} to a project`} icon={rehome ? <ArrowRightLeft size={14} /> : <FolderPlus size={14} />} danger={rehome}
-        go={a.to ? `${rehome ? 'Re-home' : 'Attach'} ${ok.length} to ${a.to.title}` : 'Pick where'} disabled={!ok.length} onClose={close}
+        go={a.to ? `${rehome ? 'Re-home' : 'Attach'} ${ok.length} to ${a.to.title}` : 'Pick where'} disabled={!ok.length || (!rehome && !filed)} onClose={close}
         onGo={() => { close(); void run(a.verb, ok, a.keep, refused) }}>
         <div className="mb-3 flex flex-wrap gap-1.5">
           {(rehome ? homes : projects).map((t) => (
@@ -162,6 +171,7 @@ export function useBulk({ rows, queue, homes, projects, titleOf, now, onResults 
           {(plan.length ? plan : a.items.map((i) => ({ i, d: null }))).map(({ i, d }) => (
             <li key={i.key} className="text-[12.5px]">
               <span className="text-ink">· {i.label}</span>
+              {filed?.[i.key]?.project && <span className="text-ink-faint"> now in {projectWords(filed[i.key]!.project).name}</span>}
               {d && ('refused' in d ? <span className="block pl-3 text-[11px] text-fault">⊘ {d.refused}</span>
                 : rehome && <span className="block pl-3 text-[11px] text-ink-faint">{budgetWords(dragOf(i.row!, titleOf).homeTitle)}</span>)}
             </li>

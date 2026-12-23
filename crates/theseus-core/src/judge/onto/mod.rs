@@ -189,7 +189,9 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
         .get_session::<crate::session::SessionRecord>(sid)
         .ok()
         .flatten()
-        .and_then(|r| r.project);
+        .and_then(|r| r.project)
+        // Where others read, no request carries it (issue 157).
+        .filter(|_| core.runner.class_of(sid) == crate::places::PlaceClass::Private);
     let project_title = project.as_deref().and_then(|id| {
         crate::task_graph::all(&core.store)
             .ok()?
@@ -199,7 +201,7 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
     });
     // When each category was last held, across every session's lists.
     let used = o.last_held();
-    let mut kinds: Vec<OntoKind> = o
+    let kinds: Vec<OntoKind> = o
         .kinds()
         .into_iter()
         .filter(|k| {
@@ -208,8 +210,8 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
                 && k.assigned_by.contains(&Origin::Jev)
                 && theseus_judge::builders::ONTO_KINDS.contains(&k.name.as_str())
         })
-        // The thread has a project: `project` is not asked.
-        .filter(|k| !(k.name == "project" && project.is_some()))
+        // Which project a conversation serves is the owner's own to change (issue 157): never asked.
+        .filter(|k| k.name != "project")
         .map(|k| {
             let held = o.member_list(sid, &k.name);
             let pool = o
@@ -243,12 +245,6 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
             }
         })
         .collect();
-    // The thread has no project: Jev may attach one that exists. A project is
-    // the owner's to make, so only a listed one is offered and `new` files
-    // nothing (theseus-jrf4c).
-    if project.is_none() {
-        kinds.extend(project_kind(core, o));
-    }
     let table = o
         .kinds()
         .into_iter()
@@ -272,31 +268,6 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
             .into_owned()],
         ..OntoInput::default()
     }
-}
-
-/// The `project` question's kind: every open project, as a candidate. None
-/// when there is none, or the kind is not in the table.
-fn project_kind(core: &Core, o: &Ontology) -> Option<OntoKind> {
-    let k = o.kind("project").filter(|k| k.retired_ms.is_none())?;
-    let pool: Vec<OntoItem> = crate::task_graph::all(&core.store)
-        .ok()?
-        .into_iter()
-        .filter(|t| crate::project::is_project(t) && !t.state.is_closed())
-        .map(|t| OntoItem {
-            id: t.id,
-            name: t.title,
-            description: t.objective,
-            session: false,
-            thread: false,
-            used_ms: 0,
-        })
-        .collect();
-    (!pool.is_empty()).then(|| OntoKind {
-        kind: "project".into(),
-        meaning: meaning(&k.description, &k.examples),
-        pool,
-        mined_from: Vec::new(),
-    })
 }
 
 /// What a kind is for, with its examples when it has some.
@@ -323,17 +294,6 @@ pub(super) fn context(core: &Core, session: &str, input: &InboundInput) -> serde
             (p.kind.clone(), json!(ids))
         })
         .collect();
-    // The projects a candidate id names, for the footer and the card.
-    let projects: serde_json::Map<String, serde_json::Value> = o
-        .pick(&input.message)
-        .iter()
-        .filter(|p| p.kind == "project")
-        .flat_map(|p| p.candidates.iter().map(|c| (c.id.clone(), json!(c.name))))
-        .collect();
-    let mut context = json!({"shared": o.shared, "kinds": kinds, "names": o.names(&input.message, input.previous_human_message.as_deref()),
-           "described": name::described(core, session)});
-    if !projects.is_empty() {
-        context["projects"] = projects.into();
-    }
-    context
+    json!({"shared": o.shared, "kinds": kinds, "names": o.names(&input.message, input.previous_human_message.as_deref()),
+           "described": name::described(core, session)})
 }

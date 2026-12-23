@@ -41,6 +41,7 @@ import { ModelInspector } from '@/components/ModelInspector'
 import { SessionGraph } from '@/components/SessionGraph'
 import { Composer } from '@/components/Composer'
 import { Toast } from '@/ops/Toast'
+import { FilingOf } from '@/components/Filing'
 import { TaskHeader } from '@/components/TaskHeader'
 import { useWorkBoard } from '@/lib/workwatch'
 import { named } from '@/lib/panel'
@@ -277,6 +278,7 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
         </div>
         {s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
         <SessionLinks by={s.superseded_by} replaces={s.supersedes} />
+        {s.kind === 'conversation' && <FilingOf sessionId={s.session_id} className="mt-1.5" />}
         {chips.length > 0 && (
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {chips.map((c) => {

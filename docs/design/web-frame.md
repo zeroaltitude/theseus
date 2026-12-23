@@ -30,7 +30,7 @@ Why the page's level is decided in code and not by a container query: the same a
 
 ## 2. The Work page
 
-It reads four things (`project.list`, `project.show` for the chosen project alone, `task.list`, the page's one `work.watch`), again when Theseus says something changed and after a reconnect, and writes nothing. The address
+It reads five things (`project.list`, `project.show` for the chosen project alone, `project.attachments`, `task.list`, the page's one `work.watch`), again when Theseus says something changed and after a reconnect. It changes one thing, by a press: the project a conversation files its work under ([project-filing.md](project-filing.md)). The address
 holds ids only; the words of a search stay in the page.
 
 `work/model.ts` is its one reading, `work/outline.ts` the project's outline. What they hold to:

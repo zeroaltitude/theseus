@@ -1660,12 +1660,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     their undo as a command until the binding's button lands. Tests: `tests_onto.rs`, `judge/onto/decide.rs`' own,
     `rpc/judge_latency.rs`'s, theseus-judge's `tests_onto.rs`.
   - **The ontology reaches routing, context and recall** (theseus-jrf4c; no store format change; `category_recall.rs`,
-    `judge/onto/{decide,mod,stage}.rs`): (1) **the project answer attaches**: while a session has no project, `onto.v2`
-    asks `project` over the open projects of the task graph (`project_kind`; id = the task id, `new` files nothing, a project
-    is the owner's to make); at the act band the plan's `attach` sets `SessionRecord.project` once the judgment's frame is
-    written (`stage::attach`, only while it is still none: Jev never moves one the owner or the model attached), so the
-    slice reaches the next compile; at the confirm band a card says what to run (`theseus project attach SESSION ID`). The
-    row's step is `attached`, the footer `project › Title`. (2) **route.v6's persona question** gets the session's
+    `judge/onto/{decide,mod,stage}.rs`): (1) **no project is asked about** (issue 157;
+    `docs/design/project-filing.md`): the owner alone attaches a conversation, and a late answer comes to nothing. (2) **route.v6's persona question** gets the session's
     interpreted categories by path as the state's `session_categories` (`TurnRunner::category_names`; at most 8; a person is
     not one; none in a shared place), as evidence, no new question and no pack text change. (3) **The compile walk** needs no
     code for the new kinds (a membership of any interpreted kind composes by precedence, its origin and confidence in the
@@ -2756,10 +2752,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   deterministic ids from the call's), `review.rs` (the weekly review, a routine made with the project, `[projects]
   review_schedule` `mon 08:00` by default; its brief names the project by id and asks for a report with next week's steps
   as plan items and `Decisions for you`, because `owner_ask` is not on main yet), `info.rs` (a list row). The owner's verbs
-  are `rpc/projects.rs` (`project.create|list|show|attach`; the first is `judge_act(Act::Routine)`, the last `Act::Session`);
+  are `rpc/projects.rs` (`project.create|list|show`) and `rpc/project_attach.rs` (`project.attach`, his in person, naming what it
+  replaces; `project.attachments`, the read);
   the model's are `task_create { kind: project|milestone, due, milestones, review }` (a project with a review waits on one
   card, as `routine.create` does: `task_create`'s plan names the authority, `authority_for` keeps it) and `project.attach`
-  (`project_tool.rs`; it writes `SessionRecord.project`, which no turn's write-back touches). `task_update`'s patch takes
+  (`project_tool.rs`; a proposal: it writes nothing). `task_update`'s patch takes
   `due`. The goal is the owner's layer when the owner sets it (a project made by `project.create` has `by_model` false, so
   an agent's edit of its objective or acceptance waits for a yes); a milestone's date is the agent's plan. Reminders are
   synced after the call's frame (`remind::after`, in `harness_done`) and after the owner's verb; a plain item costs a kind

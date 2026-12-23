@@ -1025,8 +1025,7 @@ async fn only_the_owners_own_exchanges_are_asked() {
     assert_eq!(touched, vec!["turn_his".to_string()]);
 }
 
-/// A project the owner made, as the task graph holds it: an open project is
-/// a candidate of `onto`'s `project` question.
+/// A project the owner made, as the task graph holds it.
 fn project_named(core: &Core, id: &str, title: &str) {
     use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
     let t = TaskRecord {
@@ -1067,24 +1066,24 @@ pub(super) fn a_judgments_row(records: &[theseus_store::NewRecord]) -> bool {
     (records.iter()).any(|r| r.key.as_deref().is_some_and(|k| k.starts_with("jdg_")))
 }
 
-/// KEY (the stored words): a candidate project's title is the owner's own
-/// words, and here the message's too: it reaches Jev in the state, and no
-/// row; the candidate's id stays in the row's `kinds`. Every row is read.
+/// KEY (the stored words; issue 157): a project's title is the owner's own
+/// words, and no project is a candidate any more: its title goes to Jev in no
+/// request and stands in no row. Every row is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_candidate_projects_title_is_in_no_row() {
     let r = answering("c1");
-    project_named(&r.core, "tsk_crossing", "Quillfeather crossing");
+    project_named(&r.core, "tsk_crossing", "Saltmarsh causeway");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let out = run(&r.core, params(false, None)).await;
     assert_eq!((out.asked, out.touches), (1, 1), "{out:?}");
     let sent: String = r.jev.seen().iter().map(|s| s.body.to_string()).collect();
     assert!(
-        sent.contains("Quillfeather crossing"),
-        "the project was a candidate"
+        !sent.contains("Saltmarsh causeway"),
+        "the project was no candidate"
     );
     let rows = format!("{:?}", ledger(&r.core));
-    for w in WORDS {
+    for w in WORDS.into_iter().chain(["Saltmarsh"]) {
         assert!(!rows.contains(w), "{w} in a row: {rows}");
     }
     let calls = of_kind(&r.core, LedgerKind::JudgeCall);
@@ -1093,9 +1092,8 @@ async fn a_candidate_projects_title_is_in_no_row() {
     };
     let onto = &call.data["context"]["onto"];
     assert!(
-        (onto["kinds"]["project"].as_array())
-            .is_some_and(|ids| ids.contains(&json!("tsk_crossing"))),
-        "the candidate's id stays: {onto}"
+        onto["kinds"].get("project").is_none(),
+        "nor is its id kept: {onto}"
     );
     assert!(onto.get("projects").is_none(), "{onto}");
 }

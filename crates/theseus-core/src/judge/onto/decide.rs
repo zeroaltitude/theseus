@@ -13,9 +13,12 @@
 //! - **confirm** (issue 57): filed as at the act band, and the owner is told
 //!   with an undo (`ontology.undo`) rather than asked; a `new` is minted when
 //!   its `<kind>_name` reaches the confirm band, and with no name nothing is
-//!   written or asked. A project is still asked about: attaching one is a
-//!   session's field the undo does not put back.
+//!   written or asked.
 //! - **below**: nothing; the judgment's own row is the record.
+//!
+//! A `project` answer comes to nothing (issue 157): which project a conversation
+//! serves is the owner's own to change, so it is not asked, and an answer to a
+//! question asked before that rule, landing late, is left as its row.
 //!
 //! The operator's memberships are never touched: a list the operator filled
 //! to its limit refuses Jev's entry (a disagreement), and the ontology's own
@@ -48,8 +51,8 @@ pub enum Step {
         minted: bool,
         confidence: f64,
     },
-    /// A project at the confirm band: ask, write nothing (its attach is not
-    /// one `ontology.undo` puts back).
+    /// A question to the owner that writes nothing. No answer comes to one today
+    /// (issues 57 and 157).
     Ask {
         kind: String,
         /// What it asks about, whole: the category's path, a project's
@@ -59,13 +62,6 @@ pub enum Step {
         category: Option<CategoryId>,
         /// The command that answers yes, when there is one.
         how: Option<String>,
-        confidence: f64,
-    },
-    /// The session was attached to a project, at the act band (theseus-jrf4c):
-    /// the plan's `attach`, which the sink applies after the frame.
-    Attached {
-        project: String,
-        title: String,
         confidence: f64,
     },
     /// `new` at the act band, and no mined name fits: the naming call.
@@ -90,7 +86,6 @@ impl Step {
             | Step::Ask { kind, .. }
             | Step::Unnamed { kind, .. }
             | Step::Refused { kind, .. } => kind,
-            Step::Attached { .. } => "project",
             Step::Other { .. } => "kind_of_thing",
         }
     }
@@ -105,10 +100,6 @@ pub struct Plan {
     /// The records to write as Jev, categories before the lists that name
     /// them.
     pub records: Vec<Record>,
-    /// The project an unattached session is attached to (its id): not an
-    /// ontology record, a session's own field, which the sink sets only while
-    /// the session still has none.
-    pub attach: Option<String>,
 }
 
 impl Plan {
@@ -124,7 +115,6 @@ impl Plan {
             .steps
             .iter()
             .filter_map(|s| match s {
-                Step::Attached { title, .. } => Some(format!("project › {title}")),
                 Step::Filed {
                     kind, path, minted, ..
                 } => Some(format!(
@@ -188,7 +178,6 @@ pub fn decide(j: &Judgment, o: &Ontology, bands: Bands, now_ms: u64) -> Plan {
         judgment: j.id.clone(),
         steps: Vec::new(),
         records: Vec::new(),
-        attach: None,
     };
     let ctx = &j.context["onto"];
     let names = strings(&ctx["names"]);
@@ -209,7 +198,6 @@ pub fn decide(j: &Judgment, o: &Ontology, bands: Bands, now_ms: u64) -> Plan {
             continue;
         };
         if kind == "project" {
-            project(&mut plan, j, ctx, &strings(candidates), bands);
             continue;
         }
         let candidates = strings(candidates);
@@ -249,39 +237,6 @@ pub fn decide(j: &Judgment, o: &Ontology, bands: Bands, now_ms: u64) -> Plan {
         }
     }
     plan
-}
-
-/// The `project` answer (theseus-jrf4c): a project is the owner's, made by
-/// `project.create`, so Jev only attaches an unattached session to one that is
-/// listed. From the act band the plan attaches it; from the confirm band it
-/// asks; `new` and `none` do nothing (no category is minted).
-fn project(plan: &mut Plan, j: &Judgment, ctx: &Value, candidates: &[String], bands: Bands) {
-    let Some((answer, confidence)) = choice(j, "project") else {
-        return;
-    };
-    if answer == "none" || answer == "new" || confidence < bands.confirm {
-        return;
-    }
-    let Some(id) = nth(candidates, &answer, 'c') else {
-        return;
-    };
-    let title = ctx["projects"][id].as_str().unwrap_or(id).to_string();
-    if confidence < bands.act {
-        plan.steps.push(Step::Ask {
-            kind: "project".into(),
-            name: Some(title),
-            category: None,
-            how: Some(format!("theseus project attach {} {id}", plan.session)),
-            confidence,
-        });
-        return;
-    }
-    plan.attach = Some(id.clone());
-    plan.steps.push(Step::Attached {
-        project: id.clone(),
-        title,
-        confidence,
-    });
 }
 
 /// What a step reads: the judgment, the ontology, the plan so far.

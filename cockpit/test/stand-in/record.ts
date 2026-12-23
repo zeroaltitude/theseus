@@ -43,6 +43,8 @@ export function ledgerOf(sessions: readonly SessionInfo[], now: number): LedgerE
     if (r() < 0.03) row(t + 50, 'provider.error', s, turn, { provider: m.provider, class: 'overloaded', error: 'the provider was busy' })
     at = t + (hour > 7 && hour < 23 ? 4 : 26) * MIN * (0.3 + r() * 1.4)
   }
+  // One failure is always recent: how many turns fit since any hour of the day depends on when this is run.
+  row(now - 30_000, 'provider.error', sessions[0].session_id, null, { provider: MODELS[0].provider, class: 'overloaded', error: 'the provider was busy' })
   return rows
 }
 
