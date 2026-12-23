@@ -84,6 +84,29 @@ impl App {
         }
     }
 
+    /// The panel whose heading is under the cursor, while a failure in it asks for him.
+    pub(crate) fn selected_panel_failed(&self) -> Option<crate::panels::Panel> {
+        let p = self.board.panel_of_row(self.selected.as_deref()?)?;
+        (p.failed > 0).then_some(p)
+    }
+
+    /// `d` on a panel's heading: its failures, dismissed as one.
+    pub(crate) fn dismiss_panel(&mut self) -> Vec<Effect> {
+        let Some(p) = self.selected_panel_failed() else {
+            return Vec::new();
+        };
+        self.refused.remove(&p.id);
+        let session = p.tasks.first().map(|(s, _)| s.clone()).unwrap_or_default();
+        vec![call(
+            method::EXECUTION_DISMISS,
+            json!({ "execution_id": p.id }),
+            Purpose::Dismiss {
+                session,
+                execution: p.id,
+            },
+        )]
+    }
+
     /// `x`: clear the row under the cursor, or say why not.
     pub(crate) fn clear_key(&mut self) -> Vec<Effect> {
         if let Some(p) = (self.selected.as_deref()).and_then(|s| self.board.panel_of_row(s)) {

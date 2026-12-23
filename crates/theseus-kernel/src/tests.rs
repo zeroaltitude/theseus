@@ -154,6 +154,13 @@ pub(super) fn dispatched(w: &World, g: &TurnGuard, tool: &str, reserve: u64) -> 
     a
 }
 
+/// A turn's end that waits for these actions.
+fn until_done(correlation_ids: Vec<String>) -> TurnEnd {
+    TurnEnd::Wait {
+        wake: Wake::Actions { correlation_ids },
+    }
+}
+
 #[test]
 fn full_lifecycle_one_action_one_turn() {
     let w = world();
@@ -166,14 +173,7 @@ fn full_lifecycle_one_action_one_turn() {
     // The turn parks on the action.
     let e3 = w
         .kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     assert_eq!(e3.state, ExecState::Waiting);
 
@@ -448,14 +448,7 @@ fn completion_during_restart_lands_in_spool_and_startup_drains_it() {
     let (_, e, g) = running(&w);
     let a = dispatched(&w, &g, "proc.run", 0);
     w.kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     // Harness is down; the wrapper finishes and spools.
     w.spool
@@ -795,14 +788,7 @@ fn unknown_then_genuine_success_resolves_and_budget_moves_held_to_spent() {
     let (_, e, g) = running(&w);
     let a = dispatched(&w, &g, "http.post", 200);
     w.kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     // Past deadline, no evidence: the reconciler marks it unknown.
     w.clock.advance(61_000);
@@ -879,14 +865,7 @@ fn overdue_action_with_spooled_evidence_settles_from_the_reconciler() {
     let (_, e, g) = running(&w);
     let a = dispatched(&w, &g, "proc.run", 0);
     w.kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     // The notify was lost; only the spool knows.
     w.spool
@@ -1773,14 +1752,7 @@ fn wait_on_actions_already_settled_does_not_park_forever() {
         .unwrap();
     let e2 = w
         .kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     assert_eq!(e2.state, ExecState::Queued, "the result is already there");
     assert_eq!(e2.queued_results, vec![a.correlation_id]);
@@ -2225,14 +2197,7 @@ fn a_completion_never_revives_a_cancelled_execution() {
     let (_, e, g) = running(&w);
     let a = dispatched(&w, &g, "proc.run", 100);
     w.kernel
-        .end_turn(
-            g,
-            TurnEnd::Wait {
-                wake: Wake::Actions {
-                    correlation_ids: vec![a.correlation_id.clone()],
-                },
-            },
-        )
+        .end_turn(g, until_done(vec![a.correlation_id.clone()]))
         .unwrap();
     let c = completion(&a.correlation_id, Outcome::Succeeded, Some(40));
     let r = race(

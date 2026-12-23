@@ -162,6 +162,37 @@ pub struct TaskRehomeResult {
     pub note: String,
 }
 
+/// `task.budget`'s params: the owner gives a running task another budget, up or down (issue 40).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskBudgetParams {
+    /// Its id, its execution's id, or the end of either, as `task.cancel` takes it.
+    pub task: String,
+    /// The whole budget it is to have, in dollars: what it has spent counts in it.
+    pub limit_usd: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub discord: Option<crate::DiscordOrigin>,
+}
+
+/// `task.budget`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskBudgetResult {
+    /// The task's session id.
+    pub task: String,
+    pub from_usd: f64,
+    pub to_usd: f64,
+    pub spent_usd: f64,
+    /// False when it had that budget already: nothing was written.
+    pub changed: bool,
+    /// What the change means, in words: `it goes on`, or that it has spent more than the new budget already.
+    pub note: String,
+}
+
 /// `task.reschedule`'s params: exactly one of the three times, as `task.start`
 /// takes them.
 #[derive(Debug, Clone, Serialize, Deserialize)]

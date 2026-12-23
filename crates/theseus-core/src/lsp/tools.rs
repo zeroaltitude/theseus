@@ -665,7 +665,8 @@ impl Tool for Diagnostics {
                 if d.items.is_empty() {
                     let said = match stale {
                         true => "not known: the server had not answered for this text in time",
-                        false => "no diagnostics",
+                        // Nothing at all, a warning included; and what that is worth (issue 162).
+                        false => super::edits::nothing_found(path),
                     };
                     out.push(format!("{}: {said}", path.display()));
                     out.extend(d.aside.iter().map(|a| format!("  {a}")));

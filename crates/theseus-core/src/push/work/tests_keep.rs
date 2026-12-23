@@ -51,6 +51,7 @@ fn part(role: &str, ended: bool) -> PanelPart {
         check_of: None,
         verdict: None,
         passed: None,
+        finding: None,
         ended: ended.then(|| "every check passed".into()),
     }
 }

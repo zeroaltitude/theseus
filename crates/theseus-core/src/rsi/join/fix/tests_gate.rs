@@ -710,7 +710,8 @@ async fn a_fixer_turn_that_calls_propose_change_builds_no_branch() {
     for n in &tools {
         let family = n.split('_').next().unwrap_or(n);
         assert!(
-            ["fs", "proc", "git", "job", "tools"].contains(&family) || n == "context_history",
+            ["fs", "proc", "git", "job", "tools", "lsp", "code"].contains(&family)
+                || n == "context_history",
             "a fixer is offered {n}: {tools:?}"
         );
     }

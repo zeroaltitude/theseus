@@ -7,7 +7,8 @@
 
 use crate::routing::model::OPUS;
 use crate::rsi::join::tests_publish::PassYes as _;
-use std::path::{Path, PathBuf};
+pub(super) use crate::rsi::tests_tree::git;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -139,22 +140,6 @@ impl Tests for Scripts {
         let ran = if ok { Ran::Passed } else { Ran::Failed };
         Ok((ran, format!("ran {}", tests.join(" "))))
     }
-}
-
-pub(super) fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .envs(hermetic())
-        .output()
-        .unwrap();
-    assert!(
-        o.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
 pub(crate) struct Rig {

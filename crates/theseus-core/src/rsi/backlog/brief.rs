@@ -48,13 +48,19 @@ pub fn rules(tries: u32) -> String {
 }
 
 /// The code tools, by the names a builder calls them (issue 142): in the 19 hours after they shipped,
-/// three self builds made 31 reads, 32 greps and no call of theirs.
+/// three self builds made 31 reads, 32 greps and no call of theirs. Told of them as something that exists, they still made
+/// none in 944 actions over the two days after (issue 162), so it now says when each is the one to start with.
 pub const CODE_TOOLS: &str =
-    "Where a language server answers in your tree (Rust, Python, TypeScript), your changed files \
-     included, lsp_references lists a symbol's true uses (fs_grep also matches comments, strings and \
-     look-alikes) and code_read reads one function by name; an edit's result carries the errors it \
-     made. It is given no Cargo manifest, lock file or build script you changed and renames nothing \
-     there: build to find those.";
+    "To find your way in code, start with the code tools and not with grep and sed (Rust, Python, \
+     TypeScript; your changed files are in their answers). Before you change a function, a type or \
+     a trait: lsp_references, for every use of it (fs_grep also matches comments, strings and \
+     look-alikes, and misses a call split over two lines). To read a function or a type: code_read \
+     with its name, which needs no line numbers. To find where a name is: lsp_symbols. After an \
+     edit its result says what the language server found in that file, and a later result what it \
+     found in the files that use what you changed; it is not the compiler, so build before you \
+     propose. Grep is for words that are no code: a message, a comment, a config key. The server \
+     is given no Cargo manifest, lock file or build script you changed and renames nothing \
+     there.";
 
 /// What a building session of the self loop (a builder, a fixer) is told of what it reads from other
 /// conversations, which its view and its history tool reach (issue 53).

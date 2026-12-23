@@ -42,7 +42,7 @@ pub fn fix_prompt(a: &FixAsk) -> String {
          the whole tree at `{tree}` (the branch, checked out): the code, its tests, and the \
          gate's own scripts when the fault is in them. Edit it with the file tools by absolute \
          path, and run what you need from that tree with proc.run: your commands run on the \
-         machine, as the gate's do. You decide how.\n\n\
+         machine, as the gate's do. You decide how. {code_tools}\n\n\
          It is done when the failure below is gone for the right reason: the change does what \
          it set out to do, and the test or check that failed passes because what it checks is \
          now true.\n\n\
@@ -70,6 +70,7 @@ pub fn fix_prompt(a: &FixAsk) -> String {
         failure = a.failure,
         evidence = a.evidence,
         testimony = crate::rsi::backlog::brief::TESTIMONY,
+        code_tools = crate::rsi::backlog::brief::CODE_TOOLS,
     )
 }
 

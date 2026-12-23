@@ -9,8 +9,8 @@ use theseus_protocol::exchange::ExchangeTopicsParams;
 use theseus_protocol::{error_code, method, LedgerKind};
 
 use super::tests_history::{
-    a_judgments_row, ledger, ledger_topic, of_kind, params, rows_written, run, said, timeline,
-    untouch, SAID, WORDS,
+    a_judgments_row, answering, ledger, ledger_topic, of_kind, params, rows_written, run, said,
+    timeline, untouch, SAID, WORDS,
 };
 use crate::approval::{Client, Surface};
 use crate::exchange::{self, Exchange, Opener};
@@ -90,10 +90,7 @@ fn sent(jev: &FakeJev) -> String {
 /// it was declared.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unmarked_dm_exchange_is_asked_only_when_he_declares() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     let plain = run(&r.core, params(false, None)).await;
@@ -133,10 +130,7 @@ async fn an_unmarked_dm_exchange_is_asked_only_when_he_declares() {
 /// The one from before places is counted on its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declaration_reaches_no_shared_place_no_marked_message_and_no_unrecorded_place() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     let c = &r.core;
     let words = [
@@ -239,10 +233,7 @@ async fn a_declaration_reaches_no_shared_place_no_marked_message_and_no_unrecord
 async fn a_declared_exchange_keeps_no_person() {
     use crate::view::select::sources::Exchanges as _;
     use crate::view::sources_store::{Sessions, StoreSources};
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     let out = run(&r.core, declared(false)).await;
@@ -269,10 +260,7 @@ async fn a_declared_exchange_keeps_no_person() {
 /// the operator, at his terminal and in his DM alike.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declared_exchange_is_asked_as_private() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     unmarked(&r.core, (&sid, "turn_cli"), SAID, Some("terminal"), 6_000);
@@ -295,10 +283,7 @@ async fn a_declared_exchange_is_asked_as_private() {
 /// run writes none and asks nothing. Neither calls.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn declared_rows_are_replayed_only_under_the_declaration() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     let first = run(&r.core, declared(false)).await;
@@ -340,10 +325,7 @@ fn declarations() -> Vec<serde_json::Value> {
 /// nothing written; each is ledgered but MCP's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_his_own_terminal_declares() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     let callers = [
@@ -388,10 +370,7 @@ async fn only_his_own_terminal_declares() {
 /// and every row it wrote hold counts and no word of the message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn his_declaration_at_his_terminal_runs_and_no_word_reaches_a_row() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     let mut answers = String::new();
@@ -431,10 +410,7 @@ fn undo(dry_run: bool) -> ExchangeTopicsParams {
 /// and every row stays. It says how many, and calls nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn undo_ends_only_the_touches_of_declared_rows() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_his", SAID, 4_000);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
@@ -468,10 +444,7 @@ async fn undo_ends_only_the_touches_of_declared_rows() {
 /// from the rows, with no call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_after_undo_without_the_flag_touches_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     run(&r.core, declared(false)).await;
@@ -505,10 +478,7 @@ async fn a_run_after_undo_without_the_flag_touches_nothing() {
 /// an undo that also carries the declaration is refused and does neither.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_undo_dry_run_counts_and_writes_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     run(&r.core, declared(false)).await;
@@ -542,10 +512,7 @@ async fn the_undo_dry_run_counts_and_writes_nothing() {
 /// by its exchange and the category the answer chose.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_undo_ends_a_moved_touch_of_a_retired_topic() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     run(&r.core, declared(false)).await;
@@ -581,10 +548,7 @@ async fn the_undo_ends_a_moved_touch_of_a_retired_topic() {
 /// declaration's touch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agents_process_cannot_undo() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     run(&r.core, declared(false)).await;
@@ -725,10 +689,7 @@ async fn a_dm_no_stored_record_shows_to_be_his_is_not_declared() {
 /// with the declaration; a plain one, as before, without it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declared_run_stopped_at_its_cap_goes_on_with_the_declaration() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     unmarked_in(&r.core, (&sid, "turn_dm"), SAID, HIS_DM, 5_000);
     said(&r.core, &sid, "turn_his", SAID, 6_000);

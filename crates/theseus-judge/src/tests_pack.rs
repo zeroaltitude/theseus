@@ -1973,6 +1973,15 @@ fn a_retired_versions_rollback_rules_are_its_files() {
             "{name}"
         );
     }
+    // And they are what they were when each was retired: frozen apart from the files they are read from.
+    let all: String = (crate::pack::RETIRED.iter())
+        .map(|n| format!("{n} {:?}\n", crate::pack::retired_rollback(n)))
+        .collect();
+    assert_eq!(
+        format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
+        "d5d85ab4b07e4bd97248cfbb2234a96d1e233ad2c6abc1e0cf154155208b4e1d",
+        "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
+    );
     assert!(crate::pack::retired_rollback("route.v24").is_none());
     assert!(crate::pack::retired_rollback("route.v22").is_some());
     assert!(crate::pack::retired_rollback("route.v20").is_some());

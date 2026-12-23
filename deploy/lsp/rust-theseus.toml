@@ -8,6 +8,15 @@ start_timeout_secs = 120
 stop_grace_secs = 10                  # with a workspace loaded it takes seconds to exit
 initialize_from = "rust-analyzer"     # its start options are the settings below: one place, so they cannot differ
 
+# It never gives memory back by itself: 0.8 GB when it is ready, 5 after one question, 8 after a day. Idle for half an hour, grown,
+# and the machine short of what a release build wants, it is started again small; its next question then takes most of a minute.
+# Once there is room for it again, the broker asks its last question itself, and the next one takes seconds (issue 159).
+[rest]
+idle_secs = 1800
+over_mib = 2500
+keep_free_mib = 12000
+warm_mib = 5500
+
 [env]
 PATH = "$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"   # it runs cargo
 
@@ -20,3 +29,7 @@ cachePriming.enable = false
 cargo.buildScripts.enable = true
 cargo.targetDir = true                # its builds go in target/rust-analyzer
 procMacro.enable = true
+# More of rustc's errors by its own analysis (E0308, E0425, E0432, E0599, ...): without it an edit that breaks a caller says "no
+# errors". Two kinds are false on a clean main here (166 of E0277, 4 of E0282, over 3,956 files), so those are off (issue 162).
+diagnostics.experimental.enable = true
+diagnostics.disabled = ["E0277", "E0282"]

@@ -74,7 +74,6 @@ pub struct DefconSignalView {
     pub kind: String,
     pub hard: bool,
     /// When its row was written.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// The kind of the row it came from (`approval.refused`).
     pub row: String,
@@ -92,7 +91,6 @@ pub struct DefconSignalView {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DefconStep {
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// The row's kind: `defcon.raised`, `defcon.decayed`, `defcon.acked`, `defcon.locked`.
     pub kind: String,

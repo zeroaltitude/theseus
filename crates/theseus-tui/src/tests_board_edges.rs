@@ -44,7 +44,7 @@ async fn n_says_where_the_task_goes() {
 #[tokio::test]
 async fn a_filter_puts_the_cursor_on_its_first_row() {
     let mut rig = Rig::new(100, 24, script(harbour_world()));
-    rig.shows("spec rev").await;
+    rig.shows("spec r").await;
     rig.press(&[KeyCode::Char('/')]).await;
     rig.type_text("spec").await;
     rig.press(&[KeyCode::Enter]).await;

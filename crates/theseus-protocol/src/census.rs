@@ -35,9 +35,7 @@ pub struct CensusPart {
     /// `persona`, `assembly`, `precedence`, `tools note`, `profile`; `standing orders`; a context file's path;
     /// a category's id; `joins` (the blank lines between sections); `directory`.
     pub name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     /// A persona's soul over `[context] persona_max_tokens` (theseus-utfnl):
     /// carried whole, and flagged here.
@@ -51,12 +49,9 @@ pub struct CensusPart {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CensusBlock {
     pub block: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
     /// The sections' tokens and the framing.
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub framing: u64,
     pub parts: Vec<CensusPart>,
 }
@@ -68,21 +63,14 @@ pub struct CensusTool {
     /// The name the model sees.
     pub name: String,
     /// The definition as JSON, in bytes: what `tokens` counts.
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub description_bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub schema_bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub description_tokens: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub schema_tokens: u64,
     /// The whole definition's: the description, the schema and the name's and keys' own.
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     /// Calls planned in the census's window, across the store's sessions.
-    #[cfg_attr(test, ts(type = "number"))]
     pub calls: u64,
     /// The last of them, unix ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,14 +87,10 @@ pub struct CensusTool {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CensusExact {
-    #[cfg_attr(test, ts(type = "number"))]
     pub total: u64,
     /// What the system, the tools and the messages each add to the same request's smallest form.
-    #[cfg_attr(test, ts(type = "number"))]
     pub system: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tools: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub messages: u64,
 }
 
@@ -129,24 +113,17 @@ pub struct ContextCensusResult {
     /// How the request is made: `fresh` (no history), `append` or `recompile` (a session's next).
     pub compile: String,
     pub system: Vec<CensusBlock>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub system_tokens: u64,
     pub tools: Vec<CensusTool>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tools_tokens: u64,
     /// The conversation's messages, and what a recalled note in them comes to (a part of them).
-    #[cfg_attr(test, ts(type = "number"))]
     pub messages_tokens: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub recall_tokens: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub images_tokens: u64,
     /// The system, the tools, the messages and the images: the compile's estimate.
-    #[cfg_attr(test, ts(type = "number"))]
     pub total_tokens: u64,
     /// The compile's own figure, which counts the provider's tokens of what a session's last request repeated;
     /// the same as `total_tokens` for a fresh session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub compile_tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -156,7 +133,6 @@ pub struct ContextCensusResult {
     #[cfg_attr(test, ts(optional))]
     pub exact_error: Option<String>,
     /// The window the tools' use was counted in: unix ms from, and days.
-    #[cfg_attr(test, ts(type = "number"))]
     pub use_since_ms: u64,
     pub use_days: u32,
     /// Why the use is absent (the index is being built).

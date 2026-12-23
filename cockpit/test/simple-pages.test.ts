@@ -225,7 +225,8 @@ test('every number on Work opens a list that holds as many, by pointer and by ke
 
 test('every number on Telemetry and Benchmarks that opens something opens as many as it says, by pointer and by keyboard', { skip }, async () => {
   await b.size(1920, 1080)
-  await b.go(url('/telemetry'), '.sf-figures button')
+  // A day: the range the page picks for itself is the last half hour, which has a failure at some hours and none at others.
+  await b.go(url('/telemetry?range=24h'), '.sf-figures button')
   const press = async (q: string, by: string) => { if (by === 'pointer') await b.click(q); else { await b.eval(`document.querySelector(${JSON.stringify(q)}).focus()`); await b.enter() } await b.settle(60) }
   const behind = () => b.eval<{ said: number; rows: number } | null>('(() => { const e = document.querySelector(".sf-behind"); return e && { said: Number(e.querySelector("[data-count]").dataset.count), rows: e.querySelector(".sf-newest").children.length } })()')
   for (const by of ['pointer', 'keyboard']) {

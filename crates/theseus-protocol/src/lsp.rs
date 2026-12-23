@@ -16,7 +16,8 @@ pub struct LspServerStatus {
     #[serde(default)]
     pub address: String,
     /// `not asked` (nothing needed it yet), `loading` (reached, still loading
-    /// its project), `ready`, `dropped` (its connection ended; the next call
+    /// its project), `ready`, `resting` (idle, so started again small: the
+    /// next question is answered, and is slow), `dropped` (its connection ended; the next call
     /// connects once more), or `absent` (it could not be reached, and is not
     /// asked again until the daemon restarts). A hub's workspace may also be
     /// `refused` (the hub does not serve it; kept until the daemon restarts)

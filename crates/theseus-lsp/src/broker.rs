@@ -26,6 +26,12 @@ pub const REFRESH: &str = "theseusLspd/refresh";
 /// the view, or puts it back, and tells the server; it never reaches the root itself.
 pub const GONE: &str = "theseusLspd/gone";
 
+/// The broker's notice of what it says of itself now ([`Hello`]), to the client attached: its server was started again to give
+/// its memory back, or is warm once more (issue 159). The client's documents are open in the new server already.
+pub const NOW: &str = "theseusLspd/now";
+
+const KNOWS_NOW: &str = "knowsNow";
+
 /// The error a second client gets while the broker has one.
 pub const BUSY: i64 = -32050;
 
@@ -42,7 +48,14 @@ pub struct Attach {
 impl Attach {
     /// `initializationOptions` that carry it.
     pub fn options(&self) -> Value {
-        json!({ KEY: self })
+        json!({ KEY: { "root": self.root, KNOWS_NOW: true } })
+    }
+
+    /// Whether the client that sent these params takes [`NOW`]: the broker rests no server under one that does not, since
+    /// that one would take the last server's answers for the new one's.
+    pub fn knows_now(params: &Value) -> bool {
+        let of = params.get("initializationOptions").and_then(|o| o.get(KEY));
+        of.and_then(|k| k.get(KNOWS_NOW)) == Some(&Value::Bool(true))
     }
 
     /// The one `initialize`'s params carry.
@@ -107,6 +120,11 @@ pub struct Hello {
     /// The server's own last word on its health (`experimental/serverStatus`), when it is not "ok".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
+    /// Since when it rests: ended and started again small after nobody asked it for a while, and not asked since (issue 159).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resting_since_ms: Option<u64>,
+    /// How often it has rested since the broker started.
+    pub rests: u64,
     /// The server reads a view of the root, a tree of the broker's own: a document opened where the root has no file is a
     /// file there, and one said to be [`GONE`] is not (issue 154).
     pub view: bool,

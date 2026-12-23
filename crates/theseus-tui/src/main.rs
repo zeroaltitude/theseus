@@ -111,6 +111,7 @@ const USAGE: &str = "theseus-tui: every session of a running theseusd, in one te
 
 usage: theseus-tui [--socket PATH] [--notify HOW]
        theseus-tui [--socket PATH] chat [SESSION | -c | -r | --task ID [--inspect]]
+       theseus-tui [--socket PATH] panel ID
 
   chat [SESSION]  an inline conversation in this directory (a new one, or SESSION's);
                   `theseus` and `theseus chat` run it
@@ -118,6 +119,8 @@ usage: theseus-tui [--socket PATH] [--notify HOW]
   chat -r         pick a conversation to continue, searched as you type (`theseus -r`)
   chat --task ID  open a task joined, with its conversation behind it (esc goes back);
                   with --inspect, read-only
+  panel ID        one panel in one read-only view that follows the role at work (n p l h q);
+                  `theseus panel ID` runs it, in Rex or any terminal
   --socket PATH   the daemon's Unix socket (default: $THESEUS_SOCKET, else ~/.theseus/theseus.sock)
   --notify HOW    how a notice (needs you, finished) reaches you: auto (the default: a Windows
                   toast under WSL, OSC 9 in a terminal that has it, else the bell), toast, bell,
@@ -140,6 +143,8 @@ struct Args {
     start: chat::Start,
     /// `chat --task ID [--inspect]`: a task's id, and whether to join it.
     task: Option<(String, bool)>,
+    /// `panel ID`: the read-only pane of one panel.
+    panel: Option<String>,
 }
 
 impl Args {
@@ -153,6 +158,7 @@ impl Args {
         let mut start = chat::Start::New;
         let mut task: Option<String> = None;
         let mut inspect = false;
+        let mut panel: Option<String> = None;
         let how = |v: Option<&str>| {
             v.and_then(Delivery::parse)
                 .ok_or_else(|| anyhow::anyhow!("--notify takes {}\n\n{USAGE}", Delivery::NAMES))
@@ -172,7 +178,11 @@ impl Args {
                     None => bail!("--socket needs a path\n\n{USAGE}"),
                 },
                 "--notify" => notify = Some(how(args.next().as_deref())?),
-                "chat" if chat.is_none() => chat = Some(None),
+                "panel" if chat.is_none() && panel.is_none() => match args.next() {
+                    Some(id) if !id.starts_with('-') => panel = Some(id),
+                    _ => bail!("panel needs a panel's id: `theseus tasks` shows it\n\n{USAGE}"),
+                },
+                "chat" if chat.is_none() && panel.is_none() => chat = Some(None),
                 "-c" | "--continue" if chat.is_some() => start = chat::Start::Continue,
                 "-r" | "--resume" if chat.is_some() => start = chat::Start::Pick,
                 "--task" if chat.is_some() => match args.next() {
@@ -203,6 +213,7 @@ impl Args {
             chat,
             start,
             task: task.map(|id| (id, !inspect)),
+            panel,
         }))
     }
 }
@@ -214,12 +225,14 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    if let Some(resume) = args.chat {
+    let pane = args.panel.as_ref().map(|_| None);
+    if let Some(resume) = args.chat.clone().or(pane) {
         let chat = chat::Args {
             socket: args.socket,
             resume,
             start: args.start,
             task: args.task,
+            panel: args.panel,
         };
         return rt.block_on(chat::run(chat));
     }
@@ -325,5 +338,8 @@ mod args_tests {
             "--inspect needs --task"
         );
         assert!(parse(&["chat", "--task"]).is_err(), "--task needs an id");
+        let a = parse(&["panel", "a1b2c3"]).unwrap().unwrap();
+        assert_eq!((a.panel.as_deref(), a.chat), (Some("a1b2c3"), None));
+        assert!(parse(&["panel"]).is_err() && parse(&["panel", "a", "chat"]).is_err());
     }
 }

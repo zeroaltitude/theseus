@@ -22,10 +22,6 @@ use crate::work::Form;
 /// working.
 pub const DONE: char = '◆';
 
-/// What a task's name wears, so it is told from a conversation at a glance (issue 156): the mark the chat's own view of a
-/// task has. A panel's role stands under its `⧉` heading and needs none.
-const TASK: &str = "⚙ ";
-
 /// Draw the whole screen. Returns where the cursor goes, when a line is
 /// being typed.
 pub fn draw(app: &App, buf: &mut Buffer) -> Option<(u16, u16)> {
@@ -199,13 +195,14 @@ fn tree_rows(app: &App, area: Rect, buf: &mut Buffer) {
         return;
     }
     let cursor = app.cursor(rows);
-    // A row is a line, or two when a finished task's report shows under it.
-    let lines: Vec<(usize, bool)> = rows
+    // A row is a line, and what shows under it: a finished task's report, a panel's rounds.
+    let lines: Vec<(usize, Option<&str>)> = rows
         .iter()
         .enumerate()
         .flat_map(|(i, r)| {
-            let under = r.facts.as_ref().is_some_and(|f| f.report.is_some());
-            std::iter::once((i, false)).chain(under.then_some((i, true)))
+            let report = r.facts.as_ref().and_then(|f| f.report.as_deref());
+            let under = report.into_iter().chain(r.under.iter().map(String::as_str));
+            std::iter::once((i, None)).chain(under.map(move |l| (i, Some(l))))
         })
         .collect();
     // Keep the cursor's row on screen: scroll only as far as it needs.
@@ -217,19 +214,15 @@ fn tree_rows(app: &App, area: Rect, buf: &mut Buffer) {
     for (n, (i, under)) in lines.iter().copied().enumerate().skip(top).take(height) {
         let (row, y) = (&rows[i], area.y + (n - top) as u16);
         let line = Rect::new(area.x, y, area.width, 1);
-        if under {
-            draw_report(row, line, buf);
-        } else {
-            draw_row(app, row, line, buf, Some(i) == cursor);
+        match under {
+            Some(words) => draw_under(row, words, line, buf),
+            None => draw_row(app, row, line, buf, Some(i) == cursor),
         }
     }
 }
 
-/// A finished task's first report line, under its row: `◆` while it is new.
-fn draw_report(row: &Row, area: Rect, buf: &mut Buffer) {
-    let Some(report) = row.facts.as_ref().and_then(|f| f.report.as_deref()) else {
-        return;
-    };
+/// A line under a row: a finished task's first report line, `◆` while it is new, or a panel's round.
+fn draw_under(row: &Row, words: &str, area: Rect, buf: &mut Buffer) {
     let lead = format!(
         " {}{}",
         "  ".repeat(row.depth + usize::from(row.depth > 0)),
@@ -243,7 +236,7 @@ fn draw_report(row: &Row, area: Rect, buf: &mut Buffer) {
         level_style(row.level, row.done),
     );
     let room = (area.width as usize).saturating_sub((x - area.x) as usize + 1);
-    buf.set_stringn(x + 1, area.y, crate::work::cut(report, room), room, dim());
+    buf.set_stringn(x + 1, area.y, crate::work::cut(words, room), room, dim());
 }
 
 /// A row's tree line and its mark.
@@ -264,17 +257,14 @@ fn lead_of(row: &Row) -> (String, char) {
     (prefix, mark)
 }
 
-/// A row's name, a task's with its mark.
-fn titled(row: &Row) -> String {
-    let mark = if row.task { TASK } else { "" };
-    format!("{mark}{}", row.name)
-}
+/// The width from which every row of the list has the sign of its kind; a narrower one keeps it for the top rows.
+const SIGNS_FROM: u16 = 44;
 
-/// [`titled`], and how many idle tasks fold under it.
+/// A row's name, and how many idle tasks fold under it.
 fn named(row: &Row) -> String {
     match row.folded {
-        0 => titled(row),
-        n => format!("{} +{n}", titled(row)),
+        0 => row.name.clone(),
+        n => format!("{} +{n}", row.name),
     }
 }
 
@@ -311,6 +301,14 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         &mut x,
         &mut used,
     );
+    // What it is, by the one table of kinds: beside how it stands, in a place of its own (issue 158). In a narrow list a row
+    // under another keeps its columns for its name: the tree's line, or a panel's heading, says what it is there.
+    if let Some(k) = row
+        .kind
+        .filter(|_| row.depth == 0 || area.width >= SIGNS_FROM)
+    {
+        put(&format!("{} ", k.sign()), dim(), &mut x, &mut used);
+    }
     if let Some(facts) = &row.facts {
         // What the work board says: the title, then what it is doing and
         // for how long. The title is cut first, then the doing, and the cost
@@ -326,7 +324,7 @@ fn draw_row(app: &App, row: &Row, area: Rect, buf: &mut Buffer, selected: bool) 
         };
         let left = width.saturating_sub((x - area.x) as usize);
         let cost_room = left.saturating_sub(cost.width());
-        let title = titled(row);
+        let title = row.name.clone();
         let whole = title.width() + suffix.width() + 2 + doing.width();
         let (room, cost_shown) = if whole <= cost_room {
             (cost_room, true)
@@ -781,7 +779,7 @@ fn help(area: Rect, buf: &mut Buffer) {
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
         " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
         " O          only what you started yourself, or everything",
-        " r d o      on a failed row: retry (a task) / dismiss / open it",
+        " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
         " L          what Theseus changed about itself (esc closes)",
         " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",
         " I          the open session's newest turn in the inspector: its link",
@@ -789,9 +787,13 @@ fn help(area: Rect, buf: &mut Buffer) {
         " ?          this help",
         " q          quit (ctrl-c from anywhere)",
         "",
-        " any key closes this",
+        " what a row is",
     ];
-    overlay(&KEYS, area, buf);
+    let kinds = theseus_protocol::work::kinds::legend_lines();
+    let mut lines: Vec<String> = KEYS.iter().map(|l| l.to_string()).collect();
+    lines.extend(kinds.into_iter().map(|l| format!(" {l}")));
+    lines.push(" any key closes this".into());
+    overlay(&lines, area, buf);
 }
 
 /// Lines in a box over the body, the first one bold; the same look as the

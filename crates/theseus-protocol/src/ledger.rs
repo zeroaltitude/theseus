@@ -631,10 +631,8 @@ pub struct SpendGroup {
     /// What to call it: the person's or topic's name, else the key.
     pub label: String,
     pub usd: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
     /// Live sessions that spent in it.
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// How many sessions a person or topic holds in all (any time; imported ones too, which have no cost
     /// recorded): beside `sessions`, the live ones that spent in this window.
@@ -651,18 +649,14 @@ pub struct LedgerSpendResult {
     pub by: String,
     pub groups: Vec<SpendGroup>,
     /// Groups left out by `limit`, and what they cost together.
-    #[cfg_attr(test, ts(type = "number"))]
     pub more: u64,
     pub more_usd: f64,
     /// Every turn in the window, and its cost: equal to the sum of the sessions' lifetime costs
     /// (`budget.list`) when the window is whole.
     pub total_usd: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// Turns whose cost was not known (a model the catalog does not price): in the count, not in the dollars.
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns_without_cost: u64,
     /// The session asked for is imported: no cost recorded.
     pub no_cost_recorded: bool,

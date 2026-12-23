@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct ResidentHealth {
     /// The process's resident set (`/proc/self/statm`), in bytes.
-    #[cfg_attr(test, ts(type = "number"))]
     pub rss_bytes: u64,
     /// The allocator's heap as the daemon's tender last read it, when a
     /// trim was due: absent before its first read, and where it cannot be
@@ -20,7 +19,6 @@ pub struct ResidentHealth {
     pub heap: Option<HeapHealth>,
     /// Trims since the start: each gives the allocator's free pages back
     /// after a quiet stretch that followed work.
-    #[cfg_attr(test, ts(type = "number"))]
     pub trims: u64,
     /// The newest trim.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,10 +34,8 @@ pub struct ResidentHealth {
 #[serde(default)]
 pub struct HeapHealth {
     /// Bytes the daemon's allocations hold now.
-    #[cfg_attr(test, ts(type = "number"))]
     pub in_use_bytes: u64,
     /// Bytes the allocator holds from the system: in use and free.
-    #[cfg_attr(test, ts(type = "number"))]
     pub held_bytes: u64,
 }
 
@@ -48,12 +44,9 @@ pub struct HeapHealth {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
 pub struct TrimHealth {
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub ms: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub rss_before_bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub rss_after_bytes: u64,
 }
 
@@ -65,11 +58,8 @@ pub struct TrimHealth {
 #[serde(default)]
 pub struct CacheHealth {
     pub name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub cap_bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub entries: u64,
     pub estimated: bool,
     /// What else to know: its idle bound, its drops, or why it is empty.

@@ -255,7 +255,7 @@ pub fn id_ms(id: &str) -> Option<u64> {
 /// walk of the catalog.
 #[cfg(test)]
 mod complete {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../complete.rs"));
+    include!("../../complete.rs");
 }
 #[cfg(test)]
 mod scratch;

@@ -88,7 +88,7 @@ fn a_live_panel_is_a_heading_and_its_roles_and_a_filter_keeps_it_whole() {
         .expect("its heading");
     assert_eq!(
         rows[at].label,
-        "⧉ Cache design · round 2 of 2 · Writer · round 2 works"
+        "⧉ Cache design · round 2 of 2 · Writer · round 2 works · pnl_1"
     );
     let names: Vec<&str> = rows[at + 1..at + 3]
         .iter()

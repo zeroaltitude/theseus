@@ -171,11 +171,19 @@ impl Server {
                 None => {
                     let hello = l.client.broker().unwrap_or_default();
                     LspServerStatus {
-                        state: if l.is_ready() { "ready" } else { "loading" }.into(),
+                        // One that rests answers as any other: its next question wakes it, and is slow (issue 159).
+                        state: match (hello.resting_since_ms, l.is_ready()) {
+                            (Some(_), _) => "resting",
+                            (None, true) => "ready",
+                            (None, false) => "loading",
+                        }
+                        .into(),
                         since_ms: hello.started_at_ms,
-                        pid: l.pid,
-                        memory_kib: l
+                        // The broker's word: a server that rested is another process.
+                        pid: hello.pid.or(l.pid),
+                        memory_kib: hello
                             .pid
+                            .or(l.pid)
                             .map(theseus_lsp::spawn::group_rss_kib)
                             .filter(|k| *k > 0),
                         requests: l.requests.load(Ordering::SeqCst),

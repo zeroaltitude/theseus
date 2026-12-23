@@ -11,7 +11,7 @@ use theseus_core::policy::Posture;
 use theseus_core::provider::{FakeProvider, Provider, Scripted};
 use theseus_sim::fake_discord::Msg;
 
-use super::{bindings, guild, Rig, ANA, ANA_DM, CY, LAB};
+use super::{bindings, guild, told, Rig, ANA, ANA_DM, CY, LAB};
 
 /// A message of the bot's in `channel` with these components, as an older build's, or a forgery, would be.
 async fn forged(r: &Rig, channel: u64, components: serde_json::Value) -> String {
@@ -26,18 +26,6 @@ async fn forged(r: &Rig, channel: u64, components: serde_json::Value) -> String 
         .await
         .unwrap();
     posted["id"].as_str().unwrap().to_string()
-}
-
-/// What the presser alone was told, once it starts with `start`.
-fn told(r: &Rig, pressed: &str, start: &str) -> impl Fn() -> bool {
-    let fake = r.fake.clone();
-    let (pressed, start) = (pressed.to_string(), start.to_string());
-    move || {
-        fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(pressed.as_str())
-                && x.content.as_deref().is_some_and(|c| c.starts_with(&start))
-        })
-    }
 }
 
 fn tightened(r: &Rig) -> Vec<String> {

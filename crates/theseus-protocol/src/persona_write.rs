@@ -137,7 +137,6 @@ pub struct PersonaWriteResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub tokens: Option<u64>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub cap: u64,
 }
 
@@ -164,11 +163,8 @@ pub struct PersonaSoulReadParams {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PersonaSoulBackup {
     /// When the replaced file was kept (the name's milliseconds).
-    #[cfg_attr(test, ts(type = "number"))]
     pub ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
 }
 
@@ -187,9 +183,7 @@ pub struct PersonaSoulReadResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub path: Option<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     /// The digest of `text`, the one the category keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,7 +199,6 @@ pub struct PersonaSoulReadResult {
     #[serde(default)]
     pub backups: Vec<PersonaSoulBackup>,
     /// The cap in tokens (`[context] persona_max_tokens`).
-    #[cfg_attr(test, ts(type = "number"))]
     pub cap: u64,
 }
 

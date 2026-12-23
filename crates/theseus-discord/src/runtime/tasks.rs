@@ -392,6 +392,25 @@ impl Tasks {
         m.views.get(id).filter(|v| roots.contains(&v.root)).cloned()
     }
 
+    /// The views of the place, and of the places `also`, that the panel `id` is drawn from: its tasks, and what they started.
+    pub fn panel(&self, session_id: &str, also: &[String], id: &str) -> Vec<WorkView> {
+        let m = self.model.lock().unwrap();
+        let mut roots = roots_of(&m, session_id);
+        for s in also {
+            roots.extend(roots_of(&m, s));
+        }
+        let of = (m.views.values())
+            .find(|v| roots.contains(&v.root) && v.panel.as_ref().is_some_and(|p| p.id == id))
+            .map(|v| v.root.clone());
+        let mut all: Vec<WorkView> = (m.views.values())
+            .filter(|v| Some(&v.root) == of.as_ref())
+            .filter(|v| v.panel.as_ref().is_none_or(|p| p.id == id))
+            .cloned()
+            .collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
+    }
+
     /// The place's task that `text` names: an id or its end, else the one task
     /// whose title holds the words (case aside), if there is exactly one.
     pub fn find_task(&self, session_id: &str, text: &str) -> Option<WorkView> {
@@ -1570,6 +1589,7 @@ mod tests {
                 check_of: None,
                 verdict: None,
                 passed: None,
+                finding: None,
                 ended: None,
             });
             v

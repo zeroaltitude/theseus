@@ -31,7 +31,7 @@ use twilight_model::http::interaction::InteractionResponseType;
 use super::{Place, PlaceMsg, Shared};
 use crate::courier::LaneMsg;
 use crate::render::board_v2::{self, Parts};
-use crate::render::{card_v2, task_view, v2, Buttons, Op, BOARD_KEY};
+use crate::render::{card_v2, panel_card, task_view, v2, Buttons, Op, BOARD_KEY};
 
 /// A press on a board or a card, handed to the place it happened in.
 pub(crate) struct TaskPress {
@@ -137,6 +137,8 @@ pub(super) fn work_interaction(
     })));
     true
 }
+
+const GONE_PANEL: &str = "That panel is not on the board any more.";
 
 impl Place {
     /// The boards' messages: a task record changed (the text board), the work
@@ -260,29 +262,89 @@ impl Place {
                 }
                 self.live_board();
             }
-            board_v2::PICK => {
-                if let Some(task) = p.values.first() {
-                    self.open_task(&p, task).await;
-                }
-            }
-            _ => {
-                if let Some(task) = id.strip_prefix(board_v2::OPEN) {
-                    self.open_task(&p, task).await;
-                } else if let Some(task) = id.strip_prefix(task_view::STOP) {
-                    // Stop asks once more.
-                    if let Some(v) = s.tasks.view(task) {
-                        if let Some(v) = crate::render::leaving::copy(&s.core.exits, &v) {
-                            s.respond_v2(&p.i, 7, &task_view::confirm_stop(&v), true)
-                                .await;
-                        }
-                    }
-                } else if let Some(task) = id.strip_prefix(task_view::STOP_YES) {
-                    self.stop_task(&p, task).await;
-                } else if let Some(task) = id.strip_prefix(task_view::STOP_NO) {
-                    self.open_task_in_place(&p, task).await;
-                }
-            }
+            board_v2::PICK | panel_card::PICK_EARLIER => match p.values.first() {
+                Some(id) if panel_card::is_panel(id) => self.open_panel(&p, id).await,
+                Some(task) => self.open_task(&p, task).await,
+                None => {}
+            },
+            _ => self.one_press(&p, &id).await,
         }
+    }
+
+    /// A press that names one task or one panel.
+    async fn one_press(&mut self, p: &TaskPress, id: &str) {
+        let s = self.shared.clone();
+        if let Some(panel) = id.strip_prefix(panel_card::DISMISS) {
+            self.dismiss_panel(p, panel).await;
+        } else if let Some(panel) = id.strip_prefix(panel_card::CLEAR) {
+            self.clear_panel(p, panel).await;
+        } else if let Some(task) = id.strip_prefix(board_v2::OPEN) {
+            self.open_task(p, task).await;
+        } else if let Some(task) = id.strip_prefix(task_view::STOP) {
+            // Stop asks once more.
+            let v = s.tasks.view(task);
+            if let Some(v) = v.and_then(|v| crate::render::leaving::copy(&s.core.exits, &v)) {
+                let ask = task_view::confirm_stop(&v);
+                s.respond_v2(&p.i, 7, &ask, true).await;
+            }
+        } else if let Some(task) = id.strip_prefix(task_view::STOP_YES) {
+            self.stop_task(p, task).await;
+        } else if let Some(task) = id.strip_prefix(task_view::STOP_NO) {
+            self.open_task_in_place(p, task).await;
+        }
+    }
+
+    /// The views the panel `id` is drawn from, as they may leave.
+    fn panel_views(&self, id: &str) -> Vec<theseus_protocol::work::WorkView> {
+        let also = self.shared.board_sessions(&self.target);
+        let views = self.shared.tasks.panel(&self.session_id, &also, id);
+        crate::render::leaving::copy(&self.shared.core.exits, &views).unwrap_or_default()
+    }
+
+    /// A panel's card, to the presser alone.
+    async fn open_panel(&self, p: &TaskPress, id: &str) {
+        let s = &self.shared;
+        match panel_card::card(&self.panel_views(id), id, s.core.kernel.now_ms()) {
+            Some(c) => s.respond_v2(&p.i, 4, &c, true).await,
+            None => s.tell(&p.i, GONE_PANEL.into()).await,
+        }
+    }
+
+    /// Dismiss a panel's failures as one, as the presser; the core judges it.
+    async fn dismiss_panel(&self, p: &TaskPress, id: &str) {
+        let line = match self.panel_views(id).is_empty() {
+            true => GONE_PANEL.to_string(),
+            false => self.dismiss(&p.i, id).await,
+        };
+        self.shared.tell(&p.i, line).await;
+    }
+
+    /// Clear one ended panel: the same mark as Clear done, on its tasks alone.
+    async fn clear_panel(&mut self, p: &TaskPress, id: &str) {
+        let s = self.shared.clone();
+        let views = self.panel_views(id);
+        let g = theseus_protocol::work::panel::groups(&views);
+        let tasks: Vec<String> = (g.iter().filter(|g| g.id == id && g.folds()))
+            .flat_map(|g| g.tasks().map(|v| v.id.clone()))
+            .collect();
+        if tasks.is_empty() {
+            let why = "It was not cleared: something in it still works or waits for you.";
+            return s.tell(&p.i, why.into()).await;
+        }
+        s.respond(
+            &p.i,
+            InteractionResponseType::DeferredUpdateMessage,
+            None,
+            false,
+        )
+        .await;
+        let seen = self.clear_everywhere(&p.i, tasks).await;
+        s.task_posts.seen(&seen, &s.core.store);
+        if !seen.is_empty() {
+            let line = "✓ Cleared: it leaves your lists, and its record stays.";
+            s.edit_original_v2(&p.i, &card_v2::closed(line)).await;
+        }
+        self.live_board();
     }
 
     /// A task's view, to the presser alone.

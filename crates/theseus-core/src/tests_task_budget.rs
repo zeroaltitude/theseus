@@ -496,3 +496,54 @@ async fn a_change_leaves_its_figures_before_the_frame_for_a_replay() {
         (Some(micros(9.0)), Some(micros(18.0)))
     );
 }
+
+/// The owner changes it from a page (issue 40): his act alone, from a private place, up and down, with no model turn. A
+/// figure that is none, a stranger's word and a task that ended change nothing.
+#[tokio::test]
+async fn the_owner_changes_a_running_tasks_budget_from_a_surface() {
+    use crate::test_support::{owner_cli, stranger};
+    let r = rig(false, limit_10);
+    opened(&r, 2.0).await;
+    let (_, task) = the_task(&r);
+    let p = |usd: f64| theseus_protocol::ops::TaskBudgetParams {
+        task: task.session_id.clone(),
+        limit_usd: usd,
+        author: None,
+        discord: None,
+    };
+    let limit = || the_task(&r).1.budget.limit_micros;
+    let was = limit();
+    assert!(r.core.task_budget(&p(4.0), &stranger()).is_err());
+    // An agent's process on his own machine reaches both of his surfaces, and neither lets it raise a budget.
+    for surface in [crate::approval::Surface::Cli, crate::approval::Surface::Web] {
+        let agent = crate::approval::Answerer {
+            surface,
+            agent: Some("claude".into()),
+            ..owner_cli()
+        };
+        let why = r.core.task_budget(&p(4.0), &agent).unwrap_err();
+        assert!(format!("{why:#}").contains("an agent's process"), "{why:#}");
+    }
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e9] {
+        assert!(r.core.task_budget(&p(bad), &owner_cli()).is_err(), "{bad}");
+    }
+    assert_eq!((limit(), changes(&r).len()), (was, 0));
+    let up = r.core.task_budget(&p(4.0), &owner_cli()).unwrap();
+    assert_eq!((up.from_usd, up.to_usd, up.changed), (2.0, 4.0, true));
+    assert_eq!(limit(), 4_000_000);
+    let row = changes(&r).pop().unwrap();
+    assert!(
+        row["by"].as_str().unwrap().starts_with("task.budget by "),
+        "{row}"
+    );
+    let again = r.core.task_budget(&p(4.0), &owner_cli()).unwrap();
+    assert!(
+        !again.changed && again.note.contains("already"),
+        "{again:?}"
+    );
+    let down = r.core.task_budget(&p(1.0), &owner_cli()).unwrap();
+    assert_eq!(
+        (down.to_usd, limit(), changes(&r).len()),
+        (1.0, 1_000_000, 2)
+    );
+}

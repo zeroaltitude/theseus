@@ -2,7 +2,7 @@
 // grouped by its id and never by its title, a role's rounds are one row with the newest on top, and a group folds only
 // when the panel ended and nothing in it waits for the owner or works. Both sides are tested on
 // `crates/theseus-protocol/tests/fixtures/panel_groups.json`. Pure: test/panel.test.ts.
-import type { PanelPart, WorkView } from '@protocol'
+import type { PanelPart, TaskCard, WorkView } from '@protocol'
 import { usd } from './figures.ts'
 
 export const MARK = '⧉'
@@ -21,6 +21,35 @@ export interface PanelTask {
   spentUsd?: number
   startedMs?: number
   position?: number
+  /** A finished task's card: what came of it, and what a review made it change. */
+  card?: TaskCard
+  /** It failed and still asks for him: what `execution.dismiss` with the panel's id dismisses as one. */
+  failed?: boolean
+}
+
+/** One round in a line: what each review said of the work, and what a later round changed because of it. */
+export interface Round { round: number; /** every review of it passed; absent while none is counted */ passed?: boolean; words: string }
+
+/** `✓ round 2 · Writer changed: the set is written first · Reviewer passed it`. */
+export const roundLine = (r: Round): string => `${r.passed === undefined ? '·' : r.passed ? '✓' : '✗'} round ${r.round} · ${r.words}`
+
+/** The rounds of a panel's tasks, the first one first (`theseus_protocol::work::panel::rounds_told`). A review speaks once
+ *  the panel has counted it; a role that ran again says what the review made it change by its own report's words, and where
+ *  its report does not say so, what came of it. */
+export function roundsTold(tasks: readonly PanelTask[]): Round[] {
+  const by = new Map<number, PanelTask[]>()
+  for (const t of tasks) if (t.panel) { const n = Math.max(1, t.panel.round); by.set(n, [...(by.get(n) ?? []), t]) }
+  return [...by.entries()].sort(([a], [b]) => a - b).flatMap(([round, all]) => {
+    const verdicts = all.filter((t) => t.panel!.check_of !== undefined && t.panel!.passed !== undefined).map((t) => t.panel!.passed!)
+    const words = all.flatMap((t) => {
+      const p = t.panel!
+      const who = roleName(p.role)
+      if (p.check_of !== undefined) return p.passed === undefined ? [] : [`${who} ${p.passed ? 'passed it' : 'did not pass it'}${p.finding ? `: ${p.finding}` : ''}`]
+      if (round <= 1 || !t.card) return []
+      return [t.card.after_review ? `${who} changed: ${t.card.after_review}` : `${who}: ${t.card.outcome}`]
+    })
+    return words.length ? [{ round, passed: verdicts.length ? verdicts.every(Boolean) : undefined, words: words.join(' · ') }] : []
+  })
 }
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -60,6 +89,8 @@ export interface PanelGroup<T> {
   ended?: string
   waits: string[]
   works: string[]
+  /** The failures in it and under it that he has not dismissed. */
+  failed: number
 }
 
 /** May it close to its heading alone? */
@@ -79,10 +110,13 @@ export function standing<T>(g: PanelGroup<T>): string {
 }
 export const heading = <T>(g: PanelGroup<T>): string => `${MARK} ${g.title} · ${standing(g)} · ${usd(g.spentUsd)}`
 
+/** What something under a panel's task makes of it, by that task's id: it waits, it works, and the failures below it. */
+export interface Under { waits: ReadonlySet<string>; works: ReadonlySet<string>; failures: ReadonlyMap<string, ReadonlySet<string>> }
+
 /** The panels among `all`, those that wait for the owner first, then the newest. `under` names the panel tasks that
  *  something below them (a task a role started) makes wait or work: `heldBy`. Give it every task the page holds, not a
  *  filtered list. */
-export function panelGroups<T extends PanelTask>(all: readonly T[], under: { waits: ReadonlySet<string>; works: ReadonlySet<string> } = { waits: new Set(), works: new Set() }): PanelGroup<T>[] {
+export function panelGroups<T extends PanelTask>(all: readonly T[], under: Under = { waits: new Set(), works: new Set(), failures: new Map() }): PanelGroup<T>[] {
   const by = new Map<string, T[]>()
   for (const t of all) if (t.panel) by.set(t.panel.id, [...(by.get(t.panel.id) ?? []), t])
   const out: Array<{ at: number; g: PanelGroup<T> }> = []
@@ -108,31 +142,40 @@ export function panelGroups<T extends PanelTask>(all: readonly T[], under: { wai
     const state: GroupState = waits.length ? 'needs_you' : works.length ? 'working' : told.ended ? 'ended' : 'waiting'
     out.push({
       at: Math.max(...list.map((t) => t.startedMs ?? 0)),
-      g: { id: told.id, title: told.title, round: told.at_round, rounds: told.rounds, state, roles, spentUsd: list.reduce((n, t) => n + (t.spentUsd ?? 0), 0), ended: told.ended, waits, works },
+      g: { id: told.id, title: told.title, round: told.at_round, rounds: told.rounds, state, roles, spentUsd: list.reduce((n, t) => n + (t.spentUsd ?? 0), 0), ended: told.ended, waits, works,
+        failed: new Set(list.flatMap((t) => [...(t.failed ? [t.id] : []), ...(under.failures.get(t.id) ?? [])])).size },
     })
   }
   return out.sort((a, b) => Number(a.g.state !== 'needs_you') - Number(b.g.state !== 'needs_you') || b.at - a.at).map((x) => x.g)
 }
 
+/** `theseus_protocol::is_failure`, mirrored: it failed, or ended blocked or out of its budget, and he has not dismissed it. */
+const isFailure = (v: WorkView): boolean => !v.dismissed && !v.question && (v.kind === 'task' || v.kind === 'conversation')
+  && (v.state === 'failed' || (v.state === 'needs_you' && ['blocked', 'budget_exhausted'].includes(v.report?.outcome ?? '')))
+
 const WORKING = ['queued', 'running', 'waiting', 'unknown']
 /** A work view as the rule reads it. */
 export const ofView = (v: WorkView): PanelTask & { view: WorkView } => ({
   id: v.id, title: v.title, panel: v.kind === 'task' ? v.panel : undefined, state: v.state, needs: v.attention.level === 'needs_you' && !v.dismissed,
-  works: v.kind === 'task' && WORKING.includes(v.state), paused: v.paused, spentUsd: v.cost?.spent_usd, startedMs: v.started_at_ms, position: v.position, view: v,
+  works: v.kind === 'task' && WORKING.includes(v.state), paused: v.paused, spentUsd: v.cost?.spent_usd, startedMs: v.started_at_ms, position: v.position, card: v.card, failed: isFailure(v), view: v,
 })
 
 /** The panel tasks something under them makes wait for the owner, or work, by id: a question a role's own task asks is
  *  that role's to show, however its panel is folded. */
-export function heldBy(views: readonly WorkView[]): { waits: Set<string>; works: Set<string> } {
+export function heldBy(views: readonly WorkView[]): Under {
   const by = new Map<string, WorkView>()
   for (const v of views) { by.set(v.id, v); if ((v.kind === 'task' || v.kind === 'conversation') && v.session_id) by.set(v.session_id, v) }
-  const out = { waits: new Set<string>(), works: new Set<string>() }
+  const out = { waits: new Set<string>(), works: new Set<string>(), failures: new Map<string, Set<string>>() }
   for (const v of views) {
     const t = ofView(v)
-    if (!t.needs && !t.works) continue
+    if (!t.needs && !t.works && !t.failed) continue
     let at: WorkView | undefined = v
     for (let i = 0; at && i < 32; i++) {
-      if (at.panel) (t.needs ? out.waits : out.works).add(at.id)
+      if (at.panel) {
+        if (t.needs) out.waits.add(at.id)
+        else if (t.works) out.works.add(at.id)
+        if (t.failed) out.failures.set(at.id, (out.failures.get(at.id) ?? new Set()).add(v.id))
+      }
       at = at.parent ? by.get(at.parent) : undefined
     }
   }

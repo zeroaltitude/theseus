@@ -14,7 +14,7 @@ use theseus_protocol::{
 use theseus_sim::fake_discord::commands::Sender;
 use theseus_sim::fake_discord::Modal;
 
-use super::{bindings, guild, Rig, ANA, ANA_DM, BEN, LAB};
+use super::{bindings, guild, told, Rig, ANA, ANA_DM, BEN, LAB};
 
 async fn rig() -> Rig {
     let model =
@@ -108,15 +108,8 @@ async fn an_add_shows_keep_edit_not_this_and_keep_writes_the_record() {
         state_of(&r, "cdp_00000001").state == ProposalState::Kept
     })
     .await;
-    r.until("ana hears it", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(pressed.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("📌 Kept on your card"))
-        })
-    })
-    .await;
+    r.until("ana hears it", told(&r, &pressed, "📌 Kept on your card"))
+        .await;
     // The press is acknowledged first (a type 6 deferred update), before `card.answer`
     // writes between turns; the card itself is then edited (the original response) with
     // no components. The stand-in does not apply an edit to a message, so the calls are
@@ -166,14 +159,10 @@ async fn not_this_declines_and_edit_opens_a_modal_holding_the_words() {
             fields: &fields,
         })
         .unwrap();
-    r.until("ana is told no", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(from_lab.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("🔐 Your answer did not count"))
-        })
-    })
+    r.until(
+        "ana is told no",
+        told(&r, &from_lab, "🔐 Your answer did not count"),
+    )
     .await;
     assert_eq!(state_of(&r, "cdp_00000002").state, ProposalState::Open);
     // From her DM it is kept in her words.
@@ -233,15 +222,7 @@ async fn a_stale_question_shows_end_it_and_the_press_reaches_card_answer_as_end(
     assert_eq!(labels(&q), ["Keep", "Edit", "End it"]);
     let pressed = r.press(&q.id, "End it", (ANA, "ana"));
     // The press is `card.answer { option: end }` as ana, which ends the record; ana is told, alone.
-    r.until("ana is told", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(pressed.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("↩️ Ended"))
-        })
-    })
-    .await;
+    r.until("ana is told", told(&r, &pressed, "↩️ Ended")).await;
     let board = r.core.runner.standing.all(&r.core.store).unwrap();
     let live = theseus_core::standing::live(&board, None, theseus_protocol::now_unix_ms());
     assert!(live.iter().all(|x| x.id != rid), "the record was ended");

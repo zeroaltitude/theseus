@@ -31,6 +31,11 @@ pub struct TaskCard {
     pub left: Option<String>,
     /// What it changed: `2 files: a.rs, b.rs · 1 commit`, or `changed nothing`.
     pub changed: String,
+    /// A panel's role that ran again: what it changed because of the review, by its own report's words. Absent when its
+    /// report does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub after_review: Option<String>,
 }
 
 /// What a task changed, counted from its calls.
@@ -293,7 +298,7 @@ pub fn outcome_of(report: &str) -> Option<String> {
         lines
             .iter()
             .map(|(_, l)| l)
-            .find(|l| !l.ends_with(':') && l.contains(' '))
+            .find(|l| !l.ends_with(':') && l.contains(' ') && !unlabelled(l, &CHANGED).1)
             .or_else(|| lines.first().map(|(_, l)| l))
             .map(|l| l.trim_end_matches(':').to_string())
     };
@@ -301,6 +306,33 @@ pub fn outcome_of(report: &str) -> Option<String> {
         .or_else(first)
         .map(|l| sentences(&l))
         .filter(|l| !l.is_empty())
+}
+
+/// The words a report names what a review made it change with, as a label or a heading. A panel's brief asks for the first
+/// (`task_panel::brief_for`).
+const CHANGED: [&str; 5] = [
+    "changed",
+    "what changed",
+    "what i changed",
+    "changes",
+    "changed after the review",
+];
+
+/// What a role that ran again changed because of the review: the line its report labels so, or the first under a heading that
+/// says so. None when the report does not say it.
+pub fn changed_of(report: &str) -> Option<String> {
+    labelled_or_headed(report, &CHANGED).map(|l| sentences(&l))
+}
+
+/// The line of `report` that one of `words` labels, its label off, or the first under a heading that is one of them.
+fn labelled_or_headed(report: &str, words: &[&str]) -> Option<String> {
+    prose(report).into_iter().find_map(|(heading, l)| {
+        let (rest, had) = unlabelled(&l, words);
+        if had {
+            return Some(rest.to_string());
+        }
+        heading.filter(|h| words.contains(&h.as_str())).map(|_| l)
+    })
 }
 
 /// The words a report names what is left for the owner with, as a label or a heading.
@@ -324,13 +356,7 @@ const LEFT: [&str; 14] = [
 /// What a report leaves for the owner: the line it labels so, or the first under a heading that says so. None when it
 /// names nothing, or says there is nothing.
 pub fn left_of(report: &str) -> Option<String> {
-    let found = prose(report).into_iter().find_map(|(heading, l)| {
-        let (rest, had) = unlabelled(&l, &LEFT);
-        if had {
-            return Some(rest.to_string());
-        }
-        heading.filter(|h| LEFT.contains(&h.as_str())).map(|_| l)
-    })?;
+    let found = labelled_or_headed(report, &LEFT)?;
     (!says_nothing(&found)).then(|| sentences(&found))
 }
 
@@ -426,6 +452,25 @@ mod tests {
             got.ends_with("syllables…") && got.chars().count() <= LINE_CHARS,
             "{got}"
         );
+    }
+
+    #[test]
+    fn what_a_review_changed_is_the_reports_own_line_and_never_its_outcome() {
+        let report = "Changed: the set is written before the answer goes out.\n\nThe cache holds after a crash.";
+        assert_eq!(
+            changed_of(report).as_deref(),
+            Some("the set is written before the answer goes out.")
+        );
+        assert_eq!(
+            outcome_of(report).as_deref(),
+            Some("The cache holds after a crash.")
+        );
+        assert_eq!(
+            changed_of("Done.\n\n## What changed\n\n- One more test.\n- Two.").as_deref(),
+            Some("One more test.")
+        );
+        assert_eq!(changed_of("The set changed: twice a day."), None);
+        assert_eq!(changed_of("The cache holds."), None);
     }
 
     #[test]

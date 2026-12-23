@@ -21,6 +21,36 @@ pub enum Ready {
     Status,
 }
 
+/// When a server nobody asks gives its memory back (issue 159). rust-analyzer never does by itself: on a workspace of this
+/// size it is ready at under 1 GB, holds 5.6 after one question and 8 to 10 after a day's.
+///
+/// **What rests is what is needed.** A server that has been idle for `idle` and holds more than `over_mib` is ended and
+/// started again small, but only while the machine has less than `keep_free_mib` available: a warm server on a machine with
+/// room costs nobody anything, and a cold one costs the next question most of a minute. And once there is room again, `warm_mib`
+/// beyond what is to be kept free, the last question is asked again by the broker itself, so the next one finds it warm.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rest {
+    /// Nobody asked it anything for this long.
+    pub idle_secs: u64,
+    /// It holds more than this; 0: whatever it holds.
+    #[serde(default)]
+    pub over_mib: u64,
+    /// The machine has less than this available; 0: whatever it has.
+    #[serde(default)]
+    pub keep_free_mib: u64,
+    /// What it takes to be warm again; none: it stays small until it is asked.
+    #[serde(default)]
+    pub warm_mib: Option<u64>,
+    /// Where the machine says what it has available: `/proc/meminfo`, and a test's own.
+    #[serde(skip, default = "meminfo")]
+    pub meminfo: PathBuf,
+}
+
+fn meminfo() -> PathBuf {
+    "/proc/meminfo".into()
+}
+
 /// The file as written.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +94,9 @@ struct File {
     initialize_from: Option<String>,
     #[serde(default)]
     settings: Option<toml::Value>,
+    /// When it gives its memory back; none: never.
+    #[serde(default)]
+    rest: Option<Rest>,
 }
 
 fn start_timeout() -> u64 {
@@ -98,6 +131,7 @@ pub struct Config {
     pub env: Vec<(String, String)>,
     pub initialization_options: Value,
     pub settings: Value,
+    pub rest: Option<Rest>,
     /// [`Config::settings_hash`], of the file as it was read: what the broker adds for one project's packages is not in it.
     hash: String,
 }
@@ -119,11 +153,9 @@ impl Config {
         if name.is_empty() || name.contains('/') {
             bail!("the file's name gives the service its name, and {name:?} is none");
         }
-        let command = f
-            .command
-            .iter()
+        let command: Vec<String> = (f.command.iter())
             .map(|a| expand(a, var))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<_>>()?;
         if command.first().is_none_or(String::is_empty) {
             bail!("command is empty");
         }
@@ -140,8 +172,8 @@ impl Config {
         if f.check_token.as_deref() == Some("") {
             bail!("check_token is empty: leave it out for a server that runs no check");
         }
-        if f.start_timeout_secs == 0 {
-            bail!("start_timeout_secs is 0");
+        if f.start_timeout_secs == 0 || f.rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
+            bail!("start_timeout_secs and [rest] idle_secs are over 0");
         }
         let root = PathBuf::from(expand(&f.root, var)?);
         if !root.is_absolute() {
@@ -213,6 +245,7 @@ impl Config {
                 .collect::<Result<_>>()?,
             initialization_options,
             settings,
+            rest: f.rest,
         })
     }
 
@@ -353,6 +386,8 @@ mod tests {
             ("check_token = \"\"", "check_token is empty"),
             ("start_timeout_secs = 0", "start_timeout_secs"),
             ("socket = \"here.sock\"", "must be absolute"),
+            ("[rest]\nidle_secs = 0", "idle_secs are over 0"),
+            ("[rest]\nidle_secs = 5\nwhen = 1", "unknown field"),
             ("socket = \"$NOWHERE/a.sock\"", "$NOWHERE, which is not set"),
             ("initialize_from = \"x\"", "has no \"x\""),
         ] {

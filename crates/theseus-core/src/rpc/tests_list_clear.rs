@@ -15,7 +15,7 @@ use crate::approval::{Answerer, Refusal, Surface};
 use crate::provider::{FakeProvider, ProviderError, Scripted};
 use crate::rpc::Parts;
 use crate::test_support::{ledger_rows_2k as rows, turn, until};
-use crate::tests_tasks::{answers_a_call, arranged, first_user, last_user, rig, Rig, ASK};
+use crate::tests_tasks::{answers_a_call, arranged, exec, first_user, last_user, rig, Rig, ASK};
 use crate::Core;
 
 fn cli() -> Answerer {
@@ -558,6 +558,13 @@ async fn an_ended_panel_is_not_cleared_by_halves() {
     };
     let no = both();
     assert!(no.cleared.is_empty() && no.refused.len() == 2, "{no:?}");
-    r.core.dismiss_failure(&bad.id, &cli()).unwrap();
+    // Dismissed as one too, by the panel's own id: a stranger's word does nothing, and a second one finds nothing left.
+    let dismiss = |who: Answerer| r.core.dismiss_panel("pnl_1", &who);
+    assert!(dismiss(crate::test_support::stranger()).is_err());
+    assert!(exec(&r.core, &bad.id).dismissal().is_none());
+    dismiss(cli()).unwrap();
+    assert!(exec(&r.core, &bad.id).dismissal().is_some());
+    let again = dismiss(cli()).unwrap_err().to_string();
+    assert!(again.contains("still asks for you"), "{again}");
     assert_eq!(both().cleared.len(), 2);
 }

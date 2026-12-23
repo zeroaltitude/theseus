@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 use theseus_kernel::{ExecState, Execution};
-use theseus_protocol::work::card::{asked_of, left_of, outcome_of, Changed, TaskCard};
+use theseus_protocol::work::card::{asked_of, changed_of, left_of, outcome_of, Changed, TaskCard};
 use theseus_tools::ToolClass;
 
 use crate::node::{Body, Node, ResultStatus};
@@ -55,6 +55,10 @@ impl Core {
             outcome: self.outcome(e, report.as_deref()),
             left: report.as_deref().and_then(left_of),
             changed: self.changed(e, &nodes).words(),
+            after_review: report.as_deref().and_then(changed_of).filter(|_| {
+                let part = crate::task_panel::part_of(&self.store, &e.session_id);
+                part.is_some_and(|p| p.round > 1 && p.check_of.is_none())
+            }),
         }
     }
 
@@ -161,17 +165,7 @@ impl Core {
 
 /// `Passed the review`, or `Did not pass: a crash loses the set`.
 fn verdict_words(pass: bool, line: &str) -> String {
-    let rest = line
-        .get(crate::task_panel::VERDICT.len()..)
-        .unwrap_or_default()
-        .trim_start_matches(['*', '`', ' ']);
-    let said = (rest.split_once([',', ':', '.', ';', ' ']))
-        .map(|(_, r)| {
-            r.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' '])
-                .trim()
-        })
-        .filter(|r| !r.is_empty())
-        .and_then(asked_of);
+    let said = crate::task_panel::finding_of(line);
     match (
         pass,
         line.to_ascii_uppercase()

@@ -75,7 +75,6 @@ pub struct ImportSyncPlan {
     /// `[judge] learning_hour`: the timer fires at it, at [`SYNC_MINUTE`].
     pub learning_hour: u8,
     /// Sessions the last run's people step left for this one.
-    #[cfg_attr(test, ts(type = "number"))]
     pub people_todo: u64,
 }
 
@@ -84,22 +83,16 @@ pub struct ImportSyncPlan {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportSyncRecord {
     /// When the run began, unix ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub started_ms: u64,
     /// The exporter's new cursor, written only when the run did not fail.
     #[cfg_attr(test, ts(type = "unknown"))]
     pub cursor: Option<Value>,
     /// Episodes read from the stores, and their messages.
-    #[cfg_attr(test, ts(type = "number"))]
     pub episodes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub messages: u64,
     /// What `import.episodes` said, summed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub imported: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub appended: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub skipped: u64,
     pub rejected: Vec<ImportRejected>,
     /// The sessions the run created or appended to.
@@ -120,21 +113,15 @@ pub struct SyncPeople {
     /// Tags whose people were made from the stored records (no model call).
     pub tags: Vec<String>,
     /// People declared, and sessions joined, by those.
-    #[cfg_attr(test, ts(type = "number"))]
     pub declared: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub joined: u64,
     /// Sessions whose new messages were read for people, the candidates found,
     /// and those Jev judged.
-    #[cfg_attr(test, ts(type = "number"))]
     pub swept: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub candidates: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub judged: u64,
     pub spent_usd: f64,
     /// Sessions left for the next run, and why.
-    #[cfg_attr(test, ts(type = "number"))]
     pub left: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -146,21 +133,15 @@ pub struct SyncPeople {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HealthSync {
     /// When the last run ended, unix ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions_new: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions_appended: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub messages: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub rejected: u64,
     /// The people step's spend, in dollars.
     pub people_usd: f64,
     /// When the next run is due, unix ms: the next [`SYNC_MINUTE`] past
     /// `[judge] learning_hour`.
-    #[cfg_attr(test, ts(type = "number"))]
     pub next_ms: u64,
     /// Why the last run failed, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,7 +164,6 @@ pub struct ImportSyncStarted {
     /// quietly dropped, and never that it was queued.
     pub started: bool,
     /// When the run that is going started, unix ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// What the thread is told now, rendered: the first of the two messages a
     /// request gets. The second, what it imported, comes when the run ends.

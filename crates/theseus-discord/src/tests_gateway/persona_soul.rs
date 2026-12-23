@@ -11,7 +11,7 @@ use theseus_protocol::PersonaAddParams;
 use theseus_sim::fake_discord::commands::Sender;
 use theseus_sim::fake_discord::Modal;
 
-use super::{bindings, guild, Rig, ANA, ANA_DM, LAB};
+use super::{bindings, guild, told, Rig, ANA, ANA_DM, LAB};
 
 fn cli() -> Answerer {
     Answerer {
@@ -95,14 +95,10 @@ async fn the_modals_text_becomes_the_soul_and_the_persona_goes_live() {
             fields: &fields,
         })
         .unwrap();
-    r.until("ana is told no", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(from_lab.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("🔐 Your soul did not count"))
-        })
-    })
+    r.until(
+        "ana is told no",
+        told(&r, &from_lab, "🔐 Your soul did not count"),
+    )
     .await;
     assert!(!r.core.personas().is_live("pilot"));
     assert!(r.ledger("persona.soul").is_empty());
@@ -124,14 +120,10 @@ async fn the_modals_text_becomes_the_soul_and_the_persona_goes_live() {
         .unwrap();
     r.until("the soul", || !r.ledger("persona.soul").is_empty())
         .await;
-    r.until("ana is told", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(from_dm.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("✅ **pilot** has its soul"))
-        })
-    })
+    r.until(
+        "ana is told",
+        told(&r, &from_dm, "✅ **pilot** has its soul"),
+    )
     .await;
     let book = r.core.personas();
     assert!(book.is_live("pilot"));
@@ -156,14 +148,7 @@ async fn decline_retires_the_persona() {
         .find(|m| card_of(m, "scout"))
         .unwrap();
     let pressed = r.press(&card.id, "Decline", (ANA, "ana"));
-    r.until("ana is told", || {
-        r.fake.replies().iter().any(|x| {
-            x.interaction.as_deref() == Some(pressed.as_str())
-                && x.content
-                    .as_deref()
-                    .is_some_and(|c| c.starts_with("↩️ Declined"))
-        })
-    })
-    .await;
+    r.until("ana is told", told(&r, &pressed, "↩️ Declined"))
+        .await;
     assert!(!r.core.personas().exists("scout"));
 }

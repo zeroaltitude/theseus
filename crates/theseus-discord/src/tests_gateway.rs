@@ -51,6 +51,18 @@ fn guild(open_lab: bool) -> Guild {
     }
 }
 
+/// What the presser alone was told, once it starts with `start`.
+fn told(r: &Rig, pressed: &str, start: &str) -> impl Fn() -> bool {
+    let fake = r.fake.clone();
+    let (pressed, start) = (pressed.to_string(), start.to_string());
+    move || {
+        fake.replies().iter().any(|x| {
+            x.interaction.as_deref() == Some(pressed.as_str())
+                && x.content.as_deref().is_some_and(|c| c.starts_with(&start))
+        })
+    }
+}
+
 pub(crate) struct Rig {
     pub(crate) dir: tempfile::TempDir,
     pub(crate) fake: Arc<FakeDiscord>,

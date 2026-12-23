@@ -117,7 +117,6 @@ pub struct StandingRecord {
     /// What it says. Empty in a revoke.
     pub text: String,
     pub scope: StandingScope,
-    #[cfg_attr(test, ts(type = "number"))]
     pub since_ms: u64,
     /// When it lapses by itself; none holds until revoked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,15 +139,12 @@ pub struct StandingInfo {
     pub state: String,
     /// Compilations of its scope since it began, from the manifests, and how
     /// many of them did not list it.
-    #[cfg_attr(test, ts(type = "number"))]
     pub compiles: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub missing: u64,
     /// Times in the last seven days the owner said it again (a message
     /// the directive pack matched to this record): a non-zero week means the
     /// record's wording or its delivery failed.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub repeats: u64,
     /// How it came to be: `capture` when the directive pack kept it from the
     /// owner's words (then `source` names the node), else empty.
@@ -185,9 +181,7 @@ pub struct StandingListResult {
     pub records: Vec<StandingInfo>,
     /// The compilations of the live records' scopes since each began (each
     /// counted once), and the (record, compilation) pairs that lacked it.
-    #[cfg_attr(test, ts(type = "number"))]
     pub compiles: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub missing: u64,
     /// The asks still open: things the directive pack heard and was not sure
     /// enough of to keep (or an order, which it never keeps unasked).
@@ -212,7 +206,6 @@ pub struct StandingAsk {
     pub why: String,
     /// The node the words came from.
     pub node: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
 }
 

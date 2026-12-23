@@ -39,6 +39,10 @@ pub fn lsp_line(servers: &[LspServerStatus]) -> String {
                     s.why.as_deref().unwrap_or("its server did not start")
                 ),
                 "loading" => format!("still loading, up since {}", clock(s.since_ms)),
+                "resting" => format!(
+                    "resting since {}: its next answer is slow",
+                    clock(s.since_ms)
+                ),
                 "dropped" => "its connection ended; the next call connects once more".into(),
                 state => format!("{state}, up since {}", clock(s.since_ms)),
             }];
@@ -93,6 +97,7 @@ mod tests {
         let line = lsp_line(&[
             up,
             server("py", "loading"),
+            server("sh", "resting"),
             server("ts", "absent"),
             server("go", "not asked"),
             server("c", "dropped"),
@@ -104,6 +109,11 @@ mod tests {
         assert!(line.contains("pid 4242, 4"), "{line}");
         assert!(
             line.contains("3 requests, 2 edit results with its errors, this worktree has no .venv of its own)"),
+            "{line}"
+        );
+        assert!(
+            line.contains("sh on /p/sh (resting since ")
+                && line.contains(": its next answer is slow)"),
             "{line}"
         );
         assert!(

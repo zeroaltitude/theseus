@@ -165,6 +165,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
         .chain(working.iter().rev().take(cw).map(|v| ("⚙️", v)))
         .chain(done.iter().take(cd).map(|v| ("✅", v)))
         .map(|(m, v)| (format!("{m} {}", title_of(v)), v.id.clone()))
+        .chain(super::panel_card::choices(p.panels))
         .take(MAX_CHOICES)
         .collect();
     if !options.is_empty() {

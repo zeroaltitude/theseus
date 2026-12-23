@@ -1,9 +1,9 @@
-◐ Regatta prep  s_conv
-  ● Paint log                                                    1:00  asks: write regatta/paint-log.md (37 B)                       2a329e
-    theseus answer 2a329e approve · theseus answer 2a329e decline --note …
-  ✗ Rigging check                                                5:00  failed: the provider refused the request (400)                0f1e2d
-    theseus retry 0f1e2d · theseus dismiss 0f1e2d
-  ◐ Buoy survey                                                  3:20  job 2:14 › leg 5: 4.5 fathoms · step 5 of 9 · sounding the …  5a877c
-  ◐ Tide tables with the long name of a very thorough analysis   0:31  model 0:31                                                    77c0de
-  ✓ Weather brief                                                5:00  Fair winds Saturday, gusts to 18 knots                        beef01
+◐ ❝ Regatta prep  s_conv
+  ● ▷ Paint log                                                    1:00  asks: write regatta/paint-log.md (37 B)                       2a329e
+      theseus answer 2a329e approve · theseus answer 2a329e decline --note …
+  ✗ ▷ Rigging check                                                5:00  failed: the provider refused the request (400)                0f1e2d
+      theseus retry 0f1e2d · theseus dismiss 0f1e2d
+  ◐ ▷ Buoy survey                                                  3:20  job 2:14 › leg 5: 4.5 fathoms · step 5 of 9 · sounding the …  5a877c
+  ◐ ▷ Tide tables with the long name of a very thorough analysis   0:31  model 0:31                                                    77c0de
+  ✓ ▷ Weather brief                                                5:00  Fair winds Saturday, gusts to 18 knots                        beef01
 1 needs you · 2 working · 1 failed · 1 done

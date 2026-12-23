@@ -29,7 +29,6 @@ pub const EPISODE_FORMAT: u64 = 1;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportLine {
-    #[cfg_attr(test, ts(type = "number"))]
     pub line: u64,
     pub text: String,
 }
@@ -75,7 +74,6 @@ pub struct NotesWrite {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportRejected {
-    #[cfg_attr(test, ts(type = "number"))]
     pub line: u64,
     /// The episode's id, when the line read far enough to name one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,13 +87,10 @@ pub struct ImportRejected {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportEpisodesResult {
     /// Lines read that were not blank.
-    #[cfg_attr(test, ts(type = "number"))]
     pub read: u64,
     /// Episodes written as new imported sessions.
-    #[cfg_attr(test, ts(type = "number"))]
     pub imported: u64,
     /// Episodes imported before, with the same hash.
-    #[cfg_attr(test, ts(type = "number"))]
     pub skipped: u64,
     /// The sessions this batch created or appended to (theseus-pjmj7): what a
     /// sync passes on to its people step.
@@ -110,10 +105,8 @@ pub struct ImportEpisodesResult {
     /// with another hash.
     pub rejected: Vec<ImportRejected>,
     /// The nodes written: messages and summaries.
-    #[cfg_attr(test, ts(type = "number"))]
     pub nodes: u64,
     /// The frames written: one per batch.
-    #[cfg_attr(test, ts(type = "number"))]
     pub frames: u64,
     pub ms: f64,
 }
@@ -139,12 +132,9 @@ pub struct ImportEraseParams {
 pub struct ImportEraseResult {
     pub tag: String,
     /// Sessions tombstoned now (an erased one is not counted again).
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// Their nodes, each written again with an erasure marker.
-    #[cfg_attr(test, ts(type = "number"))]
     pub nodes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub frames: u64,
     /// What the index did: `forgot 120 nodes`, or why it was not asked and
     /// that its follower drops them as it reads the markers.
@@ -153,17 +143,14 @@ pub struct ImportEraseResult {
     /// The erased sessions' topic memberships taken away (theseus-anh3):
     /// the sessions whose lists were emptied.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub memberships: u64,
     /// The topics the tag's `import.topics` made that nothing else uses,
     /// taken away.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub topics: u64,
     /// The people the tag's `import.people` made that nothing else uses,
     /// taken away (theseus-wy7y).
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub people: u64,
 }
 
@@ -200,16 +187,11 @@ pub struct PeopleProposeReport {
     /// The tag's live imported sessions, and of those: done by an earlier
     /// run (before the tag's mark), skipped for no human-facing text, and
     /// read by this run (or, dry, that a run would read).
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub done_before: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub no_text: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub read: u64,
     /// The extractor's input, estimated, over the sessions read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     /// The extractor's profile and model.
     pub profile: String,
@@ -222,18 +204,13 @@ pub struct PeopleProposeReport {
     /// Candidates the extractor returned, those excluded before any call
     /// (the owner, personas, agents, `[people] not_people`, a rejected or
     /// held name), and Jev's judgments asked.
-    #[cfg_attr(test, ts(type = "number"))]
     pub candidates: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub excluded: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub judged: u64,
     /// Extractions that failed (each booked at its reservation).
-    #[cfg_attr(test, ts(type = "number"))]
     pub failed: u64,
     /// Sessions left after a stop (the cap, or the daemon's), and how to go
     /// on from the tag's mark.
-    #[cfg_attr(test, ts(type = "number"))]
     pub left: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -247,32 +224,23 @@ pub struct ImportPeopleResult {
     pub tag: String,
     pub dry_run: bool,
     /// Live imported sessions read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// Distinct people found, and of those, the ones held already (by an
     /// exact handle, or made by this tag's run before) and the ones made.
-    #[cfg_attr(test, ts(type = "number"))]
     pub people: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub held: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub made: u64,
     /// Sessions whose person list was written, and the memberships of
     /// origin `import` they hold.
-    #[cfg_attr(test, ts(type = "number"))]
     pub joined: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub memberships: u64,
     /// Sessions with more people than a list keeps: the most active ones
     /// were taken.
-    #[cfg_attr(test, ts(type = "number"))]
     pub capped: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub frames: u64,
     /// Distinct authors and DM parties the exclusions left out (the owner,
     /// his agents, the house's names, a bot's or a UI's: theseus-0p1r).
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub excluded: u64,
     pub ms: f64,
     /// `propose`'s report, in place of the counts above.
@@ -299,32 +267,23 @@ pub struct ImportTopicsParams {
 pub struct ImportTopicsResult {
     pub tag: String,
     /// The tag's sessions read (an erased one is passed over).
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// The distinct labels they carry, and the topics those make: one for
     /// each label and each prefix of one.
-    #[cfg_attr(test, ts(type = "number"))]
     pub labels: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub topics: u64,
     /// Topics declared now (the rest were held already).
-    #[cfg_attr(test, ts(type = "number"))]
     pub made: u64,
     /// Sessions whose topic list was written now (the rest held it already).
-    #[cfg_attr(test, ts(type = "number"))]
     pub joined: u64,
     /// The tag's sessions' memberships from the import, after the run.
-    #[cfg_attr(test, ts(type = "number"))]
     pub memberships: u64,
     /// Sessions with more topics than the kind allows one: the first ones in
     /// the pipeline's order were taken, the rest stay labels.
-    #[cfg_attr(test, ts(type = "number"))]
     pub capped: u64,
     /// Labels no topic can be made of (an empty part, deeper than the tree
     /// nests), left as labels.
-    #[cfg_attr(test, ts(type = "number"))]
     pub unplaced: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub frames: u64,
     pub ms: f64,
 }
@@ -335,11 +294,8 @@ pub struct ImportTopicsResult {
 pub struct ImportTagInfo {
     pub tag: String,
     /// Imported sessions, erased ones included.
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub nodes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub erased: u64,
     /// Sessions by source (`openclaw-store`, `wiki`).
     #[cfg_attr(test, ts(type = "Record<string, number>"))]
@@ -352,7 +308,6 @@ pub struct ImportTagInfo {
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub last_ms: Option<u64>,
     /// When its last batch was written (unix ms).
-    #[cfg_attr(test, ts(type = "number"))]
     pub updated_ms: u64,
 }
 
@@ -375,10 +330,8 @@ pub struct ImportListResult {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HealthImported {
     /// Imported sessions still held: the tags' sessions less their erased.
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     /// Imported sessions an `import.erase` tombstoned. Their keys remain.
-    #[cfg_attr(test, ts(type = "number"))]
     pub erased: u64,
     /// The OpenClaw sync's last run (theseus-pjmj7), when one has run or the
     /// config names a store: absent otherwise.
@@ -472,9 +425,7 @@ pub struct ImportedEpisode {
     #[cfg_attr(test, ts(optional))]
     pub place_name: Option<String>,
     /// Its span (unix ms): the as-of time.
-    #[cfg_attr(test, ts(type = "number"))]
     pub start_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub end_ms: u64,
     /// `personal`, `company-confidential`, `partner-confidential`, `public`.
     pub sensitivity: String,
@@ -507,9 +458,7 @@ pub struct ImportedEpisode {
     pub erased: bool,
     /// The episode file it was read from, as the client named it, and its line.
     pub file: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub line: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub imported_at_ms: u64,
     /// With `summaries`: the summary's text, and how many messages it cites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -525,7 +474,6 @@ pub struct ImportedEpisode {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportFacet {
     pub value: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub count: u64,
 }
 
@@ -552,12 +500,9 @@ pub struct ImportFacets {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ImportSessionsResult {
     /// The episodes every filter keeps.
-    #[cfg_attr(test, ts(type = "number"))]
     pub total: u64,
     /// Every imported episode held (erased ones too).
-    #[cfg_attr(test, ts(type = "number"))]
     pub all: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub offset: u64,
     pub episodes: Vec<ImportedEpisode>,
     pub facets: ImportFacets,

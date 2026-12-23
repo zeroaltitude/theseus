@@ -6,7 +6,8 @@
 //! heading, in the order they run (`work::panel`, issue 156). Pure: the caller passes the views, the time and the
 //! width, so the same rows are drawn by the CLI, by the chat, and by a test.
 //!
-//! Marks: `●` needs you, `◐` works, `✗` failed, `✓` done, `○` anything else.
+//! Marks: `●` needs you, `◐` works, `✗` failed, `✓` done, `○` anything else. After the mark, the sign of what it is, by the
+//! one table of kinds every surface reads (`work::kinds`, issue 158).
 //! A column that does not fit gives way in this order: the titles are cut
 //! (down to a floor), then the activity.
 //!
@@ -17,11 +18,14 @@
 use std::collections::HashMap;
 
 use theseus_protocol::notices::name_of;
-use theseus_protocol::term::words::clip;
+use theseus_protocol::term::words::{clip, clip_before};
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::panel;
 use theseus_protocol::work::progress_line::{aged_said, cost_part, progress_rest, step_words};
 use theseus_protocol::work::{DoingKind, Question, QuestionKind, WorkKind, WorkState, WorkView};
 use theseus_protocol::Level;
+
+use unicode_width::UnicodeWidthStr;
 
 use super::time::fmt_starts;
 use super::{Line, Tag};
@@ -407,6 +411,9 @@ impl<'a> Row<'a> {
     }
 }
 
+/// Before the id a panel's heading ends with: a narrow terminal cuts what is before it.
+const ID_AT: char = '\u{1f}';
+
 /// A line of the tree: a view's, a conversation's (a header), or a panel's heading.
 enum Item<'a> {
     Row(Row<'a>),
@@ -486,8 +493,12 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
     for item in &all {
         let (row, header) = match item {
             Item::Panel(indent, tag, text) => {
-                let line = format!("{}{text}", " ".repeat(*indent));
-                out.push(Line::new(*tag, clip(&line, width)));
+                let pad = " ".repeat(*indent);
+                let line = match text.rsplit_once(ID_AT) {
+                    Some((said, id)) => clip_before(&format!("{pad}{said}"), id, width),
+                    None => clip(&format!("{pad}{text}"), width),
+                };
+                out.push(Line::new(*tag, line));
                 continue;
             }
             Item::Row(r) => (r, false),
@@ -495,7 +506,7 @@ pub fn tree(views: &[WorkView], now_ms: u64, width: usize, more: u64) -> Vec<Lin
         };
         let Some(cell) = cells.next() else { break };
         out.push(layout.line(row, cell, header));
-        let pad = " ".repeat(Layout::prefix(row));
+        let pad = " ".repeat(Layout::prefix(row, layout.sign_w));
         let room = width.saturating_sub(pad.len());
         if let Some(q) = row.asks {
             out.push(Line::new(
@@ -543,9 +554,25 @@ fn push_tasks<'a>(
             panel::GroupState::Waiting => Tag::Plain,
             panel::GroupState::Ended => Tag::Dim,
         };
-        out.push(Item::Panel(depth * 2, tag, g.heading()));
+        // Its id last, for `theseus panel ID`, and the command that dismisses its failures as one.
+        let id = short_id(&g.id);
+        out.push(Item::Panel(
+            depth * 2,
+            tag,
+            format!("{}{ID_AT}{id}", g.heading()),
+        ));
+        if g.failures() > 1 {
+            let all = format!(
+                "theseus dismiss {id} (its {} failures as one)",
+                g.failures()
+            );
+            out.push(Item::Panel(depth * 2 + 2, Tag::Dim, all));
+        }
         if g.folds() {
             continue;
+        }
+        for r in g.rounds_told() {
+            out.push(Item::Panel(depth * 2 + 2, Tag::Dim, r.line()));
         }
         for r in &g.roles {
             let mut lead = panel::named(r.newest).0;
@@ -599,8 +626,15 @@ impl Cells {
     }
 }
 
+/// The sign of what a row is (`work::kinds`), and nothing for a thing that has none.
+fn sign_of(v: &WorkView) -> &'static str {
+    Kind::of(v).map_or("", Kind::sign)
+}
+
 /// The columns, fitted once for all rows.
 struct Layout {
+    /// The signs' column: one, unless a row's sign takes two.
+    sign_w: usize,
     title_w: usize,
     elapsed_w: usize,
     activity_w: usize,
@@ -612,7 +646,11 @@ impl Layout {
         let elapsed_w = widest(&|c| c.elapsed.chars().count());
         let mut title_w = widest(&|c| c.title.chars().count());
         let mut activity_w = widest(&|c| c.activity.chars().count()).min(ACTIVITY_MAX);
-        let prefix = rows.iter().map(|r| Self::prefix(r)).max().unwrap_or(2);
+        let sign_w = rows.iter().map(|r| sign_of(r.v).width()).max().unwrap_or(1);
+        let prefix = (rows.iter())
+            .map(|r| Self::prefix(r, sign_w))
+            .max()
+            .unwrap_or(2);
         // title, two spaces, elapsed, two spaces, activity, two spaces, id.
         let room = width.saturating_sub(prefix + 2 + elapsed_w + 2 + 2 + 6);
         if title_w + activity_w > room {
@@ -626,20 +664,23 @@ impl Layout {
                 .max(ACTIVITY_FLOOR.min(activity_w));
         }
         Layout {
+            sign_w,
             title_w,
             elapsed_w,
             activity_w,
         }
     }
 
-    /// The columns before the title: the indent and the mark.
-    fn prefix(r: &Row) -> usize {
-        r.indent + 2
+    /// The columns before the title: the indent, the mark and the sign of what it is.
+    fn prefix(r: &Row, sign_w: usize) -> usize {
+        r.indent + 2 + sign_w + 1
     }
 
     fn line(&self, r: &Row, c: &Cells, header: bool) -> Line {
         let lead = " ".repeat(r.indent);
-        let mark = mark(r.v, r.asks.is_some());
+        let sign = sign_of(r.v);
+        let pad = " ".repeat(self.sign_w.saturating_sub(sign.width()));
+        let mark = format!("{} {sign}{pad}", mark(r.v, r.asks.is_some()));
         let title = clip(&c.title, self.title_w);
         let text = if header {
             // A conversation: its title, then how many of its tasks need

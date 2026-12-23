@@ -83,10 +83,8 @@ pub struct PackInfo {
 pub struct PackModeRow {
     /// Where the row landed, and when: the record's, not in the row's data.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub position: u64,
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_unix_ms: u64,
     /// `loop.v1`.
     pub pack: String,
@@ -144,9 +142,7 @@ pub struct PackModeRow {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HoldoutBounds {
-    #[cfg_attr(test, ts(type = "number"))]
     pub start_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub end_ms: u64,
 }
 

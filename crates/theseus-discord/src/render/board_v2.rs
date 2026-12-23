@@ -26,12 +26,14 @@
 //! longest waiting first, the working and done lists their newest.
 
 use serde_json::Value;
+use theseus_protocol::work::kinds::Kind;
 use theseus_protocol::work::panel;
 use theseus_protocol::work::progress_line::progress_rest;
 use theseus_protocol::work::{QuestionKind, WorkState, WorkView};
 
 use super::clip;
 use super::horizon::{self, FutureParts};
+use super::panel_card::{self, role_line};
 use super::v2::{button, container, row, section, select, separator, text, validate, Look};
 use crate::runtime::emoji::state;
 
@@ -216,7 +218,7 @@ pub(super) fn id_of(v: &WorkView) -> String {
 }
 
 /// What a working task does now, and since when.
-fn doing_bits(v: &WorkView, now_ms: u64) -> Vec<String> {
+pub(super) fn doing_bits(v: &WorkView, now_ms: u64) -> Vec<String> {
     let mut bits = Vec::new();
     if v.paused {
         bits.push("paused".into());
@@ -281,35 +283,11 @@ pub(super) fn done_line(v: &WorkView, link: &str) -> String {
 }
 
 /// The panels, each a heading and its roles in the order they run, at most `cap` lines in all; one that ended and asks
-/// for nothing is its heading alone. A role that waits for the owner is never among the lines left out: the board's own
+/// for nothing is its heading alone, and the select opens it (`panel_card`). A role that waits for the owner is never among the lines left out: the board's own
 /// `Needs you` holds it too.
 pub(crate) fn panel_lines(panels: &[WorkView], now_ms: u64, cap: usize) -> Vec<String> {
     let mut out = Vec::new();
     for g in panel::groups(panels) {
-        let line = |v: &WorkView| {
-            let (mark, said) = match v.state {
-                _ if panel::needs(v) => (state(WorkState::NeedsYou), vec!["needs you".to_string()]),
-                s if s.working() && v.paused => ("⏸️".into(), vec!["paused".into()]),
-                s if s.working() => (state(WorkState::Running), doing_bits(v, now_ms)),
-                WorkState::Done => {
-                    let what = v
-                        .card
-                        .as_ref()
-                        .map(|c| clip(&c.outcome.replace('\n', " "), 90));
-                    (
-                        state(WorkState::Done),
-                        vec![what.unwrap_or_else(|| "reported".into())],
-                    )
-                }
-                s => (state(s), vec![clip(&v.attention.label, 90)]),
-            };
-            format!(
-                "{mark} **{}** · {}{}",
-                panel::named(v).0,
-                said.join(" · "),
-                id_of(v)
-            )
-        };
         out.push(format!(
             "**{}**",
             clip(&g.heading().replace('\n', " "), 200)
@@ -317,14 +295,15 @@ pub(crate) fn panel_lines(panels: &[WorkView], now_ms: u64, cap: usize) -> Vec<S
         if g.folds() {
             continue;
         }
+        out.extend(panel_card::board_rounds(&g));
         for r in &g.roles {
             let earlier = match r.earlier.len() {
                 0 => String::new(),
                 1 => " · 1 earlier round".into(),
                 n => format!(" · {n} earlier rounds"),
             };
-            out.push(line(r.newest) + &earlier);
-            out.extend(r.in_sight.iter().map(|v| line(v)));
+            out.push(role_line(r.newest, now_ms) + &earlier);
+            out.extend(r.in_sight.iter().map(|v| role_line(v, now_ms)));
         }
     }
     if out.len() > cap {
@@ -376,11 +355,7 @@ fn picks(p: &Parts<'_>, [cn, cw, cd]: [usize; 3]) -> Vec<(String, String)> {
                 .take(cw)
                 .map(|v| (format!("⚙️ {}", title_of(v)), v.id.clone())),
         )
-        .chain(
-            (p.panels.iter())
-                .filter(|v| v.panel.is_some() && !panel::needs(v))
-                .map(|v| (format!("⧉ {}", title_of(v)), v.id.clone())),
-        )
+        .chain(panel_card::choices(p.panels))
         .chain(
             p.done
                 .iter()
@@ -531,7 +506,7 @@ fn future_parts(inner: &mut Vec<Value>, f: &FutureParts, now_ms: u64, caps: [usi
     }
     if !f.routines.is_empty() && cr > 0 {
         inner.push(separator());
-        inner.push(text("**🔁 Routines**"));
+        inner.push(text(horizon::heading(Kind::Routine)));
         for r in f.routines.iter().take(cr) {
             inner.push(text(horizon::routine_line(
                 r,

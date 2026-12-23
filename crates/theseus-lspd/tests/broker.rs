@@ -2,18 +2,20 @@
 //! what is tested, the client library where a real client's view is.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
 use theseus_lsp::client::Server;
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
-use theseus_lsp::{framing, jsonrpc, Client, Options};
+use theseus_lsp::{framing, jsonrpc, Client, Freshness, Options};
 use theseus_lspd::config::Config;
 use tokio::io::BufReader;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 
 /// A broker on a scratch root, its server the fake as `cfg` scripts it.
 struct Rig {
@@ -33,6 +35,35 @@ fn config(dir: &Path, more: &str) -> Config {
         dir.join("run/ledger.sock").display().to_string()
     );
     Config::parse("ledger", &text, &|_| None).unwrap()
+}
+
+/// The machine has `mib` available from now on.
+fn available(meminfo: &Path, mib: u64) {
+    let text = format!("MemTotal: 99999999 kB\nMemAvailable:   {} kB\n", mib * 1024);
+    std::fs::write(meminfo, text).unwrap();
+}
+
+/// A fake that says nothing until `gate` lets it: a server that is slow to start.
+fn held(cfg: FakeConfig, gate: Arc<Notify>) -> Server {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (r, w) = tokio::io::split(theirs);
+    tokio::spawn(async move {
+        gate.notified().await;
+        Fake::serve(cfg, r, w).await
+    });
+    let (r, w) = tokio::io::split(ours);
+    Server::pipes(r, w)
+}
+
+/// Until `is`, for ten seconds.
+async fn until(what: &str, mut is: impl FnMut() -> bool) {
+    for _ in 0..1000 {
+        if is() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("not in 10 s: {what}");
 }
 
 fn pipes(cfg: FakeConfig) -> Server {
@@ -64,6 +95,60 @@ impl Rig {
             stop: Some(stop),
             run,
         }
+    }
+
+    /// A broker whose file has the server rest as `rest` says, on a machine with what `free` (`/proc/meminfo`'s words) says is
+    /// available; each server started after the first is another fake. How many were started again is the last answer.
+    fn resting(fake: FakeConfig, rest: &str) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        let next = fake.clone();
+        Self::resting_with(rest, 1, pipes(fake), move || pipes(next.clone()))
+    }
+
+    /// [`Rig::resting`] with its first server and the maker of the next ones, and a server's grace in seconds.
+    fn resting_with(
+        rest: &str,
+        grace: u64,
+        first: Server,
+        mut next: impl FnMut() -> Server + Send + 'static,
+    ) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = config(dir.path(), &format!("[rest]\n{rest}"));
+        cfg.stop_grace = Duration::from_secs(grace);
+        let free = dir.path().join("meminfo");
+        cfg.rest.as_mut().unwrap().meminfo = free.clone();
+        available(&free, 1000);
+        let (root, socket) = (cfg.root.clone(), cfg.socket.clone());
+        let (stop, stopped) = oneshot::channel::<()>();
+        let started = Arc::new(AtomicUsize::new(0));
+        let n = started.clone();
+        let again: theseus_lspd::Again = Box::new(move || {
+            let server = next();
+            n.fetch_add(1, Ordering::SeqCst);
+            Ok(server)
+        });
+        let run = tokio::spawn(theseus_lspd::serve_again(cfg, first, Some(again), async {
+            let _ = stopped.await;
+        }));
+        let rig = Self {
+            dir,
+            root,
+            socket,
+            stop: Some(stop),
+            run,
+        };
+        (rig, free, started)
+    }
+
+    /// Until the server was started again `n` times.
+    async fn rested(&self, n: u64) -> Hello {
+        for _ in 0..400 {
+            let s = self.status().await;
+            if s.rests >= n {
+                return s;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("it did not rest {n} times in 10 s");
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -862,4 +947,242 @@ async fn r_watched(c: &Client) -> Vec<String> {
     all.iter()
         .map(|w| w[0].as_str().unwrap().to_string())
         .collect()
+}
+
+/// A server nobody asks is started again small (issue 159): its socket and its client stay, the client's open document is open in
+/// the new one as it was, and the status says it rests until a question comes.
+#[tokio::test]
+async fn an_idle_server_is_started_again_and_its_client_never_knows() {
+    let (r, _, started) = Rig::resting(FakeConfig::default(), "idle_secs = 1\n");
+    let f = r.write("a.fake", "def total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    raw.open(&f, 1, "def laid over\n").await;
+    let changed = json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [{ "text": "def newer\n" }] });
+    raw.tell("textDocument/didChange", changed).await;
+    let before = raw.ask(2, "fake/seen", Value::Null).await["result"].clone();
+    let version = before["versions"].as_array().unwrap().last().unwrap()[1].clone();
+    assert!(r.status().await.resting_since_ms.is_none());
+
+    let s = r.rested(1).await;
+    assert!(s.resting_since_ms.is_some() && s.ready);
+    assert!(!r.run.is_finished() && r.socket.exists());
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+
+    let seen = raw.ask(3, "fake/seen", Value::Null).await["result"].clone();
+    assert_eq!(
+        seen["requests"],
+        json!(["initialize", "fake/seen"]),
+        "another server"
+    );
+    assert_eq!(
+        seen["versions"],
+        json!([[uri, version]]),
+        "with the document open, at its version"
+    );
+    let hover =
+        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+    let said = raw.ask(4, "textDocument/hover", hover).await;
+    assert!(said.to_string().contains("newer"), "{said}");
+    let s = r.status().await;
+    assert!(s.resting_since_ms.is_none() && s.requests == 2, "{s:?}");
+}
+
+/// It rests once for each idle time, not over and over: one that nobody asked since has nothing to give back.
+#[tokio::test]
+async fn a_resting_server_is_left_alone() {
+    let (r, _, started) = Rig::resting(FakeConfig::default(), "idle_secs = 1\n");
+    r.up().await;
+    r.rested(1).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+}
+
+/// Memory nobody wants is left with the server, which stays warm; so is a small one.
+#[tokio::test]
+async fn it_rests_only_where_the_machine_is_short_and_the_server_has_grown() {
+    let (r, free, started) = Rig::resting(
+        FakeConfig::default(),
+        "idle_secs = 1\nkeep_free_mib = 5000\n",
+    );
+    available(&free, 6000);
+    r.up().await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0, "there is room");
+    available(&free, 4000);
+    r.rested(1).await;
+
+    let (r, _, started) = Rig::resting(FakeConfig::default(), "idle_secs = 1\nover_mib = 9000\n");
+    r.up().await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0, "it is small");
+}
+
+/// What is asked while the server is started again waits for the new one and is answered once (issue 159): here the new one
+/// says nothing until all of it was sent.
+#[tokio::test]
+async fn a_question_during_the_change_is_answered() {
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let (r, _, started) = Rig::resting_with(
+        "idle_secs = 1\n",
+        1,
+        pipes(FakeConfig::default()),
+        move || held(FakeConfig::default(), g.clone()),
+    );
+    let f = r.write("a.fake", "def total\nuse total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    let hover =
+        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    for id in [10, 11, 12] {
+        raw.send(jsonrpc::request(id, "textDocument/hover", hover.clone()))
+            .await;
+    }
+    raw.tell("$/cancelRequest", json!({ "id": 11 })).await;
+    let mut second = r.raw().await;
+    let refused = tokio::spawn({
+        let root = r.root.clone();
+        async move { second.initialize_refused(&root).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    gate.notify_one();
+    raw.send(jsonrpc::request(13, "textDocument/hover", hover))
+        .await;
+    let mut answers = Vec::new();
+    while !answers.iter().any(|(id, _)| *id == 13) {
+        let v = raw.next().await.expect("the client is kept");
+        if let (Some(id), None) = (v["id"].as_i64(), v.get("method")) {
+            answers.push((id, v.get("result").is_some()));
+        }
+    }
+    answers.sort_unstable();
+    // A cancelled one is answered too, as its answer or as cancelled.
+    let ids: Vec<i64> = answers.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, [10, 11, 12, 13], "each once");
+    assert!(
+        answers.iter().all(|(id, ok)| *id == 11 || *ok),
+        "{answers:?}"
+    );
+    assert_eq!(refused.await.unwrap()["error"]["code"], BUSY);
+}
+
+/// A broker told to stop while its old server has its grace leaves no server behind: that one is killed.
+#[tokio::test]
+async fn a_stop_during_the_change_leaves_no_server() {
+    let killed = Arc::new(AtomicBool::new(false));
+    let k = killed.clone();
+    let mut first = pipes(FakeConfig {
+        ignore_exit: true,
+        ..FakeConfig::default()
+    });
+    first.kill = Some(Box::new(move || k.store(true, Ordering::SeqCst)));
+    let (mut r, _, started) =
+        Rig::resting_with(
+            "idle_secs = 1\n",
+            60,
+            first,
+            || pipes(FakeConfig::default()),
+        );
+    r.up().await;
+    // Idle after a second, looked at four times in one: from here on it is in its grace, a minute of it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0);
+    assert!(!killed.load(Ordering::SeqCst));
+    let _ = r.stop.take().unwrap().send(());
+    let end = tokio::time::timeout(Duration::from_secs(10), &mut r.run).await;
+    end.expect("it does not wait the minute").unwrap().unwrap();
+    assert!(killed.load(Ordering::SeqCst));
+}
+
+/// What the last server pushed is no answer of the new one's: until that one has spoken, the client knows nothing of the file.
+#[tokio::test]
+async fn an_old_servers_errors_are_not_the_new_ones() {
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let (r, _, started) = Rig::resting_with(
+        "idle_secs = 1\n",
+        1,
+        pipes(FakeConfig::default()),
+        move || held(FakeConfig::default(), g.clone()),
+    );
+    let f = r.write("a.fake", "def total\nERROR one\n");
+    let c = r.client().await;
+    let d = c.diagnostics(&f, Duration::from_secs(20)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
+    // The new server is there and has said nothing; the client is told of it before its first word.
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    until("the client told", || c.broker().unwrap().rests == 1).await;
+    let d = c.diagnostics(&f, Duration::from_millis(300)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Stale, 0));
+    gate.notify_one();
+    let d = c.diagnostics(&f, Duration::from_secs(20)).await.unwrap();
+    assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
+}
+
+/// A client from before the broker could rest would take the last server's answers for the new one's: its server is left alone.
+#[tokio::test]
+async fn a_client_that_knows_no_rest_keeps_its_server() {
+    let (r, _, started) = Rig::resting(FakeConfig::default(), "idle_secs = 1\n");
+    let mut raw = r.raw().await;
+    let options = json!({ KEY: { "root": r.root } });
+    let params = json!({ "initializationOptions": options, "capabilities": {} });
+    raw.ask(1, "initialize", params).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(started.load(Ordering::SeqCst), 0);
+    raw.tell("exit", Value::Null).await;
+    assert!(raw.ended().await);
+    r.rested(1).await;
+}
+
+/// Once there is room again the broker asks the last question itself, once, and nobody gets the answer.
+#[tokio::test]
+async fn a_rested_server_is_warmed_once_when_there_is_room() {
+    let rest = "idle_secs = 1\nkeep_free_mib = 2000\nwarm_mib = 3000\n";
+    let (r, free, started) = Rig::resting(FakeConfig::default(), rest);
+    let f = r.write("a.fake", "def total\nuse total\n");
+    let (mut raw, _) = r.attached().await;
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let references = json!({
+        "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 },
+        "context": { "includeDeclaration": true },
+    });
+    raw.ask(2, "textDocument/references", references).await;
+    r.rested(1).await;
+    // Enough to keep, not enough to be warm in.
+    available(&free, 4000);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    available(&free, 6000);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let s = r.status().await;
+    assert!(
+        s.resting_since_ms.is_some(),
+        "nobody has asked it since: {s:?}"
+    );
+    let seen = raw.ask(3, "fake/seen", Value::Null).await["result"].clone();
+    let asked = json!(["initialize", "textDocument/references", "fake/seen"]);
+    assert_eq!(seen["requests"], asked, "once");
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+    // Short again, then room again, and no such question since: it rests and is not warmed a second time for nobody.
+    available(&free, 1000);
+    r.rested(2).await;
+    available(&free, 6000);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let seen = raw.ask(4, "fake/seen", Value::Null).await["result"].clone();
+    assert_eq!(seen["requests"], json!(["initialize", "fake/seen"]));
+}
+
+/// The client library takes the broker's word of its new server.
+#[tokio::test]
+async fn the_client_is_told_that_its_server_rests() {
+    let (r, _, _) = Rig::resting(FakeConfig::default(), "idle_secs = 1\n");
+    let c = r.client().await;
+    assert!(c.broker().unwrap().resting_since_ms.is_none());
+    r.rested(1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(c.broker().unwrap().resting_since_ms.is_some());
+    c.request("fake/seen", Value::Null).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(c.broker().unwrap().resting_since_ms.is_none());
 }

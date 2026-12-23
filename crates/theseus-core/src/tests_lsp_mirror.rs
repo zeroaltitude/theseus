@@ -331,7 +331,7 @@ async fn a_mirror_that_is_no_checkout_has_main_s_diagnostics_and_no_renames() {
         .unwrap();
     assert!(
         d.contains(&format!(
-            "{}: no diagnostics",
+            "{}: no errors in this file",
             mine.join("a.fake").display()
         )) && d.contains("where this file is the same"),
         "{d}"

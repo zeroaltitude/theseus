@@ -1,7 +1,8 @@
 //! A panel of tasks as one group in the list (issue 156): its heading, then its roles in the order they run, each named
 //! first, a role's earlier rounds behind one row under it, which enter opens and closes. The rule is
 //! `theseus_protocol::work::panel`'s; this turns its groups into rows. A panel that ended and asks for nothing is its
-//! heading alone: enter opens it and closes it again. `x` on the heading clears the group as one.
+//! heading alone: enter opens it and closes it again. `x` on the heading clears the group as one, `d` dismisses its failures
+//! as one, and under an open one a line for each round says what its review found and what that changed.
 //!
 //! Here too, whose a row is: `O` leaves out what an agent at the command line or Theseus itself started, but never a
 //! row that waits for the owner, nor what it hangs from.
@@ -25,6 +26,10 @@ pub struct Panel {
     pub state: GroupState,
     pub spent_usd: f64,
     pub roles: Vec<Line>,
+    /// Each round in a line: the reviews' verdicts, and what a later round changed.
+    pub rounds: Vec<String>,
+    /// The failures in it that still ask for him: `d` on its heading dismisses them as one.
+    pub failed: usize,
     /// Every task's session and execution, the earlier rounds with them.
     pub tasks: Vec<(String, String)>,
 }
@@ -115,7 +120,16 @@ impl Board {
                     && g.state != GroupState::Working
                     && tasks.iter().all(|(s, _)| cleared(s));
                 (!roles.is_empty() && !gone).then(|| Panel {
-                    words: format!("{} {} · {}", panel::MARK, g.title, g.standing()),
+                    // Its id last, for `theseus panel ID`.
+                    words: format!(
+                        "{} {} · {} · {}",
+                        panel::MARK,
+                        g.title,
+                        g.standing(),
+                        theseus_client::render::task_tree::short_id(&g.id)
+                    ),
+                    rounds: g.rounds_told().iter().map(panel::Round::line).collect(),
+                    failed: g.failures(),
                     state: g.state,
                     spent_usd: g.spent_usd,
                     roles,
@@ -172,7 +186,11 @@ impl Board {
             spent_usd: p.spent_usd,
             folded: 0,
             facts: None,
-            task: false,
+            kind: None,
+            under: match !p.folds() || self.open_panels.contains(&p.id) {
+                true => p.rounds.clone(),
+                false => Vec::new(),
+            },
         }
     }
 
@@ -213,7 +231,8 @@ impl Board {
             spent_usd: 0.0,
             folded: 0,
             facts: None,
-            task: false,
+            kind: None,
+            under: Vec::new(),
         })
     }
 

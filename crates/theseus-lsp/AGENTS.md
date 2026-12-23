@@ -78,7 +78,8 @@ the broker that holds them (`crates/theseus-lspd`). L3 hooks its diagnostics int
   analysis alone (by default that misses rustc's E0277 and E0425), and pushes `cargo check`'s errors, labelled with
   the document's version at the push, after a save, and once after its workspace loads. Hence its check token
   (above). Its check begins 60 to 80 ms after the save (a 50 ms debounce); a save during a check cancels it at once.
-  Don't turn on its experimental diagnostics to get rustc's errors by pull: false positives are their known cost.
+  Its experimental diagnostics give some of rustc's errors by pull. Their false ones are of two kinds on this repository
+  (E0277, E0282; issue 162 counted every file of a clean main), so the example service turns those two off.
 - A server may write a check's progress end before that check's push, in one turn of its loop. So after a check
   ends, a pull is asked again unless the first was sent after the end arrived: its answer comes after the push.
 - typescript-language-server waits forever on a project without `node_modules/typescript` unless

@@ -75,7 +75,8 @@ impl App {
             spent_usd,
             folded: 0,
             facts: None,
-            task: false,
+            kind: None,
+            under: Vec::new(),
         });
         out
     }

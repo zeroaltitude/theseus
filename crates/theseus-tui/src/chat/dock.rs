@@ -213,6 +213,11 @@ pub fn build(chat: &Chat) -> Dock {
     if let Some(p) = &chat.picker {
         return super::picker::dock(chat, p, &ctx);
     }
+    if let Some(p) = &chat.pane {
+        let mut live = turn_rows(chat, &ctx);
+        live.extend(tool_rows(chat, &ctx));
+        return super::panel_pane::dock(chat, p, &ctx, live);
+    }
     let mut rows: Vec<Line> = Vec::new();
     for provider in ABOVE_INPUT {
         rows.extend(provider(chat, &ctx));

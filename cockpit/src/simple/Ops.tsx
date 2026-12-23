@@ -28,7 +28,7 @@ import { rowFor } from '@/ops/sections'
 import { endOf, kindOfRow } from '@/ops/kindof'
 import { Answers } from '@/ops/Queue'
 import { Inspector } from '@/ops/Inspector'
-import { PanelGroupView } from '@/ops/TaskGroup'
+import { Families, PanelGroupView } from '@/ops/TaskGroup'
 import { othersRow, ownersRow } from '@/ops/board'
 import { reviewOf } from '@/ops/review'
 import { useOpsAct } from '@/ops/act'
@@ -268,7 +268,7 @@ export default function SimpleOps() {
             <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted('In flight', lines.flight)}>
               <Rows empty={ready ? 'Nothing is running.' : 'Reading the board…'}>
                 {live.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)}
-                <Family rows={[...flight, ...work.loose]} all={rows} now={now} sel={lit} onPick={pick} />
+                <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />} />
               </Rows>
             </Panel>
           </div>
@@ -299,39 +299,6 @@ function Reviewed({ r, groups }: { r: OpsRow; groups: Parameters<typeof reviewOf
   const { act, on, busy } = useOpsAct()
   const c = reviewOf(r, groups)
   return c && <ActBtn verb="reviewed" on={on} tone="ok" busy={busy === `${r.id}:reviewed`} onClick={() => act('reviewed', `${r.id}:reviewed`, c.method, c.params)} title="v: it leaves every list, here, in the terminal and on Discord">Reviewed</ActBtn>
-}
-
-/** Rows grouped under what started them: two or more tasks of one conversation or task stand under its name (issue 156). */
-function Family({ rows, all, now, sel, onPick }: { rows: readonly OpsRow[]; all: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void }) {
-  const row = (r: OpsRow) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} />
-  const parentOf = (r: OpsRow) => (r.kind === 'task' && r.parent ? rowFor(all, r.parent) : undefined)
-  const kids = new Map<string, OpsRow[]>()
-  for (const r of rows) { const p = parentOf(r); if (p) kids.set(p.id, [...(kids.get(p.id) ?? []), r]) }
-  const listed = new Set(rows.map((r) => r.id))
-  const under = (r: OpsRow) => { const p = parentOf(r); return p && (listed.has(p.id) || kids.get(p.id)!.length > 1) ? p : undefined }
-  const told = new Set<string>()
-  const draw = (r: OpsRow): ReactNode => {
-    if (told.has(r.id)) return null
-    told.add(r.id)
-    const mine = kids.get(r.id)
-    return mine ? <div key={r.id}>{row(r)}<div className="ml-4 border-l border-line pl-1" data-testid="family">{mine.map(draw)}</div></div> : row(r)
-  }
-  return (
-    <>
-      {rows.map((r) => {
-        const p = under(r)
-        if (!p) return draw(r)
-        if (listed.has(p.id) || told.has(`under:${p.id}`)) return null
-        told.add(`under:${p.id}`)
-        return (
-          <div key={`under:${p.id}`}>
-            <button type="button" onClick={() => onPick(p.id)} className="simple-eyebrow block w-full truncate px-3 pb-1 pt-2 text-left hover:underline" title="what started them">{fullName(p)}</button>
-            <div className="ml-4 border-l border-line pl-1" data-testid="family">{kids.get(p.id)!.map(draw)}</div>
-          </div>
-        )
-      })}
-    </>
-  )
 }
 
 /** A list's name with how many it holds (the counter's number); amber when that many wait on the owner. */

@@ -51,6 +51,13 @@ fn every_example_config_is_read() {
             assert_eq!(o["cachePriming"]["enable"], false);
             assert_eq!(c.section(Some("rust-analyzer")), *o);
             assert!(c.check_token.is_none(), "no check runs, so none is named");
+            // rustc's errors by its own analysis, but the two kinds it gets wrong here (issue 162, measured).
+            assert_eq!(o["diagnostics"]["experimental"]["enable"], true);
+            assert_eq!(o["diagnostics"]["disabled"], json!(["E0277", "E0282"]));
+            let rest = c.rest.as_ref().expect("it grows, so it rests (issue 159)");
+            assert_eq!(rest.idle_secs, 1800);
+            // What a release build of Theseus wants free, and a warm server beside it.
+            assert_eq!((rest.keep_free_mib, rest.warm_mib), (12_000, Some(5_500)));
         } else {
             assert!(!c.watch.is_empty(), "{}", c.name);
             assert_eq!(c.initialization_options, json!(null));

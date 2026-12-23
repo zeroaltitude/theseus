@@ -376,7 +376,6 @@ pub struct JudgeAuditResult {
     pub pack: String,
     pub profile: String,
     pub model: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub seed: u64,
     /// Answered judgments with no audit label, and those sampled.
     pub eligible: u32,
@@ -412,9 +411,7 @@ pub struct JudgeBackfillResult {
     /// `bkf_…`: the `judge.backfill` row's key.
     pub id: String,
     pub pack: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub since_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub until_ms: u64,
     /// How the run was pressed (issue 125): `terminal` (his own terminal or the web UI), or `press:<call>`, the
     /// tool call whose card he approved. A run before issue 125 holds the sha256 of the config it read its
@@ -596,7 +593,6 @@ pub struct JudgeProveResult {
     #[cfg_attr(test, ts(optional))]
     pub records: Option<String>,
     /// How long the build and the report took.
-    #[cfg_attr(test, ts(type = "number"))]
     pub elapsed_ms: u64,
 }
 

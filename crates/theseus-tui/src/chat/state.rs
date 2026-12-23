@@ -56,6 +56,8 @@ pub struct Cfg {
     /// `--task ID [--inspect]`: open a task's view, joined unless inspecting
     /// (theseus-rrkb7).
     pub task: Option<(String, bool)>,
+    /// Be the read-only pane of this panel, and no chat.
+    pub panel: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,6 +139,8 @@ pub enum Purpose {
     },
     /// `task.list` for the task picker's ended tasks, read once as it opens.
     PickerTasks,
+    /// `panel.show`, for the pane of one panel (`panel_pane.rs`).
+    Panel,
     /// A task dismissed or cleared from the chat: the words to say when it is done.
     TaskTidy(String),
 }
@@ -290,6 +294,8 @@ pub struct Chat {
     pub(super) view: Option<super::task_view::TaskView>,
     /// The task picker (ctrl-t).
     pub(super) task_picker: Option<super::task_picker::Picker>,
+    /// The pane of one panel: this whole screen is it, and it only reads.
+    pub(super) pane: Option<super::panel_pane::Pane>,
     /// What the replay of the conversation we came back to adds.
     pub(super) back: Option<super::task_view::Back>,
     /// What turns wrote before they called their tools (`planning.rs`).
@@ -308,6 +314,11 @@ pub(super) struct Banner {
 impl Chat {
     pub fn new(cfg: Cfg, now_ms: u64) -> Self {
         let editor = Editor::with_history(cfg.history.clone());
+        let pane = cfg.panel.clone().map(super::panel_pane::Pane::new);
+        let banner = Banner {
+            printed: pane.is_some(),
+            ..Banner::default()
+        };
         Self {
             cfg,
             width: 80,
@@ -350,7 +361,7 @@ impl Chat {
             unsent: Vec::new(),
             last_said: None,
             typist: Typist::default(),
-            banner: Banner::default(),
+            banner,
             picker: None,
             earlier: None,
             notice: None,
@@ -369,6 +380,7 @@ impl Chat {
             look_sent: (0, now_ms),
             view: None,
             task_picker: None,
+            pane,
             back: None,
             planning: super::planning::Planning::default(),
         }
@@ -411,9 +423,17 @@ impl Chat {
 
     // ---------------------------------------------------------- the start
 
+    /// Whether this screen is one panel's pane: no banner, no conversation, no input (`panel_pane.rs`).
+    pub fn is_pane(&self) -> bool {
+        self.pane.is_some()
+    }
+
     /// A connection is up: what to ask. Again after a reconnect, when the
     /// session is known, it only watches it again.
     pub fn connected(&mut self, now_ms: u64) -> Vec<Effect> {
+        if self.is_pane() {
+            return self.pane_connected(now_ms);
+        }
         self.now_ms = now_ms;
         // This daemon may serve another store, or a restored one: no look sent
         // before counts, and none goes before its digest has answered.
@@ -516,6 +536,7 @@ impl Chat {
         // countdown each second: nothing else wakes the chat for the board.
         at.extend(self.board.repaint_at);
         at.extend(self.view_repaint_at());
+        at.extend(self.pane_deadline());
         at.into_iter().min()
     }
 
@@ -586,6 +607,9 @@ impl Chat {
 
     /// A paste is one event, never keys: a pasted `q` or `y` is text.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        if self.is_pane() {
+            return Vec::new();
+        }
         if self.picker.is_some() {
             return self.picker_paste(text);
         }
@@ -604,6 +628,9 @@ impl Chat {
             return Vec::new();
         };
         self.last_input_ms = self.now_ms;
+        if self.is_pane() {
+            return self.pane_key(action);
+        }
         if self.picker.is_some() {
             return self.picker_key(action);
         }
@@ -761,6 +788,9 @@ impl Chat {
 
     /// Leave, saying the conversation goes on.
     pub fn leave(&mut self) -> Vec<Effect> {
+        if self.is_pane() {
+            return self.pane_leave();
+        }
         if !self.queued.is_empty() {
             self.say_plain(
                 Sty::Dim,

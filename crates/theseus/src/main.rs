@@ -69,6 +69,7 @@ mod own_file_cmd;
 mod owner_proof_cmd;
 mod packs;
 mod pages;
+mod panel_cmd;
 mod persona_cmd;
 mod policy_explain;
 mod postmortem;
@@ -609,6 +610,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<tasks_forecast::TasksCmd>,
     },
+    /// One panel in one read-only view that follows the role at work: its rounds, its roles, what each waits for. On a terminal
+    /// it stays open (`theseus-tui panel ID`: n and p for another role, l to follow again, h for every review in full, q to
+    /// leave); in a pipe, or with `--once`, it is printed. ID is the panel's, as `theseus tasks` shows it.
+    #[command(hide = true)]
+    Panel(panel_cmd::PanelArgs),
     /// Task: `task start BRIEF` starts a task from your word with no model turn: now,
     /// or `--at fri 9:00` / `--in-time 2h`, under your Home conversation or `--in SESSION`, with
     /// `--budget`, `--profile`, and `--quote-file` text it reads verbatim. Yours alone (refused
@@ -1520,7 +1526,7 @@ fn main() {
         std::process::exit(2);
     }
     // `theseus tui` and `theseus chat` connect nothing: they become `theseus-tui` (10f).
-    let result = match chat_cmd::exec_tui(&cli.cmd, &cli.socket, cli.spawn.is_some()) {
+    let result = match chat_cmd::exec_tui(&cli.cmd, &cli.socket, cli.spawn.is_some(), cli.json) {
         Some(r) => r,
         None => runtime.block_on(run_or_own(cli)),
     };
@@ -1722,6 +1728,7 @@ async fn run(cli: Cli) -> Result<()> {
         cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
             long_cmd(c, json, cmd).await
         }
+        Cmd::Panel(a) => panel_cmd::run(c, json, a).await,
         Cmd::Profile { cmd } => cmd::profile(c, json, cmd.unwrap_or(ProfileCmd::List)).await,
         l @ Cmd::Ledger { .. } => ledger_cmd(c, json, l).await,
         Cmd::Herdr { cmd } => herdr_sync::run(c, json, cmd, (!spawned).then(|| &*cli.socket)).await,

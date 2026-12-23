@@ -22,9 +22,9 @@ loginctl enable-linger "$USER"      # so user services start at boot, with nobod
 
 **The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
 the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.3.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
-well as Rust: views, a worktree's packages, no `npm install` of the server's own. A running Rust service may stay as it is;
-the Python and TypeScript ones and the hub want it). Compare `theseus-lspd --version` of a new build with the `version` a running one
+has a version of its own, now **1.4.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
+well as Rust: views, a worktree's packages, no `npm install` of the server's own; 1.4.0 has an idle server give its memory
+back, below, and an older one refuses a file that says `[rest]`). Compare `theseus-lspd --version` of a new build with the `version` a running one
 gives (below); if they are the same, leave it.
 
 ## The served checkout
@@ -68,6 +68,12 @@ services, has the server read a tree of the broker's own (hard links, in `~/.cac
 `view_dir`), where another checkout's new files are there and its removed ones are not; without it, a changed Python or
 TypeScript file in a lane is refused.
 
+**rust-analyzer's `diagnostics.experimental.enable`**, on in the example, has it report more of rustc's errors by its own
+analysis: a call with the wrong arguments, a name or a field that is not there, a missing struct field. Without it Theseus
+said "no errors" of an edit that broke a caller (issue 162). On a clean main of this repository it called 170 correct lines
+wrong, all of two kinds, so `diagnostics.disabled` turns those two off (E0277, E0282) and none is left. A moved value and a
+borrow only the compiler finds; the answers say so.
+
 **A Python or TypeScript project's packages** are looked for at the start, with nothing to configure: a `.venv` or `venv`, or a
 `node_modules`, in the project or above it in its checkout; else, in a git worktree, the main checkout's. `--status` and
 `theseus health` say so when they are not the project's own. A `.venv` made while the server runs is found at its next
@@ -105,6 +111,8 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
 
 - **Absent**: Theseus asked, and nothing answered. It does not ask again until it restarts. Start the service, then
   restart Theseus.
+- **Resting**: it was idle and the machine short of memory, so it was started again small (below). It answers; the next answer
+  is slow.
 - **Still loading**: it answers, and its answers say that they may be partial.
 - **"is not the same file as in ..."**: the file differs from the served one in a folder that is no git checkout of it, or
   in a checkout too far from main (over 200 changed files) to lay over. If it is main's, the served checkout is behind:
@@ -189,6 +197,39 @@ ends it before it is ready, every time.** The example is for a machine of 24 GB 
 `MemoryMax=12G` (`systemctl --user edit theseus-lsp@rust-theseus`) held every use measured with warming off, and warming
 on (`cachePriming.enable = true`) wants 16G. A first question can pass Theseus's 30 seconds on a server that was not warmed: it is answered when asked
 again.
+
+### What rests, and what stays on
+
+rust-analyzer never gives memory back by itself. `[rest]` in a service's file (broker 1.4.0, issue 159) says when it does:
+
+```toml
+[rest]
+idle_secs = 1800        # nobody asked it anything for this long,
+over_mib = 2500         # it holds more than this,
+keep_free_mib = 12000   # and the machine has less than this available: it is started again small.
+warm_mib = 5500         # this much more available than that: the broker warms it again, once.
+```
+
+The broker ends the server and starts it again; its socket stays, so Theseus never finds it absent. A question that comes
+meanwhile waits for the new server and is answered. The documents of the checkout that was laid over are opened in it again.
+`theseus health` and `--status` say that it rests until somebody asks. Every number but `idle_secs` may be left out: `over_mib`
+and `keep_free_mib` then do not matter, and without `warm_mib` it stays small until it is asked. Without `[rest]` a server is
+held for good, as before. The two others stay on: ty and TypeScript 7 hold less than what rests here. The hub's servers are
+stopped when they idle (`idle_secs` in `hub.toml`).
+
+Why small, and only when memory is wanted (measured on this repository, 10 cores):
+
+| after half an hour of nobody asking | held meanwhile | the first answer about references |
+|---|---|---|
+| left as it was | 5 to 8 GB | under a second for a name asked before, 12 s for another |
+| started again small (`[rest]`) | 0.8 GB | 54 s |
+| off until it is asked | nothing | 55 s |
+| small, then warmed by the last question (`warm_mib`) | 5.3 GB | 12 s |
+
+Off saves 0.8 GB more and costs a second more, and Theseus would find it absent; small is ready for everything but references at
+once. A minute's wait is too much to pay for memory nobody wants, hence `keep_free_mib`.
+
+A machine that had a timer of its own for this (one that restarts an idle service) wants it off: `[rest]` does it.
 
 **Laying a checkout over the server costs memory too.** Each change of what is laid over is one re-analysis (13 s for a
 theseus-core file on the 10-core machine); in the measurement rust-analyzer went from 5.5 GB to 11.6 GB over 16 changes.

@@ -1383,39 +1383,44 @@ async fn a_refused_pin_leaves_the_board_unpinned_and_edited() {
     assert!(!boards(&fake, DM)[0].pinned);
 }
 
+/// A courier lane of the channel, named `n`: the one before a restart, or the one after.
+fn board_lane(
+    shared: &std::sync::Arc<crate::runtime::Shared>,
+    n: &str,
+) -> tokio::sync::mpsc::UnboundedSender<crate::courier::LaneMsg> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let lane = crate::courier::Lane::new(
+        shared.clone(),
+        "discord:test".into(),
+        "channel",
+        format!("#test-{n}"),
+        Some(CHANNEL),
+        None,
+    );
+    tokio::spawn(lane.run(rx));
+    tx
+}
+
+/// The board, saying `text`.
+fn board_says(text: &str) -> crate::courier::LaneMsg {
+    crate::courier::LaneMsg::Live(crate::render::Op::Upsert {
+        key: BOARD_KEY.into(),
+        content: format!("{BOARD_HEAD} · {text}"),
+        buttons: crate::render::Buttons::Keep,
+    })
+}
+
 /// After a restart the lane's map is empty: its first board write finds the
 /// pinned board among the channel's pins and edits it, and makes no second.
 #[tokio::test]
 async fn a_lane_after_a_restart_finds_the_pinned_board() {
-    use crate::courier::{Lane, LaneMsg};
-    use crate::render::{Buttons, Op};
     let d = tempfile::tempdir().unwrap();
     let fake = FakeDiscord::start();
     let core = core_at(d.path(), &fake, vec![], |_| {});
     let _rpc = bind(&core, d.path(), &dm_only()).await;
     let shared = crate::runtime::shared_for_tests(&core);
-    let lane = |n: &str| {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let lane = Lane::new(
-            shared.clone(),
-            "discord:test".into(),
-            "channel",
-            format!("#test-{n}"),
-            Some(CHANNEL),
-            None,
-        );
-        tokio::spawn(lane.run(rx));
-        tx
-    };
-    let board = |text: &str| {
-        LaneMsg::Live(Op::Upsert {
-            key: BOARD_KEY.into(),
-            content: format!("{BOARD_HEAD} · {text}"),
-            buttons: Buttons::Keep,
-        })
-    };
-    let first = lane("before");
-    let _ = first.send(board("1 open, 0 closed"));
+    let first = board_lane(&shared, "before");
+    let _ = first.send(board_says("1 open, 0 closed"));
     let f = fake.clone();
     until("the board pinned", 10, move || {
         boards(&f, CHANNEL).first().is_some_and(|m| m.pinned)
@@ -1431,8 +1436,8 @@ async fn a_lane_after_a_restart_finds_the_pinned_board() {
             .count()
     };
     let before = creates();
-    let second = lane("after");
-    let _ = second.send(board("2 open, 0 closed"));
+    let second = board_lane(&shared, "after");
+    let _ = second.send(board_says("2 open, 0 closed"));
     let f = fake.clone();
     until("the board edited", 10, move || {
         boards(&f, CHANNEL)
@@ -1449,36 +1454,14 @@ async fn a_lane_after_a_restart_finds_the_pinned_board() {
 /// and edits it (issue 30).
 #[tokio::test]
 async fn a_lane_after_a_restart_finds_an_unpinned_board() {
-    use crate::courier::{Lane, LaneMsg};
-    use crate::render::{Buttons, Op};
     let d = tempfile::tempdir().unwrap();
     let fake = FakeDiscord::start();
     fake.refuse_pins(true);
     let core = core_at(d.path(), &fake, vec![], |_| {});
     let _rpc = bind(&core, d.path(), &dm_only()).await;
     let shared = crate::runtime::shared_for_tests(&core);
-    let lane = |n: &str| {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let lane = Lane::new(
-            shared.clone(),
-            "discord:test".into(),
-            "channel",
-            format!("#test-{n}"),
-            Some(CHANNEL),
-            None,
-        );
-        tokio::spawn(lane.run(rx));
-        tx
-    };
-    let board = |text: &str| {
-        LaneMsg::Live(Op::Upsert {
-            key: BOARD_KEY.into(),
-            content: format!("{BOARD_HEAD} · {text}"),
-            buttons: Buttons::Keep,
-        })
-    };
-    let first = lane("before");
-    let _ = first.send(board("1 open, 0 closed"));
+    let first = board_lane(&shared, "before");
+    let _ = first.send(board_says("1 open, 0 closed"));
     let f = fake.clone();
     // The lane records the board's id when Discord answers the create, and only then tries the
     // pin: the pin's request is the sign the record is kept, which the restart below finds it by.
@@ -1496,8 +1479,8 @@ async fn a_lane_after_a_restart_finds_an_unpinned_board() {
     assert!(!boards(&fake, CHANNEL)[0].pinned, "the pin was refused");
     drop(first);
     fake.set_nonce_window_ms(0);
-    let second = lane("after");
-    let _ = second.send(board("2 open, 0 closed"));
+    let second = board_lane(&shared, "after");
+    let _ = second.send(board_says("2 open, 0 closed"));
     let f = fake.clone();
     until("the board edited", 10, move || {
         boards(&f, CHANNEL)

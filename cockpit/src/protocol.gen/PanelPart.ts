@@ -29,6 +29,10 @@ check_of?: string,
  */
 verdict?: string, passed?: boolean, 
 /**
+ * What the review said beside its verdict, in words (`a crash loses the set`); absent when it said nothing more.
+ */
+finding?: string, 
+/**
  * Why the panel ended: absent while it lives.
  */
 ended?: string, };

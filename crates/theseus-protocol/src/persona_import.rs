@@ -38,7 +38,6 @@ pub struct ImportedFile {
     pub rel: String,
     /// Where it is (or would be) on the daemon's machine.
     pub path: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
     /// The first 16 hex digits of its SHA-256.
     pub digest: String,
@@ -59,7 +58,6 @@ pub struct ImportedFile {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OverLimit {
     pub rel: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
     pub parts: u32,
 }

@@ -1326,6 +1326,9 @@ impl App {
             {
                 return self.failure_key(true);
             }
+            KeyCode::Char('d') if self.selected_panel_failed().is_some() => {
+                return self.dismiss_panel();
+            }
             KeyCode::Char('d') if self.selected_failure().is_some() => {
                 return self.failure_key(false);
             }

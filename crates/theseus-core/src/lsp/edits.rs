@@ -29,6 +29,10 @@
 //!   the rest, labelled a first block. Then the other files whose errors the
 //!   server pushed more of during the wait, named (at most five) with their
 //!   counts.
+//! - **What was checked is said** (issue 162): this file, by the language server. Of a Rust file with nothing found the block
+//!   never says "no errors": rust-analyzer checks no move, no borrow and no other file, and a model that read "no errors"
+//!   stopped looking ([`nothing_found`]). The files an edit may have broken are asked about after it (`breaks`), and what
+//!   they have comes as a late report does.
 //! - **A file the bound beat is pending**: its wait goes on, and what it gets
 //!   rides on the session's next result, whatever its tool (issue 143: it
 //!   waited for an edit's or an `lsp.*` call's, and a model that slept, read
@@ -83,6 +87,8 @@ type Wait = tokio::task::JoinHandle<Option<Result<FileDiagnostics, String>>>;
 /// record has the edit's result, which said it was pending).
 pub(super) struct Pending {
     path: PathBuf,
+    /// Of the other files the edit of `path` may have broken (`breaks`), and not of `path`.
+    others: bool,
     /// The edit was made in a private place.
     private: bool,
     /// The report, once it has come: `None` inside for a file that is gone.
@@ -93,6 +99,26 @@ pub(super) struct Pending {
 impl Pending {
     fn come(&self) -> bool {
         lock(&self.report).is_some()
+    }
+
+    /// How many errors the report that has come tells of, and in which files: of the edited one, those its last report did not
+    /// have (`seen`), all of them where it is the first.
+    fn errors(&self, seen: &super::delta::Seen) -> Vec<(PathBuf, usize)> {
+        let report = lock(&self.report);
+        let Some(Some(f)) = report.as_ref() else {
+            return Vec::new();
+        };
+        match &f.got {
+            Got::Diagnostics(d) if d.freshness != Freshness::Stale => {
+                let n = match seen.get(&f.path) {
+                    Some(b) => super::delta::delta(&b, &d.items, &f.text).new.len(),
+                    None => d.errors().count(),
+                };
+                vec![(f.path.clone(), n)]
+            }
+            Got::Others(b) => b.files.iter().map(|(p, n, _)| (p.clone(), *n)).collect(),
+            _ => Vec::new(),
+        }
     }
 
     fn take(self) -> Option<File> {
@@ -219,6 +245,8 @@ enum Got {
     /// The bound ran out first.
     Pending,
     Failed(String),
+    /// What the files that name what the edit changed have (`breaks`).
+    Others(super::breaks::Broke),
 }
 
 #[derive(Debug)]
@@ -288,7 +316,9 @@ impl Board {
         let now = match edit {
             true => {
                 let r = self.readable(ctx);
-                self.after_edit_in(who, tool_use_id, &paths, Some(&r)).await
+                let now = self.after_edit_in(who, tool_use_id, &paths, Some(&r)).await;
+                self.look_elsewhere(who, &paths, meta, &r);
+                now
             }
             false => None,
         };
@@ -338,7 +368,7 @@ impl Board {
         };
         let files: Vec<File> = come
             .into_iter()
-            .filter(|p| !listed.contains(&p.path))
+            .filter(|p| p.others || !listed.contains(&p.path))
             .filter_map(Pending::take)
             .collect();
         if files.is_empty() {
@@ -356,6 +386,101 @@ impl Board {
             text: a.text,
             meta: json!({ "arrived": a.meta }),
         })
+    }
+
+    /// The files each edited one may have broken, asked about in the background (`breaks`): what they have rides on the
+    /// session's next result. In a private place alone, since it names files the edit did not write.
+    fn look_elsewhere(
+        self: &Arc<Self>,
+        who: Who<'_>,
+        paths: &[PathBuf],
+        meta: &Value,
+        r: &Readable,
+    ) {
+        if !who.private {
+            return;
+        }
+        for path in paths {
+            let (Some(diff), Ok(_)) = (super::breaks::diff_of(meta, path), self.serves(path))
+            else {
+                continue;
+            };
+            let report = Arc::new(Mutex::new(None));
+            let (of, at) = (report.clone(), path.clone());
+            let look = tokio::spawn(self.clone().broke(path.clone(), diff, r.clone()));
+            let asking = look.abort_handle();
+            let telling = tokio::spawn(async move {
+                let found = look.await.ok().flatten();
+                *lock(&of) = Some(found.map(|b| File {
+                    path: at,
+                    server: String::new(),
+                    got: Got::Others(b),
+                    cold: false,
+                    text: Vec::new(),
+                    earlier: false,
+                }));
+            });
+            let p = Pending {
+                path: path.clone(),
+                others: true,
+                private: true,
+                report,
+                waits: [asking, telling.abort_handle()],
+            };
+            let mut all = lock(&self.pending);
+            let list = all.entry(who.session.to_string()).or_default();
+            // A newer edit of the file: the older look was of a text that is gone.
+            for old in std::mem::take(list) {
+                match old.others && old.path == *path {
+                    true => old.drop_it(),
+                    false => list.push(old),
+                }
+            }
+            if list.len() >= MAX_PENDING {
+                list.remove(0).drop_it();
+            }
+            list.push(p);
+        }
+    }
+
+    /// Whether a report of an edit this session made is still to be said, come or not.
+    pub(crate) fn unsaid(&self, session: &str) -> bool {
+        lock(&self.pending)
+            .get(session)
+            .is_some_and(|l| !l.is_empty())
+    }
+
+    /// Whether a report of an edit this session made is still to come.
+    pub(crate) fn awaited(&self, session: &str) -> bool {
+        lock(&self.pending)
+            .get(session)
+            .is_some_and(|l| l.iter().any(|p| !p.come()))
+    }
+
+    /// The errors of the session's edits that nobody has told it of, by file, waiting at most `within` for the reports that
+    /// have not come (issue 162): what a turn asks before it ends. None is taken: they ride on its next result as ever.
+    pub(crate) async fn errors_unsaid(
+        &self,
+        session: &str,
+        within: Duration,
+    ) -> Vec<(PathBuf, usize)> {
+        let deadline = tokio::time::Instant::now() + within;
+        while self.awaited(session) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let all = lock(&self.pending);
+        let mut out: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        for (p, n) in all
+            .get(session)
+            .into_iter()
+            .flatten()
+            .flat_map(|p| p.errors(&self.diag_seen))
+        {
+            if n > 0 {
+                out.insert(p, n);
+            }
+        }
+        out.into_iter().collect()
     }
 
     /// Keep a wait the bound beat: its report, when it comes, is said with the session's next result. An older report of
@@ -381,7 +506,7 @@ impl Board {
         let mut all = lock(&self.pending);
         let list = all.entry(who.session.to_string()).or_default();
         for old in std::mem::take(list) {
-            if old.path != path {
+            if old.path != path || old.others {
                 list.push(old);
             } else if old.come() {
                 if let Some(Some(f)) = lock(&old.report).as_mut() {
@@ -397,6 +522,7 @@ impl Board {
         }
         list.push(Pending {
             path: path.to_path_buf(),
+            others: false,
             private: who.private,
             report,
             waits: [asking, telling.abort_handle()],
@@ -420,7 +546,7 @@ impl Board {
             return;
         };
         for old in std::mem::take(list) {
-            match old.path == path {
+            match old.path == path && !old.others {
                 true => old.drop_it(),
                 false => list.push(old),
             }
@@ -766,6 +892,19 @@ fn freshness(got: &Got) -> &'static str {
         },
         Got::Pending => "pending",
         Got::Failed(_) => "failed",
+        Got::Others(_) => "others",
+    }
+}
+
+/// What is said of a file nothing was found in: what was checked, by whom, and for Rust what was not. rust-analyzer finds
+/// a wrong type and a missing argument, and no moved value and no borrow: for those there is only a build. The servers of the other languages are those languages' own checkers.
+pub(super) fn nothing_found(path: &Path) -> &'static str {
+    match theseus_lsp::language_id(path) {
+        "rust" => {
+            "nothing found in this file by the language server (it is not the compiler and misses some errors, a moved value \
+             or a borrow among them: build to know)"
+        }
+        _ => "no errors in this file",
     }
 }
 
@@ -889,6 +1028,12 @@ impl Render<'_> {
                 t.lines.push(format!("{name}: {} failed: {why}", f.server));
                 return t;
             }
+            Got::Others(b) => {
+                t.each["errors"] = json!(b.errors());
+                t.each["looked"] = json!(b.looked);
+                t.lines.extend(b.lines());
+                return t;
+            }
             Got::Diagnostics(d) => d,
         };
         let (errors, warnings) = (
@@ -903,7 +1048,7 @@ impl Render<'_> {
             _ => "",
         };
         let mut head = match errors {
-            0 => "no errors".to_string(),
+            0 => nothing_found(&f.path).to_string(),
             n => plural(n, "error", "errors"),
         };
         if warnings > 0 {
@@ -1223,7 +1368,13 @@ mod tests {
             next.contains("1 still present") && !next.contains("new"),
             "{next}"
         );
+        // Of a Rust file it is said what was checked, and never that there are none (issue 162).
+        for (path, denies) in [("/w/a.rs", false), ("/w/a.ts", true)] {
+            let said = nothing_found(Path::new(path));
+            assert_eq!(said.contains("no error"), denies, "{said}");
+        }
+        assert!(nothing_found(Path::new("/w/a.rs")).contains("build to know"));
         let clean = told(Freshness::Pulled, Vec::new());
-        assert!(clean.contains("no errors; 1 fixed"), "{clean}");
+        assert!(clean.contains("no errors in this file; 1 fixed"), "{clean}");
     }
 }
