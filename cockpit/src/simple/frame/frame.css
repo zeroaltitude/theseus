@@ -108,6 +108,36 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 .sf-frame[data-arr="extra"] [data-page="work"]:has(> [data-col="beside"]) { grid-template-columns: minmax(0, var(--w-rail, 330px)) minmax(0, var(--w-main, 1.08fr)) minmax(0, 1fr) minmax(0, 1fr); }
 .sf-frame[data-arr="extra"] [data-page="work"].has-beside { grid-template-columns: minmax(0, var(--w-rail, 360px)) minmax(0, var(--w-main, 1.1fr)) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.68fr); }
 
+/* ---- A session: what is around it | the conversation | how it ran | what it holds */
+.sf-session > div { min-height: 0; flex: 1 1 0; }
+.sf-steps { display: none; }
+.sf-frame[data-arr="phone"] .sf-steps { display: flex; gap: 4px; }
+.sf-frame[data-arr="phone"] [data-page="session"][data-level="talk"] > [data-col="talk"],
+.sf-frame[data-arr="phone"] [data-page="session"][data-level="side"] > [data-col="side"],
+.sf-frame[data-arr="phone"] [data-page="session"][data-level="about"] > [data-col="about"] { display: flex; }
+.sf-frame:not([data-arr="phone"]) [data-page="session"] > .sf-col { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="session"] { grid-template: "about" minmax(0, 0.62fr) "talk" minmax(0, 1fr) / minmax(0, 1fr); }
+.sf-frame[data-arr="tall"] [data-page="session"].has-side { grid-template: "side about" minmax(0, 0.62fr) "talk talk" minmax(0, 1fr) / minmax(0, 0.72fr) minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="session"] { grid-template: "talk about" minmax(0, 1fr) / minmax(0, var(--w-talk, 1.45fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="session"].has-side { grid-template: "talk side" fit-content(40%) "talk about" minmax(0, 1fr) / minmax(0, var(--w-talk, 1.45fr)) minmax(0, 1fr); }
+.sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="side"] { grid-area: side; }
+.sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="talk"] { grid-area: talk; }
+.sf-frame:is([data-arr="tall"], [data-arr="compact"]) [data-page="session"] > [data-col="about"] { grid-area: about; }
+.sf-frame[data-arr="wide"] [data-page="session"] { grid-template-columns: minmax(0, var(--w-talk, 1.15fr)) minmax(0, var(--w-about, 0.9fr)) minmax(0, 0.75fr); }
+.sf-frame[data-arr="wide"] [data-page="session"].has-side { grid-template-columns: minmax(0, var(--w-side, 340px)) minmax(0, var(--w-talk, 1.2fr)) minmax(0, 0.9fr); }
+.sf-frame[data-arr="extra"] [data-page="session"] { grid-template-columns: minmax(0, var(--w-talk, 1fr)) minmax(0, var(--w-about, 1fr)) minmax(0, 0.8fr); }
+.sf-frame[data-arr="extra"] [data-page="session"].has-side { grid-template-columns: minmax(0, var(--w-side, 380px)) minmax(0, var(--w-talk, 1.12fr)) minmax(0, var(--w-about, 1fr)) minmax(0, 0.8fr); }
+/* A panel as tall as what it holds, up to its column. */
+.sf-hug { flex: 0 1 auto; min-height: 0; }
+/* The conversation keeps a readable line in the middle of whatever room it has. */
+.sf-talk { --talk: 860px; }
+.sf-talk [data-turn] > :not(.sticky), .sf-talk textarea { max-width: 100%; }
+@container col (min-width: 900px) {
+  .sf-talk [data-turn], .sf-talk .sf-composer { width: 100%; max-width: var(--talk); margin-inline: auto; }
+}
+html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 74ch; }
+html.simple:root [data-turn] > .sticky { box-shadow: none; border-top: 0; background: color-mix(in srgb, var(--color-hull) 94%, transparent); }
+
 /* A step along the path slides in on a phone, where the last one is gone from sight; elsewhere it is only drawn. */
 @keyframes sf-in { from { opacity: 0; transform: translateX(14px); } }
 @keyframes sf-fade { from { opacity: 0; } }
@@ -115,3 +145,82 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 .sf-cols[data-full] > [data-isfull] { animation: sf-fade 160ms ease-out; }
 html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .sf-frame .sf-col, .sf-cols[data-full] > [data-isfull] { animation: none; } }
+
+/* ---- a hosted view: it scrolls by itself, and a page that fills its room says so */
+.sf-hosted { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.sf-hosted > * { flex: 1 0 auto; }
+.sf-hosted > :is(.sf-cols, .sf-fillpage) { flex: 1 1 0; }
+.sf-fillpage { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
+.sf-stack { display: flex; flex-direction: column; gap: var(--gap); flex: 1 1 0; }
+/* the page's sections as a first column, on the ground */
+.sf-aside { display: grid; grid-template: minmax(0, 1fr) / minmax(230px, 15cqi) minmax(0, 1fr); gap: calc(var(--gap) + 6px); flex: 1 1 0; min-height: 0; }
+.sf-sections { display: flex; flex-direction: column; gap: 2px; padding: 1px; }
+.sf-sections button { padding: 9px 12px; border-radius: 10px; text-align: left; transition: background-color 120ms; }
+.sf-sections button:hover { background: color-mix(in srgb, var(--color-ink) 4%, transparent); }
+.sf-sections button[aria-selected="true"] { background: var(--color-hull); box-shadow: var(--simple-raise), inset 0 0 0 1px var(--color-line), inset 3px 0 0 var(--simple-accent); }
+.sf-sections b { display: block; font-size: 13.5px; font-weight: 600; color: var(--color-ink); }
+.sf-sections span { display: block; margin-top: 1px; font-size: 12px; line-height: 1.4; color: var(--color-ink-faint); }
+.sf-told { display: grid; gap: 14px; align-content: start; padding: 20px 24px 28px; font-size: 14px; line-height: 1.55; color: var(--color-ink-dim); animation: sf-fade 150ms ease-out; }
+.sf-told h2 { font-size: 21px; font-weight: 650; line-height: 1.24; letter-spacing: -0.018em; color: var(--color-ink); text-wrap: balance; }
+.sf-told p { max-width: var(--measure); text-wrap: pretty; }
+.sf-told dt { font-size: 12px; color: var(--color-ink-faint); }
+.sf-told dd { color: var(--color-ink); font-weight: 500; overflow-wrap: anywhere; }
+.sf-told .sf-small { font-size: 12.5px; color: var(--color-ink-faint); }
+
+/* ---- Configuration: the sections | the settings | the chosen one explained | what the file sets */
+.sf-frame[data-arr="phone"] [data-page="settings"][data-level="list"] > [data-col="list"],
+.sf-frame[data-arr="phone"] [data-page="settings"][data-level="told"] > [data-col="told"],
+.sf-frame:not([data-arr="phone"]) [data-page="settings"] > .sf-col { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="settings"] { grid-template: minmax(0, 1fr) minmax(0, 0.6fr) / minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="settings"] { grid-template-columns: minmax(0, var(--w-list, 1fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="wide"] [data-page="settings"] { grid-template-columns: minmax(0, var(--w-list, 0.9fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="extra"] [data-page="settings"] { grid-template-columns: minmax(0, var(--w-list, 0.9fr)) minmax(0, 1fr) minmax(0, 0.9fr); }
+
+/* ---- Telemetry: as many charts beside each other as stay readable, in rows that fill the height */
+.sf-charts { display: grid; gap: var(--gap); flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr); }
+.sf-frame:not([data-arr="phone"]) .sf-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(236px, 1fr); overflow: auto; }
+.sf-frame:not([data-arr="phone"]) .sf-charts > .panel > div:last-child { flex: 1 1 0; }
+.sf-frame:not([data-arr="phone"]) .sf-charts .viz-body { height: 100% !important; }
+.sf-frame[data-arr="wide"] .sf-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sf-frame[data-arr="wide"] .sf-charts > .sf-double { grid-column: span 2; }
+.sf-frame[data-arr="extra"] .sf-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sf-figures { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-content: space-evenly; gap: 4px; overflow: auto; }
+.sf-machine { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-content: space-evenly; gap: 8px 28px; padding: 0 6px; overflow: auto; }
+.sf-hours { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 4px 6px 2px; }
+.sf-hours > p { font-size: 12.5px; color: var(--color-ink-faint); }
+.sf-hours > p .num { font-size: 15px; font-weight: 600; color: var(--color-ink); }
+.sf-bars { flex: 1; min-height: 70px; display: flex; align-items: stretch; gap: clamp(2px, 0.5cqi, 5px); border-bottom: 1px solid var(--color-line-strong); background: linear-gradient(var(--color-line), var(--color-line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--color-line), var(--color-line)) 0 50% / 100% 1px no-repeat; }
+.sf-bars > span { flex: 1; display: flex; align-items: flex-end; min-width: 0; }
+.sf-bars > span:hover { background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
+.sf-bars i { width: 100%; max-width: 46px; margin: 0 auto; min-height: 1px; border-radius: 3px 3px 0 0; background: var(--color-money); }
+[data-what="turns"] .sf-bars i { background: var(--color-live); }
+.sf-bars [data-now] i { opacity: 0.45; }
+.sf-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-ink-faint); }
+
+/* ---- Memories: where to look | what was found | the one opened | where it comes from */
+.sf-frame:not([data-arr="phone"]) :is([data-page="memories"], [data-page="kinds"]) > .sf-col { display: flex; }
+.sf-frame[data-arr="phone"] [data-page="memories"] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.sf-frame[data-arr="phone"] [data-page="memories"][data-level="find"] > :is([data-col="find"], [data-col="found"]) { display: flex; }
+.sf-frame[data-arr="phone"] [data-page="memories"]:not(.no-words) > [data-col="find"] .panel:nth-child(n + 2) { display: none; }
+.sf-frame[data-arr="phone"] [data-page="memories"][data-level="open"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.sf-frame[data-arr="phone"] [data-page="memories"][data-level="open"] > [data-col="open"],
+.sf-frame[data-arr="phone"] [data-page="kinds"][data-level="list"] > [data-col="list"],
+.sf-frame[data-arr="phone"] [data-page="kinds"][data-level="open"] > [data-col="open"] { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="memories"] { grid-template: "find found" minmax(0, 1fr) "open open" fit-content(48%) / minmax(0, 0.6fr) minmax(0, 1fr); }
+.sf-frame[data-arr="tall"] [data-page="memories"] > [data-col="open"] { grid-area: open; min-height: 30cqh; }
+.sf-frame[data-arr="compact"] [data-page="memories"] { grid-template: "find open" auto "found open" minmax(0, 1fr) / minmax(0, 0.9fr) minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="memories"]:not(.no-words) > [data-col="find"] .panel:nth-child(n + 2) { display: none; }
+.sf-frame[data-arr="compact"] [data-page="memories"] > [data-col="open"] { grid-area: open; }
+.sf-frame[data-arr="compact"] [data-page="memories"] > [data-col="found"] { grid-area: found; }
+.sf-frame[data-arr="wide"] [data-page="memories"] { grid-template-columns: minmax(0, var(--w-find, 0.62fr)) minmax(0, var(--w-found, 1fr)) minmax(0, 1fr); }
+.sf-frame[data-arr="extra"] [data-page="memories"] { grid-template-columns: minmax(0, var(--w-find, 0.6fr)) minmax(0, var(--w-found, 1fr)) minmax(0, 1fr) minmax(0, 0.8fr); }
+.sf-frame [data-page="memories"].no-words { grid-template: minmax(0, 1fr) / minmax(0, 900px); justify-content: center; }
+.sf-frame[data-arr="tall"] [data-page="kinds"] { grid-template: minmax(0, 0.8fr) minmax(0, 1fr) / minmax(0, 1fr); }
+.sf-frame[data-arr="compact"] [data-page="kinds"] { grid-template-columns: minmax(0, var(--w-list, 0.66fr)) minmax(0, 1fr); }
+.sf-frame:is([data-arr="wide"], [data-arr="extra"]) [data-page="kinds"] { grid-template-columns: minmax(0, var(--w-list, 0.6fr)) minmax(0, 1fr) minmax(0, 0.9fr); }
+.sf-frame:is([data-arr="wide"], [data-arr="extra"]) [data-page="kinds"]:not(:has(> [data-col="held"])) { grid-template-columns: minmax(0, var(--w-list, 0.6fr)) minmax(0, 1.9fr); }
+
+/* ---- Benchmarks at a glance: where it stands | what is not ranked, and why */
+.sf-stands { display: grid; gap: var(--gap); align-items: start; }
+.sf-frame:is([data-arr="wide"], [data-arr="extra"]) .sf-stands { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.sf-stands .panel { min-width: 0; }

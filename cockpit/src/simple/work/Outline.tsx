@@ -122,7 +122,7 @@ function EntryRow({ r, now, sel, beside, onPick }: { r: Extract<Row, { kind: 'en
 }
 
 /** A panel as one thing: its heading, then its roles in the order they run, the newest round of each. */
-function PanelRows({ r, sel, beside, onPick }: { r: Extract<Row, { kind: 'panel' }>; sel: string | null; beside: string | null; onPick: (id: string) => void }) {
+export function PanelRows({ r, sel, beside, onPick }: { r: Extract<Row, { kind: 'panel' }>; sel: string | null; beside: string | null; onPick: (id: string) => void }) {
   const p = r.panel
   return (
     <div className="wk-panel" data-state={p.state} style={{ '--d': r.depth } as React.CSSProperties}>

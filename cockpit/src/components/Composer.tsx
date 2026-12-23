@@ -68,7 +68,7 @@ export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId
       .finally(() => setPending((n) => n - 1))
   }
   return (
-    <div className="border-t border-line bg-hull/80 p-2.5">
+    <div className="border-t border-line bg-hull/80 p-2.5"><div className="sf-composer">
       {last && last.session_id === sessionId && <RouteFooter key={last.turn_id} sessionId={sessionId} result={last} profiles={pl} />}
       {error && <div className="mb-1.5 rounded-md bg-fault/10 px-2.5 py-1 text-[12px] text-fault ring-1 ring-fault/30">{error}</div>}
       <div className="flex items-end gap-2">
@@ -92,6 +92,6 @@ export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId
           <SendHorizontal size={16} />
         </button>
       </div>
-    </div>
+    </div></div>
   )
 }

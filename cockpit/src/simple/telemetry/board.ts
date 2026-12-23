@@ -113,6 +113,22 @@ export function spendOf(all: ProviderCall[], inRange: ProviderCall[], now: numbe
   }
 }
 
+// ---------------------------------------------------------------- the day, hour by hour
+
+export interface HourRow { at: number; cost: number; calls: number; turns: number }
+
+/** The last 24 whole hours and the one running, oldest first: what the model calls cost and how many turns ended. */
+export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], rows: readonly Pick<LedgerEntry, 'kind' | 'at_unix_ms'>[], now: number, n = 24): HourRow[] {
+  const top = new Date(now)
+  top.setMinutes(0, 0, 0)
+  const from = top.getTime() - (n - 1) * 3600_000
+  const out: HourRow[] = Array.from({ length: n }, (_, i) => ({ at: from + i * 3600_000, cost: 0, calls: 0, turns: 0 }))
+  const hour = (at: number) => out[Math.floor((at - from) / 3600_000)]
+  for (const c of calls) { const h = c.at >= from ? hour(c.at) : undefined; if (h) { h.cost += c.cost; h.calls++ } }
+  for (const r of rows) if (r.kind === 'turn.ended' && r.at_unix_ms >= from) { const h = hour(r.at_unix_ms); if (h) h.turns++ }
+  return out
+}
+
 // ---------------------------------------------------------------- failures
 
 export interface FailureKind { kind: string; n: number; last: number }

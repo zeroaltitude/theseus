@@ -25,6 +25,14 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show what has gone wrong in the window chosen above, so a problem is seen before someone reports it.',
     'The number is how many failures Theseus wrote down in that window: a tool that failed, a turn that failed, a request refused, a model error. Under it are the kinds, the most frequent first, with how long ago each last happened. The table view lists the newest failures one by one with what each said.',
     'A kind that repeats is a fault, not bad luck. Open the Ledger tab to read the rows around it, or the Safety tab when the kind is a refusal.'),
+  'simple.telemetry.hours': e(
+    'Show what each of the last 24 hours cost, so a costly stretch is seen for when it happened.',
+    'One bar is one hour, from the left the oldest to the right the hour running now, which is lighter because it is not over. The height is what the model calls of that hour cost; the line above says the whole and the dearest hour. Hold the pointer over a bar for its figure. The table view adds the calls and the turns.',
+    'A tall bar at an hour you were not working is work Theseus did on its own. Open the Spend tab to see which model and which session it was.'),
+  'simple.telemetry.turns': e(
+    'Show when Theseus worked over the last 24 hours.',
+    'One bar is one hour and its height is how many turns ended in it; the lighter bar at the right is the hour running now. The table view has the figures.',
+    'An empty stretch when work was due means something was held or waiting. A busy one beside a cheap one on the spend chart means many small turns.'),
   'simple.telemetry.latency': e(
     'Show how long each model takes to answer, so a slow model is noticed.',
     'One block is one model. Typical is the middle call of the window; slow is the one in twenty that took longest. The first word is how long until anything came back; in all is until the answer was complete. The bar compares the models by their typical whole answer. The table view has every figure.',
@@ -41,6 +49,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show whether the computer Theseus runs on is in good shape.',
     'Each line is one fact Theseus reports about itself: how long it has run, whether it is taking new work, disk room, memory, whether the store has refused anything, whether its secrets resolved, and the state of its configuration. A line in amber is worth a look; red is wrong. The table view says the same in words.',
     'Theseus stops writing when the disk is nearly full, and a refused record or an unresolved secret means something it needs is missing. These are the quiet causes behind a failure shown elsewhere.'),
+  'simple.config.told': e(
+    'Explain the setting you chose: what it does, what Theseus is running with, and how it is changed.',
+    'The heading over it says which kind it is: one that can change while Theseus runs, one that is read once from the configuration file when it starts, or one changed at the command line. Under the words is what is in force now, where Theseus says so, and then the way to change it.',
+    'It saves a search. When the way to change it is a button, that button leads to the control itself, which asks before it does anything that matters.'),
   'simple.config.live': e(
     'List every setting of Theseus that can be changed while it runs, and say where.',
     'One row is one thing you can change now, in plain words. The button on the right goes to the page that holds its control: a tab of this page, or another page of Theseus. Those controls are the same ones the Ship uses, and each asks you first where the Ship does.',
@@ -126,6 +138,14 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'List the imported conversations whose title, place or topics hold your words.',
     'Each row is one conversation from the history that was imported, with its date, where it happened and how long it was. It matches on its title, its place and its topics, not on every word said in it.',
     'It finds a whole conversation by what it was about. Use the notes above when you are after one particular thing that was said.'),
+  'simple.memories.open': e(
+    'Read one remembered note whole, beside what the search found.',
+    'It is the note as Theseus keeps it, every word. The links under it open the conversation it was taken from.',
+    'A search shows only the start of a long note. Read the whole before you decide that Theseus knows a thing, or knows it wrongly.'),
+  'simple.memories.source': e(
+    'Say where what you are reading comes from.',
+    'For a note it is the one conversation it was taken from; press it to open that conversation.',
+    'A note without its source is hearsay. This is how to check it.'),
   'simple.memories.list': e(
     'List everyone, or every topic, that Theseus has on file.',
     'One row each, with a line under it. Type in the box to narrow the list; the row you choose opens its page on the right.',
@@ -173,6 +193,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'This is where you act. Answering, steering, pausing and stopping here are the same acts as everywhere else in Theseus, and each is written to the ledger.'),
 
   // ---- the simple pages (src/simple): Work
+  'simple.session.around': e(
+    'Show what this session sits among: the panel it is a role of, and the tasks it started.',
+    'A panel is one box: its name, how it stands, then its roles in the order they run, each with what it does or came to. Below are the tasks started from this session, the last touched first. A shape and colour say the state, and the amount is what that session cost. Press one to open its own page.',
+    'A task\u2019s report makes most sense beside the work around it. This column saves going back and forth to see it.'),
   'simple.work.projects': e(
     'Find any work Theseus holds, and choose the project to look at.',
     'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are three lists across every project, each with how many it holds. A project is one row: the ring is how many of its steps are done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its tasks are still going. Closed projects are behind their own line.',

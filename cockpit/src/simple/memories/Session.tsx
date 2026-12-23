@@ -16,8 +16,8 @@ export default function SimpleSession({ view }: { view: keyof typeof VIEWS }) {
   const { id, turn } = useParams()
   const View = VIEWS[view]
   return (
-    <div className="mx-auto flex h-full min-h-[560px] w-full max-w-[1680px] flex-col gap-3 px-6 py-5">
-      <nav aria-label="Back" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px]">
+    <div className="sf-page sf-page-fill sf-session">
+      <nav aria-label="Back" className="flex flex-none flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px]">
         <Link to="/" className="flex items-center gap-1 text-ink-faint hover:text-ink"><ArrowLeft size={13} aria-hidden /> Ops</Link>
         {id && id !== 'new' && <Link to={turnHere(id, turn)} className="text-live hover:underline">{turn ? 'What this turn was shown' : 'What its newest turn was shown'}</Link>}
       </nav>

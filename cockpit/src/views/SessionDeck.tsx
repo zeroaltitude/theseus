@@ -5,7 +5,6 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'motion/react'
-import { Group, Panel as RPanel, Separator } from 'react-resizable-panels'
 import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowLeft, Brain, Coins, Copy, Gavel, GitBranch, Layers, OctagonX, Pause, Play, ScrollText, ShieldCheck, Timer, X } from 'lucide-react'
 import type { CatalogList, CompilationInfo, ContextFileRef, ExecutionInfo, Health, LedgerEntry, SessionHistory, Span, Tightening } from '@protocol'
@@ -49,6 +48,9 @@ import { RetireButton, SessionLinks, StateBadge } from '@/components/SessionLife
 import { ContextGrowth, TokenMix } from '@/components/instruments'
 import { TOKEN_LEGEND, contextTable, tokenMixTable } from '@/components/instrumentTables'
 import { MembershipsPanel, PendingNote } from '@/components/Memberships'
+import { Col, Columns, FullWidth } from '@/simple/frame/Columns'
+import { useFrame } from '@/simple/frame/useFrame'
+import { SessionSide, useAround } from '@/simple/session/Side'
 import { AttentionPill, Btn, Empty, Field, LiveDot, Meter, Panel, Pill } from '@/components/ui'
 
 type Rows = LedgerEntry[] | undefined
@@ -79,6 +81,9 @@ function DraftDeck() {
     </div>
   )
 }
+
+/** On a phone, which column is in sight. */
+type Step = 'talk' | 'side' | 'about'
 
 function SessionDeck({ id }: { id: string }) {
   const nav = useNavigate()
@@ -161,18 +166,32 @@ function SessionDeck({ id }: { id: string }) {
   const { data: parentHist } = useRpc<SessionHistory>('session.history', { session_id: task?.parent ?? '', n: 1 }, 30_000, { enabled: !!task })
   const exec = el?.executions.find((e) => e.execution_id === s?.execution_id) ?? el?.executions.find((e) => e.session_id === id)
 
+  // The columns (GitHub issue 158): what is around it, the conversation, how it ran, and on a wide screen what it holds
+  // beside that, so two of the five tabs are open at once and never the same one twice.
+  const around = useAround(id)
+  const arr = useFrame((f) => f.arr)
+  const [step, setStep] = useState<Step>('talk')
+  const two = arr === 'extra' || (arr === 'wide' && !around)
+  const tab1 = deckParams.get('tab') ?? 'timeline'
+  const tab2 = deckParams.get('tab2') ?? (tab1 === 'context' ? 'timeline' : 'context')
+
   if (!s || !hist || !nodes) return <Panel help={false} title="session" bodyClassName="h-64"><Empty>{isLoading ? 'reading the session…' : `no session ${short(id)}`}</Empty></Panel>
 
+  const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes }
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
       {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
       <Header s={s} exec={exec} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
-      <Group orientation="horizontal" className="min-h-0 flex-1">
-        <RPanel defaultSize="58" minSize={420} className="min-h-0">
-          <Panel help="deck.transcript" title={<>transcript · {nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="h-full"
+      <div role="tablist" aria-label="What to show of it" className="sf-steps">
+        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Tasks']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
+      </div>
+      <Columns page="session" level={around || step !== 'side' ? step : 'talk'} className={around ? 'has-side' : undefined}>
+        {around && <Col id="side" name="What is around it" grip><SessionSide id={id} around={around} /></Col>}
+        <Col id="talk" name="The conversation" grip={arr === 'wide' || arr === 'extra' || arr === 'compact'}>
+          <Panel help="deck.transcript" title={<>transcript · {nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="sf-fill sf-talk"
             bodyClassName="min-h-0"
-            actions={live ? <span className="flex items-center gap-1.5 text-[11px] text-live"><LiveDot size={5} /> {live.text ? 'streaming' : live.thinking ? 'thinking' : 'turn running'}</span> : null}>
+            actions={<>{live && <span className="flex items-center gap-1.5 text-[11px] text-live"><LiveDot size={5} /> {live.text ? 'streaming' : live.thinking ? 'thinking' : 'turn running'}</span>}<FullWidth id="talk" /></>}>
             <div className="flex h-full min-h-0 flex-col">
               <div className="relative min-h-0 flex-1">
                 <Follow deps={[nodes.length, live?.text, drafts.length]}>
@@ -189,12 +208,10 @@ function SessionDeck({ id }: { id: string }) {
               {asOf === null && <Composer sessionId={id} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
             </div>
           </Panel>
-        </RPanel>
-        <Separator className="mx-1.5 w-1 rounded-full bg-transparent transition-colors hover:bg-live/30" />
-        <RPanel defaultSize="42" minSize={360} className="min-h-0">
-          <Inspector turns={turns} traces={traces} comps={comps?.compilations ?? []} rows={rows} calls={calls} session={s} nodes={nodes} />
-        </RPanel>
-      </Group>
+        </Col>
+        <Col id="about" name="How it ran" grip={two}><Inspector param="tab" first="timeline" not={two ? tab2 : undefined} {...inspected} /></Col>
+        {two && <Col id="more" name="What it holds"><Inspector param="tab2" first="context" not={tab1} {...inspected} /></Col>}
+      </Columns>
       <CallInspector sessionId={id} />
       <ModelInspector sessionId={id} />
       <Toast />
@@ -341,20 +358,25 @@ const TABS = [
   { v: 'ledger', label: 'Ledger', icon: ScrollText },
 ] as const
 
-function Inspector({ turns, traces, comps, rows, calls, session, nodes }: {
+/** The session's numbers, as tabs. Where two stand side by side each has its own query, and a tab open in one is not
+ *  offered in the other. */
+function Inspector({ param, first, not, turns, traces, comps, rows, calls, session, nodes }: {
+  param: 'tab' | 'tab2'; first: string; not?: string
   turns: TurnRow[]; traces: Map<string, Span>; comps: CompilationInfo[]; rows: Rows; calls: ProviderCall[]; session: SessionHistory['session']; nodes: SessionHistory['nodes']
 }) {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') ?? 'timeline'
+  const asked = params.get(param) ?? (first === not ? 'timeline' : first)
+  const tab = asked === not ? TABS.find((t) => t.v !== not)!.v : asked
   return (
-    <Tabs.Root value={tab} onValueChange={(v) => setParams((p) => { p.set('tab', v); return p }, { replace: true })} className="panel flex h-full min-h-0 flex-col">
-      <Tabs.List className="flex gap-1 border-b border-line px-2 pt-1.5">
-        {TABS.map((t) => (
+    <Tabs.Root value={tab} onValueChange={(v) => setParams((p) => { p.set(param, v); return p }, { replace: true })} className="panel sf-fill flex min-h-0 flex-col">
+      <Tabs.List className="flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5 [scrollbar-width:none]">
+        {TABS.filter((t) => t.v !== not).map((t) => (
           <Tabs.Trigger key={t.v} value={t.v}
             className="flex items-center gap-1.5 rounded-t-md px-3 py-1.5 text-[12px] font-medium text-ink-faint transition-colors hover:text-ink data-[state=active]:bg-live/10 data-[state=active]:text-live">
             <t.icon size={13} /> {t.label}
           </Tabs.Trigger>
         ))}
+        <span className="ml-auto pb-1"><FullWidth id={param === 'tab' ? 'about' : 'more'} /></span>
       </Tabs.List>
       <Tabs.Content value="timeline" className="min-h-0 flex-1"><TimelineTab turns={turns} traces={traces} rows={rows} /></Tabs.Content>
       <Tabs.Content value="context" className="min-h-0 flex-1 overflow-auto"><ContextTab comps={comps} rows={rows} session={session} /></Tabs.Content>

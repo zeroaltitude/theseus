@@ -6,7 +6,7 @@
 // so a figure here is the figure on the Ship's page.
 import { useDeferredValue, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
-import { AlertTriangle, Clock, Coins, Cpu, Gauge, Rocket } from 'lucide-react'
+import { AlertTriangle, ChartColumn, Clock, Coins, Cpu, Gauge, Rocket } from 'lucide-react'
 import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { Segmented } from '@/components/ui'
@@ -19,8 +19,8 @@ import { titleOf } from '@/components/instrumentTables'
 import { useTick } from '@/lib/hooks'
 import { Stat } from '../kit'
 import {
-  RANGES, RANGE_WORDS, autoRange, failuresOf, headroomOf, latencyOf, machineOf, rangeStart, runningOf, spendOf,
-  type FailureKind, type HeadroomRow, type LatencyRow, type MachineFact, type Range, type RunningFact, type SpendRow,
+  RANGES, RANGE_WORDS, autoRange, failuresOf, headroomOf, hoursOf, latencyOf, machineOf, rangeStart, runningOf, spendOf,
+  type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type Range, type RunningFact, type SpendRow,
 } from './board'
 
 const EMPTY: LedgerEntry[] = []
@@ -57,11 +57,12 @@ export default function TelemetryBoard() {
   const latency = useMemo(() => latencyOf(callsIn), [callsIn])
   const headroom = useMemo(() => headroomOf(calls), [calls])
   const spend = useMemo(() => spendOf(calls, callsIn, now), [calls, callsIn, now])
+  const hours = useMemo(() => hoursOf(calls, rows, now), [calls, rows, now])
   const machine = useMemo(() => machineOf(h, { bytes, uptime }), [h])
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" title="the failures, latency, spend and the table views read this range; what is running, the headroom and the machine are as of now">
+    <div className="sf-fillpage">
+      <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1" title="the failures, latency, spend and the table views read this range; what is running, the headroom and the machine are as of now">
         <span className="simple-eyebrow">Failures, speed and spend over</span>
         <Segmented value={range} options={RANGES} onChange={setRange} />
         <span className="text-[12px] text-ink-faint">
@@ -70,23 +71,23 @@ export default function TelemetryBoard() {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-        <RunningPane facts={running} className="xl:col-span-2" />
+      <div className="sf-charts">
+        <RunningPane facts={running} />
         <FailuresPane failures={failures} errors={h?.provider_errors ?? 0} title={title} />
-      </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+        <HoursPane id="t-hours-spend" what="cost" hours={hours} className="sf-double" />
+        <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={h?.cost_usd_total} />
         <LatencyPane rows={latency} n={callsIn.length} />
         <HeadroomPane rows={headroom} now={now} />
-        <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={h?.cost_usd_total} />
+        <HoursPane id="t-hours-turns" what="turns" hours={hours} />
+        <MachinePane facts={machine} />
       </div>
-      <MachinePane facts={machine} />
     </div>
   )
 }
 
 // ---------------------------------------------------------------- what is running
 
-function RunningPane({ facts, className }: { facts: RunningFact[]; className?: string }) {
+function RunningPane({ facts }: { facts: RunningFact[] }) {
   const table: TableSpec<RunningFact> = {
     caption: 'what is running now, from the kernel’s own counts', rows: facts, rowKey: (r) => r.key,
     columns: [
@@ -96,8 +97,8 @@ function RunningPane({ facts, className }: { facts: RunningFact[]; className?: s
     ],
   }
   return (
-    <ChartPanel id="t-running" help="simple.telemetry.running" title="What is running now" icon={<Rocket size={13} />} className={className} height={190} table={table}>
-      <div className="grid h-full grid-cols-2 content-start gap-2 overflow-auto md:grid-cols-3">
+    <ChartPanel id="t-running" help="simple.telemetry.running" title="What is running now" icon={<Rocket size={13} />} height={190} table={table}>
+      <div className="sf-figures">
         {facts.map((f) => <Stat key={f.key} n={f.n} label={f.label} tone={f.tone} title={f.note} />)}
       </div>
     </ChartPanel>
@@ -243,6 +244,40 @@ function SpendPane({ spend, limit, total }: { spend: ReturnType<typeof spendOf>;
   )
 }
 
+// ---------------------------------------------------------------- the day, hour by hour
+
+const hourWord = (at: number) => `${String(new Date(at).getHours()).padStart(2, '0')}:00`
+
+/** The last day by the hour: a bar an hour, the one running now lighter. */
+function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 'turns'; hours: HourRow[]; className?: string }) {
+  const top = Math.max(what === 'cost' ? 0.0001 : 1, ...hours.map((h) => h[what]))
+  const say = (h: HourRow) => (what === 'cost' ? usd(h.cost, 2) : `${h.turns} ${h.turns === 1 ? 'turn' : 'turns'}`)
+  const all = hours.reduce((n, h) => n + h[what], 0)
+  const most = hours.reduce((a, h) => (h[what] > a[what] ? h : a), hours[0])
+  const table: TableSpec<HourRow> = {
+    caption: 'the last day by the hour', rows: hours, rowKey: (r) => String(r.at),
+    columns: [
+      { key: 'at', label: 'hour from', cell: (r) => stamp(r.at) },
+      { key: 'cost', label: 'spent', num: true, cell: (r) => usd(r.cost) },
+      { key: 'calls', label: 'model calls', num: true, cell: (r) => r.calls },
+      { key: 'turns', label: 'turns ended', num: true, cell: (r) => r.turns },
+    ],
+  }
+  const common = { height: 230, table, className, empty: all ? undefined : 'nothing in the last day', icon: <ChartColumn size={13} /> }
+  const body = (
+    <div className="sf-hours" data-what={what}>
+      <p><span className="num">{what === 'cost' ? usd(all, 2) : all}</span> in 24 hours, the most from {hourWord(most.at)}: {say(most)}</p>
+      <div className="sf-bars" role="img" aria-label={`${what === 'cost' ? 'spend' : 'turns'} by the hour over the last day; the table has every figure`}>
+        {hours.map((h, i) => <span key={h.at} title={`${hourWord(h.at)}: ${say(h)}`} data-now={i === hours.length - 1 ? '' : undefined}><i style={{ height: `${(h[what] / top) * 100}%` }} /></span>)}
+      </div>
+      <div className="sf-axis" aria-hidden>{[0, 6, 12, 18].map((i) => <span key={i}>{hourWord(hours[i].at)}</span>)}<span>now</span></div>
+    </div>
+  )
+  return what === 'cost'
+    ? <ChartPanel id={id} help="simple.telemetry.hours" title="What each hour cost" {...common}>{body}</ChartPanel>
+    : <ChartPanel id={id} help="simple.telemetry.turns" title="When it worked" {...common}>{body}</ChartPanel>
+}
+
 // ---------------------------------------------------------------- the machine
 
 function MachinePane({ facts }: { facts: MachineFact[] }) {
@@ -257,7 +292,7 @@ function MachinePane({ facts }: { facts: MachineFact[] }) {
   return (
     <ChartPanel id="t-machine" help="simple.telemetry.machine" title="The machine" icon={<Cpu size={13} />} height={140} table={table}
       empty={facts.length ? undefined : 'reading health…'}>
-      <div className="grid h-full grid-cols-1 content-start gap-x-6 gap-y-2 overflow-auto px-1 md:grid-cols-2 xl:grid-cols-3">
+      <div className="sf-machine">
         {facts.map((f) => (
           <div key={f.key} className="text-[12.5px]">
             <div className="flex items-baseline justify-between gap-2">

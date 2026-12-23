@@ -6,7 +6,7 @@ import { STAGES } from '../../src/simple/frame/arrange.ts'
 import { answersOf } from './answers.ts'
 import { Browser } from './browser.ts'
 import { made } from './data.ts'
-import { PAGES } from './pages.ts'
+import { PAGES, readyOf } from './pages.ts'
 import { standIn } from './server.ts'
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1] }
@@ -25,7 +25,7 @@ else {
     await b.size(st.width, st.height, st.arr === 'phone')
     for (const id of pages) for (const night of process.argv.includes('--night') ? [true] : process.argv.includes('--both') ? [false, true] : [false]) {
       const path = PAGES[id]
-      await b.go(`http://127.0.0.1:${s.port}${path}${path.includes('?') ? '&' : '?'}mode=${night ? 'dark' : 'light'}`)
+      await b.go(`http://127.0.0.1:${s.port}${path}${path.includes('?') ? '&' : '?'}mode=${night ? 'dark' : 'light'}`, readyOf(id))
       await b.picture(`${out}/${id}-${st.id}${night ? '-night' : ''}.png`)
     }
   }

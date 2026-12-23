@@ -24,5 +24,5 @@ const TABS = [
 ] as const
 
 export default function SimpleConfig() {
-  return <Hosted title="Configuration" sub="Everything about Theseus you can change while it runs." tabs={TABS} />
+  return <Hosted title="Configuration" sub="Everything about Theseus you can change while it runs." tabs={TABS} rail />
 }

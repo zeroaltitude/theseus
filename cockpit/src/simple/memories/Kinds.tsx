@@ -1,16 +1,18 @@
 // Memories, people and topics: a list on the left and the chosen one's page on the right. A person's page is who they
 // are (their name, how they are reached, the role Theseus has on file) and the conversations they are in; a topic's page
 // is where it sits in the tree, what Theseus is told to do under it, what is filed beneath it, and its conversations.
-// The chosen one is `?sel=`, the list's words `?f=`, so any page is a link. Both read the ontology; neither writes it:
+// On a wide screen its conversations have a column of their own. The chosen one is `?sel=`, the list's words `?f=`, so any page is a link. Both read the ontology; neither writes it:
 // adding, merging and guidance stay on the Configuration page and the Ship's Ontology page.
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ListTree, Search as SearchIcon, UserRound } from 'lucide-react'
+import { ArrowLeft, ListTree, Search as SearchIcon, UserRound } from 'lucide-react'
 import type { OntologyCategory, OntologyListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { count } from '@/lib/explorer'
 import { Empty, Panel } from '@/components/ui'
 import { handlesLine, peopleOf } from '@/lib/people'
+import { Col, Columns } from '../frame/Columns'
+import { useFrame } from '../frame/useFrame'
 import { childrenOf, exploreTopic, holdersOf, labelOf, lineOf, listHref, pathOf, searchHref, topicHref, topicsOf } from './find'
 import { Conversations, LinkRow, useCategories } from './parts'
 
@@ -40,11 +42,13 @@ function Kinds({ kind }: { kind: 'person' | 'topic' }) {
   const list = kind === 'person' ? peopleOf(cats, f) : topicsOf(cats, f)
   const picked = all.find((c) => c.id === sel)
   const w = WORDS[kind]
+  const arr = useFrame((s) => s.arr)
+  const apart = !!picked && (arr === 'wide' || arr === 'extra')
   const filter = (t: string) => setParams((p) => { if (t) p.set('f', t); else p.delete('f'); return p }, { replace: true })
   return (
-    <div className="grid grid-cols-1 gap-4 pb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <Panel help="simple.memories.list" title={`${w.many} · ${data ? count(all.length) : '…'}`} icon={kind === 'person' ? <UserRound size={13} /> : <ListTree size={13} />}
-        className="lg:max-h-[calc(100vh-190px)]" bodyClassName="flex flex-col">
+    <Columns page="kinds" level={picked ? 'open' : 'list'}>
+      <Col id="list" name={w.many} grip={arr !== 'tall'}><Panel help="simple.memories.list" title={`${w.many} · ${data ? count(all.length) : '…'}`} icon={kind === 'person' ? <UserRound size={13} /> : <ListTree size={13} />}
+        className="sf-fill" bodyClassName="flex min-h-0 flex-col">
         <label className="flex items-center gap-2 border-b border-line px-3 py-2 text-ink-faint">
           <SearchIcon size={13} aria-hidden />
           <input value={f} onChange={(e) => filter(e.target.value)} placeholder={w.filter} aria-label={w.filter}
@@ -59,15 +63,23 @@ function Kinds({ kind }: { kind: 'person' | 'topic' }) {
             ))}
           {list.length > LISTED && <div className="px-3 py-2 text-[12px] text-ink-faint">{count(list.length - LISTED)} more: type to narrow the list</div>}
         </div>
-      </Panel>
-      {picked ? (kind === 'person' ? <PersonPage c={picked} /> : <TopicPage c={picked} cats={cats} />)
-        : (
+      </Panel></Col>
+      <Col id="open" name={`The ${w.one}`}><div className="sf-scroll sf-stack">
+        <button type="button" className="sf-back" onClick={() => setParams((p) => { p.delete('sel'); return p })} aria-label={`Back to ${w.many.toLowerCase()}`}><ArrowLeft size={16} aria-hidden /></button>
+        {picked ? <CategoryPage c={picked} cats={cats} apart={apart} /> : (
           <Panel help="simple.memories.page" title={`Choose a ${w.one}`}>
             <div className="p-4 text-[13px] text-ink-dim">{w.list}. Choose one to see its page: {kind === 'person' ? 'how Theseus knows them and the conversations they are in' : 'where it sits, what is filed beneath it and its conversations'}.</div>
           </Panel>
         )}
-    </div>
+      </div></Col>
+      {apart && <Col id="held" name="Its conversations"><div className="sf-scroll sf-stack"><HeldConversations c={picked} /></div></Col>}
+    </Columns>
   )
+}
+
+/** A person's or a topic's page; `apart`, its conversations have a column of their own. */
+export function CategoryPage({ c, cats, apart }: { c: OntologyCategory; cats: OntologyCategory[]; apart?: boolean }) {
+  return c.kind === 'person' ? <PersonPage c={c} apart={apart} /> : <TopicPage c={c} cats={cats} apart={apart} />
 }
 
 /** A category's sessions: one read of every membership, shared by the pages and held for a while. */
@@ -76,7 +88,7 @@ function useHolders(c: OntologyCategory) {
   return { holders: data ? holdersOf(data.memberships, c.id) : null, error }
 }
 
-function HeldConversations({ c }: { c: OntologyCategory }) {
+export function HeldConversations({ c }: { c: OntologyCategory }) {
   const { holders, error } = useHolders(c)
   return (
     <Panel help="simple.memories.conversations" title={`Conversations${holders ? ` · ${count(holders.total)}` : ''}`}>
@@ -97,7 +109,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function PersonPage({ c }: { c: OntologyCategory }) {
+function PersonPage({ c, apart }: { c: OntologyCategory; apart?: boolean }) {
   const handles = handlesLine(c)
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -112,12 +124,12 @@ function PersonPage({ c }: { c: OntologyCategory }) {
           <Link to={searchHref(c.name)} className="text-live hover:underline">Search for “{c.name}”</Link>
         </div>
       </Panel>
-      <HeldConversations c={c} />
+      {!apart && <HeldConversations c={c} />}
     </div>
   )
 }
 
-function TopicPage({ c, cats }: { c: OntologyCategory; cats: OntologyCategory[] }) {
+function TopicPage({ c, cats, apart }: { c: OntologyCategory; cats: OntologyCategory[]; apart?: boolean }) {
   const up = pathOf(cats, c).slice(0, -1)
   const below = childrenOf(cats, c.id)
   return (
@@ -146,7 +158,7 @@ function TopicPage({ c, cats }: { c: OntologyCategory; cats: OntologyCategory[] 
           <div className="p-2">{below.map((b) => <LinkRow key={b.id} to={topicHref(b.id)} title={b.name} sub={lineOf(cats, b)} />)}</div>
         </Panel>
       )}
-      <HeldConversations c={c} />
+      {!apart && <HeldConversations c={c} />}
     </div>
   )
 }
