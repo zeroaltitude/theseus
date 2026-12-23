@@ -51,6 +51,8 @@ export interface WorkSet {
   groups: RowGroup[]
   /** Those that live, and those that ended and wait to be reviewed. */
   liveGroups: RowGroup[]
+  /** Those that wait for nothing but to be let go on: with what is paused. */
+  pausedGroups: RowGroup[]
   reviewGroups: RowGroup[]
   /** What finished and he has not looked at, by the drawer it is in: the lines "n finished since you looked" counts. */
   unseen: { n: number; drawers: Shelf[]; has: (r: OpsRow) => boolean; hasGroup: (g: RowGroup) => boolean }
@@ -75,12 +77,11 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const counts = allCounters(rows, i.now, spendUsd)
   // What is blocked is shown with what is paused, and says what it waits for (issue 166).
   // Everything the daemon says needs him is here: an ask, or its card.
-  const named = new Set(queue.map((q) => q.sessionId))
   const cards = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
-  const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r) && !named.has(r.sessionId))]
+  const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))]
   // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
   const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
-  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job' && r.counted), rows)
+  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job'), rows)
   // A job of a turn that has ended has no card in flight to be inside, so it is listed on its own.
   const loose = on('in_flight').filter((r) => r.kind === 'job')
   // Planned and not yet started: those whose plan is in flight first (the nodes that come after the running ones in the
@@ -100,16 +101,17 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const byLast = (a: SessionInfo, b: SessionInfo) => b.last_active_ms - a.last_active_ms || (a.session_id < b.session_id ? -1 : 1)
   const talks = i.sessions.filter((x) => x.kind === 'conversation')
   const resting = talks.filter((x) => x.shelf === 'conversation' && !listed.has(x.session_id)).sort(byLast)
-  const planned = next.length + scheduled.length + paused.length
   const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && r.shelf !== 'agents')
   const place = (g: RowGroup) => shelfOfPanel(g, (t) => t.row.shelf)
-  const liveGroups = groups.filter((g) => !folds(g) && place(g) !== 'agents' && some(g, (r) => r.clearedMs == null))
+  const liveGroups = groups.filter((g) => !folds(g) && place(g) !== 'agents' && place(g) !== 'paused' && some(g, (r) => r.clearedMs == null))
+  const pausedGroups = groups.filter((g) => place(g) === 'paused')
+  const planned = next.length + scheduled.length + pausedGroups.length + paused.length
   const reviewGroups = groups.filter((g) => folds(g) && some(g, (r) => review.includes(r)))
   const drawers = Object.fromEntries(DRAWERS.map((d) => [d, drawerOf(d, { rows: on(d).filter(alone), talks: talks.filter((x) => x.shelf === d).sort(byLast), groups: groups.filter((g) => place(g) === d) })]))
   const fresh = new Set(review.filter(alone))
   const freshGroups = new Set(reviewGroups)
   const unseen = { n: fresh.size + freshGroups.size, drawers: DRAWERS.filter((d) => [...fresh].some((r) => r.shelf === d) || reviewGroups.some((g) => place(g) === d)), has: (r: OpsRow) => fresh.has(r), hasGroup: (g: RowGroup) => freshGroups.has(g) }
-  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, liveGroups, reviewGroups, review, unseen }
+  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, liveGroups, pausedGroups, reviewGroups, review, unseen }
   return { ...w, order: orderOf(w, []) }
 }
 
@@ -126,7 +128,7 @@ export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[]): stri
   const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id)]
   const ids = (rs: readonly OpsRow[]) => rs.map((r) => r.id)
   if (open.length) return [...needs, ...open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] })]
-  return [...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...w.paused]), ...w.resting.map((s) => s.session_id)]
+  return [...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.resting.map((s) => s.session_id)]
 }
 
 /** What an address's `sel` names: a queue item, else a row of the work set, else a conversation at rest. */

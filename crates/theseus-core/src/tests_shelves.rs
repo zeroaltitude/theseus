@@ -387,6 +387,19 @@ fn a_conversation_goes_quiet_after_the_settings_days() {
     );
     x.attention.level = theseus_protocol::Level::NeedsYou;
     assert_eq!(of_execution(&x, b, at(9 * day)), Some(Shelf::NeedsYou));
+    // A role that reported is with its panel while that lives, and in Done once it has ended.
+    x.attention.level = theseus_protocol::Level::Idle;
+    (x.kind, x.state, x.waiting_on) =
+        (theseus_protocol::SessionKind::Task, "complete".into(), None);
+    let role = |panel_lives| Beside { panel_lives, ..b };
+    assert_eq!(
+        of_execution(&x, role(true), at(9 * day)),
+        Some(Shelf::InFlight)
+    );
+    assert_eq!(
+        of_execution(&x, role(false), at(9 * day)),
+        Some(Shelf::Done)
+    );
 }
 
 const BRIEF: &str = "Chart the reef from the north";
@@ -618,6 +631,20 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     // An agent's run wrote it, and he took it over.
     let mut taken = at("tsk_taken", TaskState::Accepted, "operator");
     taken.owner = "operator".into();
+    // One another conversation holds and has begun, and one that was begun and that nobody holds.
+    let left = at("tsk_left", TaskState::InProgress, "operator");
+    let mut held = at("tsk_held", TaskState::InProgress, "operator");
+    held.claim = Some(theseus_protocol::tasks::TaskClaim {
+        by: "exe_1".into(),
+        session: "ses_other1".into(),
+        until_ms: u64::MAX,
+    });
+    assert_eq!(held.stands(Shelf::InFlight), "held by session other1");
+    assert_eq!(left.stands(Shelf::Open), "started, nobody on it");
+    assert_eq!(
+        at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
+        "not started"
+    );
     let run = |id: &str, project: &str| TaskRecord {
         session: Some(format!("ses_{id}")),
         parent: Some(project.into()),
@@ -630,6 +657,8 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL),
         offered,
         taken,
+        held,
+        left,
         coast,
         quay,
         run("tsk_run", "tsk_coast"),
@@ -657,6 +686,9 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         assert_eq!(on.get("tsk_taken"), Some(&Shelf::Open), "agents {agents}");
         assert_eq!(on.get("tsk_run"), None, "its run is listed");
     }
+    let on = shelves(false, None);
+    assert_eq!(on.get("tsk_held"), Some(&Shelf::InFlight));
+    assert_eq!(on.get("tsk_left"), Some(&Shelf::Open));
     for (of_run, want) in [
         (Some(Shelf::InFlight), Shelf::InFlight),
         (Some(Shelf::NeedsYou), Shelf::NeedsYou),

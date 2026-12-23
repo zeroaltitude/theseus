@@ -250,6 +250,44 @@ fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {
     );
 }
 
+/// A panel is one in its drawer, whatever its rounds: the number is what opening it draws.
+#[test]
+fn a_panel_is_one_in_the_number_of_its_drawer() {
+    let mut app = app();
+    let done = |n: u64, sid: &str| {
+        let mut v = task(n, sid, HOME, "complete", 0.1);
+        v.shelf = serde_json::from_value(json!("done")).unwrap();
+        v
+    };
+    tell(
+        &mut app,
+        conv(1, HOME, "waiting", input(), 0.1),
+        json!({"state": "ready"}),
+    );
+    for (n, sid, role, order, round) in [
+        (2, "ses_arch01", "architect", 0, 1),
+        (3, "ses_writ01", "writer", 1, 1),
+        (4, "ses_writ02", "writer", 1, 2),
+    ] {
+        tell(
+            &mut app,
+            done(n, sid),
+            json!({"panel": part(role, order, round, true), "shelf": "done"}),
+        );
+    }
+    tell(&mut app, done(5, "ses_alone1"), json!({"shelf": "done"}));
+    assert_eq!(app.board.drawers()[0].1, 2, "{:?}", app.board.drawers());
+    app.key(KeyEvent::from(KeyCode::Char('O')));
+    app.key(KeyEvent::from(KeyCode::Char('1')));
+    let rows: Vec<String> = app
+        .rows()
+        .into_iter()
+        .map(|r| r.session_id)
+        .filter(|s| s != HOME)
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+}
+
 /// The first digit typed replaces the 7, and the line says what stays and why.
 #[tokio::test]
 async fn x_in_bulk_says_what_stays_and_a_typed_number_replaces_the_seven() {

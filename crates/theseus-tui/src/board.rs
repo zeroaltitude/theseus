@@ -613,10 +613,12 @@ impl Board {
             .unwrap_or_default();
         // An idle task folds: nothing more will happen in it, and it was seen. A panel's is in its group.
         let in_panel = |k: &ExecutionView| d.of.contains_key(&k.session_id);
+        // What he opened a drawer for is drawn, not folded.
+        let asked = |k: &ExecutionView| self.shelf(k).is_some_and(|s| self.open.contains(&s));
         let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) = kids
             .iter()
             .copied()
-            .partition(|k| in_panel(k) || !self.rests(k, children, d, depth));
+            .partition(|k| in_panel(k) || asked(k) || !self.rests(k, children, d, depth));
         out.push(self.row(v, depth, last, (d.done)(v), folded.len()));
         let n = shown.len();
         for (i, k) in shown.into_iter().enumerate() {
@@ -770,16 +772,20 @@ impl Board {
         (works || self.paused(&v.session_id)) && self.shows(v, open)
     }
 
-    /// How many are in each drawer.
+    /// How many are in each drawer: a panel is one, wherever its runs are, as the list draws it.
     pub fn drawers(&self) -> Vec<(Shelf, usize)> {
-        let of = |d: &Shelf| {
-            self.views
-                .values()
-                .filter(|v| self.shelf(v) == Some(*d))
-                .count()
-        };
+        let panels = self.panels();
+        let member: HashSet<&str> = (panels.iter())
+            .flat_map(|p| p.tasks.iter().map(|(s, _)| s.as_str()))
+            .collect();
+        let alone = self
+            .views
+            .values()
+            .filter(|v| !member.contains(v.session_id.as_str()));
+        let mut at: Vec<Option<Shelf>> = alone.map(|v| self.shelf(v)).collect();
+        at.extend(panels.iter().map(|p| p.shelf));
         (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
-            .map(|d| (d, of(&d)))
+            .map(|d| (d, at.iter().filter(|s| **s == Some(d)).count()))
             .collect()
     }
 

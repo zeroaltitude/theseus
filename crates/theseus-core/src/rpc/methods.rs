@@ -835,6 +835,10 @@ impl Core {
                 paused: e.kind == SessionKind::Task && self.runner.task_paused(&e.session_id),
                 waits_ahead: e.wakes.iter().any(|w| w.paused_at_ms.is_none()),
                 retired: state == theseus_protocol::SessionState::Retired,
+                panel_lives: (e.kind == SessionKind::Task)
+                    .then(|| crate::task_panel::part_of(&self.store, &e.session_id))
+                    .flatten()
+                    .is_some_and(|p| p.ended.is_none()),
                 last_ms: r.last_active_ms.max(r.created_at_unix_ms),
             };
             {
@@ -909,6 +913,7 @@ impl Core {
                 crate::shelves::Beside {
                     agents: info.started.as_ref().is_some_and(|s| s.others),
                     paused: self.runner.task_paused(&e.session_id),
+                    panel_lives: info.panel.as_ref().is_some_and(|p| p.ended.is_none()),
                     ..Default::default()
                 },
                 crate::shelves::Window::of(&self.cfg.sessions, self.kernel.now_ms()),

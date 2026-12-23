@@ -20,6 +20,8 @@ pub(crate) struct Beside {
     pub waits_ahead: bool,
     /// A conversation he put away, or one that was replaced.
     pub retired: bool,
+    /// It is a role of a panel that has not ended: one that reported stays with its panel, which is in flight.
+    pub panel_lives: bool,
     /// When something last happened in it.
     pub last_ms: u64,
 }
@@ -63,9 +65,9 @@ pub(crate) fn of_execution(x: &ExecutionView, b: Beside, w: Window) -> Option<Sh
         held: b.paused || x.state == "blocked",
         agents: b.agents,
         // A conversation whose last turn failed has not ended: he can write in it again.
-        ended: ended.filter(|_| !standing),
+        ended: ended.filter(|_| !standing && !b.panel_lives),
         dismissed: x.dismissed,
-        working: ended.is_none() && !later && !idle,
+        working: (ended.is_none() && !later && !idle) || b.panel_lives,
         scheduled: (later && !standing) || b.waits_ahead,
         standing,
         retired: b.retired || (x.turns == 0 && since >= w.empty_ms),
@@ -108,7 +110,9 @@ impl Records<'_> {
                     && t.owner == crate::task_graph::AGENT
                     && (self.agents)(&t.origin.session)),
             ended: ended(t.state),
-            // One that was begun and that no run works on is planned still: nothing runs.
+            // Somebody holds it and has begun: it is at work, as its holder is. One that was begun and that nobody holds is
+            // planned still. A claim past its lease is no claim (`task_graph::shown`).
+            working: t.state == TaskState::InProgress && t.claim.is_some(),
             scheduled: t.due_at_ms.is_some(),
             planned: true,
             ..Facts::default()

@@ -287,14 +287,18 @@ impl TaskRecord {
         self.id.get(n.saturating_sub(6)..).unwrap_or(&self.id)
     }
 
-    /// How a planned record stands, in words, given where it is listed: begun and left is not the same as not begun (issue 164).
-    /// Who had it is its claim's session, else the one that wrote it, and since when is its last change.
+    /// How a planned record stands, in words, given where it is listed: begun and left is not the same as not begun, nor as
+    /// held (issue 164). A claim that lapsed leaves no word of who had it, so nobody is named.
     pub fn stands(&self, shelf: crate::work::shelf::Shelf) -> String {
         use crate::work::shelf::Shelf;
         match (shelf, self.state) {
-            (Shelf::Open | Shelf::Scheduled, TaskState::InProgress) => {
+            (Shelf::Open | Shelf::Scheduled, TaskState::InProgress) if self.claim.is_none() => {
                 "started, nobody on it".into()
             }
+            (Shelf::InFlight, _) => match &self.claim {
+                Some(c) => format!("held by session {}", c.session_short()),
+                None => "in flight".into(),
+            },
             (Shelf::Open, _) => "not started".into(),
             (Shelf::Paused, TaskState::Blocked) => "blocked".into(),
             (Shelf::NeedsYou, TaskState::Proposed) => "proposed to you".into(),

@@ -52,10 +52,22 @@ test('a panel of agents is in Agents, live or ended, with its number, until one 
   assert.deepEqual([asks.liveGroups.length, asks.drawers.agents?.n], [1, 0])
 })
 
+test('a panel he paused is with what is paused, once, and in its number', () => {
+  const role = (n: number) => view(`exe_r${n}`, 'task', 'waiting', { session_id: `ses_r${n}`, title: `role ${n}`, paused: true, panel: { id: 'pnl_1', title: 'Links', role: `role ${n}`, order: n, round: 1, at_round: 1, rounds: 1 } })
+  const w = workSetOf({ ...shelved({ views: [role(1), role(2)], tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })
+  assert.deepEqual([w.liveGroups.length, w.flight.length, w.pausedGroups.length, w.paused.length, w.planned], [0, 0, 1, 0, 1])
+  assert.equal(new Set(w.order).size, w.order.length)
+})
+
 test('everything the daemon says needs him is under Needs you, a proposal and a planned task that failed among them', () => {
   const records = [record('tsk_offer', { title: 'Say what happens when the clocks change', state: 'proposed' }), record('tsk_fell', { title: 'Paint it', state: 'failed' })]
   const w = workSetOf({ ...shelved({ views: [], tasks: [], sessions: [], records, now: NOW }), confirms: [], history: [] })
   assert.deepEqual(w.waiting.map((r) => r.id).sort(), ['tsk_fell', 'tsk_offer'])
+  // One change proposed to a task with no session hides no other that has none.
+  const offered = record('tsk_change', { title: 'Hang it lower', state: 'accepted', proposal: { by: 'ses_x', card: 'act_1', base_version: 1, at_ms: NOW } as never })
+  const mixed = workSetOf({ ...shelved({ views: [], tasks: [], sessions: [], records: [offered, ...records], now: NOW }), confirms: [], history: [] })
+  const here = new Set([...mixed.queue.map((q) => q.key), ...mixed.waiting.map((r) => r.id)])
+  assert.ok(mixed.queue.length === 1 && here.has('tsk_fell') && here.has('tsk_offer'), JSON.stringify([...here]))
   for (const i of [store()]) { const x = workSetOf(i); const told = new Set([...x.queue.map((q) => q.sessionId), ...x.waiting.map((r) => r.sessionId ?? r.id)]); for (const r of x.rows) if (r.shelf === 'needs_you' && r.kind !== 'ask' && !r.panel) assert.ok(told.has(r.sessionId ?? r.id) || r.asks > 0, r.id) }
 })
 

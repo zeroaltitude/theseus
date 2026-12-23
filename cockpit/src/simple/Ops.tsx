@@ -252,11 +252,11 @@ export default function SimpleOps() {
               <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted('In flight', lines.flight)}>
                 <Rows empty={ready ? 'Nothing is running.' : 'Reading the board…'}>
                   {live.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)}
-                  <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />} />
+                  {flight.length + work.loose.length > 0 && <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />} />}
                 </Rows>
               </Panel>
             </div>
-            <Planned key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
+            <Planned key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}
           </>}
@@ -348,16 +348,17 @@ function Rows({ empty, short, all: whole = false, children }: { empty: string; /
   )
 }
 
-/** Begun, and left: its record says it is in progress, and the daemon lists it as open, for no run works on it (issue 164). */
+/** Begun, and left: its record says it is in progress, and the daemon lists it as open, for no run works on it and nobody
+ *  holds it (issue 164). Who had it last is not recorded, so nobody is named. */
 const begun = (r: OpsRow): boolean => r.record?.state === 'in_progress' && r.shelf === 'open'
 
 /** What is planned and has not started: the steps that come next, what is on the clock, and what is held. */
-function Planned({ all, next, scheduled, paused, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
+function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; pausedPanels: readonly ReactNode[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
   const [open, setOpen] = useState(all)
   const steps = open ? next : next.slice(0, SHORT)
   const after = (r: OpsRow): string => {
     const who = (r.carrier && rowFor(rows, r.carrier)) || (r.parent && rowFor(rows, r.parent)) || undefined
-    if (begun(r)) return `begun by ${who ? who.title : 'a session that is not listed'} · last touched ${ago(r.activityMs, now)}`
+    if (begun(r)) return [who && `under ${who.title}`, `last changed ${ago(r.activityMs, now)}`].filter(Boolean).join(' · ')
     const what = r.plan ? 'a plan' : 'a task'
     const line = who ? `${what} ${who.bucket === 'working' ? 'after' : 'under'} ${who.title}` : `${what} no one has taken yet`
     return [line, lifeWords(r, now)].filter(Boolean).join(' · ')
@@ -372,7 +373,8 @@ function Planned({ all, next, scheduled, paused, rows, now, sel, onPick, n }: { 
         {next.length > SHORT && <button type="button" onClick={() => setOpen(!open)} className="w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-live hover:underline">{open ? 'Show fewer' : `Show all ${next.length} tasks`}</button>}
         {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">it has a time</span></div>}
         {scheduled.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
-        {paused.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">held, or blocked</span></div>}
+        {paused.length + pausedPanels.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">held, or blocked</span></div>}
+        {pausedPanels}
         {paused.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
       </Panel>
     </div>

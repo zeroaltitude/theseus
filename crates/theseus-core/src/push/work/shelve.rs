@@ -18,6 +18,7 @@ impl WorkBoard {
                     paused: ei.paused,
                     waits_ahead: ei.wakes.iter().any(|w| w.paused_at_ms.is_none()),
                     retired: ei.retired,
+                    panel_lives: ei.panel.as_ref().is_some_and(|p| p.ended.is_none()),
                     last_ms: ei.last_ms,
                 };
                 shelves::of_execution(&ei.x, beside, shelves::Window::of(&self.sessions, now_ms))

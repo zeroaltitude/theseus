@@ -14,6 +14,7 @@ const ofView = (v: WorkView, up: WorkView | undefined, last: number, now: number
   if (v.kind === 'wake' || v.kind === 'routine' || v.kind === 'watch') return ENDED[v.state] ? undefined : 'scheduled'
   if (v.started?.others) return 'agents'
   if (v.dismissed) return 'dismissed'
+  if (v.panel && !v.panel.ended) return 'in_flight'
   if (ENDED[v.state]) return v.dismissed ? 'dismissed' : ENDED[v.state]
   if (v.kind === 'task' && v.next_at_ms && v.state !== 'running') return 'scheduled'
   if (WORKS.has(v.state)) return 'in_flight'
@@ -41,6 +42,7 @@ export function shelved<T extends Board>(b: T): T & { shelves: Record<string, Sh
     if (r.proposal || r.state === 'waiting_human' || ((r.state === 'proposed' || r.state === 'failed') && r.origin.principal !== 'self')) return 'needs_you'
     if (r.state === 'blocked' || r.state === 'suspended') return 'paused'
     if (ENDED[r.state]) return ENDED[r.state]
+    if (r.state === 'in_progress' && r.claim) return 'in_flight'
     return r.due_at_ms ? 'scheduled' : 'open'
   }
   const shelves = Object.fromEntries(b.records.map((r) => [r.id, recordOf(r)]))

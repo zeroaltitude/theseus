@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use theseus_protocol::work::card::StartedBy;
 use theseus_protocol::work::panel::{self, GroupState};
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{ExecutionView, Level, SessionKind};
 
 use crate::board::{Board, Row};
@@ -24,6 +25,8 @@ pub struct Panel {
     pub id: String,
     pub words: String,
     pub state: GroupState,
+    /// Where it is listed, as one (issue 166).
+    pub shelf: Option<Shelf>,
     pub spent_usd: f64,
     pub roles: Vec<Line>,
     /// Each round in a line: the reviews' verdicts, and what a later round changed.
@@ -81,6 +84,7 @@ impl Board {
         panel::groups(self.work.all())
             .into_iter()
             .filter_map(|g| {
+                let shelf = g.shelf();
                 let sid = |v: &theseus_protocol::work::WorkView| {
                     v.session_id.clone().filter(|s| self.view(s).is_some())
                 };
@@ -131,6 +135,7 @@ impl Board {
                     rounds: g.rounds_told().iter().map(panel::Round::line).collect(),
                     failed: g.failures(),
                     state: g.state,
+                    shelf,
                     spent_usd: g.spent_usd,
                     roles,
                     tasks,

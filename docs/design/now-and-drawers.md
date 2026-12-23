@@ -22,7 +22,8 @@ board works it out again: one that did would show another number. The first line
 | a conversation, or a project with none of the above | Quiet | |
 
 In bold is what is shown now; the rest are drawers. A project is where the most urgent thing under it is, a run of one of its tasks among them, else at rest. A panel is one
-thing in one place (`Group::shelf`): with what needs the owner when any of its tasks does, else with Agents when one of them is, else in flight while it lives.
+thing in one place (`Group::shelf`): with what needs the owner when any of its tasks does, else with Agents when one of them is, else in flight while it lives: a role that
+reported stays with it until it ends.
 
 A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
 Open, and Ops calls it "Started, nobody on it". A task he cancelled has ended: it is in Dropped, not among what is paused.
