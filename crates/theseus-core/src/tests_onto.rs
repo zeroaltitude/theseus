@@ -885,6 +885,7 @@ async fn jev_never_moves_a_project_and_the_confirm_band_only_asks() {
     r.jev.script_onto("project", "c1", 0.99);
     said(&r, &sid, SAID).await;
     assert_eq!(project_of(&r.core, &sid).as_deref(), Some("tsk_other"));
+    assert!(cards(&r.core).is_empty(), "nor is he asked to move it");
     assert!(!project_asked(&r.jev, "Quillfeather"));
 }
 
