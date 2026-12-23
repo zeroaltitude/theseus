@@ -18,11 +18,11 @@ Started.
 (a reply)
 Starting.
 --- 6 bot [silent]
-🔔 started task `task-1` · Reef-chart: chart the reef · <#<post>>
+🔔 **Reef-chart: chart the reef** has started · <#<post>> · `…task-1`
 === the task's forum post
 --- 1 bot [v2 silent]
 **Reef-chart: chart the reef**
-✅ done · started <time> · $<cost> of $25 · `…task-1`
+▶️ Run · ✅ done · started <time> · $<cost> of $25 · `…task-1`
 **Asked** · START: run this as a background task, please
 **Outcome** · Written.
 **Changed** · 1 file: reef.txt
@@ -37,14 +37,14 @@ Starting.
 --- 4 bot []
 -# ✅ `fs.write` <tmp>/outside/reef.txt · <dur>
 --- 5 bot [v2]
-✅ **Approved** by discord:ana · task `task-1` · *Reef-chart: chart the reef* wants to **write** `outside/reef.txt` in Theseus's state folder (new file, 4 bytes)
+✅ **Approved** by discord:ana · *Reef-chart: chart the reef* wants to **write** `outside/reef.txt` in Theseus's state folder (new file, 4 bytes) · `…task-1`
 --- 6 bot []
 Written.
-post names: ⚙️ task-1 · Reef-chart: chart the reef -> ✅ task-1 · Reef-chart: chart the reef
+post names: ⚙️ Reef-chart: chart the reef · task-1 -> ✅ Reef-chart: chart the reef · task-1
 post tags: running -> done
 === the approval card, as it asked
 --- card bot [v2]
-<@<owner>> ✋ **Approve?** task `task-1` · *Reef-chart: chart the reef* wants to **write** `outside/reef.txt` in Theseus's state folder (new file, 4 bytes)
+<@<owner>> ✋ **Approve?** *Reef-chart: chart the reef* wants to **write** `outside/reef.txt` in Theseus's state folder (new file, 4 bytes) · `…task-1`
 risk: writes a file · why it asks: you set this kind of call to ask first
 ```diff
 <tmp>/outside/reef.txt:1
@@ -60,17 +60,17 @@ risk: writes a file · why it asks: you set this kind of call to ask first
 --- 1 bot [v2 silent pinned]
 📋 **Tasks** · ✅ 1 done since you looked
 **✅ Done, not yet seen**
-✅ **Reef-chart: chart the reef** · done <time> · Written. · [↗ thread](<https://discord.com/channels/<id-1>/<post>>) · `…task-1`
+✅ ▶️ **Reef-chart: chart the reef** · done <time> · Written. · [↗ thread](<https://discord.com/channels/<id-1>/<post>>) · `…task-1`
 [✓ Clear done (2) tb:clear]
 [🔕 Quiet 1 h (2) tb:quiet]
 [➕ New task (2) tb:new]
 [Open a task… (0) tb:pick]
 --- 2 bot [silent]
-🧵 <#<post>> · Reef-chart: chart the reef
+🧵 Reef-chart: chart the reef · <#<post>>
 --- 3 bot []
-📋 **Task `task-1` finished** · Reef-chart: chart the reef · <#<post>>
+📋 **Reef-chart: chart the reef** is done · <#<post>>
 Written.
--# sonnet · claude-sonnet-5-6 · subagent task report · 2 turns · $<cost> of $25 · <dur>
+-# sonnet · claude-sonnet-5-6 · subagent task report · 2 turns · $<cost> of $25 · <dur> · `…task-1`
 === the one message a content label adds (theseus-9ymz0), in the DM
 --- 1 bot []
 ⚑ **injection** — this session is holding: a fetched page from `http.fetch https://example.com/x` tried to steer me, so writes, programs and sends are refused until you clear it.
