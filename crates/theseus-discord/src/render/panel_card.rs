@@ -16,6 +16,12 @@ pub const DISMISS: &str = "tb:pdismiss:";
 /// `tb:pclear:` + a panel's id: clear it from the owner's lists as one.
 pub const CLEAR: &str = "tb:pclear:";
 
+/// The menu of a card's earlier rounds; a choice is a task's id, as [`PICK`]'s.
+pub const PICK_EARLIER: &str = "tb:pick:earlier";
+
+/// The most lines of roles a card has.
+const LINES: usize = 12;
+
 /// The most of a panel's rounds a board shows under its heading, the newest ones.
 const ROUNDS: usize = 2;
 
@@ -75,10 +81,11 @@ pub(super) fn choices(views: &[WorkView]) -> Vec<(String, String)> {
             format!("{} {}", panel::MARK, one_line(&g.title)),
             g.id.clone(),
         ));
+        // The older rounds of a role are in the panel's own card.
         if !g.folds() {
-            out.extend(
-                (g.tasks().filter(|v| !panel::needs(v))).map(|v| (role_label(v), v.id.clone())),
-            );
+            let shown = (g.roles.iter())
+                .flat_map(|r| std::iter::once(r.newest).chain(r.in_sight.iter().copied()));
+            out.extend((shown.filter(|v| !panel::needs(v))).map(|v| (role_label(v), v.id.clone())));
         }
     }
     out
@@ -109,13 +116,20 @@ pub fn card(views: &[WorkView], id: &str, now_ms: u64) -> Option<Vec<Value>> {
     if !rounds.is_empty() {
         inner.push(text(rounds.join("\n")));
     }
-    let mut lines: Vec<String> = Vec::new();
-    for r in &g.roles {
-        lines.push(role_line(r.newest, now_ms));
-        lines.extend(r.in_sight.iter().map(|v| role_line(v, now_ms)));
+    // The newest round of each role first: a panel has at most eight roles in four rounds, and a message has a limit.
+    let newest = g.roles.iter().map(|r| r.newest);
+    let in_sight = g.roles.iter().flat_map(|r| r.in_sight.iter().copied());
+    let shown: Vec<&WorkView> = newest.chain(in_sight).collect();
+    let mut lines: Vec<String> = (shown.iter().take(LINES))
+        .map(|v| role_line(v, now_ms))
+        .collect();
+    if shown.len() > LINES {
+        let left = shown.len() - LINES;
+        lines.push(format!(
+            "-# +{left} earlier rounds that are not over: open them below"
+        ));
     }
     inner.push(separator());
-    // A panel has at most nine tasks, so nothing is left out in silence.
     inner.push(text(lines.join("\n")));
     let mut buttons = Vec::new();
     match g.failures() {
@@ -141,10 +155,16 @@ pub fn card(views: &[WorkView], id: &str, now_ms: u64) -> Option<Vec<Value>> {
     if !buttons.is_empty() {
         inner.push(row(buttons));
     }
-    let roles: Vec<(String, String)> = (g.tasks().map(|v| (role_label(v), v.id.clone())))
-        .take(25)
+    // Two menus of at most 25 hold every run: eight roles, and three earlier rounds of each.
+    let choice = |v: &WorkView| (role_label(v), v.id.clone());
+    let newest: Vec<_> = g.roles.iter().map(|r| choice(r.newest)).collect();
+    inner.push(select(PICK, "Open a role's work…", &newest));
+    let earlier: Vec<_> = (g.roles.iter())
+        .flat_map(|r| r.earlier.iter().map(|v| choice(v)))
         .collect();
-    inner.push(select(PICK, "Open a role's work…", &roles));
+    if !earlier.is_empty() {
+        inner.push(select(PICK_EARLIER, "Open an earlier round…", &earlier));
+    }
     let whole = vec![container(Some(0x3E_63_DD), inner)];
     debug_assert!(validate(&whole).is_ok(), "{:?}", validate(&whole));
     Some(whole)
@@ -212,7 +232,10 @@ mod tests {
         );
         assert!(said.contains("✓ round 2 · Reviewer passed it"), "{said}");
         assert!(said.contains("👤 **Writer · round 2**"), "{said}");
-        assert_eq!(custom_ids(&c), ["tb:pclear:pnl_1", "tb:pick"]);
+        assert_eq!(
+            custom_ids(&c),
+            ["tb:pclear:pnl_1", "tb:pick", "tb:pick:earlier"]
+        );
         assert!(card(&views, "pnl_2", 1).is_none());
     }
 
@@ -226,8 +249,46 @@ mod tests {
         }
         let c = card(&views, "pnl_1", 1).unwrap();
         validate(&c).unwrap();
-        assert_eq!(custom_ids(&c), ["tb:pdismiss:pnl_1", "tb:pick"]);
+        assert_eq!(
+            custom_ids(&c),
+            ["tb:pdismiss:pnl_1", "tb:pick", "tb:pick:earlier"]
+        );
         assert!(serde_json::to_string(&c).unwrap().contains("Dismiss all 2"));
+    }
+
+    /// The largest panel there can be, eight roles in four rounds: every run of it can be opened, and the card fits a message.
+    #[test]
+    fn every_run_of_the_largest_panel_can_be_opened() {
+        let mut views = Vec::new();
+        for round in 1..=4 {
+            for n in 0..8 {
+                let check = n % 2 == 1;
+                let mut v = role(n, &format!("role{n}"), round, check, check.then_some(false));
+                // The worst case for the text: every run is still at work.
+                v.state = WorkState::Running;
+                v.attention.level = Level::Working;
+                views.push(v);
+            }
+        }
+        for over in [false, true] {
+            for v in &mut views {
+                v.panel.as_mut().unwrap().ended = over.then(|| "its rounds ran out".into());
+                if over {
+                    v.state = WorkState::Done;
+                    v.attention.level = Level::Idle;
+                }
+            }
+            let c = card(&views, "pnl_1", 1).unwrap();
+            validate(&c).unwrap();
+            let json = serde_json::to_string(&c).unwrap();
+            for v in &views {
+                assert!(
+                    json.contains(&format!("\"value\":\"{}\"", v.id)),
+                    "{}",
+                    v.id
+                );
+            }
+        }
     }
 
     /// A panel at work shows its last rounds under its heading on the board, and each role's kind beside how it stands.
@@ -253,8 +314,8 @@ mod tests {
         assert_eq!(offered[0], "pnl_1");
         assert_eq!(
             offered.len(),
-            4,
-            "the panel and its three tasks: {offered:?}"
+            3,
+            "the panel and each role's newest: {offered:?}"
         );
     }
 }

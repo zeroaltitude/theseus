@@ -432,10 +432,8 @@ pub const OPERATORS: [(&str, &str); 117] = [
     (method::OWNER_PROOF_STATUS, "theseus owner proof status"),
     (method::OWNER_PROOF_RESET, "theseus owner proof reset"),
     (method::OWNER_PROOF_LOCK, "theseus owner proof lock"),
-    (
-        method::TASK_BUDGET,
-        "a task's budget on its card in the web UI:",
-    ),
+    // On a task's card in the web UI; from a shell, the raw call.
+    (method::TASK_BUDGET, "theseus rpc"),
     (method::TASK_PAUSE, "theseus task pause"),
     (method::TASK_NOT_THIS, "theseus task not-this"),
     (method::TASK_RESUME, "theseus task resume"),
