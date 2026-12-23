@@ -7,7 +7,7 @@ import { allCounters, boardRows, byFamily, columnsOf, rowGroups, spendToday, toR
 import { families, walked } from '../../ops/family.ts'
 import { queueOf, type QueueItem } from '../../ops/queue.ts'
 import { rowFor } from '../../ops/sections.ts'
-import { folds, tasksOf } from '../../lib/panel.ts'
+import { folds, shelfOfPanel, tasksOf } from '../../lib/panel.ts'
 import { DRAWERS } from '../../lib/shelf.ts'
 
 export interface WorkSetInput {
@@ -72,7 +72,10 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const spendUsd = spendToday(i.history, i.now).usd
   const counts = allCounters(rows, i.now, spendUsd)
   // What is blocked is shown with what is paused, and says what it waits for (issue 166).
-  const waiting = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
+  // Everything the daemon says needs him is here: an ask, or its card.
+  const named = new Set(queue.map((q) => q.sessionId))
+  const cards = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
+  const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r) && !named.has(r.sessionId))]
   // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
   const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
   const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job' && r.counted), rows)
@@ -97,22 +100,19 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const resting = talks.filter((x) => x.shelf === 'conversation' && !listed.has(x.session_id)).sort(byLast)
   const planned = next.length + scheduled.length + paused.length
   const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && r.shelf !== 'agents')
-  const liveGroups = groups.filter((g) => !folds(g) && some(g, (r) => r.clearedMs == null))
+  const place = (g: RowGroup) => shelfOfPanel(g, (t) => t.row.shelf)
+  const liveGroups = groups.filter((g) => !folds(g) && place(g) !== 'agents' && some(g, (r) => r.clearedMs == null))
   const reviewGroups = groups.filter((g) => folds(g) && some(g, (r) => review.includes(r)))
-  const drawers = Object.fromEntries(DRAWERS.map((d) => [d, drawerOf(d, { rows: on(d).filter(alone), talks: talks.filter((x) => x.shelf === d).sort(byLast), groups: groups.filter((g) => folds(g) && shelfOfGroup(g) === d) })]))
+  const drawers = Object.fromEntries(DRAWERS.map((d) => [d, drawerOf(d, { rows: on(d).filter(alone), talks: talks.filter((x) => x.shelf === d).sort(byLast), groups: groups.filter((g) => place(g) === d) })]))
   const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, liveGroups, reviewGroups, review }
   return { ...w, order: orderOf(w, []) }
 }
-
-/** A panel that ended is one line, in one drawer: an agent's, else that of the role that ended worst. */
-const WORST: readonly Shelf[] = ['agents', 'failed', 'dismissed', 'dropped', 'done']
-const shelfOfGroup = (g: RowGroup): Shelf | undefined => WORST.find((s) => tasksOf(g).some((t) => t.row.shelf === s))
 
 const RUNS = new Set(['running', 'queued'])
 function drawerOf(d: Shelf, of: { rows: OpsRow[]; talks: SessionInfo[]; groups: RowGroup[] }): Drawer {
   // A conversation is `session.list`'s, once: the board's own row of it is left out.
   const rows = of.rows.filter((r) => r.kind !== 'conversation').sort((a, b) => (b.endedMs ?? b.activityMs) - (a.endedMs ?? a.activityMs) || (a.id < b.id ? -1 : 1))
-  const working = rows.filter((r) => r.bucket === 'working').length + of.talks.filter((x) => RUNS.has(x.execution_state ?? '')).length
+  const working = rows.filter((r) => r.bucket === 'working').length + of.groups.filter((g) => !folds(g)).length + of.talks.filter((x) => RUNS.has(x.execution_state ?? '')).length
   return { rows, sessions: of.talks, groups: of.groups, n: rows.length + of.talks.length + of.groups.length, working: d === 'agents' ? working : 0 }
 }
 

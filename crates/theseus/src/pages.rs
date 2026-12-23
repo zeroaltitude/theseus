@@ -70,7 +70,8 @@ pub async fn sessions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()
             before: page.before,
             shelves: match page.show.is_empty() {
                 true => (!json).then(now),
-                false => Some(page.show.clone()),
+                // What needs the owner is listed whatever is shown.
+                false => Some([&[Shelf::NeedsYou], &page.show[..]].concat()),
             },
             ..Default::default()
         };
@@ -130,4 +131,21 @@ async fn executions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()> 
         )?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_that_names_no_drawer_is_refused_with_the_names() {
+        assert_eq!(drawer("Agents"), Ok(Shelf::Agents));
+        for none in ["open", "needs_you", "attic"] {
+            let said = drawer(none).unwrap_err();
+            assert_eq!(
+                said,
+                "the drawers are done, failed, dismissed, dropped, agents, quiet"
+            );
+        }
+    }
 }

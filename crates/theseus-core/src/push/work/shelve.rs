@@ -7,7 +7,6 @@ use theseus_protocol::work::{WorkKind, WorkView};
 
 use super::{Dirty, WorkBoard};
 use crate::shelves::{self, Beside};
-use crate::Core;
 
 impl WorkBoard {
     pub(super) fn shelf_of(&self, v: &WorkView, now_ms: u64) -> Option<Shelf> {
@@ -25,6 +24,7 @@ impl WorkBoard {
             }
             WorkKind::Step => {
                 let t = self.steps.get(&v.id)?;
+                let all = self.records();
                 let agents = |session: &str| {
                     let e = self
                         .by_session
@@ -32,7 +32,14 @@ impl WorkBoard {
                         .and_then(|id| self.execs.get(id));
                     e.and_then(|e| e.started.as_ref()).is_some_and(|s| s.others)
                 };
-                shelves::of_record(t, &self.records(), &agents)
+                // A project is no view of this board's (`task.list` places it), so no run's place is asked here.
+                let run = |_: &str| None;
+                shelves::Records {
+                    all: &all,
+                    agents: &agents,
+                    run: &run,
+                }
+                .of(t)
             }
             _ => {
                 let up = v.parent.as_deref().and_then(|p| self.views.get(p));
@@ -51,6 +58,11 @@ impl WorkBoard {
         self.views.values().filter(run).count() as u32
     }
 
+    /// The executions that are listed elsewhere than they were, since this was last asked.
+    pub(in crate::push) fn take_moved(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.shelf_moved)
+    }
+
     /// The executions' views say where each is listed as this board does.
     pub(in crate::push) fn stamp(&self, views: &mut [theseus_protocol::ExecutionView]) {
         for v in views {
@@ -66,25 +78,19 @@ impl WorkBoard {
     }
 
     /// The conversations whose days are over since they were last sent, to be built again with this frame.
-    pub(super) fn gone_quiet(&self, now_ms: u64, d: &mut Dirty) {
+    /// Looked for once a minute: the setting is in days.
+    pub(super) fn gone_quiet(&mut self, now_ms: u64, d: &mut Dirty) {
+        const EVERY_MS: u64 = 60_000;
+        if now_ms < self.quiet_looked_ms + EVERY_MS {
+            return;
+        }
+        self.quiet_looked_ms = now_ms;
         for v in self.views.values() {
             if v.shelf == Some(Shelf::Conversation)
                 && self.shelf_of(v, now_ms) == Some(Shelf::Quiet)
             {
                 d.execs.insert(v.id.clone());
             }
-        }
-    }
-
-    /// Whose `session` is, and so where it is listed, said again: a person opened or left it. It goes out with the next
-    /// frame, and a new watcher has it at once.
-    pub(in crate::push) fn sorted_again(&mut self, core: &Core, session: &str) {
-        let Some(id) = self.by_session.get(session).cloned() else {
-            return;
-        };
-        self.sort_again(core, &id);
-        if let Some(new) = self.exec_view(&id) {
-            self.refresh_silent(new);
         }
     }
 }

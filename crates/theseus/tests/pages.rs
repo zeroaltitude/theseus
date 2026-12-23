@@ -171,7 +171,7 @@ const NOW: [&str; 6] = [
 ];
 
 /// `--show` lists drawers in place of what is now, and its footer keeps them; as data the list is whole unless a drawer is
-/// named, and a word that names none is refused with the names.
+/// named.
 #[test]
 fn sessions_show_lists_a_drawer_in_place_of_what_is_now() {
     let list = || {
@@ -182,7 +182,7 @@ fn sessions_show_lists_a_drawer_in_place_of_what_is_now() {
     let asked = params_of(&r, "session.list");
     assert_eq!(
         asked,
-        vec![json!({"n": 50, "shelves": ["agents", "quiet"]})],
+        vec![json!({"n": 50, "shelves": ["needs_you", "agents", "quiet"]})],
         "{}",
         r.stderr
     );
@@ -192,12 +192,6 @@ fn sessions_show_lists_a_drawer_in_place_of_what_is_now() {
     assert_eq!(
         params_of(&r, "session.list"),
         vec![json!({"n": 50})],
-        "{}",
-        r.stderr
-    );
-    let r = run(&["sessions", "--show", "open"], list());
-    assert!(
-        r.stderr.contains("the drawers are done, failed"),
         "{}",
         r.stderr
     );

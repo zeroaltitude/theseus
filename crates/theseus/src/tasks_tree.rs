@@ -104,9 +104,12 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
     let mut r: TaskListResult = serde_json::from_value(v)?;
     let mut what = if a.ended { "ended tasks" } else { "tasks" }.to_string();
     if !a.show.is_empty() {
+        // What needs the owner stands first whatever is shown.
+        let needs = |s: Option<Shelf>| s == Some(Shelf::NeedsYou);
+        let on = |s: Option<Shelf>| needs(s) || s.is_some_and(|s| a.show.contains(&s));
+        r.tasks.retain(|t| on(t.shelf));
         r.tasks
-            .retain(|t| t.shelf.is_some_and(|s| a.show.contains(&s)));
-        r.tasks.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+            .sort_by_key(|t| (!needs(t.shelf), std::cmp::Reverse(t.updated_at_ms)));
         r.tasks.truncate(a.limit.unwrap_or(HISTORY_LIMIT) as usize);
         let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
         what = format!("tasks in {}", names.join(", "));
@@ -115,7 +118,46 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
     for l in task_history::lines(&r, now, width, &what) {
         println!("{l}");
     }
+    // What was planned and that no run worked on, and the projects: the records.
+    if !a.show.is_empty() {
+        for l in planned_lines(&r, &a.show, now) {
+            println!("{l}");
+        }
+    }
     Ok(())
+}
+
+/// The planned records on `show`, the newest first, a line each: its title, what it is, how it stands, its day and its id.
+fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64) -> Vec<String> {
+    use theseus_protocol::tasks::{TaskKind, TaskRecord};
+    let mut on: Vec<(&TaskRecord, Shelf)> = (r.records.iter())
+        .filter_map(|t| Some((t, *r.shelves.get(&t.id)?)))
+        .filter(|(_, s)| *s == Shelf::NeedsYou || show.contains(s))
+        .collect();
+    on.sort_by_key(|(t, s)| (*s != Shelf::NeedsYou, std::cmp::Reverse(t.updated_at_ms)));
+    let mut out = Vec::new();
+    if !on.is_empty() {
+        out.push(format!("── {} planned, with no run of its own", on.len()));
+    }
+    out.extend(on.into_iter().map(|(t, s)| {
+        let kind = match t.kind {
+            TaskKind::Item => "task",
+            k => k.as_str(),
+        };
+        let days = now.saturating_sub(t.updated_at_ms) / 86_400_000;
+        let since = match days {
+            0 => "today".to_string(),
+            1 => "yesterday".to_string(),
+            n => format!("{n} days ago"),
+        };
+        let stands = s.name().to_lowercase();
+        format!(
+            "  {} · {kind} · {stands} · {since} · {}",
+            t.title,
+            t.short()
+        )
+    }));
+    out
 }
 
 /// How many tasks ended since this machine's midnight, for the bare `tasks` that finds nothing open.
@@ -280,6 +322,29 @@ mod tests {
             base[k] = x.clone();
         }
         serde_json::from_value(base).unwrap()
+    }
+
+    /// A drawer holds what was planned and never had a run, and what needs the owner stands above it.
+    #[test]
+    fn a_drawer_lists_the_planned_records_in_it() {
+        let t = |id: &str, title: &str, at: u64| {
+            json!({"id": id, "version": 1, "title": title, "state": "done", "owner": "agent",
+            "origin": {"session": "ses_1", "principal": "operator"}, "created_at_ms": 1, "updated_at_ms": at})
+        };
+        let day = 86_400_000u64;
+        let r: TaskListResult = serde_json::from_value(json!({"tasks": [],
+            "records": [t("tsk_aaaaaa", "Buy a chart", 9 * day), t("tsk_bbbbbb", "Paint the buoy", 7 * day), t("tsk_cccccc", "Still open", 9 * day), t("tsk_dddddd", "Matt or gloss?", day)],
+            "shelves": {"tsk_aaaaaa": "done", "tsk_bbbbbb": "done", "tsk_cccccc": "open", "tsk_dddddd": "needs_you"}}))
+        .unwrap();
+        assert_eq!(
+            planned_lines(&r, &[Shelf::Done], 9 * day),
+            [
+                "── 3 planned, with no run of its own",
+                "  Matt or gloss? · task · needs you · 8 days ago · dddddd",
+                "  Buy a chart · task · done · today · aaaaaa",
+                "  Paint the buoy · task · done · 2 days ago · bbbbbb",
+            ]
+        );
     }
 
     /// The tree: roots by what they need, children under their parents in the

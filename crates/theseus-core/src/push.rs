@@ -433,6 +433,16 @@ impl Push {
             b.position = b.position.max(f.position);
             let mut w = self.work.lock().unwrap();
             let work = w.apply(core, &f, &mut b, &changed);
+            // One that is listed elsewhere now, though its own record did not move, is told as changed too.
+            for id in w.take_moved() {
+                if changed.iter().any(|v| v.execution_id == id) {
+                    continue;
+                }
+                if let Some(mut v) = b.entries.get(&id).and_then(|e| e.view.clone()) {
+                    (v.position, v.at_ms) = (f.position, f.at_ms);
+                    changed.push(v);
+                }
+            }
             w.stamp(&mut changed);
             drop(w);
             (changed, b.position, work)
@@ -638,11 +648,6 @@ impl Push {
             .unwrap()
             .stamp(std::slice::from_mut(&mut v));
         Some(v)
-    }
-
-    /// Whose `session` is, read again on the work board: a person opened or left it (issue 165).
-    pub(crate) fn sorted_again(&self, core: &Core, session: &str) {
-        self.work.lock().unwrap().sorted_again(core, session);
     }
 
     /// The feed: the board's position, after each frame.

@@ -48,6 +48,17 @@ pub enum Show {
 }
 
 impl Show {
+    /// Whether it draws the board's part `s`: what needs the owner stands first whatever is shown (issue 166), and what no
+    /// person takes part in has its own running tasks, which stand where the others' do.
+    fn wants(self, s: Show) -> bool {
+        match self {
+            Show::Open | Show::All => true,
+            Show::Drawer(Shelf::Agents) => matches!(s, Show::NeedsYou | Show::Working),
+            Show::Drawer(_) | Show::Done => s == Show::NeedsYou || s == self,
+            _ => s == self,
+        }
+    }
+
     fn heading(self) -> String {
         match self {
             Show::Drawer(d) => format!("Tasks here · {}", d.name()),
@@ -108,11 +119,7 @@ pub struct Parts<'a> {
 
 fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value> {
     let stored = show.stored();
-    // What no person takes part in has its own running tasks (`working` holds them then).
-    let agents = show == Show::Drawer(Shelf::Agents);
-    let want = |s: Show| {
-        matches!(show, Show::Open | Show::All) || show == s || (agents && s == Show::Working)
-    };
+    let want = |s: Show| show.wants(s);
     let (needs, working, done) = (
         if want(Show::NeedsYou) { p.needs } else { &[] },
         if want(Show::Working) { p.working } else { &[] },
@@ -444,5 +451,17 @@ mod tests {
         assert_eq!(Show::parse("open"), Some(Show::Open));
         assert_eq!(Show::parse("needs_you"), Some(Show::NeedsYou));
         assert_eq!(Show::parse("nope"), None);
+    }
+
+    /// What needs the owner stands first in every drawer, and the agents' own running tasks are in theirs alone.
+    #[test]
+    fn a_drawer_never_leaves_out_what_needs_him() {
+        for d in Shelf::ALL.into_iter().filter(|s| !s.is_now()) {
+            let show = Show::parse(d.as_str()).unwrap();
+            assert!(show.wants(Show::NeedsYou) && show.stored(), "{d:?}");
+            assert_eq!(show.wants(Show::Working), d == Shelf::Agents, "{d:?}");
+            assert!(show.takes(Some(d)) && !show.takes(Some(Shelf::NeedsYou)));
+        }
+        assert_eq!(Show::parse("in_flight"), None);
     }
 }

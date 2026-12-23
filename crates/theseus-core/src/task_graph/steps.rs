@@ -41,7 +41,7 @@ pub fn run_of<'a>(t: &'a TaskRecord, all: &HashMap<&str, &TaskRecord>) -> Option
     None
 }
 
-fn wrote_itself(t: &TaskRecord, session: &str) -> bool {
+pub(super) fn wrote_itself(t: &TaskRecord, session: &str) -> bool {
     t.session.is_none()
         && t.kind == TaskKind::Item
         && t.origin.by_model
@@ -77,7 +77,31 @@ pub fn left_open(t: &TaskRecord, now_ms: u64) -> TaskRecord {
     t
 }
 
+fn left_key(session: &str) -> String {
+    format!("task.steps_left.{session}")
+}
+
+/// The titles of the steps a run left open, for its card, in the frame that closes them: none for a run that left none.
+pub fn left_record(
+    session: &str,
+    closed: &[crate::fact::task_graph::Change],
+) -> anyhow::Result<Option<theseus_store::NewRecord>> {
+    let titles: Vec<&str> = closed.iter().map(|c| c.task.title.as_str()).collect();
+    let key = left_key(session);
+    let kind = theseus_store::kinds::META;
+    (!titles.is_empty())
+        .then(|| theseus_store::NewRecord::json(kind, Some(&key), &titles))
+        .transpose()
+}
+
+/// The titles of the steps the run in `session` left open.
+pub fn left_of(store: &crate::store::Store, session: &str) -> Vec<String> {
+    let kept = store.get_meta::<Vec<String>>(&left_key(session));
+    kept.ok().flatten().unwrap_or_default()
+}
+
 /// Whether `t` is a step its run left open.
+#[cfg(test)]
 pub fn was_left_open(t: &TaskRecord) -> bool {
     (t.evidence.last()).is_some_and(|e| e.by == BY && e.note.as_deref() == Some(LEFT_OPEN))
 }

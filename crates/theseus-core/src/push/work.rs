@@ -284,6 +284,10 @@ pub(super) struct WorkBoard {
     rules: Rules,
     /// When a conversation goes quiet, and when one never used does (`[sessions]`).
     sessions: crate::config::SessionsConfig,
+    /// When it last looked for the conversations whose days are over.
+    quiet_looked_ms: u64,
+    /// The executions whose place moved in the frame it applies.
+    shelf_moved: Vec<String>,
     /// Routines and watches by their wake's id (`horizon.rs`).
     routines: HashMap<String, horizon::RoutineIn>,
     watches: HashMap<String, horizon::WatchIn>,
@@ -533,7 +537,7 @@ impl WorkBoard {
             self.take_task(core, t, &mut d);
         }
         for s in &taken.sessions {
-            self.take_session(s, &mut d);
+            self.take_session(core, s, &mut d);
         }
         for (pos, a) in &taken.actions {
             self.take_action(board, *pos, a, &mut d);
@@ -763,10 +767,11 @@ impl WorkBoard {
         self.by_session.get(session).map(String::as_str)
     }
 
-    fn take_session(&mut self, s: &SessionRecord, d: &mut Dirty) {
+    fn take_session(&mut self, core: &Core, s: &SessionRecord, d: &mut Dirty) {
         let Some(id) = self.by_session.get(&s.session_id).cloned() else {
             return;
         };
+        self.sort_tree(core, &id, d);
         if let Some(e) = self.execs.get_mut(&id) {
             let title = title_of(s, self.task_of_exec.get(&id));
             if e.title != title {
@@ -996,25 +1001,40 @@ fn title_of(s: &SessionRecord, task: Option<&TaskRecord>) -> String {
 impl WorkBoard {
     /// Executions: the board's changed views, and the records of the
     /// executions whose views did not change in what a surface shows.
-    /// Whose the execution `id` is, read again: a person who wrote in what an agent or Theseus started has it from then on,
-    /// and one who has it open has it for as long (issue 165). What he started himself stays his and is not asked again.
-    pub(super) fn sort_again(&mut self, core: &Core, id: &str) {
-        use theseus_protocol::work::card::StartedBy;
-        let theirs = |s: &theseus_protocol::work::card::Started| {
-            s.others || matches!(s.by, StartedBy::Theseus | StartedBy::Agent)
-        };
-        if self
-            .execs
-            .get(id)
-            .is_some_and(|e| e.started.as_ref().is_some_and(theirs))
-        {
-            if let Ok(Some(e)) = core.kernel.execution(id) {
-                let now = crate::started::of(core, &e);
-                self.execs
-                    .entry(id.to_string())
-                    .and_modify(|x| x.started = now);
+    /// `sort_again` of `id`, and of what hangs under it where that moved: a task is with its conversation.
+    fn sort_tree(&mut self, core: &Core, id: &str, d: &mut Dirty) {
+        let mut todo = vec![id.to_string()];
+        while let Some(at) = todo.pop() {
+            if !self.sort_again(core, &at) || !d.execs.insert(at.clone()) {
+                continue;
             }
+            let under = self
+                .execs
+                .iter()
+                .filter(|(_, e)| e.parent.as_deref() == Some(&at));
+            todo.extend(under.map(|(id, _)| id.clone()));
         }
+    }
+
+    /// Whose the execution `id` is, read again, and whether that moved: a person who wrote in what an agent or Theseus started
+    /// has it from then on, one who has it open has it for as long (issue 165), and an old one is told once. What he started
+    /// himself stays his and is not asked again.
+    pub(super) fn sort_again(&mut self, core: &Core, id: &str) -> bool {
+        use theseus_protocol::work::card::StartedBy;
+        let his = |e: &ExecIn| {
+            (e.started.as_ref()).is_some_and(|s| s.by == StartedBy::Owner && !s.others)
+        };
+        if self.execs.get(id).is_none_or(his) {
+            return false;
+        }
+        let Ok(Some(e)) = core.kernel.execution(id) else {
+            return false;
+        };
+        let now = crate::started::of(core, &e);
+        let x = self.execs.get_mut(id).expect("checked above");
+        let moved = x.started != now;
+        x.started = now;
+        moved
     }
 
     fn take_execs(

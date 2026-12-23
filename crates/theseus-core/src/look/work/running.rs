@@ -49,14 +49,13 @@ pub(super) async fn running(core: &Arc<Core>, r: &Reader<'_>, here: bool) -> Str
         };
         let _ = writeln!(
             out,
-            "- {} · {at} · {} since {} · {} turn{} · ${:.2} of ${:.2}",
+            "- {} · {at} · {} since {} · {} turn{} · {}",
             crate::task::short(&v.session_id),
             super::clip(&v.attention.label, 80, r.cuts),
             crate::wake::local(v.attention.since_ms).full(),
             v.turns,
             if v.turns == 1 { "" } else { "s" },
-            v.spent_usd,
-            v.limit_usd
+            money(core, &v.execution_id, v.spent_usd, v.limit_usd)
         );
     }
     if mine.len() > RUNNING_MAX {
@@ -79,4 +78,23 @@ fn system_words(core: &Core) -> Option<String> {
     };
     let (_, views, _) = core.work_snapshot_marked(0, &scope);
     theseus_protocol::work_system::status_words(&scope.cut(&views, &core.tools.scrubber))
+}
+
+/// What it spent against its limit, with the window the limit counts (issue 164): the whole life's sum beside a limit that
+/// counts seven days reads as a limit passed threefold.
+fn money(core: &Core, execution: &str, spent: f64, limit: f64) -> String {
+    let e = core.kernel.execution(execution).ok().flatten();
+    let recent = e
+        .and_then(|e| core.kernel.recent_spend(&e))
+        .map(|r| r.usd());
+    match recent {
+        Some(r) => {
+            let window = theseus_protocol::window_words(r.window_hours);
+            format!(
+                "${:.2} spent in the last {window}, which is what its limit of ${limit:.2} counts (${spent:.2} since it began)",
+                r.window_usd
+            )
+        }
+        None => format!("${spent:.2} spent of its limit of ${limit:.2}"),
+    }
 }

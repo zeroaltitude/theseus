@@ -80,8 +80,9 @@ fn has_written(store: &Store, session: &str) -> bool {
     matches!(store.get_meta::<bool>(&person_key(session)), Ok(Some(true)))
 }
 
-/// The record that a person wrote in the session `e` works for, for the frame of his message (`mark` is its mark): only
-/// where it says something new, a session an agent or Theseus started.
+/// The record that a person wrote in the session `e` works for, for the frame of his message (`mark` is its mark): once, and
+/// only where that is not known already: who started it says so, or nothing puts it with Agents. A task of an agent's
+/// conversation is with Agents by its parent alone, so his word in it is kept too.
 pub(crate) fn person_wrote(
     core: (&Store, &theseus_kernel::Kernel),
     execution: &str,
@@ -90,9 +91,26 @@ pub(crate) fn person_wrote(
     mark?.person()?;
     let (store, kernel) = core;
     let e = kernel.execution(execution).ok().flatten()?;
-    let new = own(store, &e).is_some_and(|s| s.others) && !has_written(store, &e.session_id);
+    let new = own(store, &e).is_some_and(|s| s.by != StartedBy::Owner)
+        && !has_written(store, &e.session_id);
     new.then(|| NewRecord::json(kinds::META, Some(&person_key(&e.session_id)), &true).ok())
         .flatten()
+}
+
+/// `records`, with the session's own record written again under its lock: the boards read who has a session where they take
+/// its record, so what they show of it moves with this frame.
+pub(crate) fn placed_again(
+    store: &Store,
+    session: &str,
+    records: Vec<NewRecord>,
+) -> anyhow::Result<()> {
+    store.with_session(session, |rec| {
+        let mut all = records;
+        all.push(NewRecord::json(kinds::SESSION, Some(session), &rec)?);
+        store.append(&all)?;
+        Ok(())
+    })?;
+    Ok(())
 }
 
 /// Whether an execution's principal is the label of a connection (`web#1`, `sock#3`), which the first builds wrote there.
@@ -129,10 +147,9 @@ fn own(store: &Store, e: &Execution) -> Option<Started> {
             },
         };
     }
-    let rec: Option<SessionRecord> = store.get_session(&e.session_id).ok().flatten();
-    rec.and_then(|r| r.label)
-        .filter(|l| l.starts_with("Routine: ") || l.starts_with("self"))
-        .and_then(|_| said(StartedBy::Theseus))
+    // A routine's conversation, by the routine's own record; never by a word of its label.
+    let routine = crate::routine::spec_of(store, &e.session_id);
+    routine.and_then(|_| said(StartedBy::Theseus))
 }
 
 /// [`sort_old`] over every session, once for a store (`once.rs`): how many it read, and how many it could tell more of.
@@ -187,7 +204,7 @@ pub(crate) fn sort_old(core: &Core, rec: &SessionRecord) -> anyhow::Result<bool>
     if records.is_empty() {
         return Ok(false);
     }
-    store.append(&records)?;
+    placed_again(store, &rec.session_id, records)?;
     Ok(true)
 }
 

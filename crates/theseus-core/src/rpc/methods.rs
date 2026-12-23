@@ -908,7 +908,7 @@ impl Core {
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }
-        let shelves = self.record_shelves(&records);
+        let shelves = self.record_shelves(&records, &tasks);
         Ok(theseus_protocol::TaskListResult {
             tasks,
             records,
@@ -920,13 +920,18 @@ impl Core {
         })
     }
 
-    /// Where each planned record is listed, by id (issue 166).
+    /// Where each planned record is listed, by id (issue 166); `tasks` says where the runs are.
     pub(super) fn record_shelves(
         &self,
         records: &[crate::task_graph::TaskRecord],
+        tasks: &[theseus_protocol::TaskInfo],
     ) -> std::collections::BTreeMap<String, theseus_protocol::work::shelf::Shelf> {
-        let by = crate::shelves::by_id(records);
-        let asked = std::cell::RefCell::new(std::collections::HashMap::<String, bool>::new());
+        use std::collections::HashMap;
+        let runs: HashMap<&str, _> = tasks
+            .iter()
+            .map(|t| (t.task_id.as_str(), t.shelf))
+            .collect();
+        let asked = std::cell::RefCell::new(HashMap::<String, bool>::new());
         // Whether the session that made a record is with Agents: asked once for each.
         let agents = |session: &str| {
             *(asked.borrow_mut().entry(session.to_string())).or_insert_with(|| {
@@ -937,9 +942,12 @@ impl Core {
                     .is_some_and(|s| s.others)
             })
         };
-        (records.iter())
-            .filter_map(|t| Some((t.id.clone(), crate::shelves::of_record(t, &by, &agents)?)))
-            .collect()
+        let all = crate::shelves::Records {
+            all: &crate::shelves::by_id(records),
+            agents: &agents,
+            run: &|session| runs.get(session).copied().flatten(),
+        };
+        all.every()
     }
 
     /// The task records (39a), each as it reads now: every one, or the ones
@@ -1599,14 +1607,11 @@ impl Core {
         }
     }
 
-    /// The session's view once more, unchanged, so that every list that watches reads it again: which list it is in is
-    /// not in the view, and no frame says that a person opened it.
+    /// Whose the session is may have changed, and no frame says so: its record is written again, so that every board places it
+    /// anew and tells those who watch, at a position of its own.
     fn tell_again(&self, session: &str) {
-        self.push.sorted_again(self, session);
-        if let Some(v) = self.push.view_of_session(session) {
-            let again =
-                theseus_protocol::Message::from(theseus_protocol::Event::ExecutionChanged(v));
-            self.bus.publish(session, &again, None);
+        if let Err(e) = crate::started::placed_again(&self.store, session, Vec::new()) {
+            tracing::warn!(error = %format!("{e:#}"), session, "who has a session open was not told");
         }
     }
 

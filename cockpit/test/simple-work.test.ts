@@ -273,7 +273,7 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     const names = (l: Array<string | undefined>) => l.filter((x) => x && !talk.has(x)).sort()
     return {
       // A blocked task is among what is paused on Ops (issue 166); Work still tells it with what waits, until it reads the same rule.
-      ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.map((r) => r.id), ...o.paused.filter((r) => r.record?.state === 'blocked').map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
+      ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.filter((r) => r.record?.state !== 'proposed').map((r) => r.id), ...o.paused.filter((r) => r.record?.state === 'blocked').map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
       work: [names(waitingOf(b).map((e) => e.id)), names(panelsOnce(workingOf(b), b).map((e) => b.panelOf.get(e.id)?.id ?? e.id))],
     }
   }

@@ -266,6 +266,10 @@ impl WorkBoard {
         }
         new.attention = attention_of(&new);
         new.shelf = self.shelf_of(&new, f.at_ms);
+        let exec = matches!(new.kind, WorkKind::Conversation | WorkKind::Task);
+        if exec && old.as_ref().is_some_and(|o| o.shelf != new.shelf) {
+            self.shelf_moved.push(new.id.clone());
+        }
         if let Some(o) = &old {
             if same_work(o, &new) {
                 return false;

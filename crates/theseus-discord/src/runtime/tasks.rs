@@ -751,6 +751,11 @@ fn project(views: &HashMap<String, WorkView>, roots: &HashSet<String>, now_ms: u
     for g in panel::groups(here()) {
         let shown = !g.folds() && g.tasks().any(|v| v.cleared_at_ms.is_none());
         grouped.extend(g.tasks().map(|v| v.id.as_str()));
+        if g.shelf() == Some(Shelf::Agents) {
+            p.agents
+                .extend(g.tasks().filter(|v| v.state.working()).cloned());
+            continue;
+        }
         if shown || g.tasks().any(over) {
             p.panels.extend(g.tasks().cloned());
         }

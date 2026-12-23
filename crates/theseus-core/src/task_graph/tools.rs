@@ -1470,7 +1470,8 @@ pub struct Closing<'a> {
 pub struct StepsEnd<'a> {
     store: &'a crate::store::Store,
     session: Option<String>,
-    any: bool,
+    /// The steps it holds the locks of: one made since is the next pass's.
+    ids: Vec<String>,
     changes: std::sync::Mutex<Vec<Change>>,
 }
 
@@ -1490,7 +1491,7 @@ impl<'a> StepsEnd<'a> {
         let me = Self {
             store,
             session: session.map(str::to_string),
-            any: !ids.is_empty(),
+            ids: ids.iter().map(|id| id.to_string()).collect(),
             changes: std::sync::Mutex::default(),
         };
         (ids.iter().map(|id| store.lock_task(id)).collect(), me)
@@ -1498,12 +1499,17 @@ impl<'a> StepsEnd<'a> {
 
     /// The records that close them, and their rows.
     pub fn records(&self, now_ms: u64) -> anyhow::Result<Vec<NewRecord>> {
-        let (Some(session), false) = (&self.session, !self.any) else {
+        let (Some(session), false) = (&self.session, self.ids.is_empty()) else {
             return Ok(Vec::new());
         };
         let (mut records, mut changes) = (Vec::new(), Vec::new());
-        for t in super::steps::open_of(&super::all(self.store)?, session) {
-            let task = super::steps::left_open(t, now_ms);
+        // As it is now: it may have been closed, or taken over, while its lock was waited for.
+        let open = |t: &TaskRecord| !t.state.is_closed() && super::steps::wrote_itself(t, session);
+        for id in &self.ids {
+            let Some(t) = get(self.store, id)?.filter(open) else {
+                continue;
+            };
+            let task = super::steps::left_open(&t, now_ms);
             let c = Change {
                 session_id: session.clone(),
                 from: Some(t.version),
@@ -1518,6 +1524,7 @@ impl<'a> StepsEnd<'a> {
             )?);
             changes.push(c);
         }
+        records.extend(super::steps::left_record(session, &changes)?);
         *self
             .changes
             .lock()

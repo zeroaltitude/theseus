@@ -216,7 +216,7 @@ impl Core {
                 paused: self.runner.task_paused(&t.task_id),
             }
         });
-        let mut shelves = self.record_shelves(records);
+        let mut shelves = self.record_shelves(records, tasks);
         shelves.retain(|id, _| kept.iter().any(|r| r.id == *id));
         Ok(TaskListResult {
             tasks: info.cloned().into_iter().collect(),

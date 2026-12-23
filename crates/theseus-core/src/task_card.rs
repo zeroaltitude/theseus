@@ -65,13 +65,9 @@ impl Core {
 
     /// The steps the run listed for itself and left open (issue 164), when its report says nothing of what is left.
     fn steps_left(&self, e: &Execution) -> Option<String> {
-        use crate::task_graph::steps;
-        let all = crate::task_graph::all(&self.store).ok()?;
-        let left = (all.iter())
-            .filter(|t| t.origin.session == e.session_id && steps::was_left_open(t))
-            .map(|t| t.title.as_str());
-        let named: Vec<&str> = left.collect();
-        (!named.is_empty()).then(|| format!("{}: {}", steps::LEFT_OPEN, named.join("; ")))
+        use crate::task_graph::steps::{left_of, LEFT_OPEN};
+        let named = left_of(&self.store, &e.session_id);
+        (!named.is_empty()).then(|| format!("{LEFT_OPEN}: {}", named.join("; ")))
     }
 
     fn outcome(&self, e: &Execution, report: Option<&str>) -> String {

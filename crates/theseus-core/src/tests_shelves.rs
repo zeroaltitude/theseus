@@ -7,7 +7,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 use theseus_protocol::work::shelf::Shelf;
-use theseus_protocol::{method, Message, Request, SessionInfo, SessionListResult};
+use theseus_protocol::{
+    method, Message, Request, SessionInfo, SessionListResult, SessionOpenParams,
+};
 use tokio::io::{
     AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
 };
@@ -39,6 +41,18 @@ impl Wire {
             w,
             r: BufReader::new(r).lines(),
             id: 0,
+        }
+    }
+
+    /// The next notification.
+    async fn next(&mut self) -> Value {
+        let wait = std::time::Duration::from_secs(20);
+        loop {
+            let l = tokio::time::timeout(wait, self.r.next_line()).await;
+            let v: Value = serde_json::from_str(&l.expect("one comes").unwrap().unwrap()).unwrap();
+            if v.get("method").is_some() {
+                return v;
+            }
         }
     }
 
@@ -178,6 +192,97 @@ async fn old_conversations_are_sorted_by_their_first_messages_mark() {
     assert_eq!(started(info(&mut me, &joined).await), Some((claude, false)));
     assert_eq!(started(info(&mut me, &unknown).await), None);
     assert_eq!(started(info(&mut me, &page).await), None);
+}
+
+/// A task an agent's conversation started is with Agents by its parent alone; the owner's word in it makes it his, and it
+/// stays so. A label's words say nothing of whose a conversation is.
+#[tokio::test]
+async fn a_word_of_his_in_an_agents_task_makes_it_his() {
+    let r = rig(
+        |req| match last_user(req).starts_with("START") {
+            true => Scripted::tools(
+                "On it.",
+                &[(
+                    "t_task",
+                    "task_create",
+                    json!({"brief": "Chart the reef", "arrangement": crate::tests_tasks::arranged()}),
+                )],
+            ),
+            false => Scripted::text("ok"),
+        },
+        |_| {},
+    );
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "web#9", Surface::Web));
+    let talk = opened_by(&mut a).await;
+    says(&mut a, &talk, crate::tests_tasks::ASK).await;
+    let task = r.core.tasks(None, None).unwrap().remove(0).task_id;
+    assert_eq!(
+        info(&mut me, &task).await.started.map(|s| s.others),
+        Some(true)
+    );
+    // His message to it, as the frame that writes it writes this record beside it.
+    let exec = r.core.tasks(None, None).unwrap().remove(0).execution_id;
+    let wrote = |in_person| {
+        let mark = crate::view_gate::test_mark(&r.core.runner, &task, in_person);
+        crate::started::person_wrote((&r.core.store, &r.core.kernel), &exec, Some(&mark))
+    };
+    assert!(wrote(false).is_none(), "an agent's word is no person's");
+    r.core.store.append(&[wrote(true).unwrap()]).unwrap();
+    assert!(wrote(true).is_none(), "written once");
+    let his = |i: SessionInfo| i.started.map(|s| s.others);
+    assert_eq!(his(info(&mut me, &task).await), Some(false));
+    says(&mut a, &talk, "go on").await;
+    assert_eq!(his(info(&mut me, &task).await), Some(false));
+
+    for label in ["self study", "Routine: my mornings"] {
+        let old = SessionOpenParams {
+            label: Some(label.into()),
+            ..Default::default()
+        };
+        let rec = r.core.open_session(old).unwrap();
+        crate::once::run_all(&r.core).unwrap();
+        assert_eq!(
+            info(&mut me, &rec.session_id).await.started,
+            None,
+            "{label}"
+        );
+    }
+}
+
+/// What moves a conversation from one list to another is told to who watches already: each time at a position of its own, on
+/// the executions' stream and on the work board's, with no turn in between.
+#[tokio::test]
+async fn a_change_of_whose_it_is_reaches_a_board_that_is_open() {
+    let r = quiet_rig();
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "sock#8", Surface::Cli));
+    let sid = opened_by(&mut a).await;
+    says(&mut a, &sid, "count the boats").await;
+    let mut board = his(&r.core, "sock#9", Surface::Cli);
+    board.call(method::EXECUTIONS_WATCH, json!({})).await;
+    board.call(method::WORK_WATCH, json!({})).await;
+    let mut last = 0;
+    for (open, want) in [(true, "conversation"), (false, "agents")] {
+        let m = match open {
+            true => method::SESSION_WATCH,
+            false => method::SESSION_UNWATCH,
+        };
+        me.call(m, json!({"session_id": sid, "open": open})).await;
+        let (mut run, mut work) = (0, 0);
+        while run == 0 || work == 0 {
+            let n = board.next().await;
+            let p = &n["params"];
+            if n["method"] == "execution.changed" && p["session_id"] == *sid && p["shelf"] == want {
+                run = p["position"].as_u64().unwrap();
+            }
+            for v in p["views"].as_array().into_iter().flatten() {
+                if v["session_id"] == *sid && v["shelf"] == want {
+                    work = v["position"].as_u64().unwrap();
+                }
+            }
+        }
+        assert!(run > last && work > last, "{run} {work} after {last}");
+        last = run.max(work);
+    }
 }
 
 /// The numbers beside the list count every conversation, in the list or a drawer, and a page has none.
@@ -416,4 +521,83 @@ async fn what_stands_open_under_an_ended_run_is_closed_once_and_nothing_else() {
         assert_eq!(shelves.get(id), Some(&Shelf::Open), "{id}");
     }
     assert_eq!(shelves.get("tsk_stands"), None, "its run's card tells it");
+}
+
+/// A planned record that failed, one that waits for a person, and a proposal of anybody's but the self loop's need the owner;
+/// a project is where the most urgent thing under it is, a run of one of its tasks among them.
+#[test]
+fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs() {
+    let by = |principal: &str| TaskOrigin {
+        session: "ses_talk".into(),
+        principal: principal.into(),
+        by_model: true,
+        ..Default::default()
+    };
+    let at = |id: &str, state, principal: &str| TaskRecord {
+        state,
+        ..planned(id, id, None, by(principal))
+    };
+    let mut coast = at("tsk_coast", TaskState::Accepted, "operator");
+    coast.kind = TaskKind::Project;
+    let mut quay = TaskRecord {
+        id: "tsk_quay".into(),
+        ..coast.clone()
+    };
+    quay.state = TaskState::WaitingHuman;
+    let run = |id: &str, project: &str| TaskRecord {
+        session: Some(format!("ses_{id}")),
+        parent: Some(project.into()),
+        ..at(id, TaskState::Accepted, "operator")
+    };
+    let all = [
+        at("tsk_failed", TaskState::Failed, "operator"),
+        at("tsk_asks", TaskState::WaitingHuman, "operator"),
+        at("tsk_offered", TaskState::Proposed, "operator"),
+        at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL),
+        coast,
+        quay,
+        run("tsk_run", "tsk_coast"),
+    ];
+    let shelves = |agents: bool, of_run: Option<Shelf>| {
+        let r = crate::shelves::Records {
+            all: &crate::shelves::by_id(&all),
+            agents: &|_| agents,
+            run: &|s| (s == "ses_tsk_run").then_some(of_run).flatten(),
+        };
+        r.every()
+    };
+    for agents in [false, true] {
+        let on = shelves(agents, None);
+        for id in ["tsk_failed", "tsk_asks", "tsk_offered", "tsk_quay"] {
+            assert_eq!(on.get(id), Some(&Shelf::NeedsYou), "{id}, agents {agents}");
+        }
+        assert_eq!(on.get("tsk_loops"), Some(&Shelf::Agents));
+        assert_eq!(on.get("tsk_run"), None, "its run is listed");
+    }
+    for (of_run, want) in [
+        (Some(Shelf::InFlight), Shelf::InFlight),
+        (Some(Shelf::NeedsYou), Shelf::NeedsYou),
+        (Some(Shelf::Done), Shelf::Quiet),
+        (None, Shelf::Quiet),
+    ] {
+        assert_eq!(shelves(false, of_run).get("tsk_coast"), Some(&want));
+    }
+}
+
+/// The model finds a run's step by a word of it, or by the run's id, with the whole id it closes it by (issue 164).
+#[tokio::test]
+async fn a_search_finds_a_step_by_its_words_and_by_its_run() {
+    let r = rig(lists_and_forgets, |_| {});
+    let run = a_run_that_forgot(&r).await;
+    let north = |t: &TaskRecord| t.title.contains("north side");
+    let step = records(&r.core).into_iter().find(north).unwrap();
+    let talk = parent_session(&r.core);
+    for words in ["sound NORTH", &run.task_id[run.task_id.len() - 6..]] {
+        let ask = json!({"what": ["tasks"], "words": words});
+        let said = crate::look::work::found(&r.core, &talk, &ask).await;
+        assert!(
+            said.contains(&format!("- {} · abandoned", step.id)),
+            "{words}: {said}"
+        );
+    }
 }

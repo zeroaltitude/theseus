@@ -7,6 +7,8 @@ import { DRAWERS, SHELVES, isDrawer, readDrawers, toggled, writeDrawers } from '
 import { paletteFinds } from '../src/lib/sessionState.ts'
 import { orderOf, workSetOf } from '../src/simple/ops/workset.ts'
 import { store } from './simple-ops-fixtures.ts'
+import { NOW, record, view } from './ops-fixtures.ts'
+import { shelved } from './shelve.ts'
 import type { SessionInfo } from '../src/protocol.gen/index.ts'
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
@@ -38,6 +40,23 @@ test('what waits for him is listed first whatever is open, whoever started it', 
   for (const open of [[], ['agents'], ['done', 'quiet']] as const) assert.deepEqual(orderOf(w, open).slice(0, needs.length), needs)
   const page = src('simple/Ops.tsx')
   assert.ok(page.indexOf('id="ops-needs"') < page.indexOf('<Drawers work='), 'and it stands above the drawers')
+})
+
+test('a panel of agents is in Agents, live or ended, with its number, until one of its roles asks him', () => {
+  const by = { started: { by: 'agent', name: 'claude', others: true } } as const
+  const role = (n: number, state: 'running' | 'done' | 'failed') => view(`exe_r${n}`, 'task', state, { session_id: `ses_r${n}`, title: `role ${n}`, panel: { id: 'pnl_1', title: 'Links', role: `role ${n}`, order: n, round: 1, at_round: 1, rounds: 1 }, ...by }, state === 'failed' ? 'needs_you' : undefined)
+  const set = (views: ReturnType<typeof role>[]) => workSetOf({ ...shelved({ views, tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })
+  const w = set([role(1, 'done'), role(2, 'running')])
+  assert.deepEqual([w.liveGroups.length, w.flight.length, w.drawers.agents?.groups.length, w.drawers.agents?.n, w.drawers.agents?.working], [0, 0, 1, 1, 1])
+  const asks = set([role(1, 'failed'), role(2, 'running')])
+  assert.deepEqual([asks.liveGroups.length, asks.drawers.agents?.n], [1, 0])
+})
+
+test('everything the daemon says needs him is under Needs you, a proposal and a planned task that failed among them', () => {
+  const records = [record('tsk_offer', { title: 'Say what happens when the clocks change', state: 'proposed' }), record('tsk_fell', { title: 'Paint it', state: 'failed' })]
+  const w = workSetOf({ ...shelved({ views: [], tasks: [], sessions: [], records, now: NOW }), confirms: [], history: [] })
+  assert.deepEqual(w.waiting.map((r) => r.id).sort(), ['tsk_fell', 'tsk_offer'])
+  for (const i of [store()]) { const x = workSetOf(i); const told = new Set([...x.queue.map((q) => q.sessionId), ...x.waiting.map((r) => r.sessionId ?? r.id)]); for (const r of x.rows) if (r.shelf === 'needs_you' && r.kind !== 'ask' && !r.panel) assert.ok(told.has(r.sessionId ?? r.id) || r.asks > 0, r.id) }
 })
 
 test('a search looks in the drawers too; with nothing typed they are left out', () => {

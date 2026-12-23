@@ -342,6 +342,9 @@ function Rows({ empty, short, all: whole = false, children }: { empty: string; /
   )
 }
 
+/** Begun, and left: its record says it is in progress, and the daemon lists it as open, for no run works on it (issue 164). */
+const begun = (r: OpsRow): boolean => r.record?.state === 'in_progress' && r.shelf === 'open'
+
 /** What is planned and has not started: the steps that come next, what is on the clock, and what is held. */
 function Planned({ all, next, scheduled, paused, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
   const [open, setOpen] = useState(all)
@@ -357,12 +360,12 @@ function Planned({ all, next, scheduled, paused, rows, now, sel, onPick, n }: { 
       <Panel help="simple.ops.planned" icon={<ListTodo size={14} />} bodyClassName="p-1.5"
         title={counted('Planned', n)}>
         {n === 0 && <div className="px-3 py-4 text-[12.5px] text-ink-faint">Nothing is planned beyond what is running.</div>}
-        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">Next tasks</div>}
-        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" />} title={r.title} sub={after(r)} />)}
+        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">Next <span className="op-hint">no run works on it yet</span></div>}
+        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={begun(r) ? 'Started, nobody on it' : undefined} />} title={r.title} sub={after(r)} />)}
         {next.length > SHORT && <button type="button" onClick={() => setOpen(!open)} className="w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-live hover:underline">{open ? 'Show fewer' : `Show all ${next.length} tasks`}</button>}
-        {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock</div>}
+        {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">it has a time</span></div>}
         {scheduled.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
-        {paused.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused</div>}
+        {paused.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">held, or blocked</span></div>}
         {paused.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
       </Panel>
     </div>

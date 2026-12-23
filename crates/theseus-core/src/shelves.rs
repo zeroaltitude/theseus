@@ -79,46 +79,80 @@ pub(crate) fn by_id(all: &[TaskRecord]) -> HashMap<&str, &TaskRecord> {
     all.iter().map(|t| (t.id.as_str(), t)).collect()
 }
 
-/// Where the planned record `t` is listed: none for one a run works on (its execution is listed) and for a step a run
-/// wrote for itself, which its card tells (issue 164). `agents` says so of the execution whose session made it.
-pub(crate) fn of_record(
-    t: &TaskRecord,
-    all: &HashMap<&str, &TaskRecord>,
-    agents: &dyn Fn(&str) -> bool,
-) -> Option<Shelf> {
-    if t.session.is_some() {
-        return None;
-    }
-    if t.kind == TaskKind::Project {
-        let under = all.values().filter(|c| in_project(c, &t.id, all));
-        return Some(theseus_protocol::work::shelf::of_project(
-            ended(t.state),
-            under.filter_map(|c| of_record(c, all, agents)),
-        ));
-    }
-    shelf(&Facts {
-        asks: t.proposal.is_some() || t.state == TaskState::WaitingHuman,
-        part: crate::task_graph::steps::run_of(t, all).is_some(),
-        held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
-        agents: t.origin.by_model && agents(&t.origin.session),
-        ended: ended(t.state),
-        // One that was begun and that no run works on is planned still: nothing runs.
-        scheduled: t.due_at_ms.is_some(),
-        planned: true,
-        ..Facts::default()
-    })
+/// What a planned record's place depends on beside itself: the records by id, and what is known of the sessions.
+pub(crate) struct Records<'a> {
+    pub all: &'a HashMap<&'a str, &'a TaskRecord>,
+    /// Whether the session that made one is with Agents.
+    pub agents: &'a dyn Fn(&str) -> bool,
+    /// Where the run in this session is listed.
+    pub run: &'a dyn Fn(&str) -> Option<Shelf>,
 }
 
-fn in_project(t: &TaskRecord, project: &str, all: &HashMap<&str, &TaskRecord>) -> bool {
-    let mut at = t.parent.as_deref();
-    for _ in 0..32 {
-        match at {
-            Some(p) if p == project => return t.kind != TaskKind::Project,
-            Some(p) => at = all.get(p).and_then(|x| x.parent.as_deref()),
-            None => return false,
+impl Records<'_> {
+    /// Where the planned record `t`, which is no project, is listed: none for one a run works on (its execution is listed) and
+    /// for a step a run wrote for itself, which its card tells (issue 164).
+    pub(crate) fn of(&self, t: &TaskRecord) -> Option<Shelf> {
+        if t.session.is_some() {
+            return None;
         }
+        // The self loop files its items as proposed to itself; anybody else's proposal waits for the owner's yes.
+        let loops = t.origin.principal == crate::rsi::SELF_PRINCIPAL;
+        let part = crate::task_graph::steps::run_of(t, self.all).is_some();
+        shelf(&Facts {
+            asks: t.proposal.is_some()
+                || t.state == TaskState::WaitingHuman
+                || (!part && !loops && matches!(t.state, TaskState::Proposed | TaskState::Failed)),
+            part,
+            held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
+            agents: loops || (t.origin.by_model && (self.agents)(&t.origin.session)),
+            ended: ended(t.state),
+            // One that was begun and that no run works on is planned still: nothing runs.
+            scheduled: t.due_at_ms.is_some(),
+            planned: true,
+            ..Facts::default()
+        })
     }
-    false
+
+    /// Where every record is listed, each project by the most urgent thing under it, its runs among them.
+    pub(crate) fn every(&self) -> BTreeMap<String, Shelf> {
+        let is_project = |t: &&&TaskRecord| t.kind == TaskKind::Project;
+        let mut under: HashMap<&str, Vec<Shelf>> = HashMap::new();
+        let mut out = BTreeMap::new();
+        for t in self.all.values().filter(|t| t.kind != TaskKind::Project) {
+            let own = self.of(t);
+            if let Some(s) = own {
+                out.insert(t.id.clone(), s);
+            }
+            let run = || t.session.as_deref().and_then(|s| (self.run)(s));
+            if let Some((p, s)) = self.project_of(t).zip(own.or_else(run)) {
+                under.entry(p).or_default().push(s);
+            }
+        }
+        for t in self.all.values().filter(is_project) {
+            let asks = t.proposal.is_some() || t.state == TaskState::WaitingHuman;
+            let mut of = under.remove(t.id.as_str()).unwrap_or_default();
+            of.extend(asks.then_some(Shelf::NeedsYou));
+            let end = ended(t.state).filter(|_| !asks);
+            out.insert(
+                t.id.clone(),
+                theseus_protocol::work::shelf::of_project(end, of),
+            );
+        }
+        out
+    }
+
+    /// The project `t` is part of, at any depth.
+    fn project_of(&self, t: &TaskRecord) -> Option<&str> {
+        let mut at = t.parent.as_deref();
+        for _ in 0..32 {
+            let up = self.all.get(at?)?;
+            if up.kind == TaskKind::Project {
+                return Some(up.id.as_str());
+            }
+            at = up.parent.as_deref();
+        }
+        None
+    }
 }
 
 fn ended(s: TaskState) -> Option<End> {

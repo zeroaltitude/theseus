@@ -21,12 +21,16 @@ board works it out again: one that did would show another number. The first line
 | a person's conversation in which something happened in the last days, or that has a wake | **Conversations** | |
 | a conversation, or a project with none of the above | Quiet | |
 
-In bold is what is shown now; the rest are drawers. A project is where the most urgent thing under it is, else at rest.
+In bold is what is shown now; the rest are drawers. A project is where the most urgent thing under it is, a run of one of its tasks among them, else at rest. A panel is one
+thing in one place (`Group::shelf`): with what needs the owner when any of its tasks does, else with Agents when one of them is, else in flight while it lives.
+
+A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
+Open, and Ops calls it "Started, nobody on it". A task he cancelled has ended: it is in Dropped, not among what is paused.
 
 The facts are read in one place too, `theseus-core/src/shelves.rs`: for an execution (a conversation, a task), for a planned record, and for the work board's other views. The
 days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet by the clock alone, so the work board looks for the ones whose days are over with each frame.
 
-**Asked first, and never only in a drawer.** The rule asks for what waits before anything else, and its test tries every combination of the other facts. The tree a client draws
+**Asked first, and never only in a drawer.** On every surface what needs the owner stands above a drawer that is open. The rule asks for what waits before anything else, and its test tries every combination of the other facts. The tree a client draws
 (`shelf::drawn`) keeps what stands above it.
 
 ## Who a conversation is with (issue 165)
@@ -42,6 +46,9 @@ days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet
 - **`web#1` was no agent.** The first builds wrote the connection's label where the principal goes, and a principal that was not the owner's was read as an agent's name. A
   connection's label says which connection opened the session and nothing of who was behind it.
 
+Whose a conversation is can change with no turn in it. So the session's record is written again where it does (`started::placed_again`): every board reads whose it is where it takes that
+record, and tells who watches at a position of its own.
+
 Measured on the owner's store, by marks alone: every one of the 155 recent conversations with no starter was opened by a message from a process with no terminal, an agent's.
 
 ## A run's own steps end with it (issue 164)
@@ -54,6 +61,9 @@ A task lists its work as steps and closes each as it goes. One that ended with s
   says what was not done.
 - Before it reports, a run is told once (`turn/open_steps_step.rs`), and goes on for one more call: close them, or say `Not done:`.
 - Those that stood before are closed the same way, once.
+
+The model can name one it is asked about: a search of `look.work`'s tasks lists the planned tasks and steps that match, by a word or by the id of the run that wrote them, each with the
+whole id by which it closes them.
 
 What is done once for a store is in `once.rs`: after serving, on a thread of its own, a unit at a time, with a mark in META. Each is a phase of the start's log, which holds the
 list of what was closed.
