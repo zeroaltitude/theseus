@@ -40,6 +40,7 @@ mod heldquestion;
 pub(crate) mod history;
 pub(crate) mod horizon;
 pub(crate) mod leaving;
+pub(crate) mod panel_card;
 pub(crate) mod post;
 mod preview;
 pub(crate) mod process;

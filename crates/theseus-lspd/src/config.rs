@@ -153,11 +153,9 @@ impl Config {
         if name.is_empty() || name.contains('/') {
             bail!("the file's name gives the service its name, and {name:?} is none");
         }
-        let command = f
-            .command
-            .iter()
+        let command: Vec<String> = (f.command.iter())
             .map(|a| expand(a, var))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<_>>()?;
         if command.first().is_none_or(String::is_empty) {
             bail!("command is empty");
         }
@@ -174,11 +172,8 @@ impl Config {
         if f.check_token.as_deref() == Some("") {
             bail!("check_token is empty: leave it out for a server that runs no check");
         }
-        if f.start_timeout_secs == 0 {
-            bail!("start_timeout_secs is 0");
-        }
-        if f.rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
-            bail!("rest: idle_secs is 0");
+        if f.start_timeout_secs == 0 || f.rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
+            bail!("start_timeout_secs and [rest] idle_secs are over 0");
         }
         let root = PathBuf::from(expand(&f.root, var)?);
         if !root.is_absolute() {
