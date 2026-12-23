@@ -55,6 +55,9 @@ export interface WorkSet {
   order: string[]
 }
 
+/** The rows a panel's group draws, top to bottom: each role's newest round, and the earlier ones that stay in sight. */
+export const rolesOf = (of: readonly RowGroup[]): OpsRow[] => of.flatMap((g) => g.roles.flatMap((r) => [r.newest.row, ...r.inSight.map((t) => t.row)]))
+
 export function workSetOf(i: WorkSetInput): WorkSet {
   const titleOf = (sid: string) => { const s = i.sessions.find((x) => x.session_id === sid); return s?.title || s?.label || sid.slice(-6) }
   const queue = queueOf({ confirms: [...i.confirms], views: [...i.views], records: [...i.records], tasks: [...i.tasks], past: false, titleOf })
@@ -90,7 +93,7 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const reviewGroups = groups.filter((g) => folds(g) && some(g, (r) => review.includes(r)))
   // Over today, not cleared, and not the owner's to review (an agent's own panel): it is still told, with the rest of today.
   const restGroups = groups.filter((g) => folds(g) && !reviewGroups.includes(g) && some(g, (r) => r.clearedMs == null && cols.done.includes(r)))
-  const roles = (of: readonly RowGroup[]) => of.flatMap((g) => g.roles.flatMap((r) => [r.newest.row, ...r.inSight.map((t) => t.row)]))
+  const roles = rolesOf
   const rest = unreviewed(cols).done.filter((r) => alone(r) && !review.includes(r))
   const order = [...queue.map((q) => q.key), ...waiting.map((r) => r.id), ...[...roles(liveGroups), ...flight.filter(alone), ...loose, ...next, ...cols.scheduled, ...cols.paused.filter(alone)].map((r) => r.id),
     ...resting.map((s) => s.session_id), ...[...roles(reviewGroups), ...review.filter(alone), ...roles(restGroups), ...rest].map((r) => r.id)]

@@ -14,6 +14,7 @@ import { useRpc, usePush } from '@/lib/rpc'
 import { turnRows, useLedger } from '@/lib/derive'
 import { useHistoryRows } from '@/lib/history'
 import { deckRows, wholeHistory } from '@/lib/sessionrows'
+import { BLANK, resume, useComposing } from '@/lib/composing'
 import { addDraft, admitted, dropDraft, failDraft, useDrafts } from '@/lib/drafts'
 import { cn, ago } from '@/lib/format'
 import { bytes } from '@/lib/figures'
@@ -45,8 +46,12 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
   }, [last, qc])
   const live = useMemo(() => (sid ? liveOf(events, sid) : null), [events, sid])
   const running = !!live || session?.execution_state === 'running'
-  const [cs, setCs] = useState<ComposerState>({ kind: 'idle' })
-  const [text, setText] = useState('')
+  // What is typed belongs to the session (`lib/composing.ts`): it outlives this box.
+  const { text, files, cs } = useComposing((s) => (sid ? s.book[sid] : undefined) ?? BLANK)
+  const put = useComposing((s) => s.put)
+  const setCs = (next: ComposerState) => { if (sid) put(sid, { cs: next }) }
+  const setText = (next: string) => { if (sid) put(sid, { text: next }) }
+  const setFiles = (change: (was: Attachment[]) => Attachment[]) => { if (sid) put(sid, (w) => ({ files: change(w.files) })) }
   const [error, setError] = useState<string | null>(null)
   const turnProfile = useOpsUi((s) => (sid ? s.turnProfile[sid] : undefined))
   const setTurnProfile = useOpsUi((s) => s.setTurnProfile)
@@ -61,7 +66,6 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
   const whole = wholeHistory(history)
   const { data: sessionTail } = useLedger(1000, 4000, undefined, sid, !whole && !!sid)
   const turns = useMemo(() => new Map(turnRows(sid ? deckRows(history, sid, sessionTail?.rows) : []).map((t) => [t.turn_id, t])), [history, sid, sessionTail])
-  const [files, setFiles] = useState<Attachment[]>([])
   const pick = useRef<HTMLInputElement | null>(null)
 
   // The browser reads the bytes; the one builder makes the attachment, cap and all.
@@ -100,7 +104,14 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
     setCs(r.state)
     if (r.effect) send(r.effect.send, r.effect.steer)
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (cs.kind === 'idle' && running) setCs({ kind: 'running' }) }, [running, cs.kind])
+  useEffect(() => { if (cs.kind === 'idle' && running) setCs({ kind: 'running' }) }, [running, cs.kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened again on what was left: what the session is doing now is known once it is read.
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (resumed.current || !sid || !session) return
+    resumed.current = true
+    put(sid, (w) => resume(w, running))
+  }, [sid, session, running, put])
 
   const cycle = () => {
     if (!sid || !mode) return

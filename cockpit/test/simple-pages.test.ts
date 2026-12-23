@@ -255,6 +255,132 @@ test('when all that finished is marked reviewed the page says that, and not that
   } finally { await all.close() }
 })
 
+test('Ops on a phone is its lists, then what is chosen, and back; on a very wide screen one thing is kept beside the next', { skip }, async () => {
+  await b.size(390, 844)
+  await b.go(url('/'), '#ops-flight .simple-row')
+  assert.ok(await b.eval<boolean>('document.querySelector(".sf-stats").getBoundingClientRect().height > 20'), 'the five numbers are in sight')
+  assert.equal(await b.eval<number>('document.querySelectorAll(".simple-row[aria-current]").length'), 0, 'nothing is marked before it is chosen')
+  await b.click('#ops-flight .simple-row')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "open"')
+  assert.equal(await b.eval<number>('document.querySelector("[data-col=lists]").getBoundingClientRect().height'), 0)
+  await b.click('[data-col="open"] .sf-back')
+  await b.until('document.querySelector("[data-col=lists]").getBoundingClientRect().height > 300')
+  await b.size(2560, 1440)
+  await b.go(url('/?sel=ses_typeface'), '[data-col="details"]')
+  await b.click('[data-col="open"] [aria-label="Keep it beside the next one"]')
+  await b.click('#ops-talk .simple-row')
+  await b.until('document.querySelector("[data-col=beside] h2")?.textContent.includes("two metres")')
+  assert.ok(await b.eval<boolean>('!document.querySelector("[data-col=details]")'))
+  await b.click('[data-col="beside"] [aria-label="Close it"]')
+  await b.until('!document.querySelector("[data-col=beside]")')
+})
+
+test('on Ops the keys act on what is looked at, words typed outlive the pane, and Escape and the numbers bring the lists back', { skip }, async () => {
+  const label = () => b.eval<string | null>('document.querySelector(".op-pane[data-marked]")?.closest("[data-col]").dataset.col ?? null')
+  const box = (col: string) => `[data-col="${col}"] [data-testid="join-pane"] textarea`
+  const words = (col: string) => b.eval<string>(`document.querySelector('${box(col)}')?.value ?? "no box"`)
+  await b.size(2560, 1440)
+  await b.go(url('/?sel=ses_typeface&beside=ses_talk1'), box('beside'))
+  assert.equal(await label(), 'open')
+  await b.click(box('beside'))
+  await b.send('Input.insertText', { text: 'kept words' })
+  assert.equal(await label(), 'beside', 'the focus moves the keys')
+  await b.click(box('open'))
+  await b.send('Input.insertText', { text: 'open words' })
+  // A narrower window has no second pane; the words are there when it comes back.
+  await b.size(1440, 900)
+  await b.settle(120)
+  assert.equal(await words('open'), 'open words')
+  await b.size(2560, 1440)
+  await b.until(`document.querySelector('${box('beside')}')`)
+  assert.equal(await words('beside'), 'kept words')
+  // The kept one fills the page: `i` writes to it, and not to the hidden one.
+  await b.click('[data-col="beside"] .sf-icon[aria-pressed]')
+  await b.settle(60)
+  await b.key('i')
+  assert.equal(await b.eval<string>('document.activeElement.closest("[data-col]")?.dataset.col'), 'beside')
+  await b.eval('document.activeElement.blur()')
+  await b.key('Escape')
+  await b.settle(80)
+  assert.ok(await b.eval<number>('document.querySelector("[data-col=lists]").getBoundingClientRect().width') > 200, 'Escape gives the lists back')
+  assert.match(await b.eval<string>('location.search'), /sel=ses_typeface.*beside=ses_talk1/, 'and nothing else')
+  await b.click('[data-col="open"] .sf-icon[aria-pressed]')
+  await b.settle(60)
+  await b.click('.sf-stats button')
+  await b.until('document.querySelector("#ops-needs").getBoundingClientRect().height > 20')
+  // On a phone nothing is open until it is chosen, so a key acts on nothing.
+  await b.size(390, 844)
+  await b.go(url('/'), '#ops-needs .simple-row')
+  s.asked.length = 0
+  for (const k of ['y', 'P', 's', 's', 'c', 'c', 'd', 'r']) await b.key(k)
+  await b.settle(80)
+  assert.deepEqual(s.asked.map((a) => a.method).filter((m) => /^(work\.answer|task\.|execution\.(stop|dismiss)|list\.clear)/.test(m) && m !== 'task.list'), [])
+})
+
+test('every number on Ops is the number of lines in the list it opens, by pointer and by keyboard', { skip }, async () => {
+  // A list's lines: a row of work or an ask, and a panel once whatever it shows of its roles.
+  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
+  const today = () => b.eval<number>(`(() => { const old = document.querySelector('[data-list="older"]'); return [...document.querySelectorAll('#ops-done .op-row, #ops-done [data-testid="panel-group"]')].filter((e) => !e.parentElement.closest('[data-testid="panel-group"]') && (!old || old.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING)).length })()`)
+  for (const [w, h] of [[1920, 1080], [390, 844]]) for (const by of ['pointer', 'keyboard']) {
+    await b.size(w, h)
+    await b.go(url('/'), '#ops-needs .simple-row')
+    for (const [i, box] of [[0, '#ops-needs'], [1, '#ops-flight'], [2, '#ops-planned'], [3, '#ops-done']] as const) {
+      const n = await b.eval<number>(`Number(document.querySelectorAll('.sf-stats .simple-stat-n')[${i}].textContent)`)
+      if (by === 'pointer') await b.click(`.sf-stats > :nth-child(${i + 1})`)
+      else { await b.eval(`document.querySelectorAll('.sf-stats > button')[${i}].focus()`); await b.enter() }
+      const got = () => (i === 3 ? today() : lines(box))
+      for (let k = 0; k < 40 && (await got()) !== n; k++) await b.settle(50)
+      assert.equal(await got(), n, `${w} ${by} ${box}`)
+      assert.ok(n > 0, 'the made-up day has some of each')
+    }
+  }
+})
+
+test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, and Message brings the conversation out', { skip }, async () => {
+  const w = made(Date.now())
+  const ask = w.views.find((v) => v.id === 'act_paper')!
+  w.views.push({ ...ask, id: 'act_second', session_id: 'ses_talk2', parent: 'exe_talk2', question: { ...ask.question!, id: 'act_second', prompt: 'Which lens?' } })
+  const own = await standIn(DIST, answersOf(w))
+  const at = `http://127.0.0.1:${own.port}`
+  const acted = () => own.asked.filter((a) => a.method === 'task.pause').map((a) => (a.params as { task: string }).task)
+  try {
+    await b.size(2560, 1440)
+    await b.go(`${at}/?sel=ses_typeface&beside=ses_loads`, '[data-col="beside"] textarea')
+    await b.click('[data-col="beside"] textarea')
+    await b.click('#ops-flight [data-kind]:not([aria-current])')
+    await b.settle(80)
+    await b.key('P')
+    await b.settle(80)
+    const sel = await b.eval<string>('new URLSearchParams(location.search).get("sel")')
+    assert.deepEqual(acted(), [sel], 'the one that was pressed, not the one kept beside it')
+    // Two asks open at once: each keeps its own answer.
+    await b.go(`${at}/?sel=q:act_paper&beside=q:act_second`, '[data-col="beside"] .op-pane')
+    const other = (col: string) => b.eval(`[...document.querySelectorAll('[data-col="${col}"] button')].find((x) => x.textContent.includes('Something else')).click()`)
+    const note = (col: string) => b.eval<string | null>(`document.querySelector('[data-col="${col}"] input[aria-label="note"]')?.value ?? null`)
+    await other('beside'); await b.settle(40); await b.send('Input.insertText', { text: 'the old one' })
+    await other('open'); await b.settle(40); await b.send('Input.insertText', { text: 'matt, I think' })
+    assert.deepEqual([await note('open'), await note('beside')], ['matt, I think', 'the old one'])
+    // Its column fills the page, and Escape gives the page back and nothing more.
+    await b.click('[data-col="open"] .sf-icon[aria-pressed]')
+    await b.settle(60)
+    await b.key('Escape')
+    await b.settle(80)
+    assert.ok(await b.eval<number>('document.querySelector("[data-col=lists]").getBoundingClientRect().width') > 200)
+    assert.deepEqual([await note('open'), await note('beside')], ['matt, I think', 'the old one'])
+    // Details fill the page: Message, and the key for it, bring the conversation out and put the caret in its box.
+    await b.size(1920, 1080)
+    for (const by of ['key', 'button']) {
+      await b.go(`${at}/?sel=ses_typeface`, '[data-col="details"] [data-testid="inspector-row"]')
+      await b.click('[data-col="details"] .sf-icon[aria-pressed]')
+      await b.settle(60)
+      if (by === 'key') await b.key('i')
+      else await b.eval(`[...document.querySelectorAll('[data-col="details"] button')].find((x) => /Message|Join/.test(x.textContent)).click()`)
+      await b.until('document.activeElement.tagName === "TEXTAREA"')
+      assert.ok(await b.eval<number>('document.activeElement.getBoundingClientRect().height') > 10, by)
+    }
+  } finally { await own.close() }
+})
+
 test('with no work outside a project the list says what it leaves out, and a search finds that', { skip }, async () => {
   const w = made(Date.now())
   const loose = new Set(['tsk_compass'])

@@ -2,6 +2,9 @@
 import type { Arrangement } from '../../src/simple/frame/arrange.ts'
 
 export const PAGES: Record<string, string> = {
+  ops: '/',
+  'ops-open': '/?sel=ses_typeface',
+  'ops-beside': '/?sel=ses_revi02&beside=ses_talk1',
   work: '/work',
   'work-open': '/work?p=tsk_tide&sel=ses_revi02',
   'work-beside': '/work?p=tsk_tide&sel=tsk_frameit&beside=ses_paper',
@@ -18,9 +21,6 @@ export const PAGES: Record<string, string> = {
   'memories-topic': '/memories?v=topics&sel=cat_t1',
 }
 
-/** Ops, which joins `PAGES` with its own arrangements. */
-export const OPS: Record<string, string> = { ops: '/', 'ops-open': '/?sel=ses_typeface' }
-
 /** The pages' other tabs, the Ship's own views: they need a daemon's answers (`npm run look -- --daemon SOCKET`). */
 export const TABS: Record<string, string> = Object.fromEntries([
   ...['now', 'spend', 'budgets', 'system', 'safety', 'judgment', 'ledger'].map((v) => [`telemetry-${v}`, `/telemetry?v=${v}`]),
@@ -30,7 +30,7 @@ export const TABS: Record<string, string> = Object.fromEntries([
 ])
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id === 'ops' ? '.simple-row' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
 
 /** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
 export function sightOf(id: string, arr: Arrangement): string[] {
@@ -41,6 +41,9 @@ export function sightOf(id: string, arr: Arrangement): string[] {
     case 'work-open': case 'work-beside': return ['[data-col="item"] .wk-doors a', ...(id === 'work-beside' && arr === 'extra' ? ['[data-col="beside"] .wk-doors a'] : []), ...(phone ? ['[data-col="item"] .sf-back'] : ['[data-col="main"] [data-id]'])]
     case 'work-project': return ['.wk-title', '.wk-facts3']
     case 'session': case 'session-role': return ['[data-turn]', '.sf-composer textarea', '.sf-shead h1', ...(phone ? ['.sf-steps button'] : ['[data-col="about"] [role="tab"]']), ...(arr === 'wide' || arr === 'extra' || arr === 'tall' ? ['[data-col="side"] .wk-row'] : [])]
+    case 'ops': return phone ? ['.sf-stats', '#ops-needs .simple-row'] : ['.sf-stats', '#ops-needs .simple-row', '[data-col="open"] textarea']
+    case 'ops-open': return ['[data-col="open"] textarea', ...(arr === 'wide' || arr === 'extra' ? ['[data-col="details"] [data-testid="inspector-row"]'] : []), ...(phone ? ['[data-col="open"] .sf-back', '[data-col="open"] [role="tab"]'] : ['#ops-flight'])]
+    case 'ops-beside': return arr === 'extra' ? ['[data-col="open"] .panel', '[data-col="beside"] textarea'] : ['[data-col="open"] .panel']
     case 'telemetry': return phone ? ['.sf-figures'] : ['.sf-bars', '.sf-figures']
     case 'config': return phone ? ['[data-col="list"] .simple-row'] : ['[data-col="list"] .simple-row', '[data-col="told"] h2']
     case 'memories': return phone ? ['[data-col="open"] .panel', '[data-col="open"] .sf-back'] : ['[data-col="find"] input', '[data-col="found"] .simple-row', '[data-col="open"] .panel', ...(arr === 'extra' ? ['[data-col="from"] .panel'] : [])]

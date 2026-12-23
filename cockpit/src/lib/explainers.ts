@@ -169,31 +169,31 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'One row each, with how many conversations it holds. Choose one to open its page.',
     'A topic is easier to judge with its parts in view: a branch that is too large or empty shows up here.'),
   // ---- the simple pages (src/simple): Ops
-  'simple.ops.now': e(
-    'Say in five numbers where everything stands at this moment.',
-    'Needs you counts the pieces of work that wait on you; in flight, the tasks and conversations working now; planned, the steps not yet started plus what is scheduled or paused; done today, what ended since midnight; spent today, what today\u2019s model calls cost. Each of the first four jumps to its list below.',
-    'A number that is not what you expect is the reason to look further. Needs you above zero means something is stopped until you answer it.'),
-  'simple.ops.needs': e(
+  'simple.ops.needs': k(
     'List everything that is waiting for you, the longest waiting first.',
-    'One row is one thing to answer: an approval, a budget question, a choice, a failure, or a piece of work that says it is blocked. Under its title are what kind it is, whose it is, and how long it has waited. The number at the top counts pieces of work, so it is the same as the number above; when one piece of work holds two questions the rows are one more, and the heading says how many there are to answer. Click a row to open it on the right, with its answers.',
+    'One row is one thing to answer: an approval, a budget question, a choice, a failure, or a piece of work that says it is blocked. Under its title are what kind it is, whose it is, and how long it has waited. The number here, and the one at the top of the page, is how many lines there are. Click a row to open it on the right, with its answers.',
     'Work behind one of these does not move until you answer. Clearing this list is the most useful thing you can do on this page.'),
-  'simple.ops.flight': e(
+  'simple.ops.flight': k(
     'Show what Theseus is working on right now.',
     'One row is one task or conversation that is running; a job it started is shown inside it, under Details, unless nothing running carries it, and then it has a row of its own. Under the title: what it is, what it is doing at this moment, the model it runs on, and when it last changed. A small amber number means it has asked you something. Click a row to watch it and to talk to it.',
     'If a row has not changed for a long time, or is doing something you did not expect, open it and steer it before it spends more.'),
-  'simple.ops.planned': e(
+  'simple.ops.planned': k(
     'Show the work that is planned and has not started: what comes after the things running now.',
     'Next steps are the steps of a plan no one has begun, the ones that follow running work first; the line under each says what it comes after or which plan it is under. On the clock is work with a time set: wakes, routines, watches and deferred starts, soonest first. Paused is work you or Theseus put on hold.',
     'It tells you what will happen without your asking. A step you do not want, or a wake at the wrong time, is cheaper to change here than after it runs.'),
-  'simple.ops.conversations': e(
+  'simple.ops.conversations': k(
     'List the conversations that are open and at rest, so any of them can be picked up again.',
     'One row is one conversation in which nothing is running right now, the one most recently active first. Under its title: the model it runs on and when it last changed. The list shows the first few; \u201cShow all\u201d opens the rest. Click a row to read it and to write to it.',
     'This is how you start something from here: open the conversation it belongs in and say what you want. A message there starts a turn, which then shows under In flight.'),
-  'simple.ops.done': e(
-    'Show what finished today, the most recent first.',
-    'One row is one piece of work that ended since midnight, with how it ended when that was not a plain success, and when. The list shows the first few; \u201cShow all\u201d opens the rest. Click a row to read its report and its conversation.',
+  'simple.ops.done': k(
+    'Show what finished today, and what finished before and still waits to be reviewed.',
+    'First is today: every piece of work that ended since midnight and is not marked reviewed yet, those of yours to review on top, each with how it ended. Its number is the one at the top of the page. A panel is one line. Below are the older ones you have not reviewed. The list shows the first few; \u201cShow all\u201d, or the number at the top, opens the rest. Click a row to read its report and its conversation.',
     'A task that failed or was cancelled is here as well as the ones that worked. Read the report before you rely on the result.'),
-  'simple.ops.session': e(
+  'simple.ops.details': e(
+    'Show the facts and the controls of the piece of work whose conversation is open beside this.',
+    'At the top is how it stands, then its controls: pause, stop, cancel, change the model or the mode, or run it again. Below are its facts and its record. On a screen with less room the same thing is the Details tab over the conversation.',
+    'The conversation says what it thinks; this says what is true of it. Both in sight saves going back and forth while you decide.'),
+  'simple.ops.session': k(
     'Open one piece of work whole, to watch it and to guide it.',
     'Talk is its conversation, live, with a box to write to it: a message sent while it works steers the running turn. Anything it has asked you is answered at the top. Details holds its facts, its controls (pause, stop, cancel, change the model or the mode) and its record. With nothing chosen, the first thing waiting on you is shown. Keys work here: j and k move, tab goes to the next thing that waits on you, y and n answer it; ? lists them all.',
     'This is where you act. Answering, steering, pausing and stopping here are the same acts as everywhere else in Theseus, and each is written to the ledger.'),

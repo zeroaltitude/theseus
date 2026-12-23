@@ -10,7 +10,7 @@ export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectSh
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
-  state: string; cost: number; ago: number; took?: number; card?: TaskCard; by?: StartedBy; agent?: string; panel?: PanelPart; doing?: string; asks?: string; detail?: string; turns?: number; reviewed?: boolean; end?: boolean; ended?: string; paused?: boolean; under?: string; record?: Omit<RecordSpec, 'session'>
+  state: string; cost: number; ago: number; took?: number; card?: TaskCard; by?: StartedBy; agent?: string; panel?: PanelPart; doing?: string; asks?: string; detail?: string; choices?: string[]; turns?: number; reviewed?: boolean; end?: boolean; ended?: string; paused?: boolean; under?: string; record?: Omit<RecordSpec, 'session'>
 }
 
 /** Builds a world a piece at a time; every id is made from its key, so a link in a test is stable. */
@@ -54,9 +54,18 @@ export class World {
       question: s.asks ? { id: `act_${key}`, kind: 'question', asked_by: { id: `exe_${key}`, kind: 'task', title }, prompt: s.asks, detail: s.detail, options: [], floor: false, may_answer: true, asked_at_ms: at } as unknown as WorkView['question'] : undefined,
       report: over ? { outcome: s.state === 'complete' ? 'done' : s.state, first_line: s.card?.outcome } : undefined,
     })
+    if (s.asks) this.ask(key, id, title, s.asks, at, s.choices ?? [])
     this.session(id, title, { cost: s.cost, turns: s.turns ?? 4, ago: s.ago, kind: 'task', running: !over && !needs })
     if (s.record) this.record(key, title, { ...s.record, session: id, state: s.record.state ?? (over ? s.state === 'complete' ? 'done' : 'failed' : needs ? 'waiting_human' : 'in_progress'), old: s.ago + (s.took ?? 0) + HOUR, touched: s.ago })
     return id
+  }
+
+  /** A question of a session's own, as the board tells it: a view beside the asker's. */
+  ask(key: string, session: string, title: string, prompt: string, at: number, choices: string[]) {
+    this.views.push({
+      id: `act_${key}`, kind: 'question', position: 1000 + this.views.length, at_ms: at, parent: `exe_${key}`, root: 'ses_talk1', session_id: session, title: prompt, place: 'web', state: 'needs_you', attention: { level: 'needs_you', label: 'asks you', since_ms: at }, started_at_ms: at, state_since_ms: at,
+      question: { id: `act_${key}`, kind: 'ask', asked_by: { id: `exe_${key}`, kind: 'task', title }, prompt, options: [], choices, floor: false, may_answer: true, asked_at_ms: at } as unknown as WorkView['question'],
+    })
   }
 
   session(id: string, title: string, s: { cost: number; turns: number; ago: number; kind?: 'task' | 'conversation'; running?: boolean; model?: string }) {
@@ -120,7 +129,7 @@ export function made(now: number): Made {
   w.task('writ02', 'writer · round 2 ⧉ How a tide reads at a glance', { state: 'complete', cost: 0.59, ago: 3.6 * HOUR, took: 11 * MIN, by: 'conversation', panel: pp('writer', 2, 2), record: { parent: sheet }, card: { asked: 'Take the legend away and let the curve explain itself.', outcome: 'No legend and no grid. Each high water carries its own time and height.', changed: '1 file' } })
   w.task('revi02', 'reviewer · round 2 ⧉ How a tide reads at a glance', { state: 'complete', cost: 0.57, ago: 3.4 * HOUR, took: 5 * MIN, by: 'conversation', panel: pp('reviewer', 3, 2, { verdict: 'passed', passed: true }), record: { parent: sheet }, card: { asked: 'Read the new page the same way.', outcome: 'It passes. The next high water is found in under a second.', left: 'Choose the paper: matt reads better in low sun, gloss lasts longer in salt air.', changed: 'Nothing: it only read' } })
   w.task('typeface', 'Set the figures so they read from two metres', { state: 'running', cost: 0.84, ago: 2 * MIN, took: 18 * MIN, by: 'owner', doing: 'Trying the third size on a printed strip', record: { parent: page } })
-  w.task('paper', 'Choose the paper for salt air', { state: 'waiting', cost: 0.31, ago: 41 * MIN, took: 8 * MIN, by: 'owner', asks: 'Matt or gloss for the wall?', detail: 'Matt is easier to read in low sun. Gloss lasts about twice as long in salt air, by the maker’s own figures.\nBoth cost the same.', record: { parent: wall } })
+  w.task('paper', 'Choose the paper for salt air', { state: 'waiting', cost: 0.31, ago: 41 * MIN, took: 8 * MIN, by: 'owner', asks: 'Matt or gloss for the wall?', choices: ['Matt', 'Gloss'], detail: 'Matt is easier to read in low sun. Gloss lasts about twice as long in salt air, by the maker’s own figures.\nBoth cost the same.', record: { parent: wall } })
   const frameIt = w.record('frameit', 'A frame that opens with one hand', { parent: wall, state: 'blocked', old: 6 * DAY, deps: ['tsk_paper'], objective: 'Whoever changes the page has the other hand on the rail.' })
   w.record('height', 'Hang it at the height of a child’s eyes', { parent: frameIt, old: 5 * DAY, owner: 'owner' })
   w.record('proof', 'Print one month and live with it', { parent: wall, old: 5 * DAY, deps: ['tsk_sheet', 'tsk_paper'] })

@@ -2,6 +2,8 @@
 // questions answered in place (`ConfirmCard`), its verbs, its numbers, Live (its narrative, the model's words, its
 // running job's output), its last turns with the composer, its Record and what stands for it; a job's command, eta and
 // followed output; a queue item's full card.
+import { KindWord } from '@/components/KindTile'
+import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
 import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
 import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, TaskRecord } from '@protocol'
@@ -149,7 +151,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-row">
       <div className="flex items-center gap-1.5">
         {f.paused ? <Pill tone="wait">{f.pill}</Pill> : <StatePill state={f.pill} />}
-        <span className="text-[10.5px] text-ink-faint">{r.kind}</span>
+        <KindWord kind={kindOfRow(r, cx.rows)} className="!text-[12px]" />
         {r.data && r.data !== 'open' && <Pill tone="wait" title="content label; it does not restrict model origin"><Lock size={10} /> {r.data}</Pill>}
         {f.links.map((l, i) => {
           const cls = cn('flex items-center gap-1 text-[11.5px] text-live hover:underline', i === 0 && 'ml-auto')

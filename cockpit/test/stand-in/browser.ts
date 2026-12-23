@@ -18,6 +18,8 @@ export class Browser {
   /** Every address the page asked for, and everything it complained of. */
   requests: string[] = []
   errors: string[] = []
+  /** What the page asked through the browser's own box. */
+  dialogs: string[] = []
 
   private constructor(child: ChildProcess, dir: string) { this.child = child; this.dir = dir }
 
@@ -51,6 +53,8 @@ export class Browser {
 
   private heard(m: any) {
     if (m.id) { const w = this.waits.get(m.id); this.waits.delete(m.id); if (m.error) w?.no(new Error(`${m.error.message}`)); else w?.ok(m.result); return }
+    // A question the browser asks (`window.confirm`) stops everything until it is answered: yes, and it is remembered.
+    if (m.method === 'Page.javascriptDialogOpening') { this.dialogs.push(m.params.message); void this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}) }
     if (m.method === 'Network.requestWillBeSent') this.requests.push(m.params.request.url)
     else if (m.method === 'Network.webSocketCreated') this.requests.push(m.params.url)
     else if (m.method === 'Runtime.exceptionThrown') this.errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)

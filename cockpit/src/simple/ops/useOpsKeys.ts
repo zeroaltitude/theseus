@@ -23,6 +23,14 @@ export interface KeyPage {
   showDetails: () => void
   note: { key: string; text: string } | null
   setNote: (n: { key: string; text: string } | null) => void
+  /** Give back the page a column fills; false when none does. It comes before anything else Escape does, so nothing typed is lost by it. */
+  unfill: () => boolean
+  /** Bring the conversation of what the keys act on into sight, and put the caret in its box. */
+  write: () => void
+  /** Leave what is open: closes a thing kept beside, else clears the choice. False when there is nothing to leave. */
+  leave: () => boolean
+  /** Where the thing the keys act on is drawn: its composer and its conversation are looked for there and nowhere else. */
+  pane: () => Element | null
   /** The pieces that take every key while they are open: a sheet, a menu, the new-task form. */
   modal: boolean
   keysOpen: boolean
@@ -34,10 +42,13 @@ export interface KeyPage {
 }
 
 /** PgUp, PgDn and End scroll the open conversation (the Join pane's own box). */
-const scrollTranscript = (by: number) => {
-  const box = document.querySelector<HTMLElement>('[data-testid="join-pane"] .overflow-auto')
+const scrollTranscript = (pane: Element | null, by: number) => {
+  const box = pane?.querySelector<HTMLElement>('[data-testid="join-pane"] .overflow-auto')
   if (box) box.scrollTop = by === Infinity ? box.scrollHeight : box.scrollTop + by * box.clientHeight
 }
+
+/** Enter or the space bar on a button or a link presses it, as anywhere: only on the chosen row itself does Enter show its details. */
+const presses = (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && e.target instanceof Element && !!e.target.closest('button, a, summary, select, [role="tab"]') && !e.target.closest('.simple-row[aria-current="true"]')
 
 export function useOpsKeys(p: KeyPage) {
   const nav = useNavigate()
@@ -72,7 +83,7 @@ export function useOpsKeys(p: KeyPage) {
         up: () => q.pick(stepBy(q.work.order, q.sel, -1)),
         inspect: () => { if (!row) return false; q.showDetails() },
         open: () => { if (!sid) return false; go(`/session/${sid}`) },
-        back: () => { if (q.note) q.setNote(null); else if (q.sel) q.pick(null); else return false },
+        back: () => { if (q.unfill()) return; if (q.note) q.setNote(null); else return q.leave() },
         next: () => q.pick(step(q.work.queue, item?.key ?? null, 1)),
         prev: () => q.pick(step(q.work.queue, item?.key ?? null, -1)),
         approve: () => answer('approve', { verb: 'approve' }),
@@ -97,18 +108,19 @@ export function useOpsKeys(p: KeyPage) {
         new_task: () => { if (allowed('new_task')) q.newTask() },
         model_menu: () => { if (f.focusSession && allowed('model_menu')) q.menu('model', f.focusSession.session_id) },
         mode_menu: () => { if ((f.focusSession?.kind === 'conversation' || f.focusSession?.kind === 'task') && allowed('mode_menu')) q.menu('mode', f.focusSession.session_id) },
-        compose: () => { const box = document.querySelector<HTMLTextAreaElement>('[data-testid="join-pane"] textarea'); if (box) box.focus(); else say('Choose a conversation or a task to write to.') },
+        compose: () => { if (sid) q.write(); else say('Choose a conversation or a run to write to.') },
         parent: () => { const to = row?.task?.info?.parent_session_id; if (to) q.pick(to); else say('It reports to nothing above it.') },
         last_turn: () => { const t = sid ? lastTurnOf(q.history, sid) : undefined; if (sid && t) go(`/session/${sid}/turn/${t}`); else say('No turn has ended in it yet.') },
-        scroll_up: () => scrollTranscript(-0.85),
-        scroll_down: () => scrollTranscript(0.85),
-        scroll_end: () => scrollTranscript(Infinity),
+        scroll_up: () => scrollTranscript(q.pane(), -0.85),
+        scroll_down: () => scrollTranscript(q.pane(), 0.85),
+        scroll_end: () => scrollTranscript(q.pane(), Infinity),
         keys: () => q.toggleKeys(),
       }
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.metaKey || e.ctrlKey) return
       if (typingIn(e.target as HTMLElement | null)) return
+      if (presses(e)) return
       const q = live.current
       if (q.keysOpen && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); q.toggleKeys(); return }
       if (q.modal) return

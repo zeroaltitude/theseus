@@ -112,6 +112,31 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 .sf-frame[data-arr="extra"] [data-page="work"]:has(> [data-col="beside"]) { grid-template-columns: minmax(240px, var(--w-rail, 330px)) minmax(240px, var(--w-main, 1.08fr)) minmax(280px, 1fr) minmax(280px, 1fr); }
 .sf-frame[data-arr="extra"] [data-page="work"].has-beside { grid-template-columns: minmax(240px, var(--w-rail, 360px)) minmax(240px, var(--w-main, 1.1fr)) minmax(280px, 0.95fr) minmax(280px, 0.95fr) minmax(280px, 0.68fr); }
 
+/* ---- Ops: the lists (in two columns where there is room) > what is open > its details, or a second thing kept beside it */
+.sf-frame[data-arr="phone"] [data-page="ops"][data-level="lists"] > [data-col="lists"],
+.sf-frame[data-arr="phone"] [data-page="ops"][data-level="open"] > [data-col="open"],
+.sf-frame:not([data-arr="phone"]) [data-page="ops"] > .sf-col { display: flex; }
+.sf-frame[data-arr="tall"] [data-page="ops"] { grid-template: "lists later" minmax(0, 0.8fr) "open open" minmax(0, 1fr) / minmax(280px, 1fr) minmax(280px, 1fr); }
+.sf-frame[data-arr="tall"] [data-page="ops"] > [data-col="open"] { grid-area: open; }
+.sf-frame[data-arr="compact"] [data-page="ops"] { grid-template-columns: minmax(240px, var(--w-lists, clamp(300px, 31cqi, 420px))) minmax(280px, 1fr); }
+.sf-frame[data-arr="wide"] [data-page="ops"] { grid-template-columns: minmax(240px, var(--w-lists, 400px)) minmax(280px, 1fr); }
+.sf-frame[data-arr="wide"] [data-page="ops"]:has(> [data-col="details"]) { grid-template-columns: minmax(240px, var(--w-lists, 400px)) minmax(240px, var(--w-open, 1.25fr)) minmax(280px, 0.85fr); }
+.sf-frame[data-arr="extra"] [data-page="ops"] { grid-template-columns: minmax(240px, var(--w-lists, 0.5fr)) minmax(240px, var(--w-later, 0.5fr)) minmax(280px, 1.8fr); }
+.sf-frame[data-arr="extra"] [data-page="ops"]:has(> [data-col="details"]) { grid-template-columns: minmax(240px, var(--w-lists, 0.5fr)) minmax(240px, var(--w-later, 0.5fr)) minmax(240px, var(--w-open, 1.05fr)) minmax(280px, 0.75fr); }
+.sf-frame[data-arr="extra"] [data-page="ops"]:has(> [data-col="beside"]) { grid-template-columns: minmax(240px, var(--w-lists, 0.5fr)) minmax(240px, var(--w-later, 0.5fr)) minmax(280px, 1fr) minmax(280px, 1fr); }
+html.simple:root .panel > header > span:first-child { display: flex; align-items: center; gap: 6px; flex: none; }
+.op-hint { margin-left: 8px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.op-pane { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+/* Of two open things, the one the keys act on. */
+html.simple:root .op-pane[data-marked] > .panel { border-color: color-mix(in srgb, var(--color-live) 55%, transparent); }
+/* a row of work: its kind, its name, how it stands */
+.op-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.op-sub { display: flex; align-items: baseline; gap: 8px; margin-top: 1px; min-width: 0; }
+.op-sub > .wk-st { flex: none; align-self: center; }
+.op-sub > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-head { display: block; overflow: hidden; text-overflow: ellipsis; }
+.op-head > b { margin-right: 4px; font-weight: 500; color: var(--color-ink-faint); }
+
 /* ---- A session: what is around it | the conversation | how it ran | what it holds */
 .sf-session > div { min-height: 0; flex: 1 1 0; }
 .sf-steps { display: none; }
@@ -147,7 +172,7 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 @container col (min-width: 900px) {
   .sf-talk [data-turn], .sf-talk .sf-composer { width: 100%; max-width: var(--talk); margin-inline: auto; }
 }
-html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4), html.simple:root [data-turn] .whitespace-pre-wrap { max-width: 74ch; }
+html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4), html.simple:root [data-turn] .whitespace-pre-wrap, html.simple:root [data-page="ops"] .whitespace-pre-wrap { max-width: 74ch; }
 html.simple:root [data-turn] > .sticky { box-shadow: none; border-top: 0; background: var(--color-hull); }
 /* A narrow composer gives its words the whole line, and what goes with them the next. */
 .sf-composer { container: composer / inline-size; }

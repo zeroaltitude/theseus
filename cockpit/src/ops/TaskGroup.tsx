@@ -3,8 +3,9 @@
 // `lib/panel.ts`'s: a group that ended and asks for nothing is its heading; anything that waits for the owner is in sight.
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { KindTile } from '@/components/KindTile'
 import { cn, usd } from '@/lib/format'
-import { folds, MARK, named, standing } from '@/lib/panel'
+import { folds, named, standing } from '@/lib/panel'
 import type { OpsRow, RowGroup } from './board'
 import type { ToldFacts } from './facts'
 
@@ -48,9 +49,9 @@ export function PanelGroupView({ g, sel, onPick, actions }: { g: RowGroup; sel: 
     return (
       <button key={`${r.id}${i}`} type="button" onClick={(e) => { e.stopPropagation(); onPick(r.id) }} aria-current={sel === r.id ? 'true' : undefined} data-row={r.id} title={r.id}
         className={cn('simple-row !gap-2 !py-1.5 focus-visible:outline focus-visible:outline-1 focus-visible:outline-live', earlier && 'pl-6 opacity-80')}>
-        <span aria-hidden className={cn('shrink-0 text-[12px] leading-5', at.tone)}>{at.glyph}</span>
+        <KindTile kind="role" />
         <span className="min-w-0 flex-1">
-          <span className="block break-words text-[12.5px] font-semibold text-ink">{named(r).lead}</span>
+          <span className="block break-words text-[12.5px] font-semibold text-ink">{named(r).lead} <span aria-hidden className={cn('ml-1 font-normal', at.tone)}>{at.glyph}</span></span>
           <span className="line-clamp-2 break-words text-[11.5px] text-ink-faint">{roleWords(r)}</span>
         </span>
       </button>
@@ -61,9 +62,10 @@ export function PanelGroupView({ g, sel, onPick, actions }: { g: RowGroup; sel: 
       <header className="flex items-start gap-2 px-2.5 py-2">
         {may
           ? <button type="button" onClick={(e) => { e.stopPropagation(); setOpened(!open) }} aria-expanded={open} aria-label={open ? `fold the panel ${g.title}` : `open the panel ${g.title}`} className="mt-0.5 shrink-0 text-ink-dim hover:text-ink">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
-          : <span aria-hidden className={cn('mt-px shrink-0 text-[12px]', look.tone)}>{look.glyph}</span>}
+          : <span aria-hidden className={cn('mt-0.5 shrink-0 text-[12px]', look.tone)}>{look.glyph}</span>}
+        <KindTile kind="panel" />
         <div className="min-w-0 flex-1">
-          <div className="break-words text-[13px] font-semibold text-ink">{MARK} {g.title}</div>
+          <div className="break-words text-[13px] font-semibold text-ink">{g.title}</div>
           <div className={cn('break-words text-[11.5px]', g.state === 'needs_you' ? 'text-wait' : 'text-ink-faint')}>{standing(g)} · <span className="num text-money">{usd(g.spentUsd)}</span></div>
         </div>
         {actions}
