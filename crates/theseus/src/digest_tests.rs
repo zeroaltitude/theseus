@@ -48,6 +48,7 @@ fn question() -> Question {
 
 fn result() -> WorkDigestResult {
     WorkDigestResult {
+        told: None,
         from: 100,
         to: 240,
         lines: vec![

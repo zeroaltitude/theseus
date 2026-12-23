@@ -184,6 +184,11 @@ pub struct WorkDigestResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub flagged: Option<DigestFlagged>,
+    /// What Theseus wrote to the owner unasked in the last day, by kind (issue 163), so the noisy ones are seen. None when it
+    /// wrote nothing, and for a digest of named roots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub told: Option<DigestTold>,
     /// The store's look as this read found it, before any look the caller
     /// sends after: what "since 18:14" is worded from. None before the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +244,39 @@ pub struct DigestFlagged {
     /// The judgments read stopped at the digest's limit: the counts are the newest ones'.
     #[serde(default)]
     pub capped: bool,
+}
+
+/// The digest's count of what Theseus told the owner unasked in the last day (issue 163).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DigestTold {
+    /// Each kind, by the word the owner knows it by, and how many: the most first.
+    pub kinds: Vec<DigestLabel>,
+    /// The read stopped at its limit: the counts are of the newest ones.
+    #[serde(default)]
+    pub capped: bool,
+}
+
+impl DigestTold {
+    /// `📣 Theseus wrote to you 9 times in the last day: reports 5 · notices 3 · questions 1`; none when it did not.
+    pub fn line(&self) -> Option<String> {
+        let all: u32 = self.kinds.iter().map(|k| k.calls).sum();
+        if all == 0 {
+            return None;
+        }
+        let each: Vec<String> = (self.kinds.iter())
+            .map(|k| format!("{} {}", k.label, k.calls))
+            .collect();
+        let times = match all {
+            1 => "once".to_string(),
+            n => format!("{n} times"),
+        };
+        let least = if self.capped { "at least " } else { "" };
+        Some(format!(
+            "📣 Theseus wrote to you {least}{times} in the last day: {}",
+            each.join(" · ")
+        ))
+    }
 }
 
 /// One label's count in the flagged line.
@@ -571,6 +609,7 @@ pub fn digest_text(
     out.extend(res.google.and_then(|g| g.line()));
     out.extend(res.promises.and_then(|p| p.line()));
     out.extend(res.flagged.as_ref().and_then(DigestFlagged::line));
+    out.extend(res.told.as_ref().and_then(DigestTold::line));
     if from > 0 {
         out.push(format!("… and {from} earlier"));
     }
