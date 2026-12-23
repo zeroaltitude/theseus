@@ -31,6 +31,10 @@ use crate::places::PlaceClass;
 use crate::session::SessionRecord;
 use crate::task_graph as graph;
 
+/// The META mark of a task that has been in a project: its requests carried it, so its report does not go to where
+/// others read (`task_rehome`), also after it is taken out.
+pub(super) const CARRIED: &str = "project.carried:";
+
 /// The most conversations a list shows.
 const LISTED: usize = 40;
 
@@ -359,10 +363,15 @@ impl Core {
             via: &who.via(),
         };
         r.project.clone_from(&to);
-        self.store.append(&[
+        let mut frame = vec![
             NewRecord::json(kinds::SESSION, Some(&r.session_id), r)?,
             fact::row(&changed, Some(&r.session_id), None)?,
-        ])?;
+        ];
+        if to.is_some() && r.task.is_some() {
+            let key = format!("{CARRIED}{}", r.session_id);
+            frame.push(NewRecord::json(kinds::META, Some(&key), &true)?);
+        }
+        self.store.append(&frame)?;
         self.session_rec(&r.session_id).announce(&changed);
         Ok(Ok(done))
     }

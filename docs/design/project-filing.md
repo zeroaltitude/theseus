@@ -23,7 +23,8 @@ how it is seen, who changes it, and why it stays where he put it.
 - **Onto an open project, for a conversation only he reads.** The project is read again under its own lock (a session's
   lock, then a task's), so a close and an attach cannot both win. Detaching needs neither: a conversation under a closed
   project, or one whose record is gone, or one that others can read by now, can always be taken out. The other way
-  round, a task in a project does not have its report moved to where others read, and a conversation that others can read
+  round, a task that has been shown a project (it is in one, was in one, or hangs under one's plan) does not have its
+  report moved to where others read, and a conversation that others can read
   by now carries nothing of its project in its requests.
 - **Future work only.** Tasks already started keep their mark, a weekly review goes on, and what was said stays said.
   Every surface says so beside the result (`projects::FUTURE_ONLY`).

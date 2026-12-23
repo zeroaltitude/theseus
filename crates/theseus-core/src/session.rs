@@ -113,8 +113,8 @@ pub struct SessionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<Box<theseus_protocol::ForkOrigin>>,
     /// The project this conversation serves (theseus-n5ui2, `project.attach`):
-    /// a `tsk_…` whose slice every request carries. Set by the owner's verb or
-    /// the model's `project.attach`, never by a turn's write-back. Absent in
+    /// a `tsk_…` whose slice every request carries. Set by the owner alone
+    /// (`rpc::project_attach`), never by a model or a turn's write-back. Absent in
     /// records written before it (store format 35).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,

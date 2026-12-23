@@ -536,15 +536,19 @@ async fn a_pin_files_a_task_and_a_channel_changes_nothing_else() {
         r.core.project_pin(&task, &new, &desk).is_err(),
         "it is in one already"
     );
+    // It was shown the project, so its report stays private, also after it is taken out.
+    let cli = who(Surface::Cli, None, None);
     let p = serde_json::from_value(json!({"task": task, "home": quay})).unwrap();
-    let e = r
-        .core
-        .task_rehome(&p, &who(Surface::Cli, None, None))
-        .unwrap_err();
-    assert!(
-        format!("{e:#}").contains("take it out of its project first"),
-        "{e:#}"
-    );
+    for out in [false, true] {
+        if out {
+            change(&r, &task, (&old, "none"), cli.clone()).unwrap();
+        }
+        let e = r.core.task_rehome(&p, &cli).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("was shown one of your projects"),
+            "taken out {out}: {e:#}"
+        );
+    }
     r.model
         .hold_tasks
         .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -630,6 +634,14 @@ async fn a_run_others_read_is_not_shown_the_plan_it_hangs_under() {
     };
     assert!(view(false).contains(OLD));
     assert!(!view(true).contains(OLD) && view(true).contains(&rec.id));
+    // And its report is not moved to them.
+    let quay = shared(&r);
+    let p = serde_json::from_value(json!({"task": task, "home": quay})).unwrap();
+    let e = (r.core.task_rehome(&p, &who(Surface::Cli, None, None))).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("was shown one of your projects"),
+        "{e:#}"
+    );
 }
 
 /// The read: his private conversations, the one used last first, each by what it is called, and one found by the end
