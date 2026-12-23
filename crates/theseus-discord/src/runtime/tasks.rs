@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use theseus_protocol::work::panel;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{WorkChanged, WorkWatchParams, WorkWatchResult};
 use tokio::sync::{watch, Notify};
@@ -65,9 +66,19 @@ pub(crate) struct Projection {
     pub done: Vec<WorkView>,
     /// The tasks of the panels it shows (`work::panel::groups`), with what waits or works under them (issue 156).
     pub panels: Vec<WorkView>,
+    /// What works here and no person takes part in (issue 165): on no board, and in `/tasks show: agents`.
+    pub agents: Vec<WorkView>,
 }
 
 impl Projection {
+    /// The parts as `/tasks show:` lists them: in the drawer Agents, what works there stands where the rest's does.
+    pub fn shown(mut self, show: crate::render::snapshot::Show) -> Self {
+        if show == crate::render::snapshot::Show::Drawer(Shelf::Agents) {
+            self.working = std::mem::take(&mut self.agents);
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.needs.is_empty()
             && self.working.is_empty()
@@ -603,6 +614,7 @@ impl Tasks {
 pub(super) async fn finished(
     shared: &Arc<Shared>,
     target: &str,
+    show: crate::render::snapshot::Show,
 ) -> Vec<crate::render::history::Row> {
     use crate::render::history::{Ended, Row, SHOWN};
     let listed = shared
@@ -627,6 +639,7 @@ pub(super) async fn finished(
                 "complete" | "failed" | "budget_exhausted" | "cancelled"
             )
         })
+        .filter(|t| show.takes(t.shelf))
         .collect();
     ended.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
     let node_of = |session: &str| {
@@ -752,6 +765,10 @@ fn project(views: &HashMap<String, WorkView>, roots: &HashSet<String>, now_ms: u
             p.needs.push(v.clone());
         } else if grouped.contains(v.id.as_str()) {
             continue;
+        } else if v.shelf == Some(Shelf::Agents) {
+            if v.state.working() {
+                p.agents.push(v.clone());
+            }
         } else if v.state.working() {
             p.working.push(v.clone());
         } else if v.state.ended() && over(v) {
@@ -971,6 +988,7 @@ mod tests {
             data: None,
             panel: None,
             started: None,
+            shelf: None,
             card: None,
             cleared_at_ms: None,
         }
