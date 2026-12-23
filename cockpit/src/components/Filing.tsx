@@ -15,22 +15,26 @@ const ALL = { all: true }
 
 /** The control for one session, read by its id; nothing until it is read. */
 export function FilingOf({ sessionId, className }: { sessionId: string; className?: string }) {
-  const { data } = useRpc<ProjectAttachmentsResult>('project.attachments', { session: sessionId }, 0)
+  const { data, error } = useRpc<ProjectAttachmentsResult>('project.attachments', { session: sessionId }, 0)
   const a = data?.conversations[0]
-  return a ? <Filing key={a.session} a={a} className={className} /> : null
+  if (a) return <Filing key={a.session} a={a} className={className} />
+  return error ? <p className={cn('text-[12px] text-ink-faint', className)}>Its project could not be read: {wordsOf(error)}</p> : null
 }
 
 export function Filing({ a, className }: { a: Filed; className?: string }) {
   const qc = useQueryClient()
   const past = useAsOf((x) => x.t !== null)
-  const { data } = useRpc<ProjectListResult>('project.list', ALL, 0)
-  const [open, setOpen] = useState(false)
+  const { data, error } = useRpc<ProjectListResult>('project.list', ALL, 0)
+  const [asked, setOpen] = useState(false)
+  // The past is only looked at: a list opened before going there closes, and nothing is sent from it.
+  const open = asked && !past
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null)
   const list = useId()
   const choices = choicesOf(data?.projects ?? [], a)
   const { name, note } = projectWords(a.project)
   const press = async (project: string | null) => {
+    if (past) return
     setBusy(true)
     try {
       const r = await call<ProjectAttachResult>('project.attach', fileCall(a, project))
@@ -60,7 +64,7 @@ export function Filing({ a, className }: { a: Filed; className?: string }) {
         <div id={list} role="group" aria-label="Attach to" className="mt-1.5 rounded-lg p-1 ring-1 ring-line-strong" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
           <div className="max-h-56 overflow-auto">
             {choices.map((p) => <button key={p.id} type="button" disabled={busy} onClick={() => void press(p.id)} className="block w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-white/[0.06] disabled:opacity-50">{p.title}</button>)}
-            {!choices.length && <p className="px-2 py-1.5 text-ink-faint">{!data ? 'Reading…' : a.project ? 'No other project is open.' : 'No project is open.'}</p>}
+            {!choices.length && <p className="px-2 py-1.5 text-ink-faint">{error ? `The projects could not be read: ${wordsOf(error)}` : !data ? 'Reading…' : a.project ? 'No other project is open.' : 'No project is open.'}</p>}
           </div>
           <p className="px-2 pb-1 pt-1.5 text-[11.5px] text-ink-faint">{FUTURE_ONLY}</p>
         </div>

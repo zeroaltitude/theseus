@@ -112,6 +112,14 @@ impl Core {
         let from = self
             .store
             .with_session(sid, |mut rec| {
+                // Its requests carry its project, which is private (issue 157).
+                let shared = self.runner.place_rule.class(&self.cfg, home.target.as_deref())
+                    == crate::places::PlaceClass::Shared;
+                anyhow::ensure!(
+                    rec.project.is_none() || !shared,
+                    "Task {sid} works for one of your projects, which are private, and others can read there: take \
+                     it out of its project first. Nothing changed."
+                );
                 let task = rec
                     .task
                     .as_mut()

@@ -5,7 +5,8 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import type { ProjectAttachResult, TaskRehomeResult } from '@protocol'
-import { useOpsAct } from './act'
+import { readFiled, useOpsAct } from './act'
+import { seenOf } from '@/lib/filed'
 import { dropKey, dropOf, hintChanged, type DragItem, type DropHint, type DropTarget } from './rehome'
 import type { RunResult } from './selection'
 import { Sheet } from './BulkBar'
@@ -25,6 +26,7 @@ export interface DragDrop {
 export function useDragDrop(targetOf: (key: string) => DropTarget | null, tray: readonly DropTarget[], onResults: (r: RunResult[]) => void): DragDrop {
   const { send, settle, past } = useOpsAct()
   const src = useRef<DragItem | null>(null)
+  const filed = useRef<ReturnType<typeof readFiled> | null>(null)
   const [dragging, setDragging] = useState(false)
   const [hint, setHintNow] = useState<DropHint | null>(null)
   // One page render per change of words, verdict or target, or a few pixels of travel, not one per pointer move.
@@ -33,12 +35,13 @@ export function useDragDrop(targetOf: (key: string) => DropTarget | null, tray: 
   const targetIn = (el: Element | null) => { const k = el?.closest('[data-drop]')?.getAttribute('data-drop'); return k ? targetOf(k) : null }
 
   const run = async (src: DragItem, method: string, params: Record<string, string>, words: string) => {
-    const r = await send('drop', method, params)
+    const now = method === 'project.attach' ? await filed.current : null
+    const r = await send('drop', method, now ? { ...params, was: seenOf(now) } : params)
     const note = !r.ok ? undefined : method === 'task.rehome' ? (r.result as TaskRehomeResult | undefined)?.note : (r.result as ProjectAttachResult | undefined)?.said
     onResults([{ id: src.id, key: `${src.id}:drop`, label: words, ok: r.ok, words: r.ok ? note ?? 'done' : r.words }])
     void settle()
   }
-  const begin = (s: DragItem) => { src.current = s; setDragging(true) }
+  const begin = (s: DragItem) => { src.current = s; filed.current = s.sessionId ? readFiled(s.sessionId) : null; setDragging(true) }
   const end = () => { src.current = null; setDragging(false); setHint(null) }
   const hover = (el: Element | null, x: number, y: number) => {
     const s = src.current

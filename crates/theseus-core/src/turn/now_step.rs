@@ -329,7 +329,8 @@ impl TurnRunner {
             });
         r.set(Name::Commitments, wakes.map(|s| s.text));
         // A check sees the task it checks by title and state (theseus-w8ys).
-        if let Some(v) = crate::task_graph::view::shown(&self.store, &self.kernel, session) {
+        let filed = self.as_shown(session);
+        if let Some(v) = crate::task_graph::view::shown(&self.store, &self.kernel, &filed) {
             r.set(Name::Tasks, Some(v.text));
             r.tasks = Some(v.summary);
         }
@@ -343,7 +344,7 @@ impl TurnRunner {
             });
             r.sourced(Name::Noted, noted);
         }
-        if let Some(s) = crate::project::slice::shown(&self.store, &self.kernel, session) {
+        if let Some(s) = crate::project::slice::shown(&self.store, &self.kernel, &filed) {
             r.set(Name::Project, Some(s.text));
             r.project = Some(s.summary);
         }
@@ -418,7 +419,21 @@ impl TurnRunner {
 
     /// The project this turn's conversation is attached to now.
     pub(super) fn project_now(&self, t: &Turn<'_>) -> Option<String> {
-        crate::project::involved::attached(&self.store, t.tc.session_id)
+        self.project_shown(t.tc.session_id)
+    }
+
+    /// The project `session`'s requests may carry: what it is attached to, while no one else reads where its words go.
+    fn project_shown(&self, session: &str) -> Option<String> {
+        crate::project::involved::attached(&self.store, session)
+            .filter(|_| self.class_of(session) == crate::places::PlaceClass::Private)
+    }
+
+    /// `session` as its plans are shown to it: with no project where one may not be.
+    fn as_shown(&self, session: &SessionRecord) -> SessionRecord {
+        SessionRecord {
+            project: self.project_shown(&session.session_id),
+            ..session.clone()
+        }
     }
 
     /// The stale parts rendered again from their producers, the turn's surface block with them (its check
@@ -444,6 +459,7 @@ impl TurnRunner {
             let session = (self.store)
                 .get_session::<SessionRecord>(t.tc.session_id)?
                 .ok_or_else(|| anyhow::anyhow!("this session has no record"))?;
+            let session = self.as_shown(&session);
             let tasks = crate::task_graph::view::shown(&self.store, &self.kernel, &session);
             let project = crate::project::slice::shown(&self.store, &self.kernel, &session);
             if let Some(r) = t.now.as_mut() {

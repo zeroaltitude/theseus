@@ -10,7 +10,8 @@ how it is seen, who changes it, and why it stays where he put it.
 - **He changes it, in person.** `project.attach` is judged by `places::owner_in_person_of`
   (`rpc/project_attach.rs`, `judge_attach`): his own terminal, the web UI, or his direct messages. An agent's process, a
   job, another program and a page no process can be found behind are refused on every surface, and so is a channel, one
-  bound private too. One exception: his 📌 on a task's own thread, which hangs in a private channel, files that task.
+  bound private too. His 📌 on a task's own thread, which hangs in a private channel, is not this call: the binding has
+  matched the press to him and to that task, and `Core::project_pin`, on no wire, files that task while it is in none.
 - **Nothing else changes it.** The matcher that attached a conversation when Jev was sure is gone: the question is not
   asked, so no project's title goes to Jev for it, and an answer to one asked before, landing late, comes to nothing
   (`judge/onto/decide.rs`). The model's `project.attach` writes nothing: it checks the project it names and gives the
@@ -21,7 +22,9 @@ how it is seen, who changes it, and why it stays where he put it.
   read what is there and name that.
 - **Onto an open project, for a conversation only he reads.** The project is read again under its own lock (a session's
   lock, then a task's), so a close and an attach cannot both win. Detaching needs neither: a conversation under a closed
-  project, or one whose record is gone, or one that others can read by now, can always be taken out.
+  project, or one whose record is gone, or one that others can read by now, can always be taken out. The other way
+  round, a task in a project does not have its report moved to where others read, and a conversation that others can read
+  by now carries nothing of its project in its requests.
 - **Future work only.** Tasks already started keep their mark, a weekly review goes on, and what was said stays said.
   Every surface says so beside the result (`projects::FUTURE_ONLY`).
 

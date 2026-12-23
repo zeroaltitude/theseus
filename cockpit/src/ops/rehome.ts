@@ -26,6 +26,8 @@ export interface DragItem {
    *  charged to it. */
   home?: string
   homeTitle?: string
+  /** The project it is under, or `none`, as it was read when the drag began or the sheet opened: what an attach replaces. */
+  was?: string
 }
 
 export type DropTarget =
@@ -54,7 +56,7 @@ export function dropOf(source: DragItem, target: DropTarget, past: boolean): Dro
   if (source.ended) return { refused: 'it has ended: nothing is left to move' }
   if (!source.sessionId) return { refused: 'it has no session to name' }
   if (target.kind === 'project') {
-    return { method: 'project.attach', params: { session: source.sessionId, project: target.id }, posture: 'do', words: `Attach “${source.title}” to the project “${target.title}”.` }
+    return { method: 'project.attach', params: { session: source.sessionId, project: target.id, ...(source.was ? { was: source.was } : {}) }, posture: 'do', words: `Attach “${source.title}” to the project “${target.title}”.` }
   }
   if (source.kind === 'conversation') return { refused: 'a conversation has no parent: only a task’s report moves' }
   const home = target.sessionId

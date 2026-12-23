@@ -224,6 +224,10 @@ async fn a_late_model_call_puts_nothing_back() {
     assert!(holds(&asked[0], crate::project::slice::HEAD));
     for q in &asked[1..] {
         assert!(
+            !holds(q, OLD),
+            "its title is told again by nothing, the late call's own answer included"
+        );
+        assert!(
             !holds(q, crate::project::slice::HEAD),
             "the slice is gone at the next call"
         );
@@ -431,6 +435,96 @@ async fn only_the_owner_in_person_changes_it() {
         change(&r, &sid, (&at, &to), w).unwrap_or_else(|e| panic!("{name}: {}", e.message));
         at = to;
     }
+}
+
+/// A conversation others can read by now carries nothing of the project it was attached to: a record of before the rule,
+/// or a place that was opened to others since.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_others_read_carries_nothing_of_its_project() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let quay = shared(&r);
+    r.core
+        .store
+        .update_session(&quay, |s| {
+            s.project = Some(old.clone());
+            Ok(vec![])
+        })
+        .unwrap();
+    turn(&r.core, &quay, "good morning").await;
+    assert!(!holds(&last(&r), OLD) && !holds(&last(&r), crate::project::slice::HEAD));
+}
+
+/// KEY: a task is filed by his pin and by nothing else that comes from a channel: the setter refuses a task's session
+/// there as it does a conversation's, to attach and to take out; the pin files a task that is in no project, and no
+/// other thing. A task in a project does not have its report moved to where others read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pin_files_a_task_and_a_channel_changes_nothing_else() {
+    let r = rig();
+    let (old, new) = (project(&r, OLD), project(&r, NEW));
+    let sid = session(&r.core);
+    let quay = shared(&r);
+    r.core
+        .runner
+        .place_rule
+        .bind_more(crate::places::BoundPlace {
+            target: "discord:channel:78".into(),
+            name: "#desk".into(),
+            private: true,
+            guild: Some("9".into()),
+            ..Default::default()
+        });
+    let mut desk = who(Surface::Discord, None, Some(("42", Some("9"))));
+    desk.discord.as_mut().unwrap().channel_id = "78".into();
+    r.model
+        .hold_tasks
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let started = crate::tests_m3::rpc_as(
+        &r.core,
+        crate::approval::Client::new("sock#1", Surface::Cli),
+        "task.start",
+        json!({"brief": "Chart every buoy.", "home": sid}),
+    )
+    .await
+    .unwrap();
+    let task = started["session_id"].as_str().unwrap().to_string();
+    for to in [old.as_str(), "none"] {
+        let was = of(&r, &task).unwrap_or_else(|| "none".into());
+        let e = change(&r, &task, (&was, to), desk.clone()).unwrap_err();
+        assert_eq!(
+            e.code,
+            theseus_protocol::error_code::REFUSED,
+            "{}",
+            e.message
+        );
+        assert_eq!(of(&r, &task).unwrap_or_else(|| "none".into()), was);
+        if to == old {
+            let agent = who(Surface::Discord, Some("codex"), Some(("42", Some("9"))));
+            assert!(r.core.project_pin(&task, &old, &agent).is_err());
+            assert!(
+                r.core.project_pin(&sid, &old, &desk).is_err(),
+                "a conversation is no task"
+            );
+            r.core.project_pin(&task, &old, &desk).unwrap();
+            assert_eq!(of(&r, &task).as_deref(), Some(old.as_str()));
+        }
+    }
+    assert!(
+        r.core.project_pin(&task, &new, &desk).is_err(),
+        "it is in one already"
+    );
+    let p = serde_json::from_value(json!({"task": task, "home": quay})).unwrap();
+    let e = r
+        .core
+        .task_rehome(&p, &who(Surface::Cli, None, None))
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("take it out of its project first"),
+        "{e:#}"
+    );
+    r.model
+        .hold_tasks
+        .store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The read: his private conversations, the one used last first, each by what it is called, and one found by the end

@@ -4,7 +4,7 @@
 //! asks once more (the board's own Stop question, posted as a message) and
 //! stops it on Yes, 🔁 tries a failed or cancelled task again (`task.retry`;
 //! a done one starts anew from its brief, `task.start`), 👀 follows it in the
-//! owner's DM, and 📌 makes it a project (`project.create`, `project.attach`).
+//! owner's DM, and 📌 makes it a project (`project.create`, then `Core::project_pin`).
 //! 👎 on a task that started itself says "not this" (`task.not_this`: it
 //! cancels the task and keeps one rolling preference against work like it);
 //! on any other task or message it is left to the next reader.
@@ -30,9 +30,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
-use theseus_protocol::projects::{
-    ProjectAttachParams, ProjectAttachResult, ProjectCreateParams, ProjectCreateResult,
-};
+use theseus_protocol::projects::{ProjectCreateParams, ProjectCreateResult};
 use theseus_protocol::task_not_this::{TaskNotThisParams, TaskNotThisResult};
 use theseus_protocol::task_pause::{TaskPauseParams, TaskPauseResult};
 use theseus_protocol::task_start::{TaskStartParams, TaskStartResult};
@@ -508,20 +506,23 @@ impl Shared {
             )
             .await
             .map_err(|e| format!("⚠️ {e}"))?;
-        let _: ProjectAttachResult = self
-            .rpc
-            .call(
-                method::PROJECT_ATTACH,
-                ProjectAttachParams {
-                    session,
-                    project: Some(made.project.id.clone()),
-                    was: Some(theseus_protocol::projects::NO_PROJECT.into()),
-                    author: Some(by.to_string()),
-                    discord: Some(attach_from),
-                },
-            )
+        // The press was matched to the owner and to this task before this ran (`task_reaction`).
+        let who = theseus_core::approval::Answerer {
+            label: by.to_string(),
+            surface: theseus_core::approval::Surface::Discord,
+            discord: Some(attach_from),
+            agent: None,
+        };
+        let core = self.core.clone();
+        tokio::task::spawn_blocking(move || core.project_pin(&session, &made.project.id, &who))
             .await
-            .map_err(|e| format!("⚠️ The project is made, and the task is not in it: {e}"))?;
+            .map_err(|e| format!("⚠️ {e}"))?
+            .map_err(|e| {
+                format!(
+                    "⚠️ The project is made, and the task is not in it: {}",
+                    e.message
+                )
+            })?;
         Ok(true)
     }
 }

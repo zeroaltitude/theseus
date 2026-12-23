@@ -6,11 +6,12 @@ import { KindWord } from '@/components/KindTile'
 import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
 import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
-import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, TaskRecord } from '@protocol'
+import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, TaskRecord } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { Fragment, useEffect, useState } from 'react'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { FilingOf } from '@/components/Filing'
+import { fileCall, projectWords } from '@/lib/filed'
 import { Pill, StatePill } from '@/components/ui'
 import { cn, usd } from '@/lib/format'
 import { rowGroups, type OpsRow } from './board'
@@ -147,6 +148,8 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
   const done = reviewOf(r, rowGroups(cx.rows))
   const again = runAgainOf(r, cx.records)
   const projects = cx.records.filter((t) => t.kind === 'project' && !isEndedRecord(t.state))
+  const { data: under } = useRpc<ProjectAttachmentsResult>('project.attachments', { session: r.sessionId }, 0, { enabled: r.kind === 'task' && !!r.sessionId && !ended && projects.length > 0 })
+  const filed = under?.conversations[0]
   const exe = r.kind === 'conversation' ? r.view?.id ?? r.session?.execution_id : undefined
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-row">
@@ -191,7 +194,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {r.sessionId && <ActBtn verb="join" on={on} tone="live" onClick={() => cx.onJoin(r.sessionId!)} title={ended ? 'i: write to the conversation that started it, about it' : 'i: talk to it in the Join pane'}>{r.kind === 'task' ? (ended ? 'i · Follow up' : 'i · Message it') : 'i · Join'}</ActBtn>}
         {again && <ActBtn verb="run_again" on={on} tone="live" busy={busy === `${r.id}:again`} onClick={() => act('run_again', `${r.id}:again`, 'task.start', again, `Run “${f.title}” again? A new task starts from the same brief, with a budget of its own.`)} title="a new task from the same brief">Run again…</ActBtn>}
         {r.kind === 'task' && r.sessionId && !ended && projects.length > 0 && (
-          <select aria-label="move it to a project" disabled={!on('attach')} value="" onChange={(e) => { if (e.target.value) void act('attach', `${r.id}:attach`, 'project.attach', { session: r.sessionId, project: e.target.value }) }}
+          <select aria-label="move it to a project" disabled={!on('attach') || !filed} title={filed && `its own new work goes to: ${projectWords(filed.project).name}`} value="" onChange={(e) => { if (e.target.value && filed) void act('attach', `${r.id}:attach`, 'project.attach', fileCall(filed, e.target.value)) }}
             className="max-w-full rounded-md bg-white/5 px-1.5 py-1 text-[11.5px] text-ink-dim ring-1 ring-line">
             <option value="">Move to a project…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}

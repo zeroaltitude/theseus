@@ -541,7 +541,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     cancelled or done one the core refuses is begun again from its brief as a task of its own (`task.start`, `brief_of`, the
     harness's header cut off), and a failed one's refusal is a refusal; on a task that is still going it is taken and does
     nothing. 👀 no call to the core: `follow_in_dm` opens the owner's DM and starts a Follow mirror of the task there
-    (`follow`). 📌 `project.create` (the task's title, its brief as the objective) then `project.attach` (over `none`) of the task's
+    (`follow`). 📌 `project.create` (the task's title, its brief as the objective) then `Core::project_pin` of the task's
     conversation; a task already in a project is refused with `📌 It is in project …`. 👎 `task.not_this`, only on a
     self-started task: see the next entry, which this one does not repeat.
   - **The order `on_reaction` tries its readers in** (`runtime/route.rs`): (1) the bot's own reaction, ignored; (2)

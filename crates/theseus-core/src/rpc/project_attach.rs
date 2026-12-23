@@ -1,9 +1,10 @@
 //! Which project a conversation files its work under (issue 157): seen with `project.attachments`, changed with
 //! `project.attach`. The model and the matcher change nothing here; the owner does, and it stays where he put it.
 //!
-//! - **Who.** The owner in person (`judge_attach`, over `places::owner_in_person_of`): his DM, his own terminal, the
-//!   web UI. No agent's process counts, on any surface, and neither does a channel. One exception, a press he makes on
-//!   a task's own thread in a private channel (📌): it files that task's conversation and nothing else.
+//! - **Who.** The owner in person (`places::owner_in_person_of`): his DM, his own terminal, the web UI. No agent's
+//!   process counts, on any surface, and neither does a channel. His 📌 on a task's own thread is not this call: the
+//!   binding has seen whose press it is and on which task, and `project_pin`, which is on no wire, files that task,
+//!   while it is in no project, and does nothing else.
 //! - **Over what.** The write names the project it replaces (`was`). It is compared under the session's lock, in the
 //!   frame that changes it, so of two changes from one look the second is refused in words, and so is a page's that
 //!   was drawn before.
@@ -121,10 +122,6 @@ impl Core {
             what: &what,
         };
         self.judge_act(who, act).map_err(failure)?;
-        // His press on a task's own thread, which hangs in a private channel, and only over that task.
-        if who.surface == Surface::Discord && who.agent.is_none() && session.task.is_some() {
-            return Ok(());
-        }
         let rule = &self.runner.place_rule;
         let Err(why) = crate::places::owner_in_person_of(who, rule, &self.cfg, WHY, GIVEN) else {
             return Ok(());
@@ -219,6 +216,43 @@ impl Core {
         let who = who.into();
         let rec = self.session(&p.session)?;
         self.judge_attach(&who, &rec)?;
+        self.attach_judged(&rec, p, &who)
+    }
+
+    /// The owner's 📌 on a task's own message, which the binding has matched to him and to `task`: the task's session is
+    /// filed under `project`, over none and nothing else. From a private place, as the project it makes is.
+    pub fn project_pin(
+        &self,
+        task: &str,
+        project: &str,
+        who: &Answerer,
+    ) -> Result<ProjectAttachResult, RpcFailure> {
+        let rec = self.session(task)?;
+        let act = Act::Session {
+            method: method::PROJECT_ATTACH,
+            what: &format!("the project of {}", rec.session_id),
+        };
+        self.judge_act(who, act).map_err(failure)?;
+        if who.surface != Surface::Discord || who.agent.is_some() || rec.task.is_none() {
+            return Err(refused(
+                "A pin files a task, by the owner's own press on it.",
+            ));
+        }
+        let p = ProjectAttachParams {
+            session: rec.session_id.clone(),
+            project: Some(project.to_string()),
+            was: Some(NO_PROJECT.into()),
+            ..Default::default()
+        };
+        self.attach_judged(&rec, &p, who)
+    }
+
+    fn attach_judged(
+        &self,
+        rec: &SessionRecord,
+        p: &ProjectAttachParams,
+        who: &Answerer,
+    ) -> Result<ProjectAttachResult, RpcFailure> {
         let some = |s: &Option<String>| {
             (s.as_deref().map(str::trim))
                 .filter(|s| !s.is_empty() && *s != NO_PROJECT)
@@ -239,14 +273,9 @@ impl Core {
             }
         };
         let id = rec.session_id.as_str();
-        if to.is_some() && self.runner.class_of(id) == PlaceClass::Shared {
-            return Err(refused(
-                "Others can read that conversation, and your projects are private: it is not attached to one.",
-            ));
-        }
         let done = self
             .store
-            .with_session(id, |mut r| self.attach_held(&mut r, (was, to), &who))?
+            .with_session(id, |mut r| self.attach_held(&mut r, (was, to), who))?
             .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, "no such session"))??;
         Ok(done)
     }
@@ -279,6 +308,12 @@ impl Core {
             ))));
         }
         let mut now = self.attachment(&tasks, r);
+        // Read here, under the lock its report's place changes under (`task_rehome`).
+        if now.shared && to.is_some() && !same {
+            return Ok(Err(refused(
+                "Others can read that conversation, and your projects are private: it is not attached to one.",
+            )));
+        }
         now.project = after;
         let done = ProjectAttachResult {
             session: r.session_id.clone(),

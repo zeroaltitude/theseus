@@ -2,21 +2,18 @@
 // reads read again), and goes through `enabled`: under the time machine it is off, with the banner's words.
 import { useQueryClient } from '@tanstack/react-query'
 import { useAsOf } from '@/lib/timemachine'
-import type { ProjectAttachmentsResult, ProjectAttachParams } from '@protocol'
+import type { Filed, ProjectAttachmentsResult } from '@protocol'
 import { call } from '@/lib/rpc'
-import { seenOf } from '@/lib/filed'
 import { useAct } from '@/components/ConfirmCard'
 import { enabled, PAST_WORDS, type ButtonAct, type Verb } from './keys'
 import { wordsOf } from './refusal'
 
 export { PAST_WORDS }
 
-/** A drop, a bulk attach or a task's menu is a command of its own, made now: what it replaces is read as it is made, and the daemon
- *  refuses it if that moves in between. */
-async function seen(p: ProjectAttachParams): Promise<ProjectAttachParams> {
-  const r = await call<ProjectAttachmentsResult>('project.attachments', { session: p.session })
-  return { ...p, was: seenOf(r.conversations[0]) }
-}
+/** What a session files its work under now, for an attach by a drag or a sheet: read when the drag begins or the sheet
+ *  opens, never as it is sent, so a change made in between is refused and not written over. Null when it is not read. */
+export const readFiled = (session: string): Promise<Filed | null> =>
+  call<ProjectAttachmentsResult>('project.attachments', { session }).then((r) => r.conversations[0] ?? null, () => null)
 
 /** One call's outcome (a drop, a drag and its Undo, an event's verb, one call of a bulk fan-out): done, with the
  *  daemon's answer, or refused in its words (for a toast, not an alert). */
@@ -31,12 +28,10 @@ export function useOpsAct() {
   const qc = useQueryClient()
   const { busy, run } = useAct()
   const act = (verb: Verb | ButtonAct, key: string, method: string, params: unknown, ask?: string): Promise<boolean> =>
-    !enabled(verb, past) ? Promise.resolve(false)
-      : method === 'project.attach' ? seen(params as ProjectAttachParams).catch(() => params).then((p) => run(key, method, p, ask))
-      : run(key, method, params, ask)
+    enabled(verb, past) ? run(key, method, params, ask) : Promise.resolve(false)
   const send = async <T = unknown>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<Sent<T>> => {
     if (!enabled(verb, past)) return { ok: false, words: PAST_WORDS }
-    try { return { ok: true, words: 'done', result: await call<T>(method, method === 'project.attach' ? await seen(params as ProjectAttachParams) : params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
+    try { return { ok: true, words: 'done', result: await call<T>(method, params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
   }
   const post = async <T,>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<T> => {
     const r = await send<T>(verb, method, params)

@@ -70,7 +70,8 @@ impl Tool for ProjectAttach {
     }
 }
 
-/// Run `project.attach` (the harness's side): what the model may say, and no write.
+/// Run `project.attach` (the harness's side): what the model may say, and no write. It names the project by its id
+/// alone: the owner may have taken the conversation out since the call was made, and then its title is not told again.
 pub fn attach(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
     if let Some(why) = crate::places::refusal(tc.class, ATTACH, &Plan::default(), &[]) {
         return Err(format!("Refused: {why}."));
@@ -93,9 +94,8 @@ pub fn attach(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String
     };
     if let Some(p) = target.as_ref().filter(|p| p.state.is_closed()) {
         return Err(format!(
-            "project {} (\"{}\") is {}: it takes no more work",
+            "project {} is {}: it takes no more work",
             p.id,
-            p.title,
             p.state.as_str()
         ));
     }
@@ -104,7 +104,7 @@ pub fn attach(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String
         Some(p) => {
             let id = crate::task::short(&p.id);
             (
-                format!("attach this conversation to \"{}\"", p.title),
+                format!("attach this conversation to project {id}"),
                 format!("`/project attach project:{id}`"),
                 format!("`theseus project attach {end} {id}`"),
             )
