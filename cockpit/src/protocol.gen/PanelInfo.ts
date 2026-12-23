@@ -8,7 +8,11 @@ export type PanelInfo = { id: string, title: string,
 /**
  * The conversation or the task that set it up, and goes on with it.
  */
-session_id: string, round: number, 
+session_id: string, 
+/**
+ * The conversation at its root: what `work.watch` names to tell of its tasks. The same, unless a task set it up.
+ */
+root_session_id: string, round: number, 
 /**
  * The most rounds it runs.
  */

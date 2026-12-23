@@ -371,6 +371,7 @@ export type * from './JudgeReplayResult';
 export type * from './JudgeScored';
 export type * from './KeepCard';
 export type * from './KernelStatus';
+export type * from './KindTable';
 export type * from './LabelCounts';
 export type * from './LabelLink';
 export type * from './LabelRaised';
