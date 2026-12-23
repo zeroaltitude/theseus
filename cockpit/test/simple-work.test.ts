@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, lastWeek, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
+import { roundLine, roundsTold } from '../src/lib/panel.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
@@ -220,6 +221,14 @@ test('a panel stands once in a list, by its newest role', () => {
   const roles = list.filter((e) => book.panelOf.has(e.id))
   assert.deepEqual(roles.map((e) => e.id), ['ses_revi02'])
   assert.equal(nameOf(roles[0]), 'Reviewer · round 2')
+})
+
+test('a panel on the Work page says what each round came to, and what the review changed', () => {
+  const p = book.panelOf.get('ses_revi02')!
+  assert.deepEqual(roundsTold(p.roles.flatMap((r) => [r.newest, ...r.earlier])).map(roundLine), [
+    '✗ round 1 · Reviewer did not pass it: the legend must be read before the page can be',
+    '✓ round 2 · Writer changed: the legend is gone; each high water carries its own time · Reviewer passed it',
+  ])
 })
 
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
