@@ -476,7 +476,7 @@ mod tests {
         let t = m.typescript();
         assert_eq!((t.at, t.note), (Some(own.join(".bin/tsc")), None));
         let node = h.join(".nvm/versions/node/v24.18.0/bin");
-        assert_eq!(t.path, [node.clone()]);
+        assert_eq!(t.path, std::slice::from_ref(&node));
         assert_eq!(old_node(&node), None);
         assert!(old_node(&h.join("bin")).unwrap().contains("v12.1.0"));
     }

@@ -1,0 +1,466 @@
+//! `theseus-lspd setup`, `--remove` and `update` (issue 161) on a home of the test's own, with a stand-in for the user's service
+//! manager that runs what it is told to start: from nothing to an answered question, run again, changed by hand, and taken away.
+//! Nothing here reaches this machine's own services: every program that could is the stand-in's.
+
+use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const LSPD: &str = env!("CARGO_BIN_EXE_theseus-lspd");
+
+/// The user's service manager: `systemctl --user` as far as the setup asks it, and `systemd-run`. A unit is on when its pid file
+/// names a live process. `$FAKE/refuse` names a verb it fails at.
+const SYSTEMCTL: &str = r#"#!/bin/bash
+shift; verb=$1; shift
+echo "$verb $*" >> "$FAKE/calls"
+[ "$(cat "$FAKE/refuse" 2>/dev/null)" = "$verb" ] && { echo "refused by the test" >&2; exit 1; }
+unit=${!#}; units=$XDG_CONFIG_HOME/systemd/user
+on() { [ -f "$FAKE/$1.pid" ] && kill -0 "$(cat "$FAKE/$1.pid")" 2>/dev/null; }
+start() {
+  on "$1" && return 0
+  line=$(sed -n "s|^ExecStart=||p" "$units/$1" | sed "s|%h|$HOME|g")
+  $line < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
+}
+stop() { on "$1" && kill "$(cat "$FAKE/$1.pid")"; while on "$1"; do sleep 0.02; done; rm -f "$FAKE/$1.pid"; }
+case $verb in
+show)
+  case "$*" in *Version*) echo Version=255; exit 0 ;; esac
+  on "$unit" && echo ActiveState=active || echo ActiveState=inactive
+  [ -f "$FAKE/$unit.enabled" ] && echo UnitFileState=enabled || echo UnitFileState=disabled
+  [ -f "$units/$unit" ] && echo "FragmentPath=$units/$unit" || echo FragmentPath=
+  echo "DropInPaths=$(ls "$units/$unit.d"/*.conf 2>/dev/null | tr '\n' ' ')" ;;
+enable) : > "$FAKE/$unit.enabled" ;;
+disable) rm -f "$FAKE/$unit.enabled"; case "$*" in *--now*) stop "$unit" ;; esac ;;
+start) start "$unit" ;;
+restart) stop "$unit"; start "$unit" ;;
+stop) stop "${unit%.service}.service" ;;
+esac
+"#;
+
+const SYSTEMD_RUN: &str = r#"#!/bin/bash
+while [ $# -gt 0 ]; do case $1 in --unit) unit=$2; shift 2 ;; -*) shift ;; *) break ;; esac; done
+"$@" < /dev/null > /dev/null 2>> "$FAKE/$unit.log" & echo $! > "$FAKE/$unit.service.pid"
+"#;
+
+struct Rig {
+    dir: tempfile::TempDir,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        for e in std::fs::read_dir(self.at("fake"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if e.path().extension().is_some_and(|x| x == "pid") {
+                let pid = std::fs::read_to_string(e.path()).unwrap_or_default();
+                let _ = Command::new("kill")
+                    .arg(pid.trim())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+    }
+}
+
+impl Rig {
+    fn new() -> Self {
+        let r = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        for d in ["home", "fake", "run"] {
+            std::fs::create_dir_all(r.at(d)).unwrap();
+        }
+        r.program("bin/systemctl", SYSTEMCTL);
+        r.program("bin/systemd-run", SYSTEMD_RUN);
+        r.program("bin/journalctl", "#!/bin/sh\necho 'its last words'\n");
+        r
+    }
+
+    /// With a Python server, which is the fake one of `theseus-lsp`, and a project for it.
+    fn with_python() -> Self {
+        let r = Self::new();
+        let fake = Path::new(LSPD).with_file_name("theseus-lsp-fake");
+        assert!(fake.is_file(), "build the workspace: no {}", fake.display());
+        r.program(
+            "home/.local/bin/ty",
+            &format!("#!/bin/sh\nexec {}\n", fake.display()),
+        );
+        r.file("home/projects/one/pyproject.toml", "");
+        r.file(
+            "home/projects/one/m.py",
+            "def total\nlet x = total\nlet y = total\n",
+        );
+        r
+    }
+
+    fn at(&self, p: &str) -> PathBuf {
+        self.dir.path().canonicalize().unwrap().join(p)
+    }
+
+    fn file(&self, p: &str, text: &str) {
+        let p = self.at(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    fn program(&self, p: &str, text: &str) {
+        self.file(p, text);
+        std::fs::set_permissions(self.at(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn read(&self, p: &str) -> String {
+        std::fs::read_to_string(self.at(p)).unwrap_or_default()
+    }
+
+    fn run_as(&self, program: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
+        let mut c = Command::new(program);
+        c.args(args)
+            .env_clear()
+            .env("HOME", self.at("home"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.at("bin").display()),
+            )
+            .env("XDG_RUNTIME_DIR", self.at("run"))
+            .env("XDG_CONFIG_HOME", self.at("home/.config"))
+            .env("FAKE", self.at("fake"))
+            .env("THESEUS_TEST_SYSTEM_CONFIG", self.at("etc/theseus.toml"))
+            .stdin(Stdio::null());
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let out = c.output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&text).into_owned(),
+        )
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String) {
+        self.run_as(Path::new(LSPD), args, &[])
+    }
+
+    /// Every file under the home and its bytes, links as where they lead.
+    fn home(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(d: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let (p, t) = (e.path(), e.file_type().unwrap());
+                if t.is_dir() {
+                    out.insert(p.clone(), Vec::new());
+                    walk(&p, out);
+                } else if t.is_file() {
+                    out.insert(p.clone(), std::fs::read(&p).unwrap());
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(&self.at("home"), &mut out);
+        out
+    }
+
+    fn runs(&self, unit: &str) -> bool {
+        let pid = self.read(&format!("fake/{unit}.pid"));
+        !pid.is_empty() && Path::new("/proc").join(pid.trim()).exists()
+    }
+}
+
+const HUB: &str = "home/.config/theseus-lsp/hub.toml";
+const UNIT: &str = "theseus-lsp-hub.service";
+const BROKER: &str = "home/.local/lib/theseus-lsp/theseus-lspd";
+
+/// From nothing to an answered question, again with nothing to do, and away again with the home as it was.
+#[test]
+fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
+    let r = Rig::with_python();
+    let before = r.home();
+    let (code, said) = r.run(&["setup", "--dry-run"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(
+        said.contains("ty") && said.contains("rustup component add rust-analyzer"),
+        "{said}"
+    );
+    assert!(said.contains("~/.config/theseus-lsp/hub.toml"), "{said}");
+    assert!(before == r.home(), "a dry run writes nothing");
+    let (code, _) = r.run(&["setup"]);
+    assert_eq!(
+        (code, before == r.home()),
+        (3, true),
+        "nor does one that nobody can answer"
+    );
+
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("ty answered: ") && said.contains("`total` is used in 2 places"),
+        "{said}"
+    );
+    assert!(r.runs(UNIT));
+    let lsp = r.read("home/.theseus/lsp/lsp.toml");
+    let hub = r.at("run/theseus-lsp/hub.sock");
+    assert!(
+        lsp.contains(&format!("hub = \"{}\"", hub.display())),
+        "{lsp}"
+    );
+    for p in [
+        HUB,
+        "home/.theseus/lsp/lsp.toml",
+        "home/.theseus/lsp/setup.sums",
+    ] {
+        let mode = std::fs::metadata(r.at(p)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{p}");
+    }
+
+    let set_up = r.home();
+    let calls = r.read("fake/calls").lines().count();
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("nothing to change"), "{said}");
+    assert!(set_up == r.home());
+    let more: Vec<String> = r
+        .read("fake/calls")
+        .lines()
+        .skip(calls)
+        .map(String::from)
+        .collect();
+    assert!(
+        more.iter().all(|c| c.starts_with("show")),
+        "it only asked: {more:?}"
+    );
+
+    let (code, said) = r.run(&["setup", "--remove"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(set_up == r.home(), "not without a yes");
+    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(!r.runs(UNIT));
+    let mut after = r.home();
+    // Folders every home has sooner or later stay, empty.
+    after.retain(|p, _| !(p.is_dir() && !before.contains_key(p)));
+    let left: Vec<_> = after.keys().filter(|p| !before.contains_key(*p)).collect();
+    assert!(
+        before.keys().all(|p| after.contains_key(p)) && left.is_empty(),
+        "{left:?}"
+    );
+    for gone in [
+        "home/.config/theseus-lsp",
+        "home/.local/lib/theseus-lsp",
+        "home/.theseus/lsp",
+    ] {
+        assert!(!r.at(gone).join("hub.toml").exists());
+    }
+    let (code, said) = r.run(&["setup", "--remove"]);
+    assert_eq!(code, 0);
+    assert!(said.contains("nothing to take away"), "{said}");
+}
+
+/// Nothing to set up with, no manager to run it, root's or a job's shell: said, and nothing written.
+#[test]
+fn where_it_cannot_be_set_up_it_says_why_and_writes_nothing() {
+    let r = Rig::new();
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("nothing to set up yet"), "{said}");
+    let job = [("THESEUS_SESSION", "ses_1")];
+    for what in ["setup", "update"] {
+        let (code, said) = r.run_as(
+            Path::new(LSPD),
+            &[what, "--yes"][..if what == "setup" { 2 } else { 1 }],
+            &job,
+        );
+        assert_eq!(code, 1);
+        assert!(said.contains("from your own shell"), "{said}");
+    }
+    r.program("home/.local/bin/ty", "#!/bin/sh\n");
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("--folder DIR"), "no folder is there: {said}");
+    let (code, said) = r.run(&["setup", "--yes", "--folder", "~"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("too much"), "{said}");
+    r.program("bin/systemctl", "#!/bin/sh\necho 'no bus' >&2\nexit 1\n");
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("does not answer") && said.contains("WSL"),
+        "{said}"
+    );
+    assert!(!r.at("home/.config").exists() && !r.at("home/.theseus").exists());
+    assert_eq!(r.run(&["setup", "--what"]).0, 2);
+}
+
+/// A service that does not start leaves the home as it was, and so does one that is changed and does not come up again.
+#[test]
+fn a_setup_that_fails_puts_everything_back() {
+    let r = Rig::with_python();
+    let before = r.home();
+    for verb in ["enable", "start"] {
+        r.file("fake/refuse", verb);
+        let (code, said) = r.run(&["setup", "--yes"]);
+        assert_eq!(code, 1, "{said}");
+        assert!(
+            said.contains("as it was before") && said.contains("its last words"),
+            "{said}"
+        );
+        assert!(before == r.home(), "after a failed {verb}: {said}");
+        assert!(!r.runs(UNIT) && !r.at(&format!("fake/{UNIT}.enabled")).exists());
+    }
+}
+
+/// What a person made or changed is theirs: a hub made by hand is recognised and nothing is offered, whatever is found.
+#[test]
+fn a_hub_made_by_hand_is_recognised_and_left_alone() {
+    let r = Rig::with_python();
+    let program = r.at("home/.local/bin/ty");
+    let hub = "# mine\nserves = [\"~/projects\"]\nmemory_budget_mib = 10240\n[languages.python]\ncommand = [\"~/.local/bin/ty\", \"server\"]\nmemory_max_mib = 1024\n";
+    r.file(HUB, hub);
+    r.file(
+        "home/.config/systemd/user/theseus-lsp-hub.service",
+        "# mine\n",
+    );
+    r.file(
+        "etc/theseus.toml",
+        &format!(
+            "[lsp]\nenabled = true\nhub = \"{}\"\n",
+            r.at("run/theseus-lsp/hub.sock").display()
+        ),
+    );
+    let before = r.home();
+    for more in [
+        &["setup"][..],
+        &["setup", "--yes"],
+        &["setup", "--yes", "--folder", "~/other"],
+        &["setup", "--remove", "--yes"],
+        &["update"],
+    ] {
+        let (code, said) = r.run(more);
+        assert_eq!(code, 0, "{more:?}: {said}");
+        assert!(before == r.home(), "{more:?}");
+        assert!(
+            !said.contains("get it") && !said.contains("[lsp]"),
+            "{more:?} offers something: {said}"
+        );
+    }
+    assert!(
+        r.read("fake/calls").is_empty(),
+        "the manager was not even asked"
+    );
+    let (_, said) = r.run(&["setup"]);
+    assert!(
+        said.contains("set up by hand") && said.contains("python for the projects in ~/projects"),
+        "{said}"
+    );
+    // What is not there any more is said.
+    std::fs::remove_file(program).unwrap();
+    assert!(r.run(&["setup"]).1.contains("is not there"));
+}
+
+/// Run again after a change: a server found since is added while the hub goes on; a file the person changed is not written.
+#[test]
+fn a_server_found_later_is_added_and_a_changed_file_is_left() {
+    let r = Rig::with_python();
+    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    let pid = r.read(&format!("fake/{UNIT}.pid"));
+    r.program(
+        "home/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/bin/rust-analyzer",
+        "#!/bin/sh\n",
+    );
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("+ [languages.rust]") && !said.contains("- "),
+        "{said}"
+    );
+    assert!(r.read(HUB).contains("stable-aarch64"));
+    assert_eq!(r.read(&format!("fake/{UNIT}.pid")), pid, "the same hub");
+    let languages = r.read("run/theseus-lsp/hub-languages.json");
+    assert!(
+        languages.contains("rust") && languages.contains("python"),
+        "{languages}"
+    );
+
+    // Now the person's own: it is said what it lacks, and it stays, also when all is taken away.
+    let mine = format!(
+        "{}\n# mine\n",
+        r.read(HUB).split("[languages.rust]").next().unwrap()
+    );
+    r.file(HUB, &mine);
+    let (code, said) = r.run(&["setup", "--yes", "--folder", "~/projects"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("You changed") && said.contains("[languages.rust]"),
+        "{said}"
+    );
+    assert_eq!(r.read(HUB), mine);
+    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("stays: you changed it"), "{said}");
+    assert_eq!(r.read(HUB), mine);
+    assert!(!r.runs(UNIT) && !r.at(BROKER).exists());
+}
+
+/// A unit the person changed in the manager's own way is theirs: it is not stopped, and all it needs stays.
+#[test]
+fn a_service_the_person_changed_is_not_stopped() {
+    let r = Rig::with_python();
+    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    r.file(
+        &format!("home/.config/systemd/user/{UNIT}.d/override.conf"),
+        "[Service]\nNice=5\n",
+    );
+    let before = r.home();
+    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("override.conf") && r.runs(UNIT), "{said}");
+    assert!(before == r.home());
+}
+
+/// The program is replaced when this one's version is newer, only where the setup put it, and nothing is stopped for it.
+#[test]
+fn an_update_replaces_an_older_program_of_the_setups_and_nothing_else() {
+    let r = Rig::with_python();
+    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    let pid = r.read(&format!("fake/{UNIT}.pid"));
+    let (code, said) = r.run(&["update"]);
+    assert_eq!(code, 0);
+    assert!(said.contains("up to date"), "{said}");
+    // An older one, as an earlier Theseus's setup would have left it: on the list.
+    let old = "#!/bin/sh\necho 'theseus-lspd 1.0.0'\n";
+    r.program("home/older", old);
+    std::fs::rename(r.at("home/older"), r.at(BROKER)).unwrap();
+    let (code, said) = r.run(&["update"]);
+    assert_eq!(code, 0);
+    assert!(
+        said.contains("nothing to update"),
+        "one that is not as it was written is nobody's to replace: {said}"
+    );
+    let sums = r.read("home/.theseus/lsp/setup.sums");
+    let sum = |p: &str| {
+        let out = Command::new("sha256sum").arg(r.at(p)).output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .split(' ')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let line = |l: &str| match l.ends_with("theseus-lspd") {
+        true => format!("{}  {}\n", sum(BROKER), r.at(BROKER).display()),
+        false => format!("{l}\n"),
+    };
+    r.file(
+        "home/.theseus/lsp/setup.sums",
+        &sums.lines().map(line).collect::<String>(),
+    );
+    let (code, said) = r.run(&["update"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("is") && said.contains("now"), "{said}");
+    assert_eq!(
+        std::fs::read(r.at(BROKER)).unwrap(),
+        std::fs::read(LSPD).unwrap()
+    );
+    assert_eq!(r.read(&format!("fake/{UNIT}.pid")), pid);
+    assert!(r.runs(UNIT));
+}

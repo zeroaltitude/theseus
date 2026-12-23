@@ -194,6 +194,7 @@ impl Change {
         })
     }
 
+    #[cfg(test)]
     pub fn sums(&self) -> &Sums {
         &self.sums
     }
