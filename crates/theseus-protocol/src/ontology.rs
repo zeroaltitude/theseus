@@ -83,7 +83,6 @@ pub struct OntologyCategory {
     /// The sessions whose stored memberships hold it (an interpreted kind's;
     /// a given one is read from a place, and counts none).
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub members: u64,
     /// A person's handles (theseus-wy7y): `discord:<id>`, `slack:<id>`,
     /// `email:<addr>`, `name:<display name>`; a DM's person holds its
@@ -485,7 +484,6 @@ pub struct OntologyPersonMerged {
     pub survivor: OntologyCategory,
     pub absorbed: String,
     /// The sessions whose person lists moved.
-    #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
     pub guidance_moved: bool,
     /// True for an undo.

@@ -232,7 +232,6 @@ pub struct RecallRetention {
     /// 1 to 10.
     pub difficulty: f64,
     /// The last review, in ms since the epoch.
-    #[cfg_attr(test, ts(type = "number"))]
     pub last_review_ms: u64,
 }
 
@@ -253,9 +252,7 @@ pub struct MemoryHealth {
     #[cfg_attr(test, ts(optional))]
     pub why: Option<String>,
     /// Nodes with a retention, and the events folded into them.
-    #[cfg_attr(test, ts(type = "number"))]
     pub nodes: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub events: u64,
     /// The adjacency projection (32b): absent while no arm reads it and no
     /// search has built it.
@@ -279,18 +276,12 @@ pub struct MemoryHealth {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RecallOutcomes {
     /// The most recalls counted: the newest this many.
-    #[cfg_attr(test, ts(type = "number"))]
     pub window: u64,
     /// Recalls counted, at most `window`.
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub ok: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub words_only: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub deadline: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub error: u64,
     /// The same recalls by what the index's answer held (theseus-y9a3,
     /// `RecallManifest::answered`): hits with the vector source among them,
@@ -298,13 +289,10 @@ pub struct RecallOutcomes {
     /// loading), and no hits at all (the deadline, no index, or nothing
     /// matched). Zero from a daemon of an older build.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub with_vectors: u64,
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub words_alone: u64,
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub empty: u64,
     /// When an answer last came from every source it asked for (nothing
     /// skipped), in ms since the epoch: absent when none has since the start.
@@ -391,7 +379,6 @@ pub struct RecallRerank {
     /// How long the turn waited, from the rerank's start.
     pub waited_ms: f64,
     /// The wait's bound.
-    #[cfg_attr(test, ts(type = "number"))]
     pub wait_ms: u64,
 }
 
@@ -651,7 +638,6 @@ pub struct HistoryReadParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HistoryCursor {
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub turn_id: String,
 }
@@ -663,7 +649,6 @@ pub struct HistoryCursor {
 pub struct HistoryReadLine {
     pub handle: String,
     pub place: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// The time in the daemon's zone: `2026-11-20 14:03`.
     pub when: String,

@@ -64,7 +64,6 @@ pub struct DeferListResult {
     pub mechanism: String,
     pub window_days: u32,
     pub hide_after_days: u32,
-    #[cfg_attr(test, ts(type = "number"))]
     pub load_share: f64,
     /// Whether the ledger's use has been read yet (after serving).
     pub warmed: bool,

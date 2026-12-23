@@ -41,9 +41,7 @@ pub struct ReplayReply {
     pub model: String,
     pub text: String,
     pub tool_calls: Vec<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub input_tokens: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub output_tokens: u64,
     pub cost_usd: f64,
 }
@@ -85,7 +83,6 @@ pub struct TurnReplayResult {
     pub unjudged: Option<String>,
     /// The replay's cost and the judgment's.
     pub cost_usd: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub elapsed_ms: u64,
     /// What a `whole_turn` replay did beyond the reply: its loops, its tool
     /// calls, the paths it changed, and the deterministic comparison.
@@ -159,9 +156,7 @@ pub struct WholeReplay {
     /// programs in the original, paths left out of the copy.
     pub caveats: Vec<String>,
     /// Files and bytes in the scratch copy.
-    #[cfg_attr(test, ts(type = "number"))]
     pub scratch_files: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub scratch_bytes: u64,
     /// The machine label this replay wrote for routing, if it wrote one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,7 +185,6 @@ pub struct RouteCell {
     pub origin: String,
     /// The effort the turns ran at; empty: the profile's own.
     pub effort: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
     pub spend_usd: f64,
     /// The profile one rung down the routing table, when there is one.
@@ -198,20 +192,14 @@ pub struct RouteCell {
     #[cfg_attr(test, ts(optional))]
     pub rung_down: Option<String>,
     /// Turns replayed there, and judged `same` or `better` at the bar.
-    #[cfg_attr(test, ts(type = "number"))]
     pub replayed: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub matched: u64,
     /// Whole turns replayed there (tools and all, theseus-pw1q.20), judged
     /// the same or better, and the ones whose tests ran the same.
-    #[cfg_attr(test, ts(type = "number"))]
     pub whole_replayed: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub whole_matched: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tests_same: u64,
     /// Turns the owner checked (a label on their routing, or a correction).
-    #[cfg_attr(test, ts(type = "number"))]
     pub checked: u64,
     /// The replays' first requests against the originals': the share of the
     /// cost a rung down would keep (0 to 1), when any replay is judged.
@@ -237,7 +225,6 @@ pub struct DataCell {
     pub origin: String,
     /// `open`, `private`, `unclear`, or `none` without a data answer.
     pub data: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
     pub spend_usd: f64,
 }
@@ -247,7 +234,6 @@ pub struct DataCell {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GateCount {
     pub why: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub turns: u64,
 }
 
@@ -260,15 +246,11 @@ pub struct DraftCell {
     pub draft_model: String,
     /// `none` for a draft no review ran for.
     pub review_model: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub drafts: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub applied: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub reviewed: u64,
     pub draft_usd: f64,
     pub review_usd: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub lines_changed: u64,
     /// `draft_usd + review_usd`: what the bench arm sets against Claude alone.
     pub total_usd: f64,
@@ -277,7 +259,6 @@ pub struct DraftCell {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RouteReportResult {
-    #[cfg_attr(test, ts(type = "number"))]
     pub window_days: u64,
     /// The bar a judged replay must reach to count as matched.
     pub bar: f64,
@@ -303,7 +284,6 @@ pub struct RouteReportResult {
     pub replay_day_usd: f64,
     /// Machine labels the whole-turn replays fed to routing's learning loop
     /// (train split only), in the window.
-    #[cfg_attr(test, ts(type = "number"))]
     pub labels_fed: u64,
     /// Why the sampler is off or stopped, when it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -22,6 +22,7 @@ use crate::fact::rsi_join::SelfJoined;
 use crate::policy::Posture;
 use crate::provider::{FakeProvider, Provider};
 use crate::rsi::join::install::{Installer, Started};
+use crate::rsi::tests_tree::git;
 use crate::rsi::tests_tree::{fixture, fixture_with, hermetic, Fixture};
 use crate::rsi::tree::Place;
 use crate::store::Store;
@@ -35,22 +36,6 @@ echo '[GNUPG:] KEY_CONSIDERED FIXTURE 0' >&2\n\
 echo '[GNUPG:] SIG_CREATED D 1 8 00 1792000000 FIXTURE' >&2\n\
 cat >/dev/null\n\
 printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nZml4dHVyZQ==\\n-----END PGP SIGNATURE-----\\n'\n";
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .envs(hermetic())
-        .output()
-        .unwrap();
-    assert!(
-        o.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
-}
 
 /// The signals a test says, and how often they were read.
 #[derive(Default)]

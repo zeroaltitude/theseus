@@ -186,6 +186,15 @@ pub(super) fn of_kind(core: &Core, kind: LedgerKind) -> Vec<LedgerRow> {
         .collect()
 }
 
+/// A rig of its own whose Jev answers the topic question with `answer`, and the ledger topic it may choose.
+pub(super) fn answering(answer: &str) -> Rig {
+    let jev = FakeJev::start().unwrap();
+    jev.script_onto("topic", answer, 0.9);
+    let r = rig(jev);
+    ledger_topic(&r.core);
+    r
+}
+
 /// What the ontology files: its categories, and every session's lists of
 /// every kind `onto` asks.
 fn filed(core: &Core, sessions: &[&str]) -> String {
@@ -216,10 +225,7 @@ fn filed(core: &Core, sessions: &[&str]) -> String {
 /// and its judgment says it was this job's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn history_filing_touches_an_old_exchange_by_the_topics_jev_chose() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let out = run(&r.core, params(false, None)).await;
@@ -293,10 +299,7 @@ async fn history_filing_mints_nothing_and_files_no_session() {
 /// asked before, though its answer touched nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rerun_asks_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "none", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("none");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let first = run(&r.core, params(false, None)).await;
@@ -316,10 +319,7 @@ async fn a_rerun_asks_nothing() {
 /// between the two) is touched on the rerun from its row, with no call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rerun_writes_a_recorded_answers_missing_touches_without_a_call() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     run(&r.core, params(false, None)).await;
@@ -345,10 +345,7 @@ async fn a_rerun_writes_a_recorded_answers_missing_touches_without_a_call() {
 /// writes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_dry_run_prices_and_calls_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_a", SAID, 5_000);
     said(&r.core, &sid, "turn_b", "and the Lantern Ledger too", 6_000);
@@ -378,10 +375,7 @@ async fn the_dry_run_prices_and_calls_nothing() {
 /// case would pass the cap, says so, and a rerun with room goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_cap_stops_before_an_exchange_that_would_pass_it() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_a", SAID, 5_000);
     let first = run(&r.core, params(true, None)).await.worst_usd;
@@ -434,10 +428,7 @@ async fn the_days_budget_stops_the_run_before_a_call() {
 /// message are counted and left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_a_persons_own_opening_message_is_asked() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     let c = &r.core;
     let own = Node::user(&sid, Some("turn_own"), "self:wake", SAID);
@@ -500,10 +491,7 @@ async fn nothing_is_asked_where_the_ontologys_judge_does_not_act() {
 /// terminal is refused, ledgered, and asks nothing; so is a chat surface.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agents_process_is_refused_and_asks_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let agent = surface("sock#2", Surface::Cli).behind(Behind::Agent("claude".into()));
@@ -674,10 +662,7 @@ async fn a_second_run_while_one_goes_is_refused_and_asks_nothing() {
 /// whose answer touched nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rerun_at_once_asks_nothing_of_an_answer_that_touched_nothing() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "none", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("none");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let first = r.core.topics_history(&params(false, None)).await.unwrap();
@@ -877,10 +862,7 @@ async fn the_days_line_warns_and_ten_times_it_stops() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_his_own_terminal_runs_it() {
     use crate::approval::Client;
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let callers = [
@@ -933,10 +915,7 @@ async fn only_his_own_terminal_runs_it() {
 /// owner's and is said back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemon_refuses_a_cap_that_is_no_money() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     let no_money = [
@@ -989,10 +968,7 @@ async fn the_daemon_refuses_a_cap_that_is_no_money() {
 /// message and an erased one stay out, as before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_owners_own_exchanges_are_asked() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     let c = &r.core;
     said(c, &sid, "turn_his", SAID, 1_000);
@@ -1096,10 +1072,7 @@ pub(super) fn a_judgments_row(records: &[theseus_store::NewRecord]) -> bool {
 /// row; the candidate's id stays in the row's `kinds`. Every row is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_candidate_projects_title_is_in_no_row() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     project_named(&r.core, "tsk_crossing", "Quillfeather crossing");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
@@ -1212,10 +1185,7 @@ async fn a_new_run_is_refused_while_an_earlier_answer_is_unwritten() {
 /// asks nothing again, and writes the touch from it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rerun_after_a_touch_write_failed_asks_nothing_again() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
     r.core.store.fail_plain_frame(|records| {
@@ -1411,10 +1381,7 @@ async fn the_dry_run_says_where_the_judge_would_not_act_on_unproven_history() {
 /// acting.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mark_that_proves_someone_else_is_not_unproven() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "c1", 0.9);
-    let r = rig(jev);
-    ledger_topic(&r.core);
+    let r = answering("c1");
     let sid = bound(&r.core);
     let c = &r.core;
     let agent = unproven(c, &sid, "turn_agent", "a Lantern Harbour agent", 1_000);

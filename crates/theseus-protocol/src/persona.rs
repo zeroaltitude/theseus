@@ -152,7 +152,6 @@ pub struct PersonaListResult {
     pub built_in_digest: String,
     /// `[context] persona_max_tokens`, the most a soul may be.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub cap: u64,
     /// Bound places that name a persona, whatever the config has.
     #[serde(default)]

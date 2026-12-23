@@ -22,7 +22,6 @@ pub struct StandingProposal {
     pub text: String,
     /// The note it came from, under the persona's folder.
     pub from: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub proposed_ms: u64,
     /// `open`, `kept` or `dismissed`.
     pub state: String,

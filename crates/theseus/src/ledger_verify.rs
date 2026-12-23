@@ -398,10 +398,8 @@ mod tests {
         assert!(text(head_lines(&r)).contains("no chain yet"));
     }
 
-    /// `theseus ledger topics --help` says what an old touch means: a
-    /// judgment made today, placed at the exchange's own date.
-    #[test]
-    fn the_topics_help_says_what_an_old_touch_means() {
+    /// `theseus ledger topics --help`, its lines joined, says these words.
+    fn topics_help_says(said: &str) {
         use clap::{CommandFactory, Parser};
         #[derive(Parser)]
         struct T {
@@ -415,53 +413,37 @@ mod tests {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        let said = "A touch this writes means the old exchange fits that topic as judged today, \
-                    with today's topics; it is placed at the exchange's own date.";
         assert!(flat.contains(said), "{flat}");
+    }
+
+    /// `theseus ledger topics --help` says what an old touch means: a
+    /// judgment made today, placed at the exchange's own date.
+    #[test]
+    fn the_topics_help_says_what_an_old_touch_means() {
+        topics_help_says(
+            "A touch this writes means the old exchange fits that topic as judged today, \
+                    with today's topics; it is placed at the exchange's own date.",
+        );
     }
 
     /// `theseus ledger topics --help` says what his declaration means: his
     /// own places only, shared channels out, the words author unknown.
     #[test]
     fn the_topics_help_says_what_declaring_means() {
-        use clap::{CommandFactory, Parser};
-        #[derive(Parser)]
-        struct T {
-            #[command(subcommand)]
-            cmd: LedgerCmd,
-        }
-        let mut t = T::command();
-        let help = t.find_subcommand_mut("topics").unwrap().render_long_help();
-        let flat = help
-            .to_string()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let said = "--include-unmarked counts as yours the old messages no mark proves, typed in \
+        topics_help_says(
+            "--include-unmarked counts as yours the old messages no mark proves, typed in \
                     your own places (your terminal, the web UI, your DM, a channel bound \
                     private); shared channels stay out; the words stay author unknown wherever \
-                    they are shown.";
-        assert!(flat.contains(said), "{flat}");
+                    they are shown.",
+        );
     }
 
     /// `theseus ledger topics --help` says how his declaration is undone.
     #[test]
     fn the_topics_help_says_how_to_undo_it() {
-        use clap::{CommandFactory, Parser};
-        #[derive(Parser)]
-        struct T {
-            #[command(subcommand)]
-            cmd: LedgerCmd,
-        }
-        let mut t = T::command();
-        let help = t.find_subcommand_mut("topics").unwrap().render_long_help();
-        let flat = help
-            .to_string()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let said = "--undo-declared ends every topic touch your declaration filed, and nothing \
-                    else; run it with --dry-run first.";
-        assert!(flat.contains(said), "{flat}");
+        topics_help_says(
+            "--undo-declared ends every topic touch your declaration filed, and nothing \
+                    else; run it with --dry-run first.",
+        );
     }
 }

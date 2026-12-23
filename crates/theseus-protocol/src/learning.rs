@@ -91,7 +91,6 @@ pub struct LearningReportParams {
 pub struct LearningReport {
     /// The local day it is of.
     pub date: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_unix_ms: u64,
     /// `nightly`, `missed` (a night the daemon was down, run once after the
     /// next start), or `on_demand`.
@@ -250,9 +249,7 @@ fn is_zero(n: &u32) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Holdout {
-    #[cfg_attr(test, ts(type = "number"))]
     pub start_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub end_ms: u64,
     /// The answered judgments inside the window, by id.
     pub judgments: Vec<String>,

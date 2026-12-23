@@ -1094,7 +1094,7 @@ fn tab_terminal() -> Option<std::fs::File> {
 }
 
 /// Until this process is asked to end, so the tab can be cleared.
-async fn stop_signal() {
+pub(crate) async fn stop_signal() {
     use tokio::signal::unix::{signal, SignalKind};
     let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
         signal(SignalKind::terminate()),

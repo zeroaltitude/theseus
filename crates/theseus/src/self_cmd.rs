@@ -144,7 +144,7 @@ pub enum SelfCmd {
 }
 
 /// `7d`, `12h`, `30m`, `2w` in milliseconds.
-fn age_ms(s: &str) -> Result<u64> {
+pub(crate) fn age_ms(s: &str) -> Result<u64> {
     let t = s.trim();
     let (n, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit()).unwrap_or(t.len()));
     let bad = || anyhow::anyhow!("`{s}` is no age: write 30m, 12h, 7d, or 2w");

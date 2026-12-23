@@ -88,7 +88,6 @@ pub struct JudgeListResult {
     /// `more`. The newest are read first, and a read stops one match past
     /// the limit (theseus-wse2), so with `more` this is a floor: the limit's
     /// judgments and the one older match that proves there are more.
-    #[cfg_attr(test, ts(type = "number"))]
     pub matched: u64,
     /// Older judgments match beyond those `matched` counts: `matched` is
     /// then at least the number that match, not the number. False from a
@@ -323,17 +322,12 @@ pub struct JudgeLatencyParams {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct JudgeLatencyDay {
     pub day: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub requests: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub p50_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub p95_ms: u64,
     /// The requests that carried `onto.v1`, and their p95: what the batch
     /// costs once it is in.
-    #[cfg_attr(test, ts(type = "number"))]
     pub with_onto: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub onto_p95_ms: u64,
 }
 

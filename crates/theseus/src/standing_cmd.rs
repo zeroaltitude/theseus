@@ -17,6 +17,7 @@ use theseus_protocol::{
 };
 
 use crate::cmd::output;
+use crate::self_cmd::age_ms;
 
 #[derive(Subcommand, Debug)]
 pub enum StandingCmd {
@@ -82,21 +83,6 @@ pub enum StandingCmd {
 
 fn scope_of(s: &str) -> Result<StandingScope> {
     StandingScope::from_words(s).map_err(|e| anyhow::anyhow!(e))
-}
-
-fn age_ms(s: &str) -> Result<u64> {
-    let t = s.trim();
-    let (n, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit()).unwrap_or(t.len()));
-    let bad = || anyhow::anyhow!("`{s}` is no age: write 30m, 12h, 7d, or 2w");
-    let n: u64 = n.parse().map_err(|_| bad())?;
-    let unit = match unit {
-        "m" => 60_000,
-        "h" => 3_600_000,
-        "d" => 86_400_000,
-        "w" => 7 * 86_400_000,
-        _ => return Err(bad()),
-    };
-    Ok(n * unit)
 }
 
 impl Default for StandingCmd {

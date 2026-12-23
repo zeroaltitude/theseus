@@ -44,6 +44,7 @@ use self::state::{Act, Counts, Follower, PaneRow};
 use self::wire::{Events, Herdr, Space, TabSpec, BOARD_KIND, MAIN_KIND};
 use crate::herdr;
 use crate::herdr_sync::{default_socket, resolve_pins, WORKSPACE};
+use crate::status::stop_signal;
 
 /// How long a finished task's tab stays after it was seen.
 const FINISHED_GRACE: u64 = 600;
@@ -674,22 +675,5 @@ fn print_board(f: &Follower) {
     for (title, lines) in sections.iter().filter(|(_, l)| !l.is_empty()) {
         println!("{title}");
         lines.iter().for_each(|l| println!("  {l}"));
-    }
-}
-
-/// Until this process is asked to end.
-async fn stop_signal() {
-    use tokio::signal::unix::{signal, SignalKind};
-    let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
-        signal(SignalKind::terminate()),
-        signal(SignalKind::interrupt()),
-        signal(SignalKind::hangup()),
-    ) else {
-        return std::future::pending().await;
-    };
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = int.recv() => {}
-        _ = hup.recv() => {}
     }
 }

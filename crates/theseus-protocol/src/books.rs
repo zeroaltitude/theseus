@@ -49,7 +49,6 @@ pub struct BookInfo {
     /// One of `BOOKS`, or `unsorted`.
     pub book: String,
     /// Its episodes held (an erased one is in no book).
-    #[cfg_attr(test, ts(type = "number"))]
     pub episodes: u64,
     /// The earliest and the latest of its episodes' starts (unix ms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,7 +67,6 @@ pub struct BooksListResult {
     /// an empty one with no episodes.
     pub books: Vec<BookInfo>,
     /// Every episode held, the books' sum.
-    #[cfg_attr(test, ts(type = "number"))]
     pub episodes: u64,
     /// Read from the index's terms; false while the index builds them after
     /// an upgrade, when the answer read every imported session's record.
@@ -132,9 +130,7 @@ pub struct BookEpisode {
     /// The import's tag.
     pub tag: String,
     /// Its span of time (unix ms).
-    #[cfg_attr(test, ts(type = "number"))]
     pub start_ms: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub end_ms: u64,
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,7 +139,6 @@ pub struct BookEpisode {
     /// `personal`, `company-confidential`, `partner-confidential`, or
     /// `public`: the pipeline's label.
     pub sensitivity: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub messages: u32,
     /// The pipeline removed a credential from its text.
     pub credential_redacted: bool,
@@ -177,7 +172,6 @@ pub struct BookEpisode {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct BookFacet {
     pub value: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub episodes: u64,
 }
 
@@ -207,7 +201,6 @@ pub struct BooksPageResult {
     #[cfg_attr(test, ts(optional))]
     pub next: Option<String>,
     /// The book's episodes, unfiltered.
-    #[cfg_attr(test, ts(type = "number"))]
     pub total: u64,
     /// The book's facets, on a first page (no cursor) asked for a private
     /// place.
@@ -216,7 +209,6 @@ pub struct BooksPageResult {
     pub facets: Option<BookFacets>,
     /// The episodes this page looked at to fill itself: past `SCAN_MAX` with
     /// a filter, it stops short, and `next` goes on from there.
-    #[cfg_attr(test, ts(type = "number"))]
     pub scanned: u64,
     /// As `BooksListResult`'s.
     pub indexed: bool,

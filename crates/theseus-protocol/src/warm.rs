@@ -80,11 +80,9 @@ pub struct SessionTypingResult {
 #[serde(default)]
 pub struct WarmHealth {
     /// Notices that started a warm-up since the daemon began.
-    #[cfg_attr(test, ts(type = "number"))]
     pub started: u64,
     /// Notices dropped: inside a session's idle spell, or from someone the
     /// daemon does not warm for.
-    #[cfg_attr(test, ts(type = "number"))]
     pub dropped: u64,
     /// The model provider's connection, last warmed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,10 +100,8 @@ pub struct WarmHealth {
 #[serde(default)]
 pub struct WarmStamp {
     /// Unix ms when it finished.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// How long it took, in ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub took_ms: u64,
     /// What it found: `opened` (a connection was made) or `warm` (one was
     /// open already) for the provider; the model's state (`loaded`,

@@ -74,7 +74,6 @@ pub struct CardSource {
     /// What kind of evidence it was: `feedback`, `sop`, `user` or `decision`.
     pub kind: String,
     /// When it was said, Unix ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
 }
 
@@ -95,10 +94,8 @@ pub struct CardProposal {
     pub sources: Vec<CardSource>,
     /// Distinct sources the cluster had (it may exceed `sources`).
     pub support: u32,
-    #[cfg_attr(test, ts(type = "number"))]
     pub created_ms: u64,
     /// When an unanswered question becomes "Not this".
-    #[cfg_attr(test, ts(type = "number"))]
     pub expires_ms: u64,
     pub state: ProposalState,
     /// The run that made it (`crd_…`).
@@ -199,7 +196,6 @@ pub struct CardObservation {
     /// One short phrase about the owner, at most [`CARD_OBS_MAX_TEXT`] characters.
     pub text: String,
     /// When it was observed, Unix ms.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// The standing record it contradicts, if the observer found one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,20 +262,16 @@ pub struct CardProposeResult {
     pub run: String,
     /// Imported episodes that count as evidence (feedback, SOP, USER files,
     /// decisions and preferences).
-    #[cfg_attr(test, ts(type = "number"))]
     pub evidence: u64,
     /// Episodes left unread because they are partner-confidential.
-    #[cfg_attr(test, ts(type = "number"))]
     pub withheld: u64,
     /// Lines left out as an assistant's setup (its instructions to itself),
     /// not the owner's words (theseus-ly75u).
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub setup: u64,
     /// Lines and statements left out as one task's, one repository's,
     /// branch's or run's: the card holds what lasts.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "number"))]
     pub one_task: u64,
     /// Records under the import's tags' prefix that could not be read as a
     /// tag's counts: their sessions were not read as evidence, and the
@@ -288,20 +280,15 @@ pub struct CardProposeResult {
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub tags_unread: Option<u64>,
     /// Clusters of near-duplicate lines, and those worth a call (mostly new).
-    #[cfg_attr(test, ts(type = "number"))]
     pub clusters: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub fresh: u64,
     /// Model calls made.
-    #[cfg_attr(test, ts(type = "number"))]
     pub calls: u64,
     /// Statements the model made that were dropped (uncited, a paste, a
     /// duplicate of a live record or an answered proposal).
-    #[cfg_attr(test, ts(type = "number"))]
     pub dropped: u64,
     pub proposed: Vec<CardProposal>,
     /// Open proposals that expired to "Not this" as the run began.
-    #[cfg_attr(test, ts(type = "number"))]
     pub expired: u64,
     pub spent_usd: f64,
     /// A dry run: the worst case of the calls it would make.
@@ -341,21 +328,17 @@ pub struct CardListResult {
     /// Answered, newest first, at most [`CARD_LIST_ANSWERED`] of each.
     pub kept: Vec<CardProposal>,
     pub declined: Vec<CardProposal>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub kept_total: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub declined_total: u64,
     pub spent_today_usd: f64,
     pub spent_total_usd: f64,
     pub day_usd: f64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub max_open: u64,
     #[cfg_attr(test, ts(type = "number | null"))]
     pub last_run_ms: Option<u64>,
     /// The owner said the card is done: the nightly run stops.
     pub done: bool,
     /// The nightly run's interval in days (0: off).
-    #[cfg_attr(test, ts(type = "number"))]
     pub every_days: u64,
 }
 

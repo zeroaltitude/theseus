@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::join::git as jgit;
+use super::tests_tree::git;
 use super::tests_tree::{fixture, hermetic};
 use super::tree::{self, Place};
 
@@ -36,22 +37,6 @@ pub(super) fn bare() -> Vec<(OsString, OsString)> {
             !(k.starts_with("GIT_AUTHOR_") || k.starts_with("GIT_COMMITTER_"))
         })
         .collect()
-}
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .envs(hermetic())
-        .output()
-        .unwrap();
-    assert!(
-        o.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
 /// A commit's author and committer: `name <email>` each.

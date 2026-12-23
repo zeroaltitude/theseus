@@ -38,12 +38,10 @@ pub struct ContextPart {
     /// section); a recalled source's header.
     pub name: String,
     /// Its UTF-8 length; `0` on a detour's parts, whose row records tokens only.
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes: u64,
     /// Its tokens at the model's figures (`TokenRates`), as the compiler
     /// estimates a request; the conversation's are the rest of the turn's
     /// estimate.
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -75,11 +73,9 @@ pub struct ContextPart {
 pub struct ContextTurn {
     pub turn_id: String,
     /// Its first compile's time.
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub loops: u32,
     /// Its last loop's estimate.
-    #[cfg_attr(test, ts(type = "number"))]
     pub est_tokens: u64,
     pub compilation_id: String,
     /// The turn detoured (`context.detoured`): it compiled no context.
@@ -95,7 +91,6 @@ pub struct DetourPart {
     /// `project`, `exchanges` (the last exchanges) or `message`.
     pub block: String,
     pub name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
 }
 
@@ -116,7 +111,6 @@ pub struct ContextDetoured {
     pub kind: String,
     /// The place class its turn speaks in (`private`, `shared`).
     pub class: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub est_tokens: u64,
     pub parts: Vec<DetourPart>,
     /// The tool families the request loaded.

@@ -37,7 +37,6 @@ pub struct TurnInspectParams {
 pub struct InspectPrompt {
     pub node_id: Option<String>,
     pub author: Option<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// Empty when withheld, or for a continuation (no input).
     pub text: String,
@@ -56,7 +55,6 @@ pub struct InspectTotals {
     pub cost_usd: f64,
     /// Tool results with `is_error`, provider errors and refusals.
     pub errors: u32,
-    #[cfg_attr(test, ts(type = "number"))]
     pub wall_ms: u64,
 }
 
@@ -65,9 +63,7 @@ pub struct InspectTotals {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
 pub struct InspectRow {
-    #[cfg_attr(test, ts(type = "number"))]
     pub position: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub kind: String,
     #[cfg_attr(test, ts(type = "unknown"))]
@@ -80,7 +76,6 @@ pub struct InspectRow {
 #[serde(default)]
 pub struct InspectAnswer {
     pub node_id: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub model: String,
     pub provider: String,
@@ -122,7 +117,6 @@ pub struct InspectRedacted {
     /// The secrets' names, sorted. Empty for a surface that reads no private
     /// text (`withheld`): it learns how many and whether substituted.
     pub names: Vec<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub count: u64,
     /// `true`: replaced by `[redacted:<name>]` before the request left.
     /// `false`: sent as written (`[privacy] redact_outbound = false`).
@@ -143,7 +137,6 @@ pub struct InspectCall {
     /// (`action.*`, `tool.*`) carry it as their `correlation_id`.
     pub correlation_id: Option<String>,
     pub result_node: Option<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub called_ms: u64,
     #[cfg_attr(test, ts(type = "number | null"))]
     pub resulted_ms: Option<u64>,
@@ -154,7 +147,6 @@ pub struct InspectCall {
     pub is_error: bool,
     /// The result as the model saw it.
     pub content: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub bytes_total: u64,
     pub truncated: bool,
     /// Where the full output lives when `content` was capped.
@@ -193,7 +185,6 @@ pub struct TurnInspectResult {
     /// `ended`, `failed`, `refused` or `running`.
     pub outcome: String,
     pub stop_reason: Option<String>,
-    #[cfg_attr(test, ts(type = "number"))]
     pub started_ms: u64,
     #[cfg_attr(test, ts(type = "number | null"))]
     pub ended_ms: Option<u64>,

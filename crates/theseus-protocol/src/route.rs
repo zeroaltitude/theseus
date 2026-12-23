@@ -268,13 +268,10 @@ impl TurnFallback {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ToolsRaised {
     /// The place kind's first-request budget, in tokens.
-    #[cfg_attr(test, ts(type = "number"))]
     pub budget: u64,
     /// The hard ceiling (`budget × [tools.defer] admit_ceiling`).
-    #[cfg_attr(test, ts(type = "number"))]
     pub ceiling: u64,
     /// The whole first request with the admitted families, as estimated.
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     /// The families that took it past the budget, in the order admitted.
     pub families: Vec<RaisedFamily>,
@@ -286,7 +283,6 @@ pub struct ToolsRaised {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RaisedFamily {
     pub family: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub tokens: u64,
     pub by: String,
 }
