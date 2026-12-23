@@ -1099,25 +1099,24 @@ async fn a_stop_during_the_change_leaves_no_server() {
 /// What the last server pushed is no answer of the new one's: until that one has spoken, the client knows nothing of the file.
 #[tokio::test]
 async fn an_old_servers_errors_are_not_the_new_ones() {
-    let late = FakeConfig {
-        push_delay_ms: 3000,
-        ..FakeConfig::default()
-    };
-    let (r, _, _) = Rig::resting_with(
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let (r, _, started) = Rig::resting_with(
         "idle_secs = 1\n",
         1,
         pipes(FakeConfig::default()),
-        move || pipes(late.clone()),
+        move || held(FakeConfig::default(), g.clone()),
     );
     let f = r.write("a.fake", "def total\nERROR one\n");
     let c = r.client().await;
-    c.request("fake/seen", Value::Null).await.unwrap();
-    let d = c.diagnostics(&f, Duration::from_secs(5)).await.unwrap();
+    let d = c.diagnostics(&f, Duration::from_secs(20)).await.unwrap();
     assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
-    r.rested(1).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The new server is there and has said nothing; the client is told of it before its first word.
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    until("the client told", || c.broker().unwrap().rests == 1).await;
     let d = c.diagnostics(&f, Duration::from_millis(300)).await.unwrap();
     assert_eq!((d.freshness, d.items.len()), (Freshness::Stale, 0));
+    gate.notify_one();
     let d = c.diagnostics(&f, Duration::from_secs(20)).await.unwrap();
     assert_eq!((d.freshness, d.items.len()), (Freshness::Pushed, 1));
 }

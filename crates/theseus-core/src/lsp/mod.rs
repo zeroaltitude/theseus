@@ -251,6 +251,8 @@ pub struct Board {
     pending: edits::Pendings,
     /// The longest a turn waits at its end for those still to come, in ms (issue 162); 0: it does not ask.
     pub(crate) end_wait_ms: AtomicU64,
+    /// The longest a look at the other files an edit may have broken takes, in ms.
+    pub(crate) look_ms: AtomicU64,
     /// Each file's last edit block, which the next one is a delta against.
     diag_seen: delta::Seen,
     /// The sessions told that a mirror has no error reports, with the mirror's root.
@@ -316,6 +318,7 @@ impl Board {
             renames: rename::Shows::default(),
             pending: edits::Pendings::default(),
             end_wait_ms: AtomicU64::new(20_000),
+            look_ms: AtomicU64::new(breaks::WITHIN_MS),
             diag_seen: delta::Seen::default(),
             no_reports: Mutex::default(),
             pointed: pointers::Pointed::default(),

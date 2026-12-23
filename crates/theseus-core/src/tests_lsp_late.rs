@@ -382,6 +382,60 @@ async fn a_turn_does_not_end_over_errors_its_edit_made() {
     assert!(note(&r.core, &sid).is_empty());
 }
 
+/// A look at the files an edit may have broken says what it found when its time runs out, and how many it did not reach.
+#[tokio::test]
+async fn a_look_cut_short_keeps_what_it_found() {
+    let r = rig(vec![], slow(300), |cfg, w| {
+        quick(cfg, w);
+        std::fs::write(w.join("tides.fake"), "fn tide_height\n  one\nend\n").unwrap();
+        for n in 0..16 {
+            let error = if n == 0 {
+                "ERROR no such argument\n"
+            } else {
+                ""
+            };
+            std::fs::write(
+                w.join(format!("u{n:02}.fake")),
+                format!("tide_height\n{error}"),
+            )
+            .unwrap();
+        }
+    });
+    let board = r.core.tools.lsp.clone().unwrap();
+    board
+        .look_ms
+        .store(3000, std::sync::atomic::Ordering::SeqCst);
+    let ctx = r.core.tools.ctx.clone();
+    let path = r.work.join("tides.fake");
+    let diff = "@@ -1,2 +1,2 @@\n-fn tide_heigth\n+fn tide_height\n   one\n";
+    let meta = json!({"path": path, "diff": {"path": "tides.fake", "added": 1, "removed": 1, "unified": diff}});
+    let _ = (board.attach("s1", "tu_1", "fs.edit", true, &meta, &ctx)).await;
+    let unread = board.errors_unsaid("s1", Duration::from_secs(20)).await;
+    assert_eq!(unread, [(r.work.join("u00.fake"), 1)]);
+    let next = (board.attach("s1", "tu_2", "lsp.hover", true, &json!({}), &ctx)).await;
+    let said = next.unwrap().text;
+    assert!(
+        said.contains("u00.fake:2:1 [F1] planted error") && said.contains("more not looked at"),
+        "{said}"
+    );
+}
+
+/// A turn whose deadline is near does not wait past it for an edit's errors.
+#[tokio::test]
+async fn a_turn_near_its_deadline_waits_for_no_report() {
+    let r = rig(
+        edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
+        slow(15_000),
+        quick,
+    );
+    let sid = session(&r.core, None);
+    let at = std::time::Instant::now() + Duration::from_secs(12);
+    crate::turn::clock_step::set_helper_deadline(&sid, at);
+    let t0 = std::time::Instant::now();
+    turn(&r.core, &sid, "edit").await;
+    assert!(t0.elapsed() < Duration::from_secs(9), "{:?}", t0.elapsed());
+}
+
 /// The wait at a turn's end is a stop's to end: the turn ends then, and is not sent on (issue 162).
 #[tokio::test]
 async fn a_stop_ends_the_wait_for_an_edits_errors() {

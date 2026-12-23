@@ -27,8 +27,8 @@ use super::{refs_group, Board, LATE_WITHIN};
 pub(super) const LOOKED: usize = 16;
 /// The most names it follows.
 const NAMES: usize = 6;
-/// The longest a look takes, its server's first answers after a change included.
-const WITHIN: Duration = Duration::from_secs(60);
+/// The longest a look takes in milliseconds, its server's first answers after a change included; what it has by then it says.
+pub(super) const WITHIN_MS: u64 = 60_000;
 /// The most files with errors it names.
 const NAMED: usize = 6;
 
@@ -261,17 +261,69 @@ impl Board {
         unified: String,
         r: Readable,
     ) -> Option<Broke> {
-        tokio::time::timeout(WITHIN, self.broke_now(&path, &unified, &r))
-            .await
-            .ok()?
+        let within = self.look_ms.load(std::sync::atomic::Ordering::SeqCst);
+        let until = tokio::time::Instant::now() + Duration::from_millis(within);
+        let (at, mut out, all) =
+            tokio::time::timeout_at(until, self.broke_where(&path, &unified, &r))
+                .await
+                .ok()??;
+        let last = all.len().min(LOOKED);
+        for (n, p) in all.into_iter().take(LOOKED).enumerate() {
+            match tokio::time::timeout_at(until, self.errors_there(&at, &p, &r)).await {
+                Ok(Some(found)) => {
+                    out.looked += 1;
+                    out.files.extend(found);
+                }
+                Ok(None) => out.more += 1,
+                // What was found stays found; the rest is said to be unread.
+                Err(_) => {
+                    out.more += last - n;
+                    break;
+                }
+            }
+        }
+        (out.looked > 0).then_some(out)
     }
 
-    async fn broke_now(
+    /// The errors of one file that says a changed name: none where the server could not be asked or did not answer for it as it
+    /// is, and an empty answer where it has none.
+    async fn errors_there(
+        self: &Arc<Self>,
+        at: &super::mirror::Asked,
+        p: &Path,
+        r: &Readable,
+    ) -> Option<Option<(PathBuf, usize, String)>> {
+        let theirs = at.view.theirs(p).await?;
+        let bound = self.request_timeout();
+        let asked = at.live.client.diagnostics(&theirs, bound);
+        let mut d = self
+            .call_within(&at.live, "textDocument/diagnostic", bound, asked)
+            .await
+            .ok()?;
+        self.parted(&at.live, &at.view, &theirs, &mut d).await;
+        if d.freshness == theseus_lsp::Freshness::Stale {
+            return None;
+        }
+        let Some(e) = d.errors().next().cloned() else {
+            return Some(None);
+        };
+        let text = r.lines(p).await.unwrap_or_default();
+        let code = e.code_text().map(|c| format!(" [{c}]")).unwrap_or_default();
+        let line = format!(
+            "{}{code} {}",
+            super::tools::place(p, &e.range, &text),
+            e.message
+        );
+        Some(Some((p.to_path_buf(), d.errors().count(), line)))
+    }
+
+    /// Which names the edit changed, and the files that say one, the likeliest to break first.
+    async fn broke_where(
         self: &Arc<Self>,
         path: &Path,
         unified: &str,
         r: &Readable,
-    ) -> Option<Broke> {
+    ) -> Option<(super::mirror::Asked, Broke, Vec<PathBuf>)> {
         let entry = self.serves(path).ok()?.entry;
         // The edit's own report connects, or decides not to: a look never does.
         let live = loop {
@@ -311,46 +363,13 @@ impl Board {
         .await
         .ok()?;
         let all = holders(hits, path);
-        let mut out = Broke {
+        let out = Broke {
             names,
             more: all.len().saturating_sub(LOOKED),
             cut,
             ..Broke::default()
         };
-        for p in all.into_iter().take(LOOKED) {
-            let Some(theirs) = at.view.theirs(&p).await else {
-                out.more += 1;
-                continue;
-            };
-            let bound = self.request_timeout();
-            let asked = at.live.client.diagnostics(&theirs, bound);
-            let got = self
-                .call_within(&at.live, "textDocument/diagnostic", bound, asked)
-                .await;
-            let Ok(mut d) = got else {
-                out.more += 1;
-                continue;
-            };
-            self.parted(&at.live, &at.view, &theirs, &mut d).await;
-            if d.freshness == theseus_lsp::Freshness::Stale {
-                out.more += 1;
-                continue;
-            }
-            out.looked += 1;
-            let first = d.errors().next().cloned();
-            if let Some(e) = first {
-                let n = d.errors().count();
-                let text = r.lines(&p).await.unwrap_or_default();
-                let code = e.code_text().map(|c| format!(" [{c}]")).unwrap_or_default();
-                let line = format!(
-                    "{}{code} {}",
-                    super::tools::place(&p, &e.range, &text),
-                    e.message
-                );
-                out.files.push((p, n, line));
-            }
-        }
-        (out.looked > 0).then_some(out)
+        Some((at, out, all))
     }
 }
 

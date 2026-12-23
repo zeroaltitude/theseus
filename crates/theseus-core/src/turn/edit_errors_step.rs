@@ -18,6 +18,9 @@ pub const EDIT_ERRORS_AUTHOR: &str = "harness:edit_errors";
 /// How long the wait goes on between two looks for a stop.
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
+/// What a turn with a deadline keeps for the loop that would repair them.
+const LAST_LOOP: Duration = Duration::from_secs(15);
+
 /// The most files it names.
 const NAMED: usize = 4;
 
@@ -64,6 +67,12 @@ impl TurnRunner {
         if wait.is_zero() || !board.unsaid(sid) || !self.may_continue(t)? {
             return Ok(false);
         }
+        // Never past the turn's own deadline: its last words are said by then, and there is no loop left to be told in.
+        let left_of_turn = || crate::turn::clock_step::left_in_force(sid);
+        let wait = left_of_turn().map_or(wait, |l| wait.min(l.saturating_sub(LAST_LOOP)));
+        if wait.is_zero() {
+            return Ok(false);
+        }
         // One wait a turn, whatever it finds.
         t.edit_errors_told = true;
         let until = tokio::time::Instant::now() + wait;
@@ -78,7 +87,8 @@ impl TurnRunner {
                 break found;
             }
         };
-        if errors.is_empty() || !self.may_continue(t)? {
+        let over = left_of_turn().is_some_and(|l| l < LAST_LOOP);
+        if errors.is_empty() || over || !self.may_continue(t)? {
             return Ok(false);
         }
         let node = Node::relayed(
