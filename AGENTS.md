@@ -62,7 +62,7 @@ One line each; a crate's key modules and its readers are in its own `AGENTS.md`.
 - `theseus-memory`: recall's science as pure logic: filters, FSRS-6 retention, spreading activation.
 - `theseus-aws-guard`: the AWS guardrails, one list with two enforcers.
 - `theseus-google`, `theseus-lsp`, `theseus-voice`: the Google Workspace client, the LSP client, the voice engine.
-- `theseus-lspd`: the language-server broker, a service of its own that the daemon connects to and never starts (`docs/lsp-service.md`).
+- `theseus-lspd`: the language-server broker, a service of its own that the daemon connects to and never starts, and `theseus lsp setup`, which sets it up (`docs/lsp-service.md`).
 
 No crate is reserved today; one merged ahead of its reader says so with `reserved_for` in its manifest.
 

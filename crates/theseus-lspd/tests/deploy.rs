@@ -68,54 +68,6 @@ fn every_example_config_is_read() {
     assert_eq!(names, ["py-theseus", "rust-theseus", "ts-theseus"]);
 }
 
-/// The hub's example (issue 144): read as the hub reads it; its rust-analyzer runs no build script and no macro; it serves
-/// the projects folder and never the keys or Theseus's state.
-#[test]
-fn the_hub_example_is_read_and_runs_no_build_script() {
-    let home = tempfile::tempdir().unwrap();
-    let h = home.path().canonicalize().unwrap();
-    for p in ["projects/game", ".theseus", ".ssh"] {
-        std::fs::create_dir_all(h.join(p)).unwrap();
-    }
-    let var = |name: &str| match name {
-        "HOME" => Some(h.display().to_string()),
-        "XDG_RUNTIME_DIR" => Some("/run/user/1000".to_string()),
-        _ => None,
-    };
-    let c = theseus_lspd::hub::HubConfig::load(&deploy().join("hub/hub.toml"), &var).unwrap();
-    assert_eq!(
-        c.socket,
-        PathBuf::from("/run/user/1000/theseus-lsp/hub.sock")
-    );
-    assert_eq!(c.serves, [h.join("projects")]);
-    assert_eq!(c.launch, theseus_lspd::hub::Launch::Systemd);
-    let langs: Vec<&String> = c.languages.keys().collect();
-    assert_eq!(langs, ["python", "rust", "typescript"]);
-    let sum: u64 = c.languages.values().map(|l| l.memory_max_mib).sum();
-    assert!(
-        sum <= c.memory_budget_mib,
-        "all three fit the budget at once"
-    );
-    assert!(c.refuses("rust", &h.join("projects/game")).is_none());
-    for p in [".theseus", ".ssh"] {
-        assert!(c.refuses("rust", &h.join(p)).is_some(), "{p}");
-    }
-    let unit = std::fs::read_to_string(deploy().join("theseus-lsp-hub.service")).unwrap();
-    assert!(
-        unit.contains("--hub --config %h/.config/theseus-lsp/hub.toml"),
-        "{unit}"
-    );
-    // Its walls are enforced: a user manager skips InaccessiblePaths without a user namespace (issue 145).
-    assert!(
-        unit.lines().any(|l| l.trim() == "PrivateUsers=yes") && unit.contains("InaccessiblePaths="),
-        "{unit}"
-    );
-    // Each broker sees the binary the example names, and never the keys.
-    let hidden = c.hidden_for("rust");
-    assert!(!hidden.iter().any(|h| c.lspd.starts_with(h)), "{hidden:?}");
-    assert!(hidden.iter().any(|h| h.ends_with(".ssh")), "{hidden:?}");
-}
-
 /// Git in `dir`, with none of the operator's own configuration.
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

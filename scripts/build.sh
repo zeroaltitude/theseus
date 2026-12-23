@@ -29,8 +29,9 @@
 #
 # theseus-sim is built for the size check and the benches, which run the copy in target/, and is not installed
 # (theseus-rwpbg.5): an install copies the four `--installed` prints, and a bench tool is run from its target dir.
-# theseus-lspd, the language-server broker (issue 143), is a service of its own: an operator copies it once to a stable
-# place (docs/lsp-service.md), never beside theseusd, whose folder every install replaces.
+# theseus-lspd, the language-server broker (issue 143), is not one of the four either: scripts/setup.sh and a self install put it
+# beside them where the folder is the person's own, for `theseus lsp setup` (issue 161), which copies it to a stable place for the
+# services to run (docs/lsp-service.md). The root helper installs exactly the four.
 #
 # After the build: the size check (`theseus-sim bench size --check`) on what was just built, below.
 #

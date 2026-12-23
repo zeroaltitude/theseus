@@ -21,7 +21,7 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   changes it only at its join.
 - `src/cmd.rs`: one function per subcommand, and `output()`. `ask --attach FILE` sends a text file's text and any
   other file's bytes, up to 32 MiB, for the daemon to keep and read (an image, a PDF; theseus-c9l6). `tui` connects nothing: it execs `theseus-tui`, found
-  beside this binary or else on PATH, with `--socket` first and the arguments after it (step 10f).
+  beside this binary or else on PATH, with `--socket` first and the arguments after it (step 10f). `lsp` and `init` do the same with `theseus-lspd` and `theseusd` (`become_program`).
 - `src/attach.rs` (theseus-vjzt, phase 2): `attachment_for` and `MAX_ATTACH_BYTES`, moved out of `cmd.rs` so the terminal UI shares them (`attachment_labeled` takes the word its errors use: `--attach`, or the chat's `@image`). Test: `attach_sends_a_text_files_text_and_lists_anything_else`, moved with it.
 - `src/help_cmd.rs`: `theseus help` is the everyday screen (the commands that are not hidden, in their `display_order`: ask chat tui history watch status tasks answer stop agenda digest remind routine wake project thread places profile health), `theseus help all` lists every command one line each (clap's tree with `hide` ignored: everyday first, then the rest), and `theseus help COMMAND` is a command's page. Every other command is `#[command(hide = true)]` in `main.rs`: it parses, runs and has its `--help`. A new command is hidden unless it is everyday, and `help_cmd`'s tests fail a screen that drifts. Goldens: `tests/help.rs` (`tests/golden/help*.txt`).
 - `src/work.rs` (theseus-hkx30, theseus-6kgp8): the work board's lines, the old `theseus work` is

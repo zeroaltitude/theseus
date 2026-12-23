@@ -257,6 +257,67 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
     assert!(said.contains("nothing to take away"), "{said}");
 }
 
+/// The hub's settings as the setup writes them (issues 144, 161): read as the hub reads them; its rust-analyzer runs no build script and no macro; it serves
+/// the projects folder and never the keys or Theseus's state.
+#[test]
+fn the_hub_example_is_read_and_runs_no_build_script() {
+    let r = Rig::with_python();
+    let ra = "home/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/bin/rust-analyzer";
+    r.program(ra, "#!/bin/sh\n");
+    r.program(
+        "home/.nvm/versions/node/v24.18.0/bin/node",
+        "#!/bin/sh\necho v24.18.0\n",
+    );
+    let ts = "home/.local/share/theseus-lsp/typescript/node_modules";
+    r.program(&format!("{ts}/typescript/bin/tsc"), "#!/bin/sh\n");
+    r.file(
+        &format!("{ts}/typescript/package.json"),
+        r#"{"name":"typescript","version":"7.1.2"}"#,
+    );
+    std::fs::create_dir_all(r.at(&format!("{ts}/.bin"))).unwrap();
+    std::os::unix::fs::symlink("../typescript/bin/tsc", r.at(&format!("{ts}/.bin/tsc"))).unwrap();
+    let (code, said) = r.run(&["setup", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    let h = r.at("home");
+    for p in ["projects/game", ".theseus", ".ssh"] {
+        std::fs::create_dir_all(h.join(p)).unwrap();
+    }
+    let var = |name: &str| match name {
+        "HOME" => Some(h.display().to_string()),
+        "XDG_RUNTIME_DIR" => Some("/run/user/1000".to_string()),
+        _ => None,
+    };
+    let c = theseus_lspd::hub::HubConfig::load(&r.at(HUB), &var).unwrap();
+    assert_eq!(
+        c.socket,
+        PathBuf::from("/run/user/1000/theseus-lsp/hub.sock")
+    );
+    assert_eq!(c.serves, [h.join("projects")]);
+    assert_eq!(c.launch, theseus_lspd::hub::Launch::Systemd);
+    let langs: Vec<&String> = c.languages.keys().collect();
+    assert_eq!(langs, ["python", "rust", "typescript"]);
+    let most = c.languages.values().map(|l| l.memory_max_mib).max();
+    assert!(most <= Some(c.memory_budget_mib), "each fits the budget");
+    assert!(c.refuses("rust", &h.join("projects/game")).is_none());
+    for p in [".theseus", ".ssh"] {
+        assert!(c.refuses("rust", &h.join(p)).is_some(), "{p}");
+    }
+    let unit = std::fs::read_to_string(r.at("home/.config/systemd/user").join(UNIT)).unwrap();
+    assert!(
+        unit.contains("--hub --config %h/.config/theseus-lsp/hub.toml"),
+        "{unit}"
+    );
+    // Its walls are enforced: a user manager skips InaccessiblePaths without a user namespace (issue 145).
+    assert!(
+        unit.lines().any(|l| l.trim() == "PrivateUsers=yes") && unit.contains("InaccessiblePaths="),
+        "{unit}"
+    );
+    // Each broker sees the binary the example names, and never the keys.
+    let hidden = c.hidden_for("rust");
+    assert!(!hidden.iter().any(|h| c.lspd.starts_with(h)), "{hidden:?}");
+    assert!(hidden.iter().any(|h| h.ends_with(".ssh")), "{hidden:?}");
+}
+
 /// Nothing to set up with, no manager to run it, root's or a job's shell: said, and nothing written.
 #[test]
 fn where_it_cannot_be_set_up_it_says_why_and_writes_nothing() {

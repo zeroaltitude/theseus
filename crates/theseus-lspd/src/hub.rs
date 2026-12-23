@@ -768,7 +768,7 @@ impl Hub {
     }
 
     /// Its file, read again because it changed (issue 161): what is asked next goes by it. A running server stays as it was
-    /// started, but one of a language or a folder that is no longer served is stopped. Where the hub is reached and how it
+    /// started, but one of a language or a folder that is no longer served is stopped, and all are when `never` has grown. Where the hub is reached and how it
     /// starts its brokers stay as they were until it is started again. A file that does not read changes nothing.
     async fn read_again(&self) {
         let old = self.cfg();
@@ -797,9 +797,15 @@ impl Hub {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = new.clone();
         let names: Vec<&str> = new.languages.keys().map(String::as_str).collect();
         eprintln!("theseus-lspd hub: its file changed: {}", names.join(", "));
+        // What a unit may see is fixed at its start: where more is hidden now, none that sees it goes on.
+        let hides_more = new.never.iter().any(|n| !old.never.contains(n));
         let gone: Vec<(String, String)> = (self.brokers().values())
             .filter_map(|b| {
-                let why = new.admit(&b.info.language, &b.info.root).err()?;
+                let why = match new.admit(&b.info.language, &b.info.root) {
+                    Err(why) => why,
+                    Ok(_) if hides_more => "a folder is not to be seen any more".into(),
+                    Ok(_) => return None,
+                };
                 Some((b.info.name.clone(), why))
             })
             .collect();

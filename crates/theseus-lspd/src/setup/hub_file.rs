@@ -81,8 +81,8 @@ pub fn text(m: &Machine, folders: &[PathBuf], servers: &[Server]) -> String {
     let serves: Vec<String> = folders.iter().map(|f| path(m, f)).collect();
     let mut out = format!(
         "# The language servers Theseus asks about your code, one for each project, started at the first question about it.\n\
-         # Written by `theseus lsp setup`: run that again to add a language or a folder. Or change this file (every key is in\n\
-         # docs/lsp-service.md), then: systemctl --user restart theseus-lsp-hub\n\
+         # Written by `theseus lsp setup`: run that again to add a language or a folder. Or change this file (docs/lsp-service.md\n\
+         # has every key): the hub goes by a change within half a minute, and the file is then yours, never written again.\n\
          serves = [{}]   # the folders whose projects get one; never keys, Theseus's own state or system folders\n\
          memory_budget_mib = {}   # all of them together; past it, the one idle longest is stopped\n\
          idle_secs = 1800   # one that nobody asks for this long is stopped\n\

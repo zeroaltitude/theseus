@@ -306,6 +306,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   still going first, then the newest, the newest 50 with a count of the rest.
 - **`herdr`**: the herdr terminal workspace manager: `herdr sync` gives each session that needs you or is working a
   pane; `herdr up`, `answer`, `main`, `setup`. See [herdr.md](herdr.md).
+- **`lsp`**: language servers, for questions about your code: `lsp setup` finds the ones on this machine, shows what it would set up,
+  sized to its memory, and does it on your yes; `--remove` takes it away; `lsp update` brings their program up to this Theseus's.
+  Runs `theseus-lspd`. See [lsp-service.md](lsp-service.md).
 - **`rex`**: Rex, the terminal multiplexer: `rex setup` prints Theseus's `[rex]` settings and Rex's init.lua keys to
   paste; `--config INIT_LUA` lists what it lacks. It reads only. The watch and the `rex_*` tools are the daemon's.
   See [rex.md](rex.md).

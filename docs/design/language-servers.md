@@ -258,6 +258,23 @@ until it restarts, as an absence is.
   lists it, one connected to first. It was asked of the hub as a workspace of its own, which refused it, and the call
   failed. With no known project that lists it, the call says so and the hub is not asked.
 
+## On anyone's machine: `theseus lsp setup` (issue 161)
+
+Until build 282 the hub was set up by hand, from a page of commands and an example with one machine's paths. What was decided:
+
+- **The broker's program does it**, and `theseus lsp` execs it: the code that checks the settings before they are written is the code that will
+  read them, and the CLI stays a thin client. (Linked into the CLI, the broker cost it 2.6 MB; the size check allows 1.)
+- **It writes plain settings files and keeps a list of what it wrote** (`sha256sum`'s form). A file is its own only while it is on the list and as
+  written; everything else is the person's. No marker in a file, since a copy of a marked file would be marked.
+- **Theseus's settings file is not written.** The `[lsp]` lines go in the state folder and are read where the settings say nothing, so there is
+  nothing to merge, and a scratch daemon with another state folder never finds the machine's hub. That folder, the services' settings and their
+  program are on the floor: a command in them runs outside a job's walls.
+- **The hub follows its file and its program without a restart**, because a restart stops every warm server, and because Theseus remembers an absent
+  hub until it restarts itself. Where a rule gets stricter (a folder no longer served, `never` grown), the servers under the old one are stopped.
+- **The root helper still installs four programs.** A fifth would be refused by every helper that is installed already.
+- **A language is an entry in the hub's file**, and Theseus learns its extensions and root files from what the hub writes beside its socket: one place to
+  write, no restart, and the daemon has no table of the world's languages.
+
 ## What the end of confinement means
 
 Theseus used to start servers under its light mask, with a memory cap, in a cgroup, and for a self build in the builder's

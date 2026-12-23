@@ -1440,10 +1440,10 @@ fn own_file_first_start(core: &Core) {
 /// own file's first start passes the store's barrier) would hold a fresh
 /// daemon's first message out of routing.
 fn serving_begins(core: &Arc<Core>, serving: u64) {
-    language_servers_program(&core.cfg.state_dir());
     tracing::info!(serving_ms = serving / 1000, "serving");
     core.warm_ladder();
     core.announce_serving(serving);
+    language_servers_program(&core.cfg.state_dir());
 }
 
 /// What runs once the socket answers: the kernel's startup report and the
