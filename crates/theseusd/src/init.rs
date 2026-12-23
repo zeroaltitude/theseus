@@ -18,6 +18,7 @@
 //!    binding does, and every `env:` or `file:` secret is read; what is missing is said with how to fix it. Then the
 //!    user service is offered (`theseusd install --user --apply`, which writes the unit and starts nothing), installed
 //!    only on a yes (`--install`, or yes at the question).
+//! 7. **Language servers** are offered in one sentence (issue 161): `theseus lsp setup` does the rest.
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -493,6 +494,29 @@ fn offer_service(
     Ok(true)
 }
 
+/// Offer the language servers in one sentence (issue 161): on a yes `theseus-lspd setup`, beside this program, asks the rest
+/// itself. What comes of it is its own to say, and changes nothing of this setup.
+fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
+    let program = std::env::current_exe()?.with_file_name("theseus-lspd");
+    let yes = program.is_file()
+        && ask
+            .line("Code questions are better with language servers. Set them up now (`theseus lsp setup`)? [y/N]")?
+            .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
+    if !yes {
+        ask.say("Code questions are better with language servers: `theseus lsp setup` sets them up, whenever you like.");
+        return Ok(());
+    }
+    let done = std::process::Command::new(&program)
+        .arg("setup")
+        .env("THESEUS_STATE_DIR", dir)
+        .env("THESEUS_CONFIG", dir.join("theseus.toml"))
+        .status();
+    if let Err(e) = done {
+        ask.say(&format!("{} did not run: {e}", program.display()));
+    }
+    Ok(())
+}
+
 /// The whole setup. Returns the exit status: 0 written and checked, 2 stopped before writing.
 pub fn run(args: &InitArgs, ask: &mut dyn Ask) -> Result<i32> {
     let home = theseus_core::config::expand_home("~/.theseus");
@@ -569,10 +593,9 @@ pub fn run(args: &InitArgs, ask: &mut dyn Ask) -> Result<i32> {
     for l in &c.missing {
         ask.say(&format!("  missing: {l}"));
     }
-    if !offer_service(args, ask, &config, default_dir)? {
-        return Ok(3);
-    }
-    Ok(0)
+    let installed = offer_service(args, ask, &config, default_dir)?;
+    offer_language_servers(ask, &dir)?;
+    Ok(if installed { 0 } else { 3 })
 }
 
 #[cfg(test)]

@@ -1914,25 +1914,46 @@ pub async fn shutdown(conn: &mut Conn, json: bool) -> Result<()> {
 /// The setup needs the Discord gateway, which the daemon's binary carries and this thin client does not. Returns
 /// only when the exec fails, saying where it looked.
 pub fn init(args: &[String]) -> Result<()> {
+    become_program(
+        "theseusd",
+        std::iter::once("init".to_string()).chain(args.iter().cloned()),
+        "Install Theseus first (scripts/setup.sh from a checkout), then run `theseus init` again",
+    )
+}
+
+/// `theseus lsp` (issue 161): become `theseus-lspd`, the language-server broker, whose own program sets it up. Returns only
+/// when the exec fails.
+pub fn lsp(args: &[String]) -> Result<()> {
+    let help = args.is_empty().then(|| "--help".to_string());
+    become_program(
+        "theseus-lspd",
+        help.into_iter().chain(args.iter().cloned()),
+        "scripts/setup.sh from a checkout installs it",
+    )
+}
+
+/// Become the program `name` with `args`: found beside this binary, then on PATH, then where `scripts/setup.sh` puts it
+/// (a root-owned install has its own folder, which does not hold every program).
+fn become_program(name: &str, args: impl Iterator<Item = String>, missing: &str) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
 
-    const DAEMON: &str = "theseusd";
-    let here = std::env::current_exe().map(|exe| exe.with_file_name(DAEMON));
-    let beside = here.as_ref().ok().filter(|p| {
+    let runs = |p: &std::path::PathBuf| {
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    });
-    let program = beside.cloned().unwrap_or_else(|| DAEMON.into());
-    let err = std::process::Command::new(&program)
-        .arg("init")
-        .args(args)
-        .exec();
-    if beside.is_none() && err.kind() == io::ErrorKind::NotFound {
-        anyhow::bail!(
-            "{DAEMON} is not installed: not beside this binary, and not on PATH. Install Theseus first              (scripts/setup.sh from a checkout), then run `theseus init` again"
-        );
+    };
+    let beside = std::env::current_exe().map(|exe| exe.with_file_name(name));
+    let mut cmds = vec![beside.ok().filter(runs).unwrap_or_else(|| name.into())];
+    if let Some(h) = std::env::var_os("HOME") {
+        cmds.push(std::path::Path::new(&h).join(".local/bin").join(name));
     }
-    Err(err).with_context(|| format!("running {} init", program.display()))
+    let args: Vec<String> = args.collect();
+    for program in cmds {
+        let err = std::process::Command::new(&program).args(&args).exec();
+        if err.kind() != io::ErrorKind::NotFound {
+            return Err(err).with_context(|| format!("running {}", program.display()));
+        }
+    }
+    anyhow::bail!("{name} is not installed: not beside this binary, and not on PATH. {missing}")
 }
 
 /// `theseus tui` (theseus-7yx, step 10f): become `theseus-tui`, the way git

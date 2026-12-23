@@ -386,6 +386,8 @@ pub struct ToolRuntime {
     pub mcp: Arc<crate::mcp::McpCatalog>,
     /// The sessions' terminals (`term.*`, theseus-n88g.4).
     pub terms: Arc<crate::term::Terms>,
+    /// Health's word where nobody has said anything of language servers, looked for once (issue 161).
+    pub lsp_offer: std::sync::OnceLock<Option<String>>,
     /// The language-server board (L2), when `[lsp]` is on.
     pub lsp: Option<Arc<crate::lsp::Board>>,
     /// Proposed extensions (M7 43a): where they are frozen, and the board
@@ -664,6 +666,7 @@ impl ToolRuntime {
             admission: crate::turn::admission::Admission::new(8, Duration::from_secs(600)),
             mcp: Default::default(),
             terms: Arc::new(crate::term::Terms::new(Vec::new())),
+            lsp_offer: Default::default(),
             lsp: None,
             judge: Default::default(),
             history: Default::default(),
@@ -2153,7 +2156,10 @@ pub fn build_runtime(
     // directory from anyone (theseus-0h9f3, the owner's word of
     // 2026-11-11 11:34).
     let state = state_dir_in_use(cfg);
-    let (roots, floor_paths) = guarded_paths(cfg);
+    let (roots, mut floor_paths) = guarded_paths(cfg);
+    // The language servers' own settings and program (issue 161): beside the keel's list, which has no say in them.
+    let servers = crate::lsp::own::floor(&state);
+    floor_paths.extend(servers.iter().cloned());
     // Proposed extensions are frozen beside the store (M7 43a).
     let extend = Arc::new(crate::extend::Extensions::new(
         state.join("extensions"),
@@ -2363,7 +2369,7 @@ pub fn build_runtime(
             aws: cfg.policy.aws.clone(),
             confirmer: crate::turn::OPERATOR.into(),
             floor_paths: floor_paths.clone(),
-            own_text: own_text_paths(cfg),
+            own_text: own_text_paths(cfg).into_iter().chain(servers).collect(),
             keys: crate::policy::keys::given(cfg),
             prompt: prompt_floor::PromptFloor::of(cfg, &state),
             private_addresses: cfg.policy.private_addresses,
@@ -2441,6 +2447,7 @@ pub fn build_runtime(
         ),
         mcp: Default::default(),
         terms,
+        lsp_offer: Default::default(),
         lsp,
         extend,
         judge: Default::default(),

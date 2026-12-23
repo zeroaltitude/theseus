@@ -16,10 +16,10 @@
 //! when the server does, with an error, so its service manager starts the two again together. It holds no secret and
 //! opens nothing but its socket, which only its own user may use.
 
-pub mod cli;
 pub mod config;
 pub mod hub;
 pub mod packages;
+pub mod setup;
 pub mod state;
 pub mod view;
 pub mod watch;

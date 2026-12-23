@@ -131,6 +131,12 @@ impl Core {
             terminals_left: self.tools.terms.left_info(),
             mcp_server: self.mcp_server.health(self.cfg.mcp_server.enabled),
             lsp: self.tools.lsp.as_ref().map(|b| b.health()),
+            lsp_offer: (self.cfg.lsp_unsaid)
+                .then(|| {
+                    let of = || crate::lsp::own::offer(self.cfg.tools.projects_dir.as_deref());
+                    self.tools.lsp_offer.get_or_init(of).clone()
+                })
+                .flatten(),
             memory: self.runner.memory.on().then(|| self.memory_health()),
             day_spend: Some(super::budgets::day_ceiling(&self.kernel))
                 .filter(|d| d.past || d.reached),

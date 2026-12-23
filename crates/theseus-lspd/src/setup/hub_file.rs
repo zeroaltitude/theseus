@@ -131,7 +131,7 @@ pub fn said(m: &Machine, text: &str) -> Result<Said> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use theseus_lspd::hub::HubConfig;
+    use crate::hub::HubConfig;
 
     fn machine() -> Machine {
         Machine {

@@ -1,5 +1,6 @@
 //! What is on this machine (issue 161): the language servers a person has, where their projects may be, and how much
-//! memory there is. Everything is looked for; nothing is run but a server's or Node's own `--version`.
+//! memory there is. Everything is looked for and nothing is run, but for one question after the person's yes: how old their
+//! Node is ([`old_node`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -57,7 +58,7 @@ impl Machine {
             .filter(|h| h.is_absolute())
             .ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
         let path = std::env::var_os("PATH").unwrap_or_default();
-        let total = theseus_lspd::config::memory_mib(Path::new("/proc/meminfo"), "MemTotal");
+        let total = crate::config::memory_mib(Path::new("/proc/meminfo"), "MemTotal");
         Ok(Self {
             rustup: var("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup")),
             path: std::env::split_paths(&path)
@@ -158,17 +159,16 @@ impl Machine {
     }
 
     fn python(&self) -> Server {
-        let at = (self.all("ty", &[".local/bin", ".cargo/bin"]).into_iter())
-            .find(|p| version(p, &[]).is_some_and(|v| v.starts_with("ty ")));
+        const PLACES: [&str; 2] = [".local/bin", ".cargo/bin"];
         Server {
             key: "python",
             language: "Python",
             program: "ty",
-            get: match self.all("uv", &[".local/bin", ".cargo/bin"]).is_empty() {
-                true => "pipx install ty   (or uv tool install ty)".into(),
+            get: match self.all("uv", &PLACES).is_empty() {
+                true => "pipx install ty   (or: uv tool install ty)".into(),
                 false => "uv tool install ty".into(),
             },
-            at,
+            at: self.all("ty", &PLACES).into_iter().next(),
             path: Vec::new(),
             note: None,
         }
@@ -177,43 +177,42 @@ impl Machine {
     /// TypeScript's own server, which is `tsc` from version 7 on, and a Node that runs it.
     fn typescript(&self) -> Server {
         const OWN: &str = ".local/share/theseus-lsp/typescript/node_modules/.bin";
-        let mut note = None;
         let node = self.node();
-        let mut at = None;
-        if let Some(n) = &node {
-            for p in self.all("tsc", &[OWN]) {
-                let v = version(&p, std::slice::from_ref(n)).unwrap_or_default();
-                match major(&v) {
-                    Some(m) if m >= TSC => {
-                        at = Some(p);
-                        break;
-                    }
-                    Some(m) => {
-                        note = Some(format!(
-                            "{} is TypeScript {m}, and {TSC} is the first that is a server",
-                            self.short(&p)
-                        ));
-                    }
-                    None => {}
+        let (mut at, mut note) = (None, None);
+        for p in self.all("tsc", &[OWN]) {
+            match package_version(&p) {
+                Some(v) if v >= TSC => at = at.or(Some(p)),
+                Some(v) => {
+                    note = Some(format!(
+                        "{} is TypeScript {v}, and {TSC} is the first that is a server",
+                        self.short(&p)
+                    ));
                 }
+                None => {}
             }
         }
         let npm = "npm install --prefix ~/.local/share/theseus-lsp/typescript typescript@7";
+        let get = match node {
+            Some(_) => npm.into(),
+            None => format!("Node {NODE} or later (https://nodejs.org), then: {npm}"),
+        };
+        if let (Some(p), None) = (&at, &node) {
+            note = Some(format!("{} needs a Node to run it", self.short(p)));
+            at = None;
+        }
         Server {
             key: "typescript",
             language: "TypeScript",
             program: "tsc",
-            get: match node {
-                Some(_) => npm.into(),
-                None => format!("Node {NODE} or later (https://nodejs.org), then: {npm}"),
-            },
+            get,
             note: note.filter(|_| at.is_none()),
             at,
             path: node.into_iter().collect(),
         }
     }
 
-    /// The folder of the first Node that is new enough: on `PATH`, else the newest nvm has.
+    /// The folder of the Node that will run TypeScript's server: the first on `PATH`, but one a version manager keeps, whose
+    /// path says how new it is, before one that is too old by its path or says nothing.
     fn node(&self) -> Option<PathBuf> {
         let mut nvm: Vec<PathBuf> = std::fs::read_dir(self.home.join(".nvm/versions/node"))
             .into_iter()
@@ -222,22 +221,15 @@ impl Machine {
             .map(|e| e.path().join("bin/node"))
             .filter(|p| runs(p))
             .collect();
-        nvm.sort_by_key(|p| {
-            std::cmp::Reverse(
-                p.iter()
-                    .nth_back(2)
-                    .and_then(|v| major(&v.to_string_lossy())),
-            )
-        });
-        self.all("node", &[])
-            .into_iter()
-            .chain(nvm)
-            .find(|p| {
-                version(p, &[])
-                    .and_then(|v| major(&v))
-                    .is_some_and(|m| m >= NODE)
-            })
-            .and_then(|p| p.parent().map(Path::to_path_buf))
+        nvm.sort_by_key(|p| std::cmp::Reverse(named_version(p)));
+        let all: Vec<PathBuf> = self.all("node", &[]).into_iter().chain(nvm).collect();
+        let new = |p: &&PathBuf| named_version(p).is_some_and(|v| v >= NODE);
+        let known = all.iter().find(new);
+        let first = all.iter().find(|p| named_version(p).is_none());
+        known
+            .or(first)
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
     }
 
     /// The hub's memory for this machine.
@@ -296,42 +288,63 @@ pub fn runs(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The first number of a version: 24 of `v24.18.0`, 7 of `Version 7.1.2`.
+/// The first number of a version: 24 of `v24.18.0`, 7 of `7.1.2`.
 fn major(v: &str) -> Option<u32> {
-    let from = v.find(|c: char| c.is_ascii_digit())?;
-    let v = &v[from..];
+    let v = v.strip_prefix('v').unwrap_or(v);
     let to = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
     v[..to].parse().ok()
 }
 
-/// What `program --version` says first, with `first` before its `PATH`; none when it fails, or says nothing in time.
-pub fn version(program: &Path, first: &[PathBuf]) -> Option<String> {
-    let mut cmd = Command::new(program);
-    cmd.arg("--version")
+/// The version in the path of a program a version manager keeps (`.../v24.18.0/bin/node`).
+fn named_version(p: &Path) -> Option<u32> {
+    p.iter()
+        .filter_map(|c| c.to_str())
+        .filter(|c| {
+            c.starts_with(|c: char| c == 'v' || c.is_ascii_digit()) && c.matches('.').count() == 2
+        })
+        .filter_map(major)
+        .next_back()
+}
+
+/// The version of the npm package the program `p` is of, from that package's own file.
+fn package_version(p: &Path) -> Option<u32> {
+    let at = p.canonicalize().ok()?;
+    let file = at.ancestors().skip(1).take(3).find_map(|d| {
+        let f = d.join("package.json");
+        f.is_file().then_some(f)
+    })?;
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    (v["name"] == "typescript").then(|| major(v["version"].as_str()?))?
+}
+
+/// Why the Node in `dir` will not run TypeScript's server, asked of itself; none when it will.
+pub fn old_node(dir: &Path) -> Option<String> {
+    let node = dir.join("node");
+    let mut child = Command::new(&node)
+        .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if !first.is_empty() {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let all = first.iter().cloned().chain(std::env::split_paths(&path));
-        cmd.env("PATH", std::env::join_paths(all).ok()?);
-    }
-    let mut child = cmd.spawn().ok()?;
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let by = Instant::now() + VERSION_WITHIN;
     while child.try_wait().ok()?.is_none() {
         if Instant::now() > by {
             let _ = child.kill();
             let _ = child.wait();
-            return None;
+            return Some(format!("{} did not say its version", node.display()));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    let out = child
-        .wait_with_output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    Some(text.lines().next()?.trim().to_string())
+    let out = child.wait_with_output().ok()?;
+    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    match major(&said) {
+        Some(v) if v >= NODE => None,
+        _ => Some(format!(
+            "{} is {said}, and {NODE} is the oldest that runs it",
+            node.display()
+        )),
+    }
 }
 
 /// The variables a server's settings may name, for the hub's own reading of a file before it is written.
@@ -431,26 +444,40 @@ mod tests {
         assert!(r.at.unwrap().display().to_string().contains("1.98.1"));
         assert_eq!((r.get.as_str(), r.note), ("", None));
 
-        program(&h.join("bin/ty"), "thank you");
-        assert_eq!(m.python().at, None, "another program of that name");
         program(&h.join(".local/bin/ty"), "ty 0.0.40");
         assert_eq!(m.python().at, Some(h.join(".local/bin/ty")));
 
+        // A TypeScript by its package's own file: 5 is no server, 7 is; and a Node a version manager keeps before one that
+        // says nothing of its age.
+        let package = |at: &Path, v: &str| {
+            program(&at.join("typescript/bin/tsc"), "");
+            std::fs::write(
+                at.join("typescript/package.json"),
+                format!(r#"{{"name":"typescript","version":"{v}"}}"#),
+            )
+            .unwrap();
+            std::fs::create_dir_all(at.join(".bin")).unwrap();
+            std::os::unix::fs::symlink("../typescript/bin/tsc", at.join(".bin/tsc")).unwrap();
+        };
+        assert!(m.typescript().get.starts_with("Node "), "there is none");
+        package(&h.join("old"), "5.9.2");
+        let m = Machine {
+            path: vec![h.join("bin"), h.join("old/.bin")],
+            ..m
+        };
         program(&h.join("bin/node"), "v12.1.0");
-        program(&h.join("bin/tsc"), "Version 5.9.2");
-        assert!(
-            m.typescript().get.starts_with("Node "),
-            "the Node is too old"
-        );
+        let t = m.typescript();
+        assert_eq!((t.at, t.path), (None, vec![h.join("bin")]));
+        assert!(t.note.unwrap().contains("TypeScript 5"));
         program(&h.join(".nvm/versions/node/v9.0.0/bin/node"), "v9.0.0");
         program(&h.join(".nvm/versions/node/v24.18.0/bin/node"), "v24.18.0");
+        let own = h.join(".local/share/theseus-lsp/typescript/node_modules");
+        package(&own, "7.1.2");
         let t = m.typescript();
-        assert_eq!(t.at, None);
-        assert!(t.note.unwrap().contains("TypeScript 5"));
-        let own = h.join(".local/share/theseus-lsp/typescript/node_modules/.bin/tsc");
-        program(&own, "Version 7.1.2");
-        let t = m.typescript();
-        assert_eq!((t.at, t.note), (Some(own), None));
-        assert_eq!(t.path, [h.join(".nvm/versions/node/v24.18.0/bin")]);
+        assert_eq!((t.at, t.note), (Some(own.join(".bin/tsc")), None));
+        let node = h.join(".nvm/versions/node/v24.18.0/bin");
+        assert_eq!(t.path, [node.clone()]);
+        assert_eq!(old_node(&node), None);
+        assert!(old_node(&h.join("bin")).unwrap().contains("v12.1.0"));
     }
 }

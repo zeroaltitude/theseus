@@ -1,6 +1,6 @@
 [package]
 name = "theseus"
-description = "The Theseus CLI: a thin protocol client for shells and pipelines, and its library (client, render), which the TUI shares. The library links the protocol crate only; the program also carries the language-server broker, which `theseus lsp setup` installs as a copy of it."
+description = "The Theseus CLI: a thin protocol client for shells and pipelines, and its library (client, render), which the TUI shares. Links the protocol crate only."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,10 +21,6 @@ path = "src/main.rs"
 
 [dependencies]
 theseus-protocol.workspace = true
-# The language-server broker (issue 161): started under the name `theseus-lspd` this program is it, so every way Theseus is
-# installed brings it. `theseus lsp setup` copies this program to that name, and reads what it writes as the broker would.
-theseus-lspd = { path = "../theseus-lspd" }
-theseus-lsp = { path = "../theseus-lsp" }
 anyhow.workspace = true
 base64.workspace = true
 # An episode's digests (theseus-o73y): the import of Claude Code and Codex sessions.

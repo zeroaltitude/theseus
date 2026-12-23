@@ -60,7 +60,8 @@ case ${XDG_CONFIG_HOME:-} in
 *) CONFIG_HOME=$HOME/.config ;;
 esac
 SHIPPED=(theseusd theseus theseus-tui theseus-sim theseus-index theseus-lspd) # scripts/build.sh --shipped
-INSTALLED=(theseusd theseus theseus-tui theseus-index)          # scripts/build.sh --installed: theseus-sim and theseus-lspd are built, not installed
+INSTALLED=(theseusd theseus theseus-tui theseus-index)          # scripts/build.sh --installed: theseus-sim is built, not installed
+BROKER=theseus-lspd                                             # beside them, for `theseus lsp` (issue 161): not one of the four, and no reason to restart
 DEFAULT_CONFIG_FILE=/etc/theseus/theseus.toml
 DRY=0
 BUILD=1
@@ -489,8 +490,12 @@ for b in "${INSTALLED[@]}"; do
     stop_here 1 "Not set up: $b did not install (above)."
   CHANGED_BINS=$((CHANGED_BINS + 1))
 done
+if ! dry && ! cmp -s "$TARGET/$BROKER" "$PREFIX/$BROKER"; then
+  run install -m 0755 "$TARGET/$BROKER" "$PREFIX/.$BROKER.new" && run mv -f "$PREFIX/.$BROKER.new" "$PREFIX/$BROKER" ||
+    stop_here 1 "Not set up: $BROKER did not install (above)."
+fi
 if dry; then
-  note "each one only if it differs from the build (cmp): a binary that matches is left alone"
+  note "each one only if it differs from the build (cmp): a binary that matches is left alone; $BROKER too"
 elif [ $CHANGED_BINS = 0 ]; then
   ok "all ${#INSTALLED[@]} match the build: nothing to install"
 else
@@ -744,10 +749,13 @@ if [ -z "$h" ]; then
 fi
 printf '%s\n' "$h" | mask | grep -E '^(features:|theseus |startup:|config:|secrets:|sandbox:|index:|discord:)' | cut -c1-240 | sed 's/^/  /'
 say "  unit: $(systemctl --user show "$UNIT" -p ActiveState -p SubState -p MainPID | tr '\n' ' ')"
+# The language servers' program (issue 161), when `theseus lsp setup` put it there and this build's is newer.
+[ "$UNIT_NAME" = theseusd ] && "$PREFIX/$BROKER" update | sed 's/^/  /'
 cli=theseus
 [ -n "$SOCKET_OPT" ] && cli="theseus --socket $SOCKET_OPT"
 say
 say "Done: theseusd runs as the user service $UNIT, from $PREFIX, on $CONFIG."
 say "  talk to it:        $cli ask \"Hello! What can you do?\"   ($cli tui: every session at once)"
+say "  code questions:    theseus lsp setup   (language servers, sized to this machine)"
 say "  the service:       scripts/user-service.sh${UNIT_ARGS[*]:+ ${UNIT_ARGS[*]}} status, logs, or restart (docs/user-service.md)"
 say "  after a git pull:  this same command again: it builds, installs, and restarts what changed"

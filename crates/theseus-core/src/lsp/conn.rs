@@ -225,6 +225,8 @@ impl Board {
         let one = s.trying.clone().lock_owned().await;
         let again = match &*lock(&s.state) {
             State::NotAsked => false,
+            // A hub that has read its settings again since it refused may answer otherwise (issue 161).
+            State::Refused(at, ..) if super::hub::said_since(entry, *at) => false,
             State::Absent(_, line) | State::Refused(_, line, _) => return Err(line.clone()),
             State::Failed { line, again_at, .. } if now_unix_ms() < *again_at => {
                 return Err(line.clone())

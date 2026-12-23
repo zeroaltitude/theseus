@@ -524,6 +524,12 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     cfg.config_copy = copy_path.clone();
     // `~` expanded here; the floor canonicalises it, as it does the other two.
     cfg.config_file = (!in_vault).then(|| theseus_core::config::expand(&source));
+    // What `theseus lsp setup` left in the state folder, where the settings say nothing of language servers (issue 161).
+    let settings = match &start {
+        Start::File(t) | Start::Vault(t) | Start::Copy { text: t, .. } => t,
+    };
+    let in_use = state_dir_in_use(cli.state_dir.as_deref(), &mut cfg.clone());
+    let servers = lsp_of_the_setup(settings, &in_use, &mut cfg);
     if let Some(Cmd::Config { sparse }) = &cli.cmd {
         if *sparse {
             // A note of only what differs (theseus-vwar), cut from the text
@@ -538,6 +544,12 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         let mut text = format!("# source: {source}{}\n", lookup.how());
         if let (Some(p), Start::Vault(note)) = (&copy_path, &start) {
             text.push_str(&format!("# copy: {}\n", copy_line(p, &source, note)));
+        }
+        if let Some(p) = servers {
+            text.push_str(&format!(
+                "# [lsp]: {}, from `theseus lsp setup`\n",
+                p.display()
+            ));
         }
         text.push_str(&toml::to_string_pretty(&cfg)?);
         out(&text)?;
@@ -595,6 +607,8 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     op.hold_token_on(&secrets);
 
     private_dir(&state_dir)?;
+    // There before any job is, so that none can be the one that makes it (`lsp::own`).
+    private_dir(&theseus_core::lsp::own::dir(&state_dir))?;
     // A panic aborts the release build (`panic = "abort"`): its hook first
     // writes what panicked beside the store, which the next start reports
     // (Review 2's consideration 1). Each mode of a state dir has its own file.
@@ -905,6 +919,64 @@ fn exit(core: &Core) -> Exit {
             serde_json::to_string(&r).unwrap_or_default(),
         ),
         None => Exit::Done,
+    }
+}
+
+/// Where `theseus lsp setup` set the language servers up, their program is brought up to this build's (issue 161): `theseus-lspd
+/// update`, beside this program, which asks nothing, stops nothing, and replaces only what the setup wrote. An install that is no
+/// script's (a self install) has no other moment for it.
+fn language_servers_program(state: &Path) {
+    use theseus_core::lsp::own;
+    let Some(program) = std::env::current_exe()
+        .ok()
+        .map(|p| p.with_file_name("theseus-lspd"))
+        .filter(|p| p.is_file() && own::dir(state).join(own::SUMS).is_file())
+    else {
+        return;
+    };
+    let state = state.to_path_buf();
+    tokio::spawn(async move {
+        let mut cmd = tokio::process::Command::new(&program);
+        cmd.arg("update")
+            .env("THESEUS_STATE_DIR", &state)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let child = children::spawn(children::Kind::Owned, || cmd.spawn(), |c| c.id());
+        let out = match child {
+            Ok(c) => c.wait_with_output().await,
+            Err(e) => Err(e),
+        };
+        match out {
+            Ok(o) => {
+                let said = [o.stdout, o.stderr].concat();
+                tracing::info!(said = %String::from_utf8_lossy(&said).trim(), "the language servers' program");
+            }
+            Err(e) => tracing::warn!(error = %e, "the language servers' program was not looked at"),
+        }
+    });
+}
+
+/// `[lsp]` as `theseus lsp setup` left it in the state folder `state`, put into `cfg` where the settings' own text says nothing
+/// of it (issue 161); the file it came from. One that does not read is a warning and no language server, never a failed start.
+fn lsp_of_the_setup(settings: &str, state: &Path, cfg: &mut Config) -> Option<PathBuf> {
+    use theseus_core::lsp::own;
+    if own::said(settings) {
+        return None;
+    }
+    match own::read(state) {
+        Ok(Some(lsp)) => {
+            cfg.lsp = lsp;
+            Some(own::dir(state).join(own::FILE))
+        }
+        Ok(None) => {
+            cfg.lsp_unsaid = true;
+            None
+        }
+        Err(e) => {
+            tracing::warn!("the language servers' settings are not used: {e:#}; `theseus lsp setup` writes them anew");
+            None
+        }
     }
 }
 
@@ -1428,6 +1500,7 @@ async fn after_serving(
     // People's nightly sweep (theseus-j8qb), at the same hour.
     core.people_sweep_after_serving();
     // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
+    language_servers_program(&state_dir);
     core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
     if let Some(text) = keep {
         keep_copy(&core, &text);

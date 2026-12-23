@@ -222,6 +222,11 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub lsp: Option<Vec<lsp::LspServerStatus>>,
+    /// Where nobody has said anything of language servers and there is code they would help with (issue 161): one line that
+    /// says how to set them up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub lsp_offer: Option<String>,
     /// The daemon's own memory and its largest caches (theseus-9lxe).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

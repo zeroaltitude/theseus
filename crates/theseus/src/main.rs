@@ -55,7 +55,6 @@ mod judge_prove;
 mod judge_runs;
 mod keys;
 mod ledger_verify;
-mod lsp_setup;
 mod mcp;
 mod mode_cmd;
 mod money_cmd;
@@ -476,6 +475,19 @@ enum Cmd {
     #[command(display_order = 20)]
     Init {
         /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "ARGS"
+        )]
+        args: Vec<String>,
+    },
+    /// Language servers, for questions about your code: `theseus lsp setup` sets them up on this machine, and
+    /// `--remove` takes them away. It runs `theseus-lspd`, found beside this binary or else on PATH.
+    #[command(hide = true)]
+    #[command(disable_help_flag = true)]
+    Lsp {
+        /// Passed to theseus-lspd: setup [--folder DIR] [--yes] [--dry-run] [--remove], update, --help.
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,
@@ -1481,16 +1493,7 @@ enum SessionsCmd {
     },
 }
 
-fn main() -> std::process::ExitCode {
-    // Started under the broker's name, this is the broker (issue 161; `lsp_setup` puts a copy of it there).
-    if lsp_setup::as_broker() {
-        return theseus_lspd::cli::main();
-    }
-    cli();
-    std::process::ExitCode::SUCCESS
-}
-
-fn cli() {
+fn main() {
     // The commit this program was built from, for a test that spawns it beside the daemon and must know
     // it is this tree's (`theseusd`'s `tests/common`). An environment variable, not a flag or a verb:
     // neither the help nor `--version` says it.
@@ -1532,6 +1535,12 @@ fn cli() {
     // `theseus init` connects nothing: it becomes `theseusd init` (issue 121), before any daemon exists.
     if let Cmd::Init { args } = &cli.cmd {
         let e = cmd::init(args).unwrap_err();
+        eprintln!("theseus: {e:#}");
+        std::process::exit(2);
+    }
+    // Nor does `theseus lsp`: it becomes `theseus-lspd` (issue 161).
+    if let Cmd::Lsp { args } = &cli.cmd {
+        let e = cmd::lsp(args).unwrap_err();
         eprintln!("theseus: {e:#}");
         std::process::exit(2);
     }
@@ -1733,6 +1742,7 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Postmortem(_)
         | Cmd::Tui { .. }
         | Cmd::Init { .. }
+        | Cmd::Lsp { .. }
         | Cmd::Rex { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
         cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {

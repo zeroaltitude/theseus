@@ -75,6 +75,66 @@ pub fn language_of(path: &Path, socket: &Path) -> Option<Language> {
         .find(|l| l.extensions.iter().any(|e| e == ext))
 }
 
+/// The most folders above a file that are looked at for a workspace's marker.
+const MOST_UP: usize = 40;
+
+/// Whether the file `manifest` has the line `table`: it opens that TOML table.
+fn opens(manifest: &Path, table: &str) -> bool {
+    std::fs::read_to_string(manifest).is_ok_and(|t| t.lines().any(|l| l.trim() == table))
+}
+
+/// Whether the folder `d` is the root of a workspace of JavaScript packages.
+fn of_packages(d: &Path) -> bool {
+    d.join("pnpm-workspace.yaml").is_file()
+        || std::fs::read_to_string(d.join("package.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|v| v.get("workspaces").is_some())
+}
+
+/// The workspace root of the file `at` (resolved) in `language`, as its build tool finds it (each rule: theseus-core's `lsp::hub`), or by its
+/// root files where a person added it; never above `home`.
+pub fn workspace_of(at: &Path, language: &Language, home: Option<&Path>) -> Option<PathBuf> {
+    let dir = at.parent()?;
+    // Bounded by the home folder only for a file under it.
+    let home = home.filter(|h| at.starts_with(h));
+    let ups: Vec<&Path> = dir
+        .ancestors()
+        .take(MOST_UP)
+        .take_while(|d| home.is_none_or(|h| d.starts_with(h) && *d != h))
+        .collect();
+    let has = |d: &Path, names: &[&str]| names.iter().any(|n| d.join(n).is_file());
+    // The outermost folder that `is` one, else the nearest with a file of `names`.
+    let found = |is: &dyn Fn(&Path) -> bool, names: &[&str]| {
+        let outer = ups.iter().rev().find(|d| is(d));
+        outer
+            .or_else(|| ups.iter().find(|d| has(d, names)))
+            .map(|d| d.to_path_buf())
+    };
+    // A project with no file that says it is one: its checkout, so that its folders import each other.
+    let bare = || {
+        let top = (ups.iter()).find(|d| std::fs::symlink_metadata(d.join(".git")).is_ok());
+        Some(top.copied().unwrap_or(dir).to_path_buf())
+    };
+    match language.name.as_str() {
+        "rust" => found(
+            &|d| opens(&d.join("Cargo.toml"), "[workspace]"),
+            &["Cargo.toml"],
+        ),
+        "python" => found(
+            &|d| opens(&d.join("pyproject.toml"), "[tool.uv.workspace]"),
+            &["pyproject.toml", "ty.toml", "setup.py", "setup.cfg"],
+        )
+        .or_else(bare),
+        "typescript" => found(&of_packages, &["tsconfig.json", "package.json"]).or_else(bare),
+        // One a person added: the nearest folder with its first root file, else with its second, ...
+        _ => (language.root_files.iter())
+            .find_map(|f| ups.iter().find(|d| d.join(f).is_file()))
+            .map(|d| d.to_path_buf())
+            .or_else(bare),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
