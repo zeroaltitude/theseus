@@ -634,6 +634,22 @@ fn session_mode() {
     );
 }
 
+/// A conversation's project changed, as `session.project` sends it: ids alone (issue 157).
+#[test]
+fn session_project() {
+    wire(
+        "session_project",
+        &line(
+            notify::SESSION_PROJECT,
+            theseus_protocol::projects::SessionProjectChanged {
+                session_id: S.into(),
+                project: Some("tsk_x1".into()),
+                by: "the CLI".into(),
+            },
+        ),
+    );
+}
+
 /// The ops verbs' params and answers (theseus-jid7t.2), one fixture a verb.
 #[test]
 fn ops_verbs() {

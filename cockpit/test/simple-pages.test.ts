@@ -57,8 +57,8 @@ for (const [id, path] of Object.entries(PAGES)) {
   })
 }
 
-/** What the Work page may ask for: its four reads, and the frame's own. */
-const READS = new Set(['project.list', 'project.show', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+/** What the Work page may ask for: its five reads, and the frame's own. */
+const READS = new Set(['project.list', 'project.show', 'project.attachments', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -98,6 +98,39 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
   assert.deepEqual(elsewhere, [], 'no address but its own')
   const kept = await b.eval<string>('JSON.stringify(localStorage)')
   assert.doesNotMatch(kept, /tide|bird|lens|ses_|tsk_/i, 'nothing of the work is kept in the browser')
+})
+
+test('a conversation’s project is seen and changed in place, on Work and on its own page, from what was shown', { skip }, async () => {
+  await b.size(1440, 900)
+  await b.go(url('/work'), '.wk-filing')
+  s.asked.length = 0
+  const row = `[...document.querySelectorAll('.wk-filing')].find((e) => e.textContent.includes('in A tide table'))`
+  const under = await b.eval<string>(`${row}.querySelector('.wk-filing-t').textContent`)
+  await b.eval(`${row}.querySelector('button').click()`)
+  await b.until(`document.querySelector('[data-testid="filing"]')`)
+  const said = () => b.eval<string>(`document.querySelector('[data-testid="filing"] [role="status"]')?.textContent ?? ''`)
+  const press = (w: string) => b.eval(`[...document.querySelectorAll('[data-testid="filing"] button')].find((e) => e.textContent.includes(${JSON.stringify(w)})).click()`)
+  await press('Detach')
+  await b.until(`document.querySelector('[data-testid="filing"] [role="status"]')`)
+  assert.match(await said(), /is in no project now\. It was under .*Future work only\./)
+  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('Project: none')`)
+  assert.equal(await b.eval<number>(`document.querySelectorAll('[data-testid="filing"] button').length`), 1, 'nothing is left to detach from')
+  await press('Attach to')
+  await press('shore birds')
+  await b.until(`document.querySelector('[data-testid="filing"] b')?.textContent.includes('shore birds')`)
+  assert.match(await said(), /now files its work under .*Future work only\./)
+  const sent = s.asked.filter((a) => a.method === 'project.attach').map((a) => a.params as Record<string, string>)
+  assert.deepEqual(sent.map((p) => p.was), ['tsk_tide', 'none'], 'each names what it replaces')
+  assert.equal(sent.length, 2, 'one press, one change')
+  assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), ['project.attach'])
+  await b.go(url(`/session/${sent[0].session}`), '[data-testid="filing"]')
+  assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^Project: .*shore birds/)
+  assert.ok(under.length > 0)
+  // Changed from somewhere else while this page is open: it is told, and shows it.
+  s.answers('project.attach', { session: sent[0].session, project: 'none', was: 'tsk_birds' })
+  s.push('session.project', { session_id: sent[0].session, by: 'the CLI' })
+  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('Project: none')`)
+  s.answers('project.attach', { session: sent[0].session, project: 'tsk_tide', was: 'none' })
 })
 
 test('a dragged column keeps its width, and any column can have the whole page and give it back', { skip }, async () => {

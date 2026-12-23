@@ -1,8 +1,9 @@
 // Work, the simple page (GitHub issue 157, step 1): every project and everything in it, what is finished, and all the
-// rest, searchable. It only shows. Nothing here writes, marks anything reviewed or asks anyone but Theseus: its four
-// reads are `project.list`, `project.show` (the chosen project alone), `task.list` and the page's one `work.watch`,
-// read again when Theseus says something changed and after a reconnect. What can be done to a piece of work is on Ops,
-// and every open item leads there.
+// rest, searchable. One thing is changed here, by a press: which project a conversation files its work under
+// (`work/Filings.tsx`). Nothing else writes, marks anything reviewed or asks anyone but Theseus: its five reads are
+// `project.list`, `project.show` (the chosen project alone), `project.attachments`, `task.list` and the page's one
+// `work.watch`, read again when Theseus says something changed and after a reconnect. What can be done to a piece of
+// work is on Ops, and every open item leads there.
 //
 // The address holds only ids (`?p=` the project, `?view=` a list, `?sel=` what is open, `?beside=` a second one), so a
 // link reopens the place; the words of a search stay in the page. The columns are a path: projects, the project, a
@@ -166,7 +167,7 @@ export default function SimpleWork() {
   const old = !linked && (tl.data || pl.data)
   const feed = two && (more || !b)
   return (
-    <Page fill title="Work" sub="Every project, what hangs in it and what came of it. This page only shows; acting is on Ops."
+    <Page fill title="Work" sub="Every project, what hangs in it and what came of it. Acting on it is on Ops."
       stats={<>
         <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
         <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} onClick={() => onView('working')} title="what works now, in any project; a panel counts once" />

@@ -376,7 +376,7 @@ pub async fn list(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
 async fn attachments(conn: &mut Conn, session: Option<String>) -> Result<serde_json::Value> {
     let named = session.map(|s| theseus_client::resolve::trimmed(&s).to_string());
     let p = ProjectAttachmentsParams { session: named };
-    Ok(conn.request(method::PROJECT_ATTACHMENTS, p).await?)
+    conn.request(method::PROJECT_ATTACHMENTS, p).await
 }
 
 /// `theseus project attached`: a read.

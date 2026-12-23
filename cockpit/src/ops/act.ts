@@ -2,12 +2,21 @@
 // reads read again), and goes through `enabled`: under the time machine it is off, with the banner's words.
 import { useQueryClient } from '@tanstack/react-query'
 import { useAsOf } from '@/lib/timemachine'
+import type { ProjectAttachmentsResult, ProjectAttachParams } from '@protocol'
 import { call } from '@/lib/rpc'
+import { seenOf } from '@/lib/filed'
 import { useAct } from '@/components/ConfirmCard'
 import { enabled, PAST_WORDS, type ButtonAct, type Verb } from './keys'
 import { wordsOf } from './refusal'
 
 export { PAST_WORDS }
+
+/** A drop or a bulk attach is a command of its own, made now: what it replaces is read as it is made, and the daemon
+ *  refuses it if that moves in between. */
+async function seen(p: ProjectAttachParams): Promise<ProjectAttachParams> {
+  const r = await call<ProjectAttachmentsResult>('project.attachments', { session: p.session })
+  return { ...p, was: seenOf(r.conversations[0]) }
+}
 
 /** One call's outcome (a drop, a drag and its Undo, an event's verb, one call of a bulk fan-out): done, with the
  *  daemon's answer, or refused in its words (for a toast, not an alert). */
@@ -25,7 +34,7 @@ export function useOpsAct() {
     enabled(verb, past) ? run(key, method, params, ask) : Promise.resolve(false)
   const send = async <T = unknown>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<Sent<T>> => {
     if (!enabled(verb, past)) return { ok: false, words: PAST_WORDS }
-    try { return { ok: true, words: 'done', result: await call<T>(method, params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
+    try { return { ok: true, words: 'done', result: await call<T>(method, method === 'project.attach' ? await seen(params as ProjectAttachParams) : params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
   }
   const post = async <T,>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<T> => {
     const r = await send<T>(verb, method, params)

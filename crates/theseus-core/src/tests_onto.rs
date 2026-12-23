@@ -823,6 +823,7 @@ fn a_pending_project_answer_comes_to_nothing() {
         ONTO_PACK,
     };
     use theseus_judge::client::Answer;
+    use theseus_ontology::Ontology;
     let bands = Bands {
         act: 0.85,
         confirm: 0.5,

@@ -4,7 +4,7 @@
 // (its `note`) or its refusal lands in the results toast.
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
-import type { TaskRehomeResult } from '@protocol'
+import type { ProjectAttachResult, TaskRehomeResult } from '@protocol'
 import { useOpsAct } from './act'
 import { dropKey, dropOf, hintChanged, type DragItem, type DropHint, type DropTarget } from './rehome'
 import type { RunResult } from './selection'
@@ -34,7 +34,7 @@ export function useDragDrop(targetOf: (key: string) => DropTarget | null, tray: 
 
   const run = async (src: DragItem, method: string, params: Record<string, string>, words: string) => {
     const r = await send('drop', method, params)
-    const note = r.ok && method === 'task.rehome' ? (r.result as TaskRehomeResult | undefined)?.note : undefined
+    const note = !r.ok ? undefined : method === 'task.rehome' ? (r.result as TaskRehomeResult | undefined)?.note : (r.result as ProjectAttachResult | undefined)?.said
     onResults([{ id: src.id, key: `${src.id}:drop`, label: words, ok: r.ok, words: r.ok ? note ?? 'done' : r.words }])
     void settle()
   }
