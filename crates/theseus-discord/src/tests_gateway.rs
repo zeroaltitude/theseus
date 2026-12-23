@@ -1052,7 +1052,7 @@ async fn a_jev_notice_goes_to_the_owners_dm_and_a_press_there_labels_it() {
     })
     .await;
     r.say((ANA, "ana"), None, "Run echo hi.");
-    let is_notice = |m: &Msg| m.versions[0].contains("notified after it ran");
+    let is_notice = |m: &Msg| m.versions[0].contains("Theseus did something it was unsure of");
     r.until("the notice in ana's DM", || {
         r.posted(ANA_DM).iter().any(is_notice)
     })
@@ -1211,7 +1211,7 @@ async fn a_day_ceiling_notice_goes_to_the_owners_dm_alone() {
     })
     .await;
     r.say((ANA, "ana"), Some(LAB), "Hello there.");
-    let is_post = |m: &Msg| m.versions[0].contains("Today's model spend reached");
+    let is_post = |m: &Msg| m.versions[0].contains("the day is at the most it may cost");
     r.until("the ceiling's post in ana's DM", || {
         r.posted(ANA_DM).iter().any(is_post)
     })
@@ -1219,7 +1219,7 @@ async fn a_day_ceiling_notice_goes_to_the_owners_dm_alone() {
     r.until("the turn's failed notice in #lab", || {
         r.posted(LAB)
             .iter()
-            .any(|m| m.content.contains("(daily_ceiling)"))
+            .any(|m| m.content.contains("-# daily_ceiling"))
     })
     .await;
     assert!(r.posted(LAB).iter().all(|m| !is_post(m)), "never in #lab");

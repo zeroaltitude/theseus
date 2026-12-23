@@ -180,19 +180,20 @@ impl Mark {
     }
 }
 
-/// A thread's name: `⚙️ a1b2c3 · Fix the flaky lifecycle test`, within
-/// Discord's limit, the mark first.
+/// A thread's name: `⚙️ Fix the flaky lifecycle test · a1b2c3`, within
+/// Discord's limit: the mark, the task's own name, and its id last, as on every
+/// surface (issues 156, 163).
 pub(crate) fn task_name(mark: Mark, task: &str, title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let head = format!("{} {} · ", mark.icon(), board_v2::short(task));
-    let room = NAME_MAX.saturating_sub(head.chars().count());
+    let (head, tail) = (mark.icon(), format!(" · {}", board_v2::short(task)));
+    let room = NAME_MAX.saturating_sub(head.chars().count() + 1 + tail.chars().count());
     let title: String = title.chars().take(room).collect();
     let title = if title.is_empty() {
         "task".into()
     } else {
         title
     };
-    format!("{head}{title}")
+    format!("{head} {title}{tail}")
 }
 
 /// What one sync does about one task.

@@ -86,9 +86,9 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
     let task = req
         .task
         .as_ref()
-        .map(|t| format!("task `{}` · ", t.short))
+        .map(|t| format!(" · `…{}`", t.short))
         .unwrap_or_default();
-    let line = format!("{task}*{}* wants to {what}{}", p.who, detail(req));
+    let line = format!("*{}* wants to {what}{}{task}", p.who, detail(req));
     let risk = match (p.risk.as_str(), req.tool.starts_with("fs.")) {
         ("writes", true) => "writes a file",
         (r, _) => r,

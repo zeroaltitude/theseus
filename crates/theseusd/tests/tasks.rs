@@ -144,7 +144,11 @@ impl Rig {
         self.fake
             .messages(DM)
             .into_iter()
-            .filter(|m| m.content.contains("**Task `"))
+            .filter(|m| {
+                ["** is done", "** was stopped: ", "** did not finish: "]
+                    .iter()
+                    .any(|end| m.content.contains(end))
+            })
             .collect()
     }
 
@@ -218,9 +222,9 @@ fn a_kill_mid_task_then_a_restart_finishes_it_and_reports_once() {
     assert_eq!(got_again.len(), 1, "one report: {got_again:?}");
     let short = task["short"].as_str().unwrap();
     assert!(
-        got[0]
-            .content
-            .starts_with(&format!("📋 **Task `{short}` finished**")),
+        got[0].content.starts_with("📋 **")
+            && got[0].content.contains("** is done\n")
+            && got[0].content.ends_with(&format!(" · `…{short}`")),
         "{}",
         got[0].content
     );
@@ -363,9 +367,9 @@ fn a_kill_while_a_task_is_parked_on_its_wake_then_a_restart_reports_once() {
     std::thread::sleep(Duration::from_millis(1_000));
     assert_eq!(r.reports().len(), 1, "one report: {:?}", r.reports());
     assert!(
-        got[0]
-            .content
-            .starts_with(&format!("📋 **Task `{short}` finished**")),
+        got[0].content.starts_with("📋 **")
+            && got[0].content.contains("** is done\n")
+            && got[0].content.ends_with(&format!(" · `…{short}`")),
         "{}",
         got[0].content
     );
@@ -445,9 +449,9 @@ fn a_cancel_stops_the_task_and_its_job_and_reports_once() {
         (!got.is_empty()).then_some(got)
     });
     assert!(
-        got[0]
-            .content
-            .starts_with(&format!("⏹️ **Task `{short}` stopped**")),
+        got[0].content.starts_with("⏹️ **")
+            && got[0].content.contains("** was stopped: ")
+            && got[0].content.ends_with(&format!(" · `…{short}`")),
         "{}",
         got[0].content
     );
@@ -523,7 +527,7 @@ fn a_task_with_wake_parent_starts_its_parents_turn_and_the_reply_posts_under_its
     let msgs = r.fake.messages(DM);
     let at = |f: &dyn Fn(&Msg) -> bool| msgs.iter().position(f).unwrap();
     assert!(
-        at(&|m| m.content.contains(&format!("**Task `{short}` finished**")))
+        at(&|m| m.content.contains("** is done") && m.content.ends_with(&format!("`…{short}`")))
             < at(&|m| m.content.starts_with(&line))
     );
     assert_eq!(

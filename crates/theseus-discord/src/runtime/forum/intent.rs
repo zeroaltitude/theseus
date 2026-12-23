@@ -20,7 +20,7 @@
 //!    failed: the intent is taken off and the first post is made).
 //!
 //! **The marker** is what every post already carries: the item's short id at
-//! the head of its name (`post_name`, `task_name`: `<short> · <title>`, with a
+//! the end of its name (`post_name`, `task_name`: `<title> · <short>`, with a
 //! mark before it once the item ends). A read that fails is not an answer: no
 //! post is made until it has gone through, so an item with a post never has a
 //! second. A create that failed for sure (Discord refused it) takes its own
@@ -73,7 +73,7 @@ fn live(intents: Vec<Intent>, posts: &[Post], now: u64) -> Vec<Intent> {
 
 /// What an item's post carries in its name, whatever mark it later takes.
 pub(super) fn marker(task: &str) -> String {
-    format!("{} · ", short(task))
+    format!(" · {}", short(task))
 }
 
 impl TaskPosts {
@@ -246,9 +246,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_marker_is_the_items_short_id_at_the_head_of_a_posts_name() {
+    fn a_marker_is_the_items_short_id_at_the_end_of_a_posts_name() {
         let id = "wak_01J0aaaaaaaaaaaaaaaaaaaaab12cd";
-        assert_eq!(marker(id), "ab12cd · ");
+        assert_eq!(marker(id), " · ab12cd");
         // The name a post has, and the one it takes at its end.
         for name in [
             super::super::post_name(id, "Tide check"),
@@ -256,7 +256,7 @@ mod tests {
         ] {
             assert!(name.contains(&marker(id)), "{name}");
         }
-        assert!(!"cd34ef · Tide check".contains(&marker(id)));
+        assert!(!"Tide check · cd34ef".contains(&marker(id)));
     }
 
     use super::super::tests::{worker_over_the_fake, FORUM};
@@ -432,7 +432,7 @@ mod tests {
         let (r, mut w) = worker_over_the_fake().await;
         let theirs = r
             .fake
-            .member_thread(FORUM, BEN, &format!("{}Chart the reef", marker(TASK)));
+            .member_thread(FORUM, BEN, &format!("Chart the reef{}", marker(TASK)));
         w.shared
             .task_posts
             .intend(&w.shared.core.store, TASK, FORUM);

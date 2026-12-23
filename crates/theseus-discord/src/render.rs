@@ -1176,6 +1176,11 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
     let short = body["short"].as_str().unwrap_or("?");
     let title = clip(body["title"].as_str().unwrap_or("A task"), 80);
     let reason = body["reason"].as_str().unwrap_or("");
+    let (reason, class) = match body["outcome"].as_str() {
+        Some("complete" | "cancelled") => (reason, None),
+        _ => theseus_core::owner_note::plain_why(reason),
+    };
+    let class = class.map(|c| format!("{c} · ")).unwrap_or_default();
     let head = match body["outcome"].as_str() {
         Some("complete") => format!("📋 **{title}** is done"),
         Some("cancelled") => format!(
@@ -1235,7 +1240,7 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
         _ => String::new(),
     };
     let facts = format!(
-        "-# {ran_on}{turns} turn{} · {} of {} · {took}{guest} · `…{short}`",
+        "-# {class}{ran_on}{turns} turn{} · {} of {} · {took}{guest} · `…{short}`",
         if turns == 1 { "" } else { "s" },
         dollars(body["spent_usd"].as_f64().unwrap_or(0.0)),
         dollars(body["limit_usd"].as_f64().unwrap_or(0.0)),
@@ -1254,7 +1259,10 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
 pub fn restarted(at_unix_ms: u64, tables: &[String]) -> String {
     let said = theseus_core::owner_note::note(
         theseus_core::owner_note::Kind::Fyi,
-        &format!("Theseus restarted at <t:{}:T> to take your new settings", at_unix_ms / 1000),
+        &format!(
+            "Theseus restarted at <t:{}:T> to take your new settings",
+            at_unix_ms / 1000
+        ),
         "They had changed in your vault since it last started.",
         "",
     );

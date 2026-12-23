@@ -164,11 +164,25 @@ pub(super) fn title_of(v: &WorkView) -> String {
     }
 }
 
+/// Why a failed task failed, in its own words, on one line: the code of the failure is in its card.
+fn failed_because(v: &WorkView) -> Option<String> {
+    let reason = v
+        .report
+        .as_ref()
+        .filter(|_| v.state == WorkState::Failed)?
+        .reason
+        .as_deref()?;
+    let (why, _) = theseus_core::owner_note::plain_why(reason);
+    (!why.is_empty()).then(|| why.replace('\n', " "))
+}
+
 /// A needs-you item's second line: the question, or what blocks it.
 pub(super) fn ask_line(v: &WorkView) -> String {
     if v.state.ended() {
         let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
-        return format!("{} · {}", clip(&v.attention.label, 160), ago(at));
+        let what = failed_because(v)
+            .map_or_else(|| v.attention.label.clone(), |why| format!("failed: {why}"));
+        return format!("{} · {}", clip(&what, 160), ago(at));
     }
     let what = match v.question.as_ref() {
         Some(q) => clip(&q.prompt.replace('\n', " "), 160),
@@ -200,7 +214,12 @@ pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
             .next_at_ms
             .map(|at| format!(" · starts <t:{0}:f> · <t:{0}:R>", at / 1000))
             .unwrap_or_default();
-        return format!("🕒 {}**{}** · scheduled{when}{link}{}", kind_sign(v), title_of(v), id_of(v));
+        return format!(
+            "🕒 {}**{}** · scheduled{when}{link}{}",
+            kind_sign(v),
+            title_of(v),
+            id_of(v)
+        );
     }
     let mark = if v.paused {
         "⏸️".to_string()
@@ -263,16 +282,14 @@ pub(super) fn done_line(v: &WorkView, link: &str) -> String {
         WorkState::Expired => (state(WorkState::Expired), "expired"),
         _ => (state(WorkState::Done), "done"),
     };
-    let mut s = format!("{mark} {}**{}** · {word} {}", kind_sign(v), title_of(v), ago(at));
-    if v.state == WorkState::Failed {
-        if let Some(r) = v
-            .report
-            .as_ref()
-            .and_then(|r| r.reason.as_deref())
-            .filter(|r| !r.is_empty())
-        {
-            s.push_str(&format!(" · {}", clip(&r.replace('\n', " "), 80)));
-        }
+    let mut s = format!(
+        "{mark} {}**{}** · {word} {}",
+        kind_sign(v),
+        title_of(v),
+        ago(at)
+    );
+    if let Some(why) = failed_because(v) {
+        s.push_str(&format!(" · {}", clip(&why, 80)));
     }
     // What came of it, so a finished task is told without opening it (issue 156).
     if let Some(c) = v.card.as_ref().filter(|_| v.state == WorkState::Done) {
@@ -775,7 +792,7 @@ mod tests {
         assert_eq!(t[0], "📋 **Tasks** · ⚙️ 1 running");
         assert_eq!(
             t[1],
-            "**⚙️ Now**\n⚙️ **Task number 1** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000001`"
+            "**⚙️ Now**\n⚙️ ▶️ **Task number 1** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000001`"
         );
     }
 
@@ -788,7 +805,7 @@ mod tests {
         assert_eq!(t[1], "**🔴 Needs you**");
         assert_eq!(
             t[2],
-            "**Task number 2**\nfs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000002`"
+            "▶️ **Task number 2**\nfs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000002`"
         );
         let json = serde_json::to_string(&c).unwrap();
         assert!(
@@ -811,7 +828,7 @@ mod tests {
         let t = texts(&render(&parts(&n, &[], &[])));
         assert_eq!(
             t[2],
-            "**Task number 2**\nWhich quay first? · asked <t:1789999760:R> · answer 1–3 · `…000002`"
+            "▶️ **Task number 2**\nWhich quay first? · asked <t:1789999760:R> · answer 1–3 · `…000002`"
         );
         assert!(
             !t[2].contains("approve") && !t[2].contains("decline"),
@@ -877,7 +894,7 @@ mod tests {
         );
         assert!(
             t[1].contains(
-                "❌ **Task number 3** · failed <t:1789992800:R> · the provider refused the request (400) · `…000003`"
+                "❌ ▶️ **Task number 3** · failed <t:1789992800:R> · the provider refused the request (400) · `…000003`"
             ),
             "{}",
             t[1]
@@ -986,7 +1003,7 @@ mod tests {
         let later = deferred(at);
         let line = working_line(&later, 0, "");
         assert!(
-            line.starts_with("🕒 **Rename the modules** · scheduled · starts <t:1790003600:f>"),
+            line.starts_with("🕒 ▶️ **Rename the modules** · scheduled · starts <t:1790003600:f>"),
             "{line}"
         );
         assert!(line.ends_with(" · `…task01`"), "the id is last: {line}");

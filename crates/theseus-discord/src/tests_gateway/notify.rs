@@ -340,7 +340,7 @@ async fn with_a_notices_place_bound_an_fyi_goes_there_and_what_needs_the_owner_s
         &r,
         json!({"kind": "standing_card", "text": kept, "card": {"mode": "kept", "id": "std_1"}}),
     );
-    let moved = ["fyi-mint-pier", "fyi-sweep-stopped", "back to normal"];
+    let moved = ["fyi-mint-pier", "fyi-sweep-stopped", "has room again"];
     for text in moved {
         landed(&r, NOTIFY, text).await;
         assert!(
@@ -379,7 +379,7 @@ async fn with_no_notices_place_bound_an_fyi_keeps_the_owners_dm() {
     stage(&r, mint("fyi-mint-pier"));
     stage(&r, fyi_notice("fyi-sweep-stopped"));
     stage(&r, disk_back());
-    for text in ["fyi-mint-pier", "fyi-sweep-stopped", "back to normal"] {
+    for text in ["fyi-mint-pier", "fyi-sweep-stopped", "has room again"] {
         landed(&r, ANA_DM, text).await;
     }
     assert_eq!(notes(&r, ANA_DM), 3);
@@ -444,12 +444,15 @@ async fn the_self_watchs_note_goes_to_the_notify_thread_and_to_the_dm_with_none_
         } else {
             (ANA_DM, NOTIFY)
         };
-        landed(&r, to, "A self run reached outside its tree").await;
-        assert!(!carries(&r, not, "A self run reached"), "bound: {bound}");
+        landed(&r, to, "touched something outside its own copy").await;
+        assert!(
+            !carries(&r, not, "touched something outside"),
+            "bound: {bound}"
+        );
         let posted = r.posted(to);
         let note = posted
             .iter()
-            .find(|m| m.versions[0].contains("A self run reached"))
+            .find(|m| m.versions[0].contains("touched something outside"))
             .unwrap();
         assert!(note.versions[0].contains("FYI"), "{note:?}");
         assert!(note.versions[0].contains("The daemon's config"), "{note:?}");
@@ -514,7 +517,7 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
     );
     let moved = [
         "notify-d18",
-        "The disk is low",
+        "The disk is getting full",
         "notify-revert",
         "notify-routine",
     ];
@@ -525,12 +528,16 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
             "{text:?} is async: not in the DM"
         );
     }
-    let kept = ["dm-f1", "below the floor", "dm-vault", "dm-veto"];
+    let kept = ["dm-f1", "The disk is almost full", "dm-vault", "dm-veto"];
     for text in kept {
         landed(&r, ANA_DM, text).await;
         assert!(!carries(&r, NOTIFY, text), "{text:?} stays in the DM");
     }
-    assert!(carries(&r, NOTIFY, "Theseus stopped trying cheaper models on past work for today"));
+    assert!(carries(
+        &r,
+        NOTIFY,
+        "Theseus stopped trying cheaper models on past work for today"
+    ));
     assert_eq!(notes(&r, NOTIFY), moved.len());
     assert_eq!(notes(&r, ANA_DM), kept.len());
     r.stop();

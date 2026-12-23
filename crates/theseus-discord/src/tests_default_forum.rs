@@ -691,13 +691,13 @@ async fn an_index_card_tasks_report_names_its_post() {
     until(&r, "the report in #lab", || {
         r.posted(LAB)
             .iter()
-            .any(|m| m.content.contains("finished") && m.content.contains("Buoy painted."))
+            .any(|m| m.content.contains("is done") && m.content.contains("Buoy painted."))
     })
     .await;
     let report = r
         .posted(LAB)
         .into_iter()
-        .find(|m| m.content.contains("finished"))
+        .find(|m| m.content.contains("is done"))
         .unwrap();
     let first = report.content.lines().next().unwrap_or_default();
     assert!(first.contains(&format!("<#{}>", post.id)), "{first}");

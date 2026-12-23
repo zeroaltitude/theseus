@@ -21,6 +21,7 @@ fn work(id: &str, kind: WorkKind, title: &str) -> WorkRef {
 
 fn result(lines: Vec<theseus_protocol::DigestLine>) -> WorkDigestResult {
     WorkDigestResult {
+        told: None,
         from: 1,
         to: 9,
         lines,

@@ -100,7 +100,7 @@ fn cards(r: &Rig, channel: u64) -> Vec<Msg> {
 fn report(r: &Rig, channel: u64, last: &str) -> Option<Msg> {
     r.posted(channel)
         .into_iter()
-        .find(|m| m.content.contains("finished") && m.content.contains(last))
+        .find(|m| m.content.contains("is done") && m.content.contains(last))
 }
 
 /// A task that waits at a gate until the test lets it go, then writes outside
@@ -328,7 +328,7 @@ async fn the_task_home_holds_the_board_reports_and_one_pointer_per_task() {
     for m in r.posted(ANA_DM) {
         assert!(
             m.flags & V2 == 0
-                && !m.content.contains("finished")
+                && !m.content.contains("is done")
                 && !m.content.contains("🧵")
                 && !m.content.contains("📋"),
             "the DM holds the conversation: {m:#?}"

@@ -16,7 +16,11 @@ pub(crate) fn disk_note(body: &Value) -> String {
             m => format!("{:.0} GB", m / 1024.0),
         }
     };
-    let free = format!("{} of {} is free where Theseus keeps its records.", gb("free_mb"), gb("total_mb"));
+    let free = format!(
+        "{} of {} is free where Theseus keeps its records.",
+        gb("free_mb"),
+        gb("total_mb")
+    );
     let lines = format!(
         "it warns below {} and stops below {} (`[server] disk_warn_mb`, `disk_floor_mb`)",
         gb("warn_mb"),
@@ -62,22 +66,26 @@ mod tests {
         };
         // Issue 100: a warning that stops nothing is an FYI, so it goes to the notify channel; below
         // the floor jobs stop, an Alert in the DM.
+        let lines = "-# Details: it warns below 5.0 GB and stops below 1.0 GB (`[server] disk_warn_mb`, `disk_floor_mb`)";
+        let free = "3.9 GB of 98 GB is free where Theseus keeps its records.";
         assert_eq!(
             disk_note(&body("low", json!("ok"))),
-            "ℹ️ FYI · The disk is low\nfree space under the state dir: 4,000 MB free of \
-             100,000 MB (health warns below 5,120 MB)"
+            format!("ℹ️ FYI · The disk is getting full\n{free}\nNothing is stopped yet.\n{lines}")
         );
         assert_eq!(
             disk_note(&body("below_floor", json!("low"))),
-            "⚠️ Alert · The disk is below the floor: new jobs are refused\nfree space under the \
-             state dir: 4,000 MB free of 100,000 MB (floor 1,024 MB)\nRunning jobs are stopped."
+            format!(
+                "⚠️ Alert · The disk is almost full, so Theseus runs nothing new\n{free}\nWhat was running has been \
+                 stopped, so that nothing is lost. Make room and it goes on by itself.\n{lines}"
+            )
         );
-        assert!(disk_note(&body("low", json!("below_floor")))
-            .contains("back over the floor, but still low"));
+        assert_eq!(
+            disk_note(&body("low", json!("below_floor"))),
+            format!("ℹ️ FYI · Theseus runs programs again, but the disk is still nearly full\n{free}\n{lines}")
+        );
         assert_eq!(
             disk_note(&body("ok", json!("low"))),
-            "ℹ️ FYI · The disk is back to normal\nfree space under the state dir: 4,000 MB free \
-             of 100,000 MB"
+            format!("ℹ️ FYI · The disk has room again\n{free}\n{lines}")
         );
     }
 }

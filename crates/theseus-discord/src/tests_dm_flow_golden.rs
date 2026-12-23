@@ -318,9 +318,7 @@ async fn the_dm_task_flow_is_as_the_owner_approved_it() {
     })
     .await;
     until(&r, "the report in the home", || {
-        r.posted(home)
-            .iter()
-            .any(|m| m.content.contains("finished"))
+        r.posted(home).iter().any(|m| m.content.contains("is done"))
     })
     .await;
     until(&r, "the post is done", || {

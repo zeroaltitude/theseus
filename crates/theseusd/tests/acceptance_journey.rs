@@ -955,25 +955,26 @@ impl Journey {
         r.mark("6 pause and resume");
     }
 
-    /// Step 7, end: both tasks report. The DM gets "📋 Task … finished · title" with the report, and the
+    /// Step 7, end: both tasks report. The DM gets "📋 title is done" with the report, and the
     /// forum post ends with its done name and a tag other than its first.
     fn end(&mut self) {
         let (r, quay, gulls) = (&self.r, &self.quay, &self.gulls);
         let end = within("both tasks finished", 25_000, || {
-            r.latest(&format!("Task `{quay}` finished")).is_some()
-                && r.latest(&format!("Task `{gulls}` finished")).is_some()
+            r.latest(&format!("**{QUAY}** is done")).is_some()
+                && r.latest(&format!("**{GULLS}** is done")).is_some()
         });
-        let report = r.latest(&format!("Task `{quay}` finished")).unwrap();
+        let report = r.latest(&format!("**{QUAY}** is done")).unwrap();
         let quay_text = report.versions[0].clone();
         assert_eq!(report.channel, DM.to_string(), "step 7: reported to the DM");
         assert!(
-            report.versions[0].contains(&format!("finished** · {QUAY}"))
+            report.versions[0].contains(&format!("`…{quay}`"))
                 && report.versions[0].contains("Quay surveyed: four berths."),
             "step 7: the report, with the join's answer: {}\nthe quay task's history:\n  {}",
             report.versions[0],
             r.quay_history_words()
         );
-        let report = r.latest(&format!("Task `{gulls}` finished")).unwrap();
+        let report = r.latest(&format!("**{GULLS}** is done")).unwrap();
+        assert!(report.versions[0].contains(&format!("`…{gulls}`")));
         let post_card = r.card(&r.post(quay).unwrap());
         self.captures.extend([
             ("the quay task's report in the DM", quay_text),
@@ -1476,9 +1477,9 @@ fn the_report_links_the_tasks_post() {
     r.cli_on_a_terminal(&["answer", &qid, "2", "--no-wait"]);
     r.open_gate("join");
     within("the report", 30_000, || {
-        r.latest(&format!("Task `{quay}` finished")).is_some()
+        r.latest(&format!("**{QUAY}** is done")).is_some()
     });
-    let msg = r.latest(&format!("Task `{quay}` finished")).unwrap();
+    let msg = r.latest(&format!("**{QUAY}** is done")).unwrap();
     assert!(
         msg.versions[0].contains(&format!("<#{}>", post.id)),
         "{}",

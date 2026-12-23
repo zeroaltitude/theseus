@@ -933,10 +933,10 @@ async fn a_recovered_disk_note_folds_at_the_default_and_opens_to_the_open_dms_wo
     let r = rig(OPEN, None, vec![]).await;
     stage(&r, disk());
     r.until("the open disk note", || {
-        first_with(&r, ANA_DM, "back to normal").is_some()
+        first_with(&r, ANA_DM, "has room again").is_some()
     })
     .await;
-    let open = first_with(&r, ANA_DM, "back to normal").unwrap().content;
+    let open = first_with(&r, ANA_DM, "has room again").unwrap().content;
     r.stop();
 
     let r = rig("", None, vec![]).await;
@@ -946,7 +946,7 @@ async fn a_recovered_disk_note_folds_at_the_default_and_opens_to_the_open_dms_wo
     assert!(
         r.posted(ANA_DM)
             .iter()
-            .all(|x| x.versions.iter().all(|v| !v.contains("back to normal"))),
+            .all(|x| x.versions.iter().all(|v| !v.contains("has room again"))),
         "closed, its words were never shown"
     );
     open_and_close(&r, ANA_DM, &m, &open, "-# ℹ️ FYI: the disk").await;
