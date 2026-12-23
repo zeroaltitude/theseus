@@ -183,13 +183,13 @@ the panel's id and dismisses every failure in it; `list.clear` takes its tasks.
 | | opens | dismiss its failures | clear |
 |---|---|---|---|
 | web | the heading | "Dismiss all N" on it | on it |
-| terminal list | Enter on the heading | `d` on it | `c` on it |
+| terminal list | Enter on the heading | `d` on it | `x` on it |
 | Discord | the board's select | its card's button | its card's button, or Clear done |
-| commands | `theseus panel ID` | `theseus dismiss PANEL` | `theseus tasks clear` |
+| commands | `theseus panel ID` | `theseus dismiss PANEL` | in the lists |
 
 **One pane for the whole panel: `theseus panel ID`** (`panel.show`; `theseus-tui`'s `chat/panel_pane.rs`). The id is the panel's, its end,
 or any of its tasks'. Read-only by construction: the pane's connection refuses every method that is not in its list of reads. It
-follows the role at work (`f`), or stays on the one you chose (`n`, `p`, a digit); it stops and keeps the last screen when the panel ends; a
+follows the role at work (`l`), or stays on the one you chose (`n`, `p`), and `h` has what each review said; it stops and keeps the last screen when the panel ends; a
 panel that waits for you says so apart from one that waits for its conversation. Without a terminal, or with `--once`, it prints.
 The four points the design left open are settled so: one role's stream fills the pane, with the others a line each; it marks nothing
 as seen; it is reachable for an ended panel too; and it names no key that would act.
