@@ -55,6 +55,7 @@ mod judge_prove;
 mod judge_runs;
 mod keys;
 mod ledger_verify;
+mod lsp_setup;
 mod mcp;
 mod mode_cmd;
 mod money_cmd;
@@ -1480,7 +1481,16 @@ enum SessionsCmd {
     },
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    // Started under the broker's name, this is the broker (issue 161; `lsp_setup` puts a copy of it there).
+    if lsp_setup::as_broker() {
+        return theseus_lspd::cli::main();
+    }
+    cli();
+    std::process::ExitCode::SUCCESS
+}
+
+fn cli() {
     // The commit this program was built from, for a test that spawns it beside the daemon and must know
     // it is this tree's (`theseusd`'s `tests/common`). An environment variable, not a flag or a verb:
     // neither the help nor `--version` says it.

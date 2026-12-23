@@ -1,0 +1,201 @@
+//! The hub's settings file as the setup writes it (issue 161): the file a person could write by hand, from what was found on
+//! this machine. Every key's meaning is in `docs/lsp-service.md`.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+
+use super::machine::{Machine, Memory, Server};
+
+/// The broker's place, in the file and in the unit.
+pub const BROKER: &str = ".local/lib/theseus-lsp/theseus-lspd";
+
+/// A TOML string.
+fn quoted(s: &str) -> String {
+    toml::Value::String(s.to_string()).to_string()
+}
+
+/// `p` as the file names it: under `~/` where it is in the home.
+fn path(m: &Machine, p: &Path) -> String {
+    quoted(&m.short(p))
+}
+
+/// One language's tables.
+pub fn language(m: &Machine, s: &Server, memory: Memory) -> Option<String> {
+    let at = path(m, s.at.as_ref()?);
+    let max = memory.for_language(s.key);
+    let of: Vec<String> = s
+        .path
+        .iter()
+        .map(|d| m.short(d).replacen("~/", "$HOME/", 1))
+        .collect();
+    let mut dirs = of.join(":");
+    for d in ["/usr/local/bin", "/usr/bin", "/bin"] {
+        if !s.path.iter().any(|p| p == Path::new(d)) {
+            dirs.push(':');
+            dirs.push_str(d);
+        }
+    }
+    let env = quoted(dirs.trim_start_matches(':'));
+    Some(match s.key {
+        "rust" => format!(
+            "# rust-analyzer runs nothing of a project's own here: no build script, no macro, no check after a save. The hub\n\
+             # refuses a file that says otherwise, and a project that names its own toolchain or programs.\n\
+             [languages.rust]\n\
+             command = [{at}]\n\
+             memory_max_mib = {max}\n\
+             ready = \"status\"\n\
+             start_timeout_secs = 120\n\
+             initialize_from = \"rust-analyzer\"\n\n\
+             [languages.rust.env]\n\
+             PATH = {env}\n\n\
+             [languages.rust.settings.rust-analyzer]\n\
+             checkOnSave = false\n\
+             files.watcher = \"client\"\n\
+             cachePriming.enable = false\n\
+             cargo.buildScripts.enable = false\n\
+             cargo.targetDir = true\n\
+             procMacro.enable = false\n"
+        ),
+        "python" => format!(
+            "[languages.python]\n\
+             command = [{at}, \"server\"]\n\
+             memory_max_mib = {max}\n\
+             watch = [\"py\", \"pyi\", \"toml\"]\n"
+        ),
+        _ => format!(
+            "[languages.typescript]\n\
+             command = [{at}, \"--lsp\", \"--stdio\"]\n\
+             memory_max_mib = {max}\n\
+             languages = [\"typescript\", \"typescriptreact\", \"javascript\", \"javascriptreact\"]\n\
+             watch = [\"ts\", \"tsx\", \"mts\", \"cts\", \"js\", \"jsx\", \"mjs\", \"cjs\", \"json\"]\n\n\
+             [languages.typescript.env]\n\
+             PATH = {env}\n"
+        ),
+    })
+}
+
+/// The whole file, for the servers that were found.
+pub fn text(m: &Machine, folders: &[PathBuf], servers: &[Server]) -> String {
+    let memory = m.memory();
+    let serves: Vec<String> = folders.iter().map(|f| path(m, f)).collect();
+    let mut out = format!(
+        "# The language servers Theseus asks about your code, one for each project, started at the first question about it.\n\
+         # Written by `theseus lsp setup`: run that again to add a language or a folder. Or change this file (every key is in\n\
+         # docs/lsp-service.md), then: systemctl --user restart theseus-lsp-hub\n\
+         serves = [{}]   # the folders whose projects get one; never keys, Theseus's own state or system folders\n\
+         memory_budget_mib = {}   # all of them together; past it, the one idle longest is stopped\n\
+         idle_secs = 1800   # one that nobody asks for this long is stopped\n\
+         lspd = \"~/{BROKER}\"\n",
+        serves.join(", "),
+        memory.budget,
+    );
+    for l in servers.iter().filter_map(|s| language(m, s, memory)) {
+        out.push('\n');
+        out.push_str(&l);
+    }
+    out
+}
+
+/// What an existing file says, as far as the setup goes by it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Said {
+    pub folders: Vec<PathBuf>,
+    /// Its languages, and the program each names.
+    pub languages: Vec<(String, PathBuf)>,
+}
+
+pub fn said(m: &Machine, text: &str) -> Result<Said> {
+    let t: toml::Table = text.parse().context("it is not valid TOML")?;
+    let at = |v: &toml::Value| {
+        let s = v.as_str()?;
+        let s = s.replacen("$HOME", "~", 1);
+        Some(match s.strip_prefix('~') {
+            Some(rest) => m.home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(s),
+        })
+    };
+    let languages = t.get("languages").and_then(|l| l.as_table());
+    Ok(Said {
+        folders: (t.get("serves").and_then(|s| s.as_array()))
+            .map(|a| a.iter().filter_map(at).collect())
+            .unwrap_or_default(),
+        languages: languages
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, l)| Some((k.clone(), at(l.get("command")?.as_array()?.first()?)?)))
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use theseus_lspd::hub::HubConfig;
+
+    fn machine() -> Machine {
+        Machine {
+            home: "/home/someone".into(),
+            path: Vec::new(),
+            memory_mib: 16_000,
+            rustup: "/home/someone/.rustup".into(),
+        }
+    }
+
+    fn servers(m: &Machine) -> Vec<Server> {
+        let h = &m.home;
+        let one = |key, at: PathBuf, path: Vec<PathBuf>| Server {
+            key,
+            language: key,
+            program: key,
+            at: Some(at),
+            path,
+            get: String::new(),
+            note: None,
+        };
+        vec![
+            one(
+                "rust",
+                h.join(".rustup/toolchains/stable-aarch64-unknown-linux-gnu/bin/rust-analyzer"),
+                vec![h.join(".cargo/bin")],
+            ),
+            one("python", "/usr/bin/ty".into(), vec![]),
+            one("typescript", h.join("ts/bin/tsc"), vec!["/usr/bin".into()]),
+        ]
+    }
+
+    /// What it writes is what the hub reads, on any processor, and the hub's own rules hold for it.
+    #[test]
+    fn the_hub_reads_what_is_written() {
+        let m = machine();
+        let text = text(
+            &m,
+            &[m.home.join("projects"), "/srv/code".into()],
+            &servers(&m),
+        );
+        let vars = super::super::machine::variables(&m.home, Path::new("/run/user/1000"));
+        let c = HubConfig::parse(&text, &|n| vars.get(n).cloned())
+            .unwrap_or_else(|e| panic!("{e:#}\n{text}"));
+        assert_eq!(c.serves, [m.home.join("projects"), "/srv/code".into()]);
+        assert_eq!(c.socket, Path::new("/run/user/1000/theseus-lsp/hub.sock"));
+        assert_eq!(c.lspd, m.home.join(BROKER));
+        assert_eq!((c.memory_budget_mib, c.idle.as_secs()), (6144, 1800));
+        assert_eq!(c.languages.len(), 3);
+        let hidden = c.hidden_for("rust");
+        assert!(!hidden.iter().any(|h| c.lspd.starts_with(h)), "{hidden:?}");
+        assert!(hidden.iter().any(|h| h.ends_with(".ssh")), "{hidden:?}");
+        assert!(
+            text.contains("PATH = \"/usr/bin:/usr/local/bin:/bin\""),
+            "{text}"
+        );
+        assert!(
+            text.contains("PATH = \"$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin\""),
+            "{text}"
+        );
+        // And reads back as what it was made from.
+        let s = said(&m, &text).unwrap();
+        assert_eq!(s.folders, c.serves);
+        assert_eq!(s.languages.len(), 3);
+        assert_eq!(s.languages[0].1, Path::new("/usr/bin/ty"));
+    }
+}

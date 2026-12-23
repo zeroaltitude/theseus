@@ -51,6 +51,43 @@ fn meminfo() -> PathBuf {
     "/proc/meminfo".into()
 }
 
+/// The figure `name` of what the machine says of its memory (`/proc/meminfo`), in MiB.
+pub fn memory_mib(meminfo: &Path, name: &str) -> Option<u64> {
+    let text = std::fs::read_to_string(meminfo).ok()?;
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
+    let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    Some(kib / 1024)
+}
+
+impl Rest {
+    /// What a file that says nothing of it gets (issue 161): half an hour, grown past 2.5 GB, and the machine short of memory:
+    /// less than half of what it has is available. It is not warmed again: what that takes only the file can say.
+    fn by_default() -> Self {
+        let meminfo = meminfo();
+        Self {
+            idle_secs: 1800,
+            over_mib: 2500,
+            keep_free_mib: memory_mib(&meminfo, "MemTotal").unwrap_or(0) / 2,
+            warm_mib: None,
+            meminfo,
+        }
+    }
+
+    /// From the file's `rest`: a table, `false` (never), or nothing, which is the default.
+    fn read(v: Option<toml::Value>) -> Result<Option<Self>> {
+        match v {
+            None => Ok(Some(Self::by_default())),
+            Some(toml::Value::Boolean(false)) => Ok(None),
+            Some(v @ toml::Value::Table(_)) => Ok(Some(v.try_into()?)),
+            Some(v) => {
+                bail!("rest = {v}: a table [rest], or false for a server that is held for good")
+            }
+        }
+    }
+}
+
 /// The file as written.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,9 +131,9 @@ struct File {
     initialize_from: Option<String>,
     #[serde(default)]
     settings: Option<toml::Value>,
-    /// When it gives its memory back; none: never.
+    /// When it gives its memory back ([`Rest::read`]).
     #[serde(default)]
-    rest: Option<Rest>,
+    rest: Option<toml::Value>,
 }
 
 fn start_timeout() -> u64 {
@@ -150,6 +187,7 @@ impl Config {
     /// [`Config::load`] of `text`.
     pub fn parse(name: &str, text: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
         let f: File = toml::from_str(text)?;
+        let rest = Rest::read(f.rest)?;
         if name.is_empty() || name.contains('/') {
             bail!("the file's name gives the service its name, and {name:?} is none");
         }
@@ -172,7 +210,7 @@ impl Config {
         if f.check_token.as_deref() == Some("") {
             bail!("check_token is empty: leave it out for a server that runs no check");
         }
-        if f.start_timeout_secs == 0 || f.rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
+        if f.start_timeout_secs == 0 || rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
             bail!("start_timeout_secs and [rest] idle_secs are over 0");
         }
         let root = PathBuf::from(expand(&f.root, var)?);
@@ -245,7 +283,7 @@ impl Config {
                 .collect::<Result<_>>()?,
             initialization_options,
             settings,
-            rest: f.rest,
+            rest,
         })
     }
 
@@ -377,6 +415,20 @@ mod tests {
         assert_ne!(c.settings_hash(), other.settings_hash());
     }
 
+    /// Every server rests but one whose file says it is held (issue 161).
+    #[test]
+    fn a_server_rests_unless_its_file_says_no() {
+        let d = tempfile::tempdir().unwrap();
+        let rest = |more: &str| parse(d.path(), more).unwrap().rest;
+        let by_default = rest("").unwrap();
+        assert_eq!((by_default.idle_secs, by_default.over_mib), (1800, 2500));
+        assert_eq!(by_default.warm_mib, None);
+        let total = memory_mib(&by_default.meminfo, "MemTotal").unwrap();
+        assert_eq!(by_default.keep_free_mib, total / 2);
+        assert_eq!(rest("rest = false"), None);
+        assert_eq!(rest("[rest]\nidle_secs = 5").unwrap().over_mib, 0);
+    }
+
     #[test]
     fn a_wrong_file_is_refused_saying_what_is_wrong() {
         let d = tempfile::tempdir().unwrap();
@@ -388,6 +440,7 @@ mod tests {
             ("socket = \"here.sock\"", "must be absolute"),
             ("[rest]\nidle_secs = 0", "idle_secs are over 0"),
             ("[rest]\nidle_secs = 5\nwhen = 1", "unknown field"),
+            ("rest = true", "or false for a server"),
             ("socket = \"$NOWHERE/a.sock\"", "$NOWHERE, which is not set"),
             ("initialize_from = \"x\"", "has no \"x\""),
         ] {

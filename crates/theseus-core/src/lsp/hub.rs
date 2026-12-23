@@ -9,7 +9,8 @@
 //!   nearest `pyproject.toml`, `ty.toml`, `setup.py` or `setup.cfg`; for TypeScript the outermost folder of an npm, yarn or
 //!   pnpm workspace, else the nearest `tsconfig.json` or `package.json` (one server reads each package by its own
 //!   `tsconfig.json`, and a function's uses are in all of them, issue 154); for those two, with none of these, the file's
-//!   git checkout, else its own folder. Never above the home folder.
+//!   git checkout, else its own folder; for a language a person added (issue 161), by the root files its entry names. Never
+//!   above the home folder.
 //! - **A refusal is kept**, as an absence is (`conn`): "not a folder this hub serves" is said once, and every later call
 //!   about that root gets the same line until Theseus restarts. A broker the hub stopped for idling is asked for again
 //!   at the next call, which the hub starts again.
@@ -21,6 +22,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+
+use theseus_lsp::known::Language;
 
 use super::{lock, Board, Entry, Serves};
 
@@ -40,24 +43,8 @@ pub(super) enum HubNo {
     Failed(String),
 }
 
-/// The languages the hub may be asked for, by the extensions that name them.
-const LANGUAGES: [(&str, &[&str]); 3] = [
-    ("rust", &["rs"]),
-    ("python", &["py", "pyi"]),
-    (
-        "typescript",
-        &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
-    ),
-];
-
 /// The most folders above a file that are looked at for a workspace's marker.
 const MOST_UP: usize = 40;
-
-/// The language of `path`, by its extension, with the extensions of that language.
-fn language(path: &Path) -> Option<(&'static str, &'static [&'static str])> {
-    let ext = path.extension()?.to_str()?;
-    LANGUAGES.into_iter().find(|(_, exts)| exts.contains(&ext))
-}
 
 /// Whether the file `manifest` has the line `table`: it opens that TOML table.
 fn opens(manifest: &Path, table: &str) -> bool {
@@ -74,7 +61,7 @@ fn of_packages(d: &Path) -> bool {
 }
 
 /// The workspace root of the file `at` (resolved) in `language`, as the module says; none above `home`.
-pub(super) fn workspace_of(at: &Path, language: &str, home: Option<&Path>) -> Option<PathBuf> {
+pub(super) fn workspace_of(at: &Path, language: &Language, home: Option<&Path>) -> Option<PathBuf> {
     let dir = at.parent()?;
     // Bounded by the home folder only for a file under it.
     let home = home.filter(|h| at.starts_with(h));
@@ -97,7 +84,7 @@ pub(super) fn workspace_of(at: &Path, language: &str, home: Option<&Path>) -> Op
         top.filter(|t| ups.contains(&t.as_path()))
             .or_else(|| Some(dir.to_path_buf()))
     };
-    match language {
+    match language.name.as_str() {
         "rust" => found(
             &|d| opens(&d.join("Cargo.toml"), "[workspace]"),
             &["Cargo.toml"],
@@ -107,7 +94,12 @@ pub(super) fn workspace_of(at: &Path, language: &str, home: Option<&Path>) -> Op
             &["pyproject.toml", "ty.toml", "setup.py", "setup.cfg"],
         )
         .or_else(bare),
-        _ => found(&of_packages, &["tsconfig.json", "package.json"]).or_else(bare),
+        "typescript" => found(&of_packages, &["tsconfig.json", "package.json"]).or_else(bare),
+        // One a person added: the nearest folder with its first root file, else with its second, ...
+        _ => (language.root_files.iter())
+            .find_map(|f| ups.iter().find(|d| d.join(f).is_file()))
+            .map(|d| d.to_path_buf())
+            .or_else(bare),
     }
 }
 
@@ -117,22 +109,22 @@ impl Board {
     /// for a language it is not asked about, or a Rust file in no Cargo project.
     pub(super) fn by_hub(&self, at: &Path) -> Option<Serves> {
         let hub = self.hub.as_ref().filter(|_| self.hub_off.get().is_none())?;
-        let (lang, exts) = language(at)?;
+        let lang = theseus_lsp::known::language_of(at, hub)?;
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = workspace_of(at, lang, home.as_deref())?;
-        let name = format!("hub:{lang}:{}", root.display());
+        let root = workspace_of(at, &lang, home.as_deref())?;
+        let name = format!("hub:{}:{}", lang.name, root.display());
         let mut all = lock(&self.hubbed);
         let server = all
             .entry(name.clone())
             .or_insert_with(|| {
                 Arc::new(super::conn::Server::new(Entry {
                     name: name.clone(),
-                    extensions: exts.iter().map(|e| e.to_string()).collect(),
+                    extensions: lang.extensions,
                     root: root.clone(),
                     address: hub.clone(),
                     mirrors: Vec::new(),
                     settings_hash: None,
-                    hub: Some(lang.to_string()),
+                    hub: Some(lang.name),
                 }))
             })
             .clone();
@@ -266,7 +258,10 @@ mod tests {
         std::fs::write(w.join("solo/Cargo.toml"), "[package]\nname = \"solo\"\n").unwrap();
         std::fs::write(w.join("py/pyproject.toml"), "").unwrap();
         std::fs::write(w.join("web/package.json"), "{}").unwrap();
-        let of = |f: &str, l: &str| workspace_of(&w.join(f), l, Some(&h));
+        let of = |f: &str, l: &str| {
+            let l = theseus_lsp::known::known(l).unwrap().language();
+            workspace_of(&w.join(f), &l, Some(&h))
+        };
         assert_eq!(
             of("game/crates/one/src/lib.rs", "rust"),
             Some(w.join("game"))
@@ -311,11 +306,45 @@ mod tests {
         // Never above the home folder: a marker there is not this workspace's.
         std::fs::write(h.join("Cargo.toml"), "[workspace]\n").unwrap();
         assert_eq!(of("solo/src/main.rs", "rust"), Some(w.join("solo")));
+        let of = |f: &str, hub: &Path| theseus_lsp::known::language_of(Path::new(f), hub);
         assert_eq!(
-            language(Path::new("a.mjs")).map(|l| l.0),
+            of("a.mjs", &h).map(|l| l.name).as_deref(),
             Some("typescript")
         );
-        assert_eq!(language(Path::new("a.go")), None);
+        assert_eq!(of("a.go", &h), None);
+    }
+
+    /// A language a person added to the hub's file (issue 161): its project is the nearest folder with the first of its root
+    /// files that is found at all, then the checkout, then the file's own folder.
+    #[test]
+    fn a_language_of_the_persons_own_has_its_project_found_by_its_root_files() {
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path().canonicalize().unwrap();
+        let w = h.join("projects");
+        for p in ["mono/svc/api", "one/pkg", "loose/deep", "bare"] {
+            std::fs::create_dir_all(w.join(p)).unwrap();
+        }
+        for f in ["mono/go.work", "mono/svc/go.mod", "one/go.mod"] {
+            std::fs::write(w.join(f), "").unwrap();
+        }
+        std::fs::create_dir(w.join("loose/.git")).unwrap();
+        let go = Language {
+            name: "go".into(),
+            extensions: vec!["go".into()],
+            root_files: vec!["go.work".into(), "go.mod".into()],
+        };
+        for (f, root) in [
+            ("mono/svc/api/a.go", "mono"),
+            ("one/pkg/a.go", "one"),
+            ("loose/deep/a.go", "loose"),
+            ("bare/a.go", "bare"),
+        ] {
+            assert_eq!(
+                workspace_of(&w.join(f), &go, Some(&h)),
+                Some(w.join(root)),
+                "{f}"
+            );
+        }
     }
 
     /// Health names the root once: the hub's reason is shown without it (issue 145).
