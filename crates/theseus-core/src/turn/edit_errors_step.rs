@@ -15,9 +15,6 @@ use super::*;
 /// The note's author on its node.
 pub const EDIT_ERRORS_AUTHOR: &str = "harness:edit_errors";
 
-/// The longest a turn waits at its end for its edits' reports. A server's first answer after a change of what it holds takes
-/// up to a quarter of a minute on a large workspace.
-const WAIT: Duration = Duration::from_secs(20);
 /// The most files it names.
 const NAMED: usize = 4;
 
@@ -58,10 +55,13 @@ impl TurnRunner {
             return Ok(false);
         };
         let sid = t.tc.session_id;
-        if !board.unsaid(sid) || !self.may_continue(t)? {
+        // A server's first answer after a change of what it holds takes up to a quarter of a minute on a large workspace.
+        let wait =
+            Duration::from_millis(board.end_wait_ms.load(std::sync::atomic::Ordering::SeqCst));
+        if wait.is_zero() || !board.unsaid(sid) || !self.may_continue(t)? {
             return Ok(false);
         }
-        let errors = board.errors_unsaid(sid, WAIT).await;
+        let errors = board.errors_unsaid(sid, wait).await;
         if errors.is_empty() {
             return Ok(false);
         }

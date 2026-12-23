@@ -315,6 +315,7 @@ impl Board {
             traced: Mutex::default(),
             renames: rename::Shows::default(),
             pending: edits::Pendings::default(),
+            end_wait_ms: AtomicU64::new(20_000),
             diag_seen: delta::Seen::default(),
             no_reports: Mutex::default(),
             pointed: pointers::Pointed::default(),

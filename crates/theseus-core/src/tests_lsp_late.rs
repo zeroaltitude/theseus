@@ -185,6 +185,11 @@ async fn late_reports_together_are_bounded() {
             std::fs::write(w.join(format!("f{i}.fake")), "clean\n").unwrap();
         }
     });
+    // Every report is to come late together, so no turn waits for its own at its end.
+    let board = r.core.tools.lsp.as_ref().unwrap();
+    board
+        .end_wait_ms
+        .store(0, std::sync::atomic::Ordering::SeqCst);
     let sid = session(&r.core, None);
     for _ in 0..names.len() + 2 {
         turn(&r.core, &sid, "go on").await;
@@ -332,4 +337,96 @@ async fn an_edit_waits_for_a_check_only_where_the_server_runs_one() {
             );
         }
     }
+}
+
+/// A turn that would end over an edit's errors nobody has read goes on once, told which file, and its next result has the
+/// server's words; one whose edits are clean ends (issue 162).
+#[tokio::test]
+async fn a_turn_does_not_end_over_errors_its_edit_made() {
+    let note = |core: &crate::Core, sid: &str| -> Vec<String> {
+        let author = Some(crate::turn::edit_errors_step::EDIT_ERRORS_AUTHOR);
+        let all = core.store.session_nodes(sid).unwrap();
+        (all.into_iter())
+            .filter(|(_, n)| n.author.as_deref() == author)
+            .filter_map(|(_, n)| crate::arrangement::text_of(&n))
+            .collect()
+    };
+    let mut script = edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n");
+    script.extend(then("n1", "fs_read", json!({"path": "b.fake"})));
+    let r = rig(script, slow(300), quick);
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "edit").await;
+    let said = note(&r.core, &sid);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("a.fake (2 errors)") && !said[0].contains("planted error"),
+        "a file and a count, none of the server's words: {}",
+        said[0]
+    );
+    let (next, _) = result_of(&r.core, &sid, "n1");
+    assert!(
+        next.contains(LATE) && next.contains("planted error"),
+        "{next}"
+    );
+
+    let r = rig(
+        edit("e1", "a.fake", "let y = 2\n", "let y = 3\n"),
+        slow(300),
+        quick,
+    );
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "edit").await;
+    assert!(note(&r.core, &sid).is_empty());
+}
+
+/// An edit that changes what a name is has the files that say it looked at, and a later result names the one with an error;
+/// an edit of a body has none looked at (issue 162).
+#[tokio::test]
+async fn an_edit_that_breaks_another_file_says_so() {
+    let pulls = FakeConfig {
+        diagnostics: Diagnostics::Pull,
+        ..FakeConfig::default()
+    };
+    let r = rig(vec![], pulls, |cfg, w| {
+        quick(cfg, w);
+        for (name, text) in [
+            ("tides.fake", "fn tide_height\n  one\nend\n"),
+            ("uses.fake", "tide_height\nERROR no such argument\n"),
+            ("clean.fake", "tide_height\n"),
+            ("other.fake", "ERROR of its own\n"),
+        ] {
+            std::fs::write(w.join(name), text).unwrap();
+        }
+    });
+    let board = r.core.tools.lsp.clone().unwrap();
+    let ctx = r.core.tools.ctx.clone();
+    let path = r.work.join("tides.fake");
+    let edited = |diff: &str| json!({"path": path, "diff": {"path": "tides.fake", "added": 1, "removed": 1, "unified": diff}});
+    let after = |meta: Value| {
+        let (board, ctx) = (board.clone(), ctx.clone());
+        async move {
+            let _ = (board.attach("s1", "tu_1", "fs.edit", true, &meta, &ctx)).await;
+            let unread = board.errors_unsaid("s1", Duration::from_secs(5)).await;
+            let next = (board.attach("s1", "tu_2", "lsp.hover", true, &json!({}), &ctx)).await;
+            (unread, next.map(|a| a.text).unwrap_or_default())
+        }
+    };
+    let signature = "@@ -1,2 +1,2 @@\n-fn tide_heigth\n+fn tide_height\n   one\n";
+    let (unread, said) = after(edited(signature)).await;
+    assert_eq!(unread, [(r.work.join("uses.fake"), 1)], "{said}");
+    assert!(
+        said.contains("This edit changed `tide_height`")
+            && said.contains("1 of 2 other files that name it has errors now"),
+        "{said}"
+    );
+    assert!(
+        said.contains("uses.fake: 1 error:") && !said.contains("other.fake"),
+        "{said}"
+    );
+    let body = "@@ -1,2 +1,2 @@\n fn tide_height\n-  two\n+  one\n";
+    let (unread, said) = after(edited(body)).await;
+    assert!(
+        unread.is_empty() && !said.contains("This edit changed"),
+        "{said}"
+    );
 }
