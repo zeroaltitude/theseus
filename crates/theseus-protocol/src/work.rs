@@ -12,6 +12,7 @@
 //! "tasks".
 
 pub mod ask;
+pub mod card;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -291,6 +292,23 @@ pub struct WorkView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub data: Option<crate::ops::DataMark>,
+    /// A panel role's place in its panel (issue 156): what groups its rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub panel: Option<panel::PanelPart>,
+    /// Who started it, when the daemon knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub started: Option<card::Started>,
+    /// A finished task, answered without opening it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub card: Option<card::TaskCard>,
+    /// When the owner reviewed and cleared it (`list.clear`, issue 139): every list leaves it out until something
+    /// happens in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cleared_at_ms: Option<u64>,
 }
 
 /// What a conversation or a task is doing now.
@@ -888,6 +906,10 @@ impl WorkView {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: x.cleared_at_ms,
         }
     }
 }

@@ -221,6 +221,7 @@ async fn system_words(conn: &mut Conn) -> Option<String> {
         limit: Some(0),
         roots: Some(vec![theseus_protocol::work_system::ROOT.to_string()]),
         interactive: None,
+        ended: None,
     };
     let ask = async {
         let v = conn
@@ -658,7 +659,7 @@ pub fn long_lines_with(
                 tail = format!("{tail} · {p}");
             }
             (
-                format!("{} {}", mark(v), short_id(&v.session_id)),
+                mark(v).to_string(),
                 first_line(&title),
                 clip(&with_forecast(tail, v, forecasts), tail_cap),
             )
@@ -666,17 +667,24 @@ pub fn long_lines_with(
         .collect();
     let widest_tail = cells.iter().map(|c| c.2.chars().count()).max().unwrap_or(0);
     let widest_title = cells.iter().map(|c| c.1.chars().count()).max().unwrap_or(0);
-    // The id column is a mark, a space, and six characters; two spaces
-    // separate the columns. The title gives way first.
+    // A mark, a space, the title, two spaces, the tail, two spaces, and the id's
+    // six characters last (issue 156). The title gives way first.
     let title_w = widest_title
         .min(width.saturating_sub(8 + 4 + widest_tail))
         .max(8);
-    for (v, (id, title, tail)) in shown.iter().zip(&cells) {
-        let head = format!("{id}  {:<title_w$}  ", clip(title, title_w));
-        let room = width.saturating_sub(head.chars().count()).max(10);
-        lines.push(format!("{head}{}", clip(tail, room)));
-        if group(v) == 0 {
-            lines.push(format!("         {}", command(v)));
+    for (v, (mark, title, tail)) in shown.iter().zip(&cells) {
+        let head = format!("{mark} {:<title_w$}  ", clip(title, title_w));
+        let room = width.saturating_sub(head.chars().count() + 8).max(10);
+        let id = short_id(&v.session_id);
+        lines.push(format!("{head}{}  {id}", clip(tail, room)));
+        match group(v) {
+            0 => lines.push(format!("  {}", command(v))),
+            // A failure says how to clear it, as a question says how to answer it (issue 155).
+            1 if v.kind == theseus_protocol::SessionKind::Task => {
+                lines.push(format!("  theseus dismiss {id} · theseus retry {id}"));
+            }
+            1 => lines.push(format!("  theseus dismiss {id}")),
+            _ => {}
         }
     }
     if rows.len() > shown.len() {

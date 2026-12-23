@@ -423,6 +423,11 @@ impl Chat {
             'j' => self.join_task(task),
             'i' => self.inspect_cmd(""),
             'f' => self.follow_up(),
+            'd' if self.viewed_work().is_some_and(theseus_protocol::is_failure) => self.owner_call(
+                method::EXECUTION_DISMISS,
+                json!({ "execution_id": task.id }),
+                Purpose::TaskTidy("dismissed: it stops asking for you".into()),
+            ),
             'n' => return self.panel_step(1),
             'p' => return self.panel_step(-1),
             _ => return None,
@@ -547,7 +552,9 @@ impl Chat {
             self.flash("/follow works in a task's view");
             return Vec::new();
         };
-        if !self.viewed_ended() {
+        // One that ended blocked or out of budget may still be written to, and is tried again like any failure.
+        let failed = (self.viewed_work()).is_some_and(theseus_protocol::is_failure);
+        if !failed && !self.viewed_ended() {
             self.flash("the task has not ended");
             return Vec::new();
         }
@@ -846,25 +853,25 @@ fn panel_tabs(views: &HashMap<String, WorkView>, of: &WorkView) -> Vec<WorkView>
 /// with its state), and the keys that switch between them.
 fn panel_row(chat: &Chat, ctx: &DockCtx) -> Option<Line> {
     let me = chat.viewed_work()?;
-    let role = theseus_protocol::work::panel::role_of(&me.title)?;
+    let panel = theseus_protocol::work::panel::named(me).1?;
     let tabs = panel_tabs(&chat.board.views, me);
     let names: Vec<String> = tabs
         .iter()
-        .filter_map(|v| {
-            let r = theseus_protocol::work::panel::role_of(&v.title)?;
+        .map(|v| {
+            let lead = theseus_protocol::work::panel::named(v).0;
             let state = match v.state {
                 WorkState::Done => "reported",
                 s => s.as_str(),
             };
-            Some(match v.session_id == me.session_id {
-                true => format!("[{} r{} {state}]", r.role, r.round),
-                false => format!("{} r{} {state}", r.role, r.round),
-            })
+            match v.session_id == me.session_id {
+                true => format!("[{lead} {state}]"),
+                false => format!("{lead} {state}"),
+            }
         })
         .collect();
     let line = format!(
         "   ⧉ panel {} · {} · n/p next/previous role",
-        role.panel,
+        panel,
         names.join(" · ")
     );
     Some(one(
@@ -899,6 +906,10 @@ pub fn header_rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
         facts.extend(progress_rest(w, ctx.now_ms));
     }
     let keys = match (v.join, ended) {
+        // One that ended blocked or out of budget is over too, though its state says it needs the owner.
+        (false, _) if chat.viewed_work().is_some_and(theseus_protocol::is_failure) => {
+            "d dismiss · f try again · i inspector · Esc back to main"
+        }
         (false, false) => "j join · i inspector · Esc back to main",
         (false, true) => "f follow up · i inspector · Esc back to main",
         (true, false) => "joined · /inspect · Esc back to main",

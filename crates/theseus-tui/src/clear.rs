@@ -24,6 +24,9 @@ use crate::board::{short, Only};
 /// number reads as these.
 pub const DEFAULT_DAYS: &str = "7";
 
+/// How long a finished task stays in the done list unreviewed.
+const REVIEW_MS: u64 = 7 * DAY_MS;
+
 fn days_of(typed: &str) -> u64 {
     typed.parse().unwrap_or(7)
 }
@@ -46,6 +49,8 @@ fn task_done(v: &ExecutionView) -> bool {
 fn is_failure(v: &ExecutionView) -> bool {
     matches!(v.state.as_str(), "failed" | "blocked" | "budget_exhausted")
 }
+
+const ONE_PANEL: &str = "not cleared: a panel is cleared as one, with x on its heading";
 
 impl App {
     /// Why the row of `v` may not be cleared, in the daemon's words; none
@@ -81,13 +86,34 @@ impl App {
 
     /// `x`: clear the row under the cursor, or say why not.
     pub(crate) fn clear_key(&mut self) -> Vec<Effect> {
+        if let Some(p) = (self.selected.as_deref()).and_then(|s| self.board.panel_of_row(s)) {
+            if let Some(why) = p.why_not_cleared() {
+                self.flash = Some((Tag::Warn, format!("not cleared: {why}")));
+                return Vec::new();
+            }
+            let all = p.tasks.into_iter().map(|(_, e)| e).collect();
+            let name = format!(
+                "the panel {}",
+                p.words.split(" · ").next().unwrap_or_default()
+            );
+            return vec![call(
+                method::LIST_CLEAR,
+                rows(vec![], all),
+                Purpose::Clear(name),
+            )];
+        }
         let Some(v) = self
             .selected
             .as_deref()
             .and_then(|s| self.board.view(s))
             .cloned()
         else {
-            self.flash = Some((Tag::Dim, "no row under the cursor".into()));
+            let earlier =
+                (self.selected.as_deref()).is_some_and(|s| s.starts_with(crate::panels::HEAD));
+            self.flash = Some(match earlier {
+                true => (Tag::Warn, ONE_PANEL.into()),
+                false => (Tag::Dim, "no row under the cursor".into()),
+            });
             return Vec::new();
         };
         let name = self.board.name(&v.session_id);
@@ -100,6 +126,10 @@ impl App {
         }
         if let Some(why) = self.why_not_cleared(&v) {
             self.flash = Some((Tag::Warn, format!("not cleared: {why}")));
+            return Vec::new();
+        }
+        if self.board.panel_of(&v.session_id).is_some() {
+            self.flash = Some((Tag::Warn, ONE_PANEL.into()));
             return Vec::new();
         }
         let params = match v.kind {
@@ -131,7 +161,8 @@ impl App {
 
     /// `X`: the bulk prompt, with the default days.
     pub(crate) fn bulk_prompt(&mut self) {
-        self.mode = Mode::Bulk(DEFAULT_DAYS.to_string());
+        // Empty reads as the default and shows it, so the first digit typed replaces it.
+        self.mode = Mode::Bulk(String::new());
     }
 
     /// What `X` would clear with `days`: every done task not cleared, and
@@ -145,13 +176,20 @@ impl App {
             .filter(|v| v.cleared_at_ms.is_none())
             .collect();
         views.sort_by(|a, b| a.session_id.cmp(&b.session_id));
+        let live: std::collections::HashSet<String> = (self.board.panels().iter())
+            .filter(|p| !p.folds())
+            .flat_map(|p| p.tasks.iter().map(|(s, _)| s.clone()))
+            .collect();
         for v in views {
             match v.kind {
+                // A role that reported stays with its panel while the panel lives.
+                SessionKind::Task if live.contains(&v.session_id) => {}
                 SessionKind::Task if task_done(v) && self.why_not_cleared(v).is_none() => {
                     out.tasks.push(v.execution_id.clone());
                 }
                 SessionKind::Conversation
-                    if self.last_active(v) < since && self.why_not_cleared(v).is_none() =>
+                    if (self.last_active(v) < since || self.board.agents_ask(v))
+                        && self.why_not_cleared(v).is_none() =>
                 {
                     out.sessions.push(v.session_id.clone());
                 }
@@ -175,13 +213,29 @@ impl App {
     /// The bulk prompt's words: the count, and what enter does.
     pub(crate) fn bulk_words(&self, days: &str) -> String {
         let b = self.bulk(days_of(days));
-        let plural =
-            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         format!(
             "clear {}, {} idle over N days? enter clears, esc keeps · N: ",
             plural(b.tasks.len(), "done task", "done tasks"),
             plural(b.sessions.len(), "session", "sessions"),
         )
+    }
+
+    /// What `X` leaves with these days, and why: ` · 162 active in the last 7 days stay`.
+    pub(crate) fn bulk_stays(&self, typed: &str) -> String {
+        let days = days_of(typed);
+        let gone = self.bulk(days).sessions;
+        let since = self.now_ms.saturating_sub(days.saturating_mul(DAY_MS));
+        let stay = (self.board.views())
+            .filter(|v| v.kind == SessionKind::Conversation && v.cleared_at_ms.is_none())
+            .filter(|v| self.last_active(v) >= since && !gone.contains(&v.session_id))
+            .count();
+        match stay {
+            0 => String::new(),
+            n => format!(
+                " · {n} active in the last {} stay",
+                plural(days as usize, "day", "days")
+            ),
+        }
     }
 
     /// The bulk prompt's keys: digits set the days; enter (or y) clears what
@@ -220,6 +274,16 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Whether a finished task of the owner's waits to be reviewed: `x` marks it so, on every surface, and that clear is the
+    /// one mark (issue 156).
+    pub(crate) fn to_review(&self, v: &ExecutionView) -> bool {
+        v.kind == SessionKind::Task
+            && v.state == "complete"
+            && v.cleared_at_ms.is_none()
+            && !self.board.others(v)
+            && self.now_ms.saturating_sub(v.at_ms) < REVIEW_MS
     }
 
     /// `list.clear`'s answer: what was cleared, and the first refusal's
@@ -274,6 +338,12 @@ impl App {
 fn rows(sessions: Vec<String>, executions: Vec<String>) -> Value {
     json!(ListClearParams {
         sessions,
-        executions
+        executions,
+        discord: None
     })
+}
+
+/// `1 session`, `2 sessions`.
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }

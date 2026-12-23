@@ -67,8 +67,11 @@ impl Core {
             scope.clone(),
             p.interactive.unwrap_or(false),
         );
-        let (position, views, total) =
-            self.work_snapshot_marked(p.limit.unwrap_or(DEFAULT_LIMIT) as usize, &scope);
+        let (position, views, total) = self.work_snapshot_with(
+            p.limit.unwrap_or(DEFAULT_LIMIT) as usize,
+            p.ended.unwrap_or(0) as usize,
+            &scope,
+        );
         Ok(WorkWatchResult {
             position,
             views: scope.cut(&views, &self.tools.scrubber),
@@ -105,7 +108,16 @@ impl Core {
         limit: usize,
         scope: &crate::push::WorkScope,
     ) -> (u64, Vec<theseus_protocol::work::WorkView>, u64) {
-        let (position, mut views, total) = self.push.work_snapshot(limit, scope);
+        self.work_snapshot_with(limit, 0, scope)
+    }
+
+    fn work_snapshot_with(
+        &self,
+        limit: usize,
+        ended: usize,
+        scope: &crate::push::WorkScope,
+    ) -> (u64, Vec<theseus_protocol::work::WorkView>, u64) {
+        let (position, mut views, total) = self.push.work_snapshot_with(limit, ended, scope);
         self.stamp_data(&mut views);
         (position, views, total)
     }
@@ -119,6 +131,13 @@ impl Core {
         for v in views {
             if let (WorkKind::Conversation | WorkKind::Task, Some(sid)) = (v.kind, &v.session_id) {
                 v.data = Some(crate::content_wait::mark_of(&self.store, sid));
+            }
+            // A finished task's card is made as it first goes out, and kept (issue 156).
+            if v.kind == WorkKind::Task && v.state.ended() {
+                v.card = theseus_store::blocking(|| {
+                    let e = self.kernel.execution(&v.id).ok().flatten()?;
+                    self.task_card(&e)
+                });
             }
         }
     }

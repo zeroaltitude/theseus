@@ -289,6 +289,7 @@ mod tests {
                 needs: &[],
                 working: std::slice::from_ref(&task),
                 done: &[],
+                panels: &[],
                 quiet_until_ms: None,
                 future: None,
                 now_ms: 0,

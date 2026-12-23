@@ -16,6 +16,7 @@ use theseus_protocol::{
 
 use super::server::{Conn, RpcFailure};
 use super::{Core, META_LIVE_PROFILE};
+use crate::approval::Answerer;
 use crate::approval::Refusal;
 use crate::bus::EventSink;
 use crate::ledger::LedgerRow;
@@ -307,19 +308,35 @@ impl Core {
     pub(super) fn session_open(
         &self,
         p: SessionOpenParams,
+        who: &Answerer,
     ) -> Result<theseus_protocol::SessionInfo, RpcFailure> {
-        let rec = self.open_session(p)?;
+        let started = crate::started::by(who, p.opened_from.is_some());
+        let rec = self.open_session_by(p, started)?;
         let mut info = rec.info();
         info.execution_state = Some("waiting".into());
         Ok(info)
     }
 
     pub(crate) fn open_session(&self, p: SessionOpenParams) -> Result<SessionRecord> {
+        self.open_session_by(p, None)
+    }
+
+    /// `open_session`, saying who started it when that is known (issue 156), in the frame that opens it.
+    pub(crate) fn open_session_by(
+        &self,
+        p: SessionOpenParams,
+        started: Option<theseus_protocol::work::card::Started>,
+    ) -> Result<SessionRecord> {
         let operator = Authority {
             principal: OPERATOR.to_string(),
             ..Default::default()
         };
-        self.open_session_as(p, operator, None)
+        self.open_session_with(p, (operator, None), &|rec| {
+            let said = started
+                .as_ref()
+                .map(|s| crate::started::record(&rec.session_id, s));
+            Ok(said.transpose()?.into_iter().collect())
+        })
     }
 
     /// `open_session` under `authority`, with a spend limit other than the
@@ -690,6 +707,7 @@ impl Core {
             .and_then(|id| self.kernel.execution(id).ok().flatten());
         i.execution_state = e.as_ref().map(|e| e.state.as_str().to_string());
         i.started_on = self.started_on(r);
+        i.started = (e.as_ref()).and_then(|e| crate::started::of(&self.store, &self.kernel, e));
         i.labels = r
             .data
             .as_deref()
@@ -785,6 +803,10 @@ impl Core {
                 continue;
             }
             info.arrangement = crate::task::arrangement_of(&self.store, rec.as_ref());
+            info.panel = crate::task_panel::part_of(&self.store, &e.session_id);
+            info.started = crate::started::of(&self.store, &self.kernel, e);
+            info.card = theseus_store::blocking(|| self.task_card(e));
+            info.cleared_at_ms = self.cleared_at(&e.id)?;
             let parent = Some(info.parent_session_id.clone()).filter(|p| !p.is_empty());
             info.attention = Some(crate::push::view(e, asks, parent, 0, e.updated_at_ms).attention);
             out.push(info);
@@ -1001,11 +1023,18 @@ impl Core {
         let dir = super::session_dir::check(p.dir.as_deref())?;
         let mut session = match &p.session_id {
             Some(id) => self.session(id)?,
-            None => self.open_session(SessionOpenParams {
-                opened_from: p.opened_from.clone(),
-                dir: dir.clone(),
-                ..SessionOpenParams::default()
-            })?,
+            None => self.open_session_by(
+                SessionOpenParams {
+                    opened_from: p.opened_from.clone(),
+                    dir: dir.clone(),
+                    ..SessionOpenParams::default()
+                },
+                // The first ask of a connection walks `/proc`, so no runtime worker waits on it.
+                crate::started::by(
+                    &theseus_store::blocking(|| conn.answerer(None, None)),
+                    p.opened_from.is_some(),
+                ),
+            )?,
         };
         let place_home = session.session_id.clone();
         // Where it arrived (issue 44).

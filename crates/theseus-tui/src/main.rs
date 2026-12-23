@@ -20,6 +20,7 @@ mod horizon;
 mod new_task;
 mod notice;
 mod one_turn;
+mod panels;
 mod run;
 mod selfview;
 mod standing;
@@ -67,6 +68,8 @@ mod tests_notice;
 mod tests_older;
 #[cfg(test)]
 mod tests_order;
+#[cfg(test)]
+mod tests_panels;
 #[cfg(test)]
 mod tests_paste;
 #[cfg(test)]

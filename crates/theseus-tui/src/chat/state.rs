@@ -137,6 +137,8 @@ pub enum Purpose {
     },
     /// `task.list` for the task picker's ended tasks, read once as it opens.
     PickerTasks,
+    /// A task dismissed or cleared from the chat: the words to say when it is done.
+    TaskTidy(String),
 }
 
 #[derive(Debug, Clone)]

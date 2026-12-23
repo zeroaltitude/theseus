@@ -130,6 +130,7 @@ fn rows_of(sessions: &[&str], executions: &[&str]) -> ListClearParams {
     ListClearParams {
         sessions: sessions.iter().map(|s| s.to_string()).collect(),
         executions: executions.iter().map(|s| s.to_string()).collect(),
+        discord: None,
     }
 }
 
@@ -440,4 +441,123 @@ fn a_view_that_needs_you_is_never_cleared() {
     assert_eq!(crate::push::board_cleared_at(&marks, 50, &v), None);
     v.attention.level = Level::Working;
     assert_eq!(crate::push::board_cleared_at(&marks, 50, &v), None);
+}
+
+/// Issue 155, through whole cores: a task that failed under a conversation at rest is on the work board after a restart, as
+/// every surface asks for it (`limit: 0`), until the owner dismisses it; then it asks for no one, and its record stays.
+#[tokio::test]
+async fn a_failure_is_on_the_board_after_a_restart_until_it_is_dismissed() {
+    let r = rig_with_a_task();
+    let (_, conv, task) = ended_task(&r, &format!("{ASK} FAIL")).await;
+    assert_eq!(task.state, ExecState::Failed);
+    let board = |core: &Arc<Core>| -> Vec<String> {
+        let (_, views, _) = core
+            .push
+            .work_snapshot(0, &crate::push::WorkScope::default());
+        views.into_iter().map(|v| v.id).collect()
+    };
+    let restart = restarted(&r.core);
+    restart.push.ensure(&restart).await.unwrap();
+    let ids = board(&restart);
+    assert!(ids.contains(&conv.id) && ids.contains(&task.id), "{ids:?}");
+    restart.dismiss_failure(&task.id, &cli()).unwrap();
+    until("the board hears it", || !board(&restart).contains(&task.id)).await;
+    assert_eq!(
+        restart.kernel.execution(&task.id).unwrap().unwrap().state,
+        ExecState::Failed
+    );
+}
+
+/// A role that reported is not cleared from under a panel that lives, whichever surface asks (issue 156); once the panel ends
+/// it is.
+#[tokio::test]
+async fn a_live_panels_role_is_not_cleared_until_the_panel_ends() {
+    let r = rig_with_a_task();
+    let (parent, _, task) = ended_task(&r, ASK).await;
+    let meta = |key: &str, v: serde_json::Value| {
+        let rec =
+            theseus_store::NewRecord::json(theseus_store::kinds::META, Some(key), &v).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+    };
+    let panel = |ended: Option<&str>| {
+        let mut p = json!({"id": "pnl_1", "title": "Cache design", "session": parent, "rounds": 2, "round": 1,
+            "roles": [{"name": "architect", "brief": "b"}], "waves": [["architect"]], "wave": 0, "rerun": [],
+            "open": [], "verdicts": [], "each_usd": 1.0,
+            "runs": [{"role": "architect", "round": 1, "session": task.session_id, "execution": task.id}]});
+        if let Some(why) = ended {
+            p["ended"] = json!(why);
+        }
+        p
+    };
+    meta("task.panel.pnl_1", panel(None));
+    meta(
+        &format!("task.panel_of.{}", task.session_id),
+        json!({"panel": "pnl_1", "role": "architect"}),
+    );
+    let clear = || {
+        r.core
+            .clear_rows(&rows_of(&[], &[&task.id]), &cli())
+            .unwrap()
+    };
+    let no = clear();
+    assert!(no.cleared.is_empty());
+    assert!(
+        no.refused[0].why.contains("its panel has not ended"),
+        "{:?}",
+        no.refused
+    );
+    // Nor is the conversation it hangs from, which would take the panel out of the list with it.
+    let over = r
+        .core
+        .clear_rows(&rows_of(&[&parent], &[]), &cli())
+        .unwrap();
+    assert!(over.cleared.is_empty());
+    assert!(
+        over.refused[0].why.contains("a panel under it"),
+        "{:?}",
+        over.refused
+    );
+    meta(
+        "task.panel.pnl_1",
+        panel(Some("every check passed in round 1")),
+    );
+    assert_eq!(clear().cleared.len(), 1);
+}
+
+/// An ended panel goes as one: while a role of it failed and still asks for the owner, no other role of it is cleared
+/// (Discord's Clear done asks for each row by itself).
+#[tokio::test]
+async fn an_ended_panel_is_not_cleared_by_halves() {
+    let r = rig_with_a_task();
+    let (parent, _, good) = ended_task(&r, ASK).await;
+    let (_, _, bad) = ended_task(&r, &format!("{ASK} FAIL")).await;
+    assert_eq!(bad.state, ExecState::Failed);
+    let run = |role: &str, e: &Execution| json!({"role": role, "round": 1, "session": e.session_id, "execution": e.id});
+    let role = |name: &str| json!({"name": name, "brief": "b"});
+    let meta = |key: &str, v: serde_json::Value| {
+        let rec =
+            theseus_store::NewRecord::json(theseus_store::kinds::META, Some(key), &v).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+    };
+    meta(
+        "task.panel.pnl_1",
+        json!({"id": "pnl_1", "title": "Cache design", "session": parent, "rounds": 1, "round": 1,
+        "roles": [role("architect"), role("writer")], "waves": [["architect"], ["writer"]], "wave": 2, "rerun": [], "open": [],
+        "runs": [run("architect", &good), run("writer", &bad)], "verdicts": [], "each_usd": 1.0, "ended": "it is over"}),
+    );
+    for (e, name) in [(&good, "architect"), (&bad, "writer")] {
+        meta(
+            &format!("task.panel_of.{}", e.session_id),
+            json!({"panel": "pnl_1", "role": name}),
+        );
+    }
+    let both = || {
+        r.core
+            .clear_rows(&rows_of(&[], &[&good.id, &bad.id]), &cli())
+            .unwrap()
+    };
+    let no = both();
+    assert!(no.cleared.is_empty() && no.refused.len() == 2, "{no:?}");
+    r.core.dismiss_failure(&bad.id, &cli()).unwrap();
+    assert_eq!(both().cleared.len(), 2);
 }

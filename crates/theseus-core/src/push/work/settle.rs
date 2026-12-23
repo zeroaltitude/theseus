@@ -50,6 +50,9 @@ pub(super) fn same_work(a: &WorkView, b: &WorkView) -> bool {
         && a.routine == b.routine
         && a.watch == b.watch
         && a.project == b.project
+        && a.panel == b.panel
+        && a.started == b.started
+        && a.cleared_at_ms == b.cleared_at_ms
 }
 
 /// One more descendant in a rollup.
@@ -363,7 +366,7 @@ impl WorkBoard {
     }
 
     /// The descendants of `id`, nearest first.
-    fn below_ids(&self, id: &str) -> Vec<String> {
+    pub(super) fn below_ids(&self, id: &str) -> Vec<String> {
         let mut out = Vec::new();
         let mut stack = vec![id.to_string()];
         while let Some(at) = stack.pop() {
@@ -492,19 +495,14 @@ impl WorkBoard {
             .map(|v| v.root.clone())
             .collect();
         for root in roots {
-            let mut ended: Vec<(u64, String)> = self
+            let ended: Vec<(u64, String)> = self
                 .below_ids(&root)
                 .into_iter()
                 .filter_map(|id| self.views.get(&id))
                 .filter(|v| prunable(v))
                 .map(|v| (v.ended_at_ms.unwrap_or(v.at_ms), v.id.clone()))
                 .collect();
-            if ended.len() <= ENDED_KEPT {
-                continue;
-            }
-            ended.sort();
-            let cut = ended.len() - ENDED_KEPT;
-            for (_, id) in ended.into_iter().take(cut) {
+            for id in self.leaving(ended, ENDED_KEPT) {
                 self.forget(&root, &id, f, gone, before);
             }
         }

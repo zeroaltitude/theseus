@@ -231,5 +231,6 @@ async fn u_elsewhere_says_where_and_help_lists_the_keys() {
     rig.shows("u brings a cleared row back: C shows them").await;
     rig.press(&[KeyCode::Char('?')]).await;
     rig.shows("C: only the cleared, u brings one back").await;
-    rig.shows("x X        clear the row under the cursor").await;
+    rig.shows("x X        reviewed: clear the row (or its panel)")
+        .await;
 }

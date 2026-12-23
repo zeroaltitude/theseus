@@ -26,6 +26,8 @@ pub fn words<'a>(
 pub fn name(kind: SessionKind, label: Option<&str>, title: Option<&str>, id: &str) -> String {
     let line = words(kind, label, title).map(|w| {
         let first = w.lines().next().unwrap_or_default();
+        // A panel's task leads with its role, however old its title is (issue 156).
+        let first = theseus_protocol::work::panel::role_first(first);
         let kept: String = first.chars().filter(|c| !c.is_control()).collect();
         kept.trim().to_string()
     });

@@ -6,6 +6,7 @@ import type { SessionKind } from "./SessionKind";
 import type { SessionLink } from "./SessionLink";
 import type { SessionRetired } from "./SessionRetired";
 import type { SessionState } from "./SessionState";
+import type { Started } from "./Started";
 import type { Usage } from "./Usage";
 
 export type SessionInfo = { session_id: string, kind: SessionKind, label: string | null, created_at_unix_ms: number, turns: number, 
@@ -67,7 +68,11 @@ dir?: string,
  * `discord` when it speaks to a place there, `cli` when a terminal
  * client gave it a directory, else absent.
  */
-started_on?: string, data?: DataMark, 
+started_on?: string, 
+/**
+ * Who started it, when the daemon knows (issue 156): the owner, Theseus itself, or an agent at the command line.
+ */
+started?: Started, data?: DataMark, 
 /**
  * The content labels it carries (theseus-9ymz0), in the flags' order. Empty
  * when it carries none, and from a daemon before them.

@@ -24,15 +24,21 @@ impl App {
                 r.depth == 0
                     && r.folded == 0
                     && rows.get(i + 1).is_none_or(|n| n.depth == 0)
+                    && !r.session_id.starts_with(crate::panels::HEAD)
                     && matches!(r.level, Level::Ready | Level::Idle)
                     && !r.done
                     && !r.dismissed
                     && self.board.info(&r.session_id).is_some_and(|s| {
+                        // An agent's one question is never returned to: it folds as it ends.
+                        let agents = self
+                            .board
+                            .view(&r.session_id)
+                            .is_some_and(|v| self.board.agents_ask(v));
                         s.kind == SessionKind::Conversation
                             && s.turns <= 1
                             && s.pending_confirms == 0
                             && s.last_active_ms > 0
-                            && self.now_ms.saturating_sub(s.last_active_ms) > AFTER_MS
+                            && (agents || self.now_ms.saturating_sub(s.last_active_ms) > AFTER_MS)
                     })
             })
             .collect();
@@ -69,6 +75,7 @@ impl App {
             spent_usd,
             folded: 0,
             facts: None,
+            task: false,
         });
         out
     }

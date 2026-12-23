@@ -72,6 +72,10 @@ fn root(state: WorkState, at: u64, since: u64) -> WorkView {
         watch: None,
         project: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 

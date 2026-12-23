@@ -250,28 +250,31 @@ fn the_short_form_counts_and_the_long_form_lists() {
         "{out}"
     );
     assert!(
-        lines[1].starts_with("● 2a329e  Paint the south buoy red and log it."),
+        lines[1].starts_with("● Paint the south buoy red and log it.")
+            && lines[1].ends_with("  2a329e"),
         "{out}"
     );
     assert!(
         lines[1].contains("confirm fs.write: write regatta/paint-log.md · 4:0"),
         "{out}"
     );
-    assert_eq!(lines[2], "         theseus answer act_2a329e approve");
+    assert_eq!(lines[2], "  theseus answer act_2a329e approve");
     assert!(
-        lines[3].starts_with("✗ 5a877c  Read the tide gauge at the pier.")
-            && lines[3].ends_with("failed 23:26: the provider refused the request (400)"),
+        lines[3].starts_with("✗ Read the tide gauge at the pier.")
+            && lines[3].ends_with("failed 23:26: the provider refused the request (400)  5a877c"),
         "{out}"
     );
     assert!(
-        lines[5].starts_with("◐ 87e9c6  Fetch Saturday's forecast for the h"),
+        lines[6].starts_with("◐ Fetch Saturday's forecast for the h"),
         "{out}"
     );
     assert!(
-        lines[4].starts_with("◐ e527d2  (task)") && lines[4].contains("turn 5 · 2:1"),
+        lines[5].starts_with("◐ (task)") && lines[5].contains("turn 5 · 2:1"),
         "{out}"
     );
-    assert_eq!(lines.len(), 6, "{out}");
+    // A failure says how to clear it, as a question says how to answer it (issue 155).
+    assert_eq!(lines[4], "  theseus dismiss 5a877c · theseus retry 5a877c");
+    assert_eq!(lines.len(), 7, "{out}");
 }
 
 #[test]
@@ -407,7 +410,7 @@ fn the_cross_clears_once_the_long_form_has_shown_the_failure() {
     let lines: Vec<&str> = long.lines().collect();
     assert!(lines[0].ends_with("· 1 failed, seen"), "{long}");
     assert!(
-        lines[1].starts_with("✗ 5a877c  Read the tide gauge"),
+        lines[1].starts_with("✗ Read the tide gauge") && lines[1].ends_with("  5a877c"),
         "{long}"
     );
     daemon.join().unwrap();

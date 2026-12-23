@@ -21,6 +21,7 @@ fn board(n: usize) -> String {
         needs: &[],
         working: &w,
         done: &[],
+        panels: &[],
         quiet_until_ms: None,
         future: None,
         now_ms: 0,
@@ -77,6 +78,10 @@ fn task(n: usize) -> theseus_protocol::work::WorkView {
         watch: None,
         project: None,
         data: None,
+        panel: None,
+        started: None,
+        card: None,
+        cleared_at_ms: None,
     }
 }
 

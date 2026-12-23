@@ -69,6 +69,7 @@ async fn snapshot(
         limit: Some(0),
         roots: None,
         interactive: Some(interactive),
+        ended: None,
     };
     let v = conn
         .call(method::WORK_WATCH, serde_json::to_value(params)?, |m, p| {

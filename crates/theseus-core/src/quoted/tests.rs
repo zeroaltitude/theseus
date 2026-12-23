@@ -287,6 +287,7 @@ const READERS: &[&str] = &[
     "turn/view_step/room.rs 1 the turn's own, measured by its rendering",
     "view/sources_store.rs 1 rendered when it holds parts",
     "view/text/forms.rs 3 the laid nodes",
+    "task_card.rs 1 a command's output, for git's own word that it made a commit; a result kept by reference is no command's and reads as none",
 ];
 
 /// `s` up to its first inline test module.

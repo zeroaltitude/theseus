@@ -14,12 +14,12 @@ use serde_json::Value;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 
 use super::board_v2::{
-    ago, ask_line, done_line, headline, running_and_scheduled, short, title_of, working_line, OPEN,
-    PICK,
+    ago, done_line, headline, need_parts, panel_lines, running_and_scheduled, short, title_of,
+    working_line, PICK,
 };
 use super::clip;
 use super::history::{self, Row};
-use super::v2::{button, container, row, section, select, separator, text, validate, Look};
+use super::v2::{button, container, row, select, separator, text, validate, Look};
 use crate::runtime::emoji::state;
 
 /// `tb:refresh:<show>`.
@@ -72,6 +72,8 @@ pub struct Parts<'a> {
     pub needs: &'a [WorkView],
     pub working: &'a [WorkView],
     pub done: &'a [WorkView],
+    /// The panels' tasks (`Projection::panels`): a panel is whole under every filter (issue 156).
+    pub panels: &'a [WorkView],
     /// The finished tasks the store has, newest first, for `done` and `all`.
     pub history: &'a [Row],
 }
@@ -111,16 +113,13 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
             state(WorkState::NeedsYou)
         )));
         for v in needs.iter().take(cn) {
-            inner.push(section(
-                vec![text(format!(
-                    "**{}** `…{}`\n{}",
-                    title_of(v),
-                    short(&v.id),
-                    ask_line(v)
-                ))],
-                button(format!("{OPEN}{}", v.id), "Answer ↗", Look::Primary),
-            ));
+            inner.extend(need_parts(v, ""));
         }
+    }
+    let panels = panel_lines(p.panels, now_ms, cw);
+    if !panels.is_empty() {
+        inner.push(separator());
+        inner.push(text(panels.join("\n")));
     }
     if !working.is_empty() {
         inner.push(separator());
@@ -138,7 +137,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
                 continue;
             }
             lines.push(head);
-            lines.extend(group.iter().take(room).map(|v| working_line(v, now_ms)));
+            lines.extend(group.iter().take(room).map(|v| working_line(v, now_ms, "")));
             room = room.saturating_sub(group.len());
         }
         inner.push(text(lines.join("\n")));
@@ -146,7 +145,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
     if !done.is_empty() {
         inner.push(separator());
         let mut lines = vec![format!("**{} Done**", state(WorkState::Done))];
-        lines.extend(done.iter().take(cd).map(done_line));
+        lines.extend(done.iter().take(cd).map(|v| done_line(v, "")));
         inner.push(text(lines.join("\n")));
     }
     if stored {
@@ -187,7 +186,7 @@ pub fn render(show: Show, p: &Parts<'_>, now_ms: u64) -> Vec<Value> {
         }
         let shown = [
             p.needs.len().min(caps[0]),
-            p.working.len().min(caps[1]),
+            (p.working.len() + p.panels.len()).min(caps[1]),
             if stored {
                 p.history.len()
             } else {
@@ -307,6 +306,10 @@ mod tests {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: None,
         }
     }
 
@@ -361,6 +364,7 @@ mod tests {
             needs: &needs,
             working: &working,
             done: &[],
+            panels: &[],
             history: &[],
         };
         let now = 1_790_000_100_000;

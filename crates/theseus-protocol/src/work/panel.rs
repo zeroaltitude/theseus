@@ -1,15 +1,78 @@
-//! A panel's roles as every surface shows them (issue 148, `theseus-core`'s `task_panel.rs`): each role's task
-//! carries the title [`title`] makes, `⧉ <panel> · <role> · round <n>`, and [`role_of`] reads it back, so the terminal
-//! UI, the web UI and Discord show a panel's roles together (one tab each) from the work board they already hold.
+//! A panel of tasks as every surface shows it (issues 148 and 156): one group with its roles under it, each role
+//! named first and its id last.
+//!
+//! - **The names.** `theseus-core`'s `task_panel.rs` gives each role's task the title [`title`] makes, `Writer ·
+//!   round 2 ⧉ Cache design`: the role leads, so a cut row keeps it. [`role_of`] reads it back, and the older form
+//!   (`⧉ Cache design · writer · round 2`) too. A view whose task is a panel's carries its [`PanelPart`], and [`named`]
+//!   splits any view's name into what leads and what follows, so a surface never parses a title itself.
+//! - **The group.** [`groups`] gathers the views by the panel's id: a heading, then its roles in the order they
+//!   run, each role's rounds as one row with the newest on top. [`Group::folds`] is the one rule for closing it: the
+//!   panel ended, and nothing in it waits for the owner or works.
+//!
+//! `cockpit/src/lib/panel.ts` mirrors it; `tests/fixtures/panel_groups.json` holds the cases both are tested on.
 
-use super::{WorkKind, WorkView};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// The mark a panel role's title starts with.
+use serde::{Deserialize, Serialize};
+
+use super::{WorkKind, WorkState, WorkView};
+use crate::{usd, Level};
+
+/// The mark a panel's name wears.
 pub const MARK: &str = "⧉";
 
-/// A role's task title: `⧉ <panel> · <role> · round <n>`.
+/// A task's place in its panel, on its view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PanelPart {
+    /// The panel's id (`pnl_…`): what groups it, never its title.
+    pub id: String,
+    /// The panel's name.
+    pub title: String,
+    pub role: String,
+    /// The role's place among the panel's, in the order they run.
+    pub order: u32,
+    pub round: u32,
+    /// The round the panel is in, and the most it runs.
+    pub at_round: u32,
+    pub rounds: u32,
+    /// The role this one reviews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub check_of: Option<String>,
+    /// A review's verdict line, once the panel has read it, and whether it passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub passed: Option<bool>,
+    /// Why the panel ended: absent while it lives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub ended: Option<String>,
+}
+
+/// A role as people read it: `writer` is `Writer`.
+pub fn role_name(role: &str) -> String {
+    let mut c = role.trim().chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// A role in a round: `Architect`, and from the second round on `Writer · round 2`.
+pub fn lead(role: &str, round: u32) -> String {
+    match round {
+        0 | 1 => role_name(role),
+        n => format!("{} · round {n}", role_name(role)),
+    }
+}
+
+/// A role's task title: `Writer · round 2 ⧉ Cache design`.
 pub fn title(panel: &str, role: &str, round: u32) -> String {
-    format!("{MARK} {} · {role} · round {round}", panel.trim())
+    format!("{} {MARK} {}", lead(role, round), panel.trim())
 }
 
 /// What a panel role's title says.
@@ -20,22 +83,276 @@ pub struct Role {
     pub round: u32,
 }
 
-/// The panel, role and round a task's title names; none for any other title.
+/// The panel, role and round a task's title names; none for any other title. A task opened before issue 156 has the
+/// older form.
 pub fn role_of(title: &str) -> Option<Role> {
-    let rest = title.trim().strip_prefix(MARK)?.trim_start();
-    let (head, round) = rest.rsplit_once(" · round ")?;
-    let round: u32 = round.trim().parse().ok()?;
-    let (panel, role) = head.rsplit_once(" · ")?;
-    (!panel.is_empty() && !role.is_empty()).then(|| Role {
-        panel: panel.into(),
-        role: role.into(),
-        round,
-    })
+    let title = title.trim();
+    let (panel, role, round) = match title.strip_prefix(MARK) {
+        Some(rest) => {
+            let (head, round) = rest.trim_start().rsplit_once(" · round ")?;
+            let (panel, role) = head.rsplit_once(" · ")?;
+            (panel, role, round.trim().parse().ok()?)
+        }
+        None => {
+            let (head, panel) = title.split_once(&format!(" {MARK} "))?;
+            match head.rsplit_once(" · round ") {
+                Some((role, n)) => (panel, role, n.trim().parse().ok()?),
+                None => (panel, head, 1),
+            }
+        }
+    };
+    (!panel.trim().is_empty() && !role.trim().is_empty() && !role.contains(char::is_whitespace))
+        .then(|| Role {
+            panel: panel.trim().into(),
+            role: role.trim().into(),
+            round,
+        })
 }
 
-/// The tabs of the panel `of` is a role of: the newest task of each of its roles, under the same parent, in the order
-/// each role first appears (by start); none when `of` is no panel role.
+/// A view's name in two: what leads a row, a card, a tab or a channel, and the panel's name that may follow it.
+/// Any task or step leads with its title.
+pub fn named(v: &WorkView) -> (String, Option<String>) {
+    if let Some(p) = &v.panel {
+        return (lead(&p.role, p.round), Some(p.title.clone()));
+    }
+    match role_of(&v.title) {
+        Some(r) => (lead(&r.role, r.round), Some(r.panel)),
+        None => (v.title.clone(), None),
+    }
+}
+
+/// A task's title with its role first, whichever form it was written in; any other title as it is.
+pub fn role_first(title: &str) -> std::borrow::Cow<'_, str> {
+    match role_of(title).filter(|_| title.trim_start().starts_with(MARK)) {
+        Some(r) => self::title(&r.panel, &r.role, r.round).into(),
+        None => title.into(),
+    }
+}
+
+/// A view's name on one line, where no heading stands above it: `Writer · round 2 ⧉ Cache design`, else its title.
+pub fn full_name(v: &WorkView) -> String {
+    match named(v) {
+        (lead, Some(panel)) => format!("{lead} {MARK} {panel}"),
+        (title, None) => title,
+    }
+}
+
+/// Where a panel stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupState {
+    /// Something in it waits for the owner: a question, or a failure he has not dismissed.
+    NeedsYou,
+    Working,
+    /// No role works, and the panel has not ended: its next step is the conversation's to start.
+    Waiting,
+    Ended,
+}
+
+/// One role of a panel: its newest task on top, its earlier rounds behind it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoleRow<'a> {
+    pub role: String,
+    pub newest: &'a WorkView,
+    /// The newest first.
+    pub earlier: Vec<&'a WorkView>,
+    /// The earlier rounds that stay in sight with their row folded: those that wait for the owner, work or are paused, or
+    /// have something under them that does.
+    pub in_sight: Vec<&'a WorkView>,
+}
+
+/// A panel's group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group<'a> {
+    pub id: String,
+    pub title: String,
+    pub round: u32,
+    pub rounds: u32,
+    pub state: GroupState,
+    pub roles: Vec<RoleRow<'a>>,
+    pub spent_usd: f64,
+    /// Why it ended.
+    pub ended: Option<String>,
+    /// The names of its tasks that wait for the owner, themselves or by something under them.
+    pub waits: Vec<String>,
+    /// The names of its tasks at work the same way, with `is paused` said of one the owner holds.
+    pub works: Vec<String>,
+}
+
+/// Whether a view waits for the owner.
+pub fn needs(v: &WorkView) -> bool {
+    v.attention.level == Level::NeedsYou && !v.dismissed
+}
+
+impl<'a> Group<'a> {
+    /// Whether it may close to its heading alone: the panel ended, and nothing in it waits for the owner or works.
+    pub fn folds(&self) -> bool {
+        self.state == GroupState::Ended
+    }
+
+    /// Every task of it, role by role, the newest round first.
+    pub fn tasks(&self) -> impl Iterator<Item = &'a WorkView> + '_ {
+        (self.roles.iter()).flat_map(|r| std::iter::once(r.newest).chain(r.earlier.iter().copied()))
+    }
+
+    /// The role at work: its newest task that runs, or the one that asks.
+    pub fn at_work(&self) -> Option<&'a WorkView> {
+        let newest = |keep: &dyn Fn(&WorkView) -> bool| {
+            (self.tasks().filter(|v| keep(v))).max_by_key(|v| (v.started_at_ms, v.id.clone()))
+        };
+        newest(&|v| needs(v) && !v.state.ended()).or_else(|| newest(&|v| v.state.working()))
+    }
+
+    /// `round 1 of 2 · Writer works`, `ended: every check passed in round 2`.
+    pub fn standing(&self) -> String {
+        let round = format!("round {} of {}", self.round, self.rounds);
+        let end = self.ended.as_deref().map(|why| format!("ended: {why}"));
+        match self.state {
+            GroupState::NeedsYou => {
+                let base = end.unwrap_or(round);
+                format!("{base} · {} needs you", self.waits.join(", "))
+            }
+            GroupState::Ended => end.unwrap_or_else(|| "ended".into()),
+            GroupState::Working => format!("{round} · {}", self.works.join(", ")),
+            GroupState::Waiting => format!("{round} · waiting for the conversation to go on"),
+        }
+    }
+
+    /// Its heading, one line: `⧉ Cache design · round 1 of 2 · Writer works · $0.31`.
+    pub fn heading(&self) -> String {
+        format!(
+            "{MARK} {} · {} · {}",
+            self.title,
+            self.standing(),
+            usd(self.spent_usd)
+        )
+    }
+}
+
+/// The panel tasks that `is` holds of, themselves or by anything under them, by id: a question a role's own task asks
+/// is that role's to show, however its panel is folded.
+fn held_by<'a>(views: &[&'a WorkView], is: impl Fn(&WorkView) -> bool) -> HashSet<&'a str> {
+    let mut by_id: HashMap<&str, &WorkView> = HashMap::new();
+    for v in views {
+        by_id.insert(v.id.as_str(), v);
+        if let (WorkKind::Conversation | WorkKind::Task, Some(s)) =
+            (v.kind, v.session_id.as_deref())
+        {
+            by_id.insert(s, v);
+        }
+    }
+    let mut out = HashSet::new();
+    for v in views.iter().filter(|v| is(v)) {
+        let mut at = Some(*v);
+        for _ in 0..32 {
+            let Some(x) = at else { break };
+            if x.panel.is_some() {
+                out.insert(x.id.as_str());
+            }
+            at = x.parent.as_deref().and_then(|p| by_id.get(p).copied());
+        }
+    }
+    out
+}
+
+/// The panels among `views`, each a group, those that wait for the owner first, then the newest. A task is in the group
+/// its panel's id names; one with no `panel` (a daemon before issue 156) is in none. Give it every view the surface
+/// holds, not a filtered list: what waits under a role is found among them.
+pub fn groups<'a>(views: impl IntoIterator<Item = &'a WorkView>) -> Vec<Group<'a>> {
+    let views: Vec<&WorkView> = views.into_iter().collect();
+    let mut by: BTreeMap<&str, Vec<(&PanelPart, &WorkView)>> = BTreeMap::new();
+    for v in &views {
+        if let (WorkKind::Task, Some(p)) = (v.kind, &v.panel) {
+            by.entry(p.id.as_str()).or_default().push((p, v));
+        }
+    }
+    if by.is_empty() {
+        return Vec::new();
+    }
+    let waits = held_by(&views, needs);
+    let works = held_by(&views, |v| {
+        v.kind == WorkKind::Task && (v.state.working() || v.state == WorkState::Unknown)
+    });
+    let mut out: Vec<(u64, Group<'_>)> = (by.into_values())
+        .map(|all| group_of(all, &waits, &works))
+        .collect();
+    out.sort_by_key(|(at, g)| (g.state != GroupState::NeedsYou, std::cmp::Reverse(*at)));
+    out.into_iter().map(|(_, g)| g).collect()
+}
+
+/// One panel's group, and when its newest task began.
+fn group_of<'a>(
+    mut all: Vec<(&'a PanelPart, &'a WorkView)>,
+    waits: &HashSet<&str>,
+    works: &HashSet<&str>,
+) -> (u64, Group<'a>) {
+    all.sort_by_key(|(p, v)| (p.order, std::cmp::Reverse((p.round, v.started_at_ms))));
+    // What the panel is in is its newest word: a view sent before the panel's last step says less.
+    let told = (all.iter())
+        .max_by_key(|(p, v)| (p.ended.is_some(), p.at_round, v.position))
+        .map(|(p, _)| *p)
+        .expect("a group has a task");
+    let began = all
+        .iter()
+        .map(|(_, v)| v.started_at_ms)
+        .max()
+        .unwrap_or_default();
+    let mut roles: Vec<RoleRow<'_>> = Vec::new();
+    let (mut asks, mut at) = (Vec::new(), Vec::new());
+    for (p, v) in &all {
+        let waiting = waits.contains(v.id.as_str());
+        let working = works.contains(v.id.as_str());
+        if waiting {
+            asks.push(named(v).0);
+        } else if working {
+            let does = if v.paused { "is paused" } else { "works" };
+            at.push(format!("{} {does}", named(v).0));
+        }
+        match roles.last_mut().filter(|r| r.role == p.role) {
+            Some(r) => {
+                r.earlier.push(v);
+                r.in_sight.extend((waiting || working).then_some(*v));
+            }
+            None => roles.push(RoleRow {
+                role: p.role.clone(),
+                newest: v,
+                earlier: vec![],
+                in_sight: vec![],
+            }),
+        }
+    }
+    let state = match (asks.is_empty(), at.is_empty(), &told.ended) {
+        (false, ..) => GroupState::NeedsYou,
+        (true, false, _) => GroupState::Working,
+        (true, true, Some(_)) => GroupState::Ended,
+        (true, true, None) => GroupState::Waiting,
+    };
+    let spent = all.iter().filter_map(|(_, v)| v.cost.map(|c| c.spent_usd));
+    let g = Group {
+        id: told.id.clone(),
+        title: told.title.clone(),
+        round: told.at_round,
+        rounds: told.rounds,
+        state,
+        spent_usd: spent.sum(),
+        ended: told.ended.clone(),
+        roles,
+        waits: asks,
+        works: at,
+    };
+    (began, g)
+}
+
+/// The tabs of the panel `of` is a role of: the newest task of each of its roles, in the order they run; none when
+/// `of` is no panel role. A view with no `panel` (an older daemon's) is matched by its title and its parent.
 pub fn tabs<'a>(views: impl Iterator<Item = &'a WorkView>, of: &WorkView) -> Vec<&'a WorkView> {
+    if let Some(me) = &of.panel {
+        let id = me.id.clone();
+        return groups(views)
+            .into_iter()
+            .find(|g| g.id == id)
+            .map(|g| g.roles.iter().map(|r| r.newest).collect())
+            .unwrap_or_default();
+    }
     let Some(me) = role_of(&of.title) else {
         return Vec::new();
     };
@@ -47,7 +364,10 @@ pub fn tabs<'a>(views: impl Iterator<Item = &'a WorkView>, of: &WorkView) -> Vec
     all.sort_by_key(|(v, r)| (v.started_at_ms, r.round));
     let mut out: Vec<(&WorkView, Role)> = Vec::new();
     for (v, r) in all {
-        match out.iter_mut().find(|(_, o)| o.role == r.role) {
+        match out
+            .iter_mut()
+            .find(|(_, o)| o.role.eq_ignore_ascii_case(&r.role))
+        {
             Some(slot) if slot.1.round <= r.round => *slot = (v, r),
             Some(_) => {}
             None => out.push((v, r)),
@@ -57,26 +377,5 @@ pub fn tabs<'a>(views: impl Iterator<Item = &'a WorkView>, of: &WorkView) -> Vec
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_role_title_reads_back_and_others_do_not() {
-        let t = title("Cache design", "writer", 2);
-        assert_eq!(t, "⧉ Cache design · writer · round 2");
-        assert_eq!(
-            role_of(&t),
-            Some(Role {
-                panel: "Cache design".into(),
-                role: "writer".into(),
-                round: 2
-            })
-        );
-        assert_eq!(
-            role_of("⧉ a · b · c · reviewer · round 1").unwrap().panel,
-            "a · b · c"
-        );
-        assert_eq!(role_of("Cache design: writer (round 2)"), None);
-        assert_eq!(role_of("⧉ no round · writer"), None);
-    }
-}
+#[path = "tests_panel.rs"]
+mod tests;

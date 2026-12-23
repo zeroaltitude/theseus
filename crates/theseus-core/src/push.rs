@@ -219,6 +219,9 @@ pub struct Push {
     board: Mutex<Board>,
     /// The work board (theseus-hkx30). Taken after `board`, never before.
     work: Mutex<WorkBoard>,
+    /// The finished tasks' cards, by execution (`task_card.rs`).
+    pub(crate) cards:
+        Mutex<std::collections::HashMap<String, theseus_protocol::work::card::TaskCard>>,
     seed: OnceCell<()>,
     /// Retained if an initial snapshot fails or its caller is cancelled.
     seed_rx: Mutex<Option<mpsc::UnboundedReceiver<Option<Frame>>>>,
@@ -251,6 +254,7 @@ impl Default for Push {
         Self {
             board: Mutex::default(),
             work: Mutex::default(),
+            cards: Mutex::default(),
             seed: OnceCell::new(),
             seed_rx: Mutex::default(),
             #[cfg(test)]
@@ -499,7 +503,17 @@ impl Push {
         limit: usize,
         scope: &WorkScope,
     ) -> (u64, Vec<theseus_protocol::work::WorkView>, u64) {
-        self.work.lock().unwrap().snapshot(limit, scope)
+        self.work_snapshot_with(limit, 0, scope)
+    }
+
+    /// The work board with `ended` finished tasks the owner has not reviewed (issue 156).
+    pub fn work_snapshot_with(
+        &self,
+        limit: usize,
+        ended: usize,
+        scope: &WorkScope,
+    ) -> (u64, Vec<theseus_protocol::work::WorkView>, u64) {
+        self.work.lock().unwrap().snapshot_with(limit, ended, scope)
     }
 
     /// Every view the work board holds, by id: a test's oracle for what a

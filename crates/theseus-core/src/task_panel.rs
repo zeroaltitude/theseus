@@ -22,7 +22,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use theseus_kernel::{micros_to_usd, usd_to_micros};
-use theseus_store::{kinds, NewRecord};
+use theseus_store::{kinds, NewRecord, Store as _};
 use theseus_tools::{
     parse, AsyncMediaRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
 };
@@ -165,6 +165,88 @@ pub fn membership(store: &crate::store::Store, session: &str) -> Option<(Panel, 
     let m: Member = store.get_meta(&member_key(session)).ok().flatten()?;
     let p: Panel = store.get_meta(&key(&m.panel)).ok().flatten()?;
     Some((p, m.role))
+}
+
+impl Panel {
+    /// The place `run` has in the panel, as its view carries it (issue 156).
+    fn part(&self, run: &Run) -> theseus_protocol::work::panel::PanelPart {
+        let order = self.waves.iter().flatten().position(|n| *n == run.role);
+        let verdict = (self.verdicts.iter()).find(|v| v.role == run.role && v.round == run.round);
+        theseus_protocol::work::panel::PanelPart {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            role: run.role.clone(),
+            order: order.unwrap_or(self.roles.len()) as u32,
+            round: run.round,
+            at_round: self.round,
+            rounds: self.rounds,
+            check_of: self.role(&run.role).and_then(|r| r.check_of.clone()),
+            verdict: verdict.map(|v| v.line.clone()),
+            passed: verdict.map(|v| v.pass),
+            ended: self.ended.clone(),
+        }
+    }
+
+    /// Every task of the panel, by its execution, with its place.
+    pub(crate) fn parts(&self) -> Vec<(String, theseus_protocol::work::panel::PanelPart)> {
+        (self.runs.iter())
+            .map(|r| (r.execution.clone(), self.part(r)))
+            .collect()
+    }
+}
+
+/// The panel `id`, as it stands.
+pub(crate) fn read(store: &crate::store::Store, id: &str) -> Option<Panel> {
+    store.get_meta(&key(id)).ok().flatten()
+}
+
+/// How long a panel its conversation has not gone on with still holds its roles in every list: past it, the owner may clear
+/// it, for nobody will end it.
+const LEFT_MS: u64 = 24 * 3_600_000;
+
+/// Why the task of `session` may not leave the lists as a role of its panel, in words: a panel goes as one (issue 156), so it
+/// stays while any of its tasks, or a task under one, works or asks for the owner, and while its conversation may still go
+/// on with it. None for a task of no panel.
+pub(crate) fn holds(
+    store: &crate::store::Store,
+    kernel: &theseus_kernel::Kernel,
+    session: &str,
+) -> anyhow::Result<Option<&'static str>> {
+    let Some((p, _)) = membership(store, session) else {
+        return Ok(None);
+    };
+    let mut last = None;
+    for r in &p.runs {
+        let Some(e) = kernel.execution(&r.execution)? else {
+            continue;
+        };
+        last = last.max(Some(e.updated_at_ms));
+        for t in kernel.task_tree(&e.id)?.iter().chain([&e]) {
+            if !t.state.is_terminal() {
+                return Ok(Some(
+                    "its panel is not done: a task of it still works or waits",
+                ));
+            }
+            if t.state.is_failure() && t.dismissal().is_none() {
+                return Ok(Some(
+                    "a task of its panel failed and still asks for you: dismiss it first",
+                ));
+            }
+        }
+    }
+    let left = last.is_none_or(|at| kernel.now_ms().saturating_sub(at) >= LEFT_MS);
+    Ok((p.ended.is_none() && !left)
+        .then_some("its panel has not ended: the conversation may still go on with it"))
+}
+
+/// The place a task's session has in its panel; none for any other task, and until the panel's step is written.
+pub(crate) fn part_of(
+    store: &crate::store::Store,
+    session: &str,
+) -> Option<theseus_protocol::work::panel::PanelPart> {
+    let (p, _) = membership(store, session)?;
+    let run = p.runs.iter().find(|r| r.session == session)?;
+    Some(p.part(run))
 }
 
 #[derive(Debug, Deserialize)]
@@ -406,11 +488,10 @@ pub(crate) fn run(
         Ok(s) => s,
         Err(e) => return fail(e),
     };
-    if let Err(e) = save(tc, &p, &step) {
+    if let Err(e) = save(&tc.rec(), &p, &step) {
         return fail(format!("The panel's state could not be written: {e:#}"));
     }
-    let meta = json!({"panel": p.id, "round": p.round, "rounds": p.rounds, "ended": p.ended,
-        "runs": p.runs, "verdicts": p.verdicts});
+    let mut meta = meta_of(&p);
     if step.wait.is_empty() {
         return ready(step.text, meta);
     }
@@ -423,16 +504,121 @@ pub(crate) fn run(
         turn: TurnRef::of(tc),
     };
     let head = step.text;
-    let wait = task_wait::wait_on_tasks(core, tc.session_id.to_string(), ask);
+    let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
+    let store = tc.store.clone();
+    let wait = task_wait::wait_on_tasks(core.clone(), session.clone(), ask);
     Box::pin(async move {
         let (mut out, ext, media) = wait.await?;
-        out.text = format!(
-            "{head}\n\n{}\n\nCall task_panel with {{\"panel\": \"{}\"}} for its next step.",
-            out.text, p.id
-        );
+        let rec = crate::fact::Rec {
+            narrator: &core.narrator,
+            session: Some(&session),
+            turn: Some(&turn),
+            to: crate::fact::To::Session(&core.bus, &session),
+            store: &store,
+        };
+        // A panel that could not be ended here is ended by the next call, as any was before.
+        let ended = theseus_store::blocking(|| end_if_over(&core, &rec, &p.id));
+        let ended = ended.unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), panel = %p.id, "a panel's end could not be written");
+            None
+        });
+        let next = match ended {
+            Some((over, text)) => {
+                meta = meta_of(&over);
+                text
+            }
+            None => format!(
+                "Call task_panel with {{\"panel\": \"{}\"}} for its next step.",
+                p.id
+            ),
+        };
         out.meta["panel"] = meta;
+        out.text = format!("{head}\n\n{}\n\n{next}", out.text);
         Ok((out, ext, media))
     })
+}
+
+/// A panel as a call's meta tells it.
+fn meta_of(p: &Panel) -> Value {
+    json!({"panel": p.id, "round": p.round, "rounds": p.rounds, "ended": p.ended, "runs": p.runs, "verdicts": p.verdicts})
+}
+
+impl Core {
+    /// The panels a stop cut off between their last report and their end: each ended now, once, off the start path. No call
+    /// comes back for one: a stopped wait is answered as unknown, and is not run again.
+    pub fn end_panels_after_serving(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        tokio::task::spawn_blocking(move || {
+            let Some(core) = core.upgrade() else { return };
+            if let Err(e) = end_left(&core) {
+                tracing::warn!(error = %format!("{e:#}"), "the panels a stop left open could not be read");
+            }
+        });
+    }
+}
+
+/// Every panel with nothing left to open that no call ended, ended.
+fn end_left(core: &Core) -> anyhow::Result<()> {
+    const MOST: usize = 10_000;
+    let prefix = key("");
+    let all = (core.store.inner()).first_with_prefix(kinds::META, &prefix, MOST)?;
+    for id in all
+        .iter()
+        .filter_map(|r| r.key.as_deref()?.strip_prefix(&prefix))
+    {
+        let Some(p) = read(&core.store, id).filter(|p| p.ended.is_none()) else {
+            continue;
+        };
+        let rec = crate::fact::Rec {
+            narrator: &core.narrator,
+            session: Some(&p.session),
+            turn: None,
+            to: crate::fact::To::Session(&core.bus, &p.session),
+            store: &core.store,
+        };
+        if let Err(e) = end_if_over(core, &rec, id) {
+            tracing::warn!(error = %format!("{e:#}"), panel = id, "a panel a stop left open could not be ended");
+        }
+    }
+    Ok(())
+}
+
+/// The panel `id` ended, when the wave it has open was its last and every task of it is over: as it stands then, and its
+/// end's text. None while a task of the wave runs, or a wave or a round is left for the conversation to open. Without this only one more call ended a panel, and a
+/// conversation that had every report made none: the panel stood as waiting on it for a day (issue 156).
+fn end_if_over(
+    core: &Core,
+    rec: &crate::fact::Rec<'_>,
+    id: &str,
+) -> anyhow::Result<Option<(Panel, String)>> {
+    let Some(mut p) = read(rec.store, id).filter(|p| p.ended.is_none() && !p.open.is_empty())
+    else {
+        return Ok(None);
+    };
+    for id in &p.open {
+        if (core.kernel.execution(id)?).is_some_and(|e| !e.state.is_terminal()) {
+            return Ok(None);
+        }
+    }
+    judge_wave(rec.store, &core.kernel, &mut p);
+    let told = std::mem::take(&mut p.open);
+    p.wave += 1;
+    if (p.waves.iter().skip(p.wave).flatten()).any(|r| p.rerun.contains(r)) {
+        return Ok(None);
+    }
+    let Some(why) = round_end(&mut p) else {
+        return Ok(None);
+    };
+    p.ended = Some(why.clone());
+    let text = ended_text(rec.store, &core.kernel, &core.tools.scrubber, &p, &told);
+    let step = Step {
+        text: String::new(),
+        what: "ended",
+        detail: json!({"why": why}),
+        wait: vec![],
+    };
+    save(rec, &p, &step)?;
+    Ok(Some((p, text)))
 }
 
 /// The panel `a.panel` names in this conversation, or a new one from `a`'s roles.
@@ -554,9 +740,9 @@ fn advance(
     p: &mut Panel,
     because: Option<&str>,
 ) -> Result<Step, String> {
-    if let Some(why) = &p.ended {
+    if p.ended.is_some() {
         return Ok(Step {
-            text: ended_text(tc, p, why),
+            text: ended_text(tc.store, tc.kernel, tc.scrubber, p, &[]),
             what: "ended",
             detail: json!({}),
             wait: vec![],
@@ -588,7 +774,7 @@ fn advance(
                 detail: json!({"running": running}),
             });
         }
-        judge_wave(tc, p);
+        judge_wave(tc.store, tc.kernel, p);
         p.open.clear();
         p.wave += 1;
     }
@@ -597,7 +783,7 @@ fn advance(
             if let Some(why) = round_end(p) {
                 p.ended = Some(why.clone());
                 return Ok(Step {
-                    text: ended_text(tc, p, &why),
+                    text: ended_text(tc.store, tc.kernel, tc.scrubber, p, &[]),
                     what: "ended",
                     detail: json!({"why": why}),
                     wait: vec![],
@@ -668,7 +854,7 @@ fn round_end(p: &mut Panel) -> Option<String> {
 }
 
 /// The checks of the finished wave, judged by their reports.
-fn judge_wave(tc: &TurnCtx<'_>, p: &mut Panel) {
+fn judge_wave(store: &crate::store::Store, kernel: &theseus_kernel::Kernel, p: &mut Panel) {
     let runs: Vec<Run> = (p.runs.iter())
         .filter(|r| r.round == p.round && p.open.contains(&r.execution))
         .cloned()
@@ -680,7 +866,7 @@ fn judge_wave(tc: &TurnCtx<'_>, p: &mut Panel) {
         if role.check_of.is_none() {
             continue;
         }
-        let report = crate::task::load_report(tc.store, tc.kernel, &r.execution)
+        let report = crate::task::load_report(store, kernel, &r.execution)
             .ok()
             .flatten()
             .and_then(|r| r.text);
@@ -695,8 +881,12 @@ fn judge_wave(tc: &TurnCtx<'_>, p: &mut Panel) {
 }
 
 /// The text of `run`'s report, if it finished with one.
-fn report_of(tc: &TurnCtx<'_>, run: &Run) -> Option<String> {
-    crate::task::load_report(tc.store, tc.kernel, &run.execution)
+fn report_of(
+    store: &crate::store::Store,
+    kernel: &theseus_kernel::Kernel,
+    run: &Run,
+) -> Option<String> {
+    crate::task::load_report(store, kernel, &run.execution)
         .ok()
         .flatten()
         .and_then(|r| r.text)
@@ -715,7 +905,7 @@ fn messages_for(tc: &TurnCtx<'_>, p: &Panel, name: &str) -> Vec<(Run, &'static s
     }
     if p.round > 1 {
         if let Some(prev) = p.latest(name) {
-            if let Some(t) = report_of(tc, prev) {
+            if let Some(t) = report_of(tc.store, tc.kernel, prev) {
                 out.push((prev.clone(), "report", t));
             }
         }
@@ -726,7 +916,7 @@ fn messages_for(tc: &TurnCtx<'_>, p: &Panel, name: &str) -> Vec<(Run, &'static s
             let failed =
                 (p.verdicts.iter()).any(|v| v.role == r.name && v.round == p.round - 1 && !v.pass);
             if let (true, Some(run)) = (failed, p.latest(&r.name)) {
-                if let Some(t) = report_of(tc, run) {
+                if let Some(t) = report_of(tc.store, tc.kernel, run) {
                     out.push((run.clone(), "review", t));
                 }
             }
@@ -734,7 +924,7 @@ fn messages_for(tc: &TurnCtx<'_>, p: &Panel, name: &str) -> Vec<(Run, &'static s
     }
     for a in &role.after {
         if let Some(run) = p.latest(a) {
-            if let Some(t) = report_of(tc, run) {
+            if let Some(t) = report_of(tc.store, tc.kernel, run) {
                 out.push((run.clone(), "report", t));
             }
         }
@@ -947,7 +1137,7 @@ fn open_wave(
         );
         p.ended = Some(why.clone());
         return Ok(Step {
-            text: ended_text(tc, p, &why),
+            text: ended_text(tc.store, tc.kernel, tc.scrubber, p, &[]),
             what: "ended",
             detail: json!({"why": why}),
             wait: vec![],
@@ -977,8 +1167,16 @@ fn open_wave(
     })
 }
 
-/// The panel's end, as its last result says it: why, every verdict, and each role's last report.
-fn ended_text(tc: &TurnCtx<'_>, p: &Panel, why: &str) -> String {
+/// The panel's end, as its last result says it: why, every verdict, and each role's last report but those of the tasks
+/// `told`, which the same result has just brought in whole.
+fn ended_text(
+    store: &crate::store::Store,
+    kernel: &theseus_kernel::Kernel,
+    scrubber: &crate::scrub::Scrubber,
+    p: &Panel,
+    told: &[String],
+) -> String {
+    let why = p.ended.as_deref().unwrap_or("it is over");
     let mut out = format!(
         "The panel \"{}\" ({}) ended: {why}. It ran {} over {}.",
         p.title,
@@ -1004,7 +1202,15 @@ fn ended_text(tc: &TurnCtx<'_>, p: &Panel, why: &str) -> String {
             out.push_str(&format!("\n\n## {}\n(never ran)", r.name));
             continue;
         };
-        let text = report_of(tc, run).unwrap_or_else(|| "(no report)".into());
+        if told.contains(&run.execution) {
+            let short = crate::task::short(&run.session);
+            out.push_str(&format!(
+                "\n\n## {} (task {short}, round {})\n(its report is above)",
+                r.name, run.round
+            ));
+            continue;
+        }
+        let text = report_of(store, kernel, run).unwrap_or_else(|| "(no report)".into());
         let (cut, _) = crate::toolrun::cap(
             &text,
             END_REPORT_CHARS,
@@ -1014,7 +1220,7 @@ fn ended_text(tc: &TurnCtx<'_>, p: &Panel, why: &str) -> String {
                     crate::task::short(&run.session)
                 )
             },
-            &tc.scrubber.cuts(),
+            &scrubber.cuts(),
         );
         out.push_str(&format!(
             "\n\n## {} (task {}, round {})\n{}",
@@ -1031,7 +1237,7 @@ fn ended_text(tc: &TurnCtx<'_>, p: &Panel, why: &str) -> String {
 }
 
 /// The panel's state and its step's row, in one frame.
-fn save(tc: &TurnCtx<'_>, p: &Panel, step: &Step) -> anyhow::Result<()> {
+fn save(rec: &crate::fact::Rec<'_>, p: &Panel, step: &Step) -> anyhow::Result<()> {
     let fact = crate::fact::task_message::TaskPanelStep {
         panel: &p.id,
         title: &p.title,
@@ -1041,10 +1247,10 @@ fn save(tc: &TurnCtx<'_>, p: &Panel, step: &Step) -> anyhow::Result<()> {
     };
     let records = vec![
         NewRecord::json(kinds::META, Some(&key(&p.id)), p)?,
-        tc.rec().row(&fact)?,
+        rec.row(&fact)?,
     ];
-    tc.store.append(&records)?;
-    tc.rec().announce(&fact);
+    rec.store.append(&records)?;
+    rec.announce(&fact);
     Ok(())
 }
 

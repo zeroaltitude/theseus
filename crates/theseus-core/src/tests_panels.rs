@@ -566,6 +566,7 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
         })
         .collect();
     let last = results.last().expect("a task.panel result");
+    assert_eq!(results.len(), 4, "a call a wave, and none more to end it");
     assert!(
         last.contains("ended: its 2 rounds ran out with reviewer not passed"),
         "{last}"
@@ -586,7 +587,7 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
             let rec: SessionRecord = r.core.store.get_session(&e.session_id).ok()??;
             Some((rec.title?, e.session_id.clone()))
         })
-        .filter(|(t, _)| t.starts_with("⧉ Gulls · "))
+        .filter(|(t, _)| t.ends_with(" ⧉ Gulls"))
         .collect();
     let named = |t: &str| {
         roles
@@ -595,11 +596,8 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
             .map(|(_, s)| s.clone())
             .expect(t)
     };
-    let (w1, w2) = (
-        named("⧉ Gulls · writer · round 1"),
-        named("⧉ Gulls · writer · round 2"),
-    );
-    let r2 = named("⧉ Gulls · reviewer · round 2");
+    let (w1, w2) = (named("Writer ⧉ Gulls"), named("Writer · round 2 ⧉ Gulls"));
+    let r2 = named("Reviewer · round 2 ⧉ Gulls");
     assert_eq!(roles.len(), 4, "{roles:?}");
     // The rewrite reads its own report and the review, as outside text from the tasks that wrote them.
     let got: Vec<Node> = nodes(&r.core, &w2)
@@ -641,4 +639,101 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
         );
     }
     assert!(rows(&r.core, "task.panel").len() >= 5);
+    every_surface_is_told_the_panel(&r.core, &w2, &r2);
+}
+
+/// A panel with nothing left to open ends in the call that waited for its last wave (issue 156): a conversation that has
+/// every report makes no further call, and the panel must not stand as waiting on it.
+#[tokio::test]
+async fn a_panel_of_one_wave_ends_with_the_call_that_waited_for_it() {
+    let r = rig_menu();
+    let sid = parent_session(&r.core);
+    turn(&r.core, &sid, OBJECTIVE).await;
+    let input =
+        json!({"title": "Gulls", "rounds": 1, "roles": [{"name": "writer", "brief": MAKER_BRIEF}]});
+    turn(&r.core, &sid, &format!("PANEL {input}")).await;
+    let said: Vec<String> = nodes(&r.core, &sid)
+        .into_iter()
+        .filter_map(|n| match n.body {
+            Body::ToolResult { tool, content, .. } if tool == crate::task::PANEL => Some(content),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("ended: it has no check") && !said[0].contains("for its next step"),
+        "{}",
+        said[0]
+    );
+    let writer = tasks(&r.core).pop().expect("the writer").session_id;
+    let (p, _) = crate::task_panel::membership(&r.core.store, &writer).unwrap();
+    assert!(p.ended.is_some() && p.open.is_empty(), "{p:?}");
+    let steps = rows(&r.core, "task.panel");
+    assert_eq!(steps.last().unwrap().data["step"], "ended", "{steps:?}");
+    // A stop between the last report and the end: nothing runs the call again, and the next start ends it, once.
+    let cut = crate::task_panel::Panel {
+        ended: None,
+        open: vec![p.runs[0].execution.clone()],
+        wave: 0,
+        ..p.clone()
+    };
+    (r.core.store)
+        .put_meta(&format!("task.panel.{}", p.id), &cut)
+        .unwrap();
+    let ends = || {
+        let all = rows(&r.core, "task.panel");
+        all.iter().filter(|r| r.data["step"] == "ended").count()
+    };
+    let before = ends();
+    r.core.end_panels_after_serving();
+    for _ in 0..200 {
+        if ends() > before {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let now = || {
+        crate::task_panel::membership(&r.core.store, &writer)
+            .unwrap()
+            .0
+    };
+    assert_eq!(now(), p, "as the call would have left it");
+    r.core.end_panels_after_serving();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!((ends(), now()), (before + 1, p), "and only once");
+}
+
+/// Each task's place in the panel, what came of it, and that a conversation started it (issue 156), as the lists carry them.
+fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
+    let list = core
+        .task_list(theseus_protocol::TaskListParams::default())
+        .unwrap()
+        .tasks;
+    let info = |s: &str| {
+        list.iter()
+            .find(|t| t.task_id == s)
+            .unwrap_or_else(|| panic!("{s}"))
+    };
+    let p = info(w2).panel.clone().expect("its place");
+    assert_eq!(
+        (p.role.as_str(), p.round, p.order, p.at_round, p.rounds),
+        ("writer", 2, 0, 2, 2)
+    );
+    assert!(p.ended.is_some_and(|w| w.contains("rounds ran out")));
+    let rev = info(r2);
+    assert_eq!(rev.panel.as_ref().unwrap().passed, Some(false));
+    assert_eq!(
+        rev.panel.as_ref().unwrap().check_of.as_deref(),
+        Some("writer")
+    );
+    assert!(
+        rev.card.as_ref().unwrap().outcome.contains("not passed"),
+        "{:?}",
+        rev.card
+    );
+    let made = info(w2).card.clone().expect("its card");
+    assert!(made.outcome.contains("There are 42"), "{made:?}");
+    assert_eq!(made.changed, "changed nothing");
+    let by = info(w2).started.clone().expect("who started it");
+    assert_eq!(by.by, theseus_protocol::work::card::StartedBy::Conversation);
 }

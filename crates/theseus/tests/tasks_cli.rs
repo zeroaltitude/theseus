@@ -171,7 +171,10 @@ fn tasks_is_one_read_and_a_tree() {
         "the tree is the board's alone: {asked:?}"
     );
     let lines: Vec<&str> = out.lines().collect();
-    assert!(lines[0].ends_with("Regatta prep"), "{out}");
+    assert!(
+        lines[0].contains("Regatta prep") && lines[0].ends_with("  s_conv"),
+        "{out}"
+    );
     let rows: Vec<&&str> = lines
         .iter()
         .filter(|l| l.contains("Paint log") || l.contains("Tide tables") || l.contains("Weather"))

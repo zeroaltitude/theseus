@@ -37,6 +37,12 @@ pub struct WorkWatchParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub interactive: Option<bool>,
+    /// How many finished tasks the owner has not reviewed the snapshot carries too, the newest first, each with what
+    /// it hangs from (issue 156): none by default. A role that reported stays with its panel while the panel lives,
+    /// whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub ended: Option<u32>,
 }
 
 /// `work.watch`'s answer: the board as it stood when the watch began. The

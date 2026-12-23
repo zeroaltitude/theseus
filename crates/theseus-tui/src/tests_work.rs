@@ -339,7 +339,7 @@ async fn an_older_daemon_leaves_the_rows_as_they_were() {
     );
     assert!(row(&s, "Pain").contains("confirm proc.run"), "{s:#?}");
     let asked = rig.daemon().asked("work.watch");
-    assert_eq!(asked, [json!({"interactive": true})]);
+    assert_eq!(asked, [json!({"interactive": true, "ended": 100})]);
     assert!(
         rig.screen()[0].contains("● 1 needs you"),
         "the header still counts"

@@ -26,6 +26,7 @@
 //! longest waiting first, the working and done lists their newest.
 
 use serde_json::Value;
+use theseus_protocol::work::panel;
 use theseus_protocol::work::progress_line::progress_rest;
 use theseus_protocol::work::{QuestionKind, WorkState, WorkView};
 
@@ -55,6 +56,8 @@ const GREEN: u32 = 0x30_A4_6C;
 /// How many of each part to try first.
 const NEEDS: usize = 7;
 const WORKING: usize = 12;
+/// The most lines of panels it shows.
+const PANELS: usize = 14;
 const DONE: usize = 8;
 
 /// A short id: the last six characters, as `/cancel` takes it.
@@ -74,6 +77,8 @@ pub struct Parts<'a> {
     pub needs: &'a [WorkView],
     pub working: &'a [WorkView],
     pub done: &'a [WorkView],
+    /// The panels' tasks, and what waits or works under them (`Projection::panels`).
+    pub panels: &'a [WorkView],
     /// The place's task pings are quiet until then, unix ms.
     pub quiet_until_ms: Option<u64>,
     /// The future (theseus-j90w2): Coming up, Routines and Projects, for a
@@ -148,7 +153,8 @@ pub fn headline(
 }
 
 pub(super) fn title_of(v: &WorkView) -> String {
-    let t = v.title.trim();
+    let name = panel::full_name(v);
+    let t = name.trim();
     if t.is_empty() {
         "(untitled task)".into()
     } else {
@@ -158,6 +164,10 @@ pub(super) fn title_of(v: &WorkView) -> String {
 
 /// A needs-you item's second line: the question, or what blocks it.
 pub(super) fn ask_line(v: &WorkView) -> String {
+    if v.state.ended() {
+        let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
+        return format!("{} · {}", clip(&v.attention.label, 160), ago(at));
+    }
     let what = match v.question.as_ref() {
         Some(q) => clip(&q.prompt.replace('\n', " "), 160),
         None => clip(&v.attention.label, 160),
@@ -181,25 +191,33 @@ pub(super) fn ask_line(v: &WorkView) -> String {
 /// What a working task is doing: its doing's label, then the one progress
 /// line's step, spend and time left (theseus-ypnxt.2). A paused task shows
 /// `⏸️` and `paused` first. `turn N` stays only when there is no plan.
-pub(super) fn working_line(v: &WorkView, now_ms: u64) -> String {
+pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
     if super::task_view::waits_to_start(v) && !v.paused {
         // Set to start later: scheduled, with its time, never running.
         let when = v
             .next_at_ms
             .map(|at| format!(" · starts <t:{0}:f> · <t:{0}:R>", at / 1000))
             .unwrap_or_default();
-        return format!(
-            "🕒 **{}** `…{}` · scheduled{when}",
-            title_of(v),
-            short(&v.id)
-        );
+        return format!("🕒 **{}** · scheduled{when}{link}{}", title_of(v), id_of(v));
     }
     let mark = if v.paused {
         "⏸️".to_string()
     } else {
         state(WorkState::Running)
     };
-    let mut bits = vec![format!("{mark} **{}** `…{}`", title_of(v), short(&v.id))];
+    let mut bits = vec![format!("{mark} **{}**", title_of(v))];
+    bits.extend(doing_bits(v, now_ms));
+    bits.join(" · ") + link + &id_of(v)
+}
+
+/// A task's id, for a command that needs one: always the last thing on its line, and small.
+pub(super) fn id_of(v: &WorkView) -> String {
+    format!(" · `…{}`", short(&v.id))
+}
+
+/// What a working task does now, and since when.
+fn doing_bits(v: &WorkView, now_ms: u64) -> Vec<String> {
+    let mut bits = Vec::new();
     if v.paused {
         bits.push("paused".into());
     }
@@ -227,10 +245,10 @@ pub(super) fn working_line(v: &WorkView, now_ms: u64) -> String {
     if v.started_at_ms > 0 {
         bits.push(format!("since {}", ago(v.started_at_ms)));
     }
-    bits.join(" · ")
+    bits
 }
 
-pub(super) fn done_line(v: &WorkView) -> String {
+pub(super) fn done_line(v: &WorkView, link: &str) -> String {
     let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
     let (mark, word) = match v.state {
         WorkState::Failed => (state(WorkState::Failed), "failed"),
@@ -238,12 +256,7 @@ pub(super) fn done_line(v: &WorkView) -> String {
         WorkState::Expired => (state(WorkState::Expired), "expired"),
         _ => (state(WorkState::Done), "done"),
     };
-    let mut s = format!(
-        "{mark} **{}** `…{}` · {word} {}",
-        title_of(v),
-        short(&v.id),
-        ago(at)
-    );
+    let mut s = format!("{mark} **{}** · {word} {}", title_of(v), ago(at));
     if v.state == WorkState::Failed {
         if let Some(r) = v
             .report
@@ -254,7 +267,78 @@ pub(super) fn done_line(v: &WorkView) -> String {
             s.push_str(&format!(" · {}", clip(&r.replace('\n', " "), 80)));
         }
     }
-    s
+    // What came of it, so a finished task is told without opening it (issue 156).
+    if let Some(c) = v.card.as_ref().filter(|_| v.state == WorkState::Done) {
+        s.push_str(&format!(" · {}", clip(&c.outcome.replace('\n', " "), 120)));
+        if let Some(left) = &c.left {
+            s.push_str(&format!(
+                " · for you: {}",
+                clip(&left.replace('\n', " "), 80)
+            ));
+        }
+    }
+    s + link + &id_of(v)
+}
+
+/// The panels, each a heading and its roles in the order they run, at most `cap` lines in all; one that ended and asks
+/// for nothing is its heading alone. A role that waits for the owner is never among the lines left out: the board's own
+/// `Needs you` holds it too.
+pub(crate) fn panel_lines(panels: &[WorkView], now_ms: u64, cap: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for g in panel::groups(panels) {
+        let line = |v: &WorkView| {
+            let (mark, said) = match v.state {
+                _ if panel::needs(v) => (state(WorkState::NeedsYou), vec!["needs you".to_string()]),
+                s if s.working() && v.paused => ("⏸️".into(), vec!["paused".into()]),
+                s if s.working() => (state(WorkState::Running), doing_bits(v, now_ms)),
+                WorkState::Done => {
+                    let what = v
+                        .card
+                        .as_ref()
+                        .map(|c| clip(&c.outcome.replace('\n', " "), 90));
+                    (
+                        state(WorkState::Done),
+                        vec![what.unwrap_or_else(|| "reported".into())],
+                    )
+                }
+                s => (state(s), vec![clip(&v.attention.label, 90)]),
+            };
+            format!(
+                "{mark} **{}** · {}{}",
+                panel::named(v).0,
+                said.join(" · "),
+                id_of(v)
+            )
+        };
+        out.push(format!(
+            "**{}**",
+            clip(&g.heading().replace('\n', " "), 200)
+        ));
+        if g.folds() {
+            continue;
+        }
+        for r in &g.roles {
+            let earlier = match r.earlier.len() {
+                0 => String::new(),
+                1 => " · 1 earlier round".into(),
+                n => format!(" · {n} earlier rounds"),
+            };
+            out.push(line(r.newest) + &earlier);
+            out.extend(r.in_sight.iter().map(|v| line(v)));
+        }
+    }
+    if out.len() > cap {
+        let left = out.len() - cap;
+        out.truncate(cap);
+        out.push(more(left));
+    }
+    out
+}
+
+/// How many panel tasks run now, and of the panels' tasks which the select offers.
+fn panel_running(panels: &[WorkView]) -> usize {
+    let runs = |v: &&WorkView| v.panel.is_some() && v.state.working() && !panel::needs(v);
+    panels.iter().filter(runs).count()
 }
 
 /// No task has a thread or a post: the links of a place that makes none.
@@ -293,6 +377,11 @@ fn picks(p: &Parts<'_>, [cn, cw, cd]: [usize; 3]) -> Vec<(String, String)> {
                 .map(|v| (format!("⚙️ {}", title_of(v)), v.id.clone())),
         )
         .chain(
+            (p.panels.iter())
+                .filter(|v| v.panel.is_some() && !panel::needs(v))
+                .map(|v| (format!("⧉ {}", title_of(v)), v.id.clone())),
+        )
+        .chain(
             p.done
                 .iter()
                 .take(cd)
@@ -325,7 +414,7 @@ fn working_lines(p: &Parts<'_>, cw: usize) -> String {
             group
                 .iter()
                 .take(room)
-                .map(|v| format!("{}{}", working_line(v, p.now_ms), link_of(p, v))),
+                .map(|v| working_line(v, p.now_ms, &link_of(p, v))),
         );
         room = room.saturating_sub(group.len());
     }
@@ -335,17 +424,32 @@ fn working_lines(p: &Parts<'_>, cw: usize) -> String {
     lines.join("\n")
 }
 
+/// What waits for the owner, with its way out: a question's Answer beside it, or a failure's Retry and Dismiss under it.
+pub(super) fn need_parts(v: &WorkView, link: &str) -> Vec<Value> {
+    let words = text(format!(
+        "**{}**\n{}{link}{}",
+        title_of(v),
+        ask_line(v),
+        id_of(v)
+    ));
+    if let Some(verbs) = super::task_view::failure_row(v, false) {
+        return vec![words, verbs];
+    }
+    let answer = button(format!("{OPEN}{}", v.id), "Answer ↗", Look::Primary);
+    vec![section(vec![words], answer)]
+}
+
 /// The board's components, within Discord's limits. `caps` are the most of
 /// each part to show; `render` lowers them until the message fits.
-fn build(p: &Parts<'_>, caps: [usize; 6]) -> Vec<Value> {
-    let [cn, cw, cd, cc, cr, cp] = caps;
+fn build(p: &Parts<'_>, caps: [usize; 7]) -> Vec<Value> {
+    let [cn, cw, cd, cc, cr, cp, cg] = caps;
     let mut inner = vec![text(format!(
         "📋 **Tasks** · {}{}",
         {
             let (running, scheduled) = running_and_scheduled(p.working);
             headline(
                 p.needs.len(),
-                running,
+                running + panel_running(p.panels),
                 scheduled,
                 p.done.iter().map(|v| v.state),
             )
@@ -362,20 +466,16 @@ fn build(p: &Parts<'_>, caps: [usize; 6]) -> Vec<Value> {
             state(WorkState::NeedsYou)
         )));
         for v in p.needs.iter().take(cn) {
-            inner.push(section(
-                vec![text(format!(
-                    "**{}** `…{}`\n{}{}",
-                    title_of(v),
-                    short(&v.id),
-                    ask_line(v),
-                    link_of(p, v)
-                ))],
-                button(format!("{OPEN}{}", v.id), "Answer ↗", Look::Primary),
-            ));
+            inner.extend(need_parts(v, &link_of(p, v)));
         }
         if p.needs.len() > cn {
             inner.push(text(more(p.needs.len() - cn)));
         }
+    }
+    let panels = panel_lines(p.panels, p.now_ms, cg);
+    if !panels.is_empty() && cg > 0 {
+        inner.push(separator());
+        inner.push(text(panels.join("\n")));
     }
     if !p.working.is_empty() {
         inner.push(separator());
@@ -385,25 +485,11 @@ fn build(p: &Parts<'_>, caps: [usize; 6]) -> Vec<Value> {
     if !p.done.is_empty() {
         inner.push(separator());
         let mut lines = vec![format!("**{} Done, not yet seen**", state(WorkState::Done))];
-        lines.extend(
-            p.done
-                .iter()
-                .take(cd)
-                .map(|v| format!("{}{}", done_line(v), link_of(p, v))),
-        );
+        lines.extend(p.done.iter().take(cd).map(|v| done_line(v, &link_of(p, v))));
         if p.done.len() > cd {
             lines.push(more(p.done.len() - cd));
         }
         inner.push(text(lines.join("\n")));
-        // A failure can be tried again or put away, from here (theseus-a5uds):
-        // the two newest, a row each.
-        inner.extend(
-            p.done
-                .iter()
-                .take(cd)
-                .filter_map(|v| super::task_view::failure_row(v, true))
-                .take(2),
-        );
     }
     if let Some(f) = p.future {
         future_parts(&mut inner, f, p.now_ms, [cc, cr, cp]);
@@ -425,7 +511,7 @@ fn build(p: &Parts<'_>, caps: [usize; 6]) -> Vec<Value> {
     }
     let accent = if !p.needs.is_empty() {
         RED
-    } else if !p.working.is_empty() {
+    } else if !p.working.is_empty() || panel_running(p.panels) > 0 {
         BLUE
     } else {
         GREEN
@@ -477,6 +563,7 @@ pub fn render(p: &Parts<'_>) -> Vec<Value> {
         horizon::COMING,
         horizon::ROUTINES,
         horizon::PROJECTS,
+        PANELS,
     ];
     loop {
         let c = build(p, caps);
@@ -493,9 +580,10 @@ pub fn render(p: &Parts<'_>) -> Vec<Value> {
             f.map_or(0, |f| f.coming.len().min(caps[3])),
             f.map_or(0, |f| f.routines.len().min(caps[4]) * 4),
             f.map_or(0, |f| f.projects.len().min(caps[5])),
+            panel_lines(p.panels, p.now_ms, PANELS).len().min(caps[6]),
         ];
-        match (0..6)
-            .max_by_key(|&i| (shown[i], 6 - i))
+        match (0..7)
+            .max_by_key(|&i| (shown[i], 7 - i))
             .filter(|&i| shown[i] > 0)
         {
             Some(i) => caps[i] -= 1,
@@ -562,6 +650,10 @@ mod tests {
             watch: None,
             project: None,
             data: None,
+            panel: None,
+            started: None,
+            card: None,
+            cleared_at_ms: None,
         }
     }
 
@@ -639,6 +731,7 @@ mod tests {
             needs,
             working,
             done,
+            panels: &[],
             quiet_until_ms: None,
             future: None,
             now_ms: NOW,
@@ -701,7 +794,7 @@ mod tests {
         assert_eq!(t[0], "📋 **Tasks** · ⚙️ 1 running");
         assert_eq!(
             t[1],
-            "**⚙️ Now**\n⚙️ **Task number 1** `…000001` · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R>"
+            "**⚙️ Now**\n⚙️ **Task number 1** · fs.edit · turn 4 · $0.42 of $2 · since <t:1789999460:R> · `…000001`"
         );
     }
 
@@ -714,7 +807,7 @@ mod tests {
         assert_eq!(t[1], "**🔴 Needs you**");
         assert_eq!(
             t[2],
-            "**Task number 2** `…000002`\nfs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R>"
+            "**Task number 2**\nfs.write create projects/beta-summary.txt (40 B) · asked <t:1789999760:R> · `…000002`"
         );
         let json = serde_json::to_string(&c).unwrap();
         assert!(
@@ -737,7 +830,7 @@ mod tests {
         let t = texts(&render(&parts(&n, &[], &[])));
         assert_eq!(
             t[2],
-            "**Task number 2** `…000002`\nWhich quay first? · asked <t:1789999760:R> · answer 1–3"
+            "**Task number 2**\nWhich quay first? · asked <t:1789999760:R> · answer 1–3 · `…000002`"
         );
         assert!(
             !t[2].contains("approve") && !t[2].contains("decline"),
@@ -803,7 +896,7 @@ mod tests {
         );
         assert!(
             t[1].contains(
-                "❌ **Task number 3** `…000003` · failed <t:1789992800:R> · the provider refused"
+                "❌ **Task number 3** · failed <t:1789992800:R> · the provider refused the request (400) · `…000003`"
             ),
             "{}",
             t[1]
@@ -910,13 +1003,12 @@ mod tests {
         use crate::render::task_view::tests::deferred;
         let at = 1_790_003_600_000;
         let later = deferred(at);
-        let line = working_line(&later, 0);
+        let line = working_line(&later, 0, "");
         assert!(
-            line.starts_with(
-                "🕒 **Rename the modules** `…task01` · scheduled · starts <t:1790003600:f>"
-            ),
+            line.starts_with("🕒 **Rename the modules** · scheduled · starts <t:1790003600:f>"),
             "{line}"
         );
+        assert!(line.ends_with(" · `…task01`"), "the id is last: {line}");
         assert!(!line.contains("since"), "{line}");
         let now = working(1);
         let all = [now, later];

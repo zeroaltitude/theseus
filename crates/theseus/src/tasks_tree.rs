@@ -136,6 +136,7 @@ async fn params(conn: &mut Conn, a: &TasksArgs, interactive: bool) -> Result<Val
         roots,
         // A person is looking at it, but only while it watches.
         interactive: Some(interactive),
+        ended: None,
     })?)
 }
 
@@ -293,9 +294,9 @@ mod tests {
         assert_eq!(
             tree_lines_at(&views, 61_000, 100, 0),
             vec![
-                "● exe_1  Beta summary",
-                "          theseus answer ct_ask approve · theseus answer ct_ask decline --note …",
-                "  ◐ e_task  Read the buoys  1:00  job 1:00",
+                "● Beta summary  exe_1",
+                "  theseus answer ct_ask approve · theseus answer ct_ask decline --note …",
+                "  ◐ Read the buoys  1:00  job 1:00                  e_task",
                 "1 needs you · 1 working",
             ]
         );

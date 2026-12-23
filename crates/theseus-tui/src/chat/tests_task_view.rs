@@ -122,15 +122,18 @@ fn submits(r: &Rig) -> Vec<Value> {
 async fn ctrl_t_opens_a_picker_and_esc_closes_it_without_asking_anything() {
     let mut r = ready(false).await;
     r.ctrl('t').await;
-    r.shows("↑↓ move · enter inspect · j join · c cancel · a answer · esc close")
-        .await;
+    r.shows(
+        "↑↓ · enter inspect · j join · c cancel · a answer · d dismiss · x reviewed · esc close",
+    )
+    .await;
+    let text = r.text();
+    let row = text.lines().find(|l| l.starts_with('▸')).expect("a row");
     assert!(
-        r.text().contains(&format!("{SHORT} {TITLE}")),
-        "{}",
-        r.text()
+        row.contains(TITLE) && row.trim_end().ends_with(SHORT),
+        "the title first, the id last: {row}"
     );
     r.press(KeyCode::Esc).await;
-    assert!(!r.text().contains("↑↓ move"));
+    assert!(!r.text().contains("↑↓ · enter inspect"));
     assert!(r.daemon.asked("session.history").is_empty());
     assert!(submits(&r).is_empty());
 }

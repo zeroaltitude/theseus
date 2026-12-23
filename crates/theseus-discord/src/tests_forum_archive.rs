@@ -163,7 +163,11 @@ async fn a_clear_before_the_end_still_counts_as_read() {
         .ended_for_tests(&task, theseus_protocol::now_unix_ms() - 25 * HOUR);
     shared.sweep_once().await;
     assert!(!thread(&r, post).archived, "never cleared: unread");
-    shared.tasks.clear_done("ses_exe_chat");
+    shared.tasks.clear_done("ses_exe_chat", &[]);
+    shared.sweep_once().await;
+    assert!(!thread(&r, post).archived, "the daemon cleared nothing yet");
+    let now = theseus_protocol::now_unix_ms();
+    (shared.tasks).cleared_for_tests(&task, now - 25 * HOUR, Some(now));
     shared.sweep_once().await;
     let t = thread(&r, post);
     assert!(t.archived && t.locked, "{t:#?}");
@@ -204,4 +208,44 @@ async fn the_archive_tick_holds_on_a_multi_thread_runtime() {
     shared.archive_tick();
     until(&r, "the post is archived", || thread(&r, post).archived).await;
     assert!(thread(&r, post).locked);
+}
+
+/// The press reads only what the daemon cleared: a role of a panel its conversation may still go on with is refused, so it
+/// stays on the board and its post stays in the forum however old; once the panel has ended, the same press reads it.
+#[tokio::test]
+async fn a_task_the_daemon_would_not_clear_keeps_its_post_and_its_row() {
+    let (r, post) = a_dm_task().await;
+    ends(&r).await;
+    let shared = crate::runtime::task_home::daemon_for_tests(&r.core).expect("the binding runs");
+    let task = rows(&r)[0]["task"].as_str().unwrap().to_string();
+    let session = shared.tasks.view(&task).unwrap().session_id.unwrap();
+    let panel = |ended: Option<&str>| {
+        json!({"id": "pnl_1", "title": "Reef design", "session": "ses_x", "rounds": 1, "round": 1,
+            "roles": [{"name": "writer", "brief": "b"}], "waves": [["writer"]], "wave": 1, "rerun": [], "open": [],
+            "runs": [{"role": "writer", "round": 1, "session": session, "execution": task}], "verdicts": [],
+            "each_usd": 1.0, "ended": ended})
+    };
+    let meta = |key: String, v: Value| r.core.store.put_meta(&key, &v).unwrap();
+    meta(
+        format!("task.panel_of.{session}"),
+        json!({"panel": "pnl_1", "role": "writer"}),
+    );
+    meta("task.panel.pnl_1".into(), panel(None));
+    until(&r, "the DM's board", || board(&r).is_some()).await;
+    let at = theseus_protocol::now_unix_ms();
+    r.press(&board(&r).unwrap(), "✓ Clear done", (ANA, "ana"));
+    until(&r, "the press", || shared.tasks.cleared_since(at)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(rows(&r)[0]["read_ms"].is_null(), "refused, so not read");
+    assert!(!shared.tasks.cleared_since_end(&task));
+    ended_ago(&r, 25 * HOUR);
+    sweep(&r).await;
+    assert!(!thread(&r, post).archived);
+    assert!(board(&r).is_some(), "the row is still on the board");
+    meta("task.panel.pnl_1".into(), panel(Some("it is over")));
+    clear_done(&r).await;
+    until(&r, "the daemon's mark", || {
+        shared.tasks.cleared_since_end(&task)
+    })
+    .await;
 }

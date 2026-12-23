@@ -22,4 +22,10 @@ roots?: Array<string>,
  * A screen a person is looking at (the TUI, a cockpit page, `theseus
  * chat`): the daemon counts these, and an owner-ask reads the count.
  */
-interactive?: boolean, };
+interactive?: boolean, 
+/**
+ * How many finished tasks the owner has not reviewed the snapshot carries too, the newest first, each with what
+ * it hangs from (issue 156): none by default. A role that reported stays with its panel while the panel lives,
+ * whatever this says.
+ */
+ended?: number, };

@@ -150,6 +150,7 @@ impl Chat {
             | Purpose::TaskStart { .. }
             | Purpose::Hold { .. }) => self.answered_view(p, v),
             Purpose::PickerTasks => self.picker_tasks(v),
+            Purpose::TaskTidy(words) => self.tidied(&words, &v),
             Purpose::RewindPoints => self.rewind_points(v),
             Purpose::RewindRestore(going) => self.rewind_restored(going, v),
             Purpose::RewindFork(going) => self.rewind_forked(going, v),
@@ -219,6 +220,10 @@ impl Chat {
                 Vec::new()
             }
             Purpose::PickerTasks => self.picker_tasks_failed(),
+            Purpose::TaskTidy(_) => {
+                self.flash(format!("that did not count: {}", e.message));
+                Vec::new()
+            }
             Purpose::Answer | Purpose::TaskAnswer { .. } => {
                 self.answer_refused();
                 self.say_words(

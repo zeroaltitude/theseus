@@ -1,0 +1,1244 @@
+[
+ {
+  "name": "no panel, no group",
+  "views": [
+   {
+    "id": "x",
+    "state": "running",
+    "attention": {
+     "level": "working",
+     "label": "running",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1
+   }
+  ],
+  "groups": []
+ },
+ {
+  "name": "a role that reported stays beside the one at work",
+  "views": [
+   {
+    "id": "w1",
+    "state": "running",
+    "attention": {
+     "level": "working",
+     "label": "running",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   },
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · Writer works · $0.20",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer",
+      "w1",
+      [],
+      []
+     ]
+    ],
+    "at_work": "w1"
+   }
+  ]
+ },
+ {
+  "name": "between waves it waits for the conversation, and does not fold",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · waiting for the conversation to go on · $0.10",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "two rounds: the newest on top, the earlier behind it, folded once it ended",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 3,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "verdict": "VERDICT: fail",
+     "passed": false,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 4,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 5,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "ended": "every check passed in round 2"
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · ended: every check passed in round 2 · $0.50",
+    "folds": true,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      []
+     ],
+     [
+      "Reviewer · round 2",
+      "r2",
+      [
+       "r1"
+      ],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "a failure in an earlier round keeps an ended panel open, and its row in sight",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w1",
+    "state": "failed",
+    "attention": {
+     "level": "needs_you",
+     "label": "failed",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 3,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "verdict": "VERDICT: fail",
+     "passed": false,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 4,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 5,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "ended": "every check passed in round 2"
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · ended: every check passed in round 2 · Writer needs you · $0.50",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      [
+       "w1"
+      ]
+     ],
+     [
+      "Reviewer · round 2",
+      "r2",
+      [
+       "r1"
+      ],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "a dismissed failure asks for no one, so it folds",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w1",
+    "state": "failed",
+    "attention": {
+     "level": "idle",
+     "label": "failed",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "dismissed": true,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 3,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "verdict": "VERDICT: fail",
+     "passed": false,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 4,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 5,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "ended": "every check passed in round 2"
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · ended: every check passed in round 2 · $0.50",
+    "folds": true,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      []
+     ],
+     [
+      "Reviewer · round 2",
+      "r2",
+      [
+       "r1"
+      ],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "a question is the role at work and is named",
+  "views": [
+   {
+    "id": "a1",
+    "state": "running",
+    "attention": {
+     "level": "working",
+     "label": "running",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   },
+   {
+    "id": "w1",
+    "state": "needs_you",
+    "attention": {
+     "level": "needs_you",
+     "label": "needs_you",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · Writer needs you · $0.20",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer",
+      "w1",
+      [],
+      []
+     ]
+    ],
+    "at_work": "w1"
+   }
+  ]
+ },
+ {
+  "name": "two panels of one name are two groups, by their ids",
+  "views": [
+   {
+    "id": "a1",
+    "state": "running",
+    "attention": {
+     "level": "working",
+     "label": "running",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   },
+   {
+    "id": "b1",
+    "state": "running",
+    "attention": {
+     "level": "working",
+     "label": "running",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 9,
+    "panel": {
+     "id": "pnl_b",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · Architect works · $0.10",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "b1",
+      [],
+      []
+     ]
+    ],
+    "at_work": "b1"
+   },
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · Architect works · $0.10",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ]
+    ],
+    "at_work": "a1"
+   }
+  ]
+ },
+ {
+  "name": "a paused role is said to be paused, and keeps the panel open",
+  "views": [
+   {
+    "id": "a1",
+    "state": "waiting",
+    "attention": {
+     "level": "idle",
+     "label": "waiting",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "paused": true,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 1,
+     "rounds": 2
+    }
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 1 of 2 · Architect is paused · $0.10",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ]
+    ],
+    "at_work": "a1"
+   }
+  ]
+ },
+ {
+  "name": "a task under an earlier round that waits for the owner keeps the panel open and that round in sight",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 3,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "verdict": "VERDICT: fail",
+     "passed": false,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 4,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 5,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "sub",
+    "kind": "task",
+    "parent": "w1",
+    "state": "failed",
+    "attention": {
+     "level": "needs_you",
+     "label": "failed",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 9,
+     "limit_usd": 9
+    },
+    "started_at_ms": 6
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · ended: every check passed in round 2 · Writer needs you · $0.50",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      [
+       "w1"
+      ]
+     ],
+     [
+      "Reviewer · round 2",
+      "r2",
+      [
+       "r1"
+      ],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "a task still at work under a role keeps an ended panel open",
+  "views": [
+   {
+    "id": "a1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "architect",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 3,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "verdict": "VERDICT: fail",
+     "passed": false,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 4,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 1,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "r2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 5,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "reviewer",
+     "order": 2,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "check_of": "writer",
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "sub",
+    "kind": "task",
+    "parent": "r2",
+    "state": "running",
+    "started_at_ms": 6
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 2 of 2 · Reviewer · round 2 works · $0.50",
+    "folds": false,
+    "roles": [
+     [
+      "Architect",
+      "a1",
+      [],
+      []
+     ],
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      []
+     ],
+     [
+      "Reviewer · round 2",
+      "r2",
+      [
+       "r1"
+      ],
+      []
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ },
+ {
+  "name": "a paused task under an earlier round keeps that round in sight",
+  "views": [
+   {
+    "id": "w1",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 1,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 0,
+     "round": 1,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "w2",
+    "state": "done",
+    "attention": {
+     "level": "idle",
+     "label": "done",
+     "since_ms": 5
+    },
+    "cost": {
+     "spent_usd": 0.1,
+     "limit_usd": 1.0
+    },
+    "started_at_ms": 2,
+    "panel": {
+     "id": "pnl_a",
+     "title": "Cache design",
+     "role": "writer",
+     "order": 0,
+     "round": 2,
+     "at_round": 2,
+     "rounds": 2,
+     "ended": "every check passed in round 2"
+    }
+   },
+   {
+    "id": "sub",
+    "parent": "w1",
+    "state": "waiting",
+    "paused": true,
+    "attention": {
+     "level": "idle",
+     "label": "paused",
+     "since_ms": 5
+    },
+    "started_at_ms": 3
+   }
+  ],
+  "groups": [
+   {
+    "heading": "⧉ Cache design · round 2 of 2 · Writer works · $0.20",
+    "folds": false,
+    "roles": [
+     [
+      "Writer · round 2",
+      "w2",
+      [
+       "w1"
+      ],
+      [
+       "w1"
+      ]
+     ]
+    ],
+    "at_work": null
+   }
+  ]
+ }
+]

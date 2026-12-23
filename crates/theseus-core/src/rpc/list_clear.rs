@@ -57,10 +57,10 @@ impl Core {
         params: Value,
         conn: Conn<'_>,
     ) -> Result<Value, RpcFailure> {
-        let who = conn.answerer(None, None);
+        let who = |p: &ListClearParams| conn.answerer(None, p.discord.clone());
         match m {
-            method::LIST_CLEAR => route(params, |p| self.clear_rows(&p, &who).map_err(failure)),
-            _ => route(params, |p| self.unclear_rows(&p, &who).map_err(failure)),
+            method::LIST_CLEAR => route(params, |p| self.clear_rows(&p, &who(&p)).map_err(failure)),
+            _ => route(params, |p| self.unclear_rows(&p, &who(&p)).map_err(failure)),
         }
     }
 
@@ -217,6 +217,18 @@ impl Core {
         Ok((found, refused))
     }
 
+    /// When the owner cleared the execution `id`, while the mark holds.
+    pub(super) fn cleared_at(&self, id: &str) -> anyhow::Result<Option<u64>> {
+        let Some(mark) = self
+            .store
+            .get_meta::<ClearMark>(&format!("{CLEARED_PREFIX}{id}"))?
+        else {
+            return Ok(None);
+        };
+        let at = self.kernel.execution_at(id)?;
+        Ok(at.filter(|(pos, _)| mark.holds(*pos)).map(|_| mark.at_ms))
+    }
+
     /// How many questions wait on the owner, by execution.
     fn questions_by_execution(&self) -> anyhow::Result<HashMap<String, usize>> {
         let mut n = HashMap::new();
@@ -243,6 +255,16 @@ impl Core {
         }
         if !e.outstanding.is_empty() {
             return Ok(Some("a call it made is still running".into()));
+        }
+        // A panel goes as one, and so does what it hangs from (issue 156).
+        let own = std::iter::once(e.clone()).filter(|e| e.kind == SessionKind::Task);
+        for t in own.chain(self.kernel.task_tree(&e.id)?) {
+            if let Some(why) = crate::task_panel::holds(&self.store, &self.kernel, &t.session_id)? {
+                return Ok(Some(match t.id == e.id {
+                    true => why.into(),
+                    false => format!("a panel under it is in the way: {why}"),
+                }));
+            }
         }
         if let Some(w) = e.wakes.iter().min_by_key(|w| w.due_at_ms) {
             let routine = w.purpose == theseus_kernel::Purpose::Routine;
