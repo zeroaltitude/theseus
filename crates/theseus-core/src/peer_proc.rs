@@ -63,6 +63,55 @@ pub struct Proc {
     pub comm: String,
     /// The first words of its command line.
     pub argv: Vec<String>,
+    /// The script it runs, when it is a language's runtime (`node …/index.js`).
+    pub script: Option<String>,
+}
+
+/// The runtimes whose first plain word is the program they run.
+const RUNTIMES: [&str; 6] = ["node", "nodejs", "bun", "deno", "python", "ruby"];
+
+/// Their options whose value is the next word; a word of code (`-e`) is no script.
+const VALUED: [&str; 8] = [
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "-C",
+    "-W",
+    "-X",
+    "--config",
+];
+const CODE: [&str; 5] = ["-e", "-p", "-c", "--eval", "--print"];
+
+/// The script a command line `words` runs, if its program is a language's runtime: its first word that is no option and no
+/// option's value. A module (`python -m aider`) is read as its package's own file.
+fn script_of(words: &[String]) -> Option<String> {
+    let (program, rest) = words.split_first()?;
+    let program = program.rsplit('/').next()?.to_ascii_lowercase();
+    // `python3.12` is python.
+    let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if !RUNTIMES.contains(&program) {
+        return None;
+    }
+    let mut rest = rest.iter().map(String::as_str);
+    while let Some(word) = rest.next() {
+        match word {
+            w if CODE.contains(&w) => return None,
+            w if VALUED.contains(&w) => {
+                rest.next();
+            }
+            "-m" => {
+                return rest
+                    .next()
+                    .map(|m| format!("{}/__main__.py", m.replace('.', "/")));
+            }
+            // `bun run x.ts`, `deno run x.ts`.
+            "run" if matches!(program, "bun" | "deno") => {}
+            w if w.starts_with('-') => {}
+            w => return Some(w.to_string()),
+        }
+    }
+    None
 }
 
 /// A process as `/proc/<pid>/stat` (`pid (comm) S ppid pgrp session tty_nr
@@ -75,13 +124,16 @@ pub fn parse_proc(stat: &str, cmdline: &[u8]) -> Option<Proc> {
     let mut rest = stat.get(close + 1..)?.split_whitespace();
     let ppid = rest.nth(1)?.parse().ok()?;
     let tty = rest.nth(2)?.parse().ok()?;
-    let argv = cmdline
+    let mut argv: Vec<String> = cmdline
         .split(|b| *b == 0)
         .filter(|w| !w.is_empty())
-        .take(2)
+        .take(12)
         .map(|w| String::from_utf8_lossy(w).into_owned())
         .collect();
+    let script = script_of(&argv);
+    argv.truncate(2);
     Some(Proc {
+        script,
         ppid,
         tty,
         comm,
@@ -96,12 +148,19 @@ fn read_proc(pid: u32) -> Option<Proc> {
 }
 
 /// Whether `p` runs the program `name`: its command name, or the file name
-/// of its command or of the script it runs (`node /usr/bin/claude`), in any
-/// case.
+/// of its command or of the script it runs (`node /usr/bin/claude`), or a
+/// folder that script is in (`node …/codex/dist/index.js`: a program that is
+/// a package is named by its folder), in any case. A file that a program only
+/// opens says nothing: an editor on such a folder is no agent.
 fn runs(p: &Proc, name: &str) -> bool {
     let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_ascii_lowercase();
     let name = name.to_ascii_lowercase();
-    base(&p.comm) == name || p.argv.iter().any(|a| base(a) == name)
+    let packaged = |script: &String| {
+        (script.split('/').rev().skip(1)).any(|folder| folder.eq_ignore_ascii_case(&name))
+    };
+    base(&p.comm) == name
+        || p.argv.iter().any(|a| base(a) == name)
+        || p.script.as_ref().is_some_and(packaged)
 }
 
 /// The chain is walked at most this far: a loop or a deep tree ends it.
@@ -267,12 +326,8 @@ mod tests {
     use std::collections::HashMap;
 
     fn proc(ppid: u32, tty: u64, comm: &str, argv: &[&str]) -> Proc {
-        Proc {
-            ppid,
-            tty,
-            comm: comm.into(),
-            argv: argv.iter().map(|s| s.to_string()).collect(),
-        }
+        let stat = format!("7 ({comm}) S {ppid} 7 7 {tty} 7 0");
+        parse_proc(&stat, argv.join("\0").as_bytes()).unwrap()
     }
 
     fn names(l: &[&str]) -> Vec<String> {
@@ -309,6 +364,88 @@ mod tests {
             behind_in(tree(), 29, &agents, Rule::Terminal),
             Behind::Agent(NO_TERMINAL.into())
         );
+    }
+
+    /// A program that is a package of a runtime's (`node …/codex/dist/index.js`) is known by its folder, whatever options come
+    /// first; its page in a browser and its command on a terminal are both an agent's.
+    #[test]
+    fn a_program_that_is_a_package_is_known_by_its_folder() {
+        let host = [
+            "/opt/node/bin/node",
+            "--max-old-space-size=4096",
+            "/srv/apps/codex/dist/index.js",
+            "serve",
+        ];
+        let read = |pid| match pid {
+            7 => Some(proc(1, 0, "MainThread", &host)),
+            8 => Some(proc(7, 0, "chrome", &["chrome"])),
+            9 => Some(proc(7, 34816, "bash", &["bash"])),
+            10 => Some(proc(9, 34816, "theseus", &["theseus", "answer"])),
+            _ => None,
+        };
+        let agents = names(&["claude", "codex"]);
+        let codex = Behind::Agent("codex".into());
+        assert_eq!(behind_in(read, 8, &agents, Rule::Agents), codex);
+        assert_eq!(behind_in(read, 10, &agents, Rule::Terminal), codex);
+    }
+
+    /// What a runtime's command line names as its script, and what it does not.
+    #[test]
+    fn a_runtimes_script_is_its_first_word_that_is_no_option() {
+        let script = |line: &str| proc(1, 0, "x", &line.split(' ').collect::<Vec<_>>()).script;
+        for (line, want) in [
+            (
+                "node -r ./hook.js --no-warnings /srv/codex/index.js",
+                Some("/srv/codex/index.js"),
+            ),
+            (
+                "/usr/bin/python3.12 -m aider.main",
+                Some("aider/main/__main__.py"),
+            ),
+            ("bun run /srv/codex/index.ts", Some("/srv/codex/index.ts")),
+            ("node -e require('/srv/codex/x')", None),
+            ("node", None),
+            ("vim /srv/codex/index.js", None),
+        ] {
+            assert_eq!(script(line).as_deref(), want, "{line}");
+        }
+    }
+
+    /// The owner's own programs stay his where they only open such a folder: an editor's terminal, a shell's script in it, a
+    /// window manager of terminals started there, a runtime running something else.
+    #[test]
+    fn a_program_that_only_opens_an_agents_folder_is_the_owners() {
+        for above in [
+            &["vim", "/home/ana/codex/src/main.rs"][..],
+            &["bash", "/home/ana/codex/build.sh"],
+            &["rex", "server", "run"],
+            &[
+                "node",
+                "/home/ana/.editor-server/out/main.js",
+                "--folder",
+                "/home/ana/codex/src",
+            ],
+            &["python3.12", "-m", "http.server"],
+        ] {
+            let read = |pid| match pid {
+                5 => Some(proc(1, 34816, above[0], above)),
+                6 => Some(proc(5, 34816, "bash", &["-bash"])),
+                9 => Some(proc(6, 34816, "theseus", &["theseus", "answer"])),
+                10 => Some(proc(6, 0, "chrome", &["chrome"])),
+                _ => None,
+            };
+            let agents = names(&["claude", "codex"]);
+            assert_eq!(
+                behind_in(read, 9, &agents, Rule::Terminal),
+                Behind::Owner,
+                "{above:?}"
+            );
+            assert_eq!(
+                behind_in(read, 10, &agents, Rule::Agents),
+                Behind::Owner,
+                "{above:?}"
+            );
+        }
     }
 
     /// A terminal does not make the owner of a process an agent host runs:
