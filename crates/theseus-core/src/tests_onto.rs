@@ -859,7 +859,7 @@ fn a_pending_project_answer_comes_to_nothing() {
                 "kinds": {"project": ["tsk_ledger"]}, "projects": {"tsk_ledger": "Quillfeather migration"}}},
         }))
         .unwrap();
-        let plan = decide(&j, &Ontology::default(), bands, 1);
+        let plan = decide(&j, &Ontology::seeded(), bands, 1);
         assert!(plan.is_empty(), "at {confidence}: {plan:?}");
     }
 }

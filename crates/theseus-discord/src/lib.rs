@@ -65,6 +65,8 @@ mod tests_planning;
 #[cfg(test)]
 mod tests_process;
 #[cfg(test)]
+mod tests_project_file;
+#[cfg(test)]
 mod tests_project_items;
 #[cfg(test)]
 mod tests_sched;
