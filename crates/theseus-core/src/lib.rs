@@ -97,6 +97,7 @@ pub mod native;
 pub mod needs_you;
 pub mod node;
 pub mod node_cache;
+pub mod one_call;
 pub mod one_shot;
 pub mod ontology;
 pub mod outbound;
@@ -587,6 +588,8 @@ mod tests_own_file;
 mod tests_own_file_accept;
 #[cfg(test)]
 mod tests_own_file_start;
+#[cfg(test)]
+mod tests_notice_book;
 #[cfg(test)]
 mod tests_owner_note;
 #[cfg(test)]

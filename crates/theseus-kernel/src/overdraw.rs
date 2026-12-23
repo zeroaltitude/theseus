@@ -171,40 +171,48 @@ impl HardStop {
     }
 }
 
+/// What happened, with "it" for the task or conversation (issue 163): what it spent, and apart from that what the call that was
+/// not made could have cost. The setting comes last.
 impl std::fmt::Display for HardStop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.window_ms > 0 {
-            let w = crate::spend_window::window_words(self.window_ms);
-            return write!(
-                f,
-                "its spend in the last {w} reached its hard stop, {} times its {} limit ({}): {} \
-                 spent in the last {w}, {} held by calls in flight, and this call needs {}, so the \
-                 call was not made and the turn ends; below the stop the limit only notifies, its \
-                 calls go on once enough of that spend is more than {w} old, and a higher \
-                 `[kernel] spend_limit_usd` or `spend_limit_hard_multiple` lets it go on from the \
-                 daemon's next start",
-                self.multiple,
-                usd(self.limit),
-                usd(self.cap()),
-                usd(self.spent),
-                usd(self.held),
-                usd(self.needed),
-            );
-        }
+        let over = match self.window_ms {
+            0 => String::new(),
+            w => format!(" in the last {}", crate::spend_window::window_words(w)),
+        };
+        let spent = match self.spent {
+            0 => "nothing".to_string(),
+            s => usd_short(s),
+        };
+        let held = match self.held {
+            0 => String::new(),
+            h => format!(", and {} may still be spent by calls under way", usd_short(h)),
+        };
         write!(
             f,
-            "the session's spend reached its hard stop, {} times its {} limit ({}): {} spent, {} \
-             held by calls in flight, and this call needs {}, so the call was not made and \
-             the turn ends; below the stop the limit only notifies, and a higher `[kernel] \
-             spend_limit_usd` or `spend_limit_hard_multiple` lets the session go on from the \
-             daemon's next start",
+            "it has spent {spent}{over}{held}. It may spend at most {} times its {} limit ({}), and this call could have cost \
+             up to {}, so the call was not made",
             self.multiple,
-            usd(self.limit),
-            usd(self.cap()),
-            usd(self.spent),
-            usd(self.held),
-            usd(self.needed),
-        )
+            usd_short(self.limit),
+            usd_short(self.cap()),
+            usd_short(self.needed),
+        )?;
+        match self.window_ms {
+            0 => write!(f, ". A higher limit lets it go on (`[kernel] spend_limit_hard_multiple`)"),
+            w => write!(
+                f,
+                ". It goes on once enough of that spend is more than {} old, or, from the daemon's next start, with a higher \
+                 `[kernel] spend_limit_usd` or `spend_limit_hard_multiple`",
+                crate::spend_window::window_words(w)
+            ),
+        }
+    }
+}
+
+/// An amount as a person reads it: to the cent, or whole where it is, and to four places under a cent.
+fn usd_short(m: Micros) -> String {
+    match m {
+        1..10_000 => usd(m.div_ceil(100) * 100),
+        m => usd((m + 5_000) / 10_000 * 10_000),
     }
 }
 

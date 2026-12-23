@@ -113,6 +113,7 @@ impl Core {
             .ok_or_else(|| invalid(format!("{home_session} has no conversation to carve from")))?;
         let want = self.carve_of(p, &parent, &home_session)?;
         let target = self.target_of(p, &parent_rec)?;
+        self.pays_one_call(p, want)?;
         let report_to = p.report_to.unwrap_or_default();
         let reports_to = self.reports_to_of(report_to, &home_session, home_target);
         let title = title_of(p, brief, &cuts);
@@ -195,6 +196,20 @@ impl Core {
             limit_usd: micros_to_usd(task.budget.limit_micros),
             starts_at_ms: start,
         })
+    }
+
+    /// Said where the budget is typed (issue 163): nothing is opened that could not make one call.
+    fn pays_one_call(
+        &self,
+        p: &TaskStartParams,
+        want: theseus_kernel::Micros,
+    ) -> Result<(), RpcFailure> {
+        let costs = crate::one_call::costs(&self.cfg, &self.catalog);
+        let k = self.kernel.config();
+        match crate::one_call::too_small(k, &costs, p.profile.as_deref(), want) {
+            Some(why) => Err(refused(format!("Not started: {why}."))),
+            None => Ok(()),
+        }
     }
 
     /// When the task starts: none for now, else the one time the params give,
@@ -395,6 +410,9 @@ impl Core {
         records.push(d.brief_node.record()?);
         if let Some(s) = &d.started {
             records.push(crate::started::record(&rec.session_id, s)?);
+        }
+        if d.common.board {
+            records.push(crate::task::board_only_record(&task.session_id)?);
         }
         if d.by_brief {
             records.push(crate::turn::brief_step::mark(&task.session_id)?);
