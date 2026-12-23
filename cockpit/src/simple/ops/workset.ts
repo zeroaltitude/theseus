@@ -4,6 +4,7 @@
 // same fixtures and holds that every number here is the Ship's. Pure: `npm test` runs it.
 import type { ConfirmRequest, SessionInfo, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
 import { allCounters, boardRows, byFamily, columnsOf, othersRow, rowGroups, spendToday, toReview, unaskedCards, unreviewed, type AllCounters, type BoardColumns, type OpsRow, type RowGroup } from '../../ops/board.ts'
+import { families, walked } from '../../ops/family.ts'
 import { queueOf, type QueueItem } from '../../ops/queue.ts'
 import { rowFor } from '../../ops/sections.ts'
 import { folds, tasksOf } from '../../lib/panel.ts'
@@ -95,7 +96,7 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const restGroups = groups.filter((g) => folds(g) && !reviewGroups.includes(g) && some(g, (r) => r.clearedMs == null && cols.done.includes(r)))
   const roles = rolesOf
   const rest = unreviewed(cols).done.filter((r) => alone(r) && !review.includes(r))
-  const order = [...queue.map((q) => q.key), ...waiting.map((r) => r.id), ...[...roles(liveGroups), ...flight.filter(alone), ...loose, ...next, ...cols.scheduled, ...cols.paused.filter(alone)].map((r) => r.id),
+  const order = [...queue.map((q) => q.key), ...waiting.map((r) => r.id), ...[...roles(liveGroups), ...walked(families([...flight.filter(alone), ...loose], rows)), ...next, ...cols.scheduled, ...cols.paused.filter(alone)].map((r) => r.id),
     ...resting.map((s) => s.session_id), ...[...roles(reviewGroups), ...review.filter(alone), ...roles(restGroups), ...rest].map((r) => r.id)]
   return { queue, rows, cols, counts, spendUsd, waiting, flight, loose, next, resting, planned, groups, liveGroups, reviewGroups, restGroups, review, rest, order }
 }

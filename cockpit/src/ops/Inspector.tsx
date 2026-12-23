@@ -30,7 +30,7 @@ import { Live } from './Live'
 import { bodyOf, carriedWords, dismissOf, jobFacts, jobStoppable, NONE_KEYS, NONE_WORDS, recordFacts, isEndedRecord, runAgainOf, runningJob, stepView, taskFacts } from './sections'
 import type { Bucket } from './address'
 import { StickyChip } from './ModelMenu'
-import { RehomeSheet, RescheduleSheet } from './TaskSheets'
+import { BudgetSheet, RehomeSheet, RescheduleSheet } from './TaskSheets'
 import { CloseProjectSheet } from './CloseProjectSheet'
 import { targetOf, verbEntries } from './palette'
 import { isRunning } from './state'
@@ -136,8 +136,10 @@ function ReportField({ r, f }: { r: OpsRow; f: CardFacts }) {
 function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonly ConfirmRequest[]; past: number | null; now: number; cx: InspectorCx }) {
   const { busy, act, on } = useOpsAct()
   const runEntry = useRunEntry()
-  const [sheet, setSheet] = useState<'rehome' | 'reschedule' | null>(null)
+  const [sheet, setSheet] = useState<'rehome' | 'reschedule' | 'budget' | null>(null)
   const f = cardFacts(r, past ?? now)
+  // Its money as the board has it now, else as the list last said it.
+  const money = r.view?.cost ?? (r.task?.info ? { spent_usd: r.task.info.spent_usd, limit_usd: r.task.info.limit_usd } : undefined)
   const lifeEntries = verbEntries([targetOf(r)], { profiles: [], prices: new Map() }).filter((e) => ['retire', 'reopen'].includes(e.id) && !e.grey)
   const info = r.task?.info
   const running = isRunning(r.view?.state, r.session?.execution_state)
@@ -174,7 +176,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {!f.told && f.startedBy && <><dt className="text-ink-faint">who</dt><dd className="text-ink-dim">{f.startedBy}</dd></>}
         {!f.told && f.outcome && <><dt className="text-ink-faint">outcome</dt><dd className="text-fault">{f.outcome}</dd></>}
         {!f.told && <ReportField r={r} f={f} />}
-        {info && <><dt className="text-ink-faint">spend</dt><dd className="num text-money">{usd(info.spent_usd)} of {usd(info.limit_usd)}</dd></>}
+        {info && money && <><dt className="text-ink-faint">spend</dt><dd className="num text-money">{usd(money.spent_usd)} of {usd(money.limit_usd)}</dd></>}
         <dt className="text-ink-faint">changed</dt><dd className="num text-ink-dim">{f.activity}</dd>
         <dt className="text-ink-faint">id</dt><dd className="num text-ink-faint" title={r.id}>{f.short}</dd>
       </dl>
@@ -201,10 +203,12 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {r.kind === 'wake' && <ActBtn verb="cancel_wake" on={on} tone="fault" busy={busy === `${r.id}:x`} onClick={() => act('cancel_wake', `${r.id}:x`, 'wake.cancel', { wake: r.id }, `Cancel the wake “${f.title}”?`)}><OctagonX size={11} /> x · Cancel</ActBtn>}
         {lifeEntries.map((e) => <ActBtn key={e.id} verb="session_life" on={on} tone="idle" onClick={() => void runEntry(e)}>{e.label}</ActBtn>)}
         {r.kind === 'task' && r.task?.info && f.stop && <ActBtn verb="rehome" on={on} tone="think" onClick={() => setSheet('rehome')} title="move where its report goes (asks)">Re-home…</ActBtn>}
+        {r.kind === 'task' && money && f.stop && <ActBtn verb="budget" on={on} tone="model" onClick={() => setSheet('budget')} title="give it more to spend, or less; what it has spent counts in it">Budget…</ActBtn>}
         {r.kind === 'task' && r.column === 'scheduled' && <ActBtn verb="reschedule" on={on} tone="think" onClick={() => setSheet('reschedule')} title="change when it starts">Reschedule…</ActBtn>}
       </div>
       {confirms.map((c) => <ConfirmCard key={c.correlation_id} c={c} here past={past ?? undefined} />)}
       {sheet === 'rehome' && <RehomeSheet task={r.id} title={f.title} home={r.task?.info?.parent_session_id} onClose={() => setSheet(null)} />}
+      {sheet === 'budget' && money && <BudgetSheet task={r.id} title={f.title} spent={money.spent_usd} limit={money.limit_usd} onClose={() => setSheet(null)} />}
       {sheet === 'reschedule' && <RescheduleSheet task={r.id} title={f.title} startsAt={r.dueMs} onClose={() => setSheet(null)} />}
       {(r.kind === 'task' || r.kind === 'conversation') && <Sections r={r} cx={cx} now={now} />}
     </div>

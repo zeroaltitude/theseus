@@ -64,6 +64,7 @@ export const VERBS: readonly VerbDef[] = [
   { id: 'model_sticky', label: 'Model from now on', on: SESSIONISH, methods: ['session.profile'], posture: 'do', undo: true },
   { id: 'profile_live', label: 'Make a profile the live one', on: ['daemon'], methods: ['profile.use'], posture: 'ask' },
   { id: 'rehome', label: 'Re-home the task', on: ['task'], methods: ['task.rehome'], posture: 'ask' },
+  { id: 'budget', label: 'Change the task’s budget', on: ['task'], methods: ['task.budget'], posture: 'do', undo: true, running: true },
   { id: 'reschedule', label: 'Reschedule the deferred start', on: ['task'], methods: ['task.reschedule'], posture: 'do', undo: true },
 ]
 

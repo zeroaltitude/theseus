@@ -26,6 +26,9 @@ struct Want {
     /// Each role row: what leads it, its newest task, the earlier ones, and those of them that stay in sight.
     roles: Vec<(String, String, Vec<String>, Vec<String>)>,
     at_work: Option<String>,
+    /// Each round's line, and how many failures ask for him.
+    told: Vec<String>,
+    failed: usize,
 }
 
 fn told(g: &Group<'_>) -> Want {
@@ -44,6 +47,8 @@ fn told(g: &Group<'_>) -> Want {
             })
             .collect(),
         at_work: g.at_work().map(|v| v.id.clone()),
+        told: g.rounds_told().iter().map(Round::line).collect(),
+        failed: g.failures(),
     }
 }
 

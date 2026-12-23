@@ -285,7 +285,9 @@ export function boardRows({ views, tasks, sessions, lines = {}, records = [], qu
 export const panelTask = (r: OpsRow): PanelTask & { row: OpsRow } => ({
   id: r.view?.id ?? r.task?.info?.execution_id ?? r.id, title: r.title, panel: r.kind === 'task' ? r.panel : undefined, state: r.state, needs: r.bucket === 'needs',
   works: r.bucket === 'working' || r.bucket === 'paused' || r.bucket === 'scheduled', paused: r.paused, spentUsd: r.view?.cost?.spent_usd ?? r.task?.info?.spent_usd,
-  startedMs: r.view?.started_at_ms ?? r.task?.info?.created_at_ms, position: r.view?.position, row: r,
+  startedMs: r.view?.started_at_ms ?? r.task?.info?.created_at_ms, position: r.view?.position, card: r.card,
+  // One the board holds no view of still asks for him (`task.list`'s attention): it is a failure of its panel too.
+  failed: !r.view && r.bucket === 'needs' && ['failed', 'blocked', 'budget_exhausted'].includes(r.state ?? ''), row: r,
 })
 
 export type RowGroup = PanelGroup<PanelTask & { row: OpsRow }>

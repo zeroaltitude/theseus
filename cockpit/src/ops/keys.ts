@@ -129,7 +129,7 @@ export const BUTTON_ACTS = ['answer', 'mark',
   // ops-timeline (theseus-jid7t.5): an event's verbs that reach the daemon, and a drag with its Undo.
   'event_remind', 'event_prep', 'event_ask', 'drag', 'undo',
   // ops-act (theseus-jid7t.6): the Join pane, the menus, the session's life and the task sheets.
-  'join', 'model_turn', 'model_sticky', 'mode_set', 'live_profile', 'session_life', 'rehome', 'reschedule',
+  'join', 'model_turn', 'model_sticky', 'mode_set', 'live_profile', 'session_life', 'rehome', 'reschedule', 'budget',
   // ops-graph (theseus-jid7t.4): the bulk bar's verbs, and a drop on a home or a project.
   // p2f-ops-act (theseus-xzf71): a job's Stop, and a watch's Cancel from the palette.
   'job_stop', 'watch_cancel',

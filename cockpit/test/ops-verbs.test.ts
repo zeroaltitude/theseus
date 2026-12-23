@@ -15,7 +15,7 @@ const EXPECT: Record<string, string> = {
   unlabel: 'content.unlabel|ask', retry: 'task.retry|do', dismiss: 'execution.dismiss|do', new_task: 'task.start|do',
   attach: 'project.attach|do', reviewed: 'list.clear|do', run_again: 'task.start|ask',
   mode: 'session.mode|do', mode_auto: 'session.mode|ask', nudge: 'session.nudge|do', fork: 'session.fork|do', retire: 'session.retire|ask',
-  reopen: 'session.reopen|do', model_turn: 'turn.submit|do', model_sticky: 'session.profile|do', profile_live: 'profile.use|ask', rehome: 'task.rehome|ask', reschedule: 'task.reschedule|do',
+  reopen: 'session.reopen|do', model_turn: 'turn.submit|do', model_sticky: 'session.profile|do', profile_live: 'profile.use|ask', rehome: 'task.rehome|ask', reschedule: 'task.reschedule|do', budget: 'task.budget|do',
 }
 
 test('each verb of the table maps to the owner’s method and posture, and nothing is added or missing', () => {
@@ -25,7 +25,7 @@ test('each verb of the table maps to the owner’s method and posture, and nothi
 })
 
 test('the reversible acts offer Undo: pause, snooze, the sticky model, reschedule', () => {
-  for (const id of ['task_pause', 'wake_snooze', 'wake_pause', 'model_sticky', 'reschedule']) assert.equal(verbById(id)?.undo, true, id)
+  for (const id of ['task_pause', 'wake_snooze', 'wake_pause', 'model_sticky', 'reschedule', 'budget']) assert.equal(verbById(id)?.undo, true, id)
   for (const id of ['cancel', 'wake_cancel', 'retire', 'rehome']) assert.ok(!verbById(id)?.undo, id)
 })
 

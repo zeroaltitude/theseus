@@ -11,7 +11,7 @@ import { cn, short } from '@/lib/format'
 import { Pill, StatePill } from '@/components/ui'
 import { COLUMN_TITLES, laneRows, locked, unreviewed, type BoardColumns, type Column, type OpsRow, type RowGroup } from './board'
 import { cardFacts } from './facts'
-import { PanelGroupView, Told } from './TaskGroup'
+import { Families, PanelGroupView, Told } from './TaskGroup'
 import { tasksOf } from '@/lib/panel'
 import { useOpsAct } from './act'
 import { ActBtn } from './ActBtn'
@@ -72,11 +72,15 @@ export function BoardLens({ cols: given, groups = [], rows: all = [], older, onM
             </header>
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
               {!rows.length && <div className="px-2 py-6 text-center text-[11.5px] text-ink-faint">{EMPTY[col]}</div>}
-              {rows.map((r, j) => (
-                <div key={r.id}>
-                  {col === 'done' && j === cols.done.length && <div className="px-1 pb-1 pt-2 font-display text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">older</div>}
-                  {groupOf.has(r.id) ? at.get(groupOf.get(r.id)!.id) === r.id && <PanelGroupView g={groupOf.get(r.id)!} sel={focus} onPick={onFocus} /> : <Card r={r} now={now} focused={focus === r.id} onFocus={onFocus} onContext={onContext} asks={confirms.filter((c) => c.session_id === r.sessionId).length} picked={picked.has(r.id)} onPick={onPick} onDrag={onDrag}
-                    form={forms.get(r.id)} open={folds.get(r.id) ?? r.bucket !== 'ended'} onPlan={() => setFolds((m) => new Map(m).set(r.id, !(m.get(r.id) ?? r.bucket !== 'ended')))} />}
+              {(col === 'done' ? [rows.slice(0, cols.done.length), rows.slice(cols.done.length)] : [rows]).map((part, j) => part.length > 0 && (
+                <div key={j} className="flex flex-col gap-1.5">
+                  {j === 1 && <div className="px-1 pt-2 font-display text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">older</div>}
+                  {/* A panel stands where the first of its roles would; then the tasks of one conversation or task as one unit. */}
+                  {part.filter((r) => groupOf.has(r.id) && at.get(groupOf.get(r.id)!.id) === r.id).map((r) => <PanelGroupView key={r.id} g={groupOf.get(r.id)!} sel={focus} onPick={onFocus} />)}
+                  <Families rows={part.filter((r) => !groupOf.has(r.id))} all={all} sel={focus} onPick={onFocus} card={(r) => (
+                    <Card r={r} now={now} focused={focus === r.id} onFocus={onFocus} onContext={onContext} asks={confirms.filter((c) => c.session_id === r.sessionId).length} picked={picked.has(r.id)} onPick={onPick} onDrag={onDrag}
+                      form={forms.get(r.id)} open={folds.get(r.id) ?? r.bucket !== 'ended'} onPlan={() => setFolds((m) => new Map(m).set(r.id, !(m.get(r.id) ?? r.bucket !== 'ended')))} />
+                  )} />
                 </div>
               ))}
               {col === 'done' && cols.older.length > older && (

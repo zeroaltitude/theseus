@@ -7,6 +7,8 @@
 //! - [`packages`]: where a Python or TypeScript project's installed packages are (issue 154).
 //! - [`view`]: the tree a server reads in place of its root, when another checkout's files are laid over it (issue 154).
 //! - [`run`]: the server started, the socket opened once it has answered `initialize`, the loop, the stop.
+//! - A server nobody asks is ended and started again small where its file says so ([`config::Rest`], issue 159): the socket and
+//!   the client stay, what comes meanwhile waits its turn, and the client's documents are opened in the new one as they are.
 //! - [`hub`]: `--hub`, a server for a workspace no configured service covers, started at its first question and
 //!   stopped when it idles (issue 144).
 //!
@@ -21,6 +23,7 @@ pub mod state;
 pub mod view;
 pub mod watch;
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -53,10 +56,17 @@ const FIRST_WITHIN: Duration = Duration::from_secs(10);
 /// How long a connection the broker lets go of has to take its last messages.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 
-/// What the loop hears.
+/// How often an idle server is looked at, at most: a quarter of the time after which it rests.
+const LOOK_EVERY: Duration = Duration::from_secs(20);
+
+/// Starts the language server again, once it has rested.
+pub type Again = Box<dyn FnMut() -> Result<Server> + Send>;
+
+/// What the loop hears. A server's words carry which of the broker's servers it is, the first being 0: one that rests may
+/// still say something after the next was started.
 enum Heard {
-    Server(Value),
-    ServerEnded(String),
+    Server(u64, Value),
+    ServerEnded(u64, String),
     /// A new connection's first message.
     Door(UnixStream, Value),
     Client(u64, Value),
@@ -71,12 +81,23 @@ pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
         .view
         .as_ref()
         .map_or_else(|| cfg.root.clone(), |v| v.of(&cfg.root));
-    let (server, process) =
-        theseus_lsp::spawn::spawn(&cfg.command, &root, &cfg.env, Stdio::inherit())
-            .with_context(|| format!("starting {:?}", cfg.command))?;
-    let mut status = process.status.clone();
-    let r = serve_in(cfg, seat, server, stop).await;
-    if r.is_err() {
+    let (command, env) = (cfg.command.clone(), cfg.env.clone());
+    let started = Arc::new(std::sync::Mutex::new(None));
+    let kept = started.clone();
+    let mut again: Again = Box::new(move || {
+        let (server, process) =
+            theseus_lsp::spawn::spawn(&command, &root, &env, Stdio::inherit())
+                .with_context(|| format!("starting {command:?}"))?;
+        *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(process.status);
+        Ok(server)
+    });
+    let server = again()?;
+    let r = serve_in(cfg, seat, server, Some(again), stop).await;
+    let last = started
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let (true, Some(mut status)) = (r.is_err(), last) {
         // How it ended, when it did: the service manager's log is where an operator looks.
         let _ = tokio::time::timeout(Duration::from_secs(1), status.changed()).await;
         if let Some(s) = *status.borrow() {
@@ -144,32 +165,99 @@ fn view_of(cfg: &Config, modules: Option<&Path>) -> Result<view::View> {
 
 /// [`run`] on a server already started.
 pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) -> Result<()> {
+    serve_again(cfg, server, None, stop).await
+}
+
+/// [`serve`] with the way to start the server again, for one whose file has it rest.
+pub async fn serve_again(
+    cfg: Config,
+    server: Server,
+    again: Option<Again>,
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
     let (cfg, seat) = seated(cfg).await?;
-    serve_in(cfg, seat, server, stop).await
+    serve_in(cfg, seat, server, again, stop).await
+}
+
+/// One language server the broker started, and the tasks that read and write it.
+struct Life {
+    n: u64,
+    kill: Option<theseus_lsp::client::Kill>,
+    writing: JoinHandle<()>,
+    reading: JoinHandle<()>,
+}
+
+impl Life {
+    /// `server`'s pipes read and written, and the way to it for the state.
+    fn begin(
+        n: u64,
+        server: Server,
+        names: Option<view::Names>,
+        tx: &mpsc::Sender<Heard>,
+    ) -> (Self, Out, Option<u32>) {
+        let (to_server, from_state, unwritten) = Out::new();
+        let life = Self {
+            n,
+            kill: server.kill,
+            writing: tokio::spawn(write_out(server.writer, from_state, unwritten)),
+            reading: tokio::spawn(read_server(n, server.reader, names, tx.clone())),
+        };
+        (life, to_server, server.pid)
+    }
+
+    /// Its end, once it was asked to stop and nothing more will be sent to it: within `grace`, else it is killed. What others
+    /// say meanwhile is kept in `later`; its own last words are read, so its last writes do not block it.
+    async fn end(self, grace: Duration, heard: &mut mpsc::Receiver<Heard>, later: &mut VecDeque<Heard>) {
+        let Self {
+            n,
+            kill,
+            writing,
+            mut reading,
+        } = self;
+        let ended = async {
+            let _ = writing.await;
+            loop {
+                tokio::select! {
+                    _ = &mut reading => return,
+                    h = heard.recv() => match h {
+                        Some(Heard::Server(m, _) | Heard::ServerEnded(m, _)) if m == n => {}
+                        Some(h) => later.push_back(h),
+                        None => return,
+                    }
+                }
+            }
+        };
+        if tokio::time::timeout(grace, ended).await.is_err() {
+            eprintln!("theseus-lspd: the server had not ended in its grace: killed");
+            if let Some(k) = &kill {
+                k();
+            }
+        }
+    }
 }
 
 async fn serve_in(
     cfg: Config,
     seat: Seat,
     server: Server,
+    again: Option<Again>,
     stop: impl Future<Output = ()>,
 ) -> Result<()> {
-    let Server {
-        reader,
-        writer,
-        kill,
-        pid,
-    } = server;
     let (tx, mut heard) = mpsc::channel::<Heard>(1024);
-    let (to_server, from_state, unwritten) = Out::new();
-    let writing = tokio::spawn(write_out(writer, from_state, unwritten));
     let names = seat.view.as_ref().map(|v| v.names().clone());
-    let mut reading = tokio::spawn(read_server(reader, names, tx.clone()));
+    let (life, to_server, pid) = Life::begin(0, server, names.clone(), &tx);
+    let mut lives = Lives {
+        now: Some(life),
+        again,
+        names,
+        tx: tx.clone(),
+    };
+    let mut later = VecDeque::new();
     let mut state = State::new(cfg.clone(), pid, to_server).seated(seat.view, seat.packages);
     tokio::pin!(stop);
     let end = async {
         tokio::select! {
-            r = handshake(&cfg, &mut state, &mut heard) => r?,
+            r = handshake(&cfg, &mut state, 0, &mut heard, &mut later) => r?,
             () = &mut stop => return Ok(()),
         }
         let socket = Socket::open(&cfg.socket)?;
@@ -182,7 +270,7 @@ async fn serve_in(
         );
         let _watch = watch::start(&cfg, state.viewed().as_deref(), state.folders(), tx.clone());
         tokio::select! {
-            r = serving(&socket, &mut state, &mut heard, tx.clone()) => r,
+            r = serving(&cfg, &socket, &mut state, &mut heard, &mut lives) => r,
             () = &mut stop => Ok(()),
         }
     }
@@ -193,46 +281,83 @@ async fn serve_in(
     }
     state.stop();
     drop(state);
-    let ended = async {
-        let _ = writing.await;
-        // What it still says is read to its end, so its last writes do not block it.
-        loop {
-            tokio::select! {
-                _ = &mut reading => return,
-                _ = heard.recv() => {}
-            }
-        }
-    };
-    if tokio::time::timeout(cfg.stop_grace, ended).await.is_err() {
-        eprintln!("theseus-lspd: the server had not ended in its grace: killed");
-        if let Some(k) = &kill {
-            k();
-        }
+    if let Some(life) = lives.now.take() {
+        life.end(cfg.stop_grace, &mut heard, &mut later).await;
     }
     end
+}
+
+/// The broker's server now, and what the next one is started with.
+struct Lives {
+    now: Option<Life>,
+    again: Option<Again>,
+    names: Option<view::Names>,
+    tx: mpsc::Sender<Heard>,
+}
+
+impl Lives {
+    /// End the server and start it again (issue 159). The old one is gone before the new one starts: the two together would
+    /// pass the unit's memory limit. What the client or a new connection says meanwhile waits in `later`.
+    async fn rest(
+        &mut self,
+        cfg: &Config,
+        state: &mut State,
+        heard: &mut mpsc::Receiver<Heard>,
+        later: &mut VecDeque<Heard>,
+    ) -> Result<()> {
+        let (Some(old), Some(again)) = (self.now.take(), &mut self.again) else {
+            bail!("there is no way to start the server again");
+        };
+        let n = old.n + 1;
+        state.stop();
+        // Nothing more goes to it: its writer ends when what is queued is written.
+        state.unplug();
+        old.end(cfg.stop_grace, heard, later).await;
+        let (life, out, pid) = Life::begin(n, again()?, self.names.clone(), &self.tx);
+        self.now = Some(life);
+        state.rested(out, pid);
+        handshake(cfg, state, n, heard, later).await?;
+        state.reopened();
+        Ok(())
+    }
+
+    fn n(&self) -> u64 {
+        self.now.as_ref().map_or(0, |l| l.n)
+    }
+}
+
+/// What the machine has available, in MiB, as `/proc/meminfo` says it.
+fn available_mib(meminfo: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(meminfo).ok()?;
+    let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    line.split_whitespace().nth(1)?.parse::<u64>().ok().map(|k| k / 1024)
 }
 
 /// `initialize`, and whatever the server says before it answers.
 async fn handshake(
     cfg: &Config,
     state: &mut State,
+    n: u64,
     heard: &mut mpsc::Receiver<Heard>,
+    later: &mut VecDeque<Heard>,
 ) -> Result<()> {
     state.initialize();
     let answered = async {
         loop {
             match heard.recv().await {
-                Some(Heard::Server(v)) => match jsonrpc::classify(v.clone()) {
+                Some(Heard::Server(m, v)) if m == n => match jsonrpc::classify(v.clone()) {
                     Ok(Incoming::Response { id, outcome }) if id == json!(0) => {
                         return outcome
                             .map_err(|e| anyhow::anyhow!("the server refused initialize: {e:?}"))
                     }
                     _ => state.server_says(v),
                 },
-                Some(Heard::ServerEnded(why)) => {
+                Some(Heard::ServerEnded(m, why)) if m == n => {
                     bail!("the server ended before it answered initialize: {why}")
                 }
-                Some(_) => {}
+                Some(Heard::Server(..) | Heard::ServerEnded(..)) => {}
+                // A client, or a new connection, while the server is started again: after it.
+                Some(h) => later.push_back(h),
                 None => bail!("the server's output is gone"),
             }
         }
@@ -251,17 +376,36 @@ async fn handshake(
 
 /// The loop once the socket is open. It never waits on a peer: everything it sends is queued.
 async fn serving(
+    cfg: &Config,
     socket: &Socket,
     state: &mut State,
     heard: &mut mpsc::Receiver<Heard>,
-    tx: mpsc::Sender<Heard>,
+    lives: &mut Lives,
 ) -> Result<()> {
+    let tx = lives.tx.clone();
+    let mut later: VecDeque<Heard> = VecDeque::new();
+    // Looked at only where the file has it rest: nothing here runs on a timer otherwise.
+    let rest = cfg.rest.clone().filter(|_| lives.again.is_some());
+    let every = rest.as_ref().map_or(LOOK_EVERY, |r| {
+        LOOK_EVERY.min(Duration::from_millis(r.idle_secs * 250))
+    });
+    let mut look = tokio::time::interval(every);
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut conns = 0u64;
     // The attached client's reader and writer, ended when the broker lets the client go.
     let mut attached: Option<(u64, JoinHandle<()>, JoinHandle<()>)> = None;
     loop {
         let h = tokio::select! {
+            biased;
+            // What waited while the server was started again comes first, in its order.
+            Some(h) = std::future::ready(later.pop_front()), if !later.is_empty() => h,
             h = heard.recv() => h.context("the server's output is gone")?,
+            _ = look.tick(), if rest.is_some() => {
+                if let Some(r) = &rest {
+                    idle(cfg, r, state, heard, &mut later, lives).await?;
+                }
+                continue;
+            }
             s = socket.listener.accept() => {
                 match s {
                     Ok((s, _)) => { tokio::spawn(door(s, tx.clone())); }
@@ -274,8 +418,11 @@ async fn serving(
             }
         };
         match h {
-            Heard::Server(v) => state.server_says(v),
-            Heard::ServerEnded(why) => bail!("the language server ended: {why}"),
+            Heard::Server(n, v) if n == lives.n() => state.server_says(v),
+            Heard::ServerEnded(n, why) if n == lives.n() => {
+                bail!("the language server ended: {why}")
+            }
+            Heard::Server(..) | Heard::ServerEnded(..) => {}
             Heard::Files(changes) => state.files_changed(&changes),
             Heard::Door(stream, first) => {
                 conns += 1;
@@ -310,6 +457,37 @@ async fn serving(
             );
         }
     }
+}
+
+/// One look at an idle server (`Config::rest`): it rests, or is warmed again, or nothing.
+async fn idle(
+    cfg: &Config,
+    rest: &config::Rest,
+    state: &mut State,
+    heard: &mut mpsc::Receiver<Heard>,
+    later: &mut VecDeque<Heard>,
+    lives: &mut Lives,
+) -> Result<()> {
+    let held = state.hello().memory_kib.unwrap_or(0) / 1024;
+    let free = available_mib(&rest.meminfo);
+    let now = theseus_protocol::now_unix_ms();
+    match state.look_idle(rest, now, held, free) {
+        state::Look::Nothing => {}
+        state::Look::Rest => {
+            eprintln!(
+                "theseus-lspd: {}: nobody asked for {} s and it holds {held} MiB, with {} MiB available here: started again small",
+                cfg.name,
+                rest.idle_secs,
+                free.map_or_else(|| "?".into(), |f| f.to_string()),
+            );
+            lives.rest(cfg, state, heard, later).await?;
+        }
+        state::Look::Warm => {
+            eprintln!("theseus-lspd: {}: there is room again: warmed by what it was last asked", cfg.name);
+            state.warm();
+        }
+    }
+    Ok(())
 }
 
 /// A connection that is over: its writer has [`LAST_WORDS`] for what is queued (a refusal, an answer), then ends, and the
@@ -378,6 +556,7 @@ async fn write_out(
 /// The server's output, read as fast as it comes: nothing a client does can stall it. With a view, its paths are turned
 /// into the root's here (`names`), so nothing past this knows of it.
 async fn read_server(
+    n: u64,
     r: Box<dyn AsyncRead + Send + Unpin>,
     names: Option<view::Names>,
     tx: mpsc::Sender<Heard>,
@@ -386,11 +565,11 @@ async fn read_server(
     let why = loop {
         match framing::read_message(&mut r, MAX_MESSAGE).await {
             Ok(Some(body)) => match serde_json::from_slice(&match &names {
-                Some(n) => n.ours(body),
+                Some(names) => names.ours(body),
                 None => body,
             }) {
                 Ok(v) => {
-                    if tx.send(Heard::Server(v)).await.is_err() {
+                    if tx.send(Heard::Server(n, v)).await.is_err() {
                         return;
                     }
                 }
@@ -400,7 +579,7 @@ async fn read_server(
             Err(e) => break e.to_string(),
         }
     };
-    let _ = tx.send(Heard::ServerEnded(why)).await;
+    let _ = tx.send(Heard::ServerEnded(n, why)).await;
 }
 
 /// The socket's file, removed when this drops if it is still this broker's.
