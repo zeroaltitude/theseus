@@ -101,7 +101,7 @@ impl Core {
         }
         let q = self.contribute_ask(&Card {
             ask: Ask::Setup {
-                id: plan.id.clone(),
+                id: plan.id,
             },
             branch: "self-setup".into(),
             item: String::new(),
