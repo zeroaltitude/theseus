@@ -37,11 +37,11 @@ here, or let it go. `theseus self revert COMMIT` takes a fix you use out again.
 ```
 theseus self setup                 look, show what it would do, and do it after your yes
 theseus self setup --plan          only look (--json: for the agent that sets Theseus up for you)
-theseus self setup --do DIGEST     do that plan with no question
-theseus self setup --remove        take away what it made (with --plan and --do too)
+theseus self setup --apply ID       do that plan with no question
+theseus self setup --remove        take away what it made (with --plan and --apply too)
 ```
 
-An agent can carry the setup for you. The plan marks each step as done, to do, or **yours**, and `--do` takes the digest the
+An agent can carry the setup for you. The plan marks each step as done, to do, or **yours**, and `--apply` takes the id the
 plan printed: if anything moved since, it changes nothing and says so. What is yours is never done for you: the key, a
 system package, and starting self-improvement, which costs money. For those the plan has the words for you, the one
 command you run, and how the agent sees that it is done. No key is in any plan.

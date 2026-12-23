@@ -48,8 +48,8 @@ pub enum Ask {
     Use { head: String },
     /// It was declined: go on using it (yes), or let it go (no).
     Keep { head: String },
-    /// The long parts of the setup's plan of this digest.
-    Setup { digest: String },
+    /// The long parts of the setup's plan of this id.
+    Setup { id: String },
     /// Open an issue on the root with exactly this.
     Report {
         root: String,
@@ -221,10 +221,10 @@ impl Core {
         };
         self.contribute_settle(a, approve, note, (by, via), always)?;
         // The setup's own card: carried out at once, since no pass of the loop runs before it.
-        if let (true, Some(Ask::Setup { digest }), Some(core)) =
+        if let (true, Some(Ask::Setup { id }), Some(core)) =
             (approve, ask_of(a), self.tools.self_pr.core())
         {
-            core.self_setup_go(digest);
+            core.self_setup_go(id);
         }
         self.rsi.pipeline.kick();
         Ok(theseus_protocol::ActionConfirmResult {

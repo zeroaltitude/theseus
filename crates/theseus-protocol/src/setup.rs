@@ -1,157 +1,116 @@
-//! A setup's plan, as `theseus lsp setup` and `theseus self setup` both print it (issue 168): most people set Theseus up
-//! through the agent they already have, so a setup says what it would do before it does it, in words and as JSON, and
-//! says which steps are the person's own.
+//! A setup command's plan (issues 160, 161, 168): what `theseus lsp setup` and `theseus self setup` would do, step by step, for a
+//! person to read or for the agent they already have. One type for every setup command, and one set of flags:
 //!
-//! The same three ways on every setup:
+//! - `--plan` shows it and changes nothing; `--plan --json` prints this [`Plan`].
+//! - `--apply ID` does exactly that plan and asks nothing. It is refused where what was found has changed since: the plan
+//!   made then has another [`Plan::id`].
 //!
-//! - `--plan` looks, prints the plan and changes nothing; with `--json`, as a [`SetupPlan`];
-//! - `--do DIGEST` does that plan with no question. It looks again first, and where the plan is no longer the one of
-//!   that digest it changes nothing and says so;
-//! - with neither, at a terminal, the person is shown the plan and asked.
-//!
-//! A step in [`StepState::Yours`] is never done by `--do`: it carries the words for the person, the one command they run
-//! where there is one, and how to see that it is done. No plan holds a secret: a key is named by its reference.
-//!
-//! The exit status: 0 everything that could be done is, 2 nothing was changed (a no, or another plan now), 3 what is left
-//! is the person's own, 1 a step failed.
+//! **A step that is the person's own is never done for them** ([`State::Yours`]): a key, root's password, a cost, what runs
+//! unasked. It carries the words to pass on, the one command they run, and how to see that it is done. No key is in a plan, only
+//! that one is there or is not.
 
 use serde::{Deserialize, Serialize};
 
-/// How a step stands.
+/// Whether a step is done, and whose it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StepState {
-    /// It is there: nothing is done.
+pub enum State {
+    /// Nothing is left of it.
     Done,
-    /// The setup does it after a yes.
+    /// `--apply` does it.
     ToDo,
-    /// The person's own: a key, root's password, a cost, letting it loose, something in the way.
+    /// The person's own to do.
     Yours,
 }
 
-/// What the person does for a step of their own.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Yours {
-    /// The words to pass on to them, whole.
-    pub say: String,
-    /// The one command they run, where there is one.
+impl State {
+    /// As the text of a plan says it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::ToDo => "to do",
+            Self::Yours => "yours",
+        }
+    }
+}
+
+/// One step of a setup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// Its name, which stays the same from one plan to the next: short, in words with `-`.
+    pub name: String,
+    /// What it does, or did, in one sentence.
+    pub does: String,
+    pub state: State,
+    /// For the person's own: the words an agent passes on to them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
+    /// For the person's own: the one command they run, where there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
-    /// How to see that it is done.
-    pub check: String,
-    /// Nothing can be done before it is.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub first: bool,
+    /// How to see that it is done: a command, or what to look at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
 }
 
-/// One step.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetupStep {
-    /// Its short name, the same on every machine: `clone`.
-    pub id: String,
-    pub state: StepState,
-    /// What it is, and for one to do, exactly what doing it changes.
-    pub does: String,
-    /// What was seen on this machine now (free space, a version). It may differ at the next look, and is no part of the
-    /// digest.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub found: Option<String>,
-    /// For [`StepState::Yours`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub yours: Option<Yours>,
-}
-
-impl SetupStep {
-    pub fn new(id: &str, state: StepState, does: impl Into<String>) -> Self {
+impl Step {
+    pub fn new(name: &str, does: impl Into<String>, state: State) -> Self {
         Self {
-            id: id.into(),
-            state,
+            name: name.into(),
             does: does.into(),
-            found: None,
-            yours: None,
+            state,
+            say: None,
+            run: None,
+            check: None,
         }
     }
 
-    pub fn yours(id: &str, does: impl Into<String>, yours: Yours) -> Self {
+    /// The person's own: what to tell them, the command they run, and how to see that it is done.
+    pub fn yours(name: &str, does: impl Into<String>, say: &str, run: &str, check: &str) -> Self {
         Self {
-            yours: Some(yours),
-            ..Self::new(id, StepState::Yours, does)
+            say: Some(say.into()),
+            run: Some(run.into()),
+            check: Some(check.into()),
+            ..Self::new(name, does, State::Yours)
         }
-    }
-
-    #[must_use]
-    pub fn found(mut self, found: impl Into<String>) -> Self {
-        self.found = Some(found.into());
-        self
     }
 }
 
-/// The plan.
+/// What a setup command would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetupPlan {
-    /// Which setup: `lsp`, `self`.
-    pub setup: String,
-    /// What `--do` takes: the digest of the steps, without what was seen in passing.
-    pub digest: String,
-    pub steps: Vec<SetupStep>,
+pub struct Plan {
+    /// The command it is of, without its flags: `theseus lsp setup`.
+    pub command: String,
+    /// Names what was found and what would be done: another machine, or a later change, gives another. `--apply` takes it.
+    pub id: String,
+    pub steps: Vec<Step>,
 }
 
-impl SetupPlan {
-    pub fn new(setup: &str, steps: Vec<SetupStep>) -> Self {
-        // FNV-1a: it tells one plan from another; it guards against nobody.
-        let mut h = 0xcbf2_9ce4_8422_2325_u64;
-        let mut add = |bytes: &[u8]| {
-            for b in bytes {
-                h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+impl Plan {
+    /// Whether `--apply` would do anything.
+    pub fn has_to_do(&self) -> bool {
+        self.steps.iter().any(|s| s.state == State::ToDo)
+    }
+
+    /// It, for a person: a line for each step, and under the person's own what they do.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for s in &self.steps {
+            out.push_str(&format!(
+                "  {:<6} {}: {}\n",
+                s.state.words(),
+                s.name,
+                s.does
+            ));
+            let more = [("", &s.say), ("run: ", &s.run), ("then: ", &s.check)];
+            for (lead, t) in more.iter().filter_map(|(l, t)| Some((l, t.as_ref()?))) {
+                out.push_str(&format!("         {lead}{t}\n"));
             }
-        };
-        add(setup.as_bytes());
-        for s in &steps {
-            let fixed = SetupStep {
-                found: None,
-                ..s.clone()
-            };
-            add(&[0]);
-            add(&serde_json::to_vec(&fixed).unwrap_or_default());
         }
-        Self {
-            setup: setup.into(),
-            digest: format!("{h:016x}"),
-            steps,
+        if self.has_to_do() {
+            out.push_str(&format!("To do it: {} --apply {}\n", self.command, self.id));
         }
-    }
-
-    pub fn in_state(&self, state: StepState) -> impl Iterator<Item = &SetupStep> {
-        self.steps.iter().filter(move |s| s.state == state)
-    }
-
-    /// Whether a step of the person's own comes before anything can be done.
-    pub fn blocked(&self) -> bool {
-        self.in_state(StepState::Yours)
-            .any(|s| s.yours.as_ref().is_some_and(|y| y.first))
-    }
-
-    /// The plan in words, one step a line, as a terminal shows it.
-    pub fn words(&self) -> Vec<String> {
-        self.steps
-            .iter()
-            .map(|s| {
-                let mark = match s.state {
-                    StepState::Done => "ok",
-                    StepState::ToDo => "to do",
-                    StepState::Yours => "yours",
-                };
-                let found = s
-                    .found
-                    .as_ref()
-                    .map(|f| format!(" ({f})"))
-                    .unwrap_or_default();
-                format!(
-                    "  {mark:<7} {}{found}",
-                    s.does.replace('\n', "\n          ")
-                )
-            })
-            .collect()
+        out
     }
 }
 
@@ -160,43 +119,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_digest_is_of_what_would_be_done_and_not_of_what_was_seen_in_passing() {
-        let plan = |free: &str, does: &str| {
-            SetupPlan::new(
-                "self",
-                vec![
-                    SetupStep::new("machine", StepState::Done, "this machine").found(free),
-                    SetupStep::new("clone", StepState::ToDo, does),
-                ],
-            )
+    fn a_plan_reads_the_same_as_json_and_as_text() {
+        let p = Plan {
+            command: "theseus lsp setup".into(),
+            id: "3f2a".into(),
+            steps: vec![
+                Step::new("program", "the servers' program is in place", State::Done),
+                Step::new("service", "start the hub", State::ToDo),
+                Step::yours(
+                    "restart",
+                    "Theseus starts again",
+                    "Restart Theseus.",
+                    "systemctl --user restart theseusd",
+                    "theseus health",
+                ),
+            ],
         };
-        let a = plan("212 GB free", "clone into /a");
-        assert_eq!(a.digest, plan("209 GB free", "clone into /a").digest);
-        assert_ne!(a.digest, plan("212 GB free", "clone into /b").digest);
-        assert_eq!(a.digest.len(), 16);
-        assert_eq!(a.words()[0], "  ok      this machine (212 GB free)");
-    }
-
-    #[test]
-    fn it_reads_back_as_json_and_a_step_of_the_persons_own_may_block() {
-        let mut y = Yours {
-            say: "Open the page.".into(),
-            run: Some("theseus self setup".into()),
-            check: "the step `key` is done".into(),
-            first: false,
-        };
-        let plan = |y: &Yours| {
-            SetupPlan::new(
-                "self",
-                vec![SetupStep::yours("key", "a GitHub key", y.clone())],
-            )
-        };
-        let p = plan(&y);
         let v = serde_json::to_value(&p).unwrap();
-        assert_eq!(v["steps"][0]["state"], "yours");
-        assert_eq!(serde_json::from_value::<SetupPlan>(v).unwrap(), p);
-        assert!(!p.blocked());
-        y.first = true;
-        assert!(plan(&y).blocked());
+        assert_eq!(
+            v["steps"][1],
+            serde_json::json!({"name": "service", "does": "start the hub", "state": "to_do"})
+        );
+        assert_eq!(v["steps"][2]["state"], "yours");
+        assert_eq!(serde_json::from_value::<Plan>(v).unwrap(), p);
+        let t = p.text();
+        assert!(
+            t.contains("yours  restart") && t.contains("run: systemctl --user restart theseusd"),
+            "{t}"
+        );
+        assert!(
+            t.ends_with("To do it: theseus lsp setup --apply 3f2a\n"),
+            "{t}"
+        );
     }
 }

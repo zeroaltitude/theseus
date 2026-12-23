@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use theseus_kernel::children::{self, Kind};
 
 use super::card::{Ask, Card, Stands};
-use theseus_protocol::setup::{SetupPlan, StepState};
+use theseus_protocol::setup::{Plan, State};
 
 use crate::owner_note::Kind as Note;
 use crate::rpc::Core;
@@ -61,6 +61,8 @@ fn run(
 
 /// The steps a yes in the chat can do: they need no key and change no setting.
 const LONG: [&str; 3] = ["clone", "rust", "proof"];
+/// The person's own steps that nothing long waits for.
+const LATER: [&str; 3] = ["key", "service", "start"];
 
 impl Core {
     /// `self setup`, said in the owner's private chat, or the start of an install that has self-improvement on and no
@@ -77,24 +79,29 @@ impl Core {
         let (p, token) = (program(self)?, self.cfg.op_token_file.clone());
         let look = move || run(&p, &config, token.as_deref(), &["--plan", "--json"]);
         let (_, said) = super::blocking(look).await?;
-        let plan: SetupPlan = serde_json::from_str(&said).with_context(|| {
+        let plan: Plan = serde_json::from_str(&said).with_context(|| {
             format!(
                 "the setup's plan did not read: {}",
                 self.tools.scrubber.scrub(said.trim()).0
             )
         })?;
-        let words = self.tools.scrubber.scrub(&plan.words().join("\n")).0;
-        let long = plan
-            .in_state(StepState::ToDo)
-            .any(|s| LONG.contains(&s.id.as_str()));
-        if plan.blocked() || !long {
+        let line = |s: &theseus_protocol::setup::Step| format!("- {}: {}", s.state.words(), s.does);
+        let words: Vec<String> = plan.steps.iter().map(line).collect();
+        let words = self.tools.scrubber.scrub(&words.join("\n")).0;
+        let has = |state: State, names: &[&str]| {
+            (plan.steps.iter()).any(|s| s.state == state && names.contains(&s.name.as_str()))
+        };
+        // What is the person's own beside these comes before anything can be done: a missing tool, a folder in the way.
+        let first = (plan.steps.iter())
+            .any(|s| s.state == State::Yours && !LATER.contains(&s.name.as_str()));
+        if first || !has(State::ToDo, &LONG) {
             return Ok(format!(
                 "{words}\n\nThe rest is at a terminal: `theseus self setup`."
             ));
         }
         let q = self.contribute_ask(&Card {
             ask: Ask::Setup {
-                digest: plan.digest.clone(),
+                id: plan.id.clone(),
             },
             branch: "self-setup".into(),
             item: String::new(),
@@ -113,7 +120,7 @@ impl Core {
     }
 
     /// The owner's yes: the long parts, in a child of the daemon's; how it ended is told in the DM.
-    pub(super) fn self_setup_go(self: &Arc<Self>, digest: String) {
+    pub(super) fn self_setup_go(self: &Arc<Self>, id: String) {
         let core = self.clone();
         tokio::spawn(async move {
             let done = async {
@@ -124,7 +131,7 @@ impl Core {
                         &p,
                         &config,
                         token.as_deref(),
-                        &["--do", &digest, "--long-only"],
+                        &["--apply", &id, "--long-only"],
                     )
                 })
                 .await

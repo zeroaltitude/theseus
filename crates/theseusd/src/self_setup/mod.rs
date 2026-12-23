@@ -7,7 +7,7 @@
 //! one thing it keeps is the list of what it made ([`Made`], no secret), so that `--remove` takes away that and no more.
 //!
 //! The plan, its steps and the flags are [`theseus_protocol::setup`]'s, as every setup of Theseus prints them, so that
-//! the agent a person already has can carry it: `--plan [--json]` looks, `--do DIGEST` does that plan with no question,
+//! the agent a person already has can carry it: `--plan [--json]` looks, `--apply ID` does that plan with no question,
 //! and what is the person's own (the key, a system package, the cost, starting it) is said and never done.
 //!
 //! What it never does: run anything as root, write a key to a file, push, open a pull request, or start
@@ -23,7 +23,7 @@ use theseus_core::rsi::join::contribute::github::{self, Account, GitHub, SCOPE};
 use theseus_core::rsi::join::git::NO_MAIN_KEY;
 use theseus_core::secrets::{self, OpReader, Secret, SecretRef};
 use theseus_core::Config;
-use theseus_protocol::setup::{SetupPlan, SetupStep, StepState, Yours};
+use theseus_protocol::setup::{Plan, State, Step};
 
 use crate::init::{Ask, Terminal};
 
@@ -48,10 +48,10 @@ pub struct SelfSetupArgs {
     /// With --plan: the plan as JSON, for the agent that sets Theseus up for you.
     #[arg(long, requires = "plan")]
     pub json: bool,
-    /// Do the plan of this digest with no question. A plan that is another one by now is refused, and what is yours is
-    /// left for you.
-    #[arg(long = "do", value_name = "DIGEST", conflicts_with = "plan")]
-    pub do_plan: Option<String>,
+    /// Do the plan of this id with no question. A plan that is another one by now is refused, and what is yours is left
+    /// for you.
+    #[arg(long, value_name = "ID", conflicts_with = "plan")]
+    pub apply: Option<String>,
     /// Take away what this setup made. It is shown and asked first, or planned and done by the flags above.
     #[arg(long)]
     pub remove: bool,
@@ -67,8 +67,8 @@ pub struct SelfSetupArgs {
     /// Build nothing here: only report faults, each after you have read it.
     #[arg(long)]
     pub only_report: bool,
-    /// With --do: only the clone, Rust and the proof (what the chat's card starts: it makes no fork and changes no setting).
-    #[arg(long, hide = true, requires = "do_plan")]
+    /// With --apply: only the clone, Rust and the proof (what the chat's card starts: it makes no fork and changes no setting).
+    #[arg(long, hide = true, requires = "apply")]
     pub long_only: bool,
     /// Stand-ins for GitHub on this machine (tests): its API, and where git finds a repository.
     #[arg(long, hide = true)]
@@ -176,7 +176,7 @@ enum Part {
 /// What a look found.
 #[derive(Default)]
 struct Found {
-    steps: Vec<SetupStep>,
+    steps: Vec<Seen>,
     todo: Vec<Part>,
     key: Option<(String, Secret)>,
     who: Option<Account>,
@@ -184,33 +184,80 @@ struct Found {
     released: bool,
 }
 
+/// A step, and what of it is this look's own.
+#[derive(Debug, Clone)]
+struct Seen {
+    step: Step,
+    /// The person's own to settle before anything else can be done.
+    first: bool,
+    /// It says what may be different a minute later (the free space), so it is no part of the plan's id.
+    passing: bool,
+}
+
+impl From<Step> for Seen {
+    fn from(step: Step) -> Self {
+        Self {
+            step,
+            first: false,
+            passing: false,
+        }
+    }
+}
+
+/// The plan of `steps`: its id is of all of them but what was only seen in passing.
+fn plan_of(command: &str, steps: &[Seen]) -> Plan {
+    let fixed: Vec<&Step> = (steps.iter())
+        .filter(|s| !s.passing)
+        .map(|s| &s.step)
+        .collect();
+    let text = serde_json::to_string(&fixed).unwrap_or_default();
+    Plan {
+        command: command.into(),
+        id: theseus_core::config_copy::sha256(&text)[..12].to_string(),
+        steps: steps.iter().map(|s| s.step.clone()).collect(),
+    }
+}
+
+/// Whether something of the person's own comes before anything can be done.
+fn blocked(steps: &[Seen]) -> bool {
+    steps.iter().any(|s| s.first)
+}
+
+/// A step of the person's own, with the command they run where there is one.
+fn yours(
+    name: &str,
+    does: impl Into<String>,
+    say: impl Into<String>,
+    run: Option<&str>,
+    check: &str,
+) -> Step {
+    let say = say.into();
+    Step {
+        run: run.map(str::to_string),
+        ..Step::yours(name, does, &say, "", check)
+    }
+}
+
 impl Found {
-    fn done(&mut self, id: &str, does: impl Into<String>) {
-        self.steps.push(SetupStep::new(id, StepState::Done, does));
+    fn done(&mut self, name: &str, does: impl Into<String>) {
+        self.steps.push(Step::new(name, does, State::Done).into());
     }
 
-    fn part(&mut self, p: Part, id: &str, does: impl Into<String>) {
+    fn part(&mut self, p: Part, name: &str, does: impl Into<String>) {
         self.todo.push(p);
-        self.steps.push(SetupStep::new(id, StepState::ToDo, does));
+        self.steps.push(Step::new(name, does, State::ToDo).into());
     }
 
-    /// The person's own to settle, before anything else can be done.
-    fn in_the_way(&mut self, id: &str, does: impl Into<String>, run: Option<&str>) {
+    fn in_the_way(&mut self, name: &str, does: impl Into<String>, run: Option<&str>) {
         let does = does.into();
-        self.steps.push(SetupStep::yours(
-            id,
-            does.clone(),
-            Yours {
-                say: does,
-                run: run.map(str::to_string),
-                check: PLAN_AGAIN.into(),
-                first: true,
-            },
-        ));
+        self.steps.push(Seen {
+            first: true,
+            ..yours(name, does.clone(), does, run, PLAN_AGAIN).into()
+        });
     }
 
-    fn plan(&self) -> SetupPlan {
-        SetupPlan::new("self", self.steps.clone())
+    fn plan(&self) -> Plan {
+        plan_of("theseus self setup", &self.steps)
     }
 }
 
@@ -222,7 +269,7 @@ const PLAN_AGAIN: &str =
 pub fn main(args: &SelfSetupArgs, named: &Named<'_>) -> ! {
     use std::io::IsTerminal as _;
     let mut ask = Terminal {
-        asks: args.do_plan.is_none() && !args.plan && std::io::stdin().is_terminal(),
+        asks: args.apply.is_none() && !args.plan && std::io::stdin().is_terminal(),
     };
     let done = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -251,7 +298,7 @@ pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> 
         && s.cfg.contribute.is_default()
         && s.made == Made::default();
     let small = !of_the_root && !only_report && at.small() && !s.cloned();
-    let asks = !args.plan && args.do_plan.is_none();
+    let asks = !args.plan && args.apply.is_none();
     if small && asks {
         ask.say(&too_small(&at));
         if !yes(ask, "Do that instead? [y/N]")? {
@@ -279,12 +326,13 @@ pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> 
     if args.plan {
         return shown(ask, &plan, args.json);
     }
-    if let Some(d) = &args.do_plan {
-        if !same(ask, &plan, d, "theseus self setup --plan") {
+    let stands = blocked(&found.steps);
+    if let Some(d) = &args.apply {
+        if !same(ask, &plan, d) {
             return Ok(2);
         }
-        return match plan.blocked() {
-            true => left(ask, &plan),
+        return match stands {
+            true => Ok(left(ask, &plan)),
             false => s.go(ask, found, only_report).await,
         };
     }
@@ -294,21 +342,19 @@ pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> 
          before you say yes.\n",
         s.root
     ));
-    for l in plan.words() {
-        ask.say(&l);
-    }
-    if plan.blocked() {
+    ask.say(&words(&plan));
+    if stands {
         ask.say("\nWhat is marked `yours` comes first: nothing was changed. Then run `theseus self setup` again.");
         return Ok(3);
     }
     if found.todo.is_empty() {
         ask.say("\nNothing to do: it is set up.");
-        return left(ask, &plan);
+        return Ok(left(ask, &plan));
     }
     if !yes(ask, "\nGo on? [y/N]")? {
         ask.say(&format!(
-            "Nothing was changed. (With no question asked: theseus self setup --do {})",
-            plan.digest
+            "Nothing was changed. (With no question asked: theseus self setup --apply {})",
+            plan.id
         ));
         return Ok(2);
     }
@@ -323,45 +369,50 @@ fn too_small(at: &Machine) -> String {
     )
 }
 
+/// The plan at a terminal, one step a line: a person is not told how an agent would go on.
+fn words(plan: &Plan) -> String {
+    let line = |s: &Step| {
+        let does = s.does.replace('\n', "\n         ");
+        format!("  {:<6} {does}", s.state.words())
+    };
+    plan.steps.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// `--plan`: the plan, and nothing else done.
-fn shown(ask: &mut dyn Ask, plan: &SetupPlan, as_json: bool) -> Result<i32> {
-    if as_json {
-        ask.say(&serde_json::to_string_pretty(plan)?);
-    } else {
-        for l in plan.words() {
-            ask.say(&l);
+fn shown(ask: &mut dyn Ask, plan: &Plan, as_json: bool) -> Result<i32> {
+    ask.say(
+        match as_json {
+            true => serde_json::to_string_pretty(plan)?,
+            false => plan.text(),
         }
-        ask.say(&format!(
-            "\nTo do this plan with no question: --do {}",
-            plan.digest
-        ));
-    }
+        .trim_end(),
+    );
     Ok(0)
 }
 
-/// Whether `plan` is still the one of `digest`; where it is not, that is said.
-fn same(ask: &mut dyn Ask, plan: &SetupPlan, digest: &str, look: &str) -> bool {
-    if plan.digest == digest.trim() {
+/// Whether `plan` is still the one of `id`; where it is not, that is said.
+fn same(ask: &mut dyn Ask, plan: &Plan, id: &str) -> bool {
+    if plan.id == id.trim() {
         return true;
     }
     ask.say(&format!(
-        "The plan is another one now than {digest}, so nothing was changed. Look at it again: {look}"
+        "The plan is another one now than {id}, so nothing was changed. Look at it again: {} --plan",
+        plan.command
     ));
     false
 }
 
 /// What is the person's own of `plan`, with the words for them. The exit status: 0 with nothing left, else 3.
-fn left(ask: &mut dyn Ask, plan: &SetupPlan) -> Result<i32> {
+fn left(ask: &mut dyn Ask, plan: &Plan) -> i32 {
     let mut any = 0;
-    for s in plan.in_state(StepState::Yours) {
-        let Some(y) = &s.yours else { continue };
-        ask.say(&format!("\nYours: {}", y.say));
-        if let Some(run) = &y.run {
+    for s in plan.steps.iter().filter(|s| s.state == State::Yours) {
+        ask.say(&format!("\nYours: {}", s.say.as_deref().unwrap_or(&s.does)));
+        if let Some(run) = &s.run {
             ask.say(&format!("  {run}"));
         }
         any = 3;
     }
-    Ok(any)
+    any
 }
 
 /// A yes at the terminal; none where nobody can answer.
@@ -492,14 +543,14 @@ impl<'a> Setup<'a> {
                     at.minutes()
                 ),
             };
-            f.steps.push(
-                SetupStep::new("machine", StepState::Done, "this machine is large enough").found(
-                    format!(
-                        "{} cores, {} GB memory, {} GB free{guess}",
-                        at.cores, at.memory_gb, at.free_gb
-                    ),
-                ),
+            let seen = format!(
+                "this machine is large enough: {} cores, {} GB memory, {} GB free{guess}",
+                at.cores, at.memory_gb, at.free_gb
             );
+            f.steps.push(Seen {
+                passing: true,
+                ..Step::new("machine", seen, State::Done).into()
+            });
         }
         self.look_at_github(&mut f, only_report).await?;
         if builds {
@@ -537,35 +588,31 @@ impl<'a> Setup<'a> {
             return;
         }
         f.done("settings", format!("settings in {config}"));
-        if let Some(y) = self.service() {
-            f.steps.push(SetupStep::yours(
-                "service",
-                "Theseus's next start, for the settings to count",
-                y,
-            ));
-        }
+        f.steps.extend(self.service().map(Seen::from));
         let b = &self.cfg.self_improve.budget;
-        match f.released {
-            true => f.done("start", "self-improvement is on"),
-            false => f.steps.push(SetupStep::yours(
-                "start",
-                "Starting it",
-                Yours {
-                    say: format!(
-                        "Self-improvement is set up and off until you start it. A fix may cost up to ${}, and all of it up \
-                         to ${} a day ([self.budget]). Start it with:",
-                        b.branch_usd, b.day_usd
-                    ),
-                    run: Some("theseus self resume".into()),
-                    check: "`theseus self log` no longer says it is halted".into(),
-                    first: false,
-                },
-            )),
+        if f.released {
+            f.done("start", "self-improvement is on");
+            return;
         }
+        let say = format!(
+            "Self-improvement is set up and off until you start it. A fix may cost up to ${}, and all of it up to ${} a \
+             day ([self.budget]). Start it with:",
+            b.branch_usd, b.day_usd
+        );
+        f.steps.push(
+            yours(
+                "start",
+                "Starting self-improvement, which costs money",
+                say,
+                Some("theseus self resume"),
+                "`theseus self log` no longer says it is halted",
+            )
+            .into(),
+        );
     }
 
     /// What the running service still needs before it can use the key; none when it can.
-    fn service(&self) -> Option<Yours> {
+    fn service(&self) -> Option<Step> {
         let install = "theseusd install --user --apply --op-token-file FILE";
         let (say, run) = match steps::service_reads(&self.cfg) {
             steps::Reads::Yes => return None,
@@ -584,12 +631,8 @@ impl<'a> Setup<'a> {
                 "systemctl --user restart theseusd",
             ),
         };
-        Some(Yours {
-            say,
-            run: Some(run.into()),
-            check: PLAN_AGAIN.into(),
-            first: false,
-        })
+        let does = "Theseus's next start, for the settings to count";
+        Some(yours("service", does, say, Some(run), PLAN_AGAIN))
     }
 
     /// Whether the key is the first thing this config reads from 1Password.
@@ -608,9 +651,7 @@ impl<'a> Setup<'a> {
             .or_else(|| self.made.key.clone());
         let Some(reference) = reference else {
             f.todo.push(Part::Key);
-            f.steps.push(self.key_step(
-                "GitHub: no key yet. It takes a GitHub account, and a page that makes the key",
-            ));
+            f.steps.push(self.key_step().into());
             if !only_report {
                 f.part(
                     Part::Fork,
@@ -663,21 +704,19 @@ impl<'a> Setup<'a> {
     }
 
     /// The key as the person's own step: the words to pass on, and how it is given.
-    fn key_step(&self, does: &str) -> SetupStep {
-        SetupStep::yours(
+    fn key_step(&self) -> Step {
+        let say = format!(
+            "Theseus needs a GitHub key of yours. No agent makes, sees or passes it on. At your own terminal, the command \
+             below shows the page that makes it, says what it can do, and takes it with nothing shown (without 1Password: \
+             put it in a file only you can read, and add --key file:PATH). The page: {}",
+            github::key_page("Theseus")
+        );
+        yours(
             "key",
-            does,
-            Yours {
-                say: format!(
-                    "Theseus needs a GitHub key of yours. No agent makes, sees or passes it on. At your own terminal, this \
-                     shows the page that makes it, says what it can do, and takes it with nothing shown (without 1Password: \
-                     put it in a file only you can read, and give --key file:PATH):\n  {}",
-                    github::key_page("Theseus")
-                ),
-                run: Some("theseus self setup".into()),
-                check: PLAN_AGAIN.into(),
-                first: false,
-            },
+            "GitHub: no key yet. It takes a GitHub account, and a page that makes the key",
+            say,
+            Some("theseus self setup"),
+            PLAN_AGAIN,
         )
     }
 
@@ -861,8 +900,8 @@ impl<'a> Setup<'a> {
                 continue;
             }
             match part {
-                // Never by `--do`: a key is the person's to give.
-                Part::Key if self.args.do_plan.is_some() => {}
+                // Never by `--apply`: a key is the person's to give.
+                Part::Key if self.args.apply.is_some() => {}
                 Part::Key => {
                     if let Some((reference, key, who)) = self.take_key(ask).await? {
                         f.key = Some((reference, key));
@@ -885,31 +924,33 @@ impl<'a> Setup<'a> {
         // What is left, as a look sees it now.
         let at = Machine::read(&self.dir);
         let now = self.look(only_report, &at).await?.plan();
-        ask.say(match now.in_state(StepState::ToDo).next() {
-            Some(_) => "\nDone, as far as this goes.",
-            None => "\nDone. To take it all away: theseus self setup --remove",
+        ask.say(match now.has_to_do() {
+            true => "\nDone, as far as this goes.",
+            false => "\nDone. To take it all away: theseus self setup --remove",
         });
-        left(ask, &now)
+        Ok(left(ask, &now))
     }
 }
 
 /// What the build needs of the system's own packages: what is there, and each thing that is not, as the person's own.
 fn look_at_tools(f: &mut Found) {
     let (there, missing) = machine::needs();
-    f.steps.push(
-        SetupStep::new("tools", StepState::Done, "the system's own tools").found(there.join(", ")),
-    );
+    if !there.is_empty() {
+        f.done("tools", there.join(", "));
+    }
     for (program, why, package) in missing {
-        f.steps.push(SetupStep::yours(
-            &format!("tools-{program}"),
-            why.clone(),
-            Yours {
-                say: format!("{why}. It is your system's own package, which this setup does not install. On Debian or Ubuntu:"),
-                run: Some(format!("sudo apt install {package}")),
-                check: format!("`{program} --version` answers"),
-                first: true,
-            },
-        ));
+        let say = format!("{why}. It is your system's own package, which this setup does not install. On Debian or Ubuntu:");
+        f.steps.push(Seen {
+            first: true,
+            ..yours(
+                &format!("tools-{program}"),
+                why,
+                say,
+                Some(&format!("sudo apt install {package}")),
+                &format!("`{program} --version` answers"),
+            )
+            .into()
+        });
     }
 }
 

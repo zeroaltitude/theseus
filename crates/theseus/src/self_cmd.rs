@@ -52,7 +52,7 @@ pub enum SelfCmd {
     /// it stopped, or with --remove to take it away. It runs `theseusd self-setup`, found beside this binary.
     #[command(disable_help_flag = true)]
     Setup {
-        /// Passed on: --plan, --json, --do, --remove, --key, --root, --dir, --only-report, --help.
+        /// Passed on: --plan, --json, --apply, --remove, --key, --root, --dir, --only-report, --help.
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,

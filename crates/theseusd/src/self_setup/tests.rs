@@ -130,10 +130,10 @@ const LARGE: Machine = Machine {
     free_gb: 500,
 };
 
-fn step<'a>(p: &'a SetupPlan, id: &str) -> &'a SetupStep {
+fn step<'a>(p: &'a Plan, id: &str) -> &'a Step {
     p.steps
         .iter()
-        .find(|s| s.id == id)
+        .find(|s| s.name == id)
         .unwrap_or_else(|| panic!("no step {id}: {:?}", p.steps))
 }
 
@@ -158,9 +158,9 @@ async fn a_look_shows_everything_and_changes_nothing() {
     ] {
         assert!(step(&p, id).does.contains(does), "{id}: {:?}", step(&p, id));
     }
-    assert_eq!(step(&p, "key").state, StepState::Done);
-    assert_eq!(step(&p, "fork").state, StepState::ToDo);
-    let text = p.words().join("\n") + &serde_json::to_string(&p).unwrap();
+    assert_eq!(step(&p, "key").state, State::Done);
+    assert_eq!(step(&p, "fork").state, State::ToDo);
+    let text = p.text() + &serde_json::to_string(&p).unwrap();
     assert!(!text.contains(KEY));
 
     // Without a key: the key is the person's, and nothing else of theirs comes first.
@@ -169,12 +169,20 @@ async fn a_look_shows_everything_and_changes_nothing() {
         ..y.args()
     };
     let s = Setup::open(&args, y.named()).unwrap();
-    let p = s.look(false, &LARGE).await.unwrap().plan();
+    let f = s.look(false, &LARGE).await.unwrap();
+    let p = f.plan();
     let key = step(&p, "key");
-    assert_eq!(key.state, StepState::Yours);
-    let own = key.yours.clone().unwrap();
-    assert_eq!(own.run.as_deref(), Some("theseus self setup"));
-    assert!(own.say.contains("No agent makes, sees or passes it on") && !own.first);
+    assert_eq!(key.state, State::Yours);
+    assert_eq!(key.run.as_deref(), Some("theseus self setup"));
+    assert!(key
+        .say
+        .as_ref()
+        .unwrap()
+        .contains("No agent makes, sees or passes it on"));
+    assert!(
+        !blocked(&f.steps),
+        "the clone, Rust and the proof do not wait for it"
+    );
 
     for json in [false, true] {
         let args = SelfSetupArgs {
@@ -185,7 +193,7 @@ async fn a_look_shows_everything_and_changes_nothing() {
         let (code, p) = y.run(&args, &[]).await;
         assert_eq!((code, p.asked.len()), (0, 0));
         if json {
-            serde_json::from_str::<SetupPlan>(&p.told).unwrap();
+            serde_json::from_str::<Plan>(&p.told).unwrap();
         }
     }
     assert_eq!(y.text(), before);
@@ -193,13 +201,13 @@ async fn a_look_shows_everything_and_changes_nothing() {
     assert!(y.hub.st().asked.iter().all(|a| a.starts_with("GET ")));
 }
 
-/// `--do` does the plan it was given and no other: one that moved on is refused, and nothing is changed.
+/// `--apply` does the plan it was given and no other: one that moved on is refused, and nothing is changed.
 #[tokio::test]
 async fn doing_a_plan_that_moved_on_changes_nothing() {
     let y = Yard::new().await;
     let before = y.text();
     let args = SelfSetupArgs {
-        do_plan: Some("0123456789abcdef".into()),
+        apply: Some("0123456789abcdef".into()),
         ..y.args()
     };
     let (code, p) = y.run(&args, &["y", "y"]).await;
@@ -316,12 +324,12 @@ async fn taking_away_leaves_what_is_not_the_setups_any_more() {
         ..away.clone()
     };
     let (_, p) = y.run(&look, &[]).await;
-    let plan: SetupPlan = serde_json::from_str(&p.told).unwrap();
-    assert!(plan.blocked() && step(&plan, "unsent").does.contains("self/20261014-mast"));
+    let plan: Plan = serde_json::from_str(&p.told).unwrap();
+    assert!(step(&plan, "unsent").does.contains("self/20261014-mast"));
     let (code, p) = y
         .run(
             &SelfSetupArgs {
-                do_plan: Some(plan.digest),
+                apply: Some(plan.id),
                 ..away.clone()
             },
             &[],
@@ -373,8 +381,9 @@ async fn the_key_is_never_put_where_others_read_it() {
     let mut f = Found::default();
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
-        f.plan().blocked()
+        blocked(&f.steps)
             && f.steps[0]
+                .step
                 .does
                 .contains("given to every program Theseus starts"),
         "{:?}",
@@ -388,6 +397,7 @@ async fn the_key_is_never_put_where_others_read_it() {
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
         f.steps[0]
+            .step
             .does
             .contains("MORE than it needs: repo, delete_repo"),
         "{:?}",
@@ -428,8 +438,9 @@ async fn what_is_in_the_way_is_not_touched() {
         ..y.args()
     };
     let s = Setup::open(&args, y.named()).unwrap();
-    let p = s.look(false, &LARGE).await.unwrap().plan();
-    assert!(p.blocked());
+    let f = s.look(false, &LARGE).await.unwrap();
+    assert!(blocked(&f.steps));
+    let p = f.plan();
     assert!(step(&p, "fork").does.contains("is no fork of ship/yard"));
     assert!(step(&p, "clone").does.contains("it is not touched"));
     assert_eq!(
