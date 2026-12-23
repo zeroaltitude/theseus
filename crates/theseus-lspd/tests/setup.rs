@@ -144,6 +144,19 @@ impl Rig {
         self.run_as(Path::new(LSPD), args, &[])
     }
 
+    /// The plan of `args`, as a program reads it.
+    fn plan(&self, args: &[&str]) -> serde_json::Value {
+        let (code, said) = self.run(&[args, &["--plan", "--json"]].concat());
+        assert_eq!(code, 0, "{said}");
+        serde_json::from_str(&said).unwrap_or_else(|e| panic!("{e}: {said}"))
+    }
+
+    /// The plan of `args` shown, then done as it was shown.
+    fn apply(&self, args: &[&str]) -> (i32, String) {
+        let id = self.plan(args)["id"].as_str().unwrap().to_string();
+        self.run(&[args, &["--apply", &id]].concat())
+    }
+
     /// Every file under the home and its bytes, links as where they lead.
     fn home(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         fn walk(d: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
@@ -170,6 +183,7 @@ impl Rig {
 
 const HUB: &str = "home/.config/theseus-lsp/hub.toml";
 const UNIT: &str = "theseus-lsp-hub.service";
+const THESEUS: &str = "theseusd.service";
 const BROKER: &str = "home/.local/lib/theseus-lsp/theseus-lspd";
 
 /// From nothing to an answered question, again with nothing to do, and away again with the home as it was.
@@ -177,14 +191,14 @@ const BROKER: &str = "home/.local/lib/theseus-lsp/theseus-lspd";
 fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
     let r = Rig::with_python();
     let before = r.home();
-    let (code, said) = r.run(&["setup", "--dry-run"]);
-    assert_eq!(code, 3, "{said}");
+    let (code, said) = r.run(&["setup", "--plan"]);
+    assert_eq!(code, 0, "{said}");
     assert!(
         said.contains("ty") && said.contains("rustup component add rust-analyzer"),
         "{said}"
     );
     assert!(said.contains("~/.config/theseus-lsp/hub.toml"), "{said}");
-    assert!(before == r.home(), "a dry run writes nothing");
+    assert!(before == r.home(), "a plan writes nothing");
     let (code, _) = r.run(&["setup"]);
     assert_eq!(
         (code, before == r.home()),
@@ -192,7 +206,7 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
         "nor does one that nobody can answer"
     );
 
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     assert!(
         said.contains("ty answered: ") && said.contains("`total` is used in 2 places"),
@@ -216,9 +230,12 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
 
     let set_up = r.home();
     let calls = r.read("fake/calls").lines().count();
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("nothing to change"), "{said}");
+    let p = r.plan(&["setup"]);
+    let left = |s: &&serde_json::Value| s["state"] == "to_do";
+    assert_eq!(p["steps"].as_array().unwrap().iter().find(left), None);
     assert!(set_up == r.home());
     let more: Vec<String> = r
         .read("fake/calls")
@@ -234,7 +251,7 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
     let (code, said) = r.run(&["setup", "--remove"]);
     assert_eq!(code, 3, "{said}");
     assert!(set_up == r.home(), "not without a yes");
-    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    let (code, said) = r.apply(&["setup", "--remove"]);
     assert_eq!(code, 0, "{said}");
     assert!(!r.runs(UNIT));
     let mut after = r.home();
@@ -276,7 +293,7 @@ fn the_hub_example_is_read_and_runs_no_build_script() {
     );
     std::fs::create_dir_all(r.at(&format!("{ts}/.bin"))).unwrap();
     std::os::unix::fs::symlink("../typescript/bin/tsc", r.at(&format!("{ts}/.bin/tsc"))).unwrap();
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     let h = r.at("home");
     for p in ["projects/game", ".theseus", ".ssh"] {
@@ -322,28 +339,30 @@ fn the_hub_example_is_read_and_runs_no_build_script() {
 #[test]
 fn where_it_cannot_be_set_up_it_says_why_and_writes_nothing() {
     let r = Rig::new();
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 3, "{said}");
-    assert!(said.contains("nothing to set up yet"), "{said}");
+    assert!(
+        said.contains("yours  server-rust") && said.contains("rustup"),
+        "{said}"
+    );
     let job = [("THESEUS_SESSION", "ses_1")];
     for what in ["setup", "update"] {
-        let (code, said) = r.run_as(
-            Path::new(LSPD),
-            &[what, "--yes"][..if what == "setup" { 2 } else { 1 }],
-            &job,
-        );
+        let (code, said) = r.run_as(Path::new(LSPD), &[what], &job);
         assert_eq!(code, 1);
-        assert!(said.contains("from your own shell"), "{said}");
+        assert!(
+            said.contains("in their own terminal: theseus lsp setup"),
+            "{said}"
+        );
     }
     r.program("home/.local/bin/ty", "#!/bin/sh\n");
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 3, "{said}");
     assert!(said.contains("--folder DIR"), "no folder is there: {said}");
-    let (code, said) = r.run(&["setup", "--yes", "--folder", "~"]);
+    let (code, said) = r.run(&["setup", "--plan", "--folder", "~"]);
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("too much"), "{said}");
     r.program("bin/systemctl", "#!/bin/sh\necho 'no bus' >&2\nexit 1\n");
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.run(&["setup", "--plan"]);
     assert_eq!(code, 1, "{said}");
     assert!(
         said.contains("does not answer") && said.contains("WSL"),
@@ -353,6 +372,78 @@ fn where_it_cannot_be_set_up_it_says_why_and_writes_nothing() {
     assert_eq!(r.run(&["setup", "--what"]).0, 2);
 }
 
+/// For the agent a person already has (issue 168): each step says whose it is, only the plan that was shown is done, and what
+/// is the person's own is said and left.
+#[test]
+fn an_agent_does_the_plan_it_was_shown_and_leaves_the_persons_own() {
+    let r = Rig::with_python();
+    // Theseus runs here: a process of the test's own, which the rig ends.
+    let mut theseus = Command::new("sleep").arg("600").spawn().unwrap();
+    r.file(&format!("fake/{THESEUS}.pid"), &theseus.id().to_string());
+    let before = r.home();
+    let p = r.plan(&["setup"]);
+    let steps = p["steps"].as_array().unwrap();
+    let state = |name: &str| {
+        let s = steps.iter().find(|s| s["name"] == name);
+        s.map(|s| s["state"].as_str().unwrap()).unwrap_or("none")
+    };
+    assert_eq!(
+        (state("server-python"), state("server-rust")),
+        ("done", "yours")
+    );
+    for s in ["program", "settings", "unit", "theseus", "service"] {
+        assert_eq!(state(s), "to_do", "{s}: {p:#}");
+    }
+    assert_eq!(state("restart"), "yours");
+    for s in steps.iter().filter(|s| s["state"] == "yours") {
+        for part in ["say", "run", "check"] {
+            assert!(
+                s[part].as_str().is_some_and(|t| !t.is_empty()),
+                "{part} of {s}"
+            );
+        }
+    }
+    let id = p["id"].as_str().unwrap();
+    assert_eq!(
+        r.plan(&["setup"])["id"],
+        id,
+        "the same machine, the same plan"
+    );
+    // Something changed since: another plan, so nothing is done.
+    r.program(
+        "home/.rustup/toolchains/stable-x/bin/rust-analyzer",
+        "#!/bin/sh\n",
+    );
+    let (code, said) = r.run(&["setup", "--apply", id]);
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("not the plan any more") && said.contains("--plan"),
+        "{said}"
+    );
+    std::fs::remove_dir_all(r.at("home/.rustup")).unwrap();
+    assert!(before == r.home());
+    let (code, said) = r.run(&["setup", "--apply", id]);
+    assert_eq!(code, 0, "{said}");
+    let calls = r.read("fake/calls");
+    assert!(
+        !calls.contains(&format!("restart {THESEUS}")),
+        "that is the person's: {calls}"
+    );
+    assert!(
+        said.contains(&format!("systemctl --user restart {THESEUS}")),
+        "{said}"
+    );
+    for both in [
+        &["setup", "--json"][..],
+        &["setup", "--plan", "--apply", "x"],
+        &["setup", "--apply"],
+    ] {
+        assert_eq!(r.run(both).0, 2, "{both:?}");
+    }
+    drop(r);
+    theseus.wait().unwrap();
+}
+
 /// A service that does not start leaves the home as it was, and so does one that is changed and does not come up again.
 #[test]
 fn a_setup_that_fails_puts_everything_back() {
@@ -360,7 +451,7 @@ fn a_setup_that_fails_puts_everything_back() {
     let before = r.home();
     for verb in ["enable", "start"] {
         r.file("fake/refuse", verb);
-        let (code, said) = r.run(&["setup", "--yes"]);
+        let (code, said) = r.apply(&["setup"]);
         assert_eq!(code, 1, "{said}");
         assert!(
             said.contains("as it was before") && said.contains("its last words"),
@@ -392,9 +483,10 @@ fn a_hub_made_by_hand_is_recognised_and_left_alone() {
     let before = r.home();
     for more in [
         &["setup"][..],
-        &["setup", "--yes"],
-        &["setup", "--yes", "--folder", "~/other"],
-        &["setup", "--remove", "--yes"],
+        &["setup", "--plan"],
+        &["setup", "--plan", "--json"],
+        &["setup", "--folder", "~/other"],
+        &["setup", "--remove"],
         &["update"],
     ] {
         let (code, said) = r.run(more);
@@ -423,13 +515,13 @@ fn a_hub_made_by_hand_is_recognised_and_left_alone() {
 #[test]
 fn a_server_found_later_is_added_and_a_changed_file_is_left() {
     let r = Rig::with_python();
-    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    assert_eq!(r.apply(&["setup"]).0, 0);
     let pid = r.read(&format!("fake/{UNIT}.pid"));
     r.program(
         "home/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/bin/rust-analyzer",
         "#!/bin/sh\n",
     );
-    let (code, said) = r.run(&["setup", "--yes"]);
+    let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     assert!(
         said.contains("+ [languages.rust]") && !said.contains("- "),
@@ -449,14 +541,14 @@ fn a_server_found_later_is_added_and_a_changed_file_is_left() {
         r.read(HUB).split("[languages.rust]").next().unwrap()
     );
     r.file(HUB, &mine);
-    let (code, said) = r.run(&["setup", "--yes", "--folder", "~/projects"]);
+    let (code, said) = r.apply(&["setup", "--folder", "~/projects"]);
     assert_eq!(code, 0, "{said}");
     assert!(
         said.contains("You changed") && said.contains("[languages.rust]"),
         "{said}"
     );
     assert_eq!(r.read(HUB), mine);
-    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    let (code, said) = r.apply(&["setup", "--remove"]);
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("stays: you changed it"), "{said}");
     assert_eq!(r.read(HUB), mine);
@@ -467,13 +559,13 @@ fn a_server_found_later_is_added_and_a_changed_file_is_left() {
 #[test]
 fn a_service_the_person_changed_is_not_stopped() {
     let r = Rig::with_python();
-    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    assert_eq!(r.apply(&["setup"]).0, 0);
     r.file(
         &format!("home/.config/systemd/user/{UNIT}.d/override.conf"),
         "[Service]\nNice=5\n",
     );
     let before = r.home();
-    let (code, said) = r.run(&["setup", "--remove", "--yes"]);
+    let (code, said) = r.apply(&["setup", "--remove"]);
     assert_eq!(code, 3, "{said}");
     assert!(said.contains("override.conf") && r.runs(UNIT), "{said}");
     assert!(before == r.home());
@@ -483,7 +575,7 @@ fn a_service_the_person_changed_is_not_stopped() {
 #[test]
 fn an_update_replaces_an_older_program_of_the_setups_and_nothing_else() {
     let r = Rig::with_python();
-    assert_eq!(r.run(&["setup", "--yes"]).0, 0);
+    assert_eq!(r.apply(&["setup"]).0, 0);
     let pid = r.read(&format!("fake/{UNIT}.pid"));
     let (code, said) = r.run(&["update"]);
     assert_eq!(code, 0);

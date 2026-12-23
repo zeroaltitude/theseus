@@ -7,18 +7,17 @@ use std::io::{BufRead as _, IsTerminal as _, Write as _};
 pub enum Answers {
     /// The person at this terminal.
     Person,
-    /// `--yes`: every question about what is shown is a yes.
-    Yes,
-    /// Nobody: what would be done is shown.
+    /// `--apply ID`: the plan that was shown is the yes, and what is the person's own stays undone.
+    Plan,
+    /// Nobody: the plan is shown.
     Nobody,
 }
 
 impl Answers {
-    pub fn here(yes: bool, dry: bool) -> Self {
-        match (dry, yes, std::io::stdin().is_terminal()) {
-            (true, ..) => Self::Nobody,
-            (_, true, _) => Self::Yes,
-            (_, _, true) => Self::Person,
+    pub fn here(applies: bool, shows: bool) -> Self {
+        match (applies, shows, std::io::stdin().is_terminal()) {
+            (true, ..) => Self::Plan,
+            (_, false, true) => Self::Person,
             _ => Self::Nobody,
         }
     }
@@ -35,12 +34,9 @@ impl Answers {
         (n > 0).then(|| s.trim().to_string())
     }
 
-    /// A question whose yes is a word: `--yes` answers it when `covered`.
-    pub fn yes(self, question: &str, covered: bool) -> bool {
-        match self {
-            Self::Yes => covered,
-            _ => self.line(question).is_some_and(|a| is_yes(&a)),
-        }
+    /// The person's yes; nobody says it for them.
+    pub fn yes(self, question: &str) -> bool {
+        self.line(question).is_some_and(|a| is_yes(&a))
     }
 }
 

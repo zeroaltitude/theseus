@@ -23,9 +23,21 @@ shows what it will write, and does it on your yes; then it asks one question abo
 
 Get another one later and run setup again: it is added, and nothing that runs is stopped.
 
-`--folder DIR` names a folder (again for each more), `--yes` answers yes to what is shown, `--dry-run` shows it and changes
-nothing. It needs Linux with your user's systemd (`systemctl --user`), as Theseus's own service does; for the servers to run while
+`--folder DIR` names a folder (again for each more). It needs Linux with your user's systemd (`systemctl --user`), as Theseus's own service does; for the servers to run while
 nobody is logged in, `loginctl enable-linger "$USER"`, which Theseus's setup has done.
+
+### Without questions, or by the agent you already have
+
+```bash
+theseus lsp setup --plan          # each step, and whether it is done, to do, or yours; changes nothing
+theseus lsp setup --plan --json   # the same for a program to read
+theseus lsp setup --apply ID      # do that plan and ask nothing
+```
+
+`--apply` takes the id the plan was shown with, and does nothing when what it was made from has changed since. The same flags go with `--remove`
+and `--folder`. A step that is **yours** is never done for you: getting a language's server, the always-on servers for Theseus's own code (they
+cost memory all day), a restart of Theseus. The plan has the words to pass on, the command you run, and how to see that it is done. With no
+terminal and none of these flags the plan is shown and nothing is done.
 
 ### What it writes
 
@@ -153,7 +165,7 @@ journalctl --user -u theseus-lsp-hub -n 50            # the hub's own words
 ## Theseus's own code
 
 The hub does not serve Theseus's own Rust (the repository names its toolchain), and it is large. Where one of your folders holds a checkout of
-it, setup offers servers for it that are always on, as a question of its own (`--theseus` is its yes; `--yes` is not): a clean clone of the
+it, setup offers servers for it that are always on, as a question of its own in your terminal, which `--apply` never answers: a clean clone of the
 repository's main in `~/.local/share/theseus-lsp/served/theseus`, which a timer moves every five minutes; `theseus-lsp@rust-theseus`, and
 `py-` and `ts-theseus` where you have those servers. They answer for every checkout of the repository: a lane, a worktree, a self build's tree
 (`design/language-servers.md`). **rust-analyzer runs that main's build scripts and macros there**; it is reviewed code, and no other is served so.

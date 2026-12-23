@@ -487,7 +487,7 @@ enum Cmd {
     #[command(hide = true)]
     #[command(disable_help_flag = true)]
     Lsp {
-        /// Passed to theseus-lspd: setup [--folder DIR] [--yes] [--dry-run] [--remove], update, --help.
+        /// Passed to theseus-lspd: setup [--folder DIR] [--remove] [--plan [--json] | --apply ID], update, --help.
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,

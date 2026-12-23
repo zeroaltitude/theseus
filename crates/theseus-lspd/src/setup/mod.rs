@@ -4,7 +4,9 @@
 //! 1. **Refused** as root and inside a Theseus job, before anything is looked at. A hub that was **made by hand** is
 //!    recognised from its files alone, and nothing is offered.
 //! 2. **Looked for** ([`machine`]): the servers a person has, their project folders, the memory. Nothing is run.
-//! 3. **Shown**: what will be written, and asked. Without a yes nothing is written ([`talk`]).
+//! 3. **Shown**: what will be written, and asked. Without a yes nothing is written ([`talk`]). For the agent a person already
+//!    has (issue 168) the same is a plan ([`steps`]): `--plan`, `--plan --json`, and `--apply ID`, which does exactly that plan or
+//!    says that it is another one now. What is the person's own to do is said, never done.
 //! 4. **Written** ([`files`]): only the setup's few places ([`place`]), and only files that are its own by the list it keeps. The
 //!    hub's own code reads the settings before they are written ([`hub_file`]). A step that fails puts everything back.
 //! 5. **Proved** ([`proof`]): the hub is asked for a server and the server one question, as Theseus asks. A question that is
@@ -21,6 +23,7 @@ mod machine;
 mod own_code;
 mod place;
 mod proof;
+mod steps;
 mod talk;
 mod units;
 
@@ -39,10 +42,9 @@ Language servers for Theseus: it asks them who uses what, where a name comes fro
 
   theseus lsp setup              look at this machine, show what would be set up, and do it on your yes
       --folder DIR               a folder that holds your projects (again for each more)
-      --yes                      yes to what is shown, without asking
-      --dry-run                  show it, and change nothing
-      --theseus                  the always-on servers for a checkout of Theseus itself too (--yes alone does not)
       --remove                   take away what this command set up
+      --plan [--json]            show each step (done, to do, or yours), and change nothing
+      --apply ID                 do the plan that --plan showed, without a question; not when it is another one now
   theseus lsp update             bring the servers' program up to this Theseus's, when it is older
 
 Run setup again at any time: it changes only what changed. docs/lsp-service.md has the rest.
@@ -57,10 +59,10 @@ const UNIT_TEXT: &str = include_str!("../../../../deploy/lsp/theseus-lsp-hub.ser
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Args {
     folders: Vec<String>,
-    yes: bool,
-    dry: bool,
     remove: bool,
-    theseus: bool,
+    plan: bool,
+    json: bool,
+    apply: Option<String>,
 }
 
 fn args(given: &[String]) -> Result<Args> {
@@ -71,14 +73,40 @@ fn args(given: &[String]) -> Result<Args> {
             "--folder" => a
                 .folders
                 .push(given.next().context("--folder needs a folder")?.clone()),
-            "--yes" | "-y" => a.yes = true,
-            "--dry-run" => a.dry = true,
             "--remove" => a.remove = true,
-            "--theseus" => a.theseus = true,
+            "--plan" => a.plan = true,
+            "--json" => a.json = true,
+            "--apply" => {
+                a.apply = Some(given.next().context("--apply needs the plan's id")?.clone())
+            }
             other => bail!("{other} is no argument of setup; theseus lsp --help"),
         }
     }
+    if a.json && !a.plan {
+        bail!("--json goes with --plan");
+    }
+    if a.plan && a.apply.is_some() {
+        bail!("--plan shows, --apply does: one of them");
+    }
     Ok(a)
+}
+
+impl Args {
+    fn who(&self) -> Answers {
+        Answers::here(self.apply.is_some(), self.plan)
+    }
+
+    /// The command as it was given, without what shows or does its plan.
+    fn command(&self) -> String {
+        let mut out = "theseus lsp setup".to_string();
+        if self.remove {
+            out.push_str(" --remove");
+        }
+        for f in &self.folders {
+            out.push_str(&format!(" --folder {}", steps::shell(f)));
+        }
+        out
+    }
 }
 
 /// `theseus lsp ARGS`: its exit status. 0 done, or nothing to do; 1 it failed; 2 the arguments; 3 nothing was set up, for
@@ -119,7 +147,7 @@ fn allowed() -> Result<()> {
     if !session.trim().is_empty() {
         bail!(
             "refused: it is the operator's to run, and this shell is a Theseus job's (THESEUS_SESSION={session} is set). \
-             Run it from your own shell."
+             Ask them to run this in their own terminal: theseus lsp setup"
         );
     }
     Ok(())
@@ -156,18 +184,26 @@ async fn run(a: Args) -> Result<i32> {
     allowed()?;
     let here = Here::look()?;
     if a.remove {
-        return remove(&here, Answers::here(a.yes, a.dry));
+        return remove(&here, &a);
     }
     let theirs = |p: &Path| here.sums.whose(p) == Whose::Theirs;
     if theirs(&here.places.hub_file()) || theirs(&here.places.hub_unit()) {
-        return by_hand(&here);
+        return by_hand(&here, &a);
     }
-    setup(&here, &a, Answers::here(a.yes, a.dry)).await
+    setup(&here, &a, a.who()).await
 }
 
 /// A hub a person made: said, and left alone.
-fn by_hand(here: &Here) -> Result<i32> {
+fn by_hand(here: &Here, a: &Args) -> Result<i32> {
     let p = &here.places;
+    if a.json {
+        let does = format!(
+            "the language servers were set up by hand ({}): this command changes nothing of them",
+            here.short(&p.hub_file())
+        );
+        let step = steps::Step::new("by-hand", does, steps::State::Done);
+        return steps::print(&steps::plan(a.command(), vec![step], &[]), true);
+    }
     println!(
         "The language servers here were set up by hand, so this command changes nothing of them."
     );
@@ -205,6 +241,8 @@ struct Plan {
     servers: Vec<Server>,
     /// The always-on servers for Theseus's own code too.
     own_code: bool,
+    /// A checkout of Theseus they could be for, where nobody could be asked.
+    offered: Option<PathBuf>,
     wants: Vec<Want>,
     /// Each of the setup's places as it was looked at.
     looked: Vec<(PathBuf, Whose)>,
@@ -213,22 +251,39 @@ struct Plan {
 }
 
 async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
-    println!("Language servers let Theseus ask real questions about your code: who uses this, what does this edit break.\n");
     let manager = Manager::here(&here.places.runtime)?;
     let servers = here.machine.servers();
-    println!("On this machine");
-    print!("{}", table(here, &servers));
     let before = std::fs::read_to_string(here.places.hub_file()).ok();
-    if before.is_none() && servers.iter().all(|s| s.at.is_none()) {
-        println!("\nThere is nothing to set up yet: get the server of a language you write, then run this again.");
-        return Ok(NOTHING);
+    if who == Answers::Person {
+        println!("Language servers let Theseus ask real questions about your code: who uses this, what does this edit break.\n");
+        println!("On this machine");
+        print!("{}", table(here, &servers));
     }
-    let Some(folders) = folders(here, a, before.as_deref(), who)? else {
-        return Ok(NOTHING);
+    let none = before.is_none() && servers.iter().all(|s| s.at.is_none());
+    let folders = match none {
+        true => None,
+        false => folders(here, a, before.as_deref(), who)?,
     };
-    let own_code = own_code(here, a, &folders, who)?;
-    let mut plan = plan(here, folders, servers, own_code)?;
+    let Some(folders) = folders else {
+        return nothing_yet(here, a, who, &servers, none);
+    };
+    let own = own_code(here, &folders, who)?;
+    let mut plan = plan(here, folders, servers, own)?;
     let unit = manager.unit(HUB_UNIT)?;
+    let restarts = manager.unit(THESEUS_UNIT)?.active;
+    let shown = steps::of_setup(here, a, &plan, &unit, restarts);
+    match who {
+        Answers::Nobody => {
+            steps::print(&shown, a.json)?;
+            return Ok(if a.plan || !shown.has_to_do() {
+                0
+            } else {
+                NOTHING
+            });
+        }
+        Answers::Plan => steps::same(&shown, a.apply.as_deref())?,
+        Answers::Person => {}
+    }
     if plan.wants.is_empty() {
         println!("\nEverything is set up as it would be now: nothing to change.");
         print!("{}", inset("  ", &plan.notes.join("\n")));
@@ -237,10 +292,12 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
         }
         return Ok(0);
     }
-    show(here, &plan, before.as_deref());
-    if !agreed(here, &plan, who) {
-        println!("Nothing was written.");
-        return Ok(if who == Answers::Person { 0 } else { NOTHING });
+    if who == Answers::Person {
+        show(here, &plan, before.as_deref());
+        if !agreed(here, &plan, who) {
+            println!("Nothing was written.");
+            return Ok(0);
+        }
     }
     leave_out_old_node(here, &mut plan)?;
     write(here, &manager, &plan).await?;
@@ -251,6 +308,23 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     prove(here, &plan).await;
     theseus_next(here, &manager, &plan, who)?;
     Ok(0)
+}
+
+/// There is no server to set up with, or no folder: what is the person's to do first.
+fn nothing_yet(here: &Here, a: &Args, who: Answers, servers: &[Server], none: bool) -> Result<i32> {
+    if who == Answers::Person {
+        println!("\n{}", match none {
+            true => "There is nothing to set up yet: get the server of a language you write, then run this again.",
+            false => "No folder with projects was named or found. Name one: theseus lsp setup --folder DIR",
+        });
+        return Ok(NOTHING);
+    }
+    let shown = steps::of_nothing(here, a, servers, !none);
+    if who == Answers::Plan {
+        steps::same(&shown, a.apply.as_deref())?;
+    }
+    steps::print(&shown, a.json)?;
+    Ok(if a.plan { 0 } else { NOTHING })
 }
 
 /// The three servers, found or not, and how to get each that is not.
@@ -332,18 +406,23 @@ fn folders(
         Some(a) => a.split(',').map(read).collect::<Result<Vec<_>>>()?,
         None => usual,
     };
-    if named.is_empty() {
-        println!("\nNo folder with projects was named or found. Name one: theseus lsp setup --folder DIR");
-        return Ok(None);
-    }
-    Ok(Some(named))
+    Ok(Some(named).filter(|n| !n.is_empty()))
 }
 
-/// Whether the always-on servers for Theseus's own code are part of it: they are there from before, or a checkout of it is in
-/// the folders, no service of the person's own serves one, and they say yes to what it costs.
-fn own_code(here: &Here, a: &Args, folders: &[PathBuf], who: Answers) -> Result<bool> {
+/// The always-on servers for Theseus's own code: part of it, or not, or a checkout there that they could be for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OwnCode {
+    Yes,
+    No,
+    /// The checkout: whether it gets them is the person's own to say, at their terminal.
+    Offered(PathBuf),
+}
+
+/// They are there from before; or a checkout of Theseus is in the folders, no service of the person's own serves one, and they
+/// say yes to what it costs. Nobody else says it for them.
+fn own_code(here: &Here, folders: &[PathBuf], who: Answers) -> Result<OwnCode> {
     if own_code::is_set_up(&here.places, &here.sums) {
-        return Ok(true);
+        return Ok(OwnCode::Yes);
     }
     let named = here
         .settings
@@ -351,21 +430,26 @@ fn own_code(here: &Here, a: &Args, folders: &[PathBuf], who: Answers) -> Result<
         .as_ref()
         .is_some_and(|l| l.contains_key("servers"));
     let found = own_code::checkout(folders).filter(|_| !named && other_service(here).is_none());
-    match found {
-        Some(c) => Ok(a.theseus || who.yes(&own_code::question(&here.machine, &c), false)),
-        None if a.theseus => {
-            bail!("--theseus: no checkout of Theseus is in the folders, or it is served already")
-        }
-        None => Ok(false),
-    }
+    Ok(match found {
+        None => OwnCode::No,
+        Some(c) if who != Answers::Person => OwnCode::Offered(c),
+        Some(c) => match who.yes(&own_code::question(&here.machine, &c)) {
+            true => OwnCode::Yes,
+            false => OwnCode::No,
+        },
+    })
 }
 
-fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own_code: bool) -> Result<Plan> {
+fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) -> Result<Plan> {
     let p = &here.places;
     let mut plan = Plan {
         folders,
         servers,
-        own_code,
+        own_code: own == OwnCode::Yes,
+        offered: match own {
+            OwnCode::Offered(c) => Some(c),
+            _ => None,
+        },
         wants: Vec::new(),
         looked: Vec::new(),
         notes: Vec::new(),
@@ -383,7 +467,7 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own_code: bool
     }
     plan.want(here, p.hub_unit(), UNIT_TEXT.into(), 0o644, |_| false);
     let mut lines = lsp_text(p);
-    if own_code {
+    if plan.own_code {
         let (files, servers) = own_code::wants(&here.machine, p, &plan.servers);
         for w in files {
             plan.want(here, w.path, w.bytes, w.mode, |_| false);
@@ -553,24 +637,17 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
 
 /// The person's yes to what was shown; `s` shows the files first.
 fn agreed(here: &Here, plan: &Plan, who: Answers) -> bool {
-    match who {
-        Answers::Yes => true,
-        Answers::Nobody => {
-            println!("(Nothing is written without a yes: run it in a terminal, or with --yes.)");
-            false
-        }
-        Answers::Person => loop {
-            let a = who.line("Write these and start the service? [y/N, or s to see the files]");
-            match a.as_deref() {
-                Some("s" | "S") => {
-                    for w in plan.wants.iter().filter(|w| w.path != here.places.broker) {
-                        println!("---- {}", w.path.display());
-                        print!("{}", String::from_utf8_lossy(&w.bytes));
-                    }
+    loop {
+        let a = who.line("Write these and start the service? [y/N, or s to see the files]");
+        match a.as_deref() {
+            Some("s" | "S") => {
+                for w in plan.wants.iter().filter(|w| w.path != here.places.broker) {
+                    println!("---- {}", w.path.display());
+                    print!("{}", String::from_utf8_lossy(&w.bytes));
                 }
-                a => return a.is_some_and(is_yes),
             }
-        },
+            a => return a.is_some_and(is_yes),
+        }
     }
 }
 
@@ -749,11 +826,11 @@ fn theseus_next(here: &Here, manager: &Manager, plan: &Plan, who: Answers) -> Re
         (true, false) => println!("Theseus uses it from its next start."),
         (true, true) => {
             let q = "Theseus uses it from its next start. Restart it now? An answer in progress is taken up again. [y/N]";
-            if who.yes(q, false) {
+            if who.yes(q) {
                 manager.call(&["restart", THESEUS_UNIT])?;
                 println!("Restarted.");
             } else {
-                println!("Theseus uses it from its next start: {restart}");
+                println!("Theseus uses it from its next start. That is yours to do: {restart}");
             }
         }
     }
@@ -807,80 +884,90 @@ fn not_ours(here: &Here, manager: &Manager, u: &OwnUnit) -> Result<Vec<PathBuf>>
 }
 
 /// Take away what the list has, and only that.
-fn remove(here: &Here, who: Answers) -> Result<i32> {
-    let p = &here.places;
+fn remove(here: &Here, a: &Args) -> Result<i32> {
+    let (p, who) = (&here.places, a.who());
     if !p.sums().exists() {
-        println!("Nothing here was set up by this command, so there is nothing to take away.");
-        return Ok(0);
+        let said = "nothing here was set up by this command, so there is nothing to take away";
+        let step = steps::Step::new("remove", said, steps::State::Done);
+        return steps::print(&steps::plan(a.command(), vec![step], &[]), a.json);
     }
     let manager = Manager::here(&p.runtime)?;
     let units = own_units(here);
     for u in &units {
         let theirs = not_ours(here, &manager, u)?;
         if !theirs.is_empty() {
-            println!("{} is not as this command set it up any more, so it is yours, and nothing was taken away:", u.0);
-            print!(
-                "{}",
-                inset(
-                    "  ",
-                    &theirs
-                        .iter()
-                        .map(|f| here.short(f))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
+            let files: Vec<String> = theirs.iter().map(|f| here.short(f)).collect();
+            let stop = format!("systemctl --user disable --now {}", u.0);
+            let step = steps::Step::yours(
+                "service",
+                format!("{} is not as this command set it up any more, so it is yours, and nothing is taken away: {}", u.0, files.join(", ")),
+                &format!("You changed {}. Stop it yourself, then the rest can be taken away.", u.0),
+                &stop,
+                &format!("{} --plan", a.command()),
             );
-            println!(
-                "Stop it yourself (systemctl --user disable --now {}), then run this again.",
-                u.0
-            );
-            return Ok(NOTHING);
+            steps::print(&steps::plan(a.command(), vec![step], &[]), a.json)?;
+            return Ok(if a.plan { 0 } else { NOTHING });
         }
     }
     let mut all = vec![p.hub_file(), p.hub_unit(), p.lsp_file(), p.broker.clone()];
     all.extend(own_code::places(p));
     let whose = |f: &PathBuf| here.sums.whose(f);
     let mut goes: Vec<&PathBuf> = all.iter().filter(|f| whose(f) == Whose::Ours).collect();
+    let mut shown = vec![steps::Step::new(
+        "services",
+        "stop the language servers, and take their services out",
+        steps::State::ToDo,
+    )];
+    let mut stays = |f: &Path, why: &str| {
+        shown.push(steps::Step::new(
+            "stays",
+            format!("{} stays: {why}", here.short(f)),
+            steps::State::Done,
+        ));
+    };
     // A service made by hand may run the same program, from the same unit.
     if let Some(s) = other_service(here) {
         let shared = [p.broker.clone(), p.units.join("theseus-lsp@.service")];
-        println!(
-            "{} is yours: {} stays for it.",
-            here.short(&s),
-            here.short(&p.broker)
+        stays(
+            &p.broker,
+            &format!("{} is yours and may use it", here.short(&s)),
         );
         goes.retain(|f| !shared.contains(f));
     }
-    println!("This is what will be taken away");
-    println!(
-        "  the language servers that run, and their service{}",
-        if units.len() > 1 { "s" } else { "" }
-    );
-    print!(
-        "{}",
-        inset(
-            "  ",
-            &goes
-                .iter()
-                .map(|f| here.short(f))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    );
     for f in all.iter().filter(|f| whose(f) == Whose::Changed) {
-        println!("  {} stays: you changed it.", here.short(f));
+        stays(f, "you changed it");
     }
     let clone = own_code::clone_at(p);
     let cloned = own_code::is_set_up(p, &here.sums) && clone.exists();
     let keeps = cloned.then(|| own_code::keeps(p)).flatten();
-    match (&keeps, cloned) {
-        (Some(why), _) => println!("  {} stays: {why}.", here.short(&clone)),
-        (None, true) => println!("  {}", here.short(&clone)),
-        _ => {}
+    if let Some(why) = &keeps {
+        stays(&clone, why);
     }
-    if !who.yes("Take it away? [y/N]", true) {
-        println!("Nothing was taken away.");
-        return Ok(if who == Answers::Person { 0 } else { NOTHING });
+    let gone = goes
+        .iter()
+        .map(|f| f.as_path())
+        .chain((cloned && keeps.is_none()).then_some(clone.as_path()));
+    shown.extend(gone.map(|f| {
+        steps::Step::new(
+            "delete",
+            format!("delete {}", here.short(f)),
+            steps::State::ToDo,
+        )
+    }));
+    let shown = steps::plan(a.command(), shown, &[]);
+    match who {
+        Answers::Nobody => {
+            steps::print(&shown, a.json)?;
+            return Ok(if a.plan { 0 } else { NOTHING });
+        }
+        Answers::Plan => steps::same(&shown, a.apply.as_deref())?,
+        Answers::Person => {
+            print!("This is what will be taken away\n{}", steps::lines(&shown));
+            if !who.yes("Take it away? [y/N]") {
+                println!("Nothing was taken away.");
+                return Ok(0);
+            }
+        }
     }
     let looked: Vec<_> = all.iter().map(|f| (f.clone(), whose(f))).collect();
     let mut change = Change::begin(&p.sums(), &looked)?;
