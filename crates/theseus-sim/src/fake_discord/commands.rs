@@ -359,7 +359,10 @@ impl FakeDiscord {
                 let o = pairs("options");
                 let o: Vec<(&str, &str)> =
                     o.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-                self.slash(&from, s("command"), &o)
+                match s("sub") {
+                    "" => self.slash(&from, s("command"), &o),
+                    sub => self.slash_sub(&from, s("command"), sub, &o),
+                }
             }
             "autocomplete" => {
                 self.autocomplete_typed(&from, s("command"), s("focused"), s("typed"))
