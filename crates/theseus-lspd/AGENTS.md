@@ -32,7 +32,10 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
 - **A document's versions only grow for the server, across clients** (`State::versioned`), so a list for an old text is
   never taken for the new one's.
 - **The loop never waits on a peer.** Everything sent is queued; a client that reads nothing past 64 MB is dropped. The one time
-  it waits is a rest (`Lives::rest`, issue 159): what is said meanwhile is kept in `later`, in order, and read first after it.
+  it waits is a rest (`Lives::rest`, issue 159): `Clients::meanwhile` answers a status and takes a new client (or lets one go) at
+  once, and keeps everything for the server in `later`, in order, read first after it. Nothing of a client's reaches a server
+  between its `exit` and the next one's `initialized` (`State::between`): rust-analyzer ends at such a word.
+- **A server that answered its `shutdown` is not waited for** (`LEAVE_WITHIN`): what is left is giving its memory back.
 - **A server's words carry its number** (`Heard::Server(n, _)`): one that rested may still say something, or end, after the next
   one began. Drop what is not `lives.n()`'s; an old one's end is not the broker's.
 - **A rest keeps the client and its documents** (`State::texts`, only with `[rest]`). A document changed by a part of its text cannot
