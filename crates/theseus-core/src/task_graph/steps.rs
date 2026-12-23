@@ -48,6 +48,8 @@ pub(super) fn wrote_itself(t: &TaskRecord, session: &str) -> bool {
         && t.origin.session == session
         && t.owner == AGENT
         && t.proposal.is_none()
+        // Another session's claim is a takeover (39b): it works on it now.
+        && t.claim.as_ref().is_none_or(|c| c.session == session)
         && t.evidence.iter().all(|e| e.by == session || e.by == BY)
 }
 

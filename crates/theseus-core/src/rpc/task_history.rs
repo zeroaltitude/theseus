@@ -113,6 +113,7 @@ impl Core {
             .map(str::to_lowercase)
             .collect();
         let wants_report = p.ended == Some(true) || !words.is_empty();
+        let mut shelves = self.record_shelves(&records, &tasks);
         let mut kept: Vec<TaskInfo> = Vec::new();
         let mut details: Vec<TaskDetail> = Vec::new();
         // `tasks` is newest first, so a limit takes the newest.
@@ -146,18 +147,20 @@ impl Core {
             }
         }
         let sessions: HashSet<&str> = kept.iter().map(|t| t.task_id.as_str()).collect();
-        let records = records
-            .iter()
+        let planned = planned_in(&records, p, mask);
+        shelves.retain(|id, _| planned.iter().any(|t| t.id == *id));
+        // The runs' own records, and what was planned and matches with no run of its own (issue 166).
+        let records = (records.iter())
             .filter(|r| r.session.as_deref().is_some_and(|s| sessions.contains(s)))
             .cloned()
+            .chain(planned)
             .collect();
         Ok(TaskListResult {
             tasks: kept,
             records,
             details,
             apart: Vec::new(),
-            // Each of these is a run, which `tasks` places.
-            shelves: Default::default(),
+            shelves,
         })
     }
 
@@ -226,6 +229,42 @@ impl Core {
             shelves,
         })
     }
+}
+
+/// The planned records that match a narrowed read and have no run of their own, the newest first, at most its limit. The
+/// words are looked for in the title and what it is for, and in its id, its parent's and that of the session that wrote it:
+/// a run's id finds its steps (issue 164).
+pub(crate) fn planned_in(
+    records: &[TaskRecord],
+    p: &TaskListParams,
+    mask: &dyn Fn(&str) -> String,
+) -> Vec<TaskRecord> {
+    let words: Vec<String> = (p.query.iter())
+        .flat_map(|q| q.split_whitespace())
+        .map(str::to_lowercase)
+        .collect();
+    let hay = |t: &TaskRecord| {
+        let of = [&t.title, &t.objective, &t.id, &t.origin.session];
+        let text = of.map(String::as_str).join(" ");
+        mask(&format!("{text} {}", t.parent.as_deref().unwrap_or(""))).to_lowercase()
+    };
+    let mut found: Vec<TaskRecord> = (records.iter())
+        .filter(|t| t.session.is_none())
+        .filter(|t| p.ended.is_none_or(|e| e == t.state.is_closed()))
+        .filter(|t| p.since_ms.is_none_or(|ms| t.updated_at_ms >= ms))
+        .filter(|t| {
+            let text = if words.is_empty() {
+                String::new()
+            } else {
+                hay(t)
+            };
+            words.iter().all(|w| text.contains(w.as_str()))
+        })
+        .cloned()
+        .collect();
+    found.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+    found.truncate(p.limit.map_or(usize::MAX, |n| n as usize));
+    found
 }
 
 /// `rec`'s children, in the order they were made.

@@ -119,8 +119,15 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         println!("{l}");
     }
     // What was planned and that no run worked on, and the projects: the records.
-    if !a.show.is_empty() {
-        for l in planned_lines(&r, &a.show, now) {
+    // A search looks in every drawer, and says how each find stands.
+    if !a.show.is_empty() || !a.query.is_empty() {
+        let every = Shelf::ALL;
+        let on = if a.show.is_empty() {
+            &every[..]
+        } else {
+            &a.show[..]
+        };
+        for l in planned_lines(&r, on, now) {
             println!("{l}");
         }
     }
@@ -150,7 +157,7 @@ fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64) -> Vec<String> {
             1 => "yesterday".to_string(),
             n => format!("{n} days ago"),
         };
-        let stands = s.name().to_lowercase();
+        let stands = t.stands(s);
         format!(
             "  {} · {kind} · {stands} · {since} · {}",
             t.title,

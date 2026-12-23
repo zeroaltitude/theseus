@@ -287,6 +287,21 @@ impl TaskRecord {
         self.id.get(n.saturating_sub(6)..).unwrap_or(&self.id)
     }
 
+    /// How a planned record stands, in words, given where it is listed: begun and left is not the same as not begun (issue 164).
+    /// Who had it is its claim's session, else the one that wrote it, and since when is its last change.
+    pub fn stands(&self, shelf: crate::work::shelf::Shelf) -> String {
+        use crate::work::shelf::Shelf;
+        match (shelf, self.state) {
+            (Shelf::Open | Shelf::Scheduled, TaskState::InProgress) => {
+                "started, nobody on it".into()
+            }
+            (Shelf::Open, _) => "not started".into(),
+            (Shelf::Paused, TaskState::Blocked) => "blocked".into(),
+            (Shelf::NeedsYou, TaskState::Proposed) => "proposed to you".into(),
+            _ => shelf.name().to_lowercase(),
+        }
+    }
+
     /// Its claim, while it holds at `now_ms`.
     pub fn claim_at(&self, now_ms: u64) -> Option<&TaskClaim> {
         self.claim.as_ref().filter(|c| c.holds_at(now_ms))

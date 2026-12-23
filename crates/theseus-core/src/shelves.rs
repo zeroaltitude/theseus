@@ -99,12 +99,14 @@ impl Records<'_> {
         let loops = t.origin.principal == crate::rsi::SELF_PRINCIPAL;
         let part = crate::task_graph::steps::run_of(t, self.all).is_some();
         shelf(&Facts {
-            asks: t.proposal.is_some()
-                || t.state == TaskState::WaitingHuman
-                || (!part && !loops && matches!(t.state, TaskState::Proposed | TaskState::Failed)),
+            asks: waits(t) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
-            agents: loops || (t.origin.by_model && (self.agents)(&t.origin.session)),
+            // One he took over is his to do, whoever wrote it.
+            agents: loops
+                || (t.origin.by_model
+                    && t.owner == crate::task_graph::AGENT
+                    && (self.agents)(&t.origin.session)),
             ended: ended(t.state),
             // One that was begun and that no run works on is planned still: nothing runs.
             scheduled: t.due_at_ms.is_some(),
@@ -129,7 +131,7 @@ impl Records<'_> {
             }
         }
         for t in self.all.values().filter(is_project) {
-            let asks = t.proposal.is_some() || t.state == TaskState::WaitingHuman;
+            let asks = waits(t);
             let mut of = under.remove(t.id.as_str()).unwrap_or_default();
             of.extend(asks.then_some(Shelf::NeedsYou));
             let end = ended(t.state).filter(|_| !asks);
@@ -153,6 +155,15 @@ impl Records<'_> {
         }
         None
     }
+}
+
+/// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person, or it
+/// failed. The self loop files its items as proposed to itself, and tries what failed again.
+fn waits(t: &TaskRecord) -> bool {
+    t.proposal.is_some()
+        || t.state == TaskState::WaitingHuman
+        || (t.origin.principal != crate::rsi::SELF_PRINCIPAL
+            && matches!(t.state, TaskState::Proposed | TaskState::Failed))
 }
 
 fn ended(s: TaskState) -> Option<End> {

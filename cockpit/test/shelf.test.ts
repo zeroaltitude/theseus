@@ -59,6 +59,17 @@ test('everything the daemon says needs him is under Needs you, a proposal and a 
   for (const i of [store()]) { const x = workSetOf(i); const told = new Set([...x.queue.map((q) => q.sessionId), ...x.waiting.map((r) => r.sessionId ?? r.id)]); for (const r of x.rows) if (r.shelf === 'needs_you' && r.kind !== 'ask' && !r.panel) assert.ok(told.has(r.sessionId ?? r.id) || r.asks > 0, r.id) }
 })
 
+test('what finished since he looked opens the drawers it is in, and they show exactly those first', () => {
+  const t = (id: string, state: 'done' | 'cancelled', over = {}) => view(`exe_${id}`, 'task', state, { session_id: `ses_${id}`, title: id, ended_at_ms: NOW - 60_000, ...over })
+  const set = (views: ReturnType<typeof t>[]) => workSetOf({ ...shelved({ views, tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })
+  const lone = set([t('stopped', 'cancelled')])
+  assert.deepEqual([lone.unseen.n, lone.unseen.drawers], [1, ['dropped']], 'a lone cancelled task is in Dropped, not in Done')
+  const w = set([t('old', 'done', { cleared_at_ms: NOW, ended_at_ms: NOW - 1000 }), t('new', 'done'), t('stopped', 'cancelled')])
+  assert.deepEqual([w.unseen.n, w.unseen.drawers], [2, ['done', 'dropped']])
+  assert.deepEqual(orderOf(w, ['done']), ['ses_new', 'ses_old'], 'the one he has not looked at stands first')
+  assert.equal(w.unseen.drawers.flatMap((d) => w.drawers[d]!.rows.filter(w.unseen.has)).length, w.unseen.n)
+})
+
 test('a search looks in the drawers too; with nothing typed they are left out', () => {
   const all = [session('ses_mine', { shelf: 'conversation' }), session('ses_claude', { shelf: 'agents' }), session('ses_unsaid', {})]
   assert.deepEqual(paletteFinds(all, ' ').map((s) => s.session_id), ['ses_mine', 'ses_unsaid'])

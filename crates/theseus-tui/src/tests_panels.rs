@@ -222,6 +222,11 @@ fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {
             );
         }
     };
+    // One he paused himself is his to let go on, whoever started it.
+    let mut held = task(6, "ses_held01", "ses_agen01", "waiting", 0.1);
+    held.attention.level = theseus_protocol::Level::Idle;
+    tell(&mut app, shelved(held, "paused"), json!({"paused": true}));
+    assert!(ids(&app).iter().any(|x| x == "ses_held01"));
     // Its agent's conversation is above the failure, so it shows with it.
     shows(
         &app,

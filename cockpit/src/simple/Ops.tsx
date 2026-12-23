@@ -47,7 +47,7 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { State } from './work/parts'
 import './work/work.css'
-import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer } from './ops/workset'
+import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
 
@@ -130,9 +130,8 @@ export default function SimpleOps() {
   // From the address as it is, not as it was last drawn: two quick presses open two.
   const flip = (d: Shelf) => show(toggled(readDrawers(new URLSearchParams(window.location.search).get('show')), d))
   const drawers = open.length ? open : pinned
-  const grouped = new Set(work.groups.flatMap((g) => tasksOf(g).map((t) => t.row.id)))
   const { liveGroups: live, flight, scheduled, paused } = work
-  const unseen = work.reviewGroups.length + work.review.filter((r) => !grouped.has(r.id)).length
+  const { unseen } = work
   // The numbers at the top are the lines of the lists they open: a panel is one line, and an ask is one.
   const lines = { needs: queue.length + waiting.length, flight: live.length + flight.length + work.loose.length, planned: work.planned, talk: resting.length }
 
@@ -206,12 +205,12 @@ export default function SimpleOps() {
   )
   const drawer = (d: Shelf) => (
     <DrawerPanel key={d} d={d} of={work.drawers[d]} pinned={pinned.includes(d)} onPin={() => setPins(writeDrawers(toggled(pinned, d)))}
-      group={ofGroup} row={ofRow} talk={ofTalk} />
+      unseen={unseen} group={ofGroup} row={ofRow} talk={ofTalk} />
   )
   // What finished and he has not looked at: it does not vanish, it is one line that opens the drawers it is in.
-  const seen = unseen > 0 && !drawers.includes('done') && (
-    <button type="button" onClick={() => show(['done', ...(work.drawers.failed?.n ? ['failed' as const] : [])])} className="ops-unseen" data-testid="ops-unseen">
-      <CircleCheck size={14} aria-hidden /> {unseen} finished since you looked
+  const seen = unseen.n > 0 && !unseen.drawers.every((d) => drawers.includes(d)) && (
+    <button type="button" onClick={() => show(unseen.drawers)} className="ops-unseen" data-testid="ops-unseen">
+      <CircleCheck size={14} aria-hidden /> {unseen.n} finished since you looked
     </button>
   )
 
@@ -221,7 +220,7 @@ export default function SimpleOps() {
         <Stat n={lines.needs} label={lines.needs === 1 ? 'needs you' : 'need you'} tone={lines.needs > 0 ? 'wait' : undefined} onClick={() => jump('ops-needs')} title="what waits for an answer or a decision of yours, a line each" />
         <Stat n={lines.flight} label="in flight" tone={lines.flight > 0 ? 'live' : undefined} onClick={() => jump('ops-flight')} title="what works now, a line each; a panel is one" />
         <Stat n={lines.planned} label="planned" onClick={() => jump('ops-planned')} title="tasks not yet started, scheduled work, and paused work" />
-        <Stat n={unseen} label="finished" onClick={() => { show(['done']); jump('ops-drawer-done') }} title="what finished and you have not looked at yet; it opens Done" />
+        <Stat n={unseen.n} label="finished" onClick={() => { show(unseen.drawers); jump('ops-drawers') }} title="what finished and you have not looked at yet; it opens the drawers they are in, these first" />
         <Stat n={usd(spend.usd, 2)} label="spent today" tone="money" title="what today's model calls cost, from the ledger" />
       </>}
       actions={<>
@@ -289,7 +288,7 @@ const talkStand = (x: SessionInfo): { stand: Stand; word?: string } => (x.pendin
  *  Now brings the lists back. */
 function Drawers({ work, open, onNow, onFlip }: { work: Readonly<Partial<Record<Shelf, Drawer>>>; open: readonly Shelf[]; onNow: () => void; onFlip: (d: Shelf) => void }) {
   return (
-    <div className="ops-drawers" role="group" aria-label="What to show" data-testid="ops-drawers">
+    <div id="ops-drawers" className="ops-drawers" role="group" aria-label="What to show" data-testid="ops-drawers">
       <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and your conversations of these days">Now</button>
       {DRAWERS.map((d) => { const x = work[d]; return (
         <button key={d} type="button" aria-pressed={open.includes(d)} onClick={() => onFlip(d)} title={DRAWER_SAYS[d]} data-drawer={d}>
@@ -300,13 +299,20 @@ function Drawers({ work, open, onNow, onFlip }: { work: Readonly<Partial<Record<
 }
 
 /** One drawer, open: its rows the newest first. */
-function DrawerPanel({ d, of, pinned, onPin, group, row, talk }: { d: Shelf; of?: Drawer; pinned: boolean; onPin: () => void; group: (g: Drawer['groups'][number]) => ReactNode; row: (r: OpsRow) => ReactNode; talk: (x: SessionInfo) => ReactNode }) {
+function DrawerPanel({ d, of, pinned, onPin, unseen, group, row, talk }: { d: Shelf; of?: Drawer; pinned: boolean; onPin: () => void; /** what he has not looked at stands first */ unseen: WorkSet['unseen']; group: (g: Drawer['groups'][number]) => ReactNode; row: (r: OpsRow) => ReactNode; talk: (x: SessionInfo) => ReactNode }) {
+  const fresh = (of?.groups.filter(unseen.hasGroup).length ?? 0) + (of?.rows.filter(unseen.has).length ?? 0)
   return (
     <div id={`ops-drawer-${d}`} className="shrink-0 scroll-mt-2">
       <Panel help="simple.ops.drawer" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted(SHELF_NAME[d], of?.n ?? 0)}
         actions={<button type="button" onClick={onPin} aria-pressed={pinned} className="text-[11.5px] text-live hover:underline" title={pinned ? 'It opens with the page now; press to have it closed until you ask' : 'Have it open with the page, under what is shown now'}>{pinned ? 'Kept open' : 'Keep open'}</button>}>
-        {of?.groups.map(group)}
-        <Rows empty={of?.groups.length ? '' : `Nothing is in it: ${DRAWER_SAYS[d]}.`} short>{[...(of?.rows ?? []).map(row), ...(of?.sessions ?? []).map(talk)]}</Rows>
+        {fresh > 0 && <div data-list="unseen">
+          <div className="simple-eyebrow px-3 pb-1 pt-1">Since you looked <span className="num">{fresh}</span><span className="op-hint">n next, v reviewed</span></div>
+          {of?.groups.filter(unseen.hasGroup).map(group)}
+          {of?.rows.filter(unseen.has).map(row)}
+          {fresh < (of?.n ?? 0) && <div className="simple-eyebrow px-3 pb-1 pt-3">Before that</div>}
+        </div>}
+        {of?.groups.filter((g) => !unseen.hasGroup(g)).map(group)}
+        <Rows empty={of?.n ? '' : `Nothing is in it: ${DRAWER_SAYS[d]}.`} short>{[...(of?.rows ?? []).filter((r) => !unseen.has(r)).map(row), ...(of?.sessions ?? []).map(talk)]}</Rows>
       </Panel>
     </div>
   )
@@ -351,6 +357,7 @@ function Planned({ all, next, scheduled, paused, rows, now, sel, onPick, n }: { 
   const steps = open ? next : next.slice(0, SHORT)
   const after = (r: OpsRow): string => {
     const who = (r.carrier && rowFor(rows, r.carrier)) || (r.parent && rowFor(rows, r.parent)) || undefined
+    if (begun(r)) return `begun by ${who ? who.title : 'a session that is not listed'} · last touched ${ago(r.activityMs, now)}`
     const what = r.plan ? 'a plan' : 'a task'
     const line = who ? `${what} ${who.bucket === 'working' ? 'after' : 'under'} ${who.title}` : `${what} no one has taken yet`
     return [line, lifeWords(r, now)].filter(Boolean).join(' · ')

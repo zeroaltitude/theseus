@@ -63,14 +63,14 @@ pub async fn sessions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()
     let v = if page.all {
         conn.request(method::SESSION_LIST, Value::Null).await?
     } else {
-        // As data it is every one unless a drawer is named: each row says where it is listed (`shelf`).
+        // As data it is every one unless a drawer is named: each row says where it is listed (`shelf`). What needs the owner
+        // is asked for whatever is shown, and the daemon puts it first.
         let now = || Shelf::ALL.into_iter().filter(|s| s.is_now()).collect();
         let p = SessionListParams {
             n: Some(page.size()),
             before: page.before,
             shelves: match page.show.is_empty() {
                 true => (!json).then(now),
-                // What needs the owner is listed whatever is shown.
                 false => Some([&[Shelf::NeedsYou], &page.show[..]].concat()),
             },
             ..Default::default()

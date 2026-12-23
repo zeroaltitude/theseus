@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::LedgerKind;
 
 use anyhow::Result;
@@ -465,27 +466,59 @@ impl Core {
         Ok(r)
     }
 
+    /// The sessions that need the owner, the longest waiting first: the board's, which holds each of them, or before it is
+    /// seeded every session's own answer.
+    fn sessions_that_need_him(&self) -> Result<Vec<theseus_protocol::SessionInfo>, RpcFailure> {
+        let needs = |s: &theseus_protocol::SessionInfo| s.shelf == Some(Shelf::NeedsYou);
+        let mut all = match self.push.seeded() {
+            true => {
+                let (_, views, _) = self.push.snapshot(0);
+                let ids = (views.into_iter())
+                    .filter(|v| v.attention.level == theseus_protocol::Level::NeedsYou)
+                    .map(|v| v.session_id);
+                let p = theseus_protocol::SessionListParams {
+                    ids: Some(ids.collect()),
+                    ..Default::default()
+                };
+                self.session_list_unfiltered(p)?.sessions
+            }
+            false => self.session_list()?,
+        };
+        all.retain(needs);
+        all.sort_by_key(|s| s.attention.as_ref().map_or(0, |a| a.since_ms));
+        Ok(all)
+    }
+
     /// The newest `n` sessions listed on one of `only`, read a page at a time until they are found. A page stops after
     /// `READ_MOST` sessions, so a store with none of them is not read whole; its cursor goes on from there.
     fn session_page_of(
         &self,
-        only: &[theseus_protocol::work::shelf::Shelf],
+        only: &[Shelf],
         n: usize,
         before: Option<u64>,
     ) -> Result<theseus_protocol::SessionListResult, RpcFailure> {
         const READ_MOST: usize = 2_000;
         let (mut found, mut at, mut read) = (Vec::new(), before, 0);
+        // What needs the owner stands first on the first page, however old it is, and beside the page's own.
+        let first = before.is_none() && only.contains(&Shelf::NeedsYou);
+        let needs = match first {
+            true => self.sessions_that_need_him()?,
+            false => Vec::new(),
+        };
         loop {
             // Never more than are still wanted, so that none past the cursor is left out.
             let mut page = self.session_page((n - found.len()).max(1), at)?;
             read += page.sessions.len();
             let last = page.sessions.is_empty();
-            let on = |s: &theseus_protocol::SessionInfo| s.shelf.is_some_and(|x| only.contains(&x));
+            let on = |s: &theseus_protocol::SessionInfo| {
+                s.shelf.is_some_and(|x| only.contains(&x))
+                    && !needs.iter().any(|n| n.session_id == s.session_id)
+            };
             found.extend(page.sessions.drain(..).filter(on));
             at = page.older;
             if at.is_none() || last || found.len() >= n || read >= READ_MOST {
                 return Ok(theseus_protocol::SessionListResult {
-                    sessions: found,
+                    sessions: needs.into_iter().chain(found).collect(),
                     older: at,
                     live_window_ms: None,
                     empty_grace_ms: None,

@@ -465,7 +465,8 @@ test('what is not shown now is a drawer away on Ops, each with its number, and N
     // What finished since he looked is one line, and it opens them.
     await b.click('[data-testid="ops-unseen"]')
     await b.settle(60)
-    assert.ok(await lines('#ops-drawer-done') > 0)
+    const told = await b.eval<number>(`Number(document.querySelector('[data-testid="ops-unseen"]')?.textContent.match(/\\d+/)?.[0] ?? document.querySelectorAll('.sf-stats .simple-stat-n')[3].textContent)`)
+    assert.ok(told > 0 && await lines('[data-list="unseen"]') === told, `${w}: ${told}`)
   }
 })
 

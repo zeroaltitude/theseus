@@ -62,9 +62,17 @@ pub(crate) fn of(core: &Core, e: &Execution) -> Option<Started> {
             others = false;
             break;
         }
-        if own(&core.store, &x).is_some_and(|s| s.others) {
-            others = true;
-            break;
+        match own(&core.store, &x) {
+            // What he started himself is his, whatever it hangs under.
+            Some(s) if s.by == StartedBy::Owner => {
+                others = false;
+                break;
+            }
+            Some(s) if s.others => {
+                others = true;
+                break;
+            }
+            _ => {}
         }
         at = (x.parent.as_deref()).and_then(|id| core.kernel.execution(id).ok().flatten());
     }

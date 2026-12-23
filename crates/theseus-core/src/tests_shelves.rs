@@ -249,6 +249,59 @@ async fn a_word_of_his_in_an_agents_task_makes_it_his() {
     }
 }
 
+/// A task he started himself is his, though it hangs under an agent's conversation, and with nobody looking at it.
+#[tokio::test]
+async fn a_task_he_started_under_an_agents_conversation_is_his() {
+    let r = quiet_rig();
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "web#9", Surface::Web));
+    let talk = opened_by(&mut a).await;
+    says(&mut a, &talk, "count the boats").await;
+    let start = json!({"brief": "Chart the reef", "home": talk, "start_when": "in 90m"});
+    let task = me.call(method::TASK_START, start.clone()).await;
+    let task = info(&mut me, task["task_id"].as_str().unwrap()).await;
+    assert_eq!((others(&task), task.shelf), (false, Some(Shelf::Scheduled)));
+}
+
+/// What needs the owner stands first on a page of a drawer, however many of the drawer's own are newer.
+#[tokio::test]
+async fn a_page_of_a_drawer_begins_with_what_needs_him() {
+    let r = rig(
+        |req| match first_user(req).starts_with("ASK") && !answers_a_call(req) {
+            true => Scripted::tools(
+                "May I?",
+                &[(
+                    "t_w",
+                    "fs_write",
+                    json!({"path": "note.txt", "content": "x"}),
+                )],
+            ),
+            false => Scripted::text("ok"),
+        },
+        |c| {
+            let ask = crate::policy::Posture::Approve;
+            c.policy.tools.insert("fs.write".into(), ask);
+        },
+    );
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "web#9", Surface::Web));
+    let asks = opened_by(&mut a).await;
+    says(&mut a, &asks, "ASK me").await;
+    for _ in 0..4 {
+        let sid = opened_by(&mut a).await;
+        says(&mut a, &sid, "count the boats").await;
+    }
+    let p = json!({"n": 2, "shelves": ["needs_you", "agents"]});
+    // Before any board is seeded, and with one.
+    for seeded in [false, true] {
+        if seeded {
+            me.call(method::EXECUTIONS_WATCH, json!({})).await;
+        }
+        let v = me.call(method::SESSION_LIST, p.clone()).await;
+        let l: SessionListResult = serde_json::from_value(v).unwrap();
+        assert_eq!(l.sessions[0].session_id, asks, "seeded {seeded}");
+        assert_eq!(l.sessions.len(), 3, "and a whole page of the drawer's own");
+    }
+}
+
 /// What moves a conversation from one list to another is told to who watches already: each time at a position of its own, on
 /// the executions' stream and on the work board's, with no turn in between.
 #[tokio::test]
@@ -466,7 +519,20 @@ async fn what_stands_open_under_an_ended_run_is_closed_once_and_nothing_else() {
             by: talk.clone(),
             ..Default::default()
         });
+    // One that somebody else holds is theirs now.
+    let mut claimed = planned(
+        "tsk_claimed",
+        "Read the log",
+        Some(&own),
+        by(&run.task_id, true),
+    );
+    claimed.claim = Some(theseus_protocol::tasks::TaskClaim {
+        by: "exe_other".into(),
+        session: talk.clone(),
+        until_ms: u64::MAX,
+    });
     let kept = [
+        claimed,
         planned(
             "tsk_his",
             "Buy a chart",
@@ -544,6 +610,14 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         ..coast.clone()
     };
     quay.state = TaskState::WaitingHuman;
+    let mut offered = TaskRecord {
+        id: "tsk_offered_project".into(),
+        ..coast.clone()
+    };
+    offered.state = TaskState::Proposed;
+    // An agent's run wrote it, and he took it over.
+    let mut taken = at("tsk_taken", TaskState::Accepted, "operator");
+    taken.owner = "operator".into();
     let run = |id: &str, project: &str| TaskRecord {
         session: Some(format!("ses_{id}")),
         parent: Some(project.into()),
@@ -554,6 +628,8 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_asks", TaskState::WaitingHuman, "operator"),
         at("tsk_offered", TaskState::Proposed, "operator"),
         at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL),
+        offered,
+        taken,
         coast,
         quay,
         run("tsk_run", "tsk_coast"),
@@ -568,10 +644,17 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     };
     for agents in [false, true] {
         let on = shelves(agents, None);
-        for id in ["tsk_failed", "tsk_asks", "tsk_offered", "tsk_quay"] {
+        for id in [
+            "tsk_failed",
+            "tsk_asks",
+            "tsk_offered",
+            "tsk_quay",
+            "tsk_offered_project",
+        ] {
             assert_eq!(on.get(id), Some(&Shelf::NeedsYou), "{id}, agents {agents}");
         }
         assert_eq!(on.get("tsk_loops"), Some(&Shelf::Agents));
+        assert_eq!(on.get("tsk_taken"), Some(&Shelf::Open), "agents {agents}");
         assert_eq!(on.get("tsk_run"), None, "its run is listed");
     }
     for (of_run, want) in [
@@ -582,6 +665,34 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     ] {
         assert_eq!(shelves(false, of_run).get("tsk_coast"), Some(&want));
     }
+}
+
+/// A search or a date keeps the planned records that match, each with where it is listed.
+#[tokio::test]
+async fn a_narrowed_read_keeps_the_planned_records_that_match() {
+    let r = quiet_rig();
+    let talk = parent_session(&r.core);
+    let by = TaskOrigin {
+        session: talk,
+        principal: "operator".into(),
+        ..Default::default()
+    };
+    let mut chart = planned("tsk_chart", "Buy a chart", None, by.clone());
+    (chart.state, chart.updated_at_ms) = (TaskState::Done, 5_000);
+    for t in [chart, planned("tsk_buoy", "Paint the buoy", None, by)] {
+        r.core.store.append(&[g::record(&t).unwrap()]).unwrap();
+    }
+    let read = |p: Value| {
+        let l = r
+            .core
+            .task_list(serde_json::from_value(p).unwrap())
+            .unwrap();
+        l.shelves.into_iter().collect::<Vec<_>>()
+    };
+    let chart = vec![("tsk_chart".to_string(), Shelf::Done)];
+    assert_eq!(read(json!({"query": "CHART"})), chart);
+    assert_eq!(read(json!({"since_ms": 4_000})), chart);
+    assert_eq!(read(json!({"query": "chart", "ended": false})), []);
 }
 
 /// The model finds a run's step by a word of it, or by the run's id, with the whole id it closes it by (issue 164).
