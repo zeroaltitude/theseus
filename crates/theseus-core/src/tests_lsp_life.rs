@@ -429,3 +429,85 @@ async fn a_first_request_waits_past_the_request_timeout_and_the_next_does_not() 
         .unwrap_err();
     assert!(next.contains("got no answer within 1 s"), "{next}");
 }
+
+/// One question to a slow fake (3 s, past the request timeout of 1 s and its grace), the longer wait 20 s.
+fn slow_rig() -> Rig {
+    let slow = FakeConfig {
+        slow_ms: 3_000,
+        ..FakeConfig::default()
+    };
+    let r = rig(slow, "request_timeout_secs = 1");
+    r.board.set_first_within(Duration::from_secs(20));
+    r
+}
+
+/// The server rests, as its broker says it.
+async fn rest(r: &Rig) {
+    let c = r.board.up()[0].client.clone();
+    let within = Duration::from_secs(10);
+    c.request_within("fake/rest", Value::Null, within)
+        .await
+        .unwrap();
+}
+
+/// A server that rested is another one, which has worked nothing out: the first question after it waits as the first after a
+/// start does, and the next one does not (issue 159: 54 to 61 s against 30, so each rest failed one question).
+#[tokio::test]
+async fn the_first_question_after_a_rest_waits_and_the_next_does_not() {
+    let r = slow_rig();
+    let uses = || r.call("lsp.references", r.hover("a.fake", "total"));
+    uses().await.unwrap();
+    let e = uses().await.unwrap_err();
+    assert!(e.contains("got no answer within 1 s"), "{e}");
+    rest(&r).await;
+    uses().await.unwrap();
+    let e = uses().await.unwrap_err();
+    assert!(e.contains("got no answer within 1 s"), "{e}");
+}
+
+/// A small answer says nothing of a question about the whole project: that one is still the first of its kind, and waits.
+#[tokio::test]
+async fn a_small_answer_does_not_use_up_the_longer_wait() {
+    let r = slow_rig();
+    let at = || r.hover("a.fake", "total");
+    r.call("lsp.hover", at()).await.unwrap();
+    r.call("lsp.references", at()).await.unwrap();
+    r.call("lsp.references", at()).await.unwrap_err();
+    r.call("lsp.hover", at()).await.unwrap_err();
+}
+
+/// A question under way when the server rests is asked of the new one by the broker, and waits for that one's answer.
+#[tokio::test]
+async fn a_question_the_rest_met_waits_for_the_new_server() {
+    let r = slow_rig();
+    let at = || r.hover("a.fake", "total");
+    r.call("lsp.references", at()).await.unwrap();
+    let rests = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        rest(&r).await;
+    };
+    let (got, ()) = tokio::join!(r.call("lsp.references", at()), rests);
+    got.unwrap();
+    assert!(r.rows_of("lsp.timeout").is_empty());
+}
+
+/// A server that hangs costs the longer wait once, not at every question.
+#[tokio::test]
+async fn a_server_that_hangs_is_waited_for_once() {
+    let hangs = FakeConfig {
+        stall: true,
+        ..FakeConfig::default()
+    };
+    let r = rig(hangs, "request_timeout_secs = 1");
+    r.board.set_first_within(Duration::from_secs(3));
+    let mut waited = Vec::new();
+    for _ in 0..3 {
+        let e = r
+            .call("lsp.references", r.hover("a.fake", "total"))
+            .await
+            .unwrap_err();
+        waited.push(e.contains("got no answer within 3 s"));
+        assert!(waited[0] || e.contains("got no answer within 1 s"), "{e}");
+    }
+    assert_eq!(waited, [true, false, false]);
+}

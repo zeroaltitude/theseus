@@ -270,7 +270,8 @@ impl TurnRunner {
                     turn_id: t.tc.turn_id,
                     loop_index: i,
                     quiet,
-                    plans: Self::plans(t, &resp, i),
+                    // One the harness may yet hold is told as planning: the turn's end says what it was.
+                    plans: Self::plans(t, &resp, i) || self.may_hold(t, &resp).await?,
                 });
                 let node = self.settle_call(t, &action, compiled, &resp, started_ms, i)?;
                 Ok(Called::Answered(Box::new((resp, node))))

@@ -153,6 +153,32 @@ pub struct Serves {
 /// Where the board's facts' rows go: the ledger, off the runtime's workers.
 pub type Ledger = Arc<dyn Fn(LedgerRow) + Send + Sync>;
 
+/// The state a server's next answer comes from: which process it is (when it started, as its broker says: one that rested
+/// is another), and how often what is laid over it changed. In a new one it has worked nothing out yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Since {
+    started_ms: u64,
+    laid: u64,
+}
+
+/// What a server has answered in its [`Since`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Warm {
+    /// A question about one place, for which it reads little.
+    Place,
+    /// A question about the whole project ([`whole`]); or one was waited for as long as any is.
+    Whole,
+}
+
+/// Whether `method` asks for every use in the project: the server then reads every file that may hold one, which takes most of
+/// a minute the first time (54 to 61 s on this repository, issue 159), however quick its other answers were before.
+fn whole(method: &str) -> bool {
+    matches!(
+        method,
+        "textDocument/references" | "callHierarchy/incomingCalls" | "textDocument/rename"
+    )
+}
+
 /// A server connected to.
 pub struct Live {
     entry: Arc<Entry>,
@@ -172,9 +198,10 @@ pub struct Live {
     lost: AtomicBool,
     /// What is laid over its served checkout, and the lock a question holds for its length (`overlay`).
     gate: overlay::Gate,
-    /// No request has been answered since it was connected to, or since what is laid over it last changed: the next
-    /// one may wait as long as a loading server is waited for ([`Board::call`], issue 145).
-    fresh: AtomicBool,
+    /// How often what is laid over it changed.
+    laid: AtomicU64,
+    /// The last [`Since`] it answered a question in, and which: what [`Board::may_wait`] goes by.
+    warm: Mutex<Option<(Since, Warm)>>,
 }
 
 impl Live {
@@ -205,7 +232,27 @@ impl Live {
 
     /// What is laid over it changed: its next request is a first one again ([`Board::call`]).
     pub(super) fn changed(&self) {
-        self.fresh.store(true, Ordering::SeqCst);
+        self.laid.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn since(&self) -> Since {
+        Since {
+            started_ms: self.client.broker().map_or(0, |b| b.started_at_ms),
+            laid: self.laid.load(Ordering::SeqCst),
+        }
+    }
+
+    /// What it has answered as it is now; none for one just started, rested or changed.
+    fn warm(&self) -> Option<Warm> {
+        let now = self.since();
+        (*lock(&self.warm))
+            .filter(|(s, _)| *s == now)
+            .map(|(_, w)| w)
+    }
+
+    fn warmed(&self, w: Warm) {
+        let most = self.warm().map_or(w, |before| before.max(w));
+        *lock(&self.warm) = Some((self.since(), most));
     }
 }
 
@@ -512,26 +559,49 @@ impl Board {
     /// out, or whose call is dropped (a cancel, `/stop`), is cancelled at the server (`$/cancelRequest`), which is
     /// otherwise left alone.
     ///
-    /// **A first request** (the first after a connection, or after what is laid over the server changed) may wait as a
-    /// loading server is waited for ([`LATE_WITHIN`]), within its tool's own deadline less a request timeout, so the
-    /// board's words come before the tool's (90 s with the defaults), not the request timeout alone (issue 145): the
-    /// server is then reading what changed, and the live test's first answers came at 29 and 31 s against 30. Only that
-    /// one request, whatever it comes to; the rest are bounded as before.
+    /// How long it may take is [`Board::may_wait`]'s to say, asked again when that has passed: a server that rested meanwhile
+    /// is another one, and the question waits for that one's answer.
     pub async fn call<T>(
         &self,
         live: &Arc<Live>,
         method: &str,
         req: impl std::future::Future<Output = Result<T, theseus_lsp::Error>>,
     ) -> Result<T, String> {
-        let bound = match live.fresh.swap(false, Ordering::SeqCst) {
-            true => {
-                let loading = Duration::from_millis(self.first_within_ms.load(Ordering::SeqCst));
-                let tool = tools::deadline(self).saturating_sub(self.timeout);
-                self.timeout.max(loading.min(tool))
-            }
-            false => self.timeout,
+        let ready = live.is_ready();
+        let r = self
+            .bounded(live, method, || self.may_wait(live, method), req)
+            .await;
+        match &r {
+            // What a server said while it still read its project is no sign that its next answer is quick.
+            Ok(_) if ready && live.is_ready() => live.warmed(match whole(method) {
+                true => Warm::Whole,
+                false => Warm::Place,
+            }),
+            Err(theseus_lsp::Error::Timeout { .. }) => live.warmed(Warm::Whole),
+            _ => {}
+        }
+        r.map_err(|e| self.in_words(live, e))
+    }
+
+    /// **How long a question may wait, from the server's state**: the one place that says it (issues 145, 159).
+    ///
+    /// - A server that has answered nothing since it was started, since it rested, or since what is laid over it changed, is
+    ///   waited for as one that loads is ([`LATE_WITHIN`]), within the tool's own deadline less a request timeout, so the
+    ///   board's words come before the tool's (90 s with the defaults). So is the first question about the whole project
+    ///   ([`whole`]), whatever small ones were answered before it.
+    /// - Every other one has the request timeout. So has the next after one that got no answer in the longer time: a server that
+    ///   hangs costs that wait once.
+    fn may_wait(&self, live: &Live, method: &str) -> Duration {
+        let cold = match live.warm() {
+            None => true,
+            Some(w) => whole(method) && w < Warm::Whole,
         };
-        self.call_within(live, method, bound, req).await
+        if !cold {
+            return self.timeout;
+        }
+        let loading = Duration::from_millis(self.first_within_ms.load(Ordering::SeqCst));
+        let tool = tools::deadline(self).saturating_sub(self.timeout);
+        self.timeout.max(loading.min(tool))
     }
 
     /// A test's bound of a first request, in place of [`LATE_WITHIN`].
@@ -541,7 +611,8 @@ impl Board {
             .store(d.as_millis() as u64, Ordering::SeqCst);
     }
 
-    /// [`Board::call`] with a bound of its own.
+    /// A request that is no tool's question (an edit's report), within a bound of its own; what it comes to says nothing of how
+    /// long a question takes.
     async fn call_within<T>(
         &self,
         live: &Arc<Live>,
@@ -549,6 +620,19 @@ impl Board {
         bound: Duration,
         req: impl std::future::Future<Output = Result<T, theseus_lsp::Error>>,
     ) -> Result<T, String> {
+        let r = self.bounded(live, method, || bound, req).await;
+        r.map_err(|e| self.in_words(live, e))
+    }
+
+    /// One request, counted and timed for its call's span, cancelled when `bound` has passed: that is asked again then, and a
+    /// longer one goes on waiting.
+    async fn bounded<T>(
+        &self,
+        live: &Arc<Live>,
+        method: &str,
+        bound: impl Fn() -> Duration,
+        req: impl std::future::Future<Output = Result<T, theseus_lsp::Error>>,
+    ) -> Result<T, theseus_lsp::Error> {
         let mut t = Tracking {
             board: self,
             live,
@@ -557,12 +641,22 @@ impl Board {
             outcome: "cancelled",
         };
         live.requests.fetch_add(1, Ordering::SeqCst);
-        let r = match tokio::time::timeout(bound + GRACE, req).await {
-            Ok(r) => r,
-            Err(_) => Err(theseus_lsp::Error::Timeout {
-                method: method.to_string(),
-                after: bound,
-            }),
+        tokio::pin!(req);
+        let start = tokio::time::Instant::now();
+        let mut after = bound();
+        let r = loop {
+            if let Ok(r) = tokio::time::timeout_at(start + after + GRACE, &mut req).await {
+                break r;
+            }
+            match bound() {
+                longer if longer > after => after = longer,
+                _ => {
+                    break Err(theseus_lsp::Error::Timeout {
+                        method: method.to_string(),
+                        after,
+                    })
+                }
+            }
         };
         live.touch();
         t.outcome = match &r {
@@ -570,8 +664,12 @@ impl Board {
             Err(theseus_lsp::Error::Timeout { .. }) => "timeout",
             Err(_) => "error",
         };
-        drop(t);
-        r.map_err(|e| match e {
+        r
+    }
+
+    /// Why a request failed, in words; a connection that ended is recorded.
+    fn in_words(&self, live: &Arc<Live>, e: theseus_lsp::Error) -> String {
+        match e {
             theseus_lsp::Error::Timeout { method, after } => self.timed_out(live, &method, after),
             theseus_lsp::Error::Closed(why) => {
                 self.lost(live, &why);
@@ -582,7 +680,7 @@ impl Board {
                 )
             }
             e => e.to_string(),
-        })
+        }
     }
 
     fn timed_out(&self, live: &Live, method: &str, after: Duration) -> String {

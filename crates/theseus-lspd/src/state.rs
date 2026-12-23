@@ -124,6 +124,10 @@ pub struct State {
     folders: Folders,
     pid: Option<u32>,
     server: Out,
+    /// The server is between two lives: one that ends, or one that has not answered `initialize`. Nothing of a client's, nor of
+    /// one that goes, may reach it (a server ends at a word before its `initialized`); a file changed on disk is said after.
+    between: bool,
+    held: Vec<Value>,
     client: Option<Client>,
     /// The server's answer to the broker's `initialize`.
     initialized: Value,
@@ -167,6 +171,14 @@ pub enum Look {
     Warm,
 }
 
+/// The notice of files changed on disk.
+const CHANGED: &str = "workspace/didChangeWatchedFiles";
+
+/// Whether a client's message asks how the broker is, which it answers itself.
+pub fn asks_status(v: &Value) -> bool {
+    v["method"] == broker::STATUS
+}
+
 fn text<'a>(v: &'a Value, at: &str) -> &'a str {
     v.pointer(at).and_then(Value::as_str).unwrap_or_default()
 }
@@ -188,6 +200,8 @@ impl State {
             folders: Folders::default(),
             pid,
             server,
+            between: false,
+            held: Vec::new(),
             client: None,
             initialized: Value::Null,
             waiting: HashMap::new(),
@@ -229,8 +243,12 @@ impl State {
         self.view.as_ref().map(|v| v.top().to_path_buf())
     }
 
-    fn tell(&self, v: Value) {
-        self.server.send(&v);
+    fn tell(&mut self, v: Value) {
+        if !self.between {
+            self.server.send(&v);
+        } else if v["method"] == CHANGED {
+            self.held.push(v);
+        }
     }
 
     /// `v`, whose paths are the root's, as the server knows them.
@@ -243,7 +261,7 @@ impl State {
 
     /// Changes on disk, as the server knows the paths, for the files it is told of (`watch`), and every folder but for a
     /// server that is told of nothing else (`watch_offered`: the hub's rust-analyzer, which would look into one).
-    fn tell_changes(&self, changes: &Changes) {
+    fn tell_changes(&mut self, changes: &Changes) {
         let folders = !self.cfg.watch_offered;
         let wanted = |p: &Path, kind: u8| match p.extension().and_then(|e| e.to_str()) {
             Some(e) if self.cfg.watch.iter().any(|w| w == e) => true,
@@ -252,10 +270,7 @@ impl State {
         };
         let list = written(changes.iter().filter(|(p, k)| wanted(p, *k)));
         if !list.is_empty() {
-            self.tell(jsonrpc::notification(
-                "workspace/didChangeWatchedFiles",
-                json!({ "changes": list }),
-            ));
+            self.tell(jsonrpc::notification(CHANGED, json!({ "changes": list })));
         }
     }
 
@@ -272,7 +287,7 @@ impl State {
 
     /// The broker's `initialize`, under id 0. What it offers the server is the client library's own list, but no
     /// late registration of pull diagnostics: a client that attaches later reads them from the kept answer.
-    pub fn initialize(&self) {
+    pub fn initialize(&mut self) {
         let mut can = theseus_lsp::client::capabilities();
         can["textDocument"]["diagnostic"]["dynamicRegistration"] = json!(false);
         // Its file watchers registered with the broker, which tells it of `watch` alone: a server that would otherwise
@@ -281,7 +296,7 @@ impl State {
             can["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"] = json!(true);
         }
         let folder = self.folder();
-        self.tell(jsonrpc::request(
+        self.server.send(&jsonrpc::request(
             0,
             "initialize",
             json!({
@@ -300,15 +315,20 @@ impl State {
     /// The server answered `initialize`: keep the answer, and say `initialized`.
     pub fn answered(&mut self, result: Value) {
         self.initialized = result;
+        self.between = false;
         self.tell(jsonrpc::notification("initialized", json!({})));
+        for v in std::mem::take(&mut self.held) {
+            self.tell(v);
+        }
         self.look();
     }
 
-    /// Ask the server to stop: `shutdown`, whose answer nobody waits for here, then `exit`.
-    pub fn stop(&mut self) {
+    /// Ask the server to stop: `shutdown`, whose id is the answer here, then `exit`.
+    pub fn stop(&mut self) -> i64 {
         let id = self.id();
         self.tell(jsonrpc::request(id, "shutdown", Value::Null));
         self.tell(jsonrpc::notification("exit", Value::Null));
+        id
     }
 
     /// Files and folders changed on disk under the root, or under a view's whole checkout.
@@ -823,9 +843,18 @@ impl State {
         now.saturating_sub(since) >= (rest.idle_secs * 1000 / 3).min(600_000)
     }
 
-    /// Nothing more goes to the server: its queue ends when it is written.
-    pub fn unplug(&mut self) {
+    /// The server was told to stop, to be started again: nothing more goes to it, and its queue ends when it is written.
+    pub fn resting(&mut self) {
         self.server = Out::new().0;
+        self.between = true;
+        let now = now_unix_ms();
+        self.resting_since = Some(now);
+        self.ready = false;
+        self.since_ms = now;
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
     }
 
     /// The server is another one from here on, `server` the way to it: everything the last one said of itself is forgotten.
@@ -895,7 +924,7 @@ impl State {
                     Ok(v) => jsonrpc::response(id, v),
                     Err((c, why)) => jsonrpc::error_response(id, c, &why),
                 };
-                self.tell(answer);
+                self.server.send(&answer);
             }
             Ok(Incoming::Notification { method, params }) => self.heard(&method, params),
             Err(why) => eprintln!("theseus-lspd: an unreadable message from the server: {why}"),
