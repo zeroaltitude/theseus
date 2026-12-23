@@ -3,8 +3,11 @@
 //! remote of its own, in an environment that holds nothing but the key's header for that one address. So nothing the
 //! clone, the user or the system configured decides where it goes, and nothing else is ever given the key.
 
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use theseus_kernel::children::{self, Kind};
@@ -116,11 +119,31 @@ fn run(dir: &Path, args: &[&str], env: &[(String, String)]) -> Result<(bool, Str
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let out = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
-        .and_then(std::process::Child::wait_with_output)
-        .context("git could not start")?;
+    let out = within(c)?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     Ok((out.status.success(), text(&out.stdout), text(&out.stderr)))
+}
+
+/// The longest one git of a push may take: a branch of one commit is seconds.
+const LIMIT: Duration = Duration::from_secs(180);
+
+/// `c` to its end, or, past [`LIMIT`], killed with every helper it started: a peer that stops answering holds no pass.
+fn within(mut c: Command) -> Result<std::process::Output> {
+    c.process_group(0);
+    let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
+        .context("git could not start")?;
+    let pid = child.id() as i32;
+    let (done, finished) = mpsc::channel::<()>();
+    let watcher = std::thread::spawn(move || {
+        if finished.recv_timeout(LIMIT) == Err(mpsc::RecvTimeoutError::Timeout) {
+            // SAFETY: a plain signal to the group this child leads; the child is not reaped before `done`.
+            unsafe { libc::killpg(pid, libc::SIGKILL) };
+        }
+    });
+    let out = child.wait_with_output();
+    drop(done);
+    let _ = watcher.join();
+    out.context("git did not end")
 }
 
 /// The kind of git's failure.

@@ -74,6 +74,9 @@ impl Yard {
         let state = dir.path().join("state");
         std::fs::write(&config, BEFORE.replace("STATE", state.to_str().unwrap())).unwrap();
         std::fs::write(dir.path().join("key"), KEY).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        let own = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(dir.path().join("key"), own).unwrap();
         Self { dir, hub, config }
     }
 
@@ -447,4 +450,65 @@ async fn what_is_in_the_way_is_not_touched() {
         std::fs::read_to_string(dir.join("letter.txt")).unwrap(),
         "keep me"
     );
+}
+
+/// What stands where the setup works and is not its own stays: a folder of the old name, a list that does not read, and
+/// a config that was changed while it ran.
+#[tokio::test]
+async fn it_writes_over_nothing_it_did_not_make() {
+    let y = Yard::new().await;
+    let args = y.args();
+    let theirs = y.state().join("self/.source.part");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("letter.txt"), "keep me").unwrap();
+    y.parts(&args, &[Part::Fork, Part::Clone]).await;
+    assert!(theirs.join("letter.txt").exists());
+    let made = Made::read(&y.state()).unwrap();
+    assert!(made.clone.is_some() && made.scratch.is_empty());
+
+    let mut s = Setup::open(&args, y.named()).unwrap();
+    let mut f = Found::default();
+    s.look_at_github(&mut f, false).await.unwrap();
+    std::fs::write(&y.config, format!("{}# one more word\n", y.text())).unwrap();
+    let mut p = Person::default();
+    let e = s.settings(&mut p, &f, false).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("was changed while this ran"),
+        "{e:#}"
+    );
+    assert!(y.text().ends_with("# one more word\n") && !y.text().contains("fork"));
+
+    let list = y.state().join("self/setup.json");
+    std::fs::write(&list, "not a list").unwrap();
+    let e = Setup::open(&args, y.named()).err().unwrap();
+    assert!(format!("{e:#}").contains("does not read"), "{e:#}");
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), "not a list");
+}
+
+/// A key is sent to GitHub or to a stand-in on this machine, never to an address somebody typed.
+#[tokio::test]
+async fn a_key_goes_to_no_other_address() {
+    let y = Yard::new().await;
+    let args = SelfSetupArgs {
+        endpoint: Some("https://api.github.example".into()),
+        ..y.args()
+    };
+    let e = Setup::open(&args, y.named()).err().unwrap();
+    assert!(
+        format!("{e:#}").contains("not a stand-in on this machine"),
+        "{e:#}"
+    );
+}
+
+/// A Theseus that is not running cannot say whether self-improvement was let loose: its settings wait.
+#[tokio::test]
+async fn settings_wait_while_the_switch_is_not_known() {
+    let y = Yard::new().await;
+    let args = y.args();
+    std::fs::create_dir_all(y.state().join("store")).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
+    let f = s.look(false, &LARGE).await.unwrap();
+    assert!(!f.todo.contains(&Part::Settings) && f.todo.contains(&Part::Clone));
+    let own = f.plan();
+    assert_eq!(step(&own, "settings").state, State::Yours);
 }

@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use theseus_core::config::contribute;
 use theseus_core::config_change::{edit, write};
 use theseus_core::rsi::join::contribute::github::{self, Account, GitHub, SCOPE};
 use theseus_core::rsi::join::git::NO_MAIN_KEY;
@@ -89,6 +90,8 @@ pub struct Made {
     /// Each setting it wrote: its path, what stood there before, what it wrote.
     pub settings: Vec<Wrote>,
     pub proof: Option<Proof>,
+    /// Folders of a step under way: a run that was cut left them, and the next one takes them away.
+    pub scratch: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,11 +114,21 @@ impl Made {
         state.join("self").join("setup.json")
     }
 
-    fn read(state: &Path) -> Self {
-        std::fs::read_to_string(Self::path(state))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+    /// None made is no list. One that does not read is an error: what this setup made is then not known, and nothing is
+    /// put in its place.
+    fn read(state: &Path) -> Result<Self> {
+        let at = Self::path(state);
+        let text = match std::fs::read_to_string(&at) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", at.display())),
+        };
+        serde_json::from_str(&text).with_context(|| {
+            format!(
+                "{} is this setup's list of what it made, and does not read",
+                at.display()
+            )
+        })
     }
 
     fn write(&self, state: &Path) -> Result<()> {
@@ -180,8 +193,8 @@ struct Found {
     todo: Vec<Part>,
     key: Option<(String, Secret)>,
     who: Option<Account>,
-    /// The switch was released before: self-improvement would start by itself with the settings.
-    released: bool,
+    /// How the kill switch stands: released, self-improvement would start by itself with the settings.
+    switch: steps::Switch,
 }
 
 /// A step, and what of it is this look's own.
@@ -458,7 +471,8 @@ impl<'a> Setup<'a> {
             Config::parse(&text).with_context(|| format!("loading {}", config.display()))?;
         let cfg = flags.over(cfg);
         let state = cfg.state_dir();
-        let made = Made::read(&state);
+        let made = Made::read(&state)?;
+        contribute::stand_ins_ok(args.endpoint.as_deref(), args.git_base.as_deref())?;
         let root = args
             .root
             .clone()
@@ -524,10 +538,14 @@ impl<'a> Setup<'a> {
 
     /// Whether the clone this setup makes is there and whole.
     fn cloned(&self) -> bool {
-        let get = |k: &str| steps::git_says(&self.dir, &["config", "--get", k]);
+        self.is_the_clone(&self.dir)
+    }
+
+    fn is_the_clone(&self, dir: &Path) -> bool {
+        let get = |k: &str| steps::git_says(dir, &["config", "--get", k]);
         get(NO_MAIN_KEY).as_deref() == Some("never")
             && get("remote.origin.url") == Some(github::git_url(self.git_base(), &self.root))
-            && steps::git_says(&self.dir, &["rev-parse", "--verify", "origin/main"]).is_some()
+            && steps::git_says(dir, &["rev-parse", "--verify", "origin/main"]).is_some()
     }
 
     /// Everything there is, and everything there is to do.
@@ -564,16 +582,30 @@ impl<'a> Setup<'a> {
     fn look_at_settings(&self, f: &mut Found, only_report: bool) {
         let key = f.key.as_ref().map(|k| k.0.clone());
         let differ = self.differ(&self.wants(only_report, key.as_deref(), f.who.as_ref()));
-        f.released = steps::released(&self.cfg);
+        f.switch = steps::switch(&self.cfg, &self.state);
         let config = self.config.display();
-        if f.key.is_none() || !differ.is_empty() {
+        let todo = f.key.is_none() || !differ.is_empty();
+        if todo && f.switch == steps::Switch::Unknown {
+            let does = "Settings, once Theseus answers: it is not running, so whether self-improvement was let loose before \
+                        is not known, and it would start by itself with them";
+            let step = yours(
+                "settings",
+                does,
+                does,
+                Some("systemctl --user start theseusd"),
+                PLAN_AGAIN,
+            );
+            f.steps.push(step.into());
+            return;
+        }
+        if todo {
             let mut lines: Vec<String> = (differ.iter())
                 .map(|w| format!("{} = {}", w.path, w.after))
                 .collect();
             if f.key.is_none() {
                 lines.push("the key's reference and the fork, once the key is there".into());
             }
-            let halts = match f.released {
+            let halts = match f.switch == steps::Switch::Released {
                 true => "\nthe switch was released before, so it is halted first: nothing starts until you say so",
                 false => "",
             };
@@ -590,7 +622,7 @@ impl<'a> Setup<'a> {
         f.done("settings", format!("settings in {config}"));
         f.steps.extend(self.service().map(Seen::from));
         let b = &self.cfg.self_improve.budget;
-        if f.released {
+        if f.switch == steps::Switch::Released {
             f.done("start", "self-improvement is on");
             return;
         }
@@ -794,7 +826,11 @@ impl<'a> Setup<'a> {
                 ),
             ),
         }
-        match self.made.proof.as_ref().filter(|_| cloned) {
+        // A proof is of the commit the clone stands at.
+        let at = steps::git_says(&self.dir, &["rev-parse", "HEAD"]);
+        let proof = (self.made.proof.as_ref())
+            .filter(|p| cloned && at.as_deref() == Some(p.commit.as_str()));
+        match proof {
             Some(p) => f.done(
                 "proof",
                 format!(
@@ -891,6 +927,7 @@ impl<'a> Setup<'a> {
 
     /// Do what is to do, in order, one line for each as it ends; what is the person's own is said at the end.
     async fn go(&mut self, ask: &mut dyn Ask, mut f: Found, only_report: bool) -> Result<i32> {
+        self.sweep()?;
         let mut todo = f.todo.clone();
         todo.sort_unstable();
         for part in todo {
@@ -913,8 +950,8 @@ impl<'a> Setup<'a> {
                 Part::Rust => steps::rust(ask).await?,
                 Part::Proof => self.prove(ask)?,
                 Part::Settings => {
-                    if f.released {
-                        steps::halt(&self.cfg)?;
+                    if f.switch == steps::Switch::Released {
+                        steps::halt(&self.cfg, &self.state)?;
                         ask.say("Halted self-improvement, until you start it again.");
                     }
                     self.settings(ask, &f, only_report)?;

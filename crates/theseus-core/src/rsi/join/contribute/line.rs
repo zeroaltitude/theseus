@@ -16,8 +16,6 @@ pub struct Line {
     pub commit: String,
     /// The heads in it, in order.
     pub heads: Vec<String>,
-    /// Changes that were in use and do not fit the root's main of now: left out, with git's reason.
-    pub left_out: Vec<(Change, String)>,
     /// Changes the root's main holds by now.
     pub held: Vec<Change>,
 }
@@ -28,6 +26,9 @@ pub enum Unmade {
     Held,
     /// It does not merge onto the line.
     Conflict(String),
+    /// One in use already does not fit the root's main of now. Nothing is built without it: the person says whether it
+    /// goes.
+    Older(Box<Change>, String),
 }
 
 /// Whether the root's `main` holds `c` already: its commits, or the commit its pull request was merged as.
@@ -67,7 +68,6 @@ pub fn make(
             base: base.clone(),
             commit: base.clone(),
             heads: vec![],
-            left_out: vec![],
             held: vec![],
         };
         for (c, is_new) in used
@@ -81,11 +81,10 @@ pub fn make(
             }
             // Asked before it is made, so a merge is never begun that would have to be put back.
             if let Err(why) = git::dry_run(p, &line.commit, &c.head)? {
-                if is_new {
-                    return Ok(Err(Unmade::Conflict(why)));
-                }
-                line.left_out.push((c.clone(), why));
-                continue;
+                return Ok(Err(match is_new {
+                    true => Unmade::Conflict(why),
+                    false => Unmade::Older(Box::new(c.clone()), why),
+                }));
             }
             let message = format!("Use {}: {}", c.branch, c.title);
             line.commit = git::merge(p, &t, &c.head, &message)?;

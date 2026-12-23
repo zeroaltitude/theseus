@@ -71,23 +71,25 @@ impl Core {
         let Some(root) = self.cfg.contribute.root() else {
             return Ok(());
         };
-        let mut book = Book::read(&self.store)?;
-        if let Some(i) = book.reports.iter().position(|r| !r.step.settled()) {
-            let mut r = book.reports[i].clone();
-            if let Step::Asked(q) = &r.step {
-                match self.contribute_stands(q)? {
+        let book = Book::read(&self.store)?;
+        if let Some(open) = book.reports.iter().find(|r| !r.step.settled()) {
+            let mut r = open.clone();
+            match &r.step {
+                Step::Asked(q) => match self.contribute_stands(q)? {
                     Stands::Waiting => return Ok(()),
                     Stands::Yes(ask) => self.report_sent(&mut r, *ask).await?,
                     Stands::No => r.step = Step::No,
                     // It ended with no answer: the fault is offered again later, as it stands then.
                     Stands::Ended => {
-                        book.reports.remove(i);
-                        return book.write(&self.store);
+                        return Book::update(&self.store, |b| {
+                            b.reports.retain(|o| o.cause != r.cause)
+                        });
                     }
-                }
+                },
+                // It was being sent when Theseus stopped: a second one would be worse than none.
+                _ => self.report_unknown(&mut r),
             }
-            book.reports[i] = r;
-            return book.write(&self.store);
+            return self.report_kept(&r);
         }
         let state = State::read(&self.store)?;
         let mut items: Vec<(&String, &Meta)> = (state.items.iter())
@@ -100,7 +102,7 @@ impl Core {
                 ("the title".into(), title.clone()),
                 ("the text".into(), text.clone()),
             ];
-            let clean = self.contribute_private(&parts, Some(item), &|_, _| false);
+            let clean = self.contribute_private(&parts, Some(item), &|_, _| false)?;
             let step = match clean {
                 Err(why) => Step::Stopped(why),
                 Ok(()) => Step::Asked(self.contribute_ask(&Card {
@@ -123,17 +125,40 @@ impl Core {
                 })?),
             };
             let asked = !step.settled();
-            book.reports.push(Reported {
+            self.report_kept(&Reported {
                 item: item.clone(),
                 cause: m.cause.clone(),
                 step,
                 url: None,
-            });
+            })?;
             if asked {
                 break;
             }
         }
-        book.write(&self.store)
+        Ok(())
+    }
+
+    fn report_kept(&self, r: &Reported) -> Result<()> {
+        Book::update(&self.store, |b| {
+            match b.reports.iter_mut().find(|o| o.cause == r.cause) {
+                Some(o) => *o = r.clone(),
+                None => b.reports.push(r.clone()),
+            }
+        })
+    }
+
+    /// Whether the issue was opened is not known: the person looks, and nothing is sent again.
+    fn report_unknown(&self, r: &mut Reported) {
+        r.step = Step::Stopped("whether it was opened is not known".into());
+        self.contribute_tell(
+            crate::owner_note::Kind::Action,
+            &format!("Was it told? {}", r.cause),
+            "GitHub did not say, or Theseus stopped before it could",
+            &format!(
+                "Look at https://github.com/{}/issues. It is not sent again by itself.",
+                self.cfg.contribute.root().unwrap_or_default()
+            ),
+        );
     }
 
     /// The issue of a yes, once.
@@ -150,6 +175,7 @@ impl Core {
                 t,
             );
         };
+        let asked = r.step.clone();
         let hub = match self.contribute_key().await {
             Ok(h) => h,
             Err(why) => {
@@ -157,27 +183,24 @@ impl Core {
                 return Ok(());
             }
         };
+        // Before it is sent: a stop in the middle is found as one.
+        r.step = Step::Agreed;
+        self.report_kept(r)?;
         match hub.hub.open_issue(&root, &title, &text).await {
             Ok((_, url)) => {
                 tell(&format!("It is told: {url}"));
                 r.step = Step::Done;
                 r.url = Some(url);
             }
-            // Whether it was opened is not known: a second one would be worse than none.
-            Err(e) if e.unknown => {
-                r.step = Step::Stopped("GitHub did not say whether it was opened".into());
-                tell(&format!(
-                    "GitHub did not say whether it was opened. Look at https://github.com/{root}/issues before you send it \
-                     by hand."
-                ));
-            }
+            Err(e) if e.unknown => self.report_unknown(r),
             Err(e) if matches!(e.status, Some(403 | 404 | 410 | 422)) => {
-                r.step = Step::Stopped(self.tools.scrubber.scrub(&e.message).0);
+                r.step = Step::Stopped(e.message);
                 tell(&format!(
                     "Your key may not open an issue on {root}. The text is on the card, to send by hand."
                 ));
             }
-            Err(_) => {}
+            // Nothing was opened: the yes still stands, and the next look tries again.
+            Err(_) => r.step = asked,
         }
         Ok(())
     }

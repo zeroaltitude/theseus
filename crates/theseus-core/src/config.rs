@@ -314,7 +314,7 @@ pub struct Config {
     pub self_fix: self_fix::SelfFixConfig,
     /// `[contribute]`: what becomes of a self change where the root is somebody else's (issue 160), in
     /// `config/contribute.rs`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "contribute::ContributeConfig::present")]
     #[serde(skip_serializing_if = "contribute::ContributeConfig::is_default")]
     pub contribute: contribute::ContributeConfig,
     /// `[sandbox]`: L1 for `proc.run` (M4 17b), in `crate::sandbox`.
@@ -1749,7 +1749,7 @@ impl Config {
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     pub fn validate(&self) -> Result<()> {
         self.tui.validate()?;
-        self.contribute.validate(&self.secrets)?;
+        self.contribute.validate(&self.secrets, &self.broker)?;
         self.owner_proof.validate()?;
         for (name, r) in &self.secrets {
             if crate::secrets::is_local(r) {

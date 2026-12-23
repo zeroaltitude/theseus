@@ -201,9 +201,11 @@ impl Run<'_> {
         let ask = match self.ask(&remote, target, &own.dir).await {
             Ok(a) => Ask {
                 proof: planted.ask_text(&a.scratch),
-                public: public.map(|s| {
-                    // Only a review that was given the whole of it counts for a standing yes.
-                    let whole = a.diff.chars().count() <= super::review::DIFF_CHARS;
+                // Where the change would be public, the reviewer reads the very bytes that would be; and only a
+                // review that was given the whole of them counts for a standing yes.
+                diff: public.as_ref().map_or(a.diff, |(_, diff)| diff.clone()),
+                public: public.map(|(s, diff)| {
+                    let whole = diff.chars().count() <= super::review::DIFF_CHARS;
                     self.public = whole.then_some(s.commit);
                     (s.title, s.text)
                 }),

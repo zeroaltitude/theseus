@@ -379,11 +379,17 @@ impl Rig {
 
     /// The same store, config and provider under a new core, its self loop resumed: a restart.
     pub(crate) fn restarted(&self) -> Arc<Core> {
-        let p = crate::rpc::Parts::for_tests(
-            (*self.core.cfg).clone(),
-            self.says.clone(),
-            self.core.store.clone(),
-        );
+        self.restarted_with((*self.core.cfg).clone(), |_| {})
+    }
+
+    /// [`Self::restarted`] on another config, with `parts` edited before the core is built.
+    pub(crate) fn restarted_with(
+        &self,
+        cfg: Config,
+        parts: impl FnOnce(&mut crate::rpc::Parts),
+    ) -> Arc<Core> {
+        let mut p = crate::rpc::Parts::for_tests(cfg, self.says.clone(), self.core.store.clone());
+        parts(&mut p);
         let core = Core::build(p).unwrap();
         core.tools.self_pr.set_env(hermetic());
         core.self_resume(&SelfResumeParams::default(), &Answerer::from("the CLI"))

@@ -376,6 +376,10 @@ impl Core {
         let Some(j) = built.filter(|d| d["merge"] == commit).last() else {
             return Ok(None);
         };
+        // A line in use (issue 160): from here every change in it is one this Theseus runs.
+        if j.get("done").is_some() {
+            self.contribute_runs(commit, j)?;
+        }
         let branch = j["branch"].as_str().unwrap_or("").to_string();
         let review = of("self.review.verdict")
             .filter(|d| d["branch"] == branch.as_str() && d["verdict"] == "accept")

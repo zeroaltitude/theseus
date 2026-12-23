@@ -136,6 +136,33 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
     })
 }
 
+/// `p` for reading what is to be published: no replacement object or graft of this clone stands in for the bytes that a
+/// push would send.
+pub fn as_sent(p: &Place) -> Place {
+    let mut p = p.clone();
+    for (k, v) in [
+        ("GIT_NO_REPLACE_OBJECTS", "1"),
+        ("GIT_GRAFT_FILE", "/dev/null"),
+    ] {
+        p.env.push((k.into(), v.into()));
+    }
+    p
+}
+
+/// The change as it is sent, whole, with no tool of a config's in between.
+pub fn diff(p: &Place, s: &Sending, how: &[&str]) -> Result<String> {
+    let mut a = vec![
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+    ];
+    a.extend(how);
+    a.extend([s.base.as_str(), s.commit.as_str()]);
+    p.git_ok(&p.repo, &a)
+}
+
 /// Everything that leaves with `s`, in named parts, for the private check: the title, the text, the paths, and every
 /// added line. The author is the account's public name, which is no secret of its own. A file that is not text cannot
 /// be read, so it is an error.
@@ -167,19 +194,7 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
             range[1],
         ],
     )?;
-    let diff = p.git_ok(
-        &p.repo,
-        &[
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "-U0",
-            range[0],
-            range[1],
-        ],
-    )?;
+    let diff = diff(p, s, &["-U0"])?;
     Ok(vec![
         ("the title".into(), s.title.clone()),
         ("the text".into(), s.text.clone()),

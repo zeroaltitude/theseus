@@ -5,7 +5,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_store::{kinds, NewRecord};
 
-use super::sending::Sending;
+use super::card::Ask;
 use crate::store::Store;
 
 /// The META record.
@@ -67,26 +67,35 @@ pub struct Change {
     pub title: String,
     pub at_ms: u64,
     pub send: Step,
-    /// What was sent, once it was.
-    pub sent: Option<Sending>,
+    /// What was agreed to be sent, whole: the account, the places, the steps, the commit and the text. A try after a
+    /// cut one does exactly this or asks again.
+    pub agreed: Option<Ask>,
     pub pull: Option<Opened>,
     pub here: Step,
-    /// The commit it was built into here.
+    /// The commit of the last build made here with it.
+    pub built: Option<String>,
+    /// A commit with it that this Theseus has run.
     pub used: Option<String>,
     /// The card that asks whether to go on using it, once it was declined.
     pub kept: Option<String>,
     /// Why it waits, as it was last written.
     pub waits: Option<String>,
-    /// It was in use and is not any more: the root holds it, or the person let it go.
+    /// It is not to be in a build any more: the root holds it, or the person let it go.
     pub out: bool,
     /// Its end is in the ledger (`self.contributed`, `done`).
     pub ended: bool,
 }
 
 impl Change {
-    /// In use here now.
-    pub fn in_use(&self) -> bool {
-        self.used.is_some() && !self.out
+    /// Part of what this Theseus runs, or is about to: it ran, or its build was made and handed on.
+    pub fn in_line(&self) -> bool {
+        let handed = self.here == Step::Done && self.built.is_some();
+        !self.out && (self.used.is_some() || handed)
+    }
+
+    /// The commit a person names it by.
+    pub fn commit(&self) -> Option<&str> {
+        self.used.as_deref().or(self.built.as_deref())
     }
 }
 
@@ -101,13 +110,23 @@ pub struct Book {
     pub asked_ms: u64,
 }
 
+/// One writer of the book at a time: each reads it, changes what is its own, and writes it.
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl Book {
     pub fn read(store: &Store) -> Result<Self> {
         Ok(store.get_meta::<Self>(BOOK)?.unwrap_or_default())
     }
 
-    pub fn write(&self, store: &Store) -> Result<()> {
-        store.put_meta(BOOK, self)
+    /// Change the book as it stands now.
+    pub fn update<T>(store: &Store, change: impl FnOnce(&mut Self) -> T) -> Result<T> {
+        let _one = WRITES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut b = Self::read(store)?;
+        let out = change(&mut b);
+        store.put_meta(BOOK, &b)?;
+        Ok(out)
     }
 
     pub fn find(&self, branch: &str, head: &str) -> Option<&Change> {
@@ -116,12 +135,27 @@ impl Book {
             .find(|c| c.branch == branch && c.head == head)
     }
 
-    /// Put `c` in place of its own earlier record, or last.
-    pub fn put(&mut self, c: &Change) {
+    /// The change of `head`, to write one thing of it.
+    pub fn of(&mut self, head: &str) -> Option<&mut Change> {
+        self.changes.iter_mut().find(|c| c.head == head)
+    }
+
+    /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go, how its pull request
+    /// stands) is theirs and stays.
+    pub fn pass(&mut self, c: &Change) {
         let same = |o: &&mut Change| o.branch == c.branch && o.head == c.head;
-        match self.changes.iter_mut().find(same) {
-            Some(o) => *o = c.clone(),
-            None => self.changes.push(c.clone()),
+        let Some(o) = self.changes.iter_mut().find(same) else {
+            self.changes.push(c.clone());
+            return;
+        };
+        let theirs = o.clone();
+        *o = c.clone();
+        o.used = theirs.used;
+        o.kept = theirs.kept;
+        o.out = theirs.out;
+        o.pull = theirs.pull.or_else(|| c.pull.clone());
+        if o.used.is_some() {
+            o.here = Step::Done;
         }
     }
 

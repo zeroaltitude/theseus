@@ -103,7 +103,7 @@ pub fn check(parts: Parts<'_>, known: &Known, public: &dyn Fn(&str, bool) -> boo
 }
 
 /// Whether `text` holds `word` standing by itself: not inside a longer name.
-fn holds(text: &str, word: &str) -> bool {
+pub fn holds(text: &str, word: &str) -> bool {
     let inside = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
     text.match_indices(word).any(|(i, w)| {
         let before = text[..i].chars().next_back();
@@ -231,6 +231,13 @@ mod tests {
         let q = "assert_eq!(f(\"book the ferry, to Harbour-Island\nfor the ninth of May\"), 1);";
         assert_eq!(found(q), ["words of your own conversation"]);
         assert!(found("book the ferry to Harbour Island today").is_empty());
+    }
+
+    /// A name is not public because a longer word of the root's happens to hold it.
+    #[test]
+    fn a_name_inside_a_longer_word_is_not_that_word() {
+        assert!(!holds("the repositories of the yard", "tori"));
+        assert!(holds("ask tori, or the yard", "tori"));
     }
 
     /// What the root's own tree holds already is public, whoever's it is.

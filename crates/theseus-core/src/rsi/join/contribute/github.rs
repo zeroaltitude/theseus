@@ -1,6 +1,6 @@
 //! GitHub, as contributing needs it (issue 160): whose key it is and what it may do, the fork, one pull request, one
 //! issue. The key goes into one place, the `Authorization` header, marked sensitive; it is in no argument, log line,
-//! error or result. GitHub's own words in an error are cut short, and the caller scrubs what it keeps.
+//! error or result, and so are GitHub's own words of an error, which could quote it.
 
 use std::time::Duration;
 
@@ -146,17 +146,20 @@ impl GitHub {
         if status.is_success() {
             return Ok((headers, v));
         }
-        let mut said: Vec<&str> = vec![v["message"].as_str().unwrap_or("no reason given")];
-        said.extend(
-            (v["errors"].as_array().into_iter().flatten()).filter_map(|e| e["message"].as_str()),
-        );
+        // Never GitHub's own words: an answer may quote what it was sent.
+        let code = status.as_u16();
+        let why = match code {
+            401 => "it does not know the key",
+            403 => "the key may not do this",
+            404 => "it knows no such place, or the key may not see it",
+            422 => "it does not take this",
+            429 => "too many requests",
+            500..=599 => "it is not well just now",
+            _ => "it refused",
+        };
         Err(Failed {
-            message: format!(
-                "GitHub answered {}: {}",
-                status.as_u16(),
-                crate::scrub::safe::head(&said.join("; "), 300).0
-            ),
-            status: Some(status.as_u16()),
+            message: format!("GitHub answered {code}: {why}"),
+            status: Some(code),
             unknown: false,
         })
     }

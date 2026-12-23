@@ -171,16 +171,13 @@ impl Run<'_> {
             return Ok(false);
         }
         let store = &self.core.store;
-        let mut book = Book::read(store)?;
+        let book = Book::read(store)?;
         let mut c = match book.find(&self.b.branch, &self.b.head) {
             Some(c) => c.clone(),
             None => {
                 // The branch moved on: a card that still waits for an earlier head asks about what is not there.
-                for old in book
-                    .changes
-                    .iter_mut()
-                    .filter(|o| o.branch == self.b.branch)
-                {
+                for old in book.changes.iter().filter(|o| o.branch == self.b.branch) {
+                    let mut old = old.clone();
                     for step in [&mut old.send, &mut old.here] {
                         if let Step::Asked(q) = step {
                             let why = "the change was made anew after this was asked";
@@ -188,8 +185,8 @@ impl Run<'_> {
                             *step = Step::Stopped(why.into());
                         }
                     }
+                    self.keep(&old)?;
                 }
-                book.write(store)?;
                 Change {
                     branch: self.b.branch.clone(),
                     head: self.b.head.clone(),
@@ -225,11 +222,9 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// Put `c` in the book as it stands.
+    /// What this pass knows of `c`, written.
     fn keep(&self, c: &Change) -> Result<()> {
-        let mut book = Book::read(&self.core.store)?;
-        book.put(c);
-        book.write(&self.core.store)
+        Book::update(&self.core.store, |b| b.pass(c))
     }
 
     /// The row of what happened to `c`: `built` when it was built in here, `done` when both questions are settled.
@@ -241,8 +236,11 @@ impl Run<'_> {
             why: self.b.why.clone(),
             cost_usd: self.b.cost_usd,
             pull: c.pull.as_ref().map(|p| p.url.clone()),
-            fork: c.sent.as_ref().map(|s| s.branch.clone()),
-            merge: c.used.clone().filter(|_| built.is_some()),
+            fork: match (&c.send, &c.agreed) {
+                (Step::Done, Some(Ask::Send { sending, .. })) => Some(sending.branch.clone()),
+                _ => None,
+            },
+            merge: c.built.clone().filter(|_| built.is_some()),
             built: built.unwrap_or(Value::Null),
             done,
         });
@@ -324,6 +322,13 @@ impl Run<'_> {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
             return Ok(Went::On);
         }
+        // His no needs no key and no network.
+        if let Step::Asked(q) = &c.send {
+            if self.core.contribute_stands(q)? == Stands::No {
+                c.send = Step::No;
+                return Ok(Went::On);
+            }
+        }
         if !protected.is_empty() {
             self.not_sent(
                 c,
@@ -336,6 +341,18 @@ impl Run<'_> {
             Ok(h) => h,
             Err(why) => return Ok(self.waits(c, PHASE, &why)),
         };
+        // What the checkout calls the root's main is public only if it is the root's.
+        let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &l.root);
+        let origin = self
+            .place
+            .git_ok(&self.place.repo, &["remote", "get-url", remote]);
+        if origin.ok().as_deref() != Some(url.as_str()) {
+            let why = format!(
+                "the checkout's {remote} is not {}: run `theseus self setup`, or point it at {url}",
+                l.root
+            );
+            return Ok(self.waits(c, PHASE, &why));
+        }
         let s = match self.prepared(remote, &hub.who, c).await? {
             Ok(s) => s,
             Err(why) => {
@@ -350,12 +367,12 @@ impl Run<'_> {
             propose: l.proposes(),
             sending: s.clone(),
         };
-        let mut agreed = c.send == Step::Agreed && c.sent.as_ref() == Some(&s);
+        let mut agreed = c.send == Step::Agreed && c.agreed.as_ref() == Some(&ask);
         if !agreed && !matches!(c.send, Step::Asked(_)) && self.stands_always(l, &hub.who, &s)? {
             agreed = true;
         }
         if !agreed {
-            let card = self.send_card(l, &hub.who, c, ask, &s).await?;
+            let card = self.send_card(l, &hub.who, c, ask.clone(), &s).await?;
             if self.asked(&mut c.send, card)?.is_none() {
                 return Ok(match c.send {
                     Step::No => Went::On,
@@ -364,14 +381,14 @@ impl Run<'_> {
             }
         }
         c.send = Step::Agreed;
-        c.sent = Some(s.clone());
+        c.agreed = Some(ask);
         self.keep(c)?;
         self.sent(l, &hub, c, &s).await
     }
 
-    /// What would be public of this change, for its review; none where changes are joined, or where it could not be
-    /// made ready (its card then asks, whatever the standing yes).
-    pub(super) async fn public_text(&self, remote: &str) -> Option<Sending> {
+    /// What would be public of this change and its whole difference, for its review; none where changes are joined, or
+    /// where it could not be made ready (its card then asks, whatever the standing yes).
+    pub(super) async fn public_text(&self, remote: &str) -> Option<(Sending, String)> {
         Ladder::of(&self.core.cfg)?;
         let hub = self.core.contribute_key().await.ok()?;
         let c = Change {
@@ -381,7 +398,10 @@ impl Run<'_> {
             title: sending::title_of(&self.b.why, &self.b.item),
             ..Change::default()
         };
-        self.prepared(remote, &hub.who, &c).await.ok()?.ok()
+        let s = self.prepared(remote, &hub.who, &c).await.ok()?.ok()?;
+        let (p, sc) = (sending::as_sent(&self.place), s.clone());
+        let diff = blocking(move || sending::diff(&p, &sc, &[])).await.ok()?;
+        Some((s, diff))
     }
 
     /// What would be sent, made and checked; or why it is not to be sent.
@@ -391,7 +411,8 @@ impl Run<'_> {
         who: &Account,
         c: &Change,
     ) -> Result<Result<Sending, String>> {
-        let (p, r, c) = (self.place.clone(), remote.to_string(), c.clone());
+        let p = sending::as_sent(&self.place);
+        let (r, c) = (remote.to_string(), c.clone());
         let by = (who.login.clone(), who.no_reply());
         let core = self.core.clone();
         blocking(move || {
@@ -427,21 +448,12 @@ impl Run<'_> {
         ask: Ask,
         s: &Sending,
     ) -> Result<Card> {
-        let (p, base, commit) = (self.place.clone(), s.base.clone(), s.commit.clone());
+        let (p, sc) = (sending::as_sent(&self.place), s.clone());
         let (names, diff) = blocking(move || {
-            let d = |how: &[&str]| {
-                let mut a = vec![
-                    "diff",
-                    "--no-color",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                ];
-                a.extend(how);
-                a.extend([base.as_str(), commit.as_str()]);
-                p.git_ok(&p.repo, &a)
-            };
-            Ok((d(&["--stat"])?, d(&[])?))
+            Ok((
+                sending::diff(&p, &sc, &["--stat"])?,
+                sending::diff(&p, &sc, &[])?,
+            ))
         })
         .await?;
         let whole = diff.lines().count() <= SHOWN_LINES;
@@ -613,6 +625,10 @@ impl Run<'_> {
         }
         c.here = Step::Agreed;
         self.keep(c)?;
+        // An install under way ends first; this one is then made on what it left.
+        if let Some(why) = self.core.install_blocked() {
+            return Ok(self.waits(c, "install", &why));
+        }
         if !self.phase("lock") {
             return Ok(Went::Waits);
         }
@@ -653,7 +669,10 @@ impl Run<'_> {
                 false => Went::Waits,
             });
         };
+        // Until here a stop leaves it agreed, and it is built again. From here the build is handed on: the new daemon,
+        // the helper's card or the one step the owner was told finishes it, and what then runs says so.
         self.installs(commit, true).await?;
+        c.here = Step::Done;
         Ok(Went::On)
     }
 
@@ -696,9 +715,7 @@ impl Run<'_> {
         if !self.phase("merge") {
             return Ok(None);
         }
-        let used: Vec<Change> = (Book::read(&self.core.store)?.changes.into_iter())
-            .filter(|o| o.in_use() && o.head != c.head)
-            .collect();
+        let used = self.core.contribute_line(Some(&c.head))?;
         let (p, r, new) = (self.place.clone(), remote.to_string(), c.clone());
         let line = match blocking(move || line::make(&p, &r, &used, Some(&new))).await? {
             Ok(l) => l,
@@ -709,6 +726,21 @@ impl Run<'_> {
             Err(line::Unmade::Conflict(why)) => {
                 c.here = Step::Stopped(why.clone());
                 self.conflicted(remote, &why).await?;
+                return Ok(None);
+            }
+            Err(line::Unmade::Older(old, why)) => {
+                let why = older_words(&old, &why);
+                let new = c.waits.as_deref() != Some(why.as_str());
+                self.waits(c, "merge", &why);
+                if new {
+                    let title = format!("Not built yet: {}", c.title);
+                    self.core.contribute_tell(
+                        crate::owner_note::Kind::Action,
+                        &title,
+                        "a fix you use is in its way",
+                        &why,
+                    );
+                }
                 return Ok(None);
             }
         };
@@ -748,9 +780,8 @@ impl Run<'_> {
             );
             return Ok(None);
         }
-        self.dropped_out(&line)?;
-        c.used = Some(line.commit.clone());
-        c.here = Step::Done;
+        self.core.contribute_held(&line)?;
+        c.built = Some(line.commit.clone());
         // Before the install, which restarts Theseus: the next start finds what was built, and of what.
         self.keep(c)?;
         self.contributed(
@@ -763,25 +794,16 @@ impl Run<'_> {
         );
         Ok(Some(line.commit))
     }
+}
 
-    /// Changes that left the line: the root holds them, or they no longer fit it.
-    fn dropped_out(&self, line: &line::Line) -> Result<()> {
-        let left = line.left_out.iter().map(|(c, why)| (c, Some(why)));
-        for (c, why) in line.held.iter().map(|c| (c, None)).chain(left) {
-            let mut c = c.clone();
-            c.out = true;
-            self.keep(&c)?;
-            if let Some(why) = why {
-                self.core.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    &format!("No longer used here: {}", c.title),
-                    "it does not fit the shared Theseus of today",
-                    &format!("{why}. The build that is being installed is without it."),
-                );
-            }
-        }
-        Ok(())
-    }
+/// What the person is told when a fix in use is in the way of a new build.
+fn older_words(old: &Change, why: &str) -> String {
+    format!(
+        "\"{}\", which you use here, no longer fits the shared Theseus of today ({why}). Your Theseus stays as it is until \
+         you take that one out: `theseus self revert {}`",
+        old.title,
+        old.commit().map_or("", publish::short)
+    )
 }
 
 impl Core {
@@ -811,7 +833,7 @@ impl Core {
             return Ok(Err(e.to_string()));
         }
         let root = Root::new(p, main);
-        Ok(self.contribute_private(&parts, Some(&c.item), &|t, w| root.holds(t, w)))
+        self.contribute_private(&parts, Some(&c.item), &|t, w| root.holds(t, w))
     }
 
     /// The secrets and everything of the person's own in `parts`; `public` answers what the root holds already.
@@ -820,28 +842,36 @@ impl Core {
         parts: private::Parts<'_>,
         item: Option<&str>,
         public: &dyn Fn(&str, bool) -> bool,
-    ) -> Result<(), String> {
+    ) -> Result<Result<(), String>> {
         if let Some((at, _)) = parts
             .iter()
             .find(|(_, t)| self.tools.scrubber.scrub(t).1 > 0)
         {
-            return Err(format!("it holds a secret of yours, in {at}"));
+            return Ok(Err(format!("it holds a secret of yours, in {at}")));
         }
         // The templates' own words are Theseus's, whatever the person or the machine is called.
         let ours = format!("{}{}", sending::template(), report::template()).to_lowercase();
-        let public = |t: &str, words: bool| ours.contains(&t.to_lowercase()) || public(t, words);
-        let hits = private::check(parts, &self.contribute_known(item), &public);
-        match hits.is_empty() {
+        let plain = format!(" {} ", private::plain_words(&ours).join(" "));
+        let public = |t: &str, words: bool| {
+            let own = match words {
+                true => plain.contains(&format!(" {t} ")),
+                false => private::holds(&ours, &t.to_lowercase()),
+            };
+            own || public(t, words)
+        };
+        let hits = private::check(parts, &self.contribute_known(item)?, &public);
+        Ok(match hits.is_empty() {
             true => Ok(()),
             false => Err(format!(
                 "it holds something of yours: {}",
                 private::said(&hits)
             )),
-        }
+        })
     }
 
-    /// What this install knows of its person, and what `item` was made from.
-    fn contribute_known(&self, item: Option<&str>) -> private::Known {
+    /// What this install knows of its person, and what `item` was made from. What cannot be read is an error: nothing is
+    /// sent on a guess.
+    fn contribute_known(&self, item: Option<&str>) -> Result<private::Known> {
         let mut k = private::Known::default();
         for (what, name) in [("your user name", "USER"), ("your home folder", "HOME")] {
             k.mark(what, &std::env::var(name).unwrap_or_default());
@@ -854,43 +884,89 @@ impl Core {
         for n in &self.cfg.people.not_people {
             k.mark("your name", n);
         }
-        if let Ok(o) = self.runner.ontology.snapshot(&self.store) {
-            for c in o
-                .categories()
-                .filter(|c| c.id.to_string().starts_with("person:"))
-            {
+        let people = self.runner.ontology.snapshot(&self.store)?;
+        for c in people.categories() {
+            if let Some(handle) = c.id.to_string().strip_prefix("person:") {
                 k.mark("a name of somebody you know", &c.name);
+                k.mark("a handle of somebody you know", handle);
             }
         }
-        let tasks = crate::task_graph::all(&self.store).unwrap_or_default();
+        let tasks = crate::task_graph::all(&self.store)?;
         for t in tasks.iter().filter(|t| crate::project::is_project(t)) {
-            // One word is a word: only a longer title names something of the person's own.
-            if t.title.split_whitespace().count() > 1 {
-                k.mark("a project of yours", &t.title);
+            k.mark("a project of yours", &t.title);
+        }
+        let Some(t) = item.and_then(|i| tasks.iter().find(|t| t.id == i)) else {
+            return Ok(k);
+        };
+        k.words.extend([t.title.clone(), t.objective.clone()]);
+        let mut sessions = std::collections::BTreeSet::new();
+        for e in &t.evidence {
+            k.words.extend(e.note.clone());
+            if let Some(n) = e.node.as_deref() {
+                sessions.extend(self.store.get_node(n)?.map(|(_, n)| n.session_id));
             }
         }
-        if let Some(t) = item.and_then(|i| tasks.iter().find(|t| t.id == i)) {
-            k.words.extend([t.title.clone(), t.objective.clone()]);
-            let mut sessions: Vec<String> = t.session.iter().cloned().collect();
-            for e in &t.evidence {
-                k.words.extend(e.note.clone());
-                let node = e
-                    .node
-                    .as_deref()
-                    .and_then(|n| self.store.get_node(n).ok().flatten());
-                sessions.extend(node.map(|(_, n)| n.session_id));
+        for s in sessions {
+            // The loop's own sessions hold the change itself: what they say is what is sent.
+            let rec = self
+                .store
+                .get_session::<crate::session::SessionRecord>(&s)?;
+            let of_the_loop = (rec.and_then(|r| r.execution_id)).is_some_and(|x| {
+                crate::task_graph::principal_of(&self.kernel, &x) == crate::rsi::SELF_PRINCIPAL
+            });
+            if of_the_loop {
+                continue;
             }
-            sessions.sort();
-            sessions.dedup();
-            for s in sessions {
-                for (_, n) in self.store.session_nodes_once(&s).unwrap_or_default() {
-                    if let crate::node::Body::UserMessage { text, .. } = n.body {
-                        k.words.push(text);
-                    }
+            for (_, n) in self.store.session_nodes_once(&s)? {
+                k.words.extend(said_in(&n.body));
+            }
+        }
+        Ok(k)
+    }
+
+    /// The changes in what this Theseus runs or is about to, without `but`: a build whose install the owner declined at
+    /// the helper's card is in it no more.
+    fn contribute_line(&self, but: Option<&str>) -> Result<Vec<Change>> {
+        let helper = super::rows_of(&self.store, &["self.root_install"])?.unwrap_or_default();
+        let declined = |c: &Change| {
+            c.used.is_none()
+                && (helper.iter()).any(|r| {
+                    r.data["step"] == "declined" && r.data["merge"].as_str() == c.built.as_deref()
+                })
+        };
+        let all = Book::read(&self.store)?.changes.into_iter();
+        Ok(all
+            .filter(|c| c.in_line() && !declined(c) && Some(c.head.as_str()) != but)
+            .collect())
+    }
+
+    /// The changes the root's main holds by now need no place in the line any more.
+    fn contribute_held(&self, line: &line::Line) -> Result<()> {
+        if line.held.is_empty() {
+            return Ok(());
+        }
+        Book::update(&self.store, |b| {
+            for h in &line.held {
+                if let Some(c) = b.of(&h.head) {
+                    c.out = true;
                 }
             }
-        }
-        k
+        })
+    }
+
+    /// This Theseus runs `commit`, the build `row` tells of: every change in it is in use.
+    pub(super) fn contribute_runs(&self, commit: &str, row: &Value) -> Result<()> {
+        let heads: Vec<&str> = (row["numbers"]["heads"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        Book::update(&self.store, |b| {
+            for h in heads {
+                if let Some(c) = b.of(h) {
+                    c.used = Some(commit.to_string());
+                    c.here = Step::Done;
+                }
+            }
+        })
     }
 
     /// Whether the review that accepted `head` read the commit made for sending, whole.
@@ -911,16 +987,15 @@ impl Core {
             return Ok(());
         }
         self.contribute_kept_or_not()?;
-        let mut book = Book::read(&self.store)?;
+        let book = Book::read(&self.store)?;
         if book.open_pulls() == 0 || now_ms.saturating_sub(book.asked_ms) < FOLLOW_EVERY_MS {
             return Ok(());
         }
-        book.asked_ms = now_ms;
-        book.write(&self.store)?;
+        Book::update(&self.store, |b| b.asked_ms = now_ms)?;
         let Ok(hub) = self.contribute_key().await else {
             return Ok(());
         };
-        for mut c in book.changes {
+        for c in book.changes {
             let Some(p) = c.pull.clone().filter(|p| p.state == PullState::Open) else {
                 continue;
             };
@@ -933,11 +1008,20 @@ impl Core {
                 (false, None) => PullState::Declined,
             };
             let accepted = matches!(state, PullState::Accepted(_));
-            c.pull = Some(Opened { state, ..p.clone() });
-            let mut book = Book::read(&self.store)?;
-            book.put(&c);
-            book.write(&self.store)?;
-            match (accepted, c.in_use()) {
+            let of_c = |b: &mut Book, change: &dyn Fn(&mut Change)| {
+                if let Some(c) = b.of(&c.head) {
+                    change(c);
+                }
+            };
+            Book::update(&self.store, |b| {
+                of_c(b, &|c| {
+                    c.pull = Some(Opened {
+                        state: state.clone(),
+                        ..p.clone()
+                    });
+                });
+            })?;
+            match (accepted, c.in_line()) {
                 (true, _) => self.contribute_tell(
                     crate::owner_note::Kind::Fyi,
                     &format!("Your fix is in the shared Theseus: {}", c.title),
@@ -961,10 +1045,7 @@ impl Core {
                         yes: "keeps it in your Theseus.".into(),
                         no: "leaves it out at the next build.".into(),
                     })?;
-                    c.kept = Some(q);
-                    let mut book = Book::read(&self.store)?;
-                    book.put(&c);
-                    book.write(&self.store)?;
+                    Book::update(&self.store, |b| of_c(b, &|c| c.kept = Some(q.clone())))?;
                 }
                 (false, false) => self.contribute_tell(
                     crate::owner_note::Kind::Fyi,
@@ -985,14 +1066,28 @@ impl Core {
         seams: &crate::rsi::revert::Seams,
     ) -> Result<theseus_protocol::rsi::SelfRevertResult> {
         let bad = |why: String| anyhow::Error::from(crate::rsi::revert::BadMerge(why));
+        // Never beside a pass, which may be building the line this changes.
+        let _one = self.rsi.pipeline.joins.lock().await;
         let book = Book::read(&self.store)?;
-        let named = |c: &&Change| c.used.as_deref().is_some_and(|u| u.starts_with(want));
-        let Some(mut c) = book.changes.iter().rev().find(named).cloned() else {
-            return Err(bad(format!(
-                "no change used here was built as {want}: `theseus self log` lists them"
-            )));
+        let is = |c: &Option<String>| c.as_deref().is_some_and(|u| u.starts_with(want));
+        let named: Vec<&Change> = (book.changes.iter())
+            .filter(|c| is(&c.used) || is(&c.built))
+            .collect();
+        let c = match named.as_slice() {
+            [c] => (*c).clone(),
+            [] => {
+                return Err(bad(format!(
+                    "no change used here was built as {want}: `theseus self log` lists them"
+                )))
+            }
+            more => {
+                return Err(bad(format!(
+                    "{want} names {} changes: use more of it",
+                    more.len()
+                )))
+            }
         };
-        let built = c.used.clone().unwrap_or_default();
+        let built = c.commit().unwrap_or_default().to_string();
         let answer = |changed: bool, revert: String| theseus_protocol::rsi::SelfRevertResult {
             merge: built.clone(),
             revert,
@@ -1030,10 +1125,12 @@ impl Core {
         let line = done?;
         let revert = line.commit.clone();
         let result = answer(true, revert.clone());
-        c.out = true;
-        let mut book = Book::read(&self.store)?;
-        book.put(&c);
-        book.write(&self.store)?;
+        self.contribute_held(&line)?;
+        Book::update(&self.store, |b| {
+            if let Some(o) = b.of(&c.head) {
+                o.out = true;
+            }
+        })?;
         self.rec(None).record(&SelfContributed {
             item: c.item.clone(),
             branch: c.branch.clone(),
@@ -1066,14 +1163,13 @@ impl Core {
 
     /// The line in use without `c`, green at its gate.
     async fn without(&self, place: &tree::Place, c: &Change) -> Result<line::Line> {
-        let used: Vec<Change> = (Book::read(&self.store)?.changes.into_iter())
-            .filter(|o| o.in_use() && o.head != c.head)
-            .collect();
+        let used = self.contribute_line(Some(&c.head))?;
         let (p, r) = (place.clone(), super::remote_of(&self.cfg));
         let line = match blocking(move || line::make(&p, &r, &used, None)).await? {
             Ok(l) => l,
             Err(line::Unmade::Held) => anyhow::bail!("the shared Theseus holds it"),
             Err(line::Unmade::Conflict(why)) => anyhow::bail!("{why}"),
+            Err(line::Unmade::Older(old, why)) => anyhow::bail!(older_words(&old, &why)),
         };
         let run = tree::gate(place, &line.t).await;
         let _ = tree::close(place, &line.t);
@@ -1090,22 +1186,33 @@ impl Core {
 
     /// The answers to "go on using it?": a no takes the change out of the line in use.
     fn contribute_kept_or_not(&self) -> Result<()> {
-        let mut book = Book::read(&self.store)?;
-        let mut moved = false;
-        for c in &mut book.changes {
-            let Some(q) = c.kept.clone() else { continue };
-            match self.contribute_stands(&q)? {
-                Stands::Waiting => continue,
-                Stands::No => c.out = true,
-                Stands::Yes(_) | Stands::Ended => {}
+        for c in Book::read(&self.store)?.changes {
+            let Some(q) = c.kept else { continue };
+            let stands = self.contribute_stands(&q)?;
+            if stands == Stands::Waiting {
+                continue;
             }
-            c.kept = None;
-            moved = true;
+            Book::update(&self.store, |b| {
+                if let Some(o) = b.of(&c.head) {
+                    o.kept = None;
+                    o.out |= stands == Stands::No;
+                }
+            })?;
         }
-        match moved {
-            true => book.write(&self.store),
-            false => Ok(()),
-        }
+        Ok(())
+    }
+}
+
+/// What a node of a conversation says, whoever said it.
+fn said_in(body: &crate::node::Body) -> Vec<String> {
+    use crate::node::Body;
+    match body {
+        Body::UserMessage { text, .. } => vec![text.clone()],
+        Body::AssistantMessage { blocks, .. } => (blocks.iter())
+            .filter_map(|b| b["text"].as_str().map(str::to_string))
+            .collect(),
+        Body::ToolResult { content, .. } => vec![content.clone()],
+        _ => vec![],
     }
 }
 
@@ -1140,11 +1247,12 @@ impl<'a> Root<'a> {
                     &["grep", "-h", "-I", "--no-color", "-e", "", self.main],
                 )
                 .unwrap_or_default();
-            (all.to_lowercase(), private::plain_words(&all).join(" "))
+            let plain = format!(" {} ", private::plain_words(&all).join(" "));
+            (all.to_lowercase(), plain)
         });
         match words {
-            true => plain.contains(text),
-            false => lower.contains(&text.to_lowercase()),
+            true => plain.contains(&format!(" {text} ")),
+            false => private::holds(lower, &text.to_lowercase()),
         }
     }
 }

@@ -209,21 +209,81 @@ pub(super) fn service_reads(cfg: &Config) -> Reads {
     }
 }
 
-/// Whether the kill switch was released: self-improvement would start with its settings.
-pub(super) fn released(cfg: &Config) -> bool {
-    theseus(cfg, &["self", "log", "--limit", "1"])
-        .is_some_and(|v| v["state"]["halted"] == Value::Bool(false))
+/// How the kill switch stands, as the running daemon says it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Switch {
+    /// Halted, or never released: a store that never was lets nothing start.
+    #[default]
+    Halted,
+    Released,
+    /// No daemon answers, and there is a store that could have been released.
+    Unknown,
 }
 
-pub(super) fn halt(cfg: &Config) -> Result<()> {
+pub(super) fn switch(cfg: &Config, state: &Path) -> Switch {
+    let said = theseus(cfg, &["self", "log", "--limit", "1"]);
+    match said.as_ref().and_then(|v| v["state"]["halted"].as_bool()) {
+        Some(true) => Switch::Halted,
+        Some(false) => Switch::Released,
+        None if state.join("store").exists() => Switch::Unknown,
+        None => Switch::Halted,
+    }
+}
+
+pub(super) fn halt(cfg: &Config, state: &Path) -> Result<()> {
     theseus(cfg, &["self", "halt", "the self-improvement setup"]);
-    match released(cfg) {
-        true => bail!("self-improvement's switch could not be halted, so nothing was changed: run `theseus self halt`"),
-        false => Ok(()),
+    match switch(cfg, state) {
+        Switch::Halted => Ok(()),
+        _ => bail!(
+            "self-improvement's switch could not be halted, so the settings were not written: run `theseus self halt`"
+        ),
     }
 }
 
 impl Setup<'_> {
+    /// A folder of a step's own, in the list before it is made, so a run that is cut leaves nothing nobody knows of.
+    fn scratch(&mut self, beside: &Path, name: &str) -> Result<PathBuf> {
+        let at = beside.join(format!(
+            "{name}-{}-{}",
+            std::process::id(),
+            theseus_protocol::now_unix_ms()
+        ));
+        if at.symlink_metadata().is_ok() {
+            bail!("{} is there already", at.display());
+        }
+        self.made.scratch.push(at.clone());
+        self.made.write(&self.state)?;
+        Ok(at)
+    }
+
+    /// Take away the folders of steps that are over, or that a cut run left.
+    pub(super) fn sweep(&mut self) -> Result<()> {
+        if self.made.scratch.is_empty() {
+            return Ok(());
+        }
+        for d in std::mem::take(&mut self.made.scratch) {
+            if let Err(e) = std::fs::remove_dir_all(&d) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    self.made.scratch.push(d);
+                }
+            }
+        }
+        self.made.write(&self.state)
+    }
+
+    /// The config is as it was read: a change made meanwhile is never written over.
+    fn as_read(&self) -> Result<()> {
+        let now = std::fs::read_to_string(&self.config)
+            .with_context(|| format!("reading {}", self.config.display()))?;
+        match now == self.text {
+            true => Ok(()),
+            false => bail!(
+                "{} was changed while this ran, so it was not written: run this again",
+                self.config.display()
+            ),
+        }
+    }
+
     /// The key, from the person: shown how to make it, read with the echo off, tried, and put in the vault. None when
     /// nobody can give it here.
     pub(super) async fn take_key(
@@ -345,10 +405,7 @@ impl Setup<'_> {
         let name = self.dir.file_name().context("--dir names no folder")?;
         let parent = self.dir.parent().context("--dir names no folder")?;
         std::fs::create_dir_all(parent)?;
-        let part = parent.join(format!(".{}.part", name.to_string_lossy()));
-        if part.exists() {
-            std::fs::remove_dir_all(&part)?;
-        }
+        let part = self.scratch(parent, &format!(".{}.part", name.to_string_lossy()))?;
         let mut c = Command::new("git");
         c.args(["clone", "--quiet", "--origin", "origin", &url])
             .arg(&part)
@@ -374,6 +431,7 @@ impl Setup<'_> {
         }
         std::fs::rename(&part, &self.dir)?;
         self.made.clone = Some(self.dir.clone());
+        self.made.scratch.retain(|d| *d != part);
         self.made.write(&self.state)?;
         ask.say(&format!("The clone is in {}.", self.dir.display()));
         Ok(())
@@ -385,13 +443,17 @@ impl Setup<'_> {
             git_says(&self.dir, &["rev-parse", "HEAD"]).context("the clone has no commit")?;
         let home = self.state.join("self");
         std::fs::create_dir_all(&home)?;
-        let (target, log) = (home.join("setup-build"), home.join("setup-proof.log"));
+        let target = self.scratch(&home, "setup-build")?;
+        let log = home.join(format!(
+            "setup-proof-{}.log",
+            theseus_protocol::now_unix_ms()
+        ));
         ask.say(&format!(
             "Building Theseus once, and running the short tests. The whole output: {}",
             log.display()
         ));
         let started = Instant::now();
-        let out = std::fs::File::create(&log)?;
+        let out = std::fs::File::create_new(&log)?;
         let packages = |ps: &[&str]| {
             ps.iter()
                 .flat_map(|p| ["-p".to_string(), (*p).to_string()])
@@ -414,7 +476,7 @@ impl Setup<'_> {
             )
         })();
         let secs = started.elapsed().as_secs();
-        let _ = std::fs::remove_dir_all(&target);
+        self.sweep()?;
         ran.with_context(|| {
             format!(
                 "the proof did not pass; {} has the whole output",
@@ -506,6 +568,7 @@ impl Setup<'_> {
         let text = edit::apply(&self.text, &edits(&wrote)?).map_err(|e| anyhow!(e))?;
         let (cfg, _) =
             Config::parse(&text).context("the settings would not load, so nothing was written")?;
+        self.as_read()?;
         let kept = keep_beside(&self.config, &self.text)?;
         write::write_config(&self.config, &text)
             .with_context(|| format!("writing {} (nothing was changed)", self.config.display()))?;
@@ -557,7 +620,8 @@ fn keep_beside(config: &Path, text: &str) -> Result<PathBuf> {
 struct Away {
     steps: Vec<Seen>,
     settings: Vec<super::Wrote>,
-    clone: Option<PathBuf>,
+    /// The clone, then what was built beside it.
+    folders: Vec<PathBuf>,
 }
 
 /// Look at what is to be taken away.
@@ -586,12 +650,17 @@ fn away(s: &Setup<'_>) -> Away {
         let does = format!("{} was changed since, so it stays", w.path);
         steps.push(Step::new(&id, does, State::Done).into());
     }
-    let clone = s.made.clone.clone().filter(|_| s.cloned());
+    let clone = s.made.clone.clone().filter(|c| s.is_the_clone(c));
+    let mut folders = vec![];
     if let Some(c) = &clone {
-        let unsent = unsent(c);
+        folders.push(c.clone());
+        // What the loop builds in for this clone: named, and only what is there.
+        let own = ["trees", "target", "packages", "builders"].map(|d| s.state.join("self").join(d));
+        folders.extend(own.into_iter().filter(|d| d.is_dir()));
+        let unsent = unsent(c, &s.state.join("self").join("trees"));
         if !unsent.is_empty() {
             let does = format!(
-                "The clone holds changes that were built here and may be sent nowhere: {}",
+                "The clone holds work that may be nowhere else: {}",
                 unsent.join(", ")
             );
             let say = format!("{does}. Say yourself whether they go too:");
@@ -608,32 +677,28 @@ fn away(s: &Setup<'_>) -> Away {
                 .into()
             });
         }
-        let does = format!("The clone {} and the build folders beside it", c.display());
+        let named: Vec<String> = folders.iter().map(|d| d.display().to_string()).collect();
+        let does = format!("The clone and its build folders:\n{}", named.join("\n"));
         steps.push(Step::new("clone", does, State::ToDo).into());
     }
-    if s.made.key_item {
-        let does = format!(
-            "The key in {} is emptied",
-            s.made.key.as_deref().unwrap_or("1Password")
+    if let Some(key) = s.made.key.as_deref().filter(|_| s.made.key_item) {
+        let say = format!(
+            "End the key on GitHub's page, https://github.com/settings/tokens, and take the item \"{ITEM}\" out of 1Password \
+             ({key}). This setup empties no vault: the item may hold another key by now"
         );
-        steps.push(Step::new("key", does, State::ToDo).into());
-    }
-    if s.made.key_item {
-        steps.push(
-            yours(
-                "end-the-key",
-                "The key itself, on GitHub",
-                "End the key itself on GitHub's page: https://github.com/settings/tokens",
-                None,
-                "the page no longer lists it",
-            )
-            .into(),
+        let step = yours(
+            "key",
+            "The key: on GitHub, and in 1Password",
+            say,
+            None,
+            "neither page has it",
         );
+        steps.push(step.into());
     }
     Away {
         steps,
         settings,
-        clone,
+        folders,
     }
 }
 
@@ -659,11 +724,7 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
     } else {
         ask.say("This takes away what `theseus self setup` made. Your fork, your pull requests and Rust stay.");
         ask.say(&super::words(&plan));
-        if (stands
-            && !yes(
-                ask,
-                "\nTake the changes that were sent nowhere away too? [y/N]",
-            )?)
+        if (stands && !yes(ask, "\nTake that work away too? [y/N]")?)
             || !yes(ask, "\nTake it away? [y/N]")?
         {
             ask.say("Nothing was changed.");
@@ -684,6 +745,7 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
         let text = edit::apply(&s.text, &back).map_err(|e| anyhow!(e))?;
         Config::parse(&text)
             .context("the config would not load without them, so nothing was changed")?;
+        s.as_read()?;
         let kept = keep_beside(&s.config, &s.text)?;
         write::write_config(&s.config, &text)?;
         ask.say(&format!(
@@ -693,47 +755,62 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
         s.made.settings.clear();
         s.made.write(&s.state)?;
     }
-    if let Some(c) = &a.clone {
-        for d in [
-            "trees",
-            "trees.opened",
-            "target",
-            "packages",
-            "builders",
-            "setup-build",
-        ] {
-            let _ = std::fs::remove_dir_all(s.state.join("self").join(d));
-        }
-        std::fs::remove_dir_all(c).with_context(|| format!("removing {}", c.display()))?;
-        ask.say(&format!("{} is gone.", c.display()));
+    // What was built beside the clone first: its trees are the clone's own worktrees.
+    for d in a.folders.iter().rev() {
+        std::fs::remove_dir_all(d).with_context(|| format!("removing {}", d.display()))?;
+        ask.say(&format!("{} is gone.", d.display()));
     }
-    s.made.clone = None;
-    s.made.proof = None;
-    s.made.write(&s.state)?;
-    if let Some(key) = s.made.key.clone().filter(|_| s.made.key_item) {
-        s.op.clear_field(&key)
-            .await
-            .map_err(|e| anyhow!("the key in 1Password was not emptied: {e}"))?;
-        ask.say("The key's field in 1Password is empty.");
-    }
+    s.sweep()?;
     let _ = std::fs::remove_file(Made::path(&s.state));
     ask.say("Restart Theseus for the settings to count: systemctl --user restart theseusd");
     super::left(ask, &plan);
     Ok(0)
 }
 
-/// The self branches of the clone that the root's main does not hold.
-fn unsent(clone: &Path) -> Vec<String> {
-    let args = [
+/// The work in the clone that may be nowhere else: branches the root's main does not hold, changed or new files, what is
+/// stashed, and builds under way. What cannot be read counts as work.
+fn unsent(clone: &Path, trees: &Path) -> Vec<String> {
+    let mut found = vec![];
+    let ask = |args: &[&str]| {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let branches = [
         "for-each-ref",
         "--format=%(refname:short)",
         "--no-merged",
         "origin/main",
-        "refs/heads/self/",
+        "refs/heads/",
     ];
-    git_says(clone, &args)
-        .map(|t| t.lines().map(str::to_string).collect())
-        .unwrap_or_default()
+    let looks: [(&[&str], &str); 3] = [
+        (&branches, "branches"),
+        (
+            &["status", "--porcelain", "--untracked-files=all"],
+            "changed or new files",
+        ),
+        (&["stash", "list"], "stashed changes"),
+    ];
+    for (args, what) in looks {
+        match ask(args) {
+            None => found.push(format!("{what} (they could not be read)")),
+            Some(t) if t.is_empty() => {}
+            Some(t) if what == "branches" => found.extend(t.lines().map(str::to_string)),
+            Some(t) => found.push(format!("{} {what}", t.lines().count())),
+        }
+    }
+    let open = std::fs::read_dir(trees).map_or(0, |d| d.flatten().count());
+    if open > 0 {
+        found.push(format!("{open} builds under way"));
+    }
+    found
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// One of the two choices.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +88,34 @@ pub fn slug_of(url: &str) -> Option<String> {
 }
 
 impl ContributeConfig {
+    /// The key goes to the daemon alone: not in a variable, which every child inherits, and to no program the broker
+    /// starts, by its name or by the reference it stands for.
+    fn validate_key(
+        &self,
+        secrets: &BTreeMap<String, String>,
+        broker: &super::BrokerConfig,
+    ) -> Result<()> {
+        let key = self.key();
+        let reference = secrets.get(key);
+        if reference.is_some_and(|r| r.starts_with("env:")) {
+            bail!(
+                "[secrets] {key} is a variable, which every program Theseus starts would get: keep the GitHub key in \
+                 1Password, or in a file only you can read (file:PATH)"
+            );
+        }
+        let same =
+            |name: &String| name == key || (reference.is_some() && secrets.get(name) == reference);
+        let handed = broker.secrets.keys().any(same)
+            || (broker.programs.values()).any(|p| p.env.values().any(same));
+        if handed {
+            bail!(
+                "[broker] hands out the GitHub key {key:?}: it is Theseus's own to use, so the grant is refused. Give \
+                 [contribute] key another name, with a key of its own"
+            );
+        }
+        Ok(())
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -113,31 +141,34 @@ impl ContributeConfig {
         self.key.as_deref().unwrap_or(KEY)
     }
 
-    pub fn validate(&self, secrets: &BTreeMap<String, String>) -> Result<()> {
+    /// A section that is there: one that names neither a fork nor `only_report` does not load, an empty one included.
+    pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let c = Self::deserialize(d)?;
+        match c.fork.is_some() || c.only_report {
+            true => Ok(c),
+            false => Err(serde::de::Error::custom(
+                "[contribute] names no fork, so where a fix goes is not known: run `theseus self setup`, or take the \
+                 section out (this install then joins its fixes to the root itself)",
+            )),
+        }
+    }
+
+    /// `secrets` and `broker` are the config's own: where the key is read from, and who else would be given it.
+    pub fn validate(
+        &self,
+        secrets: &BTreeMap<String, String>,
+        broker: &super::BrokerConfig,
+    ) -> Result<()> {
         for (name, repo) in [("root", &self.root), ("fork", &self.fork)] {
             if let Some(r) = repo.as_deref().filter(|r| !super::github_acts::repo_ok(r)) {
                 bail!("contribute.{name} = {r:?} is not owner/name (letters, digits, '-', '_' and '.')");
             }
         }
-        if !self.is_default() && self.fork.is_none() && !self.only_report {
-            bail!(
-                "[contribute] names no fork, so where a fix goes is not known: run `theseus self setup`, or take the \
-                 section out (this install then joins its fixes to the root itself)"
-            );
-        }
         if self.fork.is_some() && self.root().is_none() {
             bail!("contribute.fork is set and contribute.root is not: name the shared repository");
         }
-        // Every program the daemon starts inherits its variables, the loop's own builds too.
-        if secrets
-            .get(self.key())
-            .is_some_and(|r| r.starts_with("env:"))
-        {
-            bail!(
-                "[secrets] {} is a variable, which every program Theseus starts would get: keep the GitHub key in \
-                 1Password, or in a file only you can read (file:PATH)",
-                self.key()
-            );
+        if !self.joins_the_root() {
+            self.validate_key(secrets, broker)?;
         }
         if self.keep == Choice::No && self.propose != Choice::No {
             bail!(
@@ -145,21 +176,24 @@ impl ContributeConfig {
                  Set contribute.propose = \"no\" too, or let keep be \"ask\" or \"yes\""
             );
         }
-        if let Some(e) = self.endpoint.as_ref().filter(|e| !super::dev_origin_ok(e)) {
-            bail!(
-                "contribute.endpoint = {e:?} is not a stand-in on this machine: it must be http://, then localhost or \
-                 a loopback address, then a port"
-            );
-        }
-        if let Some(b) = self
-            .git_base
-            .as_ref()
-            .filter(|b| !b.starts_with("file:///"))
-        {
-            bail!("contribute.git_base = {b:?} is not a stand-in on this machine: it must begin file:///");
-        }
-        Ok(())
+        stand_ins_ok(self.endpoint.as_deref(), self.git_base.as_deref())
     }
+}
+
+/// Stand-ins for GitHub are on this machine, or none: a key is never sent to an address somebody typed.
+pub fn stand_ins_ok(endpoint: Option<&str>, git_base: Option<&str>) -> Result<()> {
+    if let Some(e) = endpoint.filter(|e| !super::dev_origin_ok(e)) {
+        bail!(
+            "contribute.endpoint = {e:?} is not a stand-in on this machine: it must be http://, then localhost or a \
+             loopback address, then a port"
+        );
+    }
+    if let Some(b) = git_base.filter(|b| !b.starts_with("file:///")) {
+        bail!(
+            "contribute.git_base = {b:?} is not a stand-in on this machine: it must begin file:///"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -204,6 +238,10 @@ mod tests {
         assert!(e("[contribute]\nfork = \"me\"\n").contains("contribute.fork"));
         let f = "[contribute]\nfork = \"me/yard\"\n";
         assert!(e("[contribute]\nkeep = \"yes\"\n").contains("names no fork"));
+        assert!(
+            e("[contribute]\n").contains("names no fork"),
+            "an empty one too"
+        );
         assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
@@ -211,6 +249,13 @@ mod tests {
         let env = "[secrets]\nanthropic_api_key = \"env:MODEL\"\ngithub_contribute = \"env:KEY\"\n";
         let refused = Config::parse(&format!("{f}{env}")).unwrap_err();
         assert!(format!("{refused:#}").contains("every program Theseus starts would get"));
+        // A name that means nothing to an install that does not contribute is its own.
+        assert!(Config::parse(env).is_ok());
+        let grant = "[broker.programs.gh]\nenv = { GH_TOKEN = \"other\" }\n[secrets]\n\
+                     anthropic_api_key = \"env:MODEL\"\nother = \"op://a/b/c\"\ngithub_contribute = \"op://a/b/c\"\n";
+        let refused = Config::parse(&format!("{f}{grant}")).unwrap_err();
+        assert!(format!("{refused:#}").contains("hands out the GitHub key"));
+        assert!(Config::parse(grant).is_ok());
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
         assert!(parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
         for k in ["root", "fork", "keep", "propose", "only_report"] {

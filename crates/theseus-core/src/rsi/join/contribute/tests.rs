@@ -1,7 +1,7 @@
 //! Contributing through the whole core (issue 160), over the join's own rig: the root is its bare upstream, the fork a
 //! bare clone of it, and GitHub a stand-in on a loopback port. No request leaves the machine.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -64,9 +64,15 @@ async fn port(edit: impl FnOnce(&mut Config)) -> Port {
             let board = SecretBoard::new(names, std::time::Instant::now());
             board.hold("planted", Secret::new(PLANTED.into()));
             board.hold("github_contribute", Secret::new(KEY.into()));
+            p.scrubber = Arc::new(crate::scrub::Scrubber::from_board(board.clone()));
             p.secrets = board;
         },
     );
+    let url = format!(
+        "file://{}/ship/yard.git",
+        fork.parent().unwrap().parent().unwrap().display()
+    );
+    git(&r.f.place.repo, &["remote", "set-url", "origin", &url]);
     Port { r, hub, fork }
 }
 
@@ -237,7 +243,8 @@ async fn what_the_card_shows_is_what_is_sent_and_nothing_else() {
         p.told()
     );
 
-    // It is over: no further pass reviews, asks or sends.
+    // It is over: no further pass reviews, asks or sends (the first asks how the pull request stands, once an hour).
+    p.pass().await;
     let asked = p.hub.st().asked.len();
     let after = p.pass().await;
     assert!(
@@ -348,7 +355,7 @@ async fn a_guarded_part_is_not_proposed_and_is_used_only_by_his_press() {
     assert!(format!("{e:#}").contains("only your own press"), "{e:#}");
     p.answer("use", true);
     p.pass().await;
-    assert!(p.book().changes[0].used.is_some());
+    assert!(p.book().changes[0].built.is_some());
 }
 
 /// "Always" on the card: the next change goes with no card, because its review read the very text that is public. It
@@ -449,7 +456,8 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     p.answer("use", true);
     let waits = p.pass().await;
     assert_eq!(waits.parked.len(), 1, "the send still waits");
-    let used = p.book().changes[0].used.clone().unwrap();
+    let used = p.book().changes[0].built.clone().unwrap();
+    assert_eq!(p.book().changes[0].used, None, "built is not yet run");
     let row = p.r.rows("self.contributed").last().unwrap().clone();
     assert_eq!(
         (row["merge"].as_str(), &row["done"]),
@@ -461,6 +469,7 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     let core = p.r.restarted();
     assert_eq!(core.self_installed_as(&used).unwrap(), Some(used.clone()));
     assert!(p.told().contains("is in use here"), "{}", p.told());
+    assert_eq!(p.book().changes[0].used.as_ref(), Some(&used));
 
     p.answer("send", false);
     p.pass().await;
@@ -472,7 +481,7 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     p.pass().await;
     p.answer("use", true);
     p.pass().await;
-    let both = p.book().changes[1].used.clone().unwrap();
+    let both = p.book().changes[1].built.clone().unwrap();
     for head in [&one, &second, &main] {
         git(&repo, &["merge-base", "--is-ancestor", head, &both]);
     }
@@ -494,19 +503,14 @@ async fn used_here_is_the_root_with_every_change_in_use() {
             .await
             .unwrap();
     assert!(back.changed);
-    let has = |head: &str| git_ok(&repo, &["merge-base", "--is-ancestor", head, &back.revert]);
+    let has = |head: &str| {
+        git(
+            &repo,
+            &["rev-list", "--count", head, &format!("^{}", back.revert)],
+        ) == "0"
+    };
     assert!(!has(&one) && has(&second));
     assert_eq!(p.r.upstream_main(), main);
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .status()
-        .unwrap()
-        .success()
 }
 
 /// How a pull request ends: accepted is told, and the root's own copy takes the change's place; declined asks whether
@@ -530,18 +534,30 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
     p.pass().await;
     assert_eq!(p.hub.st().pulls.len(), 2, "{:?} {}", p.book(), p.told());
     // The root takes the first as a commit of its own, and declines the second.
+    let repo = p.r.f.place.repo.clone();
     let tree = git(
-        &p.r.f.upstream,
+        &repo,
         &[
             "rev-parse",
             &format!("{}^{{tree}}", p.book().changes[0].head),
         ],
     );
     let taken = git(
-        &p.r.f.upstream,
-        &["commit-tree", &tree, "-p", "main", "-m", "Trim the sails"],
+        &repo,
+        &[
+            "commit-tree",
+            &tree,
+            "-p",
+            "origin/main",
+            "-m",
+            "Trim the sails",
+        ],
     );
-    git(&p.r.f.upstream, &["update-ref", "refs/heads/main", &taken]);
+    let up = p.r.f.upstream.to_str().unwrap();
+    git(
+        &repo,
+        &["push", "-q", up, &format!("{taken}:refs/heads/main")],
+    );
     {
         let mut st = p.hub.st();
         st.pulls[0]["state"] = json!("closed");
@@ -678,4 +694,174 @@ async fn only_report_offers_one_fault_and_sends_the_cards_text() {
         p.cards().is_empty(),
         "a finding in somebody's words is not reported"
     );
+}
+
+/// A yes is for the steps and the places its card named. One cut short before it was carried out is carried out as it
+/// was, or asked again where the settings now say more.
+#[tokio::test]
+async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
+    let p = port(|c| {
+        c.contribute.propose = Choice::No;
+        c.self_improve.install = SelfInstall::Off;
+    })
+    .await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let c = p.card("send");
+    assert!(
+        c.reason
+            .starts_with("Keep this fix on your fork sailor/yard?"),
+        "{}",
+        c.reason
+    );
+    assert_eq!(c.grant_offer.clone().unwrap().pattern, "sailor/yard");
+    p.answer("send", true);
+    std::fs::rename(&p.fork, p.fork.with_extension("away")).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &p.fork).unwrap();
+    p.pass().await;
+    // Whatever became of the push, the wider steps need a yes of their own.
+    Book::update(&p.r.core.store, |b| b.changes[0].send = Step::Agreed).unwrap();
+    std::fs::remove_file(&p.fork).unwrap();
+    std::fs::rename(p.fork.with_extension("away"), &p.fork).unwrap();
+    let mut cfg = (*p.r.core.cfg).clone();
+    cfg.contribute.propose = Choice::Ask;
+    let core =
+        p.r.restarted_with(cfg, |q| q.secrets = p.r.core.secrets.clone());
+    core.self_join_pass(&p.r.seams()).await.unwrap();
+    assert!(p.hub.st().pulls.is_empty() && p.fork_branches().is_empty());
+    let again = cards(&core);
+    assert_eq!(again.len(), 1);
+    assert!(again[0]
+        .reason
+        .starts_with("Propose this fix to ship/yard?"));
+}
+
+/// His no is read without the key and without GitHub, so a key he took back never leaves a change in the way.
+#[tokio::test]
+async fn a_no_is_taken_with_no_key() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    p.answer("send", false);
+    p.hub.st().down = true;
+    p.pass().await;
+    assert!(p.book().changes[0].ended);
+}
+
+/// A fix in use that no longer fits the root stops the next build: what runs stays, and the person says whether it goes.
+#[tokio::test]
+async fn an_older_fix_that_no_longer_fits_is_never_dropped_by_itself() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::No;
+        c.contribute.propose = Choice::No;
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let first = p.book().changes[0].built.clone().unwrap();
+    // The root's main takes another way with the same file.
+    let repo = p.r.f.place.repo.clone();
+    let wt = repo.parent().unwrap().join("theirs");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            wt.to_str().unwrap(),
+            "origin/main",
+        ],
+    );
+    std::fs::write(wt.join("fix.txt"), "another way\n").unwrap();
+    git(&wt, &["add", "-A"]);
+    git(&wt, &["commit", "-q", "-m", "theirs"]);
+    git(
+        &wt,
+        &[
+            "push",
+            "-q",
+            p.r.f.upstream.to_str().unwrap(),
+            "HEAD:refs/heads/main",
+        ],
+    );
+    p.r.seed(
+        "coil-the-ropes",
+        &[
+            ("coil.txt", "coiled\n"),
+            ("tests/coil.sh", "test -f coil.txt\n"),
+        ],
+        SONNET,
+    );
+    for _ in 0..2 {
+        p.pass().await;
+    }
+    let b = p.book();
+    assert!(
+        b.changes[0].in_line() && b.changes[1].built.is_none(),
+        "{b:?}"
+    );
+    let say = format!("theseus self revert {}", &first[..12]);
+    assert_eq!(p.told().matches(&say).count(), 1, "told once: {}", p.told());
+    let seams = crate::rsi::revert::Seams {
+        installer: p.r.seams().installer,
+        ..Default::default()
+    };
+    let what = SelfRevertParams {
+        merge: first,
+        ..Default::default()
+    };
+    p.r.core
+        .self_revert(&what, &owner_in_dm(), &seams)
+        .await
+        .unwrap();
+    p.pass().await;
+    assert!(p.book().changes[1].built.is_some());
+}
+
+/// A checkout whose origin is not the root is no place to send from: what it calls main may be nobody's to read.
+#[tokio::test]
+async fn an_origin_that_is_not_the_root_sends_nothing() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    git(
+        &p.r.f.place.repo,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            p.r.f.upstream.to_str().unwrap(),
+        ],
+    );
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    p.pass().await;
+    assert!(p.cards().is_empty() && p.fork_branches().is_empty());
+    let stops = p.r.rows("self.join.stopped");
+    let why = stops
+        .iter()
+        .filter(|r| r["why"].as_str().unwrap().contains("is not ship/yard"));
+    assert_eq!(why.count(), 1, "said once: {stops:?}");
+}
+
+/// A report whose sending was cut is not sent a second time by itself.
+#[tokio::test]
+async fn a_report_that_was_cut_is_not_sent_twice() {
+    let p = port(|c| {
+        c.contribute.fork = None;
+        c.contribute.only_report = true;
+    })
+    .await;
+    let cut =
+        json!({"item": "tsk_a", "cause": "turn.failed:kernel", "step": "agreed", "url": null});
+    let cut = serde_json::from_value(cut).unwrap();
+    Book::update(&p.r.core.store, |b| b.reports.push(cut)).unwrap();
+    p.pass().await;
+    assert!(p.hub.st().issues.is_empty());
+    assert!(
+        p.told().contains("It is not sent again by itself"),
+        "{}",
+        p.told()
+    );
+    assert!(p.book().reports[0].step.settled());
 }

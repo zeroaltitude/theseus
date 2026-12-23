@@ -86,6 +86,14 @@ const BARE: &[(&str, &str)] = &[
          process, which returns before the serve path; its test spawns are test-only",
     ),
     (
+        "theseus-core/src/rsi/join/contribute/fake.rs",
+        "test-only (`#[cfg(test)] mod fake`): the stand-in for GitHub's own git over its bare repositories, waited for",
+    ),
+    (
+        "theseusd/src/self_setup/tests.rs",
+        "test-only: git over a throwaway repository, waited for",
+    ),
+    (
         "theseusd/src/self_setup/machine.rs",
         "production, `theseusd self-setup` (issue 160): a program's `--version`, waited for; `main.rs`'s `Cmd::SelfSetup` \
          arm exits before `daemon()` spawns `reap_children`, so no sweep runs in that process",
