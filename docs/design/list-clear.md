@@ -11,8 +11,10 @@ In `theseus tui`'s list:
   session with nothing working, nothing waiting on him, nothing scheduled and no task under it still open. Any other
   row is refused in words, in the footer: `not cleared: it is working`, `it waits on you`, `1 of its tasks is not
   done`, `it has something scheduled: a wake at 09:00`, `it failed and still asks for you: dismiss it first (d)`.
-- `X` clears in bulk. The footer shows what it would clear and asks once: `clear 3 done tasks, 2 sessions idle over N
-  days? enter clears, esc keeps · N: 7`. He types N (7 unless he types another); the counts follow as he types. Enter
+- `X` clears in bulk. The footer shows what it would clear, what stays and why, and asks once: `clear 3 done tasks, 2
+  sessions idle over N days? enter clears, esc keeps · N: 7 · 162 conversations active in the last 7 days stay`. The
+  first digit he types replaces the 7; the counts follow as he types. A question an agent asked once from the command line
+  is cleared whatever its age. Enter
   (or `y`) sends one request; esc (or `n`) clears nothing.
 - `C` shows only the cleared rows (`only cleared` in the header); `u` there brings the one under the cursor back. `a`
   or esc goes back to the whole list.

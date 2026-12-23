@@ -120,9 +120,9 @@ stood: a wave whose tasks still run is waited on again, never opened twice.
   `task_channels::qualifies` reads. So each gets its own private task channel from the start, under the place's task
   category, instead of only once it has worked `task_channel_after_minutes`. The channel's permissions are a task
   channel's, unchanged: the owner and the bot. A task in a shared place keeps its thread, as before.
-- **The title.** Each role's task is titled `⧉ <panel> · <role> · round <n>` (`theseus_protocol::work::panel`), and
-  every surface reads its panel from the work board it already holds (`panel::tabs`: the newest task of each role
-  under the same parent).
+- **The title.** Each role's task is titled `Writer · round 2 ⧉ <panel>` (round 1 says no round), so a cut row keeps the
+  role; a title in the older form (`⧉ <panel> · writer · round 2`) still reads. No surface parses it: a panel task's view and
+  its `task.list` row carry its place (`panel`, `theseus_protocol::work::panel::PanelPart`), and section 6 is the rule they share.
 - **The terminal UI.** A role's task view (inspect, `/task`) has a second header row: the panel, its roles as tabs
   (the one shown in brackets, each with its state), and `n`/`p`, which show the next or the previous role's task in
   the same view, read-only, its live stream as any task's (`chat/task_view.rs`).
@@ -130,3 +130,44 @@ stood: a wave whose tasks still run is waited on again, never opened twice.
   with its live turn (`TaskHeader`'s `PanelTabs`, `lib/taskpage.ts`'s `panelTabs`).
 - **The messages.** A message shows in the sender's stream as its `task_message` call and result, and in the
   receiver's stream as the delivered node. No second renderer is written.
+
+## 6. A panel reads as one thing (issue 156)
+
+The owner, 2026-12-22, after watching a real panel in three surfaces at once: the tasks must be named by their role, and the
+panel and its tasks need one visible unit.
+
+**One rule** (`theseus_protocol::work::panel`; `cockpit/src/lib/panel.ts` mirrors it; both are tested on
+`tests/fixtures/panel_groups.json`):
+
+- **Names.** `named` splits a view's name into what leads and the panel's name. A role leads; under a group's heading the
+  panel is not repeated. A short id is the last thing on a row, and is left out where no command needs it.
+- **Groups.** `groups` gathers by the panel's id, never its title: a heading (name, round, state, cost), then the roles in the
+  order they run. A role's rounds are one row, the newest on top.
+- **Nothing that waits for the owner is hidden.** A group folds to its heading only when the panel ended and nothing in it, or
+  under any of its tasks, waits for him or works. An earlier round that waits is drawn in full beside the newest. Give `groups`
+  every view a surface holds, never a filtered list.
+- **Under every filter** a panel with one matching role shows whole. It is cleared as one.
+
+**The board keeps it in sight** (`push/work/keep.rs`). `work.watch`'s snapshot listed a root only for what needed the owner or
+worked by its rollup, which counts a failure apart. So a failure under a conversation at rest was in no snapshot: after a
+reload or a restart no surface showed it, and there was nothing to dismiss (issue 155). A paused task was left out the same way
+(issue 40). The snapshot now always carries, with all that is above it: what waits for him, a paused task, and the roles of a
+panel that lives. `ended: N` asks for the newest N finished tasks he has not reviewed.
+
+**A finished task is told without being opened** (`work/card.rs`, `task_card.rs`): what was asked (its record's objective), what
+came of it, what is left for the owner, and what it changed.
+
+- The outcome is read from the task's own report, which its brief asks to open with its result; a review's is its verdict.
+  **No model is called, so it costs nothing.** A report with no such line says so.
+- What it changed is counted from its calls and the files its own edits left different, never from what the report claims. A
+  command's effects are not known, so the card says how many ran and claims nothing of them.
+- The card is made the first time a view goes out, and kept in memory.
+
+**Who started it** (`started.rs`) is written as a session or a task opens, from the process behind the connection
+(`peer_proc.rs`). What was opened before that is told by what its records say, else not at all: an unknown is never called an
+agent's, so the "only mine" filter cannot hide it.
+
+**Reviewed is cleared.** The one mark is `list.clear` (issue 139), the daemon's, the same in the terminal, the web UI and on
+Discord (whose Clear done now sends it too). The daemon refuses what still asks for him.
+
+**Left for the next build:** `theseus panel ID`, one read-only pane that follows the whole panel (the design is on issue 156).
