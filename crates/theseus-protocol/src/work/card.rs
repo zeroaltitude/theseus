@@ -280,6 +280,42 @@ fn prose(report: &str) -> Vec<(Option<String>, String)> {
     out
 }
 
+/// Whether a line says only that the work ended, or that nothing was changed by it: true, and no use as what came of it
+/// (issue 163: "Read-only pass done, no files changed." of a task asked for summaries).
+fn only_done(line: &str) -> bool {
+    const ENDS: [&str; 22] = [
+        "done",
+        "all done",
+        "complete",
+        "completed",
+        "finished",
+        "task complete",
+        "task completed",
+        "task done",
+        "read-only",
+        "read only",
+        "read-only pass",
+        "read-only pass done",
+        "read-only task",
+        "read-only task done",
+        "no files changed",
+        "no files were changed",
+        "no file was changed",
+        "nothing changed",
+        "nothing was changed",
+        "no changes",
+        "no changes made",
+        "no changes were made",
+    ];
+    let said = line.to_lowercase();
+    let mut parts = (said.split([',', '.', ';', '!', ':', '(', ')', '—', '–']))
+        .flat_map(|p| p.split(" and "))
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .peekable();
+    parts.peek().is_some() && parts.all(|p| ENDS.contains(&p))
+}
+
 /// What came of a task, from its own report: the line it labels as its result, else its first line that says
 /// something. Headings, preambles (`Here is what I found:`) and tables are passed over. None when it has no such line.
 pub fn outcome_of(report: &str) -> Option<String> {
@@ -298,7 +334,12 @@ pub fn outcome_of(report: &str) -> Option<String> {
         lines
             .iter()
             .map(|(_, l)| l)
-            .find(|l| !l.ends_with(':') && l.contains(' ') && !unlabelled(l, &CHANGED).1)
+            .find(|l| {
+                !l.ends_with(':')
+                    && l.contains(' ')
+                    && !unlabelled(l, &CHANGED).1
+                    && !only_done(l)
+            })
             .or_else(|| lines.first().map(|(_, l)| l))
             .map(|l| l.trim_end_matches(':').to_string())
     };
@@ -425,6 +466,17 @@ mod tests {
         is(
             "Result: `docs/cache.md` is written.",
             "docs/cache.md is written.",
+        );
+        // That it ended is not what came of it, unless it says nothing else (issue 163).
+        is(
+            "Read-only pass done, no files changed.\n\n- `tides.md`: when the harbour floods\n- `ropes.md`: which to buy",
+            "tides.md: when the harbour floods",
+        );
+        is("Done. No files changed.", "Done. No files changed.");
+        is("Done: the chart is drawn.", "The chart is drawn.");
+        is(
+            "The read-only pass found two leaks, and no files changed.",
+            "The read-only pass found two leaks, and no files changed.",
         );
         assert_eq!(outcome_of(""), None);
         assert_eq!(outcome_of("# Only a heading"), None);
