@@ -14,6 +14,7 @@ use theseus_core::rsi::join::contribute::github::{self, Account, SCOPE};
 use theseus_core::rsi::join::git::NO_MAIN_KEY;
 use theseus_core::secrets::Secret;
 use theseus_core::Config;
+use theseus_protocol::setup::{SetupPlan, SetupStep, StepState, Yours};
 
 use super::machine::version_of;
 use super::{
@@ -551,67 +552,132 @@ fn keep_beside(config: &Path, text: &str) -> Result<PathBuf> {
     Ok(to)
 }
 
-/// The way back: what the list says this setup made, where it is still as it made it.
-pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
-    if s.made == Made::default() {
-        ask.say("This setup made nothing here, so there is nothing to take away.");
-        return Ok(0);
-    }
+/// What `--remove` takes away: what the list says this setup made, where it is still as it made it.
+struct Away {
+    plan: SetupPlan,
+    settings: Vec<super::Wrote>,
+    clone: Option<PathBuf>,
+}
+
+/// Look at what is to be taken away.
+fn away(s: &Setup<'_>) -> Away {
     let doc: Value = toml::from_str::<toml::Value>(&s.text)
         .ok()
         .and_then(|t| serde_json::to_value(t).ok())
         .unwrap_or_default();
     let now = |p: &str| p.split('.').try_fold(&doc, |v, k| v.get(k)).cloned();
-    let (ours, changed): (Vec<_>, Vec<_>) = (s.made.settings.clone().into_iter())
+    let (settings, changed): (Vec<_>, Vec<_>) = (s.made.settings.clone().into_iter())
         .partition(|w| now(&w.path).as_ref() == Some(&w.after));
-    let clone = s.made.clone.clone().filter(|_| s.cloned());
-    ask.say("This takes away what `theseus self setup` made:");
-    if let Some(c) = &clone {
-        ask.say(&format!(
-            "  the clone {} and the build folders beside it",
-            c.display()
-        ));
-    }
-    for w in &ours {
-        ask.say(&format!(
-            "  {} = {}{}",
-            w.path,
-            w.after,
-            w.before
-                .as_ref()
-                .map(|b| format!(", back to {b}"))
-                .unwrap_or_default()
+    let mut steps = vec![];
+    if !settings.is_empty() {
+        let lines: Vec<String> = settings
+            .iter()
+            .map(|w| match &w.before {
+                Some(b) => format!("{} back to {b}", w.path),
+                None => format!("{} out", w.path),
+            })
+            .collect();
+        steps.push(SetupStep::new(
+            "settings",
+            StepState::ToDo,
+            format!("Settings in {}:\n{}", s.config.display(), lines.join("\n")),
         ));
     }
     for w in changed.iter().filter(|w| now(&w.path).is_some()) {
-        ask.say(&format!("  (stays: {} was changed since)", w.path));
+        let id = format!("stays-{}", w.path);
+        let does = format!("{} was changed since, so it stays", w.path);
+        steps.push(SetupStep::new(&id, StepState::Done, does));
+    }
+    let clone = s.made.clone.clone().filter(|_| s.cloned());
+    if let Some(c) = &clone {
+        let unsent = unsent(c);
+        if !unsent.is_empty() {
+            let does = format!(
+                "The clone holds changes that were built here and may be sent nowhere: {}",
+                unsent.join(", ")
+            );
+            steps.push(SetupStep::yours(
+                "unsent",
+                does.clone(),
+                Yours {
+                    say: format!("{does}. Say yourself whether they go too:"),
+                    run: Some("theseus self setup --remove".into()),
+                    check: "`theseus self setup --remove --plan --json` no longer has this step"
+                        .into(),
+                    first: true,
+                },
+            ));
+        }
+        let does = format!("The clone {} and the build folders beside it", c.display());
+        steps.push(SetupStep::new("clone", StepState::ToDo, does));
     }
     if s.made.key_item {
-        ask.say(&format!(
-            "  the key in {} is emptied; end it on GitHub too: https://github.com/settings/tokens",
-            s.made.key.as_deref().unwrap_or("1Password")
+        steps.push(SetupStep::new(
+            "key",
+            StepState::ToDo,
+            format!(
+                "The key in {} is emptied",
+                s.made.key.as_deref().unwrap_or("1Password")
+            ),
         ));
     }
-    ask.say("It leaves your fork, your pull requests and Rust.");
-    let unsent = clone.as_deref().map(unsent).unwrap_or_default();
-    if !unsent.is_empty() {
-        ask.say(&format!(
-            "\nThe clone holds changes that were built here and may be sent nowhere: {}.",
-            unsent.join(", ")
+    if s.made.key_item && !steps.is_empty() {
+        steps.push(SetupStep::yours(
+            "end-the-key",
+            "The key itself, on GitHub",
+            Yours {
+                say: "End the key itself on GitHub's page: https://github.com/settings/tokens"
+                    .into(),
+                run: None,
+                check: "the page no longer lists it".into(),
+                first: false,
+            },
         ));
-        if s.args.yes || !yes(ask, "Take them away too? [y/N]")? {
+    }
+    Away {
+        plan: SetupPlan::new("self-remove", steps),
+        settings,
+        clone,
+    }
+}
+
+/// The way back. Your fork, your pull requests and Rust stay.
+pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
+    let a = away(s);
+    if s.args.plan {
+        return super::shown(ask, &a.plan, s.args.json);
+    }
+    if s.made == Made::default() {
+        ask.say("This setup made nothing here, so there is nothing to take away.");
+        return Ok(0);
+    }
+    if let Some(d) = &s.args.do_plan {
+        if !super::same(ask, &a.plan, d, "theseus self setup --remove --plan") {
+            return Ok(2);
+        }
+        if a.plan.blocked() {
+            return super::left(ask, &a.plan);
+        }
+    } else {
+        ask.say("This takes away what `theseus self setup` made. Your fork, your pull requests and Rust stay.");
+        for l in a.plan.words() {
+            ask.say(&l);
+        }
+        let unsent = a.plan.blocked();
+        if (unsent
+            && !yes(
+                ask,
+                "\nTake the changes that were sent nowhere away too? [y/N]",
+            )?)
+            || !yes(ask, "\nTake it away? [y/N]")?
+        {
             ask.say("Nothing was changed.");
             return Ok(2);
         }
     }
-    if !s.args.yes && !yes(ask, "\nTake it away? [y/N]")? {
-        ask.say("Nothing was changed.");
-        return Ok(2);
-    }
-    // Self-improvement off first, so nothing starts a build in a folder that is going.
-    if !ours.is_empty() {
-        let back = ours
-            .iter()
+    // The settings first, so nothing starts a build in a folder that is going.
+    if !a.settings.is_empty() {
+        let back = (a.settings.iter())
             .map(|w| {
                 let path = edit::parse_path(&w.path).map_err(|e| anyhow!(e))?;
                 Ok(match &w.before {
@@ -632,7 +698,7 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
         s.made.settings.clear();
         s.made.write(&s.state)?;
     }
-    if let Some(c) = clone {
+    if let Some(c) = &a.clone {
         for d in [
             "trees",
             "trees.opened",
@@ -643,7 +709,7 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
         ] {
             let _ = std::fs::remove_dir_all(s.state.join("self").join(d));
         }
-        std::fs::remove_dir_all(&c).with_context(|| format!("removing {}", c.display()))?;
+        std::fs::remove_dir_all(c).with_context(|| format!("removing {}", c.display()))?;
         ask.say(&format!("{} is gone.", c.display()));
     }
     s.made.clone = None;
@@ -657,6 +723,7 @@ pub(super) async fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> 
     }
     let _ = std::fs::remove_file(Made::path(&s.state));
     ask.say("Restart Theseus for the settings to count: systemctl --user restart theseusd");
+    super::left(ask, &a.plan)?;
     Ok(0)
 }
 

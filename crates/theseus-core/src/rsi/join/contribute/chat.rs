@@ -11,6 +11,8 @@ use anyhow::{Context, Result};
 use theseus_kernel::children::{self, Kind};
 
 use super::card::{Ask, Card, Stands};
+use theseus_protocol::setup::{SetupPlan, StepState};
+
 use crate::owner_note::Kind as Note;
 use crate::rpc::Core;
 
@@ -29,13 +31,13 @@ fn program(core: &Core) -> Result<PathBuf> {
     }
 }
 
-/// `theseusd self-setup <args>` on `config`: whether it did all it was to, and what it said.
+/// `theseusd self-setup <args>` on `config`: its exit status, and what it said.
 fn run(
     program: &Path,
     config: &Path,
     token_file: Option<&Path>,
     args: &[&str],
-) -> Result<(bool, String)> {
+) -> Result<(i32, String)> {
     let mut c = Command::new(program);
     c.arg("--config").arg(config);
     if let Some(t) = token_file {
@@ -49,12 +51,16 @@ fn run(
     let out = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
         .and_then(std::process::Child::wait_with_output)
         .context("the setup could not start")?;
+    let code = out.status.code().unwrap_or(1);
     let mut said = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() {
+    if code == 1 {
         said.push_str(&String::from_utf8_lossy(&out.stderr));
     }
-    Ok((out.status.success(), said))
+    Ok((code, said))
 }
+
+/// The steps a yes in the chat can do: they need no key and change no setting.
+const LONG: [&str; 3] = ["clone", "rust", "proof"];
 
 impl Core {
     /// `self setup`, said in the owner's private chat, or the start of an install that has self-improvement on and no
@@ -69,21 +75,34 @@ impl Core {
             return Ok("Theseus's settings are not a file here, so the setup runs at a terminal: `theseus self setup`.".into());
         };
         let (p, token) = (program(self)?, self.cfg.op_token_file.clone());
-        let (_, plan) =
-            super::blocking(move || run(&p, &config, token.as_deref(), &["--check"])).await?;
-        let plan = self.tools.scrubber.scrub(plan.trim()).0;
-        if !plan.contains("  to do") {
-            return Ok(plan);
+        let look = move || run(&p, &config, token.as_deref(), &["--plan", "--json"]);
+        let (_, said) = super::blocking(look).await?;
+        let plan: SetupPlan = serde_json::from_str(&said).with_context(|| {
+            format!(
+                "the setup's plan did not read: {}",
+                self.tools.scrubber.scrub(said.trim()).0
+            )
+        })?;
+        let words = self.tools.scrubber.scrub(&plan.words().join("\n")).0;
+        let long = plan
+            .in_state(StepState::ToDo)
+            .any(|s| LONG.contains(&s.id.as_str()));
+        if plan.blocked() || !long {
+            return Ok(format!(
+                "{words}\n\nThe rest is at a terminal: `theseus self setup`."
+            ));
         }
         let q = self.contribute_ask(&Card {
-            ask: Ask::Setup,
+            ask: Ask::Setup {
+                digest: plan.digest.clone(),
+            },
             branch: "self-setup".into(),
             item: String::new(),
             title: "set up self-improvement".into(),
             question: format!(
-                "Set up self-improvement?\n\n{plan}\n\nYes: Theseus does the long parts now: the clone, Rust and the proof \
-                 build. Your GitHub key and the settings are finished at a terminal, with `theseus self setup`: a key is \
-                 never typed in a chat. No: nothing is done."
+                "Set up self-improvement?\n\n{words}\n\nYes: Theseus does what is to do and needs no key: the clone, \
+                 Rust and the proof build. Your GitHub key and what follows from it are finished at a terminal, with \
+                 `theseus self setup`: a key is never typed in a chat. No: nothing is done."
             ),
             protected: String::new(),
             yes: "makes the clone, installs Rust and builds Theseus once.".into(),
@@ -94,18 +113,26 @@ impl Core {
     }
 
     /// The owner's yes: the long parts, in a child of the daemon's; how it ended is told in the DM.
-    pub(super) fn self_setup_go(self: &Arc<Self>) {
+    pub(super) fn self_setup_go(self: &Arc<Self>, digest: String) {
         let core = self.clone();
         tokio::spawn(async move {
             let done = async {
                 let config = core.cfg.config_file.clone().context("no config file")?;
                 let (p, token) = (program(&core)?, core.cfg.op_token_file.clone());
-                super::blocking(move || run(&p, &config, token.as_deref(), &["--long-parts"])).await
+                super::blocking(move || {
+                    run(
+                        &p,
+                        &config,
+                        token.as_deref(),
+                        &["--do", &digest, "--long-only"],
+                    )
+                })
+                .await
             }
             .await;
             let (title, said) = match done {
-                Ok((true, said)) => ("The long parts of the setup are done", said),
-                Ok((false, said)) => ("The setup stopped", said),
+                Ok((0 | 3, said)) => ("The long parts of the setup are done", said),
+                Ok((_, said)) => ("The setup stopped", said),
                 Err(e) => ("The setup did not run", format!("{e:#}")),
             };
             let said = core.tools.scrubber.scrub(said.trim()).0;

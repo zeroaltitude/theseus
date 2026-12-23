@@ -139,23 +139,25 @@ pub fn version_of(program: &str, args: &[&str]) -> Option<(String, u32, u32)> {
     Some((format!("{program} {number}"), major, minor))
 }
 
-/// What is there of [`NEEDS`], as one line, and what is missing, each with the package that has it.
-pub fn needs() -> (Vec<String>, Vec<String>) {
+/// What is there of [`NEEDS`]; and what is missing: the program, why it is, and the package that has it.
+pub fn needs() -> (Vec<String>, Vec<(&'static str, String, &'static str)>) {
     let (mut there, mut missing) = (vec![], vec![]);
     for n in NEEDS {
-        match version_of(n.program, n.args) {
+        let why = match version_of(n.program, n.args) {
             Some((said, major, minor)) => match n.least.filter(|l| (major, minor) < *l) {
-                Some((a, b)) => {
-                    missing.push(format!("{said} is there, and it needs {a}.{b} or newer"))
+                Some((a, b)) => format!("{said} is there, and it needs {a}.{b} or newer"),
+                None => {
+                    there.push(if n.least.is_some() {
+                        said
+                    } else {
+                        n.program.to_string()
+                    });
+                    continue;
                 }
-                None if n.least.is_some() => there.push(said),
-                None => there.push(n.program.to_string()),
             },
-            None => missing.push(format!(
-                "{} is not there (package {})",
-                n.program, n.package
-            )),
-        }
+            None => format!("{} is not there", n.program),
+        };
+        missing.push((n.program, why, n.package));
     }
     (there, missing)
 }

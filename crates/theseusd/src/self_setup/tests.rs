@@ -118,40 +118,94 @@ impl Yard {
         let mut f = Found::default();
         s.look_at_github(&mut f, false).await.unwrap();
         f.todo = parts.to_vec();
-        f.lines.clear();
-        assert_eq!(s.go(&mut p, f, false).await.unwrap(), 0, "{}", p.told);
+        assert_ne!(s.go(&mut p, f, false).await.unwrap(), 2, "{}", p.told);
         p
     }
 }
 
-/// A look changes nothing: no file, no request but reads; and it says what each thing is.
+/// A machine that is large enough, whatever the test runs on.
+const LARGE: Machine = Machine {
+    cores: 8,
+    memory_gb: 64,
+    free_gb: 500,
+};
+
+fn step<'a>(p: &'a SetupPlan, id: &str) -> &'a SetupStep {
+    p.steps
+        .iter()
+        .find(|s| s.id == id)
+        .unwrap_or_else(|| panic!("no step {id}: {:?}", p.steps))
+}
+
+/// A look changes nothing: no file, no request but reads. It is the same plan in words and as JSON, holds no key, and
+/// what is the person's own is marked so, with the words for them.
 #[tokio::test]
 async fn a_look_shows_everything_and_changes_nothing() {
     let y = Yard::new().await;
+    let before = y.text();
+    let args = y.args();
+    let s = Setup::open(&args, y.named()).unwrap();
+    let p = s.look(false, &LARGE).await.unwrap().plan();
+    for (id, does) in [
+        (
+            "key",
+            "GitHub: signed in as sailor (the key can do public_repo)",
+        ),
+        ("fork", "Fork: ship/yard into your account, as sailor/yard"),
+        ("clone", "Clone: "),
+        ("proof", "Proof: one build and the short tests"),
+        ("settings", "contribute.fork = \"sailor/yard\""),
+    ] {
+        assert!(step(&p, id).does.contains(does), "{id}: {:?}", step(&p, id));
+    }
+    assert_eq!(step(&p, "key").state, StepState::Done);
+    assert_eq!(step(&p, "fork").state, StepState::ToDo);
+    let text = p.words().join("\n") + &serde_json::to_string(&p).unwrap();
+    assert!(!text.contains(KEY));
+
+    // Without a key: the key is the person's, and nothing else of theirs comes first.
     let args = SelfSetupArgs {
-        check: true,
+        key: None,
         ..y.args()
     };
-    let before = y.text();
-    let (code, p) = y.run(&args, &[]).await;
-    let small = p.told.contains("it can't build fixes here");
-    if !small {
-        assert!(code == 0 || code == 3, "{}", p.told);
-        for want in [
-            "GitHub: signed in as sailor (the key can do public_repo)",
-            "Fork: ship/yard into your account, as sailor/yard",
-            "Clone: ",
-            "Proof: one build and the short tests",
-            "Settings: in ",
-            "A fix may cost up to $10",
-        ] {
-            assert!(p.told.contains(want), "{want}: {}", p.told);
+    let s = Setup::open(&args, y.named()).unwrap();
+    let p = s.look(false, &LARGE).await.unwrap().plan();
+    let key = step(&p, "key");
+    assert_eq!(key.state, StepState::Yours);
+    let own = key.yours.clone().unwrap();
+    assert_eq!(own.run.as_deref(), Some("theseus self setup"));
+    assert!(own.say.contains("No agent makes, sees or passes it on") && !own.first);
+
+    for json in [false, true] {
+        let args = SelfSetupArgs {
+            plan: true,
+            json,
+            ..y.args()
+        };
+        let (code, p) = y.run(&args, &[]).await;
+        assert_eq!((code, p.asked.len()), (0, 0));
+        if json {
+            serde_json::from_str::<SetupPlan>(&p.told).unwrap();
         }
     }
     assert_eq!(y.text(), before);
     assert!(!y.state().exists());
     assert!(y.hub.st().asked.iter().all(|a| a.starts_with("GET ")));
-    assert!(!p.told.contains(KEY));
+}
+
+/// `--do` does the plan it was given and no other: one that moved on is refused, and nothing is changed.
+#[tokio::test]
+async fn doing_a_plan_that_moved_on_changes_nothing() {
+    let y = Yard::new().await;
+    let before = y.text();
+    let args = SelfSetupArgs {
+        do_plan: Some("0123456789abcdef".into()),
+        ..y.args()
+    };
+    let (code, p) = y.run(&args, &["y", "y"]).await;
+    assert_eq!((code, p.asked.len()), (2, 0));
+    assert!(p.told.contains("The plan is another one now"), "{}", p.told);
+    assert!(y.text() == before && !y.state().exists());
 }
 
 /// The fork, the clone and the settings, each once: what they are, that a second look finds them, and that taking
@@ -197,18 +251,13 @@ async fn what_it_makes_is_found_again_and_taken_away() {
 
     // A second look has only Rust (where this machine lacks it) and the proof left.
     let s = Setup::open(&args, y.named()).unwrap();
-    let at = Machine {
-        cores: 8,
-        memory_gb: 64,
-        free_gb: 500,
-    };
-    let f = s.look(false, &at).await.unwrap();
+    let f = s.look(false, &LARGE).await.unwrap();
     assert!(
         !f.todo.contains(&Part::Fork) && !f.todo.contains(&Part::Clone),
         "{:?}",
-        f.lines
+        f.steps
     );
-    assert!(!f.todo.contains(&Part::Settings), "{:?}", f.lines);
+    assert!(!f.todo.contains(&Part::Settings), "{:?}", f.steps);
     let forks = y
         .hub
         .st()
@@ -260,21 +309,30 @@ async fn taking_away_leaves_what_is_not_the_setups_any_more() {
         remove: true,
         ..y.args()
     };
+    // With no question asked, the work that was sent nowhere is the person's to give up.
+    let look = SelfSetupArgs {
+        plan: true,
+        json: true,
+        ..away.clone()
+    };
+    let (_, p) = y.run(&look, &[]).await;
+    let plan: SetupPlan = serde_json::from_str(&p.told).unwrap();
+    assert!(plan.blocked() && step(&plan, "unsent").does.contains("self/20261014-mast"));
     let (code, p) = y
         .run(
             &SelfSetupArgs {
-                yes: true,
+                do_plan: Some(plan.digest),
                 ..away.clone()
             },
             &[],
         )
         .await;
-    assert_eq!(code, 2, "a yes to everything is no yes to this: {}", p.told);
-    assert!(p.told.contains("self/20261014-mast") && clone.exists());
+    assert_eq!(code, 3, "{}", p.told);
+    assert!(p.told.contains("theseus self setup --remove") && clone.exists());
     let (code, p) = y.run(&away, &["y", "y"]).await;
     assert_eq!(code, 0, "{}", p.told);
     assert!(
-        p.told.contains("stays: self.mode was changed since"),
+        p.told.contains("self.mode was changed since, so it stays"),
         "{}",
         p.told
     );
@@ -315,12 +373,12 @@ async fn the_key_is_never_put_where_others_read_it() {
     let mut f = Found::default();
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
-        f.stopped()
-            && f.lines[0]
-                .1
+        f.plan().blocked()
+            && f.steps[0]
+                .does
                 .contains("given to every program Theseus starts"),
         "{:?}",
-        f.lines
+        f.steps
     );
 
     y.hub.st().scopes = Some("repo, delete_repo".into());
@@ -329,11 +387,11 @@ async fn the_key_is_never_put_where_others_read_it() {
     let mut f = Found::default();
     s.look_at_github(&mut f, false).await.unwrap();
     assert!(
-        f.lines[0]
-            .1
+        f.steps[0]
+            .does
             .contains("MORE than it needs: repo, delete_repo"),
         "{:?}",
-        f.lines
+        f.steps
     );
 
     // No 1Password in this config: it says where a key could go, and takes none.
@@ -370,25 +428,10 @@ async fn what_is_in_the_way_is_not_touched() {
         ..y.args()
     };
     let s = Setup::open(&args, y.named()).unwrap();
-    let f = s
-        .look(
-            false,
-            &Machine {
-                cores: 8,
-                memory_gb: 64,
-                free_gb: 500,
-            },
-        )
-        .await
-        .unwrap();
-    let said: Vec<&str> = f
-        .lines
-        .iter()
-        .filter(|l| l.0 == Mark::Stop)
-        .map(|l| l.1.as_str())
-        .collect();
-    assert_eq!(said.len(), 2, "{:?}", f.lines);
-    assert!(said[0].contains("is no fork of ship/yard") && said[1].contains("it is not touched"));
+    let p = s.look(false, &LARGE).await.unwrap().plan();
+    assert!(p.blocked());
+    assert!(step(&p, "fork").does.contains("is no fork of ship/yard"));
+    assert!(step(&p, "clone").does.contains("it is not touched"));
     assert_eq!(
         std::fs::read_to_string(dir.join("letter.txt")).unwrap(),
         "keep me"
