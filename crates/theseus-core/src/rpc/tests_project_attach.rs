@@ -305,6 +305,22 @@ async fn a_closed_project_is_not_attached_and_can_be_left() {
     r.core.project_close(&close, "the CLI").await.unwrap();
     let e = change(&r, &other, ("none", &old), "the CLI").unwrap_err();
     assert!(e.message.contains("takes no more work"), "{}", e.message);
+    // Two open ones of one title are said to be two, and one that is open is chosen before one that has ended.
+    let (one, two) = (project(&r, NEW), project(&r, NEW));
+    let e = change(&r, &other, ("none", NEW), "the CLI").unwrap_err();
+    assert!(
+        e.message.contains("more than one open project"),
+        "{}",
+        e.message
+    );
+    let end = |id: &str| ProjectCloseParams {
+        project: id.into(),
+        ..Default::default()
+    };
+    r.core.project_close(&end(&one), "the CLI").await.unwrap();
+    change(&r, &other, ("none", NEW), "the CLI").unwrap();
+    assert_eq!(of(&r, &other), Some(two.clone()));
+    change(&r, &other, (&two, "none"), "the CLI").unwrap();
     let e = change(&r, &other, ("none", OLD), "the CLI").unwrap_err();
     assert!(
         e.message.contains("takes no more work"),

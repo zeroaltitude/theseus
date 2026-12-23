@@ -58,20 +58,22 @@ fn attached(tasks: &[TaskRecord], id: &str) -> AttachedProject {
 /// The project `name` means: an open one, by its id, the end of it, or its title. One that has ended is told so by its
 /// title too, and not as unknown.
 fn chosen(tasks: &[TaskRecord], name: &str) -> Result<String, RpcFailure> {
-    let e = match super::project_items::project_by(tasks, name) {
+    match super::project_items::project_by(tasks, name) {
         Ok(p) => return Ok(p.id.clone()),
-        Err(e) => e,
+        // Two open projects of one title, or a task that is none: said as it is.
+        Err(e) if e.code != error_code::NOT_FOUND => return Err(e),
+        Err(_) => (),
     };
     let want = name.trim().to_lowercase();
     let ended = (tasks.iter())
-        .find(|t| crate::project::is_project(t) && t.title.trim().to_lowercase() == want);
+        .filter(|t| crate::project::is_project(t) && t.state.is_closed())
+        .find(|t| t.title.trim().to_lowercase() == want);
     Err(match ended {
         Some(t) => closed(&attached(tasks, &t.id)),
-        None if e.code == error_code::NOT_FOUND => RpcFailure::new(
+        None => RpcFailure::new(
             error_code::NOT_FOUND,
             format!("no open project is named `{}`", name.trim()),
         ),
-        None => e,
     })
 }
 

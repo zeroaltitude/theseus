@@ -814,6 +814,34 @@ async fn a_project_answer_at_the_act_band_attaches_an_unattached_session() {
     assert!(!project_asked(&r.jev, "Quillfeather"), "nor was it asked");
 }
 
+/// The title of the project a conversation is in goes to Jev with its messages while it is his alone, and never from a
+/// place others read: a record of before the rule, or a place opened to others since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_conversations_project_is_not_told_to_jev() {
+    for shared in [false, true] {
+        let r = rig(FakeJev::start().unwrap());
+        project_named(&r.core, "tsk_ledger", "Quillfeather migration");
+        let sid = match shared {
+            true => bound_to(&r.core, "dm:77"),
+            false => bound(&r.core),
+        };
+        r.core
+            .store
+            .update_session(&sid, |s| {
+                s.project = Some("tsk_ledger".into());
+                Ok(vec![])
+            })
+            .unwrap();
+        said(&r, &sid, SAID).await;
+        assert!(!r.jev.seen().is_empty());
+        assert_eq!(
+            project_asked(&r.jev, "Quillfeather"),
+            !shared,
+            "shared {shared}"
+        );
+    }
+}
+
 /// A judgment asked before the rule and landing after it: what it says of a project comes to nothing, at every band.
 #[test]
 fn a_pending_project_answer_comes_to_nothing() {

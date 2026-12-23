@@ -189,7 +189,9 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
         .get_session::<crate::session::SessionRecord>(sid)
         .ok()
         .flatten()
-        .and_then(|r| r.project);
+        .and_then(|r| r.project)
+        // Where others read, no request carries it (issue 157).
+        .filter(|_| core.runner.class_of(sid) == crate::places::PlaceClass::Private);
     let project_title = project.as_deref().and_then(|id| {
         crate::task_graph::all(&core.store)
             .ok()?

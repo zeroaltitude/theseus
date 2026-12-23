@@ -44,7 +44,7 @@ export function useDragDrop(targetOf: (key: string) => DropTarget | null, tray: 
   const begin = (s: DragItem) => {
     src.current = s
     setDragging(true)
-    if (!s.sessionId) return
+    if (!s.sessionId || s.was) return
     const held = heldFiled(s.sessionId)
     if (held) under(s, held)
     else void readFiled(s.sessionId).then((f) => under(s, f))
