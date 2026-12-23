@@ -614,6 +614,7 @@ impl State {
             }
             "textDocument/didOpen" | "textDocument/didChange" => {
                 self.placed(&params);
+                self.in_its_language(&mut params);
                 self.keep_text(&params);
                 self.versioned(&mut params);
                 if self
@@ -662,6 +663,17 @@ impl State {
         if let Some(v) = &mut self.view {
             let said = v.closed(uri);
             self.tell_changes(&said);
+        }
+    }
+
+    /// A document whose language the client has no name for is in the one this broker serves (issue 161: a language a person
+    /// added, whose files LSP does not name).
+    fn in_its_language(&self, params: &mut Value) {
+        let own = &self.cfg.languages;
+        if let (Some(l), Some(id)) = (own.first(), params.pointer_mut("/textDocument/languageId")) {
+            if id == "plaintext" && !own.iter().any(|l| l == "plaintext") {
+                *id = json!(l);
+            }
         }
     }
 
@@ -1111,6 +1123,24 @@ mod tests {
         assert!(!s.server_stuck());
         waiting.fetch_add(SERVER_BACKLOG, Ordering::SeqCst);
         assert!(s.server_stuck());
+    }
+
+    /// A file LSP has no name for is opened under the language this broker serves (issue 161); one it names keeps its own.
+    #[test]
+    fn a_file_of_no_known_language_is_opened_in_the_brokers_own() {
+        let (_d, mut s, mut server, _) = state();
+        let own = s.cfg.languages[0].clone();
+        let _client = attach(&mut s);
+        for (given, told) in [("plaintext", own.as_str()), ("python", "python")] {
+            while server.try_recv().is_ok() {}
+            let doc = json!({ "textDocument": { "uri": format!("file:///{given}"), "version": 1, "languageId": given, "text": "" } });
+            s.client_says(1, jsonrpc::notification("textDocument/didOpen", doc));
+            let said = std::iter::from_fn(|| server.try_recv().ok()).collect::<String>();
+            assert!(
+                said.contains(&format!("\"languageId\":\"{told}\"")),
+                "{said}"
+            );
+        }
     }
 
     /// A client that opens and never closes is dropped; one for whom more is kept than may wait is refused, not
