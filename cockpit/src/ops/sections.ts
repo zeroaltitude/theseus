@@ -5,7 +5,7 @@ import type { NodeInfo, StandingInfo, TaskRecord, WorkForecast } from '@protocol
 import { ago, clock, ms, short, usd } from '../lib/figures.ts'
 import { alive, counterLabel, selects, type AllCounters, type OpsRow } from './board.ts'
 import type { Bucket } from './address.ts'
-import { bucketGlyph, isEndedState } from './state.ts'
+import { bucketGlyph, isEndedState, isFailure } from './state.ts'
 
 export interface FactLine { label: string; value: string; tone?: 'money' | 'wait' | 'fault' | 'ok' | 'think' | 'dim' }
 
@@ -88,13 +88,26 @@ export function jobFacts(r: OpsRow, now: number): FactLine[] {
 export const jobStoppable = (r: OpsRow): boolean => !isEndedState(r.state)
 
 /** The `execution.dismiss` that clears a failed row from Needs you: a task's or conversation's by its execution id, a job's
- *  by its call id. Null for anything else: an approval, a question or a budget stop is answered, never dismissed, and a
+ *  by its call id. Null for anything else: an approval, a question or a budget's question is answered, never dismissed, and a
  *  failure already dismissed (or one no longer asking) has nothing left to clear. */
 export function dismissOf(r: OpsRow): { method: 'execution.dismiss'; params: { execution_id: string } } | null {
   const v = r.view
-  if (!v || v.state !== 'failed' || v.dismissed || r.bucket !== 'needs') return null
-  if (r.kind === 'job') return { method: 'execution.dismiss', params: { execution_id: r.id } }
-  return r.kind === 'task' || r.kind === 'conversation' ? { method: 'execution.dismiss', params: { execution_id: v.id } } : null
+  const info = r.task?.info
+  if (!v && info && info.attention?.level === 'needs_you' && ['failed', 'blocked', 'budget_exhausted'].includes(info.state)) return { method: 'execution.dismiss', params: { execution_id: info.execution_id } }
+  if (!v || r.bucket !== 'needs') return null
+  if (r.kind === 'job') return v.state === 'failed' && !v.dismissed ? { method: 'execution.dismiss', params: { execution_id: r.id } } : null
+  return (r.kind === 'task' || r.kind === 'conversation') && isFailure(v) ? { method: 'execution.dismiss', params: { execution_id: v.id } } : null
+}
+
+/** Has a record closed? */
+export const isEndedRecord = (state: string): boolean => state === 'done' || state === 'failed' || state === 'abandoned'
+
+/** The `task.start` that runs an ended task again: the same brief under the same conversation. Null while it lives, for a
+ *  panel's role (its panel runs it), and where the brief is not known. A failure still asking has Retry instead. */
+export function runAgainOf(r: OpsRow, records: readonly TaskRecord[]): { brief: string; title: string; home?: string } | null {
+  if (r.kind !== 'task' || r.bucket !== 'ended' || r.panel) return null
+  const rec = r.record ?? records.find((t) => t.session === r.sessionId)
+  return rec?.objective.trim() ? { brief: rec.objective, title: r.title, home: r.task?.info?.parent_session_id || undefined } : null
 }
 
 /** The job to follow for a session: its first running job on the board. */

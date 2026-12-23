@@ -80,4 +80,10 @@ test('Dismiss is offered to a failed item that asks for the owner, by the id its
   // An approval, a question or a budget stop is answered, never dismissed.
   for (const kind of ['question', 'ask', 'step'] as const) assert.equal(dismissOf({ ...needs('exe_b', 'task'), kind }), null, kind)
   assert.equal(dismissOf(needs('exe_b', 'task', {}, 'needs_you')), null)
+  // One that ended blocked or out of budget is a failure, not a question: Dismiss while it asks, over once dismissed.
+  for (const outcome of ['blocked', 'budget_exhausted']) {
+    assert.deepEqual(dismissOf(needs('exe_b', 'task', { report: { outcome } }, 'needs_you'))?.params, { execution_id: 'exe_b' }, outcome)
+    assert.equal(needs('exe_b', 'task', { report: { outcome }, dismissed: true, attention: { level: 'idle', label: outcome, since_ms: NOW } }, 'needs_you').bucket, 'ended', outcome)
+    assert.equal(dismissOf(needs('exe_b', 'task', { report: { outcome }, question: { id: 'q1' } }, 'needs_you')), null, outcome)
+  }
 })

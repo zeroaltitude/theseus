@@ -10,6 +10,7 @@ import { answerOf, step, type Answer } from '../../ops/queue'
 import { keyName, pressTwice, typingIn, type Verb } from '../../ops/keys'
 import { useOpsUi } from '../../ops/ui'
 import { lastTurnOf } from '../../ops/sections'
+import { nextReview, reviewOf } from '../../ops/review'
 import { focusOf, resolveHere, type SimpleVerb } from './keys'
 import { stepBy, type WorkSet } from './workset'
 import type { SessionInfo } from '../../protocol.gen/index.ts'
@@ -86,6 +87,13 @@ export function useOpsKeys(p: KeyPage) {
         cancel: () => twice('cancel', () => { if (row?.kind === 'task') void run('cancel', `${row.id}:stop`, 'task.cancel', { task: row.id }) }, 'Press c again to cancel the task.'),
         not_this: () => twice('not_this', () => { if (row?.kind === 'task') void run('not_this', `${row.id}:not_this`, 'task.not_this', { task: row.id }) }, 'Press u again to say not this: it cancels the task and keeps work like it from starting.'),
         cancel_wake: () => { if (row?.kind === 'wake') void run('cancel_wake', `${row.id}:x`, 'wake.cancel', { wake: row.id }, `Cancel the wake “${row.title}”?`) },
+        reviewed: () => {
+          const c = row && reviewOf(row, q.work.groups)
+          if (!c) { say('Only finished work is reviewed: what works or waits for you stays.'); return }
+          const next = nextReview(q.work.review, row.id, c.ids)
+          void run('reviewed', `${row.id}:reviewed`, c.method, c.params).then((ok) => { if (ok) q.pick(next) })
+        },
+        next_review: () => { const to = nextReview(q.work.review, q.sel, []); if (to) q.pick(to); else say('Nothing finished waits to be reviewed.') },
         new_task: () => { if (allowed('new_task')) q.newTask() },
         model_menu: () => { if (f.focusSession && allowed('model_menu')) q.menu('model', f.focusSession.session_id) },
         mode_menu: () => { if ((f.focusSession?.kind === 'conversation' || f.focusSession?.kind === 'task') && allowed('mode_menu')) q.menu('mode', f.focusSession.session_id) },

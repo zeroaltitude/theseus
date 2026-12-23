@@ -25,7 +25,7 @@ import { plannedRecords, reportLineOf } from '@/lib/taskboard'
 import { cn, stamp } from '@/lib/format'
 import { fullKey, parseFull, writeFull } from '@/lib/fullgraph'
 import { parseAddress, writeAddress, type Address, type Bucket, type FilterKey, type Lens } from '@/ops/address'
-import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DATA_MARKS, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow } from '@/ops/board'
+import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DATA_MARKS, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
 import { answerOf, asksWord, comingUp, grantKey, itemFor, keepCursor, queueOf, step, arrived, type Answer, type QueueItem } from '@/ops/queue'
 import { G_MS, keyName, pressTwice, resolve, SEQUENCES, typingIn, type Ctx, type Verb } from '@/ops/keys'
 import { stepNode, viewsOf, type Graph } from '@/ops/graph'
@@ -37,6 +37,7 @@ import { dropKey, type DropTarget } from '@/ops/rehome'
 import type { RunResult } from '@/ops/selection'
 import { comingShows, DOCK_KEY, flip, idleSel, INSPECTOR_KEY, OPEN_SEL, parseFold, QUEUE_KEY, regionsFor } from '@/ops/regions'
 import { BoardLens } from '@/ops/BoardLens'
+import { nextReview, reviewOf } from '@/ops/review'
 import { TasksTab } from '@/ops/TasksTab'
 import { Queue } from '@/ops/Queue'
 import { toggleBucket } from '@/ops/tiles'
@@ -115,8 +116,8 @@ export default function Ops() {
   const lines = useMemo(() => Object.fromEntries(ended.flatMap((r, i) => (read[i]?.data ? [[r.id, read[i].data as string]] : []))), [ended, read])
 
   const queue = useMemo(() => queueOf({
-    confirms, views, records: world ? [] : records, executions: world?.executions, past: !!world, titleOf,
-  }), [confirms, views, records, world, titleOf])
+    confirms, views, records: world ? [] : records, executions: world?.executions, past: !!world, titleOf, tasks: world ? NONE : tasks,
+  }), [confirms, views, records, tasks, world, titleOf])
   // The one work set (ops/board.ts): every card once, with its asks mapped to it. The counters, the Board, the Graph,
   // the selection and the filters all read these rows and no others.
   const rows = useMemo(() => boardRows({ views, tasks, sessions, records, lines, queue, now, past: !!world }), [views, tasks, sessions, records, lines, queue, now, world])
@@ -126,6 +127,9 @@ export default function Ops() {
   const vis = useMemo(() => shown(rows, a.f, a.q, cx), [rows, a.f, a.q, cx])
   const [older, setOlder] = useState(DONE_PAGE)
   const cols = useMemo(() => columnsOf(vis.rows, now), [vis.rows, now])
+  // The panels, from every row: a filter that keeps one role keeps its panel whole (issue 156).
+  const groups = useMemo(() => rowGroups(rows, views), [rows, views])
+  const review = useMemo(() => [...cols.done, ...cols.older].filter((r) => toReview(r, now) && !othersRow(r)), [cols, now])
   // The Graph fades what the filters and the search leave out, so nothing moves.
   const shownIds = useMemo(() => (Object.keys(a.f).length || a.q ? new Set(vis.rows.map((r) => r.id)) : null), [a.f, a.q, vis.rows])
   const contextIds = useMemo(() => (shownIds ? contextOf(rows, shownIds) : null), [rows, shownIds])
@@ -282,6 +286,13 @@ export default function Ops() {
     fold_queue: () => setQFold(flip(qFold)),
     fold_inspector: () => setIFold(flip(iFold)),
     fold_dock: () => setDockFold(flip(dockFold)),
+    reviewed: () => {
+      const c = focusRow && reviewOf(focusRow, groups)
+      if (!c) { setFlash('only finished work is reviewed: what works or waits for you stays'); return }
+      const next = nextReview(review, focusRow.id, c.ids)
+      void act('reviewed', `${focusRow.id}:reviewed`, c.method, c.params).then((ok) => { if (ok) pick(next) })
+    },
+    next_review: () => { const to = nextReview(review, a.sel, []); if (to) pick(to); else setFlash('nothing finished waits to be reviewed') },
     model_menu: () => { if (focusSession && on('model_menu')) setMenu({ kind: 'model', sid: focusSession.session_id }) },
     mode_menu: () => { if ((focusSession?.kind === 'conversation' || focusSession?.kind === 'task') && on('mode_menu')) setMenu({ kind: 'mode', sid: focusSession.session_id }) },
     compose: () => { const id = focusSession?.session_id ?? focusRow?.sessionId ?? item?.sessionId; if (id) set({ join: id }); else setFlash('select a session or a task to join') },
@@ -406,7 +417,7 @@ export default function Ops() {
   const joined = a.join ?? null
   const lensView = (
     <div className="h-full min-h-0 min-w-0 flex-1">
-      {a.lens === 'board' && <BoardLens cols={cols} rows={rows} older={older} onMore={() => setOlder((x) => x + DONE_PAGE)} focus={row?.id ?? null} onFocus={pick} onContext={(id, x, y) => setCtxMenu({ id, x, y })} confirms={confirms} now={now}
+      {a.lens === 'board' && <BoardLens cols={cols} groups={groups} rows={rows} older={older} onMore={() => setOlder((x) => x + DONE_PAGE)} focus={row?.id ?? null} onFocus={pick} onContext={(id, x, y) => setCtxMenu({ id, x, y })} confirms={confirms} now={now}
         picked={picked} onPick={pickOne} drag={drag} titleOf={titleOf} />}
       {a.lens === 'tasks' && <TasksTab rows={rows} queue={queue} now={now} onOpen={(id) => set({ lens: 'board', sel: id })} />}
       {a.lens === 'timeline' && (

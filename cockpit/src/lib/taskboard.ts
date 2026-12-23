@@ -48,7 +48,9 @@ export function placeName(target: string | undefined): string | undefined {
 const sectionOf = (view: WorkView | undefined, info: TaskInfo | undefined): Section => {
   if (view) return ENDED_VIEW.includes(view.state) ? 'done' : view.attention.level === 'needs_you' ? 'needs' : 'working'
   if (!info) return 'working'
-  return ENDED_INFO.includes(info.state) ? 'done' : info.pending_confirms > 0 ? 'needs' : 'working'
+  // A failure the board holds no view of still waits for the owner until he dismisses it (issue 155).
+  if (ENDED_INFO.includes(info.state)) return info.attention?.level === 'needs_you' ? 'needs' : 'done'
+  return info.pending_confirms > 0 ? 'needs' : 'working'
 }
 
 /** Every task, once: the board's task views joined to `task.list`'s records by session, newest activity first. `lines`
@@ -66,7 +68,7 @@ export function rowsOf(views: WorkView[], tasks: TaskInfo[], lines: Readonly<Rec
     target: info?.target,
     view,
     info,
-    reportLine: view?.report?.first_line ?? view?.report?.reason ?? lines[id] ?? info?.ended_reason,
+    reportLine: (view?.card ?? info?.card)?.outcome ?? view?.report?.first_line ?? view?.report?.reason ?? lines[id] ?? info?.ended_reason,
     activityMs: Math.max(view?.at_ms ?? 0, info?.updated_at_ms ?? 0),
   })
   for (const t of tasks) {

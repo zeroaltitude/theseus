@@ -519,3 +519,10 @@ Keys dialog is `helpHere()`, the same table's overlay. A new entry in `ops/keys.
 fails until it is in `SIMPLE_VERBS` with a handler, or left out on purpose. A project's plan, next steps and what it waits on
 (`simple/ops/Horizon.tsx` over `horizon.ts`, `project.show` and issue 13's `project.item.add` and `.close`) is a section of the
 Inspector, so both Operations pages draw the one component.
+
+## Panels, finished work and failures (issues 155, 156)
+
+- `lib/panel.ts` mirrors the protocol's rule; `ops/TaskGroup.tsx` draws a group and a finished card at any width (container
+  queries): put them in a column, never give them one.
+- `workSetOf` holds `groups` and `review`. The one mark of having reviewed is `list.clear` (`ops/review.ts`): never add a second.
+- A failure is listed from the board's view, else from `task.list`'s row, so it can always be dismissed.

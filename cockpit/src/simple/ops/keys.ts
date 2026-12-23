@@ -15,6 +15,7 @@ import { selectedOf } from './workset.ts'
 export const SIMPLE_VERBS = [
   'down', 'up', 'inspect', 'open', 'back', 'next', 'prev',
   'approve', 'decline', 'choice', 'grant', 'retry', 'dismiss',
+  'reviewed', 'next_review',
   'pause', 'stop', 'stop_all', 'cancel', 'not_this', 'cancel_wake', 'new_task',
   'model_menu', 'mode_menu', 'compose', 'parent', 'last_turn',
   'scroll_up', 'scroll_down', 'scroll_end', 'keys',

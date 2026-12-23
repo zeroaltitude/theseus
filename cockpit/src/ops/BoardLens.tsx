@@ -9,8 +9,10 @@ import { Lock, OctagonX, Pause, Play } from 'lucide-react'
 import type { ConfirmRequest } from '@protocol'
 import { cn, short } from '@/lib/format'
 import { Pill, StatePill } from '@/components/ui'
-import { COLUMN_TITLES, laneRows, locked, type BoardColumns, type Column, type OpsRow } from './board'
+import { COLUMN_TITLES, laneRows, locked, unreviewed, type BoardColumns, type Column, type OpsRow, type RowGroup } from './board'
 import { cardFacts } from './facts'
+import { PanelGroupView, Told } from './TaskGroup'
+import { tasksOf } from '@/lib/panel'
 import { useOpsAct } from './act'
 import { ActBtn } from './ActBtn'
 import { dragOf } from './rehome'
@@ -28,15 +30,22 @@ const LOOK: Record<Column, { glyph: string; tone: string; edge: string }> = {
   done: { glyph: '✓', tone: 'text-ok', edge: 'border-line' },
 }
 
-export function BoardLens({ cols, rows: all = [], older, onMore, focus, onFocus, onContext, confirms, now, picked, onPick, drag, titleOf }: {
+export function BoardLens({ cols: given, groups = [], rows: all = [], older, onMore, focus, onFocus, onContext, confirms, now, picked, onPick, drag, titleOf }: {
   cols: BoardColumns;
+  /** The panels, each one card in the column its most pressing role is in (issue 156). */
+  groups?: readonly RowGroup[];
   /** The one work set, for a plan's progress and a step's glyph: the columns hold only the rows that have one. */
   rows?: readonly OpsRow[]; older: number; onMore: () => void; focus: string | null; onFocus: (id: string) => void
   /** A right-click on a card: its verbs (`VerbMenu`). */
   onContext?: (id: string, x: number, y: number) => void
   confirms: readonly ConfirmRequest[]; now: number; picked: Selection; onPick: (id: string) => void; drag: DragDrop; titleOf: (sessionId: string) => string
 }) {
+  const cols = useMemo(() => unreviewed(given), [given])
   const lanes = laneRows(cols, older)
+  // A panel stands once, where the first of its roles would: a role's own card is never drawn beside it.
+  const groupOf = useMemo(() => new Map(groups.flatMap((g) => tasksOf(g).map((t) => [t.row.id, g] as const))), [groups])
+  const at = new Map<string, string>()
+  for (const r of lanes.flat()) { const g = groupOf.get(r.id); if (g && !at.has(g.id)) at.set(g.id, r.id) }
   const forms = useMemo(() => formsOf(all, now), [all, now])
   // The owner's plan folds, kept here as the Graph keeps its own (true open, false folded; a plan opens while it is open).
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -66,8 +75,8 @@ export function BoardLens({ cols, rows: all = [], older, onMore, focus, onFocus,
               {rows.map((r, j) => (
                 <div key={r.id}>
                   {col === 'done' && j === cols.done.length && <div className="px-1 pb-1 pt-2 font-display text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">older</div>}
-                  <Card r={r} now={now} focused={focus === r.id} onFocus={onFocus} onContext={onContext} asks={confirms.filter((c) => c.session_id === r.sessionId).length} picked={picked.has(r.id)} onPick={onPick} onDrag={onDrag}
-                    form={forms.get(r.id)} open={folds.get(r.id) ?? r.bucket !== 'ended'} onPlan={() => setFolds((m) => new Map(m).set(r.id, !(m.get(r.id) ?? r.bucket !== 'ended')))} />
+                  {groupOf.has(r.id) ? at.get(groupOf.get(r.id)!.id) === r.id && <PanelGroupView g={groupOf.get(r.id)!} sel={focus} onPick={onFocus} /> : <Card r={r} now={now} focused={focus === r.id} onFocus={onFocus} onContext={onContext} asks={confirms.filter((c) => c.session_id === r.sessionId).length} picked={picked.has(r.id)} onPick={onPick} onDrag={onDrag}
+                    form={forms.get(r.id)} open={folds.get(r.id) ?? r.bucket !== 'ended'} onPlan={() => setFolds((m) => new Map(m).set(r.id, !(m.get(r.id) ?? r.bucket !== 'ended')))} />}
                 </div>
               ))}
               {col === 'done' && cols.older.length > older && (
@@ -111,7 +120,7 @@ export const Card = memo(function Card({ r, now, focused, onFocus, onContext, as
         {form?.look && <span aria-hidden className="text-[12px] leading-none" style={{ color: toneVar(form.look.tone) }} title={STEP_WORDS[form.look.word]}>{form.look.glyph}</span>}
         {f.paused ? <Pill tone="wait" title="held by the owner: resume lets it go on">{f.pill}</Pill> : <StatePill state={f.pill} />}
         {locked(r) && <Lock size={11} className="text-ink-faint" aria-label={`${r.data} data`} />}
-        <span className="num ml-auto text-[10px] text-ink-faint" title={r.id}>{form?.form === 'plan' ? `PLAN · ${short(r.recordId ?? r.id)}` : r.kind === 'step' ? `STEP · ${short(r.id)}` : r.kind === 'task' ? f.short : `${r.kind} · ${short(r.id)}`}</span>
+        <span className="ml-auto text-[10px] text-ink-faint">{form?.form === 'plan' ? 'PLAN' : r.kind === 'step' ? 'STEP' : r.kind}</span>
       </div>
       <div className="mt-1 flex items-start gap-1.5">
         {f.href
@@ -143,7 +152,8 @@ export const Card = memo(function Card({ r, now, focused, onFocus, onContext, as
         </div>
       )}
       {f.due && <div className="num mt-1 text-[11px] text-think">◷ {f.due}</div>}
-      {(f.outcome || f.report) && (
+      {f.told && <div className="mt-1"><Told t={f.told} /></div>}
+      {!f.told && (f.outcome || f.report) && (
         <div className="mt-1 text-[11.5px] text-ink-dim">
           {f.outcome && <span className="mr-1.5 text-fault">✗ {f.outcome}</span>}
           {f.report === 'no report line' ? <span className="text-ink-faint">{f.report}</span> : f.report}
@@ -155,6 +165,8 @@ export const Card = memo(function Card({ r, now, focused, onFocus, onContext, as
         {f.cost && <span className="text-money">{f.cost}</span>}
         <span title="when it last changed">{f.activity}</span>
         {f.waitsOn && <span>{f.waitsOn}</span>}
+        {f.startedBy && <span>{f.startedBy}</span>}
+        <span className="ml-auto opacity-70" title={r.id}>{r.kind === 'task' ? f.short : short(r.recordId ?? r.id)}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5 text-[10.5px]" onClick={(e) => e.stopPropagation()}>
           {f.open && f.href && <Link to={f.href} className="mr-auto whitespace-nowrap text-live hover:underline" title="its page: the transcript, and a composer that messages it">{f.open}</Link>}

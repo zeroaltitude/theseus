@@ -48,10 +48,16 @@ const byTime = (at: number | undefined, now: number): StateBucket => (at != null
 
 const TIMED = ['wake', 'routine', 'watch']
 
+/** A failure still asking for the owner: failed, or ended blocked or out of budget with no question open, and not
+ *  dismissed. `theseus_protocol::is_failure`, mirrored. */
+export const isFailure = (v: WorkView): boolean => !v.dismissed && endedBadly(v)
+const endedBadly = (v: WorkView): boolean => (v.kind === 'task' || v.kind === 'conversation') && !v.question
+  && (v.state === 'failed' || (v.state === 'needs_you' && ['blocked', 'budget_exhausted'].includes(v.report?.outcome ?? '')))
+
 /** A view's bucket. `paused` and the state come before the attention level: a paused view reads `idle` there, and idle
  *  does not mean ended. */
 export function bucketOf(v: WorkView, now: number): StateBucket {
-  if (v.state === 'failed') return v.attention.level === 'needs_you' && !v.dismissed ? 'needs' : 'ended'
+  if (v.state === 'failed' || endedBadly(v)) return v.attention.level === 'needs_you' && !v.dismissed ? 'needs' : 'ended'
   if (v.state === 'done' || v.state === 'cancelled' || v.state === 'expired') return 'ended'
   if (v.state === 'needs_you' || (v.attention.level === 'needs_you' && !v.dismissed)) return 'needs'
   // A conversation the daemon calls ready is at rest, whatever its kernel state (the time machine's view says waiting).
