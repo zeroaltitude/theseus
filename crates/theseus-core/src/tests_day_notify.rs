@@ -127,7 +127,7 @@ async fn the_runaway_line_stops_a_turn_with_its_own_words_and_class() {
     assert!(p[1]["text"]
         .as_str()
         .unwrap()
-        .starts_with("⚠️ Alert · Theseus has stopped for today: the day's money is spent\n"));
+        .starts_with("⚠️ Alert · Theseus asks no model anything more today: the day is at the most it may cost\n"));
     // Sticky: however small, and the Money view says the day is stopped.
     assert!(k.fits(k.now(), 1).is_err());
     assert!(r.core.budget_list().unwrap().day_ceiling.unwrap().reached);

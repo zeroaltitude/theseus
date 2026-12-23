@@ -174,7 +174,7 @@ pub(crate) fn not_installed_notice(
     let note = owner_note::note(
         Kind::Action,
         &format!("{} is done, but not installed", called(branch)),
-        &format!("{}. Theseus still runs the build from before it, and nothing was restarted.", owner_note::sentence(&n.why)),
+        &format!("{}. Theseus still runs the build from before it, nothing was copied and nothing restarted.", owner_note::sentence(&n.why)),
         "It is built and waits for one step that needs the administrator's rights; the command is below. Theseus says so when it \
          runs.",
     );

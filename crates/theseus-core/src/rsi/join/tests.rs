@@ -548,7 +548,7 @@ async fn a_green_branch_is_reviewed_joined_signed_and_noticed_once() {
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     for want in [
-        "joined main",
+        "Theseus changed itself: ",
         "Why: Trim the sails",
         "It cost $",
         &format!("theseus self revert {merge}"),

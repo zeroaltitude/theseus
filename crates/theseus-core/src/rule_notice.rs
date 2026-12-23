@@ -234,8 +234,8 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::F1,
         "F1",
-        "AWS work stops for this month: account {} is at its budget",
-        "New AWS work is refused until the month turns or the budget is raised.",
+        "AWS account {} has reached its budget for this month",
+        "New spending there is meant to stop until the month turns or you raise the budget.",
         "[aws.accounts.<id>] monthly_budget_usd",
     ),
 ];

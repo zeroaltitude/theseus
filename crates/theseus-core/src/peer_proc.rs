@@ -70,18 +70,24 @@ pub struct Proc {
 /// The runtimes whose first plain word is the program they run.
 const RUNTIMES: [&str; 6] = ["node", "nodejs", "bun", "deno", "python", "ruby"];
 
-/// Their options whose value is the next word; a word of code (`-e`) is no script.
-const VALUED: [&str; 8] = [
+/// Their options whose value is the next word, where that value may look like a script; a word of code (`-e`) is no script.
+const VALUED: [&str; 14] = [
     "-r",
     "--require",
     "--import",
+    "--preload",
     "--loader",
-    "-C",
+    "--experimental-loader",
+    "--env-file",
+    "--env-file-if-exists",
+    "--openssl-config",
+    "--diagnostic-dir",
+    "--redirect-warnings",
+    "--config",
     "-W",
     "-X",
-    "--config",
 ];
-const CODE: [&str; 5] = ["-e", "-p", "-c", "--eval", "--print"];
+const CODE: [&str; 4] = ["-e", "-p", "--eval", "--print"];
 
 /// The script a command line `words` runs, if its program is a language's runtime: its first word that is no option and no
 /// option's value. A module (`python -m aider`) is read as its package's own file.
@@ -94,22 +100,26 @@ fn script_of(words: &[String]) -> Option<String> {
         return None;
     }
     let mut rest = rest.iter().map(String::as_str);
+    let mut after_option = false;
     while let Some(word) = rest.next() {
+        let option = word.starts_with('-');
         match word {
-            w if CODE.contains(&w) => return None,
+            w if CODE.contains(&w) || (w == "-c" && program == "python") => return None,
             w if VALUED.contains(&w) => {
                 rest.next();
             }
-            "-m" => {
+            "-m" if program == "python" => {
                 return rest
                     .next()
-                    .map(|m| format!("{}/__main__.py", m.replace('.', "/")));
+                    .map(|m| format!("{}/__main__.py", m.replace('.', "/")))
             }
             // `bun run x.ts`, `deno run x.ts`.
             "run" if matches!(program, "bun" | "deno") => {}
-            w if w.starts_with('-') => {}
+            // A bare word after an option this list does not know is that option's value (`--conditions development`).
+            w if option || (after_option && !w.contains(['/', '.'])) => {}
             w => return Some(w.to_string()),
         }
+        after_option = option && !word.contains('=');
     }
     None
 }
@@ -127,7 +137,6 @@ pub fn parse_proc(stat: &str, cmdline: &[u8]) -> Option<Proc> {
     let mut argv: Vec<String> = cmdline
         .split(|b| *b == 0)
         .filter(|w| !w.is_empty())
-        .take(12)
         .map(|w| String::from_utf8_lossy(w).into_owned())
         .collect();
     let script = script_of(&argv);
@@ -156,7 +165,8 @@ fn runs(p: &Proc, name: &str) -> bool {
     let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_ascii_lowercase();
     let name = name.to_ascii_lowercase();
     let packaged = |script: &String| {
-        (script.split('/').rev().skip(1)).any(|folder| folder.eq_ignore_ascii_case(&name))
+        base(script) == name
+            || (script.split('/').rev().skip(1)).any(|folder| folder.eq_ignore_ascii_case(&name))
     };
     base(&p.comm) == name
         || p.argv.iter().any(|a| base(a) == name)
@@ -370,23 +380,28 @@ mod tests {
     /// first; its page in a browser and its command on a terminal are both an agent's.
     #[test]
     fn a_program_that_is_a_package_is_known_by_its_folder() {
-        let host = [
-            "/opt/node/bin/node",
-            "--max-old-space-size=4096",
-            "/srv/apps/codex/dist/index.js",
-            "serve",
-        ];
-        let read = |pid| match pid {
-            7 => Some(proc(1, 0, "MainThread", &host)),
-            8 => Some(proc(7, 0, "chrome", &["chrome"])),
-            9 => Some(proc(7, 34816, "bash", &["bash"])),
-            10 => Some(proc(9, 34816, "theseus", &["theseus", "answer"])),
-            _ => None,
-        };
-        let agents = names(&["claude", "codex"]);
-        let codex = Behind::Agent("codex".into());
-        assert_eq!(behind_in(read, 8, &agents, Rule::Agents), codex);
-        assert_eq!(behind_in(read, 10, &agents, Rule::Terminal), codex);
+        for host in [
+            "/opt/node/bin/node --max-old-space-size=4096 /srv/apps/codex/dist/index.js serve",
+            "node --no-warnings /usr/bin/codex",
+            "node --conditions development /srv/codex/dist/index.js",
+        ] {
+            let words: Vec<_> = host.split(' ').collect();
+            let read = |pid| match pid {
+                7 => Some(proc(1, 0, "MainThread", &words)),
+                8 => Some(proc(7, 0, "chrome", &["chrome"])),
+                9 => Some(proc(7, 34816, "bash", &["bash"])),
+                10 => Some(proc(9, 34816, "theseus", &["theseus", "answer"])),
+                _ => None,
+            };
+            let agents = names(&["claude", "codex"]);
+            let codex = Behind::Agent("codex".into());
+            assert_eq!(behind_in(read, 8, &agents, Rule::Agents), codex, "{host}");
+            assert_eq!(
+                behind_in(read, 10, &agents, Rule::Terminal),
+                codex,
+                "{host}"
+            );
+        }
     }
 
     /// What a runtime's command line names as its script, and what it does not.
@@ -405,6 +420,20 @@ mod tests {
             ("bun run /srv/codex/index.ts", Some("/srv/codex/index.ts")),
             ("node -e require('/srv/codex/x')", None),
             ("node", None),
+            (
+                "node --no-warnings /usr/bin/codex serve",
+                Some("/usr/bin/codex"),
+            ),
+            (
+                "node --conditions development /srv/codex/dist/index.js",
+                Some("/srv/codex/dist/index.js"),
+            ),
+            (
+                "node --a --b --c --d --e --f --g --h --i --j --k --l --m /srv/codex/x.js",
+                Some("/srv/codex/x.js"),
+            ),
+            ("node server.js --open /srv/codex/x.js", Some("server.js")),
+            ("node tool /srv/codex/x.js", Some("tool")),
             ("vim /srv/codex/index.js", None),
         ] {
             assert_eq!(script(line).as_deref(), want, "{line}");

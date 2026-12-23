@@ -91,7 +91,10 @@ pub fn warning_text(account: &str, actual_cents: u64, warn_cents: u64, limit_cen
             d(actual_cents),
             d(warn_cents)
         ),
-        &format!("Nothing is stopped: that comes at {}.", d(limit_cents)),
+        &format!(
+            "Nothing is stopped yet. The month's budget is {}.",
+            d(limit_cents)
+        ),
         "",
     );
     crate::owner_note::detailed(
@@ -344,12 +347,12 @@ mod tests {
         let told = stopped_posts(&c);
         assert_eq!(told.len(), 1, "one notice: {told:?}");
         for w in [
-            "AWS work stops for this month",
+            "has reached its budget for this month",
             "rule F1",
-            "$100.00",
+            "$100 of $100 a month is spent",
             "monthly_budget_usd",
             "does not see whether it did",
-            "New AWS work is refused until the month turns or the budget is raised",
+            "New spending there is meant to stop until the month turns or you raise the budget.",
         ] {
             assert!(told[0].contains(w), "{w}: {}", told[0]);
         }

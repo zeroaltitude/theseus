@@ -573,6 +573,17 @@ impl State {
         After::Keep
     }
 
+    /// Answers `msg` with `why` if it is a question of the attached client's; whether it was.
+    pub fn refused(&mut self, conn: u64, msg: &Value, why: &str) -> bool {
+        match jsonrpc::classify(msg.clone()) {
+            Ok(Incoming::Request { id, .. }) if self.is(conn) => {
+                self.pass_on(&jsonrpc::error_response(id, code::REQUEST_FAILED, why));
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn asked(&mut self, conn: u64, id: Value, method: &str, params: Value) {
         let answer = match method {
             broker::STATUS => jsonrpc::response(id, json!(self.hello())),

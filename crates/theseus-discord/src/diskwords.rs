@@ -29,9 +29,10 @@ pub(crate) fn disk_note(body: &Value) -> String {
     let said = match body["state"].as_str() {
         Some("below_floor") => note(
             Kind::Alert,
-            "The disk is almost full, so Theseus runs nothing new",
+            "The disk is almost full, so Theseus starts no program",
             &free,
-            "What was running has been stopped, so that nothing is lost. Make room and it goes on by itself.",
+            "Programs that were running are being stopped. Make room, and it starts programs again; one that was stopped has to be asked for \
+             again.",
         ),
         Some("low") => match body["left"].as_str() {
             Some("below_floor") => note(
@@ -75,8 +76,8 @@ mod tests {
         assert_eq!(
             disk_note(&body("below_floor", json!("low"))),
             format!(
-                "⚠️ Alert · The disk is almost full, so Theseus runs nothing new\n{free}\nWhat was running has been \
-                 stopped, so that nothing is lost. Make room and it goes on by itself.\n{lines}"
+                "⚠️ Alert · The disk is almost full, so Theseus starts no program\n{free}\nPrograms that were running are \
+                 being stopped. Make room, and it starts programs again; one that was stopped has to be asked for again.\n{lines}"
             )
         );
         assert_eq!(

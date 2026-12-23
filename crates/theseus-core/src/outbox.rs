@@ -502,6 +502,12 @@ impl Outbox {
         self.rule_told.lock().unwrap().insert(key)
     }
 
+    /// Whether a rule has spoken for a scope in this run.
+    pub(crate) fn rule_told(&self, rule: crate::rule_notice::Rule, scope: &str) -> bool {
+        let key = format!("{}:{scope}", rule.spec().id);
+        self.rule_told.lock().unwrap().contains(&key)
+    }
+
     /// A post about to be dispatched, in flight until the guard drops; None
     /// once the daemon is stopping, when no post is dispatched and each waits
     /// for the next start (theseus-pfv).

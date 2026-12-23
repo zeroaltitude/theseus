@@ -71,6 +71,14 @@ fn live(intents: Vec<Intent>, posts: &[Post], now: u64) -> Vec<Intent> {
         .collect()
 }
 
+/// Whether a post's name carries the marker: at its end, or, for one written before the id was last, anywhere in it.
+fn carries(name: &str, marker: &str) -> bool {
+    match marker.starts_with(' ') {
+        true => name.ends_with(marker),
+        false => name.contains(marker),
+    }
+}
+
 /// What an item's post carries in its name, whatever mark it later takes.
 pub(super) fn marker(task: &str) -> String {
     format!(" · {}", short(task))
@@ -224,7 +232,7 @@ impl Worker {
                         == Some(intent.forum)
                     && t["name"]
                         .as_str()
-                        .is_some_and(|n| n.contains(&intent.marker))
+                        .is_some_and(|n| carries(n, &intent.marker))
             })
             .filter_map(|t| t["id"].as_str()?.parse::<u64>().ok())
             .min())

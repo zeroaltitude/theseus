@@ -184,6 +184,13 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
 struct Mark {
     day: String,
     stage: u8,
+    /// Whether he was told, or only the ledger, with no direct message bound.
+    #[serde(default = "yes")]
+    posted: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl TurnRunner {
@@ -200,19 +207,26 @@ impl TurnRunner {
         let key = mark_key(id);
         // One stop, one notice (issue 163): this one, whose mark outlives a restart, and not its rule's as well.
         let dm = self.place_rule.owner_dm_bound();
-        if at == Stage::Stopped && dm {
-            if let Some(r) = crate::rule_notice::RULES.iter().find(|r| r.id == s.row) {
+        let its_rule = (crate::rule_notice::RULES.iter())
+            .find(|r| r.id == s.row)
+            .filter(|_| at == Stage::Stopped);
+        let the_rule_is_told = || {
+            if let Some(r) = its_rule {
                 self.outbox.rule_first(r.rule, &today);
             }
-        }
+        };
+        let told_by_its_rule = || its_rule.is_some_and(|r| self.outbox.rule_told(r.rule, &today));
         let said: Mark = self.store.get_meta(&key).ok().flatten().unwrap_or_default();
-        if said.day == today && said.stage >= at as u8 {
+        if said.day == today && said.stage >= at as u8 && (said.posted || !dm) {
+            if said.posted {
+                the_rule_is_told();
+            }
             return at;
         }
         let text = words(s, at, cap, spent, need);
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
-            let post = match dm {
+            let post = match dm && !told_by_its_rule() {
                 true => {
                     let body = json!({"kind": "notice", "text": text});
                     let (a, records) = self.outbox.stage_to_operator(None, body)?;
@@ -239,11 +253,14 @@ impl TurnRunner {
                 &Mark {
                     day: today.clone(),
                     stage: at as u8,
+                    posted: dm,
                 },
             )?);
             self.store.append(&frame)?;
+            // Only a notice that is written speaks for its rule: after a write that failed the rule's own still goes out.
             if let Some(a) = post {
                 self.outbox.posted(&a);
+                the_rule_is_told();
             }
             Ok(())
         })();

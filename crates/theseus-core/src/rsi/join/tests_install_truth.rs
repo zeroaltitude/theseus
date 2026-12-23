@@ -303,7 +303,7 @@ async fn a_root_owned_layout_installs_nothing_restarts_nothing_and_tells_once() 
         "joined main as",
         short(&merge),
         "is done, but not installed",
-        "nothing was restarted",
+        "nothing was copied and nothing restarted",
         &format!("`{step}`"),
         &format!("theseus self revert {merge}"),
     ] {

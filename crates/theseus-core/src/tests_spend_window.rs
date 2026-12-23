@@ -147,7 +147,7 @@ async fn a_conversation_is_told_once_a_band_and_again_once_its_spend_has_aged_ou
     );
     assert!(
         notices[1].contains(" in the last 7 days, 2 times its $0.50 limit, and goes on")
-            && notices[1].contains("`[kernel] spend_limit_usd`"),
+            && notices[1].contains("`spend_window_hours`"),
         "{}",
         notices[1]
     );

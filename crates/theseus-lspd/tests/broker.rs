@@ -128,11 +128,23 @@ impl Rig {
         rest: &str,
         grace: u64,
         first: Server,
+        next: impl FnMut() -> Server + Send + 'static,
+    ) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        Self::resting_as(rest, first, next, |c| {
+            c.stop_grace = Duration::from_secs(grace)
+        })
+    }
+
+    /// [`Rig::resting_with`], its times as `set` says.
+    fn resting_as(
+        rest: &str,
+        first: Server,
         mut next: impl FnMut() -> Server + Send + 'static,
+        set: impl FnOnce(&mut Config),
     ) -> (Self, PathBuf, Arc<AtomicUsize>) {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = config(dir.path(), &format!("[rest]\n{rest}"));
-        cfg.stop_grace = Duration::from_secs(grace);
+        set(&mut cfg);
         let free = dir.path().join("meminfo");
         cfg.rest.as_mut().unwrap().meminfo = free.clone();
         available(&free, 1000);
@@ -1085,6 +1097,45 @@ async fn a_question_during_the_change_is_answered() {
         "{answers:?}"
     );
     assert_eq!(refused.await.unwrap()["error"]["code"], BUSY);
+}
+
+/// A new server that does not get through its project gets no question it would answer from half of it: what waited is told so,
+/// once, and the status is answered all the while.
+#[tokio::test]
+async fn a_new_server_that_never_gets_ready_answers_nothing_from_half_a_project() {
+    let loads = |ms| FakeConfig {
+        diagnostics: Diagnostics::PullAndCheck,
+        load_ms: ms,
+        ..FakeConfig::default()
+    };
+    let (r, _, started) = Rig::resting_as(
+        "idle_secs = 1\n",
+        pipes(loads(1)),
+        move || pipes(loads(600_000)),
+        |c| c.start_timeout = Duration::from_secs(1),
+    );
+    let f = r.write("a.fake", "def total\nuse total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    let hover =
+        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+    raw.send(jsonrpc::request(10, "textDocument/hover", hover))
+        .await;
+    let answer = loop {
+        let v = raw.next().await.expect("the client is kept");
+        if v["id"] == 10 {
+            break v;
+        }
+    };
+    assert_eq!(
+        answer["error"]["code"],
+        jsonrpc::code::REQUEST_FAILED,
+        "{answer}"
+    );
+    let why = answer["error"]["message"].as_str().unwrap();
+    assert!(why.contains("had not read the project after 5 s"), "{why}");
+    assert!(!r.status().await.ready);
 }
 
 /// A broker told to stop while its old server has its grace leaves no server behind: that one is killed.

@@ -389,6 +389,15 @@ impl Clients {
             h => self.later.push_back(h),
         }
     }
+
+    /// Answers the questions that still wait with `why`: a server that has read half its project would answer with half. What is
+    /// no question keeps its place.
+    fn answer_waiting(&mut self, state: &mut State, why: &str) {
+        self.later.retain(|h| match h {
+            Heard::Client(conn, v) => !state.refused(*conn, v, why),
+            _ => true,
+        });
+    }
 }
 
 /// Each new connection, for its first message. It never ends.
@@ -442,6 +451,9 @@ impl Lives {
         handshake(cfg, state, n, heard, clients).await?;
         state.reopened();
         loaded(cfg, state, n, heard, clients).await?;
+        if !state.is_ready() {
+            clients.answer_waiting(state, &format!("the server was started again and had not read the project after {} s: ask again", load_within(cfg).as_secs()));
+        }
         eprintln!(
             "theseus-lspd: {}: the old server gone after {:.1} s, the new one {} after {:.1} s",
             cfg.name,
@@ -461,7 +473,12 @@ impl Lives {
     }
 }
 
-/// Until server `n` has read its project, at most the time a start has.
+/// How long what was asked during a rest is held for the new server to read its project: longer than anyone waits for an answer.
+fn load_within(cfg: &Config) -> Duration {
+    cfg.start_timeout * 5
+}
+
+/// Until server `n` has read its project, or [`load_within`] has gone by.
 async fn loaded(
     cfg: &Config,
     state: &mut State,
@@ -469,7 +486,7 @@ async fn loaded(
     heard: &mut mpsc::Receiver<Heard>,
     clients: &mut Clients,
 ) -> Result<()> {
-    let by = tokio::time::Instant::now() + cfg.start_timeout;
+    let by = tokio::time::Instant::now() + load_within(cfg);
     while !state.is_ready() {
         match tokio::time::timeout_at(by, heard.recv()).await {
             Err(_) => break,
