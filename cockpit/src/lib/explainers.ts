@@ -21,11 +21,11 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- the simple pages (src/simple): Telemetry and Configuration
   'simple.telemetry.running': e(
     'Say what Theseus is doing at this moment, and what is holding it back.',
-    'Each figure is a count taken now from Theseus itself: conversations and tasks working, tool calls started and not yet finished, approvals waiting for you, turns held back because Theseus runs only so many at once, and wakes due. The line under a figure says what makes up the rest. The table view lists the same figures.',
+    'Each figure is a count taken now from Theseus itself, and one with a line under its name opens the things it counts: conversations and tasks working, tool calls started and not yet finished, approvals waiting for you, turns held back because Theseus runs only so many at once, and wakes due. The line under a figure says what makes up the rest. The table view lists the same figures.',
     'A figure that is not what you expect is the place to look first. Approvals waiting means something is stopped until you answer; turns held means Theseus is at its limit and new work queues.'),
   'simple.telemetry.failures': e(
     'Show what has gone wrong in the window chosen above, so a problem is seen before someone reports it.',
-    'The number is how many failures Theseus wrote down in that window: a tool that failed, a turn that failed, a request refused, a model error. Under it are the kinds, the most frequent first, with how long ago each last happened. The table view lists the newest failures one by one with what each said.',
+    'The number is how many failures Theseus wrote down in that window: a tool that failed, a turn that failed, a request refused, a model error. Press it, or a kind, to see each one. Under it are the kinds, the most frequent first, with how long ago each last happened. The table view lists the newest failures one by one with what each said.',
     'A kind that repeats is a fault, not bad luck. Open the Ledger tab to read the rows around it, or the Safety tab when the kind is a refusal.'),
   'simple.telemetry.hours': e(
     'Show what each of the last 24 hours cost, so a costly stretch is seen for when it happened.',

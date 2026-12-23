@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { ExecutionInfo, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
 import type { ProviderCall } from '../src/lib/calls.ts'
-import { autoRange, failuresOf, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, newestTurns, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
+import { autoRange, countedOf, failuresOf, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, newestTurns, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
 
 const NOW = Date.parse('2026-11-14T15:00:00')
 const MIN = 60_000
@@ -135,4 +135,23 @@ test('the newest turns are the last to end, a failed one among them, and rows th
   const row = (position: number, kind: string, turn: string | null) => ({ position, at_unix_ms: position, kind, session_id: 'ses_a', turn_id: turn, data: { elapsed_ms: 5, cost_usd: 0.1, model: 'm' } }) as LedgerEntry
   const rows = [row(1, 'turn.ended', 'a'), row(2, 'provider.call', 'b'), row(3, 'turn.failed', 'b'), row(4, 'turn.ended', null), row(5, 'turn.ended', 'c')]
   assert.deepEqual(newestTurns(rows, 2).map((t) => [t.id, t.failed]), [['c', false], ['b', true]])
+})
+
+test('behind each figure is the list of what it counts, and none is made up for a count Theseus does not list', () => {
+  const at = (id: string, state: string, kind: string) => ({ execution_id: `exe_${id}`, session_id: `ses_${id}`, kind, state, turns: 1, updated_at_ms: Number(id) }) as unknown as ExecutionInfo
+  const c = countedOf(health({ wakes: [{ wake_id: 'wak_1', due_local: '16:00', note: '' }] }), [at('1', 'running', 'task'), at('2', 'waiting', 'conversation')], [{ correlation_id: 'act_1', tool: 'proc.run', session_id: 'ses_1' }] as never, (s) => s ?? '')
+  assert.deepEqual(Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.map((x) => [x.id, x.kind, x.to])])), {
+    running: [['exe_1', 'run', '/session/ses_1']],
+    approvals: [['act_1', 'run', '/?sel=q%3Aact_1']],
+    wakes: [['wak_1', 'reminder', '/ops?lens=timeline']],
+    executions: [['exe_2', 'conversation', '/session/ses_2'], ['exe_1', 'run', '/session/ses_1']],
+  })
+  assert.equal(c.tools, undefined)
+  assert.equal(c.held, undefined)
+})
+
+test('a kind of failure holds every one it counts, the newest first', () => {
+  const f = failuresOf([row('turn.failed', 1, 1), row('tool.failed', 2, 2), row('turn.failed', 3, 3)])
+  assert.deepEqual(f.kinds.map((k) => [k.kind, k.n, k.rows.map((r) => r.position)]), [['turn.failed', 2, [3, 1]], ['tool.failed', 1, [2]]])
+  assert.deepEqual(f.all.map((r) => r.position), [3, 2, 1])
 })

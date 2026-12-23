@@ -238,6 +238,17 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-bars [data-now] i { opacity: 0.45; }
 .sf-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-ink-faint); }
 
+/* A number in a sentence or a row that opens what it counts, and the list it opens. */
+.sf-n { text-align: left; text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; }
+.sf-n:hover { text-decoration-color: currentColor; }
+.sf-n-row { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 2px 4px; border-radius: 6px; font-size: 12.5px; text-decoration: none; }
+.sf-n-row:hover { background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
+.sf-n-row > span:nth-child(2) { text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; }
+.sf-behind { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sf-behind-h { display: flex; align-items: center; gap: 7px; flex: none; padding: 2px 8px 6px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.sf-behind-h .num { font-size: 11.5px; font-weight: 500; color: var(--color-ink-faint); }
+.sf-behind .sf-newest { flex: 1 1 0; min-height: 0; }
+
 /* The newest turns: the name takes what room there is. */
 .sf-newest { display: flex; flex-direction: column; height: 100%; overflow: auto; }
 .sf-newest > * { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; padding: 6px 8px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink-faint); }
@@ -278,3 +289,4 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-stands { display: grid; gap: var(--gap); align-items: start; }
 .sf-frame:is([data-arr="wide"], [data-arr="extra"]) .sf-stands { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
 .sf-stands .panel { min-width: 0; }
+.sf-reports { margin: 4px 0 2px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }

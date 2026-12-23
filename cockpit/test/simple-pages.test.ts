@@ -189,6 +189,39 @@ test('every number on Work opens a list that holds as many, by pointer and by ke
   }
 })
 
+test('every number on Telemetry and Benchmarks that opens something opens as many as it says, by pointer and by keyboard', { skip }, async () => {
+  await b.size(1920, 1080)
+  await b.go(url('/telemetry'), '.sf-figures button')
+  const press = async (q: string, by: string) => { if (by === 'pointer') await b.click(q); else { await b.eval(`document.querySelector(${JSON.stringify(q)}).focus()`); await b.enter() } await b.settle(60) }
+  const behind = () => b.eval<{ said: number; rows: number } | null>('(() => { const e = document.querySelector(".sf-behind"); return e && { said: Number(e.querySelector("[data-count]").dataset.count), rows: e.querySelector(".sf-newest").children.length } })()')
+  for (const by of ['pointer', 'keyboard']) {
+    const figures = await b.eval<Array<{ i: number; n: number }>>('[...document.querySelectorAll(".sf-figures > *")].flatMap((e, i) => e.tagName === "BUTTON" ? [{ i: i + 1, n: Number(e.querySelector(".simple-stat-n").textContent) }] : [])')
+    assert.ok(figures.length >= 3, 'what works, what is due and everything there is')
+    for (const f of figures) {
+      await press(`.sf-figures > :nth-child(${f.i})`, by)
+      assert.deepEqual(await behind(), { said: f.n, rows: f.n })
+      await press('.sf-behind-h', by)
+    }
+    const kinds = await b.eval<number[]>('[...document.querySelectorAll(".sf-n-row .num")].map((e) => Number(e.textContent))')
+    assert.ok(kinds.length > 0)
+    for (const [i, n] of kinds.entries()) {
+      await b.eval(`document.querySelectorAll('.sf-n-row')[${i}].${by === 'pointer' ? 'click()' : 'focus()'}`)
+      if (by === 'keyboard') await b.enter()
+      await b.settle(60)
+      assert.deepEqual(await behind(), { said: n, rows: n })
+      await press('.sf-behind-h', by)
+    }
+  }
+  await b.go(url('/bench'), '.sf-stands button.sf-n')
+  const all = await b.eval<number>('document.querySelectorAll(".sf-stands button.sf-n").length')
+  for (let i = 0; i < all; i++) {
+    await b.eval(`document.querySelectorAll('.sf-stands button.sf-n')[${i}].click()`)
+    await b.settle(20)
+    const [n, rows] = await b.eval<number[]>(`(() => { const e = document.querySelectorAll('.sf-stands button.sf-n')[${i}]; return [parseInt(e.textContent, 10), e.nextElementSibling.children.length] })()`)
+    assert.equal(rows, n)
+  }
+})
+
 test('a line of the Working list that ends shows how it ended for a moment, and then goes', { skip }, async () => {
   const w = made(Date.now())
   const live = await standIn(DIST, answersOf(w))

@@ -4,7 +4,7 @@
 // plainly (`lib/benchcards.ts`'s `cardsOf`; `lib/benchfamilies.ts` places every report in one of them), so a number
 // here is the number on the card, with the card's own rules: a pass rate is printed only where the run supports one.
 // The reports are the build's own files, and the counts are taken from them; nothing here is live or typed in.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ListX, Trophy } from 'lucide-react'
 import { readIndex, runs } from '@/lib/bench'
@@ -77,7 +77,7 @@ function Unranked({ f }: { f: Family }) {
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2.5">
       <div className="w-[230px] shrink-0">
         <div className="text-[13.5px] font-semibold text-ink">{c.title}{c.tier ? <span className="font-normal text-ink-dim">, {c.tier} tier</span> : null}</div>
-        <div className="text-[12px] text-ink-faint">{reportsWords(f)}</div>
+        <div className="text-[12px] text-ink-faint"><Reports f={f} />{f.card.asOf ? ` · as of ${f.card.asOf}` : ''}</div>
       </div>
       <p className="min-w-[280px] flex-1 text-[13px] leading-snug text-ink-dim">{f.why}</p>
       <Newest f={f} />
@@ -85,8 +85,16 @@ function Unranked({ f }: { f: Family }) {
   )
 }
 
-/** A family's size and age: how many reports, and the newest one's date. */
-const reportsWords = (f: Family) => `${f.reports.length} ${f.reports.length === 1 ? 'report' : 'reports'}${f.card.asOf ? ` · as of ${f.card.asOf}` : ''}`
+/** How many reports a family has; pressed, each of them, the newest first. */
+function Reports({ f }: { f: Family }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="sf-n" aria-expanded={open} onClick={() => setOpen(!open)}>{f.reports.length} {f.reports.length === 1 ? 'report' : 'reports'}</button>
+      {open && <ul className="sf-reports">{f.reports.map((r) => <li key={r}><Link to={`/benchmarks/${r}`} className="text-live hover:underline">{r}</Link></li>)}</ul>}
+    </>
+  )
+}
 
 function Standing({ f }: { f: Family }) {
   const c = f.card
@@ -98,7 +106,7 @@ function Standing({ f }: { f: Family }) {
     <tr className="border-b border-line/60 align-top last:border-b-0">
       <td className="px-4 py-3">
         <div className="text-[13.5px] font-semibold text-ink">{c.title}{c.tier ? <span className="font-normal text-ink-dim">, {c.tier} tier</span> : null}</div>
-        <div className="text-[12px] text-ink-faint">{c.arms !== null ? `${c.arms} ${c.arms === 1 ? 'arm' : 'arms'} measured · ` : ''}{f.reports.length} {f.reports.length === 1 ? 'report' : 'reports'}</div>
+        <div className="text-[12px] text-ink-faint">{c.arms !== null ? `${c.arms} ${c.arms === 1 ? 'arm' : 'arms'} measured · ` : ''}<Reports f={f} /></div>
       </td>
       <td className="px-3 py-3"><Rate l={mine} strong /></td>
       <td className="px-3 py-3">{other ? <Rate l={other} named /> : <span className="text-ink-faint">nothing else was measured</span>}</td>

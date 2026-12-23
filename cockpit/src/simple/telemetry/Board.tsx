@@ -4,9 +4,9 @@
 // own instrument pages are the other tabs, one click behind. Nothing here is its own measurement: the numbers are
 // `board.ts`'s reading of what `health`, `session.list`, `execution.list`, `confirm.list` and the ledger already say,
 // so a figure here is the figure on the Ship's page.
-import { useDeferredValue, useMemo } from 'react'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { AlertTriangle, ChartColumn, Clock, Coins, Cpu, Gauge, ListEnd, Rocket } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChartColumn, Clock, Coins, Cpu, Gauge, ListEnd, Rocket } from 'lucide-react'
 import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { KindTile } from '@/components/KindTile'
@@ -20,11 +20,12 @@ import { titleOf } from '@/components/instrumentTables'
 import { useTick } from '@/lib/hooks'
 import { Stat } from '../kit'
 import {
-  RANGES, RANGE_WORDS, autoRange, failuresOf, headroomOf, hoursOf, newestTurns, latencyOf, machineOf, rangeStart, runningOf, spendOf,
-  type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type NewestTurn, type Range, type RunningFact, type SpendRow,
+  RANGES, RANGE_WORDS, autoRange, countedOf, failuresOf, headroomOf, hoursOf, newestTurns, latencyOf, machineOf, rangeStart, runningOf, spendOf,
+  type Counted, type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type NewestTurn, type Range, type RunningFact, type SpendRow,
 } from './board'
 
 const EMPTY: LedgerEntry[] = []
+const NONE: never[] = []
 
 /** A bar of a share, in a state's colour. The words beside it say the state, so colour is never the only signal. */
 function Meter({ fraction, tone = 'live' }: { fraction: number; tone?: string }) {
@@ -54,6 +55,7 @@ export default function TelemetryBoard() {
   const title = useMemo(() => titleOf(sl?.sessions ?? []), [sl])
 
   const running = useMemo(() => runningOf(h, el?.executions ?? [], cl?.confirms.length ?? 0), [h, el, cl])
+  const counted = useMemo(() => countedOf(h, el?.executions ?? NONE, cl?.confirms ?? NONE, title), [h, el, cl, title])
   const failures = useMemo(() => failuresOf(inRange), [inRange])
   const latency = useMemo(() => latencyOf(callsIn), [callsIn])
   const headroom = useMemo(() => headroomOf(calls), [calls])
@@ -75,7 +77,7 @@ export default function TelemetryBoard() {
       </div>
 
       <div className="sf-charts">
-        <RunningPane facts={running} />
+        <RunningPane facts={running} counted={counted} />
         <FailuresPane failures={failures} errors={h?.provider_errors ?? 0} title={title} />
         <HoursPane id="t-hours-spend" what="cost" hours={hours} className="sf-double" />
         <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={h?.cost_usd_total} />
@@ -91,7 +93,22 @@ export default function TelemetryBoard() {
 
 // ---------------------------------------------------------------- what is running
 
-function RunningPane({ facts }: { facts: RunningFact[] }) {
+/** The things behind a number, in the pane the number stands in, as many as it says; and the way back to the numbers. */
+function Behind({ name, n, onBack, children }: { name: string; n: number; onBack: () => void; children: ReactNode }) {
+  return (
+    <div className="sf-behind">
+      <button type="button" onClick={onBack} className="sf-behind-h" aria-label="Back to the numbers"><ArrowLeft size={14} aria-hidden /> {name} <span className="num" data-count={n}>{n}</span></button>
+      <div className="sf-newest">{children}</div>
+    </div>
+  )
+}
+
+function RunningPane({ facts, counted }: { facts: RunningFact[]; counted: Record<string, Counted[]> }) {
+  const [open, setOpen] = useState<string | null>(null)
+  // A figure opens its list only where Theseus lists as many as it counts; the others do not look as if they would.
+  const listed = (f: RunningFact) => (f.n > 0 && counted[f.key]?.length === f.n ? counted[f.key] : undefined)
+  const at = facts.find((f) => f.key === open)
+  const list = at && listed(at)
   const table: TableSpec<RunningFact> = {
     caption: 'what is running now, from the kernel’s own counts', rows: facts, rowKey: (r) => r.key,
     columns: [
@@ -102,9 +119,15 @@ function RunningPane({ facts }: { facts: RunningFact[] }) {
   }
   return (
     <ChartPanel id="t-running" help="simple.telemetry.running" title="What is running now" icon={<Rocket size={13} />} height={190} table={table}>
-      <div className="sf-figures">
-        {facts.map((f) => <Stat key={f.key} n={f.n} label={f.label} tone={f.tone} title={f.note} />)}
-      </div>
+      {at && list ? (
+        <Behind name={at.label} n={list.length} onBack={() => setOpen(null)}>
+          {list.map((c) => <Link key={c.id} to={c.to}><KindTile kind={c.kind} /><b title={c.title}>{c.title}</b><span>{c.sub}</span></Link>)}
+        </Behind>
+      ) : (
+        <div className="sf-figures">
+          {facts.map((f) => <Stat key={f.key} n={f.n} label={f.label} tone={f.tone} title={f.note} onClick={listed(f) ? () => setOpen(f.key) : undefined} />)}
+        </div>
+      )}
     </ChartPanel>
   )
 }
@@ -121,20 +144,26 @@ function FailuresPane({ failures, errors, title }: { failures: ReturnType<typeof
       { key: 'words', label: 'says', cell: (r) => summarize(r), title: (r) => summarize(r), className: 'max-w-[34ch] truncate' },
     ],
   }
+  const [open, setOpen] = useState<string | null>(null)
+  const at = open === 'all' ? { kind: 'Failed', rows: failures.all } : failures.kinds.find((k) => k.kind === open)
   const errorWords = errors ? ` · ${errors} model ${errors === 1 ? 'error' : 'errors'} since Theseus started` : ''
   return (
     <ChartPanel id="t-failures" help="simple.telemetry.failures" title="What went wrong" icon={<AlertTriangle size={13} />} height={190} table={table}
       empty={failures.total ? undefined : `no failures in this range${errorWords}`}>
-      <div className="flex h-full flex-col gap-1 overflow-auto">
-        <div className="text-[13px] text-ink"><span className="num font-semibold" style={{ color: 'var(--color-fault)' }}>{failures.total}</span> failed, in {failures.kinds.length} {failures.kinds.length === 1 ? 'kind' : 'kinds'}{errorWords}</div>
+      {at ? (
+        <Behind name={at.kind} n={at.rows.length} onBack={() => setOpen(null)}>
+          {at.rows.map((r) => { const body = <><b title={summarize(r)}>{summarize(r) || r.kind}</b><span className="truncate">{title(r.session_id)}</span><time>{ago(r.at_unix_ms)}</time></>; return r.session_id ? <Link key={r.position} to={r.turn_id ? `/session/${r.session_id}/turn/${r.turn_id}` : `/session/${r.session_id}`}>{body}</Link> : <div key={r.position}>{body}</div> })}
+        </Behind>
+      ) : <div className="flex h-full flex-col gap-1 overflow-auto">
+        <div className="text-[13px] text-ink"><button type="button" className="sf-n" onClick={() => setOpen('all')} title="Show each of them"><span className="num font-semibold" style={{ color: 'var(--color-fault)' }}>{failures.total}</span> failed</button>, in {failures.kinds.length} {failures.kinds.length === 1 ? 'kind' : 'kinds'}{errorWords}</div>
         {failures.kinds.slice(0, 6).map((k: FailureKind) => (
-          <div key={k.kind} className="flex items-baseline gap-2 text-[12.5px]">
+          <button type="button" key={k.kind} onClick={() => setOpen(k.kind)} title={`Show each ${k.kind}`} className="sf-n sf-n-row">
             <span className="num w-8 text-right font-semibold text-ink">{k.n}</span>
             <span className="min-w-0 flex-1 truncate text-ink-dim" title={k.kind}>{k.kind}</span>
             <span className="text-[11.5px] text-ink-faint">{ago(k.last)}</span>
-          </div>
+          </button>
         ))}
-      </div>
+      </div>}
     </ChartPanel>
   )
 }

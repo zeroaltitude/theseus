@@ -2,7 +2,8 @@
 // reads already return (`health`, `session.list`, `execution.list`, `confirm.list`) and the ledger's `provider.call`
 // rows, which `lib/calls.ts` already reads. Pure, so `npm test` runs it; the panes draw these and their table views
 // list the same rows.
-import type { ExecutionInfo, Health, LedgerEntry } from '@protocol'
+import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry } from '@protocol'
+import type { Kind } from '../../lib/kinds.ts'
 import type { ProviderCall } from '../../lib/calls.ts'
 import { totalIn } from '../../lib/calls.ts'
 import { ledgerKind } from '../../lib/taxonomy.ts'
@@ -54,6 +55,21 @@ export function runningOf(h: Health | undefined, executions: ExecutionInfo[], ap
     { key: 'wakes', label: 'Wakes due', n: wakes, note: h?.wakes?.[0] ? `next ${h.wakes[0].due_local}` : 'none set', tone: wakes ? 'live' : undefined },
     { key: 'executions', label: 'Executions in all', n: executions.length, note: 'every conversation or task with a run, working or not' },
   ]
+}
+
+/** One thing a figure counts: what it is, a line about it, and where it is opened. */
+export interface Counted { id: string; kind: Kind; title: string; sub: string; to: string }
+
+/** The things behind the figures of "What is running now", for each that Theseus lists. A figure opens its list only when
+ *  the list holds as many as the figure says: the kernel's own counts of tool calls and held turns have none. */
+export function countedOf(h: Health | undefined, executions: readonly ExecutionInfo[], confirms: readonly ConfirmRequest[], title: (sid: string | null | undefined) => string): Record<string, Counted[]> {
+  const run = (e: ExecutionInfo): Counted => ({ id: e.execution_id, kind: e.kind === 'task' ? 'run' : 'conversation', title: title(e.session_id), sub: [e.state, `${e.turns} ${e.turns === 1 ? 'turn' : 'turns'}`].join(' · '), to: `/session/${e.session_id}` })
+  return {
+    running: executions.filter((e) => e.state === 'running').map(run),
+    approvals: confirms.map((c) => ({ id: c.correlation_id, kind: 'run', title: c.tool, sub: `asked in ${title(c.session_id)}`, to: `/?sel=${encodeURIComponent(`q:${c.correlation_id}`)}` })),
+    wakes: (h?.wakes ?? []).map((w) => ({ id: w.wake_id, kind: 'reminder', title: w.note || 'A wake with no note', sub: w.due_local, to: '/ops?lens=timeline' })),
+    executions: [...executions].sort((a, b) => b.updated_at_ms - a.updated_at_ms).map(run),
+  }
 }
 
 // ---------------------------------------------------------------- latency
@@ -151,19 +167,19 @@ export function newestTurns(rows: readonly LedgerEntry[], n = 12): NewestTurn[] 
 
 // ---------------------------------------------------------------- failures
 
-export interface FailureKind { kind: string; n: number; last: number }
+export interface FailureKind { kind: string; n: number; last: number; /** each of them, the newest first */ rows: LedgerEntry[] }
 
 /** The ledger's fault rows in range (the cockpit's own reading of a kind: failed, denied, refused, error and the like),
  *  counted by kind, the most frequent first, and the newest ones whole. */
-export function failuresOf(rows: LedgerEntry[]): { kinds: FailureKind[]; recent: LedgerEntry[]; total: number } {
+export function failuresOf(rows: LedgerEntry[]): { kinds: FailureKind[]; recent: LedgerEntry[]; total: number; /** every one, the newest first */ all: LedgerEntry[] } {
   const faults = rows.filter((r) => ledgerKind(r.kind).tone === 'fault')
   const by = new Map<string, FailureKind>()
   for (const r of faults) {
-    const k = by.get(r.kind) ?? { kind: r.kind, n: 0, last: 0 }
-    k.n++; k.last = Math.max(k.last, r.at_unix_ms)
+    const k = by.get(r.kind) ?? { kind: r.kind, n: 0, last: 0, rows: [] }
+    k.n++; k.rows.unshift(r); k.last = Math.max(k.last, r.at_unix_ms)
     by.set(r.kind, k)
   }
-  return { kinds: [...by.values()].sort((a, b) => b.n - a.n || b.last - a.last), recent: faults.slice(-12).reverse(), total: faults.length }
+  return { kinds: [...by.values()].sort((a, b) => b.n - a.n || b.last - a.last), recent: faults.slice(-12).reverse(), total: faults.length, all: [...faults].reverse() }
 }
 
 // ---------------------------------------------------------------- the machine

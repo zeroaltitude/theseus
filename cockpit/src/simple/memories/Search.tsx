@@ -4,7 +4,7 @@
 // (`import.sessions`). What is chosen opens beside them (`?open=`), and on a very wide screen where it comes from stands
 // next to that. With no words it says how much Theseus holds.
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, Search as SearchIcon } from 'lucide-react'
 import type { Health, ImportListResult, ImportSessionsResult, RecallItem, RecallManifest, SessionListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
@@ -100,14 +100,17 @@ function Holdings() {
   const { data: tags } = useRpc<ImportListResult>('import.list', undefined, 0)
   const { data: onto } = useCategories()
   const cats = onto?.categories ?? []
+  const people = cats.filter((c) => c.kind === 'person').length
+  const topics = cats.filter((c) => c.kind === 'topic').length
+  const nav = useNavigate()
   const episodes = (tags?.tags ?? []).reduce((a, t) => a + t.sessions - t.erased, 0)
   return (
     <Panel help="simple.memories.holdings" title="What Theseus holds">
       <div className="sf-figures p-3">
         <Stat n={count(h?.sessions ?? 0)} label="conversations with Theseus" title={`${count(h?.turns ?? 0)} turns in all`} />
         <Stat n={count(episodes)} label="imported conversations" />
-        <Stat n={count(cats.filter((c) => c.kind === 'person').length)} label="people" />
-        <Stat n={count(cats.filter((c) => c.kind === 'topic').length)} label="topics" />
+        <Stat n={count(people)} label="people" onClick={people ? () => nav(listAll('person', '')) : undefined} />
+        <Stat n={count(topics)} label="topics" onClick={topics ? () => nav(listAll('topic', '')) : undefined} />
         <Stat n={count(h?.index?.status?.nodes ?? 0)} label="notes in the index" title={h?.index ? `the index is ${h.index.state}` : undefined} />
       </div>
     </Panel>
