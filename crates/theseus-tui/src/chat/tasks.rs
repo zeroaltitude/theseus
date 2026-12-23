@@ -104,7 +104,8 @@ impl Chat {
         self.board.views = r.views.into_iter().map(|v| (v.id.clone(), v)).collect();
         let waiting: Vec<TaskQ> = self.task_questions();
         // A panel's pane says a question in its dock.
-        for p in waiting.into_iter().filter(|_| !self.is_pane()) {
+        let told = if self.is_pane() { Vec::new() } else { waiting };
+        for p in told {
             self.tell_question(&p);
         }
         self.board_changed();

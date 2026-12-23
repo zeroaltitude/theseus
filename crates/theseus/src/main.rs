@@ -1586,11 +1586,8 @@ async fn long_cmd(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
         Cmd::Mode(a) => mode_cmd::run(c, json, a).await,
         Cmd::Owner { cmd } => owner_proof_cmd::run(c, json, cmd).await,
         Cmd::Vault { cmd } => vault_keep_cmd::run(c, json, cmd).await,
-        Cmd::Panel(a) => panel_cmd::run(c, json, a).await,
         Cmd::OwnFile { cmd, file } => own_file_cmd::run(c, json, cmd, file).await,
-        _ => unreachable!(
-            "only agenda, card, digest, mode, owner, own-file, panel and vault come here"
-        ),
+        _ => unreachable!("only agenda, card, digest, mode, owner, own-file and vault come here"),
     }
 }
 
@@ -1728,11 +1725,10 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Init { .. }
         | Cmd::Rex { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
-        cmd @ (Cmd::Card { .. }
-        | Cmd::Owner { .. }
-        | Cmd::Vault { .. }
-        | Cmd::OwnFile { .. }
-        | Cmd::Panel(_)) => long_cmd(c, json, cmd).await,
+        cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
+            long_cmd(c, json, cmd).await
+        }
+        Cmd::Panel(a) => panel_cmd::run(c, json, a).await,
         Cmd::Profile { cmd } => cmd::profile(c, json, cmd.unwrap_or(ProfileCmd::List)).await,
         l @ Cmd::Ledger { .. } => ledger_cmd(c, json, l).await,
         Cmd::Herdr { cmd } => herdr_sync::run(c, json, cmd, (!spawned).then(|| &*cli.socket)).await,

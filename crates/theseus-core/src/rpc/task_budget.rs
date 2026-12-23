@@ -12,7 +12,6 @@ use serde_json::Value;
 use theseus_kernel::{micros_to_usd, usd, usd_to_micros};
 use theseus_protocol::method;
 use theseus_protocol::ops::{TaskBudgetParams, TaskBudgetResult};
-use theseus_store::Store as _;
 
 use super::confirms::Act;
 use super::server::{route, Conn, RpcFailure};
