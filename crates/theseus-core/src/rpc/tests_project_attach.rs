@@ -305,6 +305,12 @@ async fn a_closed_project_is_not_attached_and_can_be_left() {
     r.core.project_close(&close, "the CLI").await.unwrap();
     let e = change(&r, &other, ("none", &old), "the CLI").unwrap_err();
     assert!(e.message.contains("takes no more work"), "{}", e.message);
+    let e = change(&r, &other, ("none", OLD), "the CLI").unwrap_err();
+    assert!(
+        e.message.contains("takes no more work"),
+        "by its title too: {}",
+        e.message
+    );
     assert_eq!(of(&r, &other), None);
     let look = |s: &str| {
         let p = ProjectAttachmentsParams {
@@ -526,6 +532,88 @@ async fn a_pin_files_a_task_and_a_channel_changes_nothing_else() {
     r.model
         .hold_tasks
         .store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// A task that runs, started from his conversation: its session.
+async fn running(r: &Rig, sid: &str) -> String {
+    turn(&r.core, sid, "good morning").await;
+    r.model
+        .hold_tasks
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let started = crate::tests_m3::rpc_as(
+        &r.core,
+        crate::approval::Client::new("sock#1", Surface::Cli),
+        "task.start",
+        json!({"brief": "Chart every buoy.", "home": sid}),
+    )
+    .await
+    .unwrap();
+    started["session_id"].as_str().unwrap().to_string()
+}
+
+/// KEY: an attach that waits while a task's report is moved to where others read finds that place, whichever of the
+/// two lands first: never a task in a project whose words go to them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_attach_beside_a_move_to_others_finds_the_new_place() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let sid = session(&r.core);
+    let quay = shared(&r);
+    let task = running(&r, &sid).await;
+    let late = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (core, t, o, slot) = (r.core.clone(), task.clone(), old.clone(), late.clone());
+    *super::super::task_rehome::AFTER_FRAME.lock().unwrap() = Some(Box::new(move || {
+        let waits = core.clone();
+        let h = std::thread::spawn(move || {
+            let p = ProjectAttachParams {
+                session: t,
+                project: Some(o),
+                was: Some("none".into()),
+                ..Default::default()
+            };
+            waits
+                .project_attach(&p, "the CLI")
+                .map(|_| ())
+                .map_err(|e| e.message)
+        });
+        while core.store.session_writers_waiting() == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        *slot.lock().unwrap() = Some(h);
+    }));
+    let p = serde_json::from_value(json!({"task": task, "home": quay})).unwrap();
+    let cli = who(Surface::Cli, None, None);
+    r.core.task_rehome(&p, &cli).unwrap();
+    let h = late.lock().unwrap().take().unwrap();
+    let e = h.join().unwrap().unwrap_err();
+    assert!(e.contains("Others can read"), "{e}");
+    assert_eq!(of(&r, &task), None);
+}
+
+/// A run that hangs under a plan is shown its place in it, attached or not: that is where it was started. One whose
+/// words go to others is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_others_read_is_not_shown_the_plan_it_hangs_under() {
+    let r = rig();
+    let old = project(&r, OLD);
+    let sid = session(&r.core);
+    let task = running(&r, &sid).await;
+    let mut rec = (r.tasks().into_iter())
+        .find(|t| t.session.as_deref() == Some(task.as_str()))
+        .unwrap();
+    rec.parent = Some(old);
+    rec.version += 1;
+    r.core
+        .store
+        .append(&[crate::task_graph::record(&rec).unwrap()])
+        .unwrap();
+    let own: SessionRecord = r.core.store.get_session(&task).unwrap().unwrap();
+    let view = |others: bool| {
+        let v = crate::task_graph::view::shown(&r.core.store, &r.core.kernel, &own, others);
+        v.map(|v| v.text).unwrap_or_default()
+    };
+    assert!(view(false).contains(OLD));
+    assert!(!view(true).contains(OLD) && view(true).contains(&rec.id));
 }
 
 /// The read: his private conversations, the one used last first, each by what it is called, and one found by the end

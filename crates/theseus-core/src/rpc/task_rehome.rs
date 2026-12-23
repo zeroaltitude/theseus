@@ -141,13 +141,18 @@ impl Core {
                     ex.reports_to = home.target.clone();
                     Ok(((), vec![session, row, place]))
                 })?;
+                // Before the lock is let go: an attach that waits for it reads where the report goes now (issue 157).
+                match home.target.as_deref() {
+                    Some(t) => self.outbox.task_bound(sid, t),
+                    None => self.outbox.task_unbound(sid),
+                }
+                #[cfg(test)]
+                if let Some(f) = AFTER_FRAME.lock().unwrap().take() {
+                    f();
+                }
                 Ok(from)
             })?
             .ok_or_else(|| anyhow::anyhow!("no session {sid}"))?;
-        match home.target.as_deref() {
-            Some(t) => self.outbox.task_bound(sid, t),
-            None => self.outbox.task_unbound(sid),
-        }
         self.rec_for(sid).announce(&fact::ops::TaskRehomed {
             task: &e.id,
             session_id: sid,
@@ -168,6 +173,11 @@ impl Core {
         })
     }
 }
+
+/// Runs once, after a move's frame and before its lock is let go.
+#[cfg(test)]
+pub(crate) static AFTER_FRAME: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(test)]
 #[path = "tests_task_rehome.rs"]

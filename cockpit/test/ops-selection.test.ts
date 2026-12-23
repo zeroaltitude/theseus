@@ -109,6 +109,7 @@ test('drag: a task onto a conversation re-homes it (asks, with the budget senten
   assert.deepEqual(dropOf(task, project, false), { method: 'project.attach', params: { session: 'ses_t2', project: 'tsk_proj' }, posture: 'do', words: 'Attach “Tabulate the tides” to the project “Harbour wall”.' })
   const c: DragItem = { id: 'ses_tides', kind: 'conversation', title: 'Tide chat', sessionId: 'ses_tides', ended: false }
   assert.equal((dropOf({ ...task, was: 'tsk_old' }, project, false) as { params: Record<string, string> }).params.was, 'tsk_old', 'an attach names what was read when the drag began')
+  assert.match((dropOf({ ...task, was: 'tsk_old', wasTitle: 'Old pier' }, project, false) as { words: string }).words, /It is in “Old pier” now\.$/, 'and the hint says it')
   assert.deepEqual(dropOf(c, project, false), { method: 'project.attach', params: { session: 'ses_tides', project: 'tsk_proj' }, posture: 'do', words: 'Attach “Tide chat” to the project “Harbour wall”.' })
   assert.equal(dropKey(conv), 'conversation:ses_tides')
   assert.equal(dropKey(project), 'project:tsk_proj')

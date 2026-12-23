@@ -11,9 +11,12 @@ import { wordsOf } from './refusal'
 export { PAST_WORDS }
 
 /** What a session files its work under now, for an attach by a drag or a sheet: read when the drag begins or the sheet
- *  opens, never as it is sent, so a change made in between is refused and not written over. Null when it is not read. */
+ *  opens, and shown there, never as it is sent. Null when it could not be read. */
 export const readFiled = (session: string): Promise<Filed | null> =>
   call<ProjectAttachmentsResult>('project.attachments', { session }).then((r) => r.conversations[0] ?? null, () => null)
+
+/** The daemon's own sentence on what an act came to, when its answer holds one (`project.attach`). */
+const saidOf = (r: unknown): string | undefined => { const s = (r as { said?: unknown } | null)?.said; return typeof s === 'string' && s ? s : undefined }
 
 /** One call's outcome (a drop, a drag and its Undo, an event's verb, one call of a bulk fan-out): done, with the
  *  daemon's answer, or refused in its words (for a toast, not an alert). */
@@ -31,12 +34,14 @@ export function useOpsAct() {
     enabled(verb, past) ? run(key, method, params, ask) : Promise.resolve(false)
   const send = async <T = unknown>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<Sent<T>> => {
     if (!enabled(verb, past)) return { ok: false, words: PAST_WORDS }
-    try { return { ok: true, words: 'done', result: await call<T>(method, params) } } catch (e) { return { ok: false, words: wordsOf(e) } }
+    try { const result = await call<T>(method, params); return { ok: true, words: saidOf(result) ?? 'done', result } } catch (e) { return { ok: false, words: wordsOf(e) } }
   }
   const post = async <T,>(verb: Verb | ButtonAct, method: string, params: unknown): Promise<T> => {
     const r = await send<T>(verb, method, params)
     if (!r.ok) throw new Error(r.words)
     return r.result
   }
-  return { busy, act, send, post, settle: () => qc.invalidateQueries(), past, on: (verb: Verb | ButtonAct) => enabled(verb, past) }
+  /** What this page last showed a session to be under, if it did. */
+  const heldFiled = (session: string): Filed | undefined => qc.getQueryData<ProjectAttachmentsResult>(['project.attachments', { session }])?.conversations[0]
+  return { busy, act, heldFiled, send, post, settle: () => qc.invalidateQueries(), past, on: (verb: Verb | ButtonAct) => enabled(verb, past) }
 }

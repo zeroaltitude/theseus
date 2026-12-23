@@ -216,18 +216,20 @@ pub fn render_for(
     Some(View { text, summary })
 }
 
-/// The session's view as the turn shows it; a check's is restricted by its
+/// The session's view as the turn shows it: a conversation's without the plans it is not attached to, and where
+/// `others_read` a run's too, whose place in one is otherwise shown (`filed`, issue 157); a check's is restricted by its
 /// basis (theseus-w8ys). None when the scope holds no task.
 pub fn shown(
     store: &crate::store::Store,
     kernel: &theseus_kernel::Kernel,
     session: &crate::session::SessionRecord,
+    others_read: bool,
 ) -> Option<View> {
     let session_id = session.session_id.as_str();
     let attached = session.project.as_deref();
     let check = session.task.as_ref().and_then(|t| t.check.as_ref());
     let tasks = match super::all_shown(store, kernel) {
-        Ok(t) if session.task.is_none() => super::filed(t, attached),
+        Ok(t) if session.task.is_none() || others_read => super::filed(t, attached),
         Ok(t) => t,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "the task graph was not read for the view");

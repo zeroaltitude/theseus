@@ -140,6 +140,8 @@ pub(crate) struct Rendered {
     pub parts: Vec<(Name, String)>,
     pub tasks: Option<TaskViewSummary>,
     pub project: Option<ProjectSliceSummary>,
+    /// Whether others could read where the turn's words go when the task graph was rendered.
+    pub others_read: bool,
     /// The ids of the records a part was rendered from, where the owner can take one back mid-turn.
     pub sources: Vec<(Name, Vec<String>)>,
     /// The parts the frozen view lays: what the last composition kept (the compile's account reads it).
@@ -330,7 +332,10 @@ impl TurnRunner {
         r.set(Name::Commitments, wakes.map(|s| s.text));
         // A check sees the task it checks by title and state (theseus-w8ys).
         let filed = self.as_shown(session);
-        if let Some(v) = crate::task_graph::view::shown(&self.store, &self.kernel, &filed) {
+        r.others_read = self.others_read(&session.session_id);
+        if let Some(v) =
+            crate::task_graph::view::shown(&self.store, &self.kernel, &filed, r.others_read)
+        {
             r.set(Name::Tasks, Some(v.text));
             r.tasks = Some(v.summary);
         }
@@ -395,8 +400,10 @@ impl TurnRunner {
                 out.push(Name::Noted);
             }
         }
-        // The owner took the conversation out of the project it was shown (issue 157).
-        if (r.project.as_ref()).is_some_and(|p| self.project_now(t) != Some(p.project.clone())) {
+        // The owner took the conversation out of the project it was shown, or others read it now (issue 157).
+        let left =
+            (r.project.as_ref()).is_some_and(|p| self.project_now(t) != Some(p.project.clone()));
+        if left || (!r.others_read && self.others_read(t.tc.session_id)) {
             out.extend([Name::Tasks, Name::Project]);
         }
         out
@@ -425,7 +432,11 @@ impl TurnRunner {
     /// The project `session`'s requests may carry: what it is attached to, while no one else reads where its words go.
     fn project_shown(&self, session: &str) -> Option<String> {
         crate::project::involved::attached(&self.store, session)
-            .filter(|_| self.class_of(session) == crate::places::PlaceClass::Private)
+            .filter(|_| !self.others_read(session))
+    }
+
+    fn others_read(&self, session: &str) -> bool {
+        self.class_of(session) == crate::places::PlaceClass::Shared
     }
 
     /// `session` as its plans are shown to it: with no project where one may not be.
@@ -460,9 +471,11 @@ impl TurnRunner {
                 .get_session::<SessionRecord>(t.tc.session_id)?
                 .ok_or_else(|| anyhow::anyhow!("this session has no record"))?;
             let session = self.as_shown(&session);
-            let tasks = crate::task_graph::view::shown(&self.store, &self.kernel, &session);
+            let others = self.others_read(&session.session_id);
+            let tasks = crate::task_graph::view::shown(&self.store, &self.kernel, &session, others);
             let project = crate::project::slice::shown(&self.store, &self.kernel, &session);
             if let Some(r) = t.now.as_mut() {
+                r.others_read = others;
                 r.set(Name::Tasks, tasks.as_ref().map(|v| v.text.clone()));
                 r.tasks = tasks.map(|v| v.summary);
                 r.set(Name::Project, project.as_ref().map(|s| s.text.clone()));

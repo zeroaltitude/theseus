@@ -393,15 +393,7 @@ async fn attached(conn: &mut Conn, json: bool, session: Option<String>) -> Resul
 /// `a1b2c3 Harbour notes · Project: “Harbour survey”`
 pub fn attached_lines(r: &ProjectAttachmentsResult) -> Vec<String> {
     let mut lines: Vec<String> = (r.conversations.iter())
-        .map(|a| {
-            format!(
-                "{} {} · {} · {}",
-                short(&a.session),
-                a.title,
-                a.place,
-                a.line()
-            )
-        })
+        .map(|a| format!("{} {} · {}", short(&a.session), a.named(), a.line()))
         .collect();
     if r.more > 0 {
         lines.push(format!("… and {} more, in no project", r.more));

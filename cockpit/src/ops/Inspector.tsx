@@ -6,7 +6,7 @@ import { KindWord } from '@/components/KindTile'
 import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
 import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
-import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, TaskRecord } from '@protocol'
+import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, ProjectAttachResult, TaskRecord } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { Fragment, useEffect, useState } from 'react'
 import { ConfirmCard } from '@/components/ConfirmCard'
@@ -136,7 +136,8 @@ function ReportField({ r, f }: { r: OpsRow; f: CardFacts }) {
 
 /** A board row whole: the card's every field, its questions answered in place, and its verbs. */
 function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonly ConfirmRequest[]; past: number | null; now: number; cx: InspectorCx }) {
-  const { busy, act, on } = useOpsAct()
+  const { busy, act, post, settle, on } = useOpsAct()
+  const say = useOpsUi((x) => x.say)
   const runEntry = useRunEntry()
   const [sheet, setSheet] = useState<'rehome' | 'reschedule' | null>(null)
   const f = cardFacts(r, past ?? now)
@@ -194,9 +195,9 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {r.sessionId && <ActBtn verb="join" on={on} tone="live" onClick={() => cx.onJoin(r.sessionId!)} title={ended ? 'i: write to the conversation that started it, about it' : 'i: talk to it in the Join pane'}>{r.kind === 'task' ? (ended ? 'i · Follow up' : 'i · Message it') : 'i · Join'}</ActBtn>}
         {again && <ActBtn verb="run_again" on={on} tone="live" busy={busy === `${r.id}:again`} onClick={() => act('run_again', `${r.id}:again`, 'task.start', again, `Run “${f.title}” again? A new task starts from the same brief, with a budget of its own.`)} title="a new task from the same brief">Run again…</ActBtn>}
         {r.kind === 'task' && r.sessionId && !ended && projects.length > 0 && (
-          <select aria-label="move it to a project" disabled={!on('attach') || !filed} title={filed && `its own new work goes to: ${projectWords(filed.project).name}`} value="" onChange={(e) => { if (e.target.value && filed) void act('attach', `${r.id}:attach`, 'project.attach', fileCall(filed, e.target.value)) }}
+          <select aria-label="File its new work under a project" disabled={!on('attach') || !filed} title={filed && `its own new work goes to: ${projectWords(filed.project).name}`} value="" onChange={(e) => { if (e.target.value && filed) void post<ProjectAttachResult>('attach', 'project.attach', fileCall(filed, e.target.value)).then((a) => say(a.said), (x: Error) => say(x.message)).finally(settle) }}
             className="max-w-full rounded-md bg-white/5 px-1.5 py-1 text-[11.5px] text-ink-dim ring-1 ring-line">
-            <option value="">Move to a project…</option>
+            <option value="">File its new work under…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
         )}

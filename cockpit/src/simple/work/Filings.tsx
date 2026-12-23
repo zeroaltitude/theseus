@@ -29,7 +29,7 @@ export function Filings({ now }: { now: number }) {
               <ChevronRight size={13} aria-hidden className="wk-chev" />
               <span className="min-w-0 flex-1">
                 <span className="wk-filing-t">{a.title}</span>
-                <span className="wk-filing-s">{a.project ? <>in {name}{note && ` (${note})`}</> : 'in no project'} · {a.place} · {ago(a.last_active_ms, now)}</span>
+                <span className="wk-filing-s">{a.project ? <>in {name}{note && ` (${note})`}</> : 'in no project'}{a.place !== a.title && ` · ${a.place}`} · {ago(a.last_active_ms, now)}</span>
               </span>
             </button>
             {on && <Filing a={a} className="wk-filing-c" />}

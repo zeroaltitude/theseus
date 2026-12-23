@@ -55,10 +55,39 @@ fn attached(tasks: &[TaskRecord], id: &str) -> AttachedProject {
     }
 }
 
+/// The project `name` means: an open one, by its id, the end of it, or its title. One that has ended is told so by its
+/// title too, and not as unknown.
+fn chosen(tasks: &[TaskRecord], name: &str) -> Result<String, RpcFailure> {
+    let e = match super::project_items::project_by(tasks, name) {
+        Ok(p) => return Ok(p.id.clone()),
+        Err(e) => e,
+    };
+    let want = name.trim().to_lowercase();
+    let ended = (tasks.iter())
+        .find(|t| crate::project::is_project(t) && t.title.trim().to_lowercase() == want);
+    Err(match ended {
+        Some(t) => closed(&attached(tasks, &t.id)),
+        None if e.code == error_code::NOT_FOUND => RpcFailure::new(
+            error_code::NOT_FOUND,
+            format!("no open project is named `{}`", name.trim()),
+        ),
+        None => e,
+    })
+}
+
+fn closed(p: &AttachedProject) -> RpcFailure {
+    refused(format!(
+        "The project {} takes no more work: choose an open one.",
+        p.said()
+    ))
+}
+
 /// What a conversation is called: its label, its title, or the end of its id.
 fn called(r: &SessionRecord) -> String {
     let named = |s: &Option<String>| s.clone().filter(|s| !s.trim().is_empty());
-    named(&r.label)
+    // The Discord binding labels a place's session `discord DM @ana`.
+    let label = (r.label.as_deref()).map(|l| l.strip_prefix("discord ").unwrap_or(l).to_string());
+    named(&label)
         .or_else(|| named(&r.title))
         .unwrap_or_else(|| format!("…{}", crate::task::short(&r.session_id)))
 }
@@ -269,7 +298,7 @@ impl Core {
             None => None,
             Some(name) => {
                 let tasks = graph::all(&self.store)?;
-                Some(super::project_items::project_by(&tasks, &name)?.id.clone())
+                Some(chosen(&tasks, &name)?)
             }
         };
         let id = rec.session_id.as_str();
@@ -302,10 +331,7 @@ impl Core {
         let after = to.as_deref().map(|p| attached(&tasks, p));
         let same = r.project == to;
         if let Some(p) = after.as_ref().filter(|p| p.closed && !same) {
-            return Ok(Err(refused(format!(
-                "The project {} takes no more work: choose an open one.",
-                p.said()
-            ))));
+            return Ok(Err(closed(p)));
         }
         let mut now = self.attachment(&tasks, r);
         // Read here, under the lock its report's place changes under (`task_rehome`).

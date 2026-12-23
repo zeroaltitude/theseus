@@ -79,12 +79,12 @@ fn matching(all: Vec<(String, String)>, typed: &str) -> Vec<(String, String)> {
 
 /// A conversation as a choice: its name first, then where it is and its project.
 fn choice(a: &Filed) -> (String, String) {
-    let name = crate::render::clip(&a.title, 48);
-    let under = a
-        .project
-        .as_ref()
-        .map_or(String::new(), |p| format!(" · {}", p.said()));
-    (format!("{name} · {}{under}", a.place), a.session.clone())
+    let under = (a.project.as_ref()).map_or(String::new(), |p| format!(" · {}", p.said()));
+    let shown = Filed {
+        title: crate::render::clip(&a.title, 48),
+        ..a.clone()
+    };
+    (format!("{}{under}", shown.named()), a.session.clone())
 }
 
 /// A refusal as he reads it: the core's own reason, and that nothing changed.

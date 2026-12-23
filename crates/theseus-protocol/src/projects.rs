@@ -342,6 +342,14 @@ impl Filed {
         }
     }
 
+    /// Its name and where it is spoken in, said once when they are the same.
+    pub fn named(&self) -> String {
+        match self.place == self.title {
+            true => self.title.clone(),
+            false => format!("{} · {}", self.title, self.place),
+        }
+    }
+
     /// The `was` of a change made by someone who saw this.
     pub fn seen(&self) -> String {
         (self.project.as_ref()).map_or_else(|| NO_PROJECT.into(), |p| p.id.clone())
