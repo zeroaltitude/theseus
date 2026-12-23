@@ -6,7 +6,7 @@
 //! label was applied ("tagged", "filed", "categorized") and never names the
 //! component that judged.
 
-use crate::owner_note::{note, Kind};
+use crate::owner_note::{detailed, note, Kind};
 use crate::scrub::safe;
 
 /// A title as the notice quotes it: one line, cut at a word with an
@@ -53,7 +53,7 @@ pub(super) fn kind_word(kind: &str, name: &str) -> &'static str {
 }
 
 fn sure(confidence: f64) -> String {
-    format!("How sure it was: {:.0}%", confidence * 100.0)
+    format!("{:.0}% sure", confidence * 100.0)
 }
 
 /// The notice that an entry was added: `path` is the entry's whole name,
@@ -67,19 +67,13 @@ pub(crate) fn minted_text(
 ) -> String {
     let name = path.join(" › ");
     let word = kind_word(kind, path.last().map_or("", String::as_str));
-    note(
+    let said = note(
         Kind::Fyi,
-        "Theseus started keeping track of something new",
-        &format!(
-            "{}, this {word} came up and Theseus had no record of it:",
-            in_conversation(title)
-        ),
-        &format!(
-            "{name}\nIt added the {word} to the things it knows about. Conversations where it \
-             comes up will now share memory more readily.\n{}\nUndo: `theseus ontology undo {write}`",
-            sure(confidence)
-        ),
-    )
+        &format!("Theseus now keeps track of {name}"),
+        &format!("{}, this {word} came up and it had no record of it.", in_conversation(title)),
+        "Conversations where it comes up will share what they remember more readily.",
+    );
+    detailed(&said, &[&sure(confidence), &format!("`theseus ontology undo {write}`")])
 }
 
 /// The notice that the conversation was linked to an entry Theseus already
@@ -94,19 +88,13 @@ pub(crate) fn linked_text(
 ) -> String {
     let name = path.join(" › ");
     let word = kind_word(kind, path.last().map_or("", String::as_str));
-    note(
+    let said = note(
         Kind::Fyi,
-        "Theseus linked this conversation to something it knows",
-        &format!(
-            "{}, this {word} came up and Theseus already knows it:",
-            in_conversation(title)
-        ),
-        &format!(
-            "{name}\nIt linked this conversation to it. Conversations where it comes up share \
-             memory more readily.\n{}\nUndo: `theseus ontology undo {write}`",
-            sure(confidence)
-        ),
-    )
+        &format!("Theseus linked a conversation to {name}"),
+        &format!("{}, this {word} came up and Theseus knows it already.", in_conversation(title)),
+        "Conversations where it comes up share what they remember more readily.",
+    );
+    detailed(&said, &[&sure(confidence), &format!("`theseus ontology undo {write}`")])
 }
 
 /// What a question is about.
@@ -171,12 +159,8 @@ pub(crate) fn ask_text(a: &Asked<'_>) -> String {
         } else {
             "links"
         };
-        format!("\n`{h}` {verb} it.")
+        format!("`{h}` {verb} it")
     });
-    note(
-        Kind::Decision,
-        title,
-        &trigger,
-        &format!("{body}\n{}{answer}", sure(a.confidence)),
-    )
+    let said = note(Kind::Decision, title, &trigger, &body);
+    detailed(&said, &[&sure(a.confidence), &answer])
 }

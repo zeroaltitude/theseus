@@ -461,14 +461,14 @@ async fn the_self_watchs_note_goes_to_the_notify_thread_and_to_the_dm_with_none_
 
 /// A background rule's notice, as the core stages it, with `detail` for the test to find.
 fn rule_body(rule: theseus_core::rule_notice::Rule, detail: &str) -> serde_json::Value {
-    use theseus_core::rule_notice::{body_of, Notice, Outcome};
+    use theseus_core::rule_notice::{body_of, Notice};
     body_of(&Notice {
         rule,
-        outcome: Outcome::Stopped,
         limit_usd: 3.0,
-        figure_usd: 3.1,
+        spent_usd: 3.1,
         scope: "today",
-        detail,
+        ids: detail,
+        ..Notice::default()
     })
 }
 
@@ -530,7 +530,7 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
         landed(&r, ANA_DM, text).await;
         assert!(!carries(&r, NOTIFY, text), "{text:?} stays in the DM");
     }
-    assert!(carries(&r, NOTIFY, "Rule D18 stopped route-bench replay"));
+    assert!(carries(&r, NOTIFY, "Theseus stopped trying cheaper models on past work for today"));
     assert_eq!(notes(&r, NOTIFY), moved.len());
     assert_eq!(notes(&r, ANA_DM), kept.len());
     r.stop();

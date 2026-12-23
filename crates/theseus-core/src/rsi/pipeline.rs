@@ -393,22 +393,21 @@ impl Write {
 /// and the command back. Nothing waits for an answer.
 pub(crate) fn rejected_twice_text(e: &Entry) -> String {
     use crate::owner_note::{note, Kind};
-    let mut body = format!("Two independent reviews rejected {}:\n", e.title);
+    let mut body = String::new();
     let cuts = crate::scrub::Cuts::live();
     for (i, f) in e.findings.iter().enumerate() {
         let (f, _) = crate::scrub::safe::head_with(&cuts, f, 300);
         body.push_str(&format!("- review {}: {f}\n", i + 1));
     }
-    body.push_str(&format!(
-        "It left the pipeline (item {}); nothing waits for you. Bring it back with `{}`.",
-        e.item,
-        theseus_protocol::rsi::retry_command(&e.item)
-    ));
-    note(
+    let said = note(
         Kind::Fyi,
-        "Self-improvement: an item was dropped after two rejections",
-        "the pipeline's reviews",
+        &format!("Theseus gave up on a change of its own: {}", e.title),
+        "Two reviews turned it down, so nothing was changed. Nothing waits for you.",
         &body,
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[&format!("to try it again: `{}`", theseus_protocol::rsi::retry_command(&e.item))],
     )
 }
 

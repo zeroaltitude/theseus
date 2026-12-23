@@ -1032,21 +1032,26 @@ fn held_back(
     // (theseus-3i6d1): D15 for a project's review, D14 for any other routine;
     // the figure is what the month holds spent plus this run's carve.
     let month_usd = micros_to_usd(spec.month_micros);
-    env.outbox.notify_rule(
-        None,
+    // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
+    let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
+    let rule_tells = |n: crate::rule_notice::Notice<'_>| {
+        if !at_home {
+            env.outbox.notify_rule(None, n);
+        }
+    };
+    rule_tells(
         crate::rule_notice::Notice {
             rule: match spec.title.starts_with("Review: ") {
                 true => crate::rule_notice::Rule::D15,
                 false => crate::rule_notice::Rule::D14,
             },
-            outcome: crate::rule_notice::Outcome::Skipped,
             limit_usd: month_usd,
-            figure_usd: month_usd - micros_to_usd(avail) + micros_to_usd(want),
+            spent_usd: month_usd - micros_to_usd(avail),
+            next_usd: micros_to_usd(want),
             scope: &format!("{}:{}", spec.session_id, spec.month),
-            detail: &format!(
-                "{}: this run is skipped; runs go on when the month turns.",
-                spec.title
-            ),
+            name: &spec.title,
+            ids: &format!("routine {}", short(&spec.session_id)),
+            ..crate::rule_notice::Notice::default()
         },
     );
     let post = env.target.clone().filter(|_| tell).map(|target| Post {
@@ -1064,12 +1069,13 @@ fn held_back(
 
 /// A routine's month spent (theseus-x8b9k).
 pub(crate) fn month_spent_text(title: &str, month_usd: f64, id: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
-        &format!("{title}: runs are skipped until the 1st"),
-        &format!("this routine's own month budget of ${month_usd:.2} (the figure it was given, not a system cap) is spent"),
-        &format!("Raise it with `theseus routine update {id} --month <usd>`."),
-    )
+        &format!("{title} does not run again until the 1st"),
+        &format!("All of its own ${month_usd:.2} a month is spent. To have it run sooner, give it more a month."),
+        "",
+    );
+    crate::owner_note::detailed(&said, &[&format!("`theseus routine update {id} --month <usd>`")])
 }
 
 /// The run: its task's session, brief, binding and mark, and the routine's record.

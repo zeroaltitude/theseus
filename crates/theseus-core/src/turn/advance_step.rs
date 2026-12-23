@@ -116,7 +116,7 @@ impl TurnRunner {
             return Ok(());
         }
         let text = repeat_step::words(
-            &Self::who_repeated(t),
+            &Self::who(t),
             t.repeats.most(),
             &repeat_step::what(uses),
             &budget_step::stop_how(t.tc.session_id),
@@ -125,12 +125,6 @@ impl TurnRunner {
         Ok(())
     }
 
-    fn who_repeated(t: &Turn<'_>) -> String {
-        match t.tc.task {
-            Some(_) => format!("Task {}", crate::task::short(t.tc.session_id)),
-            None => "This session".to_string(),
-        }
-    }
 }
 
 #[cfg(test)]

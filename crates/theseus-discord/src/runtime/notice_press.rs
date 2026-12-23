@@ -64,6 +64,8 @@ impl Shared {
             self.ask_again_press(i, q, who, discord).await;
         } else if let Some(q) = super::ask::parse_details(custom_id) {
             self.ask_details(i, &q, discord).await;
+        } else if let Some(press) = super::failed_task::parse(custom_id) {
+            self.failed_task_press(i, press, discord).await;
         } else {
             return false;
         }

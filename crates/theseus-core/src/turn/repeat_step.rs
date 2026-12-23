@@ -201,11 +201,10 @@ fn signature(uses: &[ToolUse]) -> String {
 /// What the owner is told when a turn ends on a repeat. `n` is how many times
 /// the loop repeated, and `what` names the tools it asked for.
 pub fn words(who: &str, n: u32, what: &str, stop_how: &str) -> String {
-    format!(
-        "{who} asked for the same work {n} times in this turn ({what}) and got no further, so the \
-         turn ended rather than going on. Nothing was lost: the calls that ran, ran, and the ones \
-         that were held were held. {OVERRIDE} To stop any work still running: {stop_how}."
-    )
+    let said = format!(
+        "⏹️ {who} stopped: it asked for the same thing {n} times and got no further. What had run is kept. {OVERRIDE}"
+    );
+    crate::owner_note::detailed(&said, &[&format!("it asked for {what}"), stop_how])
 }
 
 /// How the owner lifts the hold the repeat was spent against. The owner
@@ -222,8 +221,7 @@ pub fn words(who: &str, n: u32, what: &str, stop_how: &str) -> String {
 /// nothing is waiting on an answer. A row that wants to name the two routes
 /// here replaces exactly this constant.
 pub const OVERRIDE: &str =
-    "If the work should go ahead as it was first proposed, say so in your next message: a repeat \
-     ends the turn and asks nothing, so nothing is waiting on an answer.";
+    "To have it go ahead as it first proposed, say so in your next message; nothing waits for an answer.";
 
 /// The tools a repeated loop asked for, worded for the notice: each distinct
 /// tool name once, in order, at most four with the rest counted.

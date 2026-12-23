@@ -71,14 +71,12 @@ impl TurnRunner {
 
 /// What a person is told when the retry of their failed turn found nothing to
 /// do: why, and what they can do.
-fn nothing_to_retry(stop_reason: &str, failing: &crate::session::Failing) -> String {
+pub(crate) fn nothing_to_retry(stop_reason: &str, failing: &crate::session::Failing) -> String {
     let why = if stop_reason == "awaiting_confirm" {
-        "a call of the turn is waiting for your approval: answer its card, or stop it"
+        "one step waits for your approval: answer its card, or stop it"
     } else {
-        "everything you sent has been answered, so there is no message left for me to read"
+        "everything you sent has been answered"
     };
-    format!(
-        "Nothing to retry: {why} (the turn failed with {}). Send a message to go on.",
-        failing.class
-    )
+    let said = format!("There was nothing to try again: {why}. Send a message to go on.");
+    crate::owner_note::detailed(&said, &[&format!("the turn had failed: {}", failing.class)])
 }

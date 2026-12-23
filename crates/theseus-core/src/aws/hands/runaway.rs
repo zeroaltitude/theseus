@@ -122,31 +122,28 @@ fn turns(r: &Runaway) -> String {
 
 /// Entering, as the notice and the narrative say it.
 pub(crate) fn entered(r: &Runaway) -> String {
-    crate::owner_note::note(
+    let usd = |m| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
+        "New AWS work is refused: it was costing far more than it should",
         &format!(
-            "AWS runaway mode on account {}: new AWS actions are refused",
-            r.account
-        ),
-        &format!(
-            "{} reserved and spent {}, {} × its {} line ({})",
-            crate::narrative::dollars(r.micros),
+            "{} is spent or set aside {}, {} times the {} you set for it.",
+            usd(r.micros),
             period(r),
             r.factor,
-            crate::narrative::dollars(r.line_micros),
-            match r.line {
-                Line::Hour => "hourly_alert_usd",
-                Line::Day => "daily_budget_usd",
-            },
+            usd(r.line_micros),
         ),
         &format!(
-            "New AWS actions that reserve are refused until {}; running hands finish, and cancels, \
-             lists and status reads still run. To change it, raise {} under [aws.accounts.{}] and \
-             restart.",
+            "It opens again by itself at {}. What runs there finishes, and you can still list and cancel it.",
             turns(r),
-            keys(r),
-            r.account,
         ),
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("account {}", r.account),
+            &format!("raise `{}` under `[aws.accounts.{}]` and restart to change it", keys(r), r.account),
+        ],
     )
 }
 

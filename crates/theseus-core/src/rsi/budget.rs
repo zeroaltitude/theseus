@@ -274,22 +274,20 @@ impl Budget {
     /// The owner is told of a first stop (theseus-3i6d1, D2 and D3).
     fn told_stopped(&self, line: Line, scope: String, stopped: &Stopped) {
         let Some(o) = &self.outbox else { return };
-        let (rule, what) = match line {
-            Line::Branch => (crate::rule_notice::Rule::D2, "the branch"),
-            _ => (crate::rule_notice::Rule::D3, "self-improvement"),
+        let rule = match line {
+            Line::Branch => crate::rule_notice::Rule::D2,
+            _ => crate::rule_notice::Rule::D3,
         };
-        let figure = stopped.spent_usd + stopped.asked_usd;
-        let outcome = crate::rule_notice::Outcome::Stopped;
-        let detail = format!("{what} stops: {stopped}");
         o.notify_rule(
             None,
             crate::rule_notice::Notice {
                 rule,
-                outcome,
                 limit_usd: stopped.line_usd,
-                figure_usd: figure,
+                spent_usd: stopped.spent_usd,
+                next_usd: stopped.asked_usd,
                 scope: &scope,
-                detail: &detail,
+                name: &scope,
+                ..crate::rule_notice::Notice::default()
             },
         );
     }

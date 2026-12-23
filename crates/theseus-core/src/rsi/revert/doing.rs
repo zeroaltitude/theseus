@@ -414,20 +414,21 @@ fn short(c: &str) -> &str {
 
 /// The card for a revert that stopped (theseus-x8b9k).
 pub(crate) fn held_text(j: &Joined, phase: &str, why: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         &format!(
-            "Theseus could not revert its change {}: revert it by hand",
-            short(&j.merge)
+            "Theseus could not take back its change {}",
+            crate::owner_note::change_called(&j.branch)
         ),
-        &format!(
-            "its revert of self branch {} ({}) stopped at the {phase}: {why}",
-            j.branch, j.item
-        ),
-        &format!(
-            "The change is still on main. Revert it by hand when you agree: `git revert -m 1 {}`.",
-            j.merge
-        ),
+        &format!("The change is still in. Taking it back stopped at the {phase}: {why}."),
+        "If you agree that it should go, take it out by hand.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("`git revert -m 1 {}`", j.merge),
+            &format!("branch {}, item {}", j.branch, j.item),
+        ],
     )
 }
 
@@ -441,48 +442,53 @@ pub(crate) fn reverted_text(
     tested: u32,
     install: bool,
 ) -> String {
-    let body = format!(
-        "Self branch {branch} ({item}), joined as {m}, is undone as {r}.\nEvidence: {detail}. \
-         {bisect}\nThe revert passed main's gate and is signed and pushed{installed}.\nTo put the \
-         change back, revert the revert: `git revert {r}`.",
-        branch = j.branch,
-        item = j.item,
-        m = short(&j.merge),
-        r = short(revert),
-        bisect = if tested > 0 {
-            format!("Found by testing {tested} commits of main.")
-        } else {
-            "Attributed by time: no outer-loop commit came between.".into()
-        },
-        installed = if install {
-            ", and the install is under way"
-        } else {
-            ""
+    let found = match tested {
+        0 => "by time: nothing else came between".to_string(),
+        n => format!("by testing {}", crate::narrative::count(u64::from(n), "commit", "commits")),
+    };
+    // An FYI: the loop's own act, on its own signal, asking nothing (issue 100).
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Fyi,
+        &format!(
+            "Theseus took back its own change {}",
+            crate::owner_note::change_called(&j.branch)
+        ),
+        &format!("Within {window} hours of it something went wrong: {detail}."),
+        match install {
+            true => "It is undone, tested and joined, and is being installed now. Nothing waits for you.",
+            false => "It is undone, tested and joined. Nothing waits for you.",
         },
     );
-    // An FYI: the loop's own act, on its own signal, asking nothing (issue 100).
-    crate::owner_note::note(
-        crate::owner_note::Kind::Fyi,
-        "Theseus reverted its own change",
-        &format!("the {signal} signal turned red within {window} h of the join"),
-        &body,
+    let (m, r) = (short(&j.merge), short(revert));
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("the {signal} signal, found {found}"),
+            &format!("branch {}, item {}, joined as {m}, undone as {r}", j.branch, j.item),
+            &format!("to put it back: `git revert {r}`"),
+        ],
     )
 }
 
 /// The notice of the owner's veto, done.
 pub(crate) fn vetoed_text(j: &Joined, revert: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Your veto of self branch {} is done", j.branch),
         &format!(
-            "you vetoed it ({}); it was joined as {}",
+            "As you said, Theseus's change {} is taken back",
+            crate::owner_note::change_called(&j.branch)
+        ),
+        "It is out again, and Theseus will not try it a second time.",
+        "",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[&format!(
+            "branch {}, item {}, joined as {}, undone as {}",
+            j.branch,
             j.item,
-            short(&j.merge)
-        ),
-        &format!(
-            "Reverted as {}, signed and pushed to main. Its backlog item is dropped and will not \
-             be filed again.",
+            short(&j.merge),
             short(revert)
-        ),
+        )],
     )
 }

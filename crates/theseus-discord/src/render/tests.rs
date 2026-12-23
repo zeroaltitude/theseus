@@ -1260,7 +1260,7 @@ fn a_call_that_never_ran_and_a_failed_turn_say_so() {
     }
     assert_eq!(
         failed("overloaded", "try later", None, 1),
-        "⚠️ **Turn failed** (overloaded): try later"
+        "⚠️ **Turn failed**: try later\n-# overloaded"
     );
     // A run of failures says what follows (theseus-ljr).
     assert!(failed("overloaded", "try later", Some("backoff"), 1)

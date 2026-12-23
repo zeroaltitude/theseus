@@ -217,22 +217,28 @@ impl TurnRunner {
 
 /// The note: a soul over its cap is still carried whole.
 pub(crate) fn over_cap_text(name: &str, path: &str, tokens: u64, cap: u64) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
-        &format!("Persona {name}'s soul is over its cap"),
-        &format!("the compile carried {path}: {tokens} tokens, the cap is {cap}"),
-        "It is carried whole and sits in every DM's cached persona layer. Trim it to the cap: \
-         a persona is one small file.",
+        &format!("{name}'s description is too long"),
+        &format!(
+            "It is about {} times as long as it should be. It is still used whole, and every message pays for its length.",
+            (tokens as f64 / cap.max(1) as f64 * 10.0).round() / 10.0
+        ),
+        "Shorten the file, or ask Theseus to.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[path, &format!("{tokens} tokens of {cap}, `[context] persona_max_tokens`")],
     )
 }
 
 /// A persona's unreadable file, said to the owner (theseus-x8b9k).
 pub(crate) fn missing_text(persona: &str, path: &str, error: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
-        &format!("Persona {persona}'s file cannot be read"),
-        &format!("the compile met {path} unreadable: {error}"),
-        "A request whose persona has no readable file compiles on the built-in default; its \
-         section says the file is missing.",
-    )
+        &format!("Theseus cannot read who {persona} is"),
+        "The file that describes this persona cannot be read, so Theseus answers there as itself until it can.",
+        "Put the file back, or make it readable.",
+    );
+    crate::owner_note::detailed(&said, &[path, error])
 }

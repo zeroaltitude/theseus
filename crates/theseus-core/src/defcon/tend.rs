@@ -1131,30 +1131,32 @@ fn dm_body(s: &State, from: u8, to: u8, now: u64) -> Value {
         .take(8)
         .map(|x| {
             format!(
-                "- {} {}: {} (`{}`, {})",
-                if x.hard { "hard" } else { "soft" },
-                x.kind,
+                "- {}, at {}{}",
                 words::risk(x.kind),
-                x.row,
-                crate::push::hm(x.at_ms)
+                crate::push::hm(x.at_ms),
+                if x.hard { " (a sure sign)" } else { "" },
             )
         })
         .collect();
     if open.len() > 8 {
-        list.push(format!("- and {} more (`theseus defcon`)", open.len() - 8));
+        list.push(format!("- and {} more", open.len() - 8));
     }
     let meaning = words::meaning(to, s.reading, s.concern.as_deref(), &open);
     let hard = open.iter().any(|x| x.hard);
     let mut body = format!("{meaning}\n{}", list.join("\n"));
-    body.push_str("\nThis is a notice: nothing is closed by it.");
+    body.push_str("\nThis only tells you: nothing is closed by it.");
     if hard {
-        body.push_str("\n**Acknowledge** clears the display once you have looked; it locks and unlocks nothing (or `theseus defcon ack`).");
+        body.push_str("\nPress **Acknowledge** once you have looked: it clears this, and locks and unlocks nothing.");
     }
-    let title = format!("DEFCON {to} ({})", name(to));
-    let trigger = format!("worse than DEFCON {from} ({})", name(from));
+    let title = format!("Theseus sees more to worry about: DEFCON {to} ({})", name(to));
+    let trigger = format!("It was DEFCON {from} ({}).", name(from));
+    let rows: Vec<String> = (open.iter().rev().take(8))
+        .map(|x| format!("{} `{}`", x.kind, x.row))
+        .collect();
+    let text = crate::owner_note::note(crate::owner_note::Kind::Alert, &title, &trigger, &body);
     json!({
         "kind": "defcon",
-        "text": crate::owner_note::note(crate::owner_note::Kind::Alert, &title, &trigger, &body),
+        "text": crate::owner_note::detailed(&text, &["`theseus defcon`, `theseus defcon ack`", &rows.join(", ")]),
         "level": to,
         "hard": hard,
         "card_ms": now,

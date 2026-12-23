@@ -145,13 +145,21 @@ fn change(branch: &str, item: &str) -> String {
     }
 }
 
+/// The change by its name, as a title's first words.
+fn called(branch: &str) -> String {
+    match branch.is_empty() {
+        true => "Taking a change back".to_string(),
+        false => format!("Theseus's change {}", owner_note::change_called(branch)),
+    }
+}
+
 /// How to take a join back out of main: a join's own `self revert`. A revert has no such word (it
 /// would revert the revert), so it has none.
 fn undo(branch: &str, merge: &str) -> String {
     if branch.is_empty() {
         String::new()
     } else {
-        format!(" To take the change back out of main instead: `theseus self revert {merge}`")
+        format!("to take it back instead: `theseus self revert {merge}`")
     }
 }
 
@@ -163,52 +171,43 @@ pub(crate) fn not_installed_notice(
     merge: &str,
     n: &NotInstalled,
 ) -> String {
-    let what = change(branch, item);
-    let body = format!(
-        "{what} as {m}, and it is not installed: {why}. So Theseus copied nothing \
-         and restarted nothing; the service is still running the build from before it, and the \
-         command-line programs are unchanged too.\nThe new programs are built and waiting in \
-         {target}/release.\nThe one step that installs them, which needs the administrator's \
-         rights:\n`{step}`\nTheseus says so when the service is running this build.{undo}",
-        m = short(merge),
-        why = n.why,
-        target = n.target.display(),
-        step = n.step,
-        undo = undo(branch, merge),
-    );
-    owner_note::note(
+    let note = owner_note::note(
         Kind::Action,
-        "A change on main is not installed",
-        &format!("{what} as {} and is not running", short(merge)),
-        &body,
+        &format!("{} is done, but not installed", called(branch)),
+        &format!("{}. Theseus still runs the build from before it, and nothing was restarted.", owner_note::sentence(&n.why)),
+        "It is built and waits for one step that needs the administrator's rights; the command is below. Theseus says so when it \
+         runs.",
+    );
+    owner_note::detailed(
+        &note,
+        &[
+            &format!("`{}`", n.step),
+            &format!("built in {}/release", n.target.display()),
+            &format!("{} as {}", change(branch, item), short(merge)),
+            &undo(branch, merge),
+        ],
     )
 }
 
 /// The owner's notice for an install whose service came back on another build.
 pub(crate) fn mismatch_notice(branch: &str, merge: &str, running: Option<&str>) -> String {
-    let what = change(branch, "");
     let now = running.map_or_else(
-        || "a build that does not name its commit, so Theseus cannot tell which".to_string(),
-        |r| format!("the build {}", short(r)),
+        || "a build that does not say which it is".to_string(),
+        |r| format!("build {}", short(r)),
     );
-    let body = format!(
-        "{what} as {m}. Theseus copied its build in and restarted the service, but \
-         the service came back running {now}, not {m}. So the change is joined and is not what \
-         runs. Nothing else was changed.\nTo see what the service starts: `systemctl --user cat \
-         theseusd.service` (its ExecStart line); the build it is running is in `theseus health`.\
-         {undo}",
-        m = short(merge),
-        undo = undo(branch, merge),
-    );
-    owner_note::note(
+    let note = owner_note::note(
         Kind::Alert,
-        "An install did not take",
-        &format!(
-            "the service restarted on {} instead of {}",
-            running.map_or("a build with no commit", short),
-            short(merge)
-        ),
-        &body,
+        &format!("{} was installed, and Theseus came back without it", called(branch)),
+        &format!("After the restart Theseus runs {now}, not the new build. Nothing else was changed."),
+        "Something else decides which build the service starts: look there, or ask Theseus to.",
+    );
+    owner_note::detailed(
+        &note,
+        &[
+            &format!("{} as {}", change(branch, ""), short(merge)),
+            "`systemctl --user cat theseusd.service`, its ExecStart line",
+            &undo(branch, merge),
+        ],
     )
 }
 

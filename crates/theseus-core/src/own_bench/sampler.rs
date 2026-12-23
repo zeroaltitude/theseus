@@ -185,11 +185,10 @@ impl Core {
                         None,
                         crate::rule_notice::Notice {
                             rule: crate::rule_notice::Rule::D18,
-                            outcome: crate::rule_notice::Outcome::Stopped,
                             limit_usd: out.cap_usd,
-                            figure_usd: theseus_kernel::micros_to_usd(spent),
+                            spent_usd: theseus_kernel::micros_to_usd(spent),
                             scope: &crate::rule_notice::today(),
-                            detail: "The route-bench replay stops for the day.",
+                            ..crate::rule_notice::Notice::default()
                         },
                     );
                     out.stopped = Some(format!(

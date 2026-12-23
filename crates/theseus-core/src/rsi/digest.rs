@@ -191,7 +191,7 @@ pub fn capped(text: &str) -> String {
 pub fn week_post(d: &SelfDigestResult) -> String {
     let rest = d.text.split_once('\n').map_or("", |(_, r)| r);
     let trigger = format!(
-        "the weekly self digest, {} to {}",
+        "From {} to {}.",
         date(d.since_ms),
         date(d.until_ms)
     );

@@ -401,6 +401,7 @@ impl Shared {
             return Ok(false);
         }
         let p = TaskRetryParams {
+            limit_usd: None,
             execution_id: v.id.clone(),
             note: None,
             discord: Some(discord.clone()),

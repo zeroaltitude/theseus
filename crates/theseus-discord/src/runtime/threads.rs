@@ -718,17 +718,22 @@ impl Shared {
                     self.replies.tasks().expect(format!("note:{post}"), &v.id);
                 }
                 // One quiet line in the channel (or the DM), linking it.
-                let line = format!("🧵 <#{thread}> · {}", clip(&v.title));
+                let line = format!("🧵 {} · <#{thread}>", clip(&v.title));
                 let at = self.task_posts.home.instead_of(self, &p.target);
-                self.say_to(at.as_deref().unwrap_or(&p.target), line, &p.session);
+                // One the owner started to tell nobody has its row on the board, and no line (issue 163).
+                let quiet = (v.session_id.as_deref())
+                    .is_some_and(|s| theseus_core::task::is_board_only(&self.core.store, s));
+                if !quiet {
+                    self.say_to(at.as_deref().unwrap_or(&p.target), line, &p.session);
+                }
                 // The DM's pointer went to the home: the DM, where the task
                 // was asked for, says it started, in one quiet line
                 // (theseus-h68q6: a notified start is seen where it began).
-                if at.is_some() {
+                if at.is_some() && !quiet {
                     let started = format!(
-                        "🔔 started task `{}` · {} · <#{thread}>",
-                        board_v2::short(&v.id),
-                        clip(&v.title)
+                        "🔔 **{}** has started · <#{thread}> · `…{}`",
+                        clip(&v.title),
+                        board_v2::short(&v.id)
                     );
                     self.say_to(&p.target, started, &p.session);
                 }

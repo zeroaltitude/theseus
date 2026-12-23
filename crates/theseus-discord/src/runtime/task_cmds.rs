@@ -683,6 +683,7 @@ impl Place {
             .call::<_, theseus_protocol::TaskRetryResult>(
                 theseus_protocol::method::TASK_RETRY,
                 theseus_protocol::TaskRetryParams {
+                    limit_usd: None,
                     execution_id: task.to_string(),
                     note: None,
                     discord: origin(i),

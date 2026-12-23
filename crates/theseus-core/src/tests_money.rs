@@ -366,7 +366,7 @@ async fn a_notifying_session_stops_at_ten_times_its_limit() {
     assert_eq!(failed.class, "spend_hard_stop");
     let words = format!("{err:#}");
     assert!(
-        words.contains("hard stop, 10 times its $0.50 limit ($5)")
+        words.contains("at most 10 times its $0.50 limit ($5)")
             && words.contains("spend_limit_hard_multiple")
             && words.contains("the call was not made"),
         "{words}"
@@ -403,7 +403,7 @@ async fn a_notifying_session_stops_at_ten_times_its_limit() {
     assert_eq!(multiples, (1..=(spent / 500_000)).collect::<Vec<_>>());
     let notices = r.notices();
     assert!(
-        notices[0].contains("At 10 times the limit, $5, its calls stop"),
+        notices[0].contains("it stops by itself at $5.00"),
         "{}",
         notices[0]
     );
@@ -442,11 +442,11 @@ async fn the_hard_stop_tells_the_owner_with_the_rule_and_the_figure() {
                 .unwrap_or("")
                 .to_string()
         })
-        .filter(|t| t.contains("Rule A4"))
+        .filter(|t| t.lines().last().is_some_and(|l| l.contains("rule A4")))
         .collect();
     assert_eq!(told.len(), 1, "one notice, naming the rule: {told:?}");
     assert!(
-        told[0].contains("$5.00") && told[0].contains("spend_limit_hard_multiple"),
+        told[0].contains("$5") && told[0].contains("spend_limit_hard_multiple"),
         "{}",
         told[0]
     );

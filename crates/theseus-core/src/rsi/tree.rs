@@ -1228,16 +1228,20 @@ fn wait_notice(slug: &str, waited: Duration, rule_log: &str) -> String {
         Some(r) => format!("main's may-build rule says: {r}"),
         None => "main's may-build rule gave no reason".to_string(),
     };
-    crate::owner_note::note(
+    let text = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "A self build is waiting for the machine",
-        &format!("{slug} has waited {} minutes", waited.as_secs() / 60),
-        &format!("{said}. The item stays alive and builds when the rule says yes."),
-    )
+        &format!("{} waits for the machine to be free", crate::owner_note::change_called(slug)),
+        &format!(
+            "Theseus wants to build this change of its own and has waited {} minutes. It builds by itself when there is room.",
+            waited.as_secs() / 60
+        ),
+        "",
+    );
+    crate::owner_note::detailed(&text, &[&said])
 }
 
 #[cfg(test)]
-pub(super) fn wait_notice_for_test(slug: &str, log: &str) -> String {
+pub(crate) fn wait_notice_for_test(slug: &str, log: &str) -> String {
     wait_notice(slug, Duration::from_secs(1800), log)
 }
 

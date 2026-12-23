@@ -122,11 +122,10 @@ impl Core {
                 why,
                 json!({"step": step}),
             );
-            self.root_tell(format!(
-                "The change Theseus joined ({what}, {c8}) is not what the service runs: Theseus did not install it, \
-                 because {why}. {by_hand}",
-                c8 = short(merge),
-                by_hand = hand_words(step.as_deref()),
+            self.root_tell(super::not_in(
+                what,
+                &format!("Theseus may not install it itself: {why}."),
+                &[&hand_words(step.as_deref()), &format!("commit {}", short(merge))],
             ));
             return true;
         }
@@ -152,9 +151,10 @@ impl Core {
                     &why,
                     Value::Null,
                 );
-                self.root_tell(format!(
-                    "Theseus joined a change to main ({what}, {c8}) but could not build it for the install: {why}",
-                    c8 = short(merge)
+                self.root_tell(super::not_in(
+                    what,
+                    "It could not be built for the install.",
+                    &[&why, &format!("commit {}", short(merge))],
                 ));
                 return true;
             }
@@ -204,12 +204,15 @@ impl Core {
             Value::Null,
         );
         if mode.asks() {
-            self.root_tell(format!(
-                "Theseus joined a change to main ({what}, {c8}). This machine runs a root-owned build, and the \
-                 helper that would let Theseus install it itself is not installed ({why}), so it is not \
-                 installed. To install it by hand: docs/setup.md, \"A root-owned install\". To let Theseus do \
-                 it, the administrator runs scripts/root-install.sh once (docs/root-install.md).",
-                c8 = short(merge)
+            self.root_tell(super::not_in(
+                what,
+                "This machine lets only its administrator change what Theseus runs, and the helper that would let Theseus do it \
+                 is not set up. Set it up once, or install this one by hand.",
+                &[
+                    why,
+                    "by hand: docs/setup.md, \"A root-owned install\"; the helper: scripts/root-install.sh, docs/root-install.md",
+                    &format!("commit {}", short(merge)),
+                ],
             ));
         }
     }
@@ -223,12 +226,15 @@ impl Core {
             "",
             Value::Null,
         );
-        self.root_tell(format!(
-            "Theseus joined a change to main ({what}, {c8}) and would install it with the administrator's helper, \
-             which needs your second proof, and no authenticator app is paired yet, so it did not ask. To pair one, \
-             run `theseus owner proof enroll` in your own terminal. It is joined and not installed: the step is in \
-             docs/setup.md, \"A root-owned install\".",
-            c8 = short(merge)
+        self.root_tell(super::not_in(
+            what,
+            "Installing it asks for a code from your authenticator app, and none is paired yet. Pair one in your own terminal, \
+             and the next change asks you; this one is installed by hand.",
+            &[
+                "`theseus owner proof enroll`",
+                "by hand: docs/setup.md, \"A root-owned install\"",
+                &format!("commit {}", short(merge)),
+            ],
         ));
     }
 

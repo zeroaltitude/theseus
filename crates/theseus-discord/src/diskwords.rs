@@ -7,33 +7,46 @@ use serde_json::Value;
 /// `Free space under the state dir fell below the warning: 4,000 MB free of
 /// 100,000 MB (health warns below 5,120 MB). ...`
 pub(crate) fn disk_note(body: &Value) -> String {
-    use theseus_core::owner_note::{note, Kind};
-    let n = |k: &str| theseus_core::narrative::thousands(body[k].as_u64().unwrap_or(0));
-    let facts = format!(
-        "free space under the state dir: {} MB free of {} MB",
-        n("free_mb"),
-        n("total_mb")
+    use theseus_core::owner_note::{detailed, note, Kind};
+    let gb = |k: &str| {
+        let mb = body[k].as_u64().unwrap_or(0) as f64;
+        match mb {
+            m if m < 1024.0 => format!("{m:.0} MB"),
+            m if m < 10.0 * 1024.0 => format!("{:.1} GB", m / 1024.0),
+            m => format!("{:.0} GB", m / 1024.0),
+        }
+    };
+    let free = format!("{} of {} is free where Theseus keeps its records.", gb("free_mb"), gb("total_mb"));
+    let lines = format!(
+        "it warns below {} and stops below {} (`[server] disk_warn_mb`, `disk_floor_mb`)",
+        gb("warn_mb"),
+        gb("floor_mb")
     );
-    let warns = format!("{facts} (health warns below {} MB)", n("warn_mb"));
-    match body["state"].as_str() {
+    let said = match body["state"].as_str() {
         Some("below_floor") => note(
             Kind::Alert,
-            "The disk is below the floor: new jobs are refused",
-            &format!("{facts} (floor {} MB)", n("floor_mb")),
-            "Running jobs are stopped.",
+            "The disk is almost full, so Theseus runs nothing new",
+            &free,
+            "What was running has been stopped, so that nothing is lost. Make room and it goes on by itself.",
         ),
         Some("low") => match body["left"].as_str() {
             Some("below_floor") => note(
                 Kind::Fyi,
-                "The disk is back over the floor, but still low",
-                &warns,
-                "Jobs run again.",
+                "Theseus runs programs again, but the disk is still nearly full",
+                &free,
+                "",
             ),
             // An FYI: a warning that stops nothing (issue 100); below the floor stays an Alert.
-            _ => note(Kind::Fyi, "The disk is low", &warns, ""),
+            _ => note(
+                Kind::Fyi,
+                "The disk is getting full",
+                &free,
+                "Nothing is stopped yet.",
+            ),
         },
-        _ => note(Kind::Fyi, "The disk is back to normal", &facts, ""),
-    }
+        _ => note(Kind::Fyi, "The disk has room again", &free, ""),
+    };
+    detailed(&said, &[&lines])
 }
 
 #[cfg(test)]

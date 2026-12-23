@@ -59,11 +59,7 @@ pub(super) fn role_line(v: &WorkView, now_ms: u64) -> String {
         }
         s => (state(s), vec![clip(&v.attention.label, 90)]),
     };
-    // Something under a role may ask or work with the role itself a kind of its own.
-    let sign = match Kind::of(v) {
-        Some(k) if v.panel.is_some() => format!("{} ", k.emoji()),
-        _ => String::new(),
-    };
+    let sign = super::board_v2::kind_sign(v);
     format!(
         "{mark} {sign}**{}** · {}{}",
         panel::named(v).0,

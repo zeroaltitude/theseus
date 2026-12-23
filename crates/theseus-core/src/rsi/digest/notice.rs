@@ -217,6 +217,14 @@ fn set_aside(r: &LedgerRow) -> String {
     )
 }
 
+/// How often the loop was stopped in the night; nothing for never.
+fn stopped_words(halts: usize) -> String {
+    match halts {
+        0 => String::new(),
+        n => format!(", and was stopped {}", crate::narrative::count(n as u64, "time", "times")),
+    }
+}
+
 /// The notice, from the night's rows (oldest first) and what is waiting; none
 /// when there is nothing to say.
 pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
@@ -273,14 +281,15 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
     let halts = of("self.halted").count();
     let window = match last {
         0 => String::new(),
-        _ => format!("{}–{} · ", clock(first), clock(last)),
+        _ => format!(", {} to {}", clock(first), clock(last)),
     };
     let trigger = format!(
-        "the night of {} {} ({window}${:.2} of ${:.0} · {halts} halts)",
+        "The night of {} {}{window}. It spent ${:.2} of the ${:.0} a day it may{}.",
         months[(l.month.clamp(1, 12) - 1) as usize],
         l.day,
         n.spent_usd,
-        n.day_usd
+        n.day_usd,
+        stopped_words(halts)
     );
     let sections = [
         ("Fixed", fixed_lines),
@@ -300,7 +309,7 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
     } else {
         crate::owner_note::Kind::Action
     };
-    let title = format!("Self-improvement last night: {}", counts.join(", "));
+    let title = format!("What Theseus did to itself last night: {}", counts.join(", "));
     let mut out = crate::owner_note::head(kind, &title, &trigger) + "\n";
     for (title, lines) in sections {
         if !lines.is_empty() {

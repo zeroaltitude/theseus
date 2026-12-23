@@ -161,9 +161,8 @@ impl Core {
                 "routine_rescheduled",
                 "run returned to its schedule",
                 format!(
-                    "🔁 {title}: the run needed `{tool}` again, which is outside its grant, so \
-                     it stopped here and waits for its next scheduled time. Add `{tool}` to \
-                     the grant to let it run."
+                    "🔁 {title} stopped part-way: it needs `{tool}`, which you have not allowed it. It tries again at its \
+                     next time. To let it through, tell Theseus to allow `{tool}` for it."
                 ),
             )
         } else {
@@ -179,9 +178,8 @@ impl Core {
                 "routine_question_dropped",
                 "question dropped",
                 format!(
-                    "🔁 {title}: `{tool}` is outside its grant and nobody answered in time, so \
-                     that call was dropped and the run goes on without it. Add `{tool}` to the \
-                     grant to let it run."
+                    "🔁 {title} went on without one step: it asked to use `{tool}`, which you have not allowed it, and nobody \
+                     answered in time. To let it through, tell Theseus to allow `{tool}` for it."
                 ),
             )
         };
@@ -531,7 +529,7 @@ pub(crate) fn routine_note(line: &str) -> String {
     crate::owner_note::head(
         crate::owner_note::Kind::Alert,
         line,
-        "its latest scheduled run did not finish",
+        "Its latest run did not finish.",
     )
 }
 

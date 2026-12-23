@@ -213,7 +213,7 @@ fn card_families() -> Vec<(&'static str, String)> {
     ]
 }
 
-fn families() -> Vec<(&'static str, String)> {
+pub(crate) fn families() -> Vec<(&'static str, String)> {
     let mut all = self_families();
     all.extend(spend_families());
     all.extend(card_families());
@@ -246,7 +246,7 @@ fn no_unasked_message_names_the_small_model() {
         "a rule's name",
         crate::rule_notice::RULES
             .iter()
-            .map(|r| r.what)
+            .map(|r| r.stopped)
             .collect::<Vec<_>>()
             .join("\n"),
     ));
@@ -266,11 +266,11 @@ fn the_backlog_night_says_each_item_in_plain_words() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines[0],
-        "ℹ️ FYI · Self-improvement backlog: 2 new, 1 started, 1 dropped"
+        "ℹ️ FYI · What Theseus means to improve in itself: 2 new, 1 started, 1 dropped"
     );
     assert_eq!(
         lines[1],
-        "from last night's read of the day's failures and slow turns"
+        "From last night's look at what failed and what was slow."
     );
     let day = crate::owner_note::day(1_790_000_000_000);
     assert_eq!(
@@ -279,13 +279,13 @@ fn the_backlog_night_says_each_item_in_plain_words() {
     );
     assert!(
         lines[4]
-            .starts_with("- new, in a keel class (its publish card will name what it touches): "),
+            .starts_with("- new (you are asked before it goes in): "),
         "{text}"
     );
     assert!(lines
         .last()
         .unwrap()
-        .starts_with("Reorder or drop with `theseus self move"));
+        .starts_with("-# Details: `theseus self backlog` lists them, `theseus self move"));
 }
 
 /// A night that only kept candidates out (the owner's drops, or an item whose
@@ -305,14 +305,14 @@ fn a_night_that_only_kept_things_out_says_so_and_names_the_way_back() {
         });
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
-        lines[0], "ℹ️ FYI · Self-improvement backlog: 2 kept out",
+        lines[0], "ℹ️ FYI · What Theseus means to improve in itself: 2 kept out",
         "{text}"
     );
     assert!(text.contains("2 kept out"), "{text}");
     assert!(text.contains("`theseus self backlog --all`"), "{text}");
     assert!(text.contains("`theseus self retry <item>`"), "{text}");
     assert!(
-        lines.last().unwrap().starts_with("Reorder or drop with"),
+        lines.last().unwrap().starts_with("-# Details: "),
         "the commands stay last: {text}"
     );
 }

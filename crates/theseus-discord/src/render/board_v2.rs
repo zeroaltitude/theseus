@@ -200,16 +200,21 @@ pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
             .next_at_ms
             .map(|at| format!(" · starts <t:{0}:f> · <t:{0}:R>", at / 1000))
             .unwrap_or_default();
-        return format!("🕒 **{}** · scheduled{when}{link}{}", title_of(v), id_of(v));
+        return format!("🕒 {}**{}** · scheduled{when}{link}{}", kind_sign(v), title_of(v), id_of(v));
     }
     let mark = if v.paused {
         "⏸️".to_string()
     } else {
         state(WorkState::Running)
     };
-    let mut bits = vec![format!("{mark} **{}**", title_of(v))];
+    let mut bits = vec![format!("{mark} {}**{}**", kind_sign(v), title_of(v))];
     bits.extend(doing_bits(v, now_ms));
     bits.join(" · ") + link + &id_of(v)
+}
+
+/// The sign of what a row is, after the mark of how it stands (issue 158): the one table's, as on every other surface.
+pub(super) fn kind_sign(v: &WorkView) -> String {
+    Kind::of(v).map_or_else(String::new, |k| format!("{} ", k.emoji()))
 }
 
 /// A task's id, for a command that needs one: always the last thing on its line, and small.
@@ -258,7 +263,7 @@ pub(super) fn done_line(v: &WorkView, link: &str) -> String {
         WorkState::Expired => (state(WorkState::Expired), "expired"),
         _ => (state(WorkState::Done), "done"),
     };
-    let mut s = format!("{mark} **{}** · {word} {}", title_of(v), ago(at));
+    let mut s = format!("{mark} {}**{}** · {word} {}", kind_sign(v), title_of(v), ago(at));
     if v.state == WorkState::Failed {
         if let Some(r) = v
             .report
@@ -402,7 +407,8 @@ fn working_lines(p: &Parts<'_>, cw: usize) -> String {
 /// What waits for the owner, with its way out: a question's Answer beside it, or a failure's Retry and Dismiss under it.
 pub(super) fn need_parts(v: &WorkView, link: &str) -> Vec<Value> {
     let words = text(format!(
-        "**{}**\n{}{link}{}",
+        "{}**{}**\n{}{link}{}",
+        kind_sign(v),
         title_of(v),
         ask_line(v),
         id_of(v)

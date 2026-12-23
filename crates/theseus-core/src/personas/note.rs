@@ -13,16 +13,15 @@ use crate::rpc::Core;
 
 /// The note's text for persona `key` named `name`, made `by` ("the CLI").
 pub fn text(key: &str, name: &str, by: &str, cap: u64) -> String {
-    note(
+    let said = note(
         Kind::Action,
-        &format!("New persona: {name}"),
-        &format!("you added it from {by}"),
-        &format!(
-            "It waits for its soul: a few sentences on its voice, its temperament, what it cares \
-             about and what it is for, and an emoji. Keep it short (about {} tokens at most). \
-             Until then it is listed and never picked.\nWrite it: theseus persona soul {key}",
-            cap
-        ),
+        &format!("{name} is new and waits for you to say who it is"),
+        &format!("You added it from {by}. Until it is described it is listed, and never picked."),
+        "A few sentences do: its voice, its temperament, what it cares about, what it is for, and an emoji.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[&format!("`theseus persona soul {key}`"), &format!("{cap} tokens at most")],
     )
 }
 

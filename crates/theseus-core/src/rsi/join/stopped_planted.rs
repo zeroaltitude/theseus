@@ -44,19 +44,19 @@ impl Run<'_> {
 }
 
 /// The owner's card for a change whose proof step stopped the same way again and again.
-fn card(branch: &str, item: &str, repeats: usize, what: &str, last: &str) -> String {
+pub(crate) fn card(branch: &str, item: &str, repeats: usize, what: &str, last: &str) -> String {
     let cmd = theseus_protocol::rsi::retry_command(item);
-    let body = format!(
-        "Before a change joins, Theseus undoes its fix and runs the change's new tests again, to \
-         see that they fail without it. That check could not answer, the same way {repeats} times \
-         in a row: {what}. Asking again does not clear it, so it has stopped, and nothing was \
-         joined. The last line of its output: {last}\nOnce the cause is dealt with, `{cmd}` has \
-         Theseus check the change again from the first check."
-    );
-    crate::owner_note::note(
+    let note = crate::owner_note::note(
         crate::owner_note::Kind::Decision,
-        &format!("Self branch {branch} could not be checked"),
-        &format!("its proof step stopped the same way {repeats} times ({item})"),
-        &body,
+        &format!("Theseus could not prove its change {}", crate::owner_note::change_called(branch)),
+        &format!(
+            "Before a change joins, its new tests must fail without it. That check could not run {repeats} times in a row, so \
+             nothing was joined."
+        ),
+        &format!("Why: {what}. The last thing it said: {last}\nOnce that is put right, have Theseus check the change again."),
+    );
+    crate::owner_note::detailed(
+        &note,
+        &[&format!("branch {branch}"), &format!("to check it again: `{cmd}`")],
     )
 }

@@ -53,18 +53,13 @@ pub(crate) fn first_time(session: &str, key: &str) -> bool {
 
 /// The note for a piece of work's use of `key`.
 pub(crate) fn words(session: &str, key: &str) -> String {
-    note(
+    let said = note(
         Kind::Fyi,
-        "Theseus used a key",
-        &format!(
-            "background work `{}` used it, and you were not asked",
-            crate::task::short(session)
-        ),
-        &format!(
-            "{key}. Its value was not shown. A key you made available tells you and never asks; \
-             this work is told once for each key it uses."
-        ),
-    )
+        "A task used one of your keys",
+        &format!("{key}. It is one you made available, so you were not asked; its value was not shown."),
+        "You are told once for each key a task uses.",
+    );
+    crate::owner_note::detailed(&said, &[&format!("task {}", crate::task::short(session))])
 }
 
 impl ToolRuntime {

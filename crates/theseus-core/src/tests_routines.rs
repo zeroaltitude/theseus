@@ -498,8 +498,8 @@ async fn a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review() {
     }
     let mut seen: Vec<Arm> = Vec::new();
     for (title, rule, other) in [
-        ("Tidy the scratch notes", "Rule D14 skipped", "D15"),
-        ("Review: the harbour project", "Rule D15 skipped", "D14"),
+        ("Tidy the scratch notes", "rule D14", "D15"),
+        ("Review: the harbour project", "rule D15", "D14"),
     ] {
         let r = rig();
         made(&r.core, json!({"month_usd": 1.0})).await;
@@ -1022,7 +1022,7 @@ fn the_example_config_documents_both_routine_ceilings_with_their_defaults() {
 fn a_spent_month_says_the_figure_is_the_routines_own() {
     let text = crate::routine::month_spent_text("Digest", 1.0, "ab12");
     assert!(
-        text.contains("this routine's own month budget of $1.00"),
+        text.contains("All of its own $1.00 a month is spent"),
         "{text}"
     );
     assert!(!text.contains("this month's $1.00 is spent"), "{text}");

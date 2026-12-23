@@ -749,11 +749,11 @@ impl Core {
                 None,
                 crate::rule_notice::Notice {
                     rule: crate::rule_notice::Rule::D10,
-                    outcome: crate::rule_notice::Outcome::Skipped,
                     limit_usd: lc.writer_limit_usd_per_day,
-                    figure_usd: micros_to_usd(spent.saturating_add(need)),
+                    spent_usd: micros_to_usd(spent),
+                    next_usd: micros_to_usd(need),
                     scope: &crate::rule_notice::today(),
-                    detail: "A proposal was skipped and reported; the writer waits for tomorrow.",
+                    ..crate::rule_notice::Notice::default()
                 },
             );
             return self.writer_refused(prop, parent_name, why, who, via);
@@ -1122,20 +1122,29 @@ impl Core {
         };
         let ((pp, prr), (cp, cr)) = (pr(e.parent), pr(e.candidate));
         let place = match p.decision.as_str() {
-            "live" => format!("live in place of {}", p.parent),
-            "canary" => format!("a {:.0}% canary beside {}", CANARY_SHARE * 100.0, p.parent),
-            "shadow" => format!("replacing {} in shadow", p.parent),
-            "card" => format!("waiting on your approval card in place of {}", p.parent),
-            _ => p.why.clone(),
+            "live" => "It judges by that from now on".to_string(),
+            "canary" => format!("It tries that on {:.0}% of what it judges", CANARY_SHARE * 100.0),
+            "shadow" => "It tries that beside what it does now, and acts on neither".to_string(),
+            "card" => "It waits for your yes, on a card of its own".to_string(),
+            _ => format!("It changes nothing: {}", p.why),
         };
-        format!(
-            "{name} from {} of your labels: holdout precision {} → {}, recall {} → {}{}; {place}",
-            p.errors.len(),
-            words(pp),
-            words(cp),
-            words(prr),
-            words(cr),
-            first.map(|q| format!(" ({q})")).unwrap_or_default(),
+        let said = format!(
+            "📈 Theseus learned to judge a little differently from {}. {place}.",
+            crate::narrative::count(p.errors.len() as u64, "answer of yours", "answers of yours"),
+        );
+        crate::owner_note::detailed(
+            &said,
+            &[
+                &format!("{name}, after {}", p.parent),
+                &format!(
+                    "holdout precision {} → {}, recall {} → {}{}",
+                    words(pp),
+                    words(cp),
+                    words(prr),
+                    words(cr),
+                    first.map(|q| format!(" ({q})")).unwrap_or_default(),
+                ),
+            ],
         )
     }
 

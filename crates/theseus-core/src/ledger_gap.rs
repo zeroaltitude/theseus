@@ -45,21 +45,20 @@ pub fn notice_text(g: &LedgerGap) -> String {
     let l = crate::wake::local(g.since_ms);
     let n = g.batches_since;
     // An FYI: no caller was refused, and the watcher found it on its own (issue 100).
-    note(
+    let said = note(
         Kind::Fyi,
-        &format!("Rule \"{RULE}\" refused a checkpoint"),
-        &format!(
-            "An index write failed at {} {} after its frames synced, and {n} batch{} {} reached the log since: {}",
-            day(g.since_ms),
-            l.hm(),
-            if n == 1 { "" } else { "es" },
-            if n == 1 { "has" } else { "have" },
-            g.reason,
-        ),
-        "The log is still recording, and no caller was refused: the frames are durable. The index \
-         lacks them, so the checkpoint stays at the last good one, and `theseus ledger verify` can \
-         report a removed row until the daemon restarts; the next open replays them from that \
-         checkpoint. `theseus health` shows the gap while it stands. This tells you once.",
+        "Theseus's index missed a write; its record did not",
+        "Everything is still recorded and nothing was refused. A search may miss what is newest until Theseus restarts, which \
+         puts it right.",
+        "Nothing to do now: any restart mends it. You are told once.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("since {} {}, {}", day(g.since_ms), l.hm(), crate::narrative::count(n, "write", "writes")),
+            &g.reason,
+            &format!("rule \"{RULE}\", `theseus health`"),
+        ],
     )
 }
 

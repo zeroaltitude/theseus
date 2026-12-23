@@ -675,61 +675,66 @@ pub fn runaway_text(r: &Reached, what: &str) -> String {
     stopped_text(r, what, "daily runaway line", "daily_runaway_usd")
 }
 
-/// The two stops' words (theseus-x8b9k): one head, the line's name and key.
+/// The two stops' words (theseus-x8b9k, issue 163): what stopped and until when, what was spent, what he can do; the line's
+/// name and key last.
 fn stopped_text(r: &Reached, what: &str, line: &str, key: &str) -> String {
-    crate::owner_note::note(
-        crate::owner_note::Kind::Alert,
-        "Model calls are stopped for today",
+    use crate::owner_note::{detailed, money, note, Kind};
+    let usd = |m| money(theseus_kernel::micros_to_usd(m));
+    let said = note(
+        Kind::Alert,
+        "Theseus has stopped for today: the day's money is spent",
         &format!(
-            "Today's model spend reached the {} {line} ({} spent).",
-            crate::narrative::dollars(r.limit),
-            crate::narrative::dollars(r.spent.saturating_add(r.held)),
+            "{} is spent or in use today, and {} is the most a day may cost.",
+            usd(r.spent.saturating_add(r.held)),
+            usd(r.limit),
         ),
         &format!(
-            "A {what}'s call was not made, and no model call will be, however small, until the day \
-             turns at {} local time. A refused turn or task ends; it does not wait for the day to \
-             turn. A higher `[kernel] {key}` applies at the daemon's next start.",
+            "Nothing that needs a model runs until {}. What was under way has ended and does not start again by itself. To go \
+             on today, raise the most a day may cost and restart Theseus.",
             r.turns_at,
         ),
+    );
+    detailed(
+        &said,
+        &[
+            &format!("the {line}, `[kernel] {key}`"),
+            &format!("first refused: a {what}'s call"),
+        ],
     )
 }
 
-/// The owner's warning (theseus-9e02): what was spent today, the ceiling and
-/// the multiple, that the work goes on, where the stop is, and how to stop now.
+/// The owner's warning (theseus-9e02): what was spent today, that the work goes on, where it stops, and how to stop now.
 pub fn warning_text(w: &theseus_kernel::Warning, stop_now: &str) -> String {
-    use crate::narrative::dollars;
-    let times = w.spent as f64 / w.limit.max(1) as f64;
-    let next = match w.step {
-        0 => String::new(),
+    use crate::owner_note::{detailed, money, note, Kind};
+    let usd = |m| money(theseus_kernel::micros_to_usd(m));
+    let again = match w.step {
+        0 => None,
         step => {
             let at = w.limit.saturating_add(step.saturating_mul(w.level));
-            match w.runaway > 0 && at >= w.runaway {
-                true => String::new(),
-                false => format!(" The next warning comes at {}.", dollars(at)),
-            }
+            (w.runaway == 0 || at < w.runaway).then(|| format!("You are told again at {}. ", usd(at)))
         }
-    };
+    }
+    .unwrap_or_default();
     let stop = match w.runaway {
-        0 => " No runaway line is set (`[kernel] daily_runaway_usd = 0`).".to_string(),
+        0 => "Nothing stops it by itself.".to_string(),
         line => format!(
-            " Model calls stop at the {} runaway line (`[kernel] daily_runaway_usd`), and not \
-             before, until the day turns at {} local time.",
-            dollars(line),
+            "Theseus stops by itself at {}, until {}.",
+            usd(line),
             w.turns_at
         ),
     };
-    crate::owner_note::note(
-        crate::owner_note::Kind::Alert,
-        "Today's spend passed the daily ceiling, and the work goes on",
-        &format!(
-            "Today's model spend is {}, {times:.1}× the {} daily ceiling.",
-            dollars(w.spent),
-            dollars(w.limit),
-        ),
-        &format!(
-            "The ceiling warns (`[kernel] daily_spend_ceiling_mode = \"notify\"`).{stop}{next} To \
-             stop now: {stop_now}."
-        ),
+    let said = note(
+        Kind::Alert,
+        &format!("Today has cost {}, and the work goes on", usd(w.spent)),
+        &format!("That is past the {} you want to hear about.", usd(w.limit)),
+        &format!("{again}{stop} To stop what runs now: `/stop`, or Stop in the web UI."),
+    );
+    detailed(
+        &said,
+        &[
+            stop_now,
+            "`[kernel] daily_spend_ceiling_usd`, `daily_spend_ceiling_mode`, `daily_runaway_usd`",
+        ],
     )
 }
 

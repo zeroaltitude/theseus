@@ -988,11 +988,12 @@ impl JudgeService {
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D1,
-                        outcome: crate::rule_notice::Outcome::Skipped,
                         limit_usd: theseus_kernel::micros_to_usd(*limit),
-                        figure_usd: theseus_kernel::micros_to_usd(spent.saturating_add(*needed)),
+                        spent_usd: theseus_kernel::micros_to_usd(*spent),
+                        next_usd: theseus_kernel::micros_to_usd(*needed),
                         scope: &format!("{day}:{class:?}"),
-                        detail: &format!("a {class:?} judgment would pass the day's budget, so it was skipped and counted."),
+                        ids: &format!("the {class:?} class"),
+                        ..crate::rule_notice::Notice::default()
                     },
                 );
             }

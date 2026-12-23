@@ -1,6 +1,14 @@
-//! The head of every message Theseus sends the owner unasked (theseus-x8b9k):
-//! a kind tag and an operational title on the first line, a hint at what
-//! triggered it on the second, then the body, with the action, if any, last.
+//! The shape of every message Theseus sends the owner unasked (theseus-x8b9k, issue 163), in his order:
+//!
+//! 1. **What happened**, on the first line, after a kind tag, in words a person uses: the thing's own name first, no rule's
+//!    number, no setting, no id.
+//! 2. **What it means and what he can do**, if anything, from the second line on. Money that was never spent is said as what a
+//!    call could have cost ([`could_cost`]).
+//! 3. **What only a reader of the settings or the log wants** (a rule's number, a setting, an id, a command that names one), last
+//!    and small, on one line ([`detailed`]).
+//!
+//! [`jargon`] finds what is in the wrong place, and each producer's test asks it (`tests_owner_note`).
+//!
 //! The Discord DM task flow (the task reply, its started and thread lines, the
 //! board, the forum, the approval and question cards, the budget question and
 //! the task reports) is locked and does not use it.
@@ -73,6 +81,97 @@ pub fn note(kind: Kind, title: &str, trigger: &str, body: &str) -> String {
     }
 }
 
+/// A change of Theseus's own as a person names it, from its branch: `self/2026-10-20-lsp-timeouts` is "lsp timeouts".
+pub fn change_called(branch: &str) -> String {
+    let last = branch.rsplit('/').next().unwrap_or(branch);
+    let words: Vec<&str> = last.split('-').filter(|w| !w.is_empty()).collect();
+    let dated = words.len() > 3
+        && words[..3].iter().all(|w| w.chars().all(|c| c.is_ascii_digit()))
+        && words[0].len() == 4;
+    let words = if dated { &words[3..] } else { &words[..] };
+    match words.is_empty() {
+        true => "its change".into(),
+        false => format!("\u{201c}{}\u{201d}", words.join(" ")),
+    }
+}
+
+/// `s` as the start of a sentence.
+pub fn sentence(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// How the last line starts. Discord draws a line that begins so small.
+const DETAILS: &str = "-# Details: ";
+
+/// `text`, with what only a reader of the settings or the log wants as its last line; unchanged when there is none.
+pub fn detailed(text: &str, details: &[&str]) -> String {
+    let d: Vec<&str> = (details.iter().map(|d| d.trim()))
+        .filter(|d| !d.is_empty())
+        .collect();
+    match d.is_empty() {
+        true => text.to_string(),
+        false => format!("{text}\n{DETAILS}{}", d.join(" · ")),
+    }
+}
+
+/// A note as a terminal prints it, which draws no line small.
+pub fn on_a_terminal(text: &str) -> String {
+    text.replace(DETAILS, "Details: ")
+}
+
+/// What a call that was not made could have cost, and never as if it had been spent.
+pub fn could_cost(usd: f64) -> String {
+    format!("could have cost up to {}", money(usd))
+}
+
+/// An amount as a person says it: cents from a cent up, and never `$0.00` for something.
+pub fn money(usd: f64) -> String {
+    match usd {
+        u if u > 0.0 && u < 0.01 => "under a cent".into(),
+        u if u >= 100.0 => format!("${u:.0}"),
+        u => format!("${u:.2}"),
+    }
+}
+
+/// The first piece of a note, before its details, that a person would have to look up: a rule's number, a setting's name, an
+/// id. None in a note written as it should be. The owner's own words and a server's may hold anything: a test asks it of the
+/// harness's words.
+pub fn jargon(text: &str) -> Option<String> {
+    let said = text.split(DETAILS).next().unwrap_or(text);
+    const IDS: [&str; 8] = [
+        "ses_", "tsk_", "exe_", "act_", "cor_", "jdg_", "wak_", "nar_",
+    ];
+    let words = said.split(|c: char| c.is_whitespace() || "()`,;\"\u{201c}\u{201d}".contains(c));
+    let mut before = "";
+    for w in words.filter(|w| !w.is_empty()) {
+        let id = IDS.iter().any(|i| {
+            w.strip_prefix(i)
+                .is_some_and(|r| r.chars().next().is_some_and(char::is_alphanumeric))
+        });
+        // `[kernel]`, `[aws.accounts.1]`: a table of the settings.
+        let table = (w.strip_prefix('[').and_then(|r| r.split_once(']'))).is_some_and(|(t, _)| {
+            !t.is_empty()
+                && t.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._<>".contains(c))
+        });
+        // `spend_limit_usd`: a setting, which no word of a person's looks like.
+        let setting = w.matches('_').count() >= 1
+            && w.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            && !w.starts_with('_');
+        let rule = before.eq_ignore_ascii_case("rule")
+            && w.starts_with(|c: char| c.is_ascii_uppercase())
+            && w[1..].starts_with(|c: char| c.is_ascii_digit());
+        if id || table || setting || rule {
+            return Some(w.to_string());
+        }
+        before = w;
+    }
+    None
+}
+
 /// The kind a text's first line names as `head` writes it (`<tag> · `), or
 /// none for a text with no such head. The Discord binding reads it to send an
 /// FYI to the owner's notices place.
@@ -131,6 +230,38 @@ mod tests {
         let r = note(Kind::Reminder, "stretch", "a reminder you set", "");
         assert_eq!(r, "⏰ Reminder · stretch\na reminder you set");
         assert!(is_headed(&r));
+    }
+
+    #[test]
+    fn what_a_person_would_look_up_goes_last_and_small() {
+        let t = note(Kind::Alert, "Chart the reef stopped", "Nothing was spent.", "");
+        let said = detailed(&t, &["rule A4", "", "`[kernel] spend_limit_usd`"]);
+        assert_eq!(
+            said,
+            "⚠️ Alert · Chart the reef stopped\nNothing was spent.\n-# Details: rule A4 · `[kernel] spend_limit_usd`"
+        );
+        assert_eq!(detailed(&t, &[""]), t);
+        assert_eq!(jargon(&said), None);
+        assert!(on_a_terminal(&said).ends_with("\nDetails: rule A4 · `[kernel] spend_limit_usd`"));
+        for (bad, what) in [
+            ("Rule A4 refused a stop", "A4"),
+            ("$2.80 (`[kernel] spend_limit_hard_multiple`)", "[kernel]"),
+            ("set daily_budget_usd higher", "daily_budget_usd"),
+            ("it is ses_01a2 that stopped", "ses_01a2"),
+        ] {
+            assert_eq!(jargon(bad).as_deref(), Some(what), "{bad}");
+        }
+        for good in [
+            "The rule is: ask first",
+            "Say `theseus self pause`, or [open it](x)",
+            "It is in #theseus-notify",
+        ] {
+            assert_eq!(jargon(good), None, "{good}");
+        }
+        assert_eq!(change_called("self/2026-10-20-lsp-timeouts"), "\u{201c}lsp timeouts\u{201d}");
+        assert_eq!(change_called("self/b"), "\u{201c}b\u{201d}");
+        assert_eq!(could_cost(2.7968), "could have cost up to $2.80");
+        assert_eq!((money(0.0), money(0.004), money(250.0)), ("$0.00".into(), "under a cent".into(), "$250".into()));
     }
 
     /// The kind's tag is the one icon: a title's own glyph is dropped, and a

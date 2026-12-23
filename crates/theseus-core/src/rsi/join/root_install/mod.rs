@@ -257,6 +257,18 @@ pub fn dir_in(state: &Path) -> PathBuf {
     crate::rpc::store_dir(state, false).join(DIR)
 }
 
+/// The owner's notice that a change is in and not installed (issue 163): the change by its words, why, and last the step and the
+/// commit.
+pub(crate) fn not_in(what: &str, why: &str, details: &[&str]) -> String {
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Action,
+        &format!("Theseus's change is done, but not installed: {what}"),
+        &format!("{why} Theseus runs as it did before."),
+        "",
+    );
+    crate::owner_note::detailed(&said, details)
+}
+
 /// The first eight digits of a commit: what its directory is named.
 pub fn short(commit: &str) -> &str {
     &commit[..commit.len().min(8)]

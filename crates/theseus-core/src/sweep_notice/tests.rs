@@ -36,7 +36,7 @@ fn the_d7_notice_is_named_for_the_dreams_guidance() {
     assert_eq!(super::mark_key(SweepId::Consolidation), "sweep.notice.d7");
     let said = super::words(s, Stage::Stopped, 1_000, 1_000, 10);
     assert!(
-        said.contains("The dream guidance sweep has stopped"),
+        said.contains("Theseus has stopped tidying what it remembers for today"),
         "{said}"
     );
     assert!(!said.contains("consolidation"), "{said}");

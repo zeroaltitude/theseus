@@ -76,26 +76,29 @@ pub(crate) fn parse(custom_id: &str) -> Option<(String, String)> {
 /// owner's own conversation is an Alert in his DM, as before.
 pub(crate) fn notice_text(body: &Value) -> String {
     let s = |k: &str| body[k].as_str().unwrap_or("");
-    let task = match body["task"].as_str() {
-        Some(t) => format!(" (task {t})"),
-        None => String::new(),
-    };
     let kind = match theseus_core::outbox::announces(body) {
         true => theseus_core::owner_note::Kind::Fyi,
         false => theseus_core::owner_note::Kind::Alert,
     };
-    theseus_core::owner_note::note(
+    let task = body["task"].as_str();
+    let who = match task {
+        Some(_) => "A task did something Theseus was unsure of",
+        None => "Theseus did something it was unsure of",
+    };
+    let said = theseus_core::owner_note::note(
         kind,
-        &format!(
-            "Theseus flagged a call that already ran{task}: `{}`",
-            s("tool")
-        ),
-        &format!("notified after it ran: {}", s("line")),
-        &format!(
-            "> {}\nThe call did not wait. Judgment `{}`.",
-            s("summary"),
-            s("judgment")
-        ),
+        who,
+        &format!("> {}", s("summary")),
+        "It had run before the doubt came. Were you right to be told? The buttons teach it.",
+    );
+    theseus_core::owner_note::detailed(
+        &said,
+        &[
+            s("line"),
+            &format!("`{}`", s("tool")),
+            &task.map_or_else(String::new, |t| format!("task {t}")),
+            &format!("`{}`", s("judgment")),
+        ],
     )
 }
 

@@ -100,7 +100,7 @@ mod join_step;
 mod later_step;
 pub(crate) mod midturn_step;
 mod model_call;
-mod noop_step;
+pub(crate) mod noop_step;
 pub(crate) mod now_step;
 pub mod nudge_step;
 pub mod overage;
@@ -1349,6 +1349,7 @@ impl TurnRunner {
                     None
                 };
                 let report = crate::task::Report {
+                    more_usd: crate::one_call::more_after(self, &frames.kernel, e),
                     // What the task ran on, as its turn says (issue 28).
                     ran_on: ran_on.clone(),
                     ..crate::task::Report::new(e, task_title.clone(), last)
@@ -1371,6 +1372,12 @@ impl TurnRunner {
                 });
                 let Some(target) = task.target_for_now(&frames.store, &e.session_id, &report)
                 else {
+                    let told =
+                        crate::task::failed_unheard(&self.outbox, &frames.store, e, &report)?;
+                    if let Some((post, more)) = told {
+                        records.extend(more);
+                        *reported.lock().unwrap() = Some(post);
+                    }
                     return Ok(records);
                 };
                 // Where its report would go is the place it spoke in: one message stands for both.
@@ -2291,6 +2298,8 @@ pub struct TurnError {
 fn failure_reason(e: &anyhow::Error, cuts: &crate::scrub::Cuts) -> String {
     let why = match e.downcast_ref::<TurnError>() {
         Some(t) if t.class == FAULT_CLASS => format!("an internal error ({:#})", t.source),
+        // Its own words say what happened (issue 163).
+        Some(t) if t.class == budget_step::HARD_STOP_CLASS => format!("{:#}", t.source),
         Some(t) => format!("{} ({:#})", t.class, t.source),
         None => format!("an internal error ({e:#})"),
     };
