@@ -41,51 +41,123 @@ fn turns() -> Vec<(&'static str, String)> {
         since_ms: 0,
     };
     vec![
-        ("a conversation past its limit", spend_notice("This conversation", crossing(86_400_000), "ses_reef")),
-        ("a task past its budget", spend_notice("*Chart the reef*", crossing(0), "ses_reef")),
-        ("a long turn", loops_notice("*Chart the reef*", 50, 50, "sonnet", "ses_reef")),
+        (
+            "a conversation past its limit",
+            spend_notice("This conversation", crossing(86_400_000), "ses_reef"),
+        ),
+        (
+            "a task past its budget",
+            spend_notice("*Chart the reef*", crossing(0), "ses_reef"),
+        ),
+        (
+            "a long turn",
+            loops_notice("*Chart the reef*", 50, 50, "sonnet", "ses_reef"),
+        ),
         (
             "a turn that repeats itself",
-            crate::turn::repeat_step::words("*Chart the reef*", 6, "fs.write", "`theseus stop ses_reef`"),
+            crate::turn::repeat_step::words(
+                "*Chart the reef*",
+                6,
+                "fs.write",
+                "`theseus stop ses_reef`",
+            ),
         ),
-        ("nothing to try again", crate::turn::noop_step::nothing_to_retry("end_turn", &failing)),
-        ("persona too long", crate::turn::persona_step::over_cap_text("Wren", "/p/SOUL.md", 5_000, 2_000)),
-        ("a key used by a task", crate::toolrun::key_told::words("ses_reef", "the GitHub token")),
-        ("the index missed a write", crate::ledger_gap::notice_text(&theseus_protocol::LedgerGap {
-            since_ms: 1_790_000_000_000,
-            batches_since: 2,
-            reason: "no space left on device".into(),
-        })),
-        ("no more labels today", crate::judge::notice::paused_text("31 label notices today", true)),
+        (
+            "nothing to try again",
+            crate::turn::noop_step::nothing_to_retry("end_turn", &failing),
+        ),
+        (
+            "persona too long",
+            crate::turn::persona_step::over_cap_text("Wren", "/p/SOUL.md", 5_000, 2_000),
+        ),
+        (
+            "a key used by a task",
+            crate::toolrun::key_told::words("ses_reef", "the GitHub token"),
+        ),
+        (
+            "the index missed a write",
+            crate::ledger_gap::notice_text(&theseus_protocol::LedgerGap {
+                since_ms: 1_790_000_000_000,
+                batches_since: 2,
+                reason: "no space left on device".into(),
+            }),
+        ),
+        (
+            "no more labels today",
+            crate::judge::notice::paused_text("31 label notices today", true),
+        ),
     ]
 }
 
 fn own_work() -> Vec<(&'static str, String)> {
     use crate::rsi::backlog::attempts::{notice, Try};
-    use crate::rsi::join::{moved, root_install, stopped_planted, unreviewable, verify};
-    let tried = [Try { at_ms: 1, why: "its test failed".into() }];
-    let not = verify::NotInstalled {
+    use crate::rsi::join::{install, moved, root_install, stopped_planted, unreviewable, verify};
+    let tried = [Try {
+        at_ms: 1,
+        why: "its test failed".into(),
+    }];
+    let not = install::NotInstalled {
         why: "the service's file is the administrator's".into(),
         target: "/srv/target".into(),
         step: "sudo install".into(),
     };
     let b = "self/2026-10-20-lsp-timeouts";
     vec![
-        ("gave up after its tries", notice("tsk_1", "Turns fail with timeout", &tried, 3)),
-        ("reworking a change", moved::moved_card(b, "tsk_1", "it conflicts with main in same.txt")),
-        ("could not be reviewed", unreviewable::card(b, "tsk_1", "invalid_request", 3, "bad request")),
-        ("could not be proved", stopped_planted::card(b, "tsk_1", 3, "the runner did not start", "no such file")),
-        ("done, not installed", verify::not_installed_notice(b, "tsk_1", "4a1c9e0b77aa55", &not)),
-        ("came back on another build", verify::mismatch_notice(b, "4a1c9e0b77aa55", Some("99aa00bb11"))),
-        ("done, not installed: the helper", root_install::not_in("code questions time out less", "It could not be built for the install.", &["commit 4a1c"])),
-        ("waits for the machine", crate::rsi::tree::wait_notice_for_test(b, "2 other trees compile")),
+        (
+            "gave up after its tries",
+            notice("tsk_1", "Turns fail with timeout", &tried, 3),
+        ),
+        (
+            "reworking a change",
+            moved::moved_card(b, "tsk_1", "it conflicts with main in same.txt"),
+        ),
+        (
+            "could not be reviewed",
+            unreviewable::card(b, "tsk_1", "invalid_request", 3, "bad request"),
+        ),
+        (
+            "could not be proved",
+            stopped_planted::card(b, "tsk_1", 3, "the runner did not start", "no such file"),
+        ),
+        (
+            "done, not installed",
+            verify::not_installed_notice(b, "tsk_1", "4a1c9e0b77aa55", &not),
+        ),
+        (
+            "came back on another build",
+            verify::mismatch_notice(b, "4a1c9e0b77aa55", Some("99aa00bb11")),
+        ),
+        (
+            "done, not installed: the helper",
+            root_install::not_in(
+                "code questions time out less",
+                "It could not be built for the install.",
+                &["commit 4a1c"],
+            ),
+        ),
+        (
+            "waits for the machine",
+            crate::rsi::tree::wait_notice_for_test(b, "2 other trees compile"),
+        ),
         ("the near end of a sweep", {
             use crate::sweep_notice::{words, Stage, SweepId};
-            words(SweepId::People.sweep(), Stage::Near, 5_000_000, 4_100_000, 200_000)
+            words(
+                SweepId::People.sweep(),
+                Stage::Near,
+                5_000_000,
+                4_100_000,
+                200_000,
+            )
         }),
         ("the end of a sweep", {
             use crate::sweep_notice::{words, Stage, SweepId};
-            words(SweepId::Card.sweep(), Stage::Stopped, 5_000_000, 4_900_000, 200_000)
+            words(
+                SweepId::Card.sweep(),
+                Stage::Stopped,
+                5_000_000,
+                4_900_000,
+                200_000,
+            )
         }),
     ]
 }
@@ -119,7 +191,8 @@ fn every_notice_says_first_what_happened_in_plain_words() {
             bad.push(format!("{name}: {w:?} in {text:?}"));
         }
         // One that has a head has a whole one.
-        if text.contains(" · ") && text.starts_with(['ℹ', '✋', '❓', '⚠']) && !is_headed(text) {
+        if text.contains(" · ") && text.starts_with(['ℹ', '✋', '❓', '⚠']) && !is_headed(text)
+        {
             bad.push(format!("{name}: no head: {text:?}"));
         }
         if !name.starts_with("rule D") && text.lines().count() > 14 {
