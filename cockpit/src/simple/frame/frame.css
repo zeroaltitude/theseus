@@ -147,6 +147,7 @@ html.simple:root .md > :is(p, ul, ol, blockquote, h1, h2, h3, h4), html.simple:r
 html.simple:root [data-turn] > .sticky { box-shadow: none; border-top: 0; background: var(--color-hull); }
 /* A narrow composer gives its words the whole line, and what goes with them the next. */
 .sf-composer { container: composer / inline-size; }
+.sf-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container composer (max-width: 520px) {
   .sf-composer > :last-child { flex-wrap: wrap; justify-content: flex-end; }
   .sf-composer textarea { flex: 1 0 100%; }
@@ -173,6 +174,9 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-hosted > :is(.sf-cols, .sf-fillpage) { flex: 1 1 0; }
 .sf-fillpage { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .sf-stack { display: flex; flex-direction: column; gap: var(--gap); flex: 1 1 0; }
+/* Panels of controls, one under another; on a wide screen two columns of them, so no field is a metre long. */
+.sf-two > * { margin-bottom: 12px; }
+.sf-frame:is([data-arr="wide"], [data-arr="extra"]) .sf-two { columns: 2; column-gap: var(--gap); }
 /* the page's sections as a first column, on the ground */
 .sf-aside { display: grid; grid-template: minmax(0, 1fr) / minmax(230px, 15cqi) minmax(0, 1fr); gap: calc(var(--gap) + 6px); flex: 1 1 0; min-height: 0; }
 .sf-sections { display: flex; flex-direction: column; gap: 2px; padding: 1px; }
@@ -203,6 +207,7 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-frame[data-arr="phone"] .sf-tabs > * { flex: none; }
 .sf-frame[data-arr="phone"] :is(.sf-fillpage, .sf-charts) { flex: none; }
 .sf-frame[data-arr="phone"] .sf-hosted > .sf-fillpage { flex: none; }
+.sf-frame[data-arr="phone"] .sf-charts .viz-body:has(.sf-figures, .sf-machine, .sf-newest) { height: auto !important; }
 
 /* ---- Telemetry: as many charts beside each other as stay readable, in rows that fill the height */
 .sf-charts { display: grid; gap: var(--gap); flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr); }
@@ -212,7 +217,7 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-frame[data-arr="wide"] .sf-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sf-frame:is([data-arr="tall"], [data-arr="compact"], [data-arr="extra"]) .sf-charts > .sf-double, .sf-frame[data-arr="extra"] .sf-charts > .sf-double-extra { grid-column: span 2; }
 .sf-frame[data-arr="extra"] .sf-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.sf-figures { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-content: space-evenly; gap: 4px; overflow: auto; }
+.sf-figures { display: grid; min-height: 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-content: space-evenly; gap: 4px; overflow: auto; }
 .sf-machine { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-content: space-evenly; gap: 8px 28px; padding: 0 6px; overflow: auto; }
 .sf-hours { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 4px 6px 2px; }
 .sf-hours > p { font-size: 12.5px; color: var(--color-ink-faint); }

@@ -8,7 +8,7 @@ import { Hosted } from './Hosted'
 
 /** The personas alone: who Theseus is in each place, and the file each one's character is written in. */
 function Personality() {
-  return <div className="flex flex-col gap-3"><PersonasPanel disabled={false} /></div>
+  return <div className="flex max-w-[1100px] flex-col gap-3"><PersonasPanel disabled={false} /></div>
 }
 
 const TABS = [

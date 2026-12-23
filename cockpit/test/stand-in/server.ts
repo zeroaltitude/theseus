@@ -61,7 +61,7 @@ export function standIn(dist: string, answers: Answers, port = 0): Promise<Stand
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket)).on('error', () => sockets.delete(socket))
     let held: Buffer = Buffer.alloc(0)
-    socket.on('data', (d: Buffer) => {
+    socket.on('data', async (d: Buffer) => {
       const r = read(Buffer.concat([held, d]))
       held = r.rest
       if (r.closed) return socket.end()
@@ -69,7 +69,7 @@ export function standIn(dist: string, answers: Answers, port = 0): Promise<Stand
         const { id, method, params } = JSON.parse(t) as { id: number; method: string; params?: Record<string, unknown> }
         out.asked.push({ method, params })
         let answer: object
-        try { answer = { result: out.answers(method, params ?? {}) } } catch (e) {
+        try { answer = { result: await out.answers(method, params ?? {}) } } catch (e) {
           if (e !== REFUSED) throw e
           out.refused.add(method)
           answer = { error: { code: -32601, message: `the stand-in has no ${method}` } }

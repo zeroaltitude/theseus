@@ -42,10 +42,11 @@ export default function Controls() {
   const { hash } = useLocation()
   // The tab is lazy, so the browser has no panel to scroll to when it follows the link: do it once the panels are drawn.
   useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }) }, [hash])
-  const at = (id: string, node: ReactNode) => <div id={id} className="scroll-mt-4">{node}</div>
+  const at = (id: string, node: ReactNode) => <div id={id} className="scroll-mt-4 break-inside-avoid">{node}</div>
   return (
     <div className="flex flex-col gap-3">
       <Notes />
+      <div className="sf-two">
       {at('projects', <Projects />)}
       {at('standing', <Standing />)}
       {at('personas', <Personas />)}
@@ -58,6 +59,7 @@ export default function Controls() {
       {at('pins', <Pins />)}
       {at('imports', <Imports />)}
       {at('google', <Google />)}
+      </div>
     </div>
   )
 }
