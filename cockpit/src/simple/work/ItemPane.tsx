@@ -12,10 +12,10 @@ import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
 import { dayWords, isOver, nameOf, STAND_WORDS, starterFact, type Book, type Entry } from './model'
+import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
 import { Answers, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
 
-export const opsHref = (id: string): string => `/?sel=${encodeURIComponent(id)}`
 
 export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing }: {
   id: 'item' | 'beside'; e: Entry | undefined; book: Book; projects: readonly ProjectInfo[]; now: number; onPick: (id: string) => void
@@ -35,7 +35,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
       </>}>
       <article key={e.id} className="wk-open" data-active={active ? '' : undefined}>
         <header className="wk-open-h" {...kindOf(kind)}>
-          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{placeWords(crumbs)}</span></p>
+          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{placeWords(crumbs, e)}</span></p>
           <h2>{nameOf(e)}</h2>
           <p className="wk-state">
             <State stand={e.stand} />
@@ -63,16 +63,16 @@ function crumbsOf(e: Entry, book: Book, project: ProjectInfo | undefined, panel:
   const out: Crumb[] = []
   const seen = new Set<string>([e.id])
   for (let at = e.record?.parent; at;) { const p = book.byRecord.get(at); if (!p || seen.has(p.id)) break; seen.add(p.id); out.unshift({ kind: p.kind, name: nameOf(p), id: p.id }); at = p.record?.parent }
-  if (project) out.unshift({ kind: 'project', name: project.title, id: project.id })
+  if (project && project.id !== e.id && !out.some((c) => c.id === project.id)) out.unshift({ kind: 'project', name: project.title, id: project.id })
   if (panel) out.push({ kind: 'panel', name: panel.title })
   return out
 }
 
-/** `, in the project A tide table anyone can read`: what holds it, in words. */
-function placeWords(crumbs: readonly Crumb[]): string {
-  const last = crumbs[crumbs.length - 1]
-  if (!last) return ', in no project'
-  return `, ${last.kind === 'project' ? 'in' : last.kind === 'panel' ? 'in' : 'under'} the ${KINDS[last.kind].word.toLowerCase()} ${last.name}`
+/** `, in the project A tide table anyone can read`: what holds it, in words. A role says its panel; the path above says the rest. */
+function placeWords(crumbs: readonly Crumb[], e: Entry): string {
+  const at = crumbs.find((c) => c.kind === 'panel') ?? crumbs.find((c) => c.kind === 'project') ?? crumbs[crumbs.length - 1]
+  if (!at) return e.kind === 'project' ? '' : ', in no project'
+  return `, ${at.kind === 'project' || at.kind === 'panel' ? 'in' : 'under'} the ${KINDS[at.kind].word.toLowerCase()} ${at.name}`
 }
 
 function Crumbs({ of, onPick, onProject }: { of: readonly Crumb[]; onPick: (id: string) => void; onProject: (id: string) => void }) {
@@ -92,7 +92,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
   const q = e.view?.question
   const r = e.record
   const after = (r?.deps ?? []).map((d) => book.byRecord.get(d)).filter((d): d is Entry => !!d)
-  const inside = r ? book.entries.filter((x) => x.record?.parent === r.id && !(panel && x.task?.panel?.id === panel.id)).sort((a, b) => (a.startedMs ?? 0) - (b.startedMs ?? 0)) : []
+  const inside = r ? [...book.entries, ...(e.kind === 'project' ? book.holders : [])].filter((x) => x.record?.parent === r.id && !(panel && x.task?.panel?.id === panel.id)).sort((a, b) => (a.startedMs ?? 0) - (b.startedMs ?? 0)) : []
   const history = r ? [...r.evidence].sort((a, b) => b.at_ms - a.at_ms) : []
   return (
     <div className="wk-body">
@@ -126,7 +126,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
       <div className="wk-body-b">
         <Section name="Facts">
           <dl className="wk-facts">
-            <Fact k="Who started it">{starterFact(e)}</Fact>
+            {e.kind !== 'milestone' && e.kind !== 'project' && <Fact k="Who started it">{starterFact(e)}</Fact>}
             {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner}</Fact>}
             {e.startedMs ? <Fact k={e.task ? 'Started' : 'Written down'}>{stamp(e.startedMs)}</Fact> : null}
             {e.endedMs != null ? <Fact k="Ended">{stamp(e.endedMs)}</Fact> : <Fact k="Last update">{stamp(e.updatedMs)}</Fact>}

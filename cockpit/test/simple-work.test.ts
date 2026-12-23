@@ -3,7 +3,7 @@
 // known" is never "not Theseus", and no end time is made up.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, workingOf, type Book } from '../src/simple/work/model.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
@@ -21,7 +21,8 @@ test('every task and every item is there once, under one name, and nothing the d
   assert.equal(book.byRecord.get('tsk_paper')?.id, 'ses_paper', 'a task’s record is its task’s entry')
   assert.ok(book.byId.has('tsk_frameit'), 'an item with no task')
   assert.ok(!book.byId.has('tsk_selflist'))
-  assert.ok(!book.byId.has('tsk_tide') && !book.byId.has('tsk_tide_m1'), 'a project and a milestone are not work')
+  assert.ok(!book.entries.some((e) => e.kind === 'project' || e.kind === 'milestone'), 'a project and a milestone are in no list of work')
+  assert.equal(book.byId.get('tsk_tide_m1')?.kind, 'milestone', 'and can still be opened')
 })
 
 test('a task with no record is kept, and so is one the board holds no view of', () => {
@@ -139,6 +140,12 @@ test('where the join does not hold there is no number', () => {
   const c = costOf(m.shows[p], bookOf({ tasks: [], records: m.records, views: [] }))
   assert.equal(c.usd, null)
   assert.equal(c.missing, 1)
+  // Nor where it holds for all of them but one: half a sum is no sum.
+  w.task('t2', 'Known', { state: 'complete', cost: 5, ago: MIN })
+  w.involve(p, 'ses_t2', 'started for it')
+  const half = w.done()
+  const known = costOf(half.shows[p], bookOf({ tasks: half.tasks.filter((t) => t.task_id === 'ses_t2'), records: half.records, views: [] }))
+  assert.deepEqual([known.usd, known.counted, known.missing, known.listed], [null, 1, 1, 2])
   // And with no tasks at all it is nothing spent, not unknown.
   assert.equal(costOf({ ...m.shows[p], tasks: [] }, read(m)).usd, 0)
 })
@@ -190,6 +197,33 @@ test('what waits is the longest waiting first; what is in no project leaves out 
   assert.ok(!loose.includes('tsk_selfitem'))
 })
 
+test('a panel is reviewed when every finished run of it is: one mark hides nothing', () => {
+  const w = made(NOW)
+  const mark = (id: string) => { const t = w.tasks.find((x) => x.task_id === id)!; t.cleared_at_ms = NOW; const v = w.views.find((x) => x.session_id === id); if (v) v.cleared_at_ms = NOW }
+  mark('ses_revi02')
+  let b = read(w)
+  let head = panelsOnce(finishedOf(b), b).find((e) => b.panelOf.has(e.id))!
+  assert.equal(isReviewed(head, b), false)
+  assert.equal(head.id, 'ses_writ02', 'it opens at the newest with no mark')
+  for (const id of ['ses_writ02', 'ses_revi01', 'ses_writ01', 'ses_arch01']) mark(id)
+  b = read(w)
+  head = panelsOnce(finishedOf(b), b).find((e) => b.panelOf.has(e.id))!
+  assert.equal(isReviewed(head, b), true)
+})
+
+test('a milestone or a project that waits for the owner is told among what waits', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Harbour lights', { kind: 'project' })
+  w.record('m', 'Green to starboard', { kind: 'milestone', parent: p, state: 'waiting_human', objective: 'Which lamp first?' })
+  const m = w.done()
+  m.records[0].proposal = {} as never
+  const b = read(m)
+  assert.deepEqual(waitingOf(b).map((e) => e.id).sort(), ['tsk_m', 'tsk_p'])
+  assert.deepEqual(searchBook(b, m.projects, 'starboard').entries.map((e) => e.id), ['tsk_m'], 'and a search finds a milestone')
+  assert.deepEqual(searchBook(b, m.projects, 'which lamp').entries.map((e) => e.id), ['tsk_m'])
+  assert.deepEqual(finishedOf(b), [])
+})
+
 // ---- the search
 
 test('a search reads everything on the page: an item with no task, evidence, what done means and what came of it', () => {
@@ -206,7 +240,7 @@ test('a search reads everything on the page: an item with no task, evidence, wha
 // ---- the outline
 
 const groups = outlineOf(tide, book, NOW)
-const shown = groups.flatMap((g) => [...g.rows, ...g.over])
+const shown = groups.flatMap((g) => [...g.rows, ...g.finished])
 
 test('the outline is the milestones by their dates, then what hangs under none, each piece once', () => {
   assert.deepEqual(groups.map((g) => g.id), ['tsk_tide_m1', 'tsk_tide_m2', 'tsk_tide_m3', 'tsk_tide_m4', 'started', 'reviews'])
@@ -222,6 +256,41 @@ test('a panel is one thing, under the item it works for', () => {
   assert.equal(panels[0].depth, 1)
   const at = groups[1].rows.findIndex((r) => r.kind === 'panel')
   assert.equal(groups[1].rows[at - 1].key, 'tsk_sheet')
+})
+
+test('a milestone that failed or was dropped is over, and not called done', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Three ways to end', { kind: 'project' })
+  for (const state of ['done', 'failed', 'abandoned'] as const) w.record(state, state, { kind: 'milestone', parent: p, state, due: NOW - DAY })
+  const m = w.done()
+  const g = outlineOf(m.shows[p], read(m), NOW)
+  assert.deepEqual(Object.fromEntries(g.map((x) => [x.title, [x.done, x.over, x.stand, x.late]])), { done: [true, true, 'done', false], failed: [false, true, 'failed', false], abandoned: [false, true, 'stopped', false] })
+})
+
+test('why a run is in a project is the daemon’s word: one that holds a task was not started for it', () => {
+  const w = new World(NOW)
+  const a = w.record('a', 'One', { kind: 'project' })
+  w.task('mine', 'Mine', { state: 'running', cost: 1, ago: MIN })
+  w.task('holder', 'Holder', { state: 'running', cost: 1, ago: MIN })
+  w.task('other', 'Other', { state: 'running', cost: 1, ago: MIN })
+  w.involve(a, 'ses_mine', 'started for it'); w.involve(a, 'ses_holder', 'holds a step'); w.involve(a, 'ses_other', 'some new reason')
+  const m = w.done()
+  const g = outlineOf(m.shows[a], read(m), NOW)
+  assert.deepEqual(g.map((x) => [x.title, x.rows.map((r) => r.key)]), [['Started for this project', ['ses_mine']], ['Started elsewhere, holding a task in it', ['ses_holder']], ['Involved in it', ['ses_other']]])
+})
+
+test('a panel that is only partly in the project says which of its runs are not', () => {
+  const w = new World(NOW)
+  const p = w.record('p', 'Half', { kind: 'project' })
+  const part = (role: string, order: number) => ({ id: 'pnl_x', title: 'Two voices', role, order, round: 1, at_round: 1, rounds: 1, ended: 'done' })
+  w.task('in', 'in', { state: 'complete', cost: 1, ago: MIN, panel: part('writer', 1) })
+  w.task('out', 'out', { state: 'complete', cost: 2, ago: MIN, panel: part('editor', 2) })
+  w.involve(p, 'ses_in', 'started for it')
+  const m = w.done()
+  const row = outlineOf(m.shows[p], read(m), NOW)[0].finished[0]
+  assert.ok(row.kind === 'panel')
+  assert.deepEqual([...row.outside], ['ses_out'])
+  assert.equal(costOf(m.shows[p], read(m)).usd, 1)
 })
 
 test('an item says what it comes after while that is open, and what is late is marked', () => {

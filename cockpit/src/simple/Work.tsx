@@ -18,11 +18,12 @@ import { Panel } from '@/components/ui'
 import { Page, Stat } from './kit'
 import { Col, Columns } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
-import { bookOf, finishedOf, looseOf, overAt, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
+import { bookOf, finishedOf, isReviewed, looseOf, overAt, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
-import { ItemPane, opsHref } from './work/ItemPane'
+import { ItemPane } from './work/ItemPane'
+import { opsHref } from './work/ops'
 import { Feed, Finished, Found, Listed } from './work/Lists'
 import { Empty } from './work/parts'
 import './work/work.css'
@@ -51,7 +52,6 @@ export default function SimpleWork() {
   const records = tl.data?.records ?? NONE
   const apart = tl.data?.apart
   const views = useMemo(() => Object.values(board.views), [board.views])
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects }), [tl.data, records, apart, views, projects])
 
   // ---- where the page is
   const view = (params.get('view') ?? '') in VIEWS ? (params.get('view') as View) : null
@@ -60,6 +60,8 @@ export default function SimpleWork() {
   const chosen = useRpc<ProjectShowResult>('project.show', { id: project ?? '' }, 0, { enabled: linked && !!project && !view })
   // The last project's answer stands in while the next is read: never shown under the other's name.
   const show = project && chosen.data?.project.id === project ? chosen.data : undefined
+
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks }), [tl.data, records, apart, views, projects, chosen.data])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -70,7 +72,7 @@ export default function SimpleWork() {
   const waiting = useMemo(() => waitingOf(book), [book])
   const working = useMemo(() => workingOf(book), [book])
   const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
-  const unmarked = useMemo(() => panelsOnce(finished, book).filter((e) => e.reviewedMs == null), [finished, book])
+  const unmarked = useMemo(() => panelsOnce(finished, book).filter((e) => !isReviewed(e, book)), [finished, book])
   const lately = panelsOnce(finished, book).filter((e) => overAt(e).at > now - WEEK).length
   const list = searching ? found.entries : view === 'finished' ? unmarked : view === 'waiting' ? waiting : view === 'loose' ? loose : null
 
@@ -86,8 +88,12 @@ export default function SimpleWork() {
   const pick = useCallback((id: string) => go({ sel: id }), [go])
   const onProject = (id: string) => { setQ(''); go({ p: id, view: null, sel: null, beside: null }) }
   const onView = (v: View) => { setQ(''); go({ view: v, p: null, sel: null, beside: null }) }
-  const level = picked ? 'item' : searching || view || asked ? 'main' : 'rail'
+  // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
+  const level = picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
   const back = () => { if (picked) go({ sel: null, beside: null }); else { setQ(''); go({ p: null, view: null, sel: null, beside: null }) } }
+
+  const place = useRef({ picked, back })
+  useEffect(() => { place.current = { picked, back } })
 
   const [folds, setFolds] = useState<Omit<Folds, 'flip'>>({ turned: new Set(), over: new Set() })
   const flip: Folds['flip'] = (what, id) => setFolds((f) => { const s = new Set(f[what]); if (!s.delete(id)) s.add(id); return { ...f, [what]: s } })
@@ -103,6 +109,7 @@ export default function SimpleWork() {
       if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
       if (ev.key === '/') { ev.preventDefault(); box.current?.focus(); box.current?.select() }
       else if (ev.key === 'o' && sel) { ev.preventDefault(); document.querySelector<HTMLAnchorElement>(`[data-col="item"] a[href="${opsHref(sel)}"]`)?.click() }
+      else if (ev.key === 'Escape' && place.current.picked) { ev.preventDefault(); place.current.back() }
       else if (ev.key === 'j' || ev.key === 'k') {
         const rows = [...document.querySelectorAll<HTMLElement>('[data-col="main"] [data-id]')]
         const i = rows.findIndex((r) => r.dataset.id === sel)
@@ -145,7 +152,7 @@ export default function SimpleWork() {
           <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => go({ sel: e?.id ?? id, beside: id }) : pick} onBack={back} />
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => go({ sel: b.id, beside: id })} onClose={() => go({ beside: null })} /></Col>}
-        {feed && <Col id="feed" name="Across every project"><Feed working={working} finished={view === 'finished' && !searching ? undefined : unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} projects={projects} now={now} sel={e?.id ?? null} onPick={pick} onProject={onProject} /></Col>}
       </Columns>
     </Page>
   )

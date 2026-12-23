@@ -28,6 +28,8 @@ export function Columns({ page, className, children, level }: { page: string; cl
   const [kept, setKept] = useState<{ key: string; w: Record<string, number> }>({ key: '', w: {} })
   const grid = useRef<HTMLDivElement>(null)
   const near = useRef<string | null>(null)
+  const filled = useRef(full)
+  useEffect(() => { filled.current = full }, [full])
   if (kept.key !== key) {
     let raw: string | null = null
     try { raw = localStorage.getItem(key) } catch { /* the page's own widths */ }
@@ -40,7 +42,7 @@ export function Columns({ page, className, children, level }: { page: string; cl
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('[role="dialog"]')) return
       if (e.key === 'z' && near.current) setFull((f) => (f ? null : near.current))
-      else if (e.key === 'Escape') setFull((f) => { if (f) e.preventDefault(); return null })
+      else if (e.key === 'Escape' && filled.current) { e.preventDefault(); setFull(null) }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)

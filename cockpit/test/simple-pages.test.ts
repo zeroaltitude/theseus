@@ -31,7 +31,7 @@ const url = (path: string, mode = 'light') => `http://127.0.0.1:${s.port}${path}
 before(async () => {
   if (skip) return
   if (!existsSync(join(DIST, 'index.html')) || statSync(join(DIST, 'index.html')).mtimeMs < Math.max(newest(join(HERE, 'src')), statSync(join(HERE, 'package-lock.json')).mtimeMs)) {
-    execFileSync(process.execPath, [join(HERE, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', relative(HERE, DIST), '--emptyOutDir', '--logLevel', 'error'], { cwd: HERE, stdio: 'inherit' })
+    execFileSync(process.execPath, [join(HERE, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', relative(HERE, DIST), '--emptyOutDir', '--logLevel', 'error'], { cwd: HERE, stdio: 'inherit', timeout: 300_000 })
   }
   mkdirSync(SHOTS, { recursive: true })
   s = await standIn(DIST, answersOf(made(Date.now())))
@@ -41,14 +41,12 @@ before(async () => {
 after(async () => { await b?.close(); await s?.close() })
 
 for (const [id, path] of Object.entries(PAGES)) {
-  test(`${id}: every size has its arrangement, and no empty margins`, { skip }, async () => {
+  test(`${id}: every size has its arrangement, by day and by night, and no empty margins`, { skip, timeout: 180_000 }, async () => {
     b.errors.length = 0
     for (const mode of ['light', 'dark']) {
-      // By night the shapes are the same: two sizes are enough to see its colours.
-      const stages = STAGES.filter((x) => mode === 'light' || x.id === 'monitor' || x.id === 'phone')
-      await b.size(stages[0].width, stages[0].height)
+      await b.size(STAGES[0].width, STAGES[0].height)
       await b.go(url(path, mode), readyOf(id))
-      for (const st of stages) {
+      for (const st of STAGES) {
         await b.size(st.width, st.height)
         await b.settle(90)
         await b.picture(join(SHOTS, `${id}-${st.id}${mode === 'dark' ? '-night' : ''}.png`))
@@ -130,6 +128,48 @@ test('a dragged column keeps its width, and any column can have the whole page a
   await b.key('Escape')
   await b.settle(60)
   assert.ok((await width('main')) > 500, 'and gives it back')
+})
+
+test('two columns dragged as far as they go leave the third one readable, also after the window shrinks', { skip }, async () => {
+  await b.size(2200, 1080)
+  await b.go(url('/work?p=tsk_tide'), '[data-col="main"] [data-id]')
+  await b.eval('localStorage.setItem("cockpit.cols.work.wide", JSON.stringify({ rail: 1300, main: 1300 }))')
+  await b.go(url('/work?p=tsk_tide'), '[data-col="main"] [data-id]')
+  for (const w of [2200, 1700]) {
+    await b.size(w, 1080)
+    await b.settle(90)
+    const [rail, main, item] = await b.eval<number[]>('["rail", "main", "item"].map((c) => document.querySelector(`[data-col="${c}"]`).getBoundingClientRect()).map((r) => r.right <= innerWidth ? r.width : -1)')
+    assert.ok(rail >= 240 && main >= 240 && item >= 280, `${w}: ${rail}, ${main}, ${item}`)
+  }
+  await b.eval('localStorage.clear()')
+})
+
+test('on a phone a search is typed, changed, opened and come back to', { skip }, async () => {
+  await b.size(390, 844)
+  await b.go(url('/work'), '.wk-project')
+  await b.click('.wk-search input')
+  for (const c of 'lens x') await b.key(c)
+  await b.settle(120)
+  const box = () => b.eval<{ q: string; on: boolean; h: number }>('(() => { const i = document.querySelector(".wk-search input"); return { q: i.value, on: document.activeElement === i, h: i.getBoundingClientRect().height } })()')
+  assert.deepEqual({ ...(await box()), h: undefined }, { q: 'lens x', on: true, h: undefined })
+  assert.ok((await box()).h > 10, 'the box is still in sight')
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', windowsVirtualKeyCode: 8 })
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', windowsVirtualKeyCode: 8 })
+  await b.until('document.querySelector("[data-col=main] .wk-lines [data-id]")')
+  await b.click('[data-col="main"] .wk-lines [data-id]')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "item"')
+  await b.click('[data-col="item"] .sf-back')
+  await b.until('document.querySelector(".sf-cols").dataset.level === "found"')
+  assert.equal((await box()).q, 'lens')
+})
+
+test('on a phone a session’s budget is under Facts, every figure of it', { skip }, async () => {
+  await b.size(390, 844)
+  await b.go(url('/session/ses_talk1'), '[data-turn]')
+  await b.click('.sf-steps [data-step="about"]')
+  await b.settle(60)
+  const said = await b.eval<string>('document.querySelector(".sf-shead").innerText')
+  for (const word of ['budget', 'reserved', 'held', 'left']) assert.ok(said.includes(word), `${word}: ${said}`)
 })
 
 test('on a phone each step is one screen, and back is back', { skip }, async () => {

@@ -35,4 +35,4 @@ export const KINDS: Readonly<Record<Kind, KindLook>> = {
 }
 
 /** The kinds a legend tells, in the order they hold each other. */
-export const LEGEND: readonly Kind[] = ['project', 'milestone', 'task', 'subtask', 'run', 'panel', 'role', 'conversation', 'review']
+export const LEGEND: readonly Kind[] = ['project', 'milestone', 'task', 'subtask', 'run', 'panel', 'role', 'conversation', 'review', 'routine']

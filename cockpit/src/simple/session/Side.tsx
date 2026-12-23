@@ -3,11 +3,12 @@
 // (`task.list` and the board's views), so a state here is the state there.
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
-import type { TaskListResult } from '@protocol'
+import type { ProjectListResult, TaskListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { useWorkBoard } from '@/lib/workwatch'
 import { KindTile } from '@/components/KindTile'
+import type { Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { bookOf, panelsOnce, type Entry } from '../work/model'
 import type { Panel as PanelOf } from '../work/outline'
@@ -16,29 +17,32 @@ import { Line } from '../work/Lists'
 import { More } from '../work/parts'
 import '../work/work.css'
 
-export interface Around { panel?: PanelOf; started: Entry[]; panels: PanelOf[] }
+export interface Around { /** what this session itself is, when it is work */ kind?: Kind; /** nothing stands around it, and its column is not drawn */ empty: boolean; panel?: PanelOf; started: Entry[]; panels: PanelOf[] }
 
-/** What stands around a session; null when nothing does, and its column is not drawn. */
+/** What a session is and what stands around it; null until it is read. */
 export function useAround(id: string): Around | null {
   const { board } = useWorkBoard()
   const { data } = useRpc<TaskListResult>('task.list', {}, 0)
+  const { data: pl } = useRpc<ProjectListResult>('project.list', { all: true }, 0)
   return useMemo(() => {
     if (!data) return null
     const views = Object.values(board.views)
-    const book = bookOf({ tasks: data.tasks, records: data.records, apart: data.apart, views })
+    const book = bookOf({ tasks: data.tasks, records: data.records, apart: data.apart, views, projects: pl?.projects })
     const panel = book.panelOf.get(id)
     const mine = book.entries.filter((e) => e.task?.parent_session_id === id)
     const panels = panelsOnce(mine, book).flatMap((e) => { const p = book.panelOf.get(e.id); return p && p !== panel ? [p] : [] })
     const started = mine.filter((e) => !book.panelOf.has(e.id))
-    return panel || started.length || panels.length ? { panel, started, panels } : null
-  }, [data, board.views, id])
+    return { kind: book.byId.get(id)?.kind, empty: !panel && !started.length && !panels.length, panel, started, panels }
+  }, [data, pl, board.views, id])
 }
+
+const NOWHERE: ReadonlySet<string> = new Set()
 
 export function SessionSide({ id, around }: { id: string; around: Around }) {
   const nav = useNavigate()
   const now = useTick(30_000)
   const open = (to: string) => nav(`/session/${to}`)
-  const box = (p: PanelOf) => <PanelRows key={p.id} r={{ kind: 'panel', key: p.id, depth: 0, panel: p }} sel={id} beside={null} onPick={open} />
+  const box = (p: PanelOf) => <PanelRows key={p.id} r={{ kind: 'panel', key: p.id, depth: 0, panel: p, outside: NOWHERE }} sel={id} beside={null} onPick={open} />
   const n = around.started.length + around.panels.length
   return (
     <Panel help="simple.session.around" title={around.panel ? 'Its panel' : 'Runs it started'} icon={<KindTile kind={around.panel ? 'panel' : 'run'} say={false} />} className="sf-hug" bodyClassName="sf-scroll p-2">

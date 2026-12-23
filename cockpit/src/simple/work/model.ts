@@ -2,7 +2,7 @@
 // `task.list` (its task records and its tasks) and the board's views (`work.watch`). It only reads. What it cannot know
 // it says: who started a task is "not known" unless the daemon says or marks it, when it ended is told only where there
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
-import type { ProjectInfo, ProjectShowResult, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import type { ProjectInfo, ProjectShowResult, ProjectTask, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
 import type { Kind } from '../../lib/kinds.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
 
@@ -54,6 +54,8 @@ export interface Entry {
 
 export interface Book {
   entries: Entry[]
+  /** The projects' and milestones' own records: in no list of work, but found by a search, opened, and told when they wait. */
+  holders: Entry[]
   byId: ReadonlyMap<string, Entry>
   /** A record's entry, by the record's id: a task's record is its task's entry. */
   byRecord: ReadonlyMap<string, Entry>
@@ -100,10 +102,13 @@ export interface BookInput {
   views: readonly WorkView[]
   /** The projects, whose weekly reviews are told apart from other runs. */
   projects?: readonly ProjectInfo[]
+  /** The runs the chosen project lists: they carry an end time the board may no longer hold. */
+  involved?: readonly ProjectTask[]
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [] }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [] }: BookInput): Book {
+  const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
   const recordOf = new Map(records.filter((r) => r.session).map((r) => [r.session as string, r]))
@@ -117,6 +122,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [] }: Boo
     return r?.origin.project
   }
   const entries: Entry[] = []
+  const holders: Entry[] = []
   const byRecord = new Map<string, Entry>()
   const add = (e: Entry) => { entries.push(e); if (e.record) byRecord.set(e.record.id, e) }
   for (const t of tasks) {
@@ -125,17 +131,24 @@ export function bookOf({ tasks, records, apart = [], views, projects = [] }: Boo
     const stand = standOfTask(t, v)
     add({
       id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
-      ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms : undefined,
+      ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
       updatedMs: t.updated_at_ms, costUsd: t.cost_usd, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
   const kept = new Set(apart)
   for (const r of records) {
-    if (r.kind === 'project' || r.kind === 'milestone' || kept.has(r.id) || (r.session && told.has(r.session))) continue
+    if (kept.has(r.id) || (r.session && told.has(r.session))) continue
     const stand = r.proposal ? 'needs' : RECORD[r.state] ?? 'open'
+    const line = r.proposal ? 'a change to it waits for your yes' : stand === 'needs' ? 'it waits for a person' : undefined
+    if (r.kind === 'project' || r.kind === 'milestone') {
+      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
+      holders.push(e)
+      byRecord.set(r.id, e)
+      continue
+    }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line: r.proposal ? 'a change to it waits for your yes' : undefined, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, record: r, project: projectOf(r), line, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -143,7 +156,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [] }: Boo
     paused: e.stand === 'paused', spentUsd: e.costUsd, startedMs: e.startedMs, position: e.view?.position, entry: e,
   })))
   const panelOf = new Map(panels.flatMap((g) => g.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => [t.id, g] as const)))
-  return { entries, byId: new Map(entries.map((e) => [e.id, e])), byRecord, panels, panelOf }
+  return { entries, holders, byId: new Map([...entries, ...holders].map((e) => [e.id, e])), byRecord, panels, panelOf }
 }
 
 /** An entry's name in a list: a panel's role leads with the role. */
@@ -157,19 +170,24 @@ export const overAt = (e: Entry): { at: number; ended: boolean } => (e.endedMs !
 /** Finished work, the newest first by its end where it has one, else by its last update; a role goes with its panel. */
 export const finishedOf = (b: Book): Entry[] => b.entries.filter((e) => isOver(e.stand)).sort((x, y) => overAt(y).at - overAt(x).at || (x.id < y.id ? -1 : 1))
 
-/** A panel once: of its roles in `list`, only the first (the newest) stands for it. */
+/** Every finished run of the panel an entry is a role of; itself where it is in none. */
+const together = (e: Entry, b: Book): Entry[] => { const p = b.panelOf.get(e.id); return p ? p.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => t.entry).filter((x) => isOver(x.stand)) : [e] }
+/** Marked reviewed: for a panel, every finished run of it. One role's mark says nothing of the others. */
+export const isReviewed = (e: Entry, b: Book): boolean => together(e, b).every((x) => x.reviewedMs != null)
+
+/** A panel once: of its roles in `list` the first (the newest) stands for it, or the first with no mark while one has none. */
 export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   const seen = new Set<string>()
-  return list.filter((e) => {
+  return list.flatMap((e) => {
     const p = b.panelOf.get(e.id)
-    if (!p) return true
-    if (seen.has(p.id)) return false
+    if (!p) return [e]
+    if (seen.has(p.id)) return []
     seen.add(p.id)
-    return true
+    return [e.reviewedMs == null ? e : list.find((x) => b.panelOf.get(x.id) === p && x.reviewedMs == null) ?? e]
   })
 }
 
-export const waitingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'needs').sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
+export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs').sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working')
 
@@ -212,14 +230,14 @@ export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string)
   const has = (text: string) => words.every((w) => text.includes(w))
   return {
     projects: projects.filter((p) => has(`${p.title}\n${p.objective}\n${p.id}`.toLowerCase())),
-    entries: b.entries.filter((e) => has(textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
+    entries: [...b.entries, ...b.holders.filter((e) => e.kind === 'milestone')].filter((e) => has(textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
   }
 }
 
 // ---------------------------------------------------------------- what a project cost, honestly
 
 export interface ListedCost {
-  /** Null where the join does not hold: then no number is shown. */
+  /** Null where the join does not hold, for one listed run or for all: then no number is shown. */
   usd: number | null
   /** Of that, the project's own weekly reviews. */
   reviewUsd: number
@@ -245,7 +263,7 @@ export function costOf(show: ProjectShowResult, b: Book): ListedCost {
     if (t.how === 'weekly review') reviewUsd += e.costUsd
     if (e.project && e.project !== show.project.id) elsewhere++
   }
-  return { usd: ids.size > 0 && counted === 0 ? null : usd, reviewUsd, counted, listed: ids.size, more: show.tasks_more ?? 0, missing: ids.size - counted, elsewhere }
+  return { usd: counted < ids.size ? null : usd, reviewUsd, counted, listed: ids.size, more: show.tasks_more ?? 0, missing: ids.size - counted, elsewhere }
 }
 
 /** What the number leaves out, in words; empty when it leaves out nothing. */
@@ -253,7 +271,6 @@ export function costNotes(c: ListedCost): string[] {
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
   return [
     c.more > 0 && `${n(c.more, 'older run is', 'older runs are')} not listed and not counted`,
-    c.missing > 0 && c.usd != null && `${n(c.missing, 'listed run has', 'listed runs have')} no cost on record`,
     c.elsewhere > 0 && `${n(c.elsewhere, 'of them is', 'of them are')} filed under another project now`,
   ].filter((x): x is string => !!x)
 }

@@ -9,7 +9,7 @@ import { usePref } from '@/lib/usePref'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { FullWidth } from '../frame/Columns'
-import { byDay, datesOf, dayWords, isOver, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
+import { byDay, datesOf, dayWords, isOver, isReviewed, nameOf, panelsOnce, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS, type View } from './Rail'
 import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
@@ -33,8 +33,8 @@ function Shell({ onBack, icon, title, n, extra, children }: { onBack: () => void
 export function Finished({ list, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
   const all = useMemo(() => panelsOnce(list, book), [list, book])
-  const marked = all.filter((e) => e.reviewedMs != null).length
-  const shown = hide === 'yes' ? all.filter((e) => e.reviewedMs == null) : all
+  const marked = all.filter((e) => isReviewed(e, book)).length
+  const shown = hide === 'yes' ? all.filter((e) => !isReviewed(e, book)) : all
   const spans = byDay(shown, now)
   return (
     <Shell onBack={onBack} icon={<CircleCheck size={14} />} title="Finished" n={shown.length}
@@ -64,7 +64,7 @@ function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf
 }
 
 /** One line a piece of work, for the lists that lead on. */
-export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it stands for its panel */ whole?: boolean; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
+export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it stands for this panel, whole */ whole?: PanelOf; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
   const panel = panelName(e)
   return (
     <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(whole ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
@@ -74,7 +74,7 @@ export function Line({ e, whole, at, now, current, onPick }: { e: Entry; /** it 
         {e.line && <span className="wk-line-s">{e.line}</span>}
         <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span><When e={e} now={now} />{at && `, ${at}`}</span></span>
       </span>
-      <Money v={e.costUsd} className="wk-row-c" />
+      <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />
     </button>
   )
 }
@@ -103,9 +103,9 @@ export function Found({ q, found, projects, now, sel, onPick, onBack, onProject 
 }
 
 /** The last column of a very wide screen: what works now, the next dates and what finished last, over every project. */
-export function Feed({ working, finished, projects, now, sel, onPick, onProject }: { working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
+export function Feed({ book, working, finished, projects, now, sel, onPick, onProject }: { book: Book; working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
   const dates = datesOf(projects)
-  const line = (e: Entry) => <Line key={e.id} e={e} whole={isOver(e.stand) && e.kind === 'role'} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
+  const line = (e: Entry) => <Line key={e.id} e={e} whole={isOver(e.stand) ? book.panelOf.get(e.id) : undefined} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
   return (
     <Panel help="simple.work.feed" title="Across every project" className="sf-fill" bodyClassName="sf-scroll wk-feed" actions={<FullWidth id="feed" />}>
       <h3 className="simple-eyebrow">Working now <span className="num">{working.length}</span></h3>

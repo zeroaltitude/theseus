@@ -43,6 +43,7 @@ import { Composer } from '@/components/Composer'
 import { Toast } from '@/ops/Toast'
 import { TaskHeader } from '@/components/TaskHeader'
 import { useWorkBoard } from '@/lib/workwatch'
+import { named } from '@/lib/panel'
 import { panelTabs, taskContext, viewOfTask } from '@/lib/taskpage'
 import { RetireButton, SessionLinks, StateBadge } from '@/components/SessionLife'
 import { ContextGrowth, TokenMix } from '@/components/instruments'
@@ -52,6 +53,7 @@ import { Col, Columns, FullWidth } from '@/simple/frame/Columns'
 import { useFrame } from '@/simple/frame/useFrame'
 import { SessionSide, useAround } from '@/simple/session/Side'
 import { KindWord } from '@/components/KindTile'
+import type { Kind } from '@/lib/kinds'
 import { AttentionPill, Btn, Empty, Field, LiveDot, Meter, Panel, Pill } from '@/components/ui'
 
 type Rows = LedgerEntry[] | undefined
@@ -169,7 +171,8 @@ function SessionDeck({ id }: { id: string }) {
 
   // The columns (GitHub issue 158): what is around it, the conversation, how it ran, and on a wide screen what it holds
   // beside that, so two of the five tabs are open at once and never the same one twice.
-  const around = useAround(id)
+  const near = useAround(id)
+  const around = near?.empty ? null : near
   const arr = useFrame((f) => f.arr)
   const [step, setStep] = useState<Step>('talk')
   const two = arr === 'extra' || (arr === 'wide' && !around)
@@ -180,9 +183,9 @@ function SessionDeck({ id }: { id: string }) {
 
   const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes }
   return (
-    <div className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
+    <div data-step={step} className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
       {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
-      <Header s={s} exec={exec} role={!!around?.panel} onBack={() => nav('/fleet')} />
+      <Header s={s} exec={exec} kind={s.kind === 'task' ? near?.kind ?? 'run' : 'conversation'} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
       <div role="tablist" aria-label="What to show of it" className={cn('sf-steps', around && 'has-side')}>
         {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Runs']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
@@ -250,7 +253,7 @@ function Follow({ children, deps }: { children: React.ReactNode; deps: unknown[]
   )
 }
 
-function Header({ s, exec, role, onBack }: { /** it is a role of a panel */ role?: boolean; s: SessionHistory['session']; exec?: ExecutionInfo; onBack: () => void }) {
+function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['session']; exec?: ExecutionInfo; onBack: () => void }) {
   const now = useTick(5000)
   const [busy, setBusy] = useState<string | null>(null)
   const act = async (label: string, method: string, params: unknown, ask?: string) => {
@@ -261,14 +264,15 @@ function Header({ s, exec, role, onBack }: { /** it is a role of a panel */ role
   const b = exec?.budget
   const u = s.usage
   const chips = chipsOf(s.labels)
+  const name = named({ title: s.title || s.label || 'untitled session' })
   return (
     <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <button onClick={onBack} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <h1 className="truncate text-[17px] font-semibold text-ink">{s.title || s.label || 'untitled session'}</h1>
+          <h1 className="truncate text-[17px] font-semibold text-ink">{name.lead}</h1>
           <AttentionPill a={s.attention} state={s.execution_state} />
-          <KindWord kind={s.kind === 'task' ? role ? 'role' : 'run' : 'conversation'} />
+          <KindWord kind={kind}>{name.panel && `, in the panel ${name.panel}`}</KindWord>
           <StateBadge state={s.state} retired={s.retired} />
         </div>
         {s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
