@@ -559,12 +559,14 @@ impl<'a> Setup<'a> {
         f
     }
 
-    /// How the switch of the store this config names stands. A socket or a state folder given apart from the other may be
-    /// another daemon's, whose word is not taken.
+    /// How the switch of the store this config names stands. The word of a daemon that has another store open is not taken.
     fn switch(&self) -> steps::Switch {
-        match self.named.state_dir.is_some() == self.named.socket.is_some() {
-            true => steps::switch(&self.cfg, &self.state),
-            false => steps::Switch::Unknown,
+        match steps::serves(&self.cfg, &self.state) {
+            steps::Serves::This => steps::switch(&self.cfg),
+            // Nothing was ever released in a store that is not there.
+            _ if !self.state.join("store").exists() => steps::Switch::Halted,
+            steps::Serves::Nothing => steps::Switch::Unknown,
+            steps::Serves::Another => steps::Switch::Elsewhere,
         }
     }
 
@@ -617,17 +619,27 @@ impl<'a> Setup<'a> {
         f.switch = self.switch();
         let config = self.config.display();
         let todo = f.key.is_none() || !differ.is_empty();
-        if todo && f.switch == steps::Switch::Unknown {
-            let does = "Settings, once Theseus answers: it is not running, so whether self-improvement was let loose before \
-                        is not known, and it would start by itself with them";
-            let step = yours(
-                "settings",
-                does,
-                does,
+        let (does, run) = match f.switch {
+            steps::Switch::Unknown => (
+                "the settings, once Theseus answers: it is not running, so whether self-improvement was let loose before is \
+                 not known, and it would start by itself with them"
+                    .to_string(),
                 Some("systemctl --user start theseusd"),
-                PLAN_AGAIN,
-            );
-            f.steps.push(step.into());
+            ),
+            steps::Switch::Elsewhere => (
+                format!(
+                    "the settings, once this config's own Theseus answers: the one at {} has another store open than {}. \
+                     Look at `[server]` in {config}, and at THESEUS_SOCKET and THESEUS_STATE_DIR",
+                    self.cfg.socket_path().display(),
+                    self.state.display()
+                ),
+                None,
+            ),
+            _ => (String::new(), None),
+        };
+        if todo && !does.is_empty() {
+            f.steps
+                .push(yours("settings", does.clone(), does, run, PLAN_AGAIN).into());
             return;
         }
         if todo {
@@ -986,10 +998,10 @@ impl<'a> Setup<'a> {
                     match self.switch() {
                         steps::Switch::Halted => {}
                         steps::Switch::Released => {
-                            steps::halt(&self.cfg, &self.state)?;
+                            steps::halt(&self.cfg)?;
                             ask.say("Halted self-improvement, until you start it again.");
                         }
-                        steps::Switch::Unknown => {
+                        steps::Switch::Unknown | steps::Switch::Elsewhere => {
                             ask.say(
                                 "The settings wait: Theseus does not answer, so whether self-improvement was let loose \
                                  before is not known.",

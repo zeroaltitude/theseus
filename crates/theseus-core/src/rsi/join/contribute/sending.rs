@@ -76,18 +76,8 @@ const ROOT_REF: &str = "refs/theseus/root-main";
 
 /// The root's main of now, read from `url`: what the checkout calls its `origin` decides nothing of what is public.
 pub fn root_main(p: &Place, url: &str) -> Result<String> {
-    let to = format!("+refs/heads/main:{ROOT_REF}");
-    let from_url = p.git(
-        &p.repo,
-        &["fetch", "-q", "--no-tags", "--refmap=", url, &to],
-    )?;
-    if !from_url.status.success() {
-        bail!("the shared Theseus could not be read at {url}");
-    }
-    p.git_ok(
-        &p.repo,
-        &["rev-parse", "--verify", &format!("{ROOT_REF}^{{commit}}")],
-    )
+    super::push::root_main(p, url, ROOT_REF)?
+        .with_context(|| format!("the shared Theseus could not be read at {url}"))
 }
 
 /// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.

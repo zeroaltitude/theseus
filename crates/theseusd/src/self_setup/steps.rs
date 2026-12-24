@@ -218,21 +218,59 @@ pub(super) enum Switch {
     Released,
     /// No daemon answers, and there is a store that could have been released.
     Unknown,
+    /// The daemon that answers has another store open.
+    Elsewhere,
 }
 
-pub(super) fn switch(cfg: &Config, state: &Path) -> Switch {
+/// Whose word the config's socket gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Serves {
+    /// A daemon that has this very store open.
+    This,
+    Another,
+    Nothing,
+}
+
+/// Ask the kernel, not the daemon: who is at the socket, and whether that process has a file of `state`'s store open.
+pub(super) fn serves(cfg: &Config, state: &Path) -> Serves {
+    let pid = std::os::unix::net::UnixStream::connect(cfg.socket_path())
+        .and_then(|s| {
+            s.set_nonblocking(true)?;
+            tokio::net::UnixStream::from_std(s)?.peer_cred()
+        })
+        .ok()
+        .and_then(|c| c.pid());
+    let Some(pid) = pid else {
+        return Serves::Nothing;
+    };
+    let Ok(store) = std::fs::canonicalize(state.join("store")) else {
+        return Serves::Another;
+    };
+    let open = std::fs::read_dir(format!("/proc/{pid}/fd"));
+    let ours = open.is_ok_and(|d| {
+        d.flatten()
+            .filter_map(|f| std::fs::read_link(f.path()).ok())
+            .any(|f| f.starts_with(&store))
+    });
+    match ours {
+        true => Serves::This,
+        false => Serves::Another,
+    }
+}
+
+/// The word of the daemon that [`serves`] this store.
+pub(super) fn switch(cfg: &Config) -> Switch {
     let said = theseus(cfg, &["self", "log", "--limit", "1"]);
     match said.as_ref().and_then(|v| v["state"]["halted"].as_bool()) {
         Some(true) => Switch::Halted,
         Some(false) => Switch::Released,
-        None if state.join("store").exists() => Switch::Unknown,
-        None => Switch::Halted,
+        None => Switch::Unknown,
     }
 }
 
-pub(super) fn halt(cfg: &Config, state: &Path) -> Result<()> {
+pub(super) fn halt(cfg: &Config) -> Result<()> {
     theseus(cfg, &["self", "halt", "the self-improvement setup"]);
-    match switch(cfg, state) {
+    match switch(cfg) {
         Switch::Halted => Ok(()),
         _ => bail!(
             "self-improvement's switch could not be halted, so the settings were not written: run `theseus self halt`"
@@ -698,7 +736,10 @@ fn away(s: &Setup<'_>) -> Away {
     if !built.is_empty() && clone.is_some() {
         let say = "What self-improvement built stands beside the clone and is not this setup's to take: look whether you want \
                    any of it, then remove it yourself";
-        let run = format!("rm -r {}", built.join(" "));
+        let quoted: Vec<String> = (built.iter())
+            .map(|d| format!("'{}'", d.replace('\'', "'\\''")))
+            .collect();
+        let run = format!("rm -r -- {}", quoted.join(" "));
         let step = yours(
             "built",
             "What self-improvement built here",
@@ -757,6 +798,12 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
             ask.say("Nothing was changed.");
             return Ok(2);
         }
+    }
+    // As it is now, after what may have been a long wait for the answer: new work was not in the question.
+    let now = super::plan_of("theseus self setup --remove", &away(s).steps);
+    if now != plan {
+        ask.say("Something changed since this was shown, so nothing was taken away. Look at it again: theseus self setup --remove");
+        return Ok(2);
     }
     // The settings first, so nothing starts a build in a folder that is going.
     if !a.settings.is_empty() {

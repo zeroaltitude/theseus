@@ -893,8 +893,8 @@ async fn an_older_fix_that_no_longer_fits_is_never_dropped_by_itself() {
     assert!(p.book().changes[1].built.is_some());
 }
 
-/// What the checkout calls its origin's main decides nothing: a private commit under the change is part of what is shown
-/// and read, never a parent that goes along unseen.
+/// A private commit under the change never goes along: the root's main is read from the root, whatever the checkout calls
+/// its origin and whatever its config rewrites, and a checkout that stands elsewhere sends nothing.
 #[tokio::test]
 async fn a_private_main_under_the_change_does_not_go_along_unseen() {
     let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
@@ -937,14 +937,25 @@ async fn a_private_main_under_the_change_does_not_go_along_unseen() {
     );
     git(&repo, &["fetch", "-q", "origin"]);
     p.r.seed("trim-the-sails", PROVED, SONNET);
-    p.pass().await;
-    let c = p.card("send");
-    assert_eq!(c.input["what"]["sending"]["base"], root.as_str());
-    assert!(
-        c.reason.contains("+only for us"),
-        "it is on the card: {}",
-        c.reason
+    for _ in 0..2 {
+        p.pass().await;
+    }
+    assert!(p.cards().is_empty() && p.fork_branches().is_empty());
+    let stops = p.r.rows("self.join.stopped");
+    let why = |r: &&serde_json::Value| r["why"].as_str().unwrap().contains("not on ship/yard's");
+    assert_eq!(stops.iter().filter(why).count(), 1, "said once: {stops:?}");
+
+    // The same by a rewrite of the root's own address: it is not followed.
+    let url = super::github::git_url(p.r.core.cfg.contribute.git_base.as_deref(), ROOT);
+    let rewrite = format!("url.file://{}.insteadOf", mirror.display());
+    git(&repo, &["config", &rewrite, &url]);
+    assert_ne!(
+        git(&repo, &["ls-remote", &url, "refs/heads/main"])
+            .split_whitespace()
+            .next(),
+        Some(root.as_str())
     );
+    assert_eq!(super::sending::root_main(&p.r.f.place, &url).unwrap(), root);
 }
 
 /// A report whose sending was cut is not sent a second time by itself.

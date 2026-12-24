@@ -54,8 +54,8 @@ impl Drop for Gone {
     }
 }
 
-/// Push `s.commit` to `url`'s `s.branch`, which must not be there yet or hold that very commit.
-pub fn push(p: &Place, s: &Sending, base: Option<&str>, url: &str, key: &Secret) -> Result<Pushed> {
+/// A bare repository made for one errand, which borrows the clone's objects and has no config of anybody's.
+fn errand(p: &Place, env: &[(String, String)]) -> Result<Gone> {
     let objects = tree_git::common_dir(&p.repo)
         .context("the clone has no git directory")?
         .join("objects");
@@ -63,16 +63,53 @@ pub fn push(p: &Place, s: &Sending, base: Option<&str>, url: &str, key: &Secret)
         p.root()
             .join(format!("send-{}", uuid::Uuid::now_v7().simple())),
     );
-    std::fs::create_dir_all(&dir.0).context("the repository made for the push")?;
-    let env = git_env(base, key);
-    let git = |args: &[&str]| run(&dir.0, args, &env);
-    if !git(&["init", "-q", "--bare", "."])?.0 {
-        return Ok(Pushed::NoAnswer);
+    std::fs::create_dir_all(&dir.0).context("the repository made for the errand")?;
+    if !run(&dir.0, &["init", "-q", "--bare", "."], env)?.0 {
+        anyhow::bail!("git could not make a repository in {}", p.root().display());
     }
     std::fs::write(
         dir.0.join("objects/info/alternates"),
         format!("{}\n", objects.display()),
     )?;
+    Ok(dir)
+}
+
+/// The root's main of now, from `url` and nowhere else: read in a repository made for it, so that no rewrite, mirror or
+/// proxy of a config's stands in for the root, then put in the clone under `to`. None when it could not be read.
+pub fn root_main(p: &Place, url: &str, to: &str) -> Result<Option<String>> {
+    let dir = errand(p, &[])?;
+    let here = "+refs/heads/main:refs/heads/main";
+    if !run(&dir.0, &["fetch", "-q", "--no-tags", url, here], &[])?.0 {
+        return Ok(None);
+    }
+    let (ok, at, _) = run(
+        &dir.0,
+        &["rev-parse", "--verify", "refs/heads/main^{commit}"],
+        &[],
+    )?;
+    let at = at.trim().to_string();
+    if !ok || at.is_empty() {
+        return Ok(None);
+    }
+    let from = dir.0.display().to_string();
+    let spec = format!("+refs/heads/main:{to}");
+    p.git_ok(
+        &p.repo,
+        &["fetch", "-q", "--no-tags", "--refmap=", &from, &spec],
+    )?;
+    // What came is what was read, or it is not used.
+    let got = p.git_ok(
+        &p.repo,
+        &["rev-parse", "--verify", &format!("{to}^{{commit}}")],
+    )?;
+    Ok((got == at).then_some(at))
+}
+
+/// Push `s.commit` to `url`'s `s.branch`, which must not be there yet or hold that very commit.
+pub fn push(p: &Place, s: &Sending, base: Option<&str>, url: &str, key: &Secret) -> Result<Pushed> {
+    let env = git_env(base, key);
+    let dir = errand(p, &env)?;
+    let git = |args: &[&str]| run(&dir.0, args, &env);
     let name = format!("refs/heads/{}", s.branch);
     let there = || -> Result<Result<Option<String>, Pushed>> {
         let (ok, out, err) = git(&["ls-remote", "--refs", url, &name])?;

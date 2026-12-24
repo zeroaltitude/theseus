@@ -105,8 +105,10 @@ impl ContributeConfig {
         }
         // One secret by two names: the same reference, or the same file however it is written.
         let file = |r: &str| {
+            use std::os::unix::fs::MetadataExt as _;
             let at = super::expand(r.strip_prefix("file:")?);
-            Some(std::fs::canonicalize(&at).unwrap_or(at))
+            let which = std::fs::metadata(&at).ok().map(|m| (m.dev(), m.ino()));
+            Some((which, which.is_none().then_some(at)))
         };
         let same = |name: &String| {
             let (Some(a), Some(b)) = (reference, secrets.get(name)) else {
@@ -270,11 +272,14 @@ mod tests {
         let refused = Config::parse(&format!("{f}{grant}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::parse(grant).is_ok());
-        let by_file = grant.replacen("op://a/b/c", "file:/tmp/./k", 1).replacen(
-            "op://a/b/c",
-            "file:/tmp/k",
-            1,
-        );
+        // One file by two names of its own.
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::write(&a, "k").unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        let by_file = grant
+            .replacen("op://a/b/c", &format!("file:{}", a.display()), 1)
+            .replacen("op://a/b/c", &format!("file:{}", b.display()), 1);
         let refused = Config::parse(&format!("{f}{by_file}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());

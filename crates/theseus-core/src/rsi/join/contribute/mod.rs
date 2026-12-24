@@ -215,7 +215,7 @@ impl Run<'_> {
         };
         let sent = match c.send.settled() {
             true => Went::On,
-            false => self.send(&l, &mut c, &protected).await?,
+            false => self.send(&l, remote, &mut c, &protected).await?,
         };
         self.keep(&c)?;
         let here = match c.here.settled() {
@@ -351,6 +351,26 @@ impl Run<'_> {
             let why = format!("{} could not be read just now", l.root);
             return Ok(self.waits(c, PHASE, &why));
         };
+        // The look at the guarded parts was of what the checkout calls its main: the two leave from one commit, or what
+        // was looked at is not what would be sent.
+        let (p, r, h, m) = (
+            self.place.clone(),
+            remote.to_string(),
+            c.head.clone(),
+            main.clone(),
+        );
+        let one = blocking(move || {
+            let looked = git::merge_base(&p, &git::main_of(&p, &r)?, &h)?;
+            Ok(looked == git::merge_base(&p, &m, &h)?)
+        });
+        if !one.await? {
+            let why = format!(
+                "the checkout's main holds commits that are not on {}'s: point its {remote} at the shared Theseus, or run \
+                 `theseus self setup`",
+                l.root
+            );
+            return Ok(self.waits(c, PHASE, &why));
+        }
         let s = match self.prepared(&main, &hub.who, c).await? {
             Ok(s) => s,
             Err(why) => {
@@ -444,6 +464,7 @@ impl Run<'_> {
     async fn send_card(
         &self,
         l: &Ladder,
+        remote: &str,
         who: &Account,
         c: &Change,
         ask: Ask,
@@ -518,6 +539,7 @@ impl Run<'_> {
     async fn sent(
         &mut self,
         l: &Ladder,
+        remote: &str,
         hub: &Signed,
         c: &mut Change,
         s: &Sending,
@@ -905,7 +927,17 @@ impl Core {
             };
             own || public(t, words)
         };
-        let hits = private::check(parts, &self.contribute_known(item)?, &public);
+        // What cannot be read whole is not guessed at: the change stays.
+        let known = match self.contribute_known(item) {
+            Ok(k) => k,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "self-contribute: what a change was made from was not read");
+                return Ok(Err(
+                    "what it was made from could not be read whole, so it cannot be told from your own words".into(),
+                ));
+            }
+        };
+        let hits = private::check(parts, &known, &public);
         Ok(match hits.is_empty() {
             true => Ok(()),
             false => Err(format!(
@@ -960,7 +992,9 @@ impl Core {
                 sessions.extend(row.1.session_id);
             }
             if let Some(n) = e.node.as_deref() {
-                sessions.extend(self.store.get_node(n)?.map(|(_, n)| n.session_id));
+                let (_, n) = (self.store.get_node(n)?)
+                    .with_context(|| format!("the message {n} it was made from is not there"))?;
+                sessions.insert(n.session_id);
             }
         }
         for s in sessions {
@@ -1000,15 +1034,26 @@ impl Core {
             rows.iter().rev().find(mine)
         };
         let helper = of("self.root_install").and_then(|r| r.data["step"].as_str());
+        // The helper's card itself, not what was written of it: a stop between the two leaves one without the other.
+        let waits = (self.kernel.pending_confirms()?.iter()).any(|a| {
+            a.tool == super::root_install::ACK
+                && (a.proposal.as_ref()).is_some_and(|p| p.args["merge"] == built.as_str())
+        });
         if self.runs_commit().as_deref() == Some(built.as_str()) {
             c.here = Step::Done;
-        } else if self.install_blocked().is_some() || matches!(helper, Some("asked" | "approved")) {
+        } else if waits || self.install_blocked().is_some() {
             return Ok(false);
         } else if matches!(helper, Some("declined" | "expired")) {
             c.here = Step::No;
         } else if of("self.install.not_installed").is_some() {
             c.here = Step::Done;
-        } else if of("self.install.mismatch").is_some() || helper.is_some() || c.tries >= 2 {
+        } else if of("self.install.mismatch").is_some()
+            || matches!(
+                helper,
+                Some("failed" | "refused" | "rolled_back" | "unhealthy")
+            )
+            || c.tries >= 2
+        {
             c.here = Step::Stopped("it was built, and its install did not take".into());
             self.contribute_tell(
                 crate::owner_note::Kind::Action,
@@ -1191,7 +1236,9 @@ impl Core {
             item: Some(c.item.clone()),
             changed,
         };
-        if c.out {
+        // Said before: nothing is left to do, unless what runs has it still, because no build without it was made.
+        let runs = self.runs_commit();
+        if c.out && (runs.is_none() || c.used != runs) {
             return Ok(answer(false, String::new()));
         }
         let repo = (self.cfg.self_improve.repo.clone())
@@ -1308,33 +1355,37 @@ impl Core {
 }
 
 impl Core {
-    /// What a node of a conversation says, whoever said it, with what it relays of another.
+    /// What a node of a conversation says, whoever said it, with the whole of what it relays of another.
     fn said_in(&self, body: &crate::node::Body) -> Result<Vec<String>> {
         use crate::node::Body;
-        use crate::quotes::Part;
+        use crate::quotes::{read, Part, Read};
+        let relayed = |parts: &[Part]| -> Result<Vec<String>> {
+            (parts.iter())
+                .map(|p| match p {
+                    Part::Code(t) => Ok(t.clone()),
+                    Part::Quote(q) => match read(&self.store, q) {
+                        Read::Field(t) => Ok(t),
+                        Read::Erased | Read::Unreadable => {
+                            anyhow::bail!("a message it relays ({}) cannot be read", q.node)
+                        }
+                    },
+                })
+                .collect()
+        };
         Ok(match body {
             Body::UserMessage { text, parts, .. } => {
-                let mut all = vec![text.clone()];
-                for p in parts {
-                    match p {
-                        Part::Code(t) => all.push(t.clone()),
-                        Part::Quote(q) => {
-                            // One level: what a relayed message itself relays is that conversation's.
-                            let of = self.store.get_node(&q.node)?.map(|(_, n)| n.body);
-                            if let Some(Body::UserMessage { text, .. }) = &of {
-                                all.push(text.clone());
-                            } else if let Some(b) = &of {
-                                all.extend(self.said_in(b)?);
-                            }
-                        }
-                    }
-                }
+                let mut all = relayed(parts)?;
+                all.push(text.clone());
+                all
+            }
+            Body::ToolResult { content, parts, .. } => {
+                let mut all = relayed(parts)?;
+                all.push(content.clone());
                 all
             }
             Body::AssistantMessage { blocks, .. } => (blocks.iter())
                 .filter_map(|b| b["text"].as_str().map(str::to_string))
                 .collect(),
-            Body::ToolResult { content, .. } => vec![content.clone()],
             _ => vec![],
         })
     }
