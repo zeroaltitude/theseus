@@ -234,11 +234,13 @@ const NOT_WIRE: &[&str] = &[
     "setup.rs State", // a setup command's plan (issue 168): printed by the command, never on the wire
     "setup.rs Step",
     "setup.rs Plan",
+    "setup.rs Setup",
     "work/shelf.rs End", // the facts the rule reads, the daemon's; the wire has its answer (`Shelf`)
     "work/shelf.rs Facts",
     "setup.rs State", // a setup command's plan (issue 168): printed by the command, never on the wire
     "setup.rs Step",
     "setup.rs Plan",
+    "setup.rs Setup",
     // What the core reads of a task, its reason and the table of steps (issue 167): `TaskStage` is what goes over the wire.
     "stage.rs Family",
     "stage.rs ToDo",

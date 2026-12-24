@@ -537,7 +537,7 @@ if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   fi
 fi
 
-if [ "$CONFIG_STATE" = missing ] && [ "$CONFIG_NAMED" = 0 ] && [ -z "$TOKEN" ]; then
+if [ "$CONFIG_STATE" = missing ] && { [ -n "$APPLY" ] || { [ "$CONFIG_NAMED" = 0 ] && [ -z "$TOKEN" ]; }; }; then
   stop_here 3 "The programs are in $PREFIX. Theseus has no settings yet. Next:" "  $(shq "$PREFIX/theseus") init$([ -z "$APPLY" ] || echo " --plan")"
 fi
 

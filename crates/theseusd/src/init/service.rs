@@ -72,7 +72,10 @@ pub(super) fn write_unit(config: Option<&Path>, token_file: Option<&str>) -> Res
 
 /// The service with the settings as they are now, started or started again, and at every login; it answers when this returns.
 pub(super) fn start(cfg: &Config) -> Result<()> {
-    must(&mut systemctl(&["daemon-reload"]), "systemd's look at the unit")?;
+    must(
+        &mut systemctl(&["daemon-reload"]),
+        "systemd's look at the unit",
+    )?;
     must(&mut systemctl(&["enable", UNIT]), "leaving it on")?;
     must(&mut systemctl(&["restart", UNIT]), "starting it")?;
     // Best effort: where it takes root, the plan has it as the person's own step.
@@ -100,7 +103,10 @@ pub(super) fn answers(cfg: &Config, ask: &mut dyn Ask) -> Result<()> {
         .arg(cfg.socket_path())
         .args(["ask", "--plain", QUESTION]))?;
     if !o.status.success() {
-        bail!("Theseus runs, and did not answer a question:\n  {}", why(&o));
+        bail!(
+            "Theseus runs, and did not answer a question:\n  {}",
+            why(&o)
+        );
     }
     let said = String::from_utf8_lossy(&o.stdout);
     let said: String = said.trim().chars().take(300).collect();

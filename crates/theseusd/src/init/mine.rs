@@ -15,8 +15,8 @@ use theseus_core::secrets::{check_local, Secret};
 use theseus_core::Config;
 
 use super::{
-    bindings_text, is_reference, pair_owner, replace, set_mode, value_of, write_private, yes, Answers,
-    Ask, InitArgs, Place, MODEL_DEFAULT, MODEL_SECRET,
+    bindings_text, is_reference, pair_owner, replace, set_mode, value_of, write_private, yes,
+    Answers, Ask, InitArgs, Place, MODEL_DEFAULT, MODEL_SECRET,
 };
 
 /// The files a pasted key goes into, under `<dir>/secrets/`.
@@ -265,7 +265,10 @@ pub(super) fn again(args: &InitArgs, at: &Place, ask: &mut dyn Ask) -> Result<i3
     }
     if !text.parse::<toml::Table>()?.contains_key("tasks") {
         if let Some(auto) = starts_by_itself(ask)? {
-            set.push((&["tasks", "start"], json!(if auto { "auto" } else { "ask" })));
+            set.push((
+                &["tasks", "start"],
+                json!(if auto { "auto" } else { "ask" }),
+            ));
         }
     }
     let changes: Vec<edit::Change> = (set.into_iter())

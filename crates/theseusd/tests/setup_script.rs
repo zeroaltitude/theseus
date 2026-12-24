@@ -10,6 +10,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use theseus_protocol::setup::{Plan, Setup, State};
+
 /// Every stand-in: it logs its call, says the user manager runs and linger is on, and changes nothing.
 const STANDIN: &str = r#"#!/bin/bash
 { printf '%s' "${0##*/}"; printf ' %s' "$@"; echo; } >>"${FAKE:?}/calls.log"
@@ -130,6 +132,38 @@ impl Rig {
             String::from_utf8_lossy(&out.stderr)
         );
         (out.status.code().unwrap_or(-1), text)
+    }
+
+    /// The script as an agent runs it (issue 168), on a `PATH` of the stand-ins and `path`; the plan it printed, where it did.
+    fn agent(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
+        let out = Command::new("bash")
+            .arg(script())
+            .arg("--prefix")
+            .arg(self.at("prefix"))
+            .arg("--config")
+            .arg(self.config())
+            .args(more)
+            .env_clear()
+            .env("PATH", format!("{}:{path}", self.at("bin").display()))
+            .env("HOME", self.at("home"))
+            .env("FAKE", self.at("fake"))
+            .env("CARGO_TARGET_DIR", self.at("target"))
+            .env("LANG", "C.UTF-8")
+            .current_dir(self.dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        let plan: Option<Plan> = serde_json::from_str(&said).ok();
+        if let Some(p) = &plan {
+            let of = Setup::of(&p.command).expect("a setup of the list");
+            for s in &p.steps {
+                assert!(of.has(&s.name, s.state), "SETUPS does not list {s:?}");
+                assert_eq!(s.say.is_some(), s.state == State::Yours, "{s:?}");
+            }
+        }
+        let text = said + &String::from_utf8_lossy(&out.stderr);
+        (out.status.code().unwrap_or(-1), text, plan)
     }
 
     /// `run`, with the script's stdin a terminal (a pty) that types `answer` and a newline at the Jev key's
@@ -559,4 +593,150 @@ fn on_a_terminal_the_jev_key_is_asked_once_and_skipping_leaves_the_judge_off() {
     let cfg = std::fs::read_to_string(r.config()).unwrap();
     assert!(!cfg.contains(key), "the typed key reached the config");
     assert_eq!(secret_line(&r.config(), "jev_api_key"), None, "{out}");
+}
+
+/// The one step called `name`.
+fn step<'p>(p: &'p Plan, name: &str) -> &'p theseus_protocol::setup::Step {
+    (p.steps.iter().find(|s| s.name == name)).unwrap_or_else(|| panic!("no step {name}: {p:?}"))
+}
+
+/// For the agent a person already has (issue 168): the plan is the shared type, looking changes nothing, another plan's id does
+/// nothing, the plan's own does what it said and no more, and what is left is the person's, with the one command they run.
+#[test]
+fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
+    let r = rig!();
+    let system = "/usr/bin:/bin";
+    let before = r.tree();
+    let (code, out, plan) = r.agent(&["--no-build", "--plan", "--json"], system);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(step(&plan, "programs").state, State::ToDo);
+    let (_, text, _) = r.agent(&["--no-build", "--plan"], system);
+    assert!(
+        text.contains(&format!("scripts/setup.sh --apply {}", plan.id)),
+        "{text}"
+    );
+    let (code, out, _) = r.agent(&["--no-build", "--apply", "0123456789ab"], system);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("nothing was done") && out.contains("scripts/setup.sh --plan"),
+        "{out}"
+    );
+    // Another prefix is another plan.
+    let elsewhere = r.at("elsewhere");
+    let other = [
+        "--no-build",
+        "--prefix",
+        elsewhere.to_str().unwrap(),
+        "--apply",
+        &plan.id,
+    ];
+    assert_eq!(r.agent(&other, system).0, 2);
+    for both in [["--plan", "--dry-run"], ["--json", "--dry-run"]] {
+        assert_eq!(r.agent(&both, system).0, 2, "{both:?}");
+    }
+    assert_eq!(r.tree(), before, "looking, or a refusal, changed something");
+
+    let (code, out, _) = r.agent(&["--no-build", "--apply", &plan.id], system);
+    assert_eq!(code, 3, "the settings are the person's: {out}");
+    assert!(
+        r.at("prefix/theseusd").is_file() && !r.config().exists(),
+        "{out}"
+    );
+    let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
+    let after = after.unwrap();
+    assert_eq!(step(&after, "programs").state, State::Done);
+    let settings = step(&after, "settings");
+    assert_eq!(settings.state, State::Yours);
+    assert!(
+        settings
+            .run
+            .as_ref()
+            .unwrap()
+            .ends_with("/prefix/theseus init --keys"),
+        "{settings:?}"
+    );
+    let tree = r.tree();
+    let (code, out, _) = r.agent(&["--no-build", "--apply", &after.id], system);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Nothing to do here") && out.contains("Yours: "),
+        "{out}"
+    );
+    assert_eq!(r.tree(), tree);
+}
+
+/// A machine with no compiler: that is one line with sudo, the person's own, and comes before anything is fetched or built.
+#[test]
+fn what_needs_root_is_asked_for_once_and_before_anything_else() {
+    let r = rig!();
+    let tools = r.at("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    for t in [
+        "bash",
+        "awk",
+        "cat",
+        "cmp",
+        "cut",
+        "df",
+        "dirname",
+        "env",
+        "git",
+        "grep",
+        "head",
+        "id",
+        "mktemp",
+        "nproc",
+        "paste",
+        "python3",
+        "readlink",
+        "realpath",
+        "rm",
+        "sed",
+        "sha256sum",
+        "sort",
+        "stat",
+        "tail",
+        "timeout",
+        "tr",
+        "uname",
+        "wc",
+        "xargs",
+    ] {
+        let from = ["/usr/bin", "/bin"].map(|d| Path::new(d).join(t));
+        if let Some(from) = from.iter().find(|f| f.exists()) {
+            std::os::unix::fs::symlink(from, tools.join(t)).unwrap();
+        }
+    }
+    for t in ["apt-get", "curl"] {
+        write_exe(&tools.join(t), STANDIN);
+    }
+    let path = tools.display().to_string();
+    let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    let system = step(&plan, "system");
+    assert_eq!(system.state, State::Yours, "{plan:?}");
+    let run = system.run.as_ref().unwrap();
+    assert!(
+        run.starts_with("sudo apt-get update") && run.contains("build-essential cmake"),
+        "{run}"
+    );
+    assert_eq!(run.lines().count(), 1, "one line to copy: {run}");
+    for later in ["rust", "node", "build", "programs"] {
+        assert_eq!(step(&plan, later).state, State::ToDo, "{later}");
+    }
+    std::fs::remove_file(r.at("fake/calls.log")).ok();
+    let before = r.tree();
+    let (code, out, _) = r.agent(&["--apply", &plan.id], &path);
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        out.contains(run.as_str()) && out.contains("nothing was done"),
+        "{out}"
+    );
+    assert_eq!(r.tree(), before);
+    let fetched = r
+        .calls()
+        .iter()
+        .any(|c| c.starts_with("curl") || c.starts_with("apt-get"));
+    assert!(!fetched, "{:?}", r.calls());
 }

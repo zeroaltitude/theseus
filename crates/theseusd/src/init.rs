@@ -552,7 +552,8 @@ fn offer_service(args: &InitArgs, ask: &mut dyn Ask, at: &Place, cfg: &Config) -
         return Ok(false);
     }
     let config = (!at.default_dir).then_some(at.config.as_path());
-    let done = service::write_unit(config, token_file.as_deref()).and_then(|()| service::start(cfg));
+    let done =
+        service::write_unit(config, token_file.as_deref()).and_then(|()| service::start(cfg));
     match done {
         Ok(()) => ask.say(&format!("Theseus runs. {}", plan::talk(cfg))),
         Err(e) => ask.say(&format!("The service does NOT run: {e:#}")),
@@ -625,7 +626,12 @@ pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     replace(&at.config, &config_text(&a, &written, &template)?, ms, ask)?;
     let mut wrote = at.config.display().to_string();
     if let Some(user) = a.user {
-        replace(&at.bindings, &bindings_text(user, &a.name, &written), ms, ask)?;
+        replace(
+            &at.bindings,
+            &bindings_text(user, &a.name, &written),
+            ms,
+            ask,
+        )?;
         wrote.push_str(&format!(" and {}", at.bindings.display()));
     }
     ask.say(&format!("Wrote {wrote}."));

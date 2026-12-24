@@ -28,14 +28,11 @@ pub async fn takes(base: &str, key: &Secret) -> Takes {
         .build();
     let sent = match http {
         Ok(h) => {
-            h.get(format!(
-                "{}/v1/models?limit=1",
-                base.trim_end_matches('/')
-            ))
-            .header("x-api-key", value)
-            .header("anthropic-version", "2023-06-01")
-            .send()
-            .await
+            h.get(format!("{}/v1/models?limit=1", base.trim_end_matches('/')))
+                .header("x-api-key", value)
+                .header("anthropic-version", "2023-06-01")
+                .send()
+                .await
         }
         Err(e) => Err(e),
     };
@@ -64,7 +61,11 @@ mod tests {
                 let n = s.read(&mut b).unwrap();
                 got.extend_from_slice(&b[..n]);
             }
-            write!(s, "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}").unwrap();
+            write!(
+                s,
+                "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+            )
+            .unwrap();
             String::from_utf8(got).unwrap()
         });
         (base, served)
@@ -82,7 +83,8 @@ mod tests {
             assert_eq!(takes(&base, &key).await, want, "{status}");
             let sent = served.join().unwrap();
             assert!(
-                sent.starts_with("GET /v1/models?limit=1 ") && sent.contains("x-api-key: made-up-key"),
+                sent.starts_with("GET /v1/models?limit=1 ")
+                    && sent.contains("x-api-key: made-up-key"),
                 "the key goes in its header, and never in the address: {sent}"
             );
         }
@@ -94,6 +96,9 @@ mod tests {
             takes(&base, &key).await,
             Takes::NotKnown("it could not be reached".into())
         );
-        assert_eq!(takes(&base, &Secret::new("two\nlines".into())).await, Takes::No);
+        assert_eq!(
+            takes(&base, &Secret::new("two\nlines".into())).await,
+            Takes::No
+        );
     }
 }

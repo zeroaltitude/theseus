@@ -68,13 +68,23 @@ fn look_at_key(cfg: &Config) -> Seen {
     let name = &cfg.model.api_key_secret;
     let there = cfg.secrets.get(name).cloned().unwrap_or_default();
     if there.starts_with("op://") {
-        return Step::new("keys", "the model's key is read from 1Password", State::Done).into();
+        return Step::new(
+            "keys",
+            "the model's key is read from 1Password",
+            State::Done,
+        )
+        .into();
     }
     if let Some(Err(why)) = theseus_core::secrets::local_value(&there) {
         return keys_step(format!("the model's key is not there: {why}"));
     }
     if name != MODEL_SECRET {
-        return Step::new("keys", format!("the model's key is there ({there})"), State::Done).into();
+        return Step::new(
+            "keys",
+            format!("the model's key is there ({there})"),
+            State::Done,
+        )
+        .into();
     }
     let said = match mine::asked(&cfg.model.api_base, &there) {
         Takes::Yes => "Anthropic takes it".to_string(),
@@ -88,7 +98,12 @@ fn look_at_key(cfg: &Config) -> Seen {
     // Whether the provider was reached is of this minute, and no part of the plan.
     Seen {
         passing: true,
-        ..Step::new("keys", format!("the model's key is there ({there}); {said}"), State::Done).into()
+        ..Step::new(
+            "keys",
+            format!("the model's key is there ({there}); {said}"),
+            State::Done,
+        )
+        .into()
     }
 }
 
@@ -113,7 +128,8 @@ fn up_to_date(at: &Place, cfg: &Config) -> bool {
 
 fn look(at: &Place, named: &Named<'_>) -> Result<Found> {
     if !at.config.exists() {
-        let does = "the model's key and, for Discord, a bot's token: Theseus has no settings yet".into();
+        let does =
+            "the model's key and, for Discord, a bot's token: Theseus has no settings yet".into();
         let start = Step::new(
             "service",
             "once the keys are there: start Theseus as a service of this user, now and at every login",
