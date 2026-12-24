@@ -1147,6 +1147,10 @@ fn split<'a>(
     Ok(done)
 }
 
+/// What a close of a step that no list of the owner's shows says of him.
+const QUIET: &str =
+    " It was on your own working list: the owner is sent no message of it, and it has no Undo.";
+
 /// `task.close`: evidence appended, and the outcome; abandoning only with
 /// the operator's yes.
 fn close<'a>(
@@ -1220,6 +1224,10 @@ fn close<'a>(
         rec.version,
         crate::narrative::count(added as u64, "piece of evidence", "pieces of evidence")
     );
+    // Else a model promises the Undo that a close of a task of the owner's has.
+    if rec.session.is_none() && !owners {
+        done.text.push_str(QUIET);
+    }
     done.meta =
         json!({"task": rec.id, "version": rec.version, "from": from, "state": rec.state.as_str()});
     Ok(done)

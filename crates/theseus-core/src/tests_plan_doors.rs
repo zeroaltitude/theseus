@@ -528,6 +528,8 @@ async fn a_turns_own_list_is_quiet_until_it_is_left_to_him() {
     let all = crate::task_graph::all(&r.core.store).unwrap();
     let of = |t: &str| all.iter().find(|x| x.title == t).unwrap();
     assert_eq!(of("Lead").state, TaskState::Done, "{all:?}");
+    let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
+    assert!(text.contains("it has no Undo"), "{text}");
     assert!(news().is_empty(), "{:?}", news());
     assert_eq!(inbox(&r.core), ["Line"]);
     turn(&r.core, &s, &format!("{} is done", of("Line").id)).await;
