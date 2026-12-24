@@ -1450,15 +1450,19 @@ fn a_paused_task_says_paused_first_and_the_cli_pauses_and_resumes_it() {
     assert_eq!(code, 0, "{out}{err}");
     within("paused", 1000, || r.view(&quay)["paused"] == true);
     let post = r.post_made(&quay);
-    // The cost is the spend of one turn against this rig's stand-in model, so
-    // it moves whenever the tools block does: $0.03 until `card_observed`
-    // joined the catalog (theseus-6f8t0), $0.04 until `vault.use` did (issue 26),
-    // and $0.05 until the default safe tools and proc.run's line for proc.sudo
-    // did (issue 72, the amendment to build 230).
-    within("the card's paused line", 4000, || {
-        let card = r.card(&post);
-        card.contains("paused") && card.contains("$0.06 of $25")
-    });
+    // The cost is the spend of one turn against this rig's stand-in model: some cents, more or fewer with every word of
+    // a tool, so only that it is there is held.
+    let mut card = String::new();
+    let busy = Busy::when_late();
+    let t0 = Instant::now();
+    while !(card.contains("paused") && card.contains("$0.0") && card.contains(" of $25")) {
+        assert!(
+            kept(&busy, t0.elapsed(), 4000),
+            "no paused line on the card: {card}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        card = r.card(&post);
+    }
     let (code, out, err) = r.cli(&["task", "resume", &quay]);
     assert_eq!(code, 0, "{out}{err}");
     within("running again", 1000, || r.view(&quay)["paused"] != true);
