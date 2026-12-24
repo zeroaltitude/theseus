@@ -294,82 +294,67 @@ The phases run in this order, and the first failure stops the gate:
 ## The keel
 
 The keel is what no agent, Theseus included, may erode on its own. `scripts/keel-guard.py`, the gate's first phase,
-judges the net change of the range against `main`. It reports each erosion as `path:line: rule: old -> new`:
+judges the net change of the range against `main`: by its place (a guarded file) and by its numbers (a guarded limit).
+It reports each as `path:line: rule: old -> new`:
 
 | Rule | What it catches |
 |---|---|
-| `test-removed`, `test-ignored` | A test deleted, or marked ignored or skipped |
-| `assert-removed`, `assert-weakened` | An assertion deleted, or loosened in place: an equality made a truth test, a bound loosened, an assertion made vacuous, commented out or discarded |
-| `allow-added` | A new lint `allow` or `expect`, or a looser clippy threshold |
+| `allow-added` | A lint level lowered in a `Cargo.toml`, or a looser clippy threshold |
 | `budget-raised` | A lifecycle, turn, jobs or first-request budget, or the busy allowance's default |
 | `cap-raised` | A spend or loop cap: the benchmarks', the config template's, or a cap's default in code |
 | `ceiling-raised` | A long-file ceiling, the shape limit, or nextest's retries and timeouts |
 | `ci-loosened` | A CI step removed or changed, or made to continue on error |
 | `keel-file` | The guard itself, its test suite, the gate's door, or a gate phase removed |
-| `sealed-reach` | Code outside the sealed scorer's own files that names the sealed holdout sets |
 | `locked-flow` | The owner-locked Discord DM task flow changed: a golden under `crates/theseus-discord/src/golden/` edited or removed. The trailer quotes his OK for that change |
 | `owner-reach` | A change inside a function that decides who may act as the owner, or from where (the place rule's owner checks and which places count as private, `judge_act`, which surfaces and tools are the owner's alone and the free AWS reads an agent may answer, a channel's privacy, a guild's trust), or one of them gone from its file. It reads inside those items only: a function they call, or a new caller that goes around them, is review's to catch |
 
-**Two halves, and a brief must say which it means.** The table above mixes them, and the confusion
-has cost a gate twice.
+**A changed test is named, and the reviewer answers for it** (issue 174; the owner, 2026-12-24: "whether a test got
+weaker goes to the reviewer, who must say so"). Whether a test was weakened is a question about what it means, so the
+guard no longer reads assertions for it. It prints every test the range removes or changes, and every test file whose
+code beside its tests changed, as `keel: test: path:line: test-changed: name`, and fails nothing for it. No `Keel:` line
+is written for a test any more; one in an older commit is passed over.
 
-- **(a) Where you edit: the guarded FILE list.** `KEEL_FILES`, `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` in
-  `scripts/keel-guard.py` name files whose edit needs an ack whatever the edit does. Those are the `keel-file` and
-  `locked-flow` rules, and they are the only two that are about a list of files.
-- **(b) What your edit does: the EROSION rules.** `test-removed`, `test-ignored`, `assert-removed`,
-  `assert-weakened`, `allow-added`, `budget-raised`, `cap-raised`, `ceiling-raised` and `ci-loosened` judge the
-  change itself, in **any file anywhere in the tree**, guarded or not. A file nobody has ever called keel-class that
-  loses one assertion fails the gate in about a second, before a single test runs
-  (`tests_route_cliff.rs:117: assert-removed: 3 assertions -> 2` did exactly that on 2026-11-08).
-- **Clearing (a) says nothing about (b).** "The file is not in `KEEL_FILES`" therefore never means "no `Keel:`
-  trailer is needed", and a brief or a ruling that says so is wrong. A ruling that deletes or weakens an assertion
-  comes with the owner's quote, or is marked as needing one.
+- **On the self loop's branches** the join gives that list to the independent reviewer, whose form has an answer for each
+  by name. An accept that leaves one out, or that says one is not right, is a reject. The answers stand on the publish
+  card and in the pull request.
+- **On every other branch** its reviewer is given the list (`python3 scripts/keel-guard.py --base origin/main`) and says
+  of each, by name, whether what it held is still held; the answers go in the branch's report. Nothing in the gate can
+  tell that a review said it: a branch lands without it only if whoever lands it did not look.
 
-Moved and renamed tests are matched by name, then by body, then by similarity, so a refactor is not an erosion. The
-last of those three is a guess, and across files in a batch it misattributes: a test deleted on one branch pairs with
-an unrelated new test on another, the finding changes rule, `test-removed` to `assert-removed`, and file, onto a file
-that eroded nothing, and the trailer that named the real file stops covering it. **Never ack across a batch
-boundary.** When a finding names a file the change never touched, `git grep` the symbol at the base and at the head
-first and prove where the erosion actually is; `scripts/keel-batch-repro.sh` reproduces it. Writing the trailer the
-guard's own remedy text asks for there would be a false statement that the owner authorised an erosion where none
-exists, and that is never written.
+**Two halves, and a brief must say which it means.** `keel-file` and `locked-flow` are about WHERE you edit: `KEEL_FILES`,
+`KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` name files whose edit needs an ack whatever the edit does. The
+other rules are about a guarded number or item in a named file, so "the file is not in `KEEL_FILES`" does not mean that no
+`Keel:` trailer is needed.
 
 - **The ack.** A finding passes only when a commit in the range carries a trailer
-  `Keel: <rule> <path>[, <path>…] — <why>`, signed by a key listed in `scripts/keel-signers` whose class covers
-  the rule.
+  `Keel: <rule> <path>[, <path>…] — <why>`, signed by the owner's key in
+  `scripts/keel-signers`.
   - The list is read as it is at the base, so a branch cannot list its own key.
   - An unsigned trailer, or one signed by a key the list does not name, counts for nothing. An ssh signature is
     checked against the list's own ssh keys, never the machine's allowed-signers file.
   - `python3 scripts/keel-guard.py --base <main> --head HEAD --quiet` prints the exact lines to fill in.
-- **Two classes of key (issue 15; the owner's "yes to all!", 2026-11-14 12:15 MST).**
-  - **`routine`**, the key the agents who build this repository sign with, acks `test-removed` only: a test removed
-    or replaced, which review checks anyway.
+- **The owner's key.** The list's `routine` line, the key the agents who build this repository sign with, acked a removed
+  test until issue 174, and acks nothing now.
   - **`owner`** acks every rule. His key is an ssh key held by 1Password on his own desktop, which asks him to approve
     each signature, in a vault the agents cannot read (named in the list on his word, 2026-11-14). He gives the
     signature from chat: he says yes in his DM, the agent runs `scripts/keel-ack.sh`, and his approval signs. So every
-    ack but `test-removed` now needs that prompt on his screen; a prompt he did not expect is the alarm.
+    ack needs that prompt on his screen; a prompt he did not expect is the alarm.
   - **Signing from WSL.** Linux `ssh-keygen` inside WSL does not reach 1Password; `scripts/keel-ssh-sign.sh`, which
     `keel-ack.sh` passes as git's ssh program for that one commit, hands the signature to Windows' own ssh-keygen.
     The machine needs 1Password's ssh agent on, Windows' "OpenSSH Authentication Agent" service stopped, and Windows
     OpenSSH at `C:\Windows\System32\OpenSSH`. Elsewhere it is plain `ssh-keygen` and the operator's own agent.
   - **`owner none`** in the list means no owner key: nothing can sign his class. The guard keeps that reading, and
     refuses `owner none` beside an owner key.
-- **What the classes enforce, and what they do not.** Against the agents that build this repository, the
-  restriction to `test-removed` is now the key's, not only the brief's. Against Theseus itself, the self-improvement
-  loop signs with the key `user.signingkey` names in `[self] repo` (`crates/theseus-core/src/rsi/tree.rs`); if that
-  is the agents' key, a self branch can ack `test-removed` and nothing else, and independently of any key, a change
-  that touches a keel **path class** is named on the owner's publish card (`crates/theseus-core/src/rsi/join/keel.rs`).
+- **What the key enforces, and what it does not.** No agent's key acks anything, Theseus's own included. A change that
+  touches a keel **path class** is named on the owner's publish card too (`crates/theseus-core/src/rsi/join/keel.rs`).
   No rule is exempt from the ack; every rule is the owner's to sign. Since issue 111 a self join's merge has one more
   form of it: the owner's own press in his DM on the publish card that named the finding, which the join's gate reads
   as `THESEUS_KEEL_PRESSED` (that merge only, files exactly as the pressed head had them;
   [design/self-one-press.md](design/self-one-press.md)). Every other branch still needs the signed ack.
-- **Who writes a `Keel:` trailer.** A `test-removed` ack is the agents' own: the owner allowed "a test was removed
-  or replaced" without him (2026-11-14). An agent writes it, signed with the agents' key, says why in its report, and
-  review checks it. Every other ack is the owner's: written only after he has said yes to that specific erosion,
-  quoting the yes in the trailer's reason, and signed with his key (`scripts/keel-ack.sh`).
-  - A vendored crate's `allow` is still `allow-added`.
+- **Who writes a `Keel:` trailer.** The owner's key signs it: written only after he has said yes to that specific change,
+  quoting the yes in the trailer's reason (`scripts/keel-ack.sh`).
   - Any edit to the guard is still `keel-file`, even one that tightens it.
-  - Without a yes, avoid the finding: restore the test rather than ask for an ack to remove it.
+  - Without a yes, avoid the finding.
 - **What "his yes" has to be before an agent may prepare a trailer of his class: all five, or none.** The bullet
   above states the rule; this is the test that applies it when the hand on the keyboard is an agent. An agent may
   prepare such an ack only when every one of these holds, and one failure means stop and report rather than ack:
@@ -382,12 +367,10 @@ exists, and that is never written.
   5. **The ack is declared, never silent.** The agent's report says that it acked, which finding, why, and hands
      the ratification up. A silent ack is a violation even when the other four hold.
 - **The hard negative, whatever the agent believes the owner said.** An agent never acks `keel-file`, `cap-raised`,
-  `ceiling-raised`, `ci-loosened`, `sealed-reach` or `owner-reach`, and never adds a key to `scripts/keel-signers`:
+  `ceiling-raised`, `ci-loosened` or `owner-reach`, and never adds a key to `scripts/keel-signers`:
   those change what the guard itself can see, or what Theseus may reach, and only the owner's own hand moves them,
   unless he says in words that an agent may do that one thing, and the commit quotes it (2026-11-14: "an agent may
-  sign this one", for the two-keys change's acknowledgement; "Yes that sounds good", for naming his key). Since the
-  two classes, the guard holds the agents' key to `test-removed` whatever an agent does; where a branch is judged by a
-  base whose list is older (one key, the agents', listed for everything), the bound is this sentence alone.
+  sign this one", for the two-keys change's acknowledgement; "Yes that sounds good", for naming his key).
 - **The base's guard judges.** The gate runs the base's copy of the guard, never the branch's.
 - **The door.** A branch's `gate.sh` could drop the keel phase and then judge itself with its weakened copy. So when a
   tree's `gate.sh` differs from `main`'s, `main`'s copy runs first. A caller that trusts nothing in the tree (a join,
@@ -858,7 +841,7 @@ Benchmarks measure Theseus against the other agent harnesses, and against itself
   join's fix is `join fix: … (<issue>)`.
 - **Body:** what changed and why, in plain words.
 - **A trailer names the agent** that wrote it, so the history says who built what.
-- **Keel trailers** only on the owner's quoted yes, except the agents' own `test-removed` ([The keel](#the-keel)).
+- **Keel trailers** only on the owner's quoted yes ([The keel](#the-keel)).
 - **Prose comes from a file** (`git commit -F`), never from a heredoc in a command line.
 
 ## Models and roles

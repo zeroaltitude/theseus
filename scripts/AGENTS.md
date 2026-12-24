@@ -141,7 +141,7 @@ including in a commit message, because it is stale by the next departure.
   exits 3. An ssh owner key signs through `keel-ssh-sign.sh` (git's ssh program for that commit only): on WSL it hands
   the signature to Windows' ssh-keygen, which reaches 1Password (Windows paths, files copied where Windows reads
   them, the signature copied back); elsewhere plain `ssh-keygen`. Its tests use a fake Windows program only: never
-  run anything that reaches the owner's key, since an unexpected prompt on his screen is the alarm. An agent's own `test-removed` ack is an ordinary signed commit and needs none of this.
+  run anything that reaches the owner's key, since an unexpected prompt on his screen is the alarm.
 - `main-tree-guard.sh`, `hooks/post-checkout`, `tests/test_main_tree_guard.py` (issue 15): keeps the main working
   tree on `main`. `install`, run from the main working tree only (from a lane it would install that branch's hook),
   copies the hook into the shared hooks directory, so a later checkout does not change what runs. The hook acts only
@@ -343,31 +343,26 @@ are looking for a paragraph that used to be here, it is there, byte for byte.
 
 ### The keel guard
 
-(theseus-pw1q.1; the owner's decision on self-improvement, 2026-10-09: deleting or loosening a test, a budget or a
-ceiling needs the owner's yes.) `scripts/keel-guard.py` (standard library only) judges a range's net change and prints
-each erosion as `path:line: rule: old -> new`; its header names every rule and every file it watches:
-`test-removed`, `test-ignored`, `assert-removed`, `assert-weakened` (an assertion loosened in place, which keeps the
-count: an equality made a truth test, a constant bound loosened, an assertion made vacuous, commented out or
-discarded), `allow-added` (an `allow` or an `expect`, a lint level, a clippy.toml
-threshold), `budget-raised` (the lifecycle, turn and jobs benches' limits, the busy allowance's default), `cap-raised`
-(bench/'s spend and loop caps, the config template's spend and day lines, and a cap's code default: a `fn default_*`
-or a constant that names a spend or loop cap), `ceiling-raised` (long-files.txt, shape.sh's limit, nextest's retries,
-timeouts and overrides), `ci-loosened` (a CI step's command gone or changed, `continue-on-error`, an `if:` that is
-false) and `keel-file` (the guard itself, its door, a gate phase gone). The test rules read Rust, Python and the
-cockpit's TypeScript tests (`node:test`'s `test(...)`, its `.skip`/`.todo`/`.only` and `{ skip: }` options, and
-`assert.*` calls).
+(theseus-pw1q.1; the owner's decisions on self-improvement, 2026-10-09 and 2026-12-24: a guarded file or a raised limit
+needs his yes; whether a test got weaker is the reviewer's to say.) `scripts/keel-guard.py` (standard library only) judges
+a range's net change and prints each finding as `path:line: rule: old -> new`; its header names every rule and every file
+it watches: `allow-added` (a `Cargo.toml` lint level, a clippy.toml threshold), `budget-raised` (the lifecycle, turn and
+jobs benches' limits, the busy allowance's default), `cap-raised` (bench/'s spend and loop caps, the config template's
+spend and day lines, and a cap's code default: a `fn default_*` or a constant that names a spend or loop cap),
+`ceiling-raised` (long-files.txt, shape.sh's limit, nextest's retries, timeouts and overrides), `ci-loosened` (a CI step's
+command gone or changed, `continue-on-error`, an `if:` that is false), `keel-file` (a guarded file, the guard's door, a
+gate phase gone), `locked-flow` and `owner-reach`.
 
-- **Two halves, and a non-keel file is not exempt (theseus-4vsrz).** A brief or a builder must say which it means.
-  (a) *Where*: `KEEL_FILES`, `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` in the guard name files whose edit needs an ack
-  whatever it does (`keel-file`, `locked-flow`). (b) *What*: the erosion rules (`test-removed`, `test-ignored`,
-  `assert-removed`, `assert-weakened`, `allow-added`, `budget-raised`, `cap-raised`, `ceiling-raised`, `ci-loosened`)
-  judge what the change does, in ANY file: a file outside `KEEL_FILES` that loses one assertion fails the gate in
-  about a second, before a test runs. Clearing (a) says nothing about (b), so "the file is not keel-class" never means
-  "no `Keel:` trailer is needed". A ruling that deletes or weakens an assertion comes with the owner's quote, or is
-  marked as needing one. Never ack across a batch boundary: when a finding names a file the change never touched,
-  `git grep` the symbol at the base and at the head first, and judge at the branch's own base (`--base $(git
+- **Tests are named, not judged** (issue 174). Every test the range removes or changes is printed as `keel: test:
+  path:line: test-removed: name` (or `test-changed`), and a test file whose code beside its tests changed as
+  `test-helpers`; none of them fails the gate and none takes a `Keel:` line. It reads Rust, Python and the cockpit's
+  TypeScript tests, by their place and name; a test that moved with its text as it was, a comment and spacing are no
+  change, and no assertion is read. The join's reviewer answers for each by name (`rsi/join/review.rs`); on any other
+  branch its reviewer does, in the branch's report.
+- **A guarded file or a guarded number (theseus-4vsrz).** `KEEL_FILES`, `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` name
+  files whose edit needs an ack whatever it does; the other rules read a number or an item in a file they name. So "the file
+  is not keel-class" does not mean "no `Keel:` trailer is needed". Judge at the branch's own base (`--base $(git
   merge-base <base> HEAD)`): a base that is not an ancestor of HEAD reads what the base's side added as removed.
-  `scripts/keel-batch-repro.sh` shows a real `test-removed` re-attributed to an unrelated file in a batch.
 - **The range.** Main is `origin/main` (the local `main` only where there is no `origin/main`): a join's local main is
   ahead of it by exactly what the join's gate judges. On a branch, merge-base(HEAD, main)..the working tree, so the gate
   before a commit judges what it will hold, and a join whose fix is a commit after its merge is judged whole (until
@@ -407,33 +402,12 @@ cockpit's TypeScript tests (`node:test`'s `test(...)`, its `.skip`/`.todo`/`.onl
   summary of every gate. A caller that names a base and leaves the door to the predicate proves nothing about a
   change to `gate.sh` (found on a fleet box, 2026-11-10;
   `~/reports/theseus-105-kickoff/logistics/fleet-gate-door-fix.md`).
-- **The ack.** A finding passes only when a commit in the range, signed by a key that `scripts/keel-signers` lists
-  at the base, carries `Keel: <rule> <path>[, <path>…] — <why>` (a path may be a glob; the gate prints the exact
-  lines to fill in), and the key's class covers the rule: a `routine` key acks `test-removed` only, an `owner` key
-  every rule (issue 15). An unsigned trailer, or one signed by any other key, counts for nothing and is said so. A
+- **The ack.** A finding passes only when a commit in the range, signed by the owner's key that `scripts/keel-signers`
+  lists at the base, carries `Keel: <rule> <path>[, <path>…] — <why>` (a path may be a glob; the gate prints the exact
+  lines to fill in); a `routine` key acks nothing since issue 174. An unsigned trailer, or one signed by any other key, counts for nothing and is said so. A
   GPG signature is matched by fingerprint; an ssh one is verified against the list's own ssh keys only, never the
   machine's `gpg.ssh.allowedSignersFile` (theseus-pw1q.18's reason for refusing ssh); an x509 one is refused. The
-  owner's key is an ssh key only his approval can use, so a join's merge commit, signed with the agents' key, carries
-  only `test-removed` trailers; any other is his, through `keel-ack.sh`.
-- **Moved and renamed tests** are matched, not proven the same: by name, then by body, then a test that went and one
-  that came at least half alike (difflib over their words, a guess; the guard prints each pairing, how it was matched
-  and a count). An assertion made a wait
-  (`wait_for(`, `.until(`) keeps its check.
-- **A pairing found only by similarity, landing in another file, is a GUESS, and in a batch it misattributes
-  (theseus-4vsrz).** Measured at `12889bcf` with `scripts/keel-batch-repro.sh`: the deleted routing test and the
-  unrelated new voice test are paired because their bodies are **0.63 alike** by difflib over their words, over
-  `SIMILAR`, which is 0.5. So "the pairing crosses files whose contents share nothing" is the wrong diagnosis, and a
-  fix that refused a share-nothing pairing would not catch this one: the two bodies share their whole skeleton. What
-  goes wrong is downstream of the pairing, in what the pair is then judged to prove. The finding changes **rule**,
-  `test-removed` to `assert-removed`, and **file**, from the one that held the deleted test to the paired one, which
-  eroded nothing — so a trailer that named the real file stops covering it, and the guard's own remedy text asks for
-  a trailer against the innocent file. Writing that trailer would be a false statement that the owner authorised an
-  erosion where none exists; never write it. When a finding names a file your change never touched, `git grep` the
-  symbol at the base and at the head first: here it is in two files at the base and in none at the head, which
-  proves the erosion real and its attribution false.
-- **`scripts/keel-batch-repro.sh` takes a candidate guard as its one argument** (`scripts/keel-batch-repro.sh
-  path/to/keel-guard.py`, default the tree's). That is the seam for judging a proposed fix to the pairing without
-  editing the guard, which is `keel-file` and needs the owner's signed yes.
+  owner's key is an ssh key only his approval can use, so every trailer is his, through `keel-ack.sh`.
 - **Its suite**, `scripts/test_keel_guard.py`, builds a throwaway repository per case (signed cases with throwaway
   keys in their own `GNUPGHOME`, and the real `gate.sh` run in a throwaway repository for its range and its door); the
   gate runs it when the guard, the suite or `gate.sh` differs from the base. Run it alone

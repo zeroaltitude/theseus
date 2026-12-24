@@ -10,8 +10,6 @@
 # a touch for a hardware key); this script never holds or reads a secret, and asking him in chat is only how the
 # request reaches him. Run from a terminal he can see, or from an agent whose signing prompt reaches his screen.
 #
-# An agent's own acks (the `routine` class: test-removed) need none of this: an ordinary signed commit carries them.
-#
 # The owner's key, by its line in the list:
 #   owner gpg <fingerprint>        git signs with gpg and that key
 #   owner ssh <type> <key>         git signs with ssh, the key named literally, so the ssh agent that holds it

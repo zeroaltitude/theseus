@@ -938,8 +938,8 @@ expressed through the runner's typed fields (§3.9).
   - `crates/theseus-judge/packs/defcon.v1.toml`.
 - **`rsi/join/keel.rs`'s classes:** the same paths, in the `sandbox` and `policy` classes.
 - **The loop's judge list** (`fix::bounds::JUDGE`) gains the same paths, so a fixer cannot touch them either.
-- **The tests:** DEFCON's, the runner's and the exceptions' tests sit under `keel-guard.py`'s `test-removed` and
-  `assert-weakened` rules.
+- **The tests:** DEFCON's, the runner's and the exceptions' tests are named by `keel-guard.py` when they change, for the
+  reviewer to answer for.
 - **The acknowledgement:** `keel-guard.py` is itself in `KEEL_FILES`, so the commit that extends the list carries the
   owner's signed keel acknowledgement (slice 2's commit for the config file, slice 4's for DEFCON).
 

@@ -1035,7 +1035,12 @@ fn the_six_packs_ask_what_the_design_says() {
             ) {
                 (0.90, 0.40)
             } else {
-                bands
+                // loop.v3's three questions about the last message (issue 174), at the bars its set was scored at.
+                match (*name, q.id.as_str()) {
+                    ("loop.v3", "asks_again") => (0.60, 0.55),
+                    ("loop.v3", "announced_unfinished" | "open_doubt") => (0.80, 0.60),
+                    _ => bands,
+                }
             };
             assert_eq!(
                 (q.thresholds.act, q.thresholds.confirm),
@@ -1981,7 +1986,7 @@ fn a_retired_versions_rollback_rules_are_its_files() {
         .collect();
     assert_eq!(
         format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
-        "d5d85ab4b07e4bd97248cfbb2234a96d1e233ad2c6abc1e0cf154155208b4e1d",
+        "e015bc02fa3dda73ca608ff8dcac20827796b83f34f26dfa8a537bc7475ed06e",
         "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
     );
     assert!(crate::pack::retired_rollback("route.v24").is_none());

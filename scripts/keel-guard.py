@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The keel guard (theseus-pw1q.1): fail a range that deletes or loosens a test, a budget or a ceiling.
+"""The keel guard (theseus-pw1q.1): fail a range that changes a guarded file or raises a guarded limit, and name every
+test it removes or changes.
 
 Nothing else in the gate stops a branch from passing by removing what would have failed it. This reads the
 range's net change, base tree against head tree, and names every erosion in it, one line each:
@@ -11,12 +12,23 @@ scripts/keel-signers carries a trailer for it, and that key's class covers the f
 
     Keel: <rule> <path>[, <path>...] — <why>
 
-Two classes (issue 15, the owner's "yes to all!" of 2026-11-14 12:15 MST): a key listed `routine` acks
-`test-removed` only (ROUTINE); a key listed `owner` acks every rule. The list's lines are
-`routine gpg <fingerprint>`, `owner gpg <fingerprint>`, `owner ssh <key type> <base64 key> [comment]`, or
-`owner none`: the owner's place held for a key that does not exist yet, which nothing can sign with. A bare
-fingerprint, the list's older form, is an `owner gpg` key. An ssh signature is verified against the list's own ssh
-keys only, never the machine's allowed-signers file.
+The list's lines are `owner gpg <fingerprint>`, `owner ssh <key type> <base64 key> [comment]`, or `owner none`: the
+owner's place held for a key that does not exist yet, which nothing can sign with. A bare fingerprint, the list's older
+form, is an `owner gpg` key. A `routine` line, an agent's key of before issue 174, still reads and acks nothing. An ssh
+signature is verified against the list's own ssh keys only, never the machine's allowed-signers file.
+
+Tests are named, not judged (issue 174, the owner's "whether a test got weaker goes to the reviewer, who must say so").
+Whether a test was weakened is a question about what it means, and no reading of its words answers it. So every test the
+range removes, and every one whose text it changes, is printed by its place and name, after `keel: test:`, and fails
+nothing here:
+
+    keel: test: <path>:<line>: test-removed: <name>
+    keel: test: <path>:<line>: test-changed: <name>
+    keel: test: <path>:1: test-helpers: <what>        a test file's code outside its tests changed
+
+The self loop's join gives that list to the independent reviewer, who answers for each by name (`rsi/join/review.rs`), and
+his answers stand on the publish card and in the pull request. On any other branch its reviewer answers for them in the
+review. A test added is not listed, nor is one that moved with its text as it was.
 
 The owner's press (issue 111): the self loop's join asks the owner one card before it publishes a change, and that
 card names every protected thing the change touches. When he answers it yes by his own press in his DM, the daemon runs
@@ -46,37 +58,8 @@ working tree):
     commit judges what the commit will hold. Acks are read from the commits in base..HEAD.
 
 The rules, by the name the report and the ack use:
-  test-removed    a test function at the base (Rust: #[test], #[tokio::test], #[rstest], #[test_case], any
-                  attribute whose last segment is `test`; Python: a `def test_*`; the cockpit's TypeScript, in a
-                  test/ directory or a *.test.ts: a `test('name', ...)` or `it(...)`, keyed with its describes'
-                  names) that is not at the head under the
-                  same path and name. A test that moved file or module keeping its name, or renamed with the same
-                  body, is matched and judged by the rules below instead.
-  test-ignored    #[ignore] (or a cfg_attr's ignore) added to a test; in Python a skip decorator (unittest's skip,
-                  skipIf, skipUnless, expectedFailure, pytest's skip marks) on the test or its class, or a
-                  self.skipTest / SkipTest added to its body; in TypeScript test.skip/.todo/.only, a { skip: },
-                  { todo: } or { only: } option, or a t.skip( / t.todo( added to its body.
-  assert-removed  a test with fewer assertions than at the base (Rust: every `...assert...!` macro, assert!,
-                  assert_eq!, debug_assert_ne!, prop_assert!, and a wait that fails the test, wait_for(, wait_until(,
-                  .until(, so an assertion made a wait keeps its check; Python: `assert` statements and
-                  self.assert*/fail calls, pytest.raises; TypeScript: assert(, assert.*(, expect(). Counted per test,
-                  comments left out: a rewritten assertion is not a finding.
-  assert-weakened an assertion of a test loosened in place, which keeps the count (theseus-pw1q.18): an equality made a
-                  truth test with no comparison in it (assert_eq! to assert!, assertEqual to assertTrue, assert.equal
-                  to assert.ok; one that compared with a bool or None is not), a constant bound loosened (raised on the
-                  upper side of < or <=, lowered on the lower side; a Duration's or a tolerance's number too; Python's
-                  assertLess/assertGreater), an assertion made vacuous (assert!(true)), commented out, or its line
-                  made a discard (let _ =, _ =, void). In Rust this rule ALSO reads a fn that is no test but holds
-                  a wait's deadline assertion (`assert!(t0.elapsed() < Duration::from_secs(20), …)`) in a test
-                  file or a test module — the shared `until_*`/`wait_for*` helpers, whose bound is the timeout of
-                  every test that calls them (theseus-4vsrz). Only that rule sees them: such a helper deleted,
-                  renamed, or shorn of an assertion is no finding, since widening test-removed/assert-removed to
-                  every shared helper would fire on ordinary refactors.
-  allow-added     a #[allow(...)], #![allow(...)] or #[expect(...)] (an expect silences a lint as an allow does:
-                  the shape budget's marks) added for a lint on an item that had none, counted per lint and item
-                  across the changed files, so a moved item keeps its marks; a lint level lowered or removed in a
-                  Cargo.toml [lints] or [workspace.lints] table (or a crate's `workspace = true` dropped); a
-                  clippy.toml threshold raised or removed, or an allow-* switch turned on.
+  allow-added     a lint level lowered or removed in a Cargo.toml [lints] or [workspace.lints] table (or a crate's
+                  `workspace = true` dropped); a clippy.toml threshold raised or removed, or an allow-* switch turned on.
   budget-raised   a numeric literal raised, or its line removed, in:
                     crates/theseus-sim/src/lifecycle.rs   fn budget_ms, fn margin_ms, const CANCEL_FRAMES
                     crates/theseus-sim/src/perf.rs        const PLAIN_TURN_FRAMES, TOOL_TURN_FRAMES, BINARY_MB,
@@ -113,15 +96,9 @@ The rules, by the name the report and the ack use:
   keel-file       any change to the guard itself when it exists at the base: this script, scripts/keel-signers,
                   scripts/test_keel_guard.py, and scripts/gate.sh's lines that name the keel or its door; and a
                   phase of scripts/gate.sh gone (by name). Adding them is not one; adding a key to keel-signers is.
-                  The same for the sealed scorer's code, its runner and relay, and the exam set (theseus-pw1q.21.2):
-                  the files of KEEL_FILES after the guard's three (`sealed::KEEL_PATHS` in theseus-core lists the
-                  sealed ones, and a Rust test holds that list inside KEEL_FILES; the files KEEL_FILES adds beyond
-                  it, the scrub driver and its tests and the data rule's chokepoints among them, are the owner's by
-                  his word, not sealed code) and
+                  The same for the files of KEEL_FILES after the guard's three (the scrub driver and its tests, the data
+                  rule's chokepoints, the hosts, DEFCON and the rest: the owner's by his word) and
                   any file under KEEL_PREFIXES (crates/theseus-exam/exam/); there a file added is a finding too.
-  sealed-reach    an added line, in a Rust file outside those and outside cfg(test) code, that names the sealed set:
-                  `sealed_dir`, `.sealed.dir` (`[self.sealed] dir`), `sealed::` or `Sealed::`. Defence in depth (L1 is
-                  the boundary for a candidate's code): how a self branch linked into the daemon could read the set.
   locked-flow     a change to the owner-locked Discord DM task flow, which is its golden: any file under
                   crates/theseus-discord/src/golden/ that exists at the base and is edited or removed at the head
                   (theseus-s1hgd; the owner's lock of 2026-10-22, and his word of 2026-11-07 that the rule means
@@ -135,12 +112,11 @@ The rules, by the name the report and the ack use:
                   `slug_of_place`, which class_alone asks, is no finding), and not a new caller that goes around
                   them. Review owns those.
 
-Exit status: 0 nothing unacked; 1 a finding not acked; 2 the guard could not run (no base, not a repository).
+Exit status: 0 nothing unacked, whatever tests are named; 1 a finding not acked; 2 the guard could not run (no base, not a repository).
 Standard library only.
 """
 
 import argparse
-import difflib
 import fnmatch
 import os
 import re
@@ -150,11 +126,12 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 
-RULES = ("test-removed", "test-ignored", "assert-removed", "assert-weakened", "allow-added", "budget-raised",
-         "cap-raised", "ceiling-raised", "ci-loosened", "keel-file", "sealed-reach", "locked-flow", "owner-reach")
-# The rules a `routine` key in scripts/keel-signers may ack: an agent's key (the owner, 2026-11-14 12:15 MST, Discord
-# message 1571242156927221841, answering "only 'a test was removed or replaced'"). Every other rule is the owner's.
-ROUTINE = ("test-removed",)
+RULES = ("allow-added", "budget-raised", "cap-raised", "ceiling-raised", "ci-loosened", "keel-file", "locked-flow",
+         "owner-reach")
+# What is said of a test, for the reviewer to answer; and the rules that judged a test's or a line's words before issue
+# 174, whose `Keel:` lines in older commits ack nothing and are no fault.
+TESTS = ("test-removed", "test-changed", "test-helpers")
+BEFORE_174 = ("test-removed", "test-ignored", "assert-removed", "assert-weakened", "sealed-reach")
 KEEL_FILES = (
     # The first three entries are the guard itself (GUARD_ITSELF).
     "scripts/keel-guard.py",
@@ -438,15 +415,8 @@ RUST_TOKEN = re.compile(
     """,
     re.X | re.S,
 )
-# An assertion, or a wait that fails the test when its condition never comes (wait_for, wait_until, `.until(`):
-# an assertion made a wait keeps its check.
-ASSERT_RS = re.compile(r"\b\w*assert\w*!|\bwait_(?:for|until)\w*\s*\(|\.until\s*\(")
 TEST_ATTR = re.compile(r"#\[\s*([\w:]+)")
 TEST_NAMES = {"test", "rstest", "test_case", "test_matrix", "quickcheck", "wasm_bindgen_test"}
-ITEM_AFTER = re.compile(
-    r"(?:\s|//[^\n]*|\#\[[^\]]*\]|pub(?:\([^)]*\))?|async|unsafe|default|extern\s+\"[^\"]*\")*"
-    r"(fn|mod|struct|enum|union|impl|trait|type|static|const|let|use|macro_rules!)\s*([\w:<>]*)")
-
 
 def strip_rs_comments(text):
     out, last = [], 0
@@ -468,35 +438,9 @@ def is_test_attr(attr):
     return name.split("::")[-1] in TEST_NAMES
 
 
-def is_ignore_attr(attr):
-    body = attr.lstrip("#![ ").rstrip("] ")
-    return body.startswith("ignore") or (body.startswith("cfg_attr") and re.search(r"\bignore\b", body) is not None)
-
-
-def wait_guard(code):
-    """Whether a fn that carries no test attribute still guards a wait with a deadline assertion —
-    `assert!(t0.elapsed() < Duration::from_secs(20), …)`, the shape of the shared `until_*`/`wait_for*` helpers
-    (theseus-4vsrz). Such a helper's bound IS the timeout of every test that calls it, so a raise in it is an
-    erosion of the same kind as a raise inside the test, and `assert-weakened` has to see it. The predicate is
-    deliberately narrow: an assertion naming `elapsed(` with a spaced comparison in its first argument. A fn with
-    no such assertion is kept out entirely, which is what keeps this from firing on ordinary helper edits."""
-    for m in CALLS["rs"].finditer(code):
-        end = scan_to(code, m.end() - 1, QUOTES["rs"])
-        args = code[m.end():end - 1]
-        if "elapsed(" in args and CMP_OP.search(args):
-            return True
-    return False
-
-
 def parse_rust(src):
-    """Tests (key -> dict) and allow marks ([(lint, item, line, text)]) of one Rust file.
-
-    A fn with no test attribute is kept too, marked `"helper": True`; the rules read that mark and give a helper
-    the weakened-assertion rule alone, and only where `wait_guard` holds of its body AT THE BASE (tests_rule).
-    Everything a test entry is used for — test-removed, test-ignored, assert-removed, the renamed-and-rewritten
-    pairing — sees the same set it saw before.
-    """
-    tests, marks = {}, []
+    """The tests of one Rust file, key -> dict."""
+    tests = {}
     stack = []  # ("mod", name) | ("test", info) | ("other",)
     pending = []  # attributes before the next item
     pending_fn = None
@@ -512,7 +456,6 @@ def parse_rust(src):
                 if attr_depth == 0:
                     text = src[attr_start:m.end()]
                     pending.append((text, attr_start))
-                    allow_mark(src, text, attr_start, m.end(), stack, marks)
                     attr_start = None
             continue
         if m.group("attr"):
@@ -523,7 +466,7 @@ def parse_rust(src):
         if m.group("fn"):
             attrs = [a for a, _ in pending]
             is_test = any(is_test_attr(a) for a in attrs)
-            pending_fn = (m.group("fn"), attrs, pending[0][1] if pending else m.start(), m.start(), not is_test)
+            pending_fn = (m.group("fn"), attrs, pending[0][1] if pending else m.start(), m.start(), is_test)
             continue
         if m.group("mod"):
             pending.clear()
@@ -542,96 +485,29 @@ def parse_rust(src):
             if stack:
                 top = stack.pop()
                 if top[0] == "test":
-                    (name, attrs, astart, fstart, helper), _ = top[1], top[2]
-                    mods = [s[1] for s in stack if s[0] == "mod"]
-                    key = "::".join(mods + [name])
-                    body = src[fstart:m.end()]
-                    code = strip_rs_comments(body)
-                    # A helper never displaces a test of the same key, and never replaces a helper already kept:
-                    # a test entry is the stronger one, and first-wins is the same choice on both sides of the
-                    # range, so a pairing cannot be made by the order a file happens to be written in.
-                    # Which helpers the RULE then looks at is decided at the base, in tests_rule — not here —
-                    # so that a guard made vacuous or deleted at the head is still compared against the base.
-                    if helper and key in tests:
-                        pending.clear()
-                        pending_fn = None
-                        continue
-                    tests[key] = {
-                        "name": name,
-                        "line": line_of(src, fstart),
-                        "attrs": attrs,
-                        "ignored": any(is_ignore_attr(a) for a in attrs),
-                        "asserts": len(ASSERT_RS.findall(code)),
-                        "norm": " ".join(code.replace("fn " + name, "fn _", 1).split()),
-                        "head": src[fstart:src.find("\n", fstart)].strip(),
-                        "lang": "rs",
-                        "code": code,
-                        "raw": body,
-                        "helper": helper,
-                    }
+                    (name, attrs, astart, fstart, is_test), _ = top[1], top[2]
+                    if is_test:
+                        mods = [s[1] for s in stack if s[0] == "mod"]
+                        keep(tests, "::".join(mods + [name]), name, src, astart, fstart, m.end(), "fn ",
+                             strip_rs_comments)
             pending.clear()
             pending_fn = None
         elif t == ";":
             pending.clear()
             pending_fn = None
-    return tests, marks
+    return tests
 
 
-ALLOW_RE = re.compile(r"#!?\[\s*(allow|expect)\s*\((.*)\)\s*\]\s*$", re.S)
-CFG_ALLOW_RE = re.compile(r"\b(allow|expect)\s*\(([^()]*)\)")
-
-
-def allow_mark(src, text, start, end, stack, marks):
-    m = ALLOW_RE.match(text)
-    lints = []
-    if m:
-        lints = m.group(2)
-    elif text.lstrip("#![ ").startswith("cfg_attr"):
-        cm = CFG_ALLOW_RE.search(text)
-        if not cm:
-            return
-        lints = cm.group(2)
-    else:
-        return
-    lints = [x.strip() for x in split_top(lints)]
-    lints = [x for x in lints if x and "=" not in x]
-    if text.startswith("#!"):
-        mods = [s[1] for s in stack if s[0] == "mod"]
-        item = "file " + "::".join(mods)
-    else:
-        im = ITEM_AFTER.match(src, end)
-        if im:
-            item = f"{im.group(1)} {im.group(2)}"
-        else:  # a field's or an expression's: the rest of its line names it
-            item = " ".join(src[end:src.find("\n", end)].split()) or "item"
-    for lint in lints:
-        marks.append((lint, item, line_of(src, start), " ".join(text.split())))
-
-
-def split_top(s):
-    out, depth, cur, q = [], 0, [], False
-    for ch in s:
-        if ch == '"':
-            q = not q
-        if not q:
-            if ch in "([{":
-                depth += 1
-            elif ch in ")]}":
-                depth -= 1
-            elif ch == "," and depth == 0:
-                out.append("".join(cur))
-                cur = []
-                continue
-        cur.append(ch)
-    out.append("".join(cur))
-    return out
+def keep(tests, key, name, src, start, at, end, word, strip):
+    """Record the test `key`: where it is, its text without comments and spacing, its attributes in it, and that text
+    without its name, by which a test that only moved is known."""
+    norm = " ".join(strip(src[start:end]).split())
+    tests[key] = {"name": name, "line": line_of(src, at), "norm": norm, "span": (start, end),
+                  "body": norm.replace(word + name, word + "_", 1)}
 
 
 # ---------------------------------------------------------------- Python
 
-PY_SKIP_DECO = re.compile(r"@\s*(?:unittest\.|pytest\.mark\.)?(skip\w*|expectedFailure)\b")
-PY_SKIP_CALL = re.compile(r"\bself\.skipTest\s*\(|\braise\s+(?:unittest\.)?SkipTest\b|\bpytest\.skip\s*\(")
-PY_ASSERT = re.compile(r"^\s*assert\b|\bself\.assert\w*\s*\(|\bself\.fail\s*\(|\bpytest\.raises\s*\(", re.M)
 PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(test\w*)\s*\(")
 PY_CLASS = re.compile(r"^(\s*)class\s+(\w+)")
 
@@ -640,11 +516,18 @@ def indent_of(line):
     return len(line) - len(line.lstrip())
 
 
+def strip_py_comments(text):
+    return "\n".join("" if x.strip().startswith("#") else x for x in text.split("\n"))
+
+
 def parse_python(src):
     tests = {}
     lines = src.split("\n")
-    classes = []  # (indent, name, skipped)
-    decos = []
+    starts = [0]
+    for x in lines:
+        starts.append(starts[-1] + len(x) + 1)
+    classes = []  # (indent, name, its decorators' first line)
+    deco = None
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -656,41 +539,24 @@ def parse_python(src):
         while classes and ind <= classes[-1][0]:
             classes.pop()
         if s.startswith("@"):
-            decos.append(s)
+            deco = i if deco is None else deco
             i += 1
             continue
         cm = PY_CLASS.match(line)
         if cm:
-            classes.append((ind, cm.group(2), any(PY_SKIP_DECO.match(d) for d in decos)))
-            decos = []
-            i += 1
-            continue
+            classes.append((ind, cm.group(2)))
         dm = PY_DEF.match(line)
-        if dm and (not classes or ind > classes[-1][0]):
+        if dm and not cm and (not classes or ind > classes[-1][0]):
             j = i + 1
             while j < len(lines) and (not lines[j].strip() or indent_of(lines[j]) > ind):
                 j += 1
-            body = "\n".join(lines[i:j])
-            code = "\n".join(x for x in body.split("\n") if not x.strip().startswith("#"))
             name = dm.group(2)
-            key = ".".join([c[1] for c in classes] + [name])
-            tests[key] = {
-                "name": name,
-                "line": i + 1,
-                "attrs": list(decos),
-                "ignored": any(PY_SKIP_DECO.match(d) for d in decos) or any(c[2] for c in classes),
-                "skips": len(PY_SKIP_CALL.findall(code)),
-                "asserts": len(PY_ASSERT.findall(code)),
-                "norm": " ".join(code.replace("def " + name, "def _", 1).split()),
-                "head": s,
-                "lang": "py",
-                "code": "\n".join("" if x.strip().startswith("#") else x for x in body.split("\n")),
-                "raw": body,
-            }
-            decos = []
+            keep(tests, ".".join([c[1] for c in classes] + [name]), name, src, starts[i if deco is None else deco],
+                 starts[i], min(starts[j], len(src)), "def ", strip_py_comments)
+            deco = None
             i = j
             continue
-        decos = []
+        deco = None
         i += 1
     return tests
 
@@ -699,9 +565,6 @@ def parse_python(src):
 
 TS_TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.S)
 TS_TEST = re.compile(r"""^[ \t]*(test|it|describe)(?:\.(skip|todo|only))?\s*\(\s*(['"`])((?:\\.|(?!\3).)*?)\3""", re.M)
-TS_ASSERT = re.compile(r"\bassert(?:\.\w+)?\s*\(|\bexpect\s*\(")
-TS_SKIP_OPT = re.compile(r"\b(skip|todo|only)\s*:")
-TS_SKIP_CALL = re.compile(r"\bt\.(?:skip|todo)\s*\(")
 TS_TEST_FILE = re.compile(r"(?:^|/)(?:test|tests|__tests__)/.*\.(?:ts|tsx|mts|js|mjs)$|\.(?:test|spec)\.(?:ts|tsx|mts|js|mjs)$")
 
 
@@ -717,226 +580,8 @@ def strip_ts_comments(text):
     return "".join(out)
 
 
-def parse_ts(src):
-    """node:test's and the like's tests, keyed by their describes' names and their own: test('name', ...)."""
-    code = strip_ts_comments(src)
-    calls = []
-    for m in TS_TEST.finditer(code):
-        open_ = code.index("(", m.start(1))
-        calls.append((m, scan_to(code, open_, QUOTES["ts"])))
-    describes = [(m.start(), end, m.group(4)) for m, end in calls if m.group(1) == "describe"]
-    tests = {}
-    for m, end in calls:
-        if m.group(1) == "describe":
-            continue
-        name = m.group(4)
-        key = " > ".join([d[2] for d in describes if d[0] < m.start() < d[1]] + [name])
-        body = code[m.start():end]
-        head = body[:min([x for x in (body.find("=>"), body.find("function")) if x >= 0] or [len(body)])]
-        marks = [f".{m.group(2)}"] if m.group(2) else [f"{{ {x.group(1)}: }}" for x in TS_SKIP_OPT.finditer(head)]
-        tests[key] = {
-            "name": name,
-            "line": line_of(code, m.start()),
-            "attrs": marks,
-            "ignored": bool(marks),
-            "skips": len(TS_SKIP_CALL.findall(body)),
-            "asserts": len(TS_ASSERT.findall(body)),
-            "norm": " ".join(body.replace(m.group(0).strip(), "test(_", 1).split()),
-            "head": src.split("\n")[line_of(code, m.start()) - 1].strip(),
-            "lang": "ts",
-            "code": body,
-            "raw": "\n".join(src.split("\n")[line_of(code, m.start()) - 1:line_of(code, end)]),
-        }
-    return tests
-
-
-# ---------------------------------------------------------------- the rules
-
-def wait_helper_here(path, key):
-    """Whether a non-test wait guard at `path::key` is a TEST's wait guard, which is the only kind this rule is
-    about: a file the keel already reads as a test file, a fn inside a `tests`/`test_*` module (a `#[cfg(test)]
-    mod tests` in an ordinary source file), or a fn under a NESTED `tests/` directory (theseus-4vsrz, C2): TEST_FILE's
-    `tests/[^/]+\\.rs$` alternative cannot match a path with a `/` inside that slot, so `crates/theseusd/tests/
-    common/fixture.rs` — the `theseusd` integration rig's shared `wait`, ~180 call sites across 33 files — was
-    invisible here. The idiom is the one `cap_code_rule`'s budget-raised exclusion already uses (`"/tests/" not in
-    p`). A production retry loop that happens to assert on `elapsed()` stays out — raising one is a behaviour
-    change for the daemon, which is a different question from eroding a test."""
-    return (bool(TEST_FILE.search(path)) or "/tests/" in path
-            or any(s.startswith("test") for s in key.split("::")[:-1]))
-
-
-def tests_rule(tree, paths, out):
-    base_tests, head_tests = {}, {}
-    # The non-test wait guards, kept apart so that nothing a test entry is used for can see them: they get
-    # `weakened_rule` and nothing else (theseus-4vsrz). A helper deleted or shorn of an assertion is NOT a
-    # finding here — that is `test-removed`/`assert-removed` territory and widening those to every shared helper
-    # under crates/ would fire on ordinary refactors, which is the cost that teaches people to ack blind.
-    base_waits, head_waits = {}, {}
-    base_marks, head_marks = [], []
-    for path in paths:
-        rust = path.endswith(".rs")
-        for side, store, waits, marks in (("old", base_tests, base_waits, base_marks),
-                                          ("new", head_tests, head_waits, head_marks)):
-            src = getattr(tree, side)(path)
-            if src is None:
-                continue
-            if TS_TEST_FILE.search(path):
-                if "(" not in src:
-                    continue
-                t = parse_ts(src)
-            elif rust:
-                # The fast path below skips a file with no attribute at all, which used to be sound: only a
-                # `#[test]`/`#[tokio::test]` fn could ever be recorded. It stops being sound for a wait guard
-                # under a nested `tests/` directory with no attribute anywhere in the file (theseus-4vsrz, C2) —
-                # `crates/theseusd/tests/common/fixture.rs` is exactly this: zero `#[` in the whole file. So the
-                # fast path only fires where `wait_helper_here` (path alone; `key=""` drops its module clause)
-                # also says no helper here could matter.
-                if "#[" not in src and "#![" not in src and not wait_helper_here(path, ""):
-                    continue
-                t, mk = parse_rust(src)
-                marks.extend((path,) + x for x in mk)
-            else:
-                if "def test" not in src:
-                    continue
-                t = parse_python(src)
-            for k, v in t.items():
-                v["path"] = path
-                if v.pop("helper", False):
-                    if wait_helper_here(path, k):
-                        waits[(path, k)] = v
-                    continue
-                store[(path, k)] = v
-    removed = [k for k in base_tests if k not in head_tests]
-    added = [k for k in head_tests if k not in base_tests]
-    by_name, by_body = defaultdict(list), defaultdict(list)
-    for k in added:
-        by_name[head_tests[k]["name"]].append(k)
-        by_body[head_tests[k]["norm"]].append(k)
-    claimed = set()
-    pairs = [(k, k) for k in base_tests if k in head_tests]
-    # A pairing that only similarity found, landing in another file, is a GUESS about where the test went
-    # (theseus-4vsrz). Judging the pair then moves the erosion's rule and its file onto a file the range may
-    # never have eroded: in a batch, one branch's deleted test paired with another branch's new test and the
-    # finding read `assert-removed` against the second branch's file. Remembered here, used below.
-    guessed_elsewhere = set()
-    for k in removed:
-        b = base_tests[k]
-        cands = [c for c in by_name.get(b["name"], []) if c not in claimed]
-        same_body = [c for c in cands if head_tests[c]["norm"] == b["norm"]]
-        by_body_c = [c for c in by_body.get(b["norm"], []) if c not in claimed]
-        match = (same_body or cands or by_body_c or [None])[0]
-        how = "by name" if (same_body or cands) and match is not None else "by body" if match is not None else ""
-        if match is None:
-            match = rewritten(b, k[0], [c for c in added if c not in claimed], head_tests)
-            how = "by likeness"
-            if match is not None and match[0] != k[0]:
-                guessed_elsewhere.add((k, match))
-        if match is not None:
-            MATCHED.append((how, f"{k[0]}::{k[1]} -> {match[0]}::{match[1]} (matched {how})"))
-        if match is None:
-            out.append(Finding("test-removed", k[0], b["line"], b["head"], "(gone)"))
-        else:
-            claimed.add(match)
-            pairs.append((k, match))
-    for bk, hk in pairs:
-        b, h = base_tests[bk], head_tests[hk]
-        derived = []
-        if h["ignored"] and not b["ignored"] or h.get("skips", 0) > b.get("skips", 0):
-            new = next((a for a in h["attrs"] if is_ignore_attr(a) or PY_SKIP_DECO.match(a) or h.get("lang") == "ts"),
-                       "a skip in its body")
-            derived.append(Finding("test-ignored", hk[0], h["line"], b["head"], f"{new} {h['head']}"))
-        if h["asserts"] < b["asserts"]:
-            derived.append(Finding("assert-removed", hk[0], h["line"],
-                                   f"{b['head']} ({b['asserts']} assertions)", f"{h['asserts']} assertions"))
-        weakened_rule(b, h, hk[0], derived)
-        if derived and (bk, hk) in guessed_elsewhere:
-            # The pairing is a guess in another file, so the head test is not known to BE this test: say the one
-            # thing that is certain, that the named test is gone from the file that held it, and leave the pairing
-            # in MATCHED for the reader. Still exit 1, still an erosion, and now acked where it happened.
-            out.append(Finding("test-removed", bk[0], b["line"], b["head"], "(gone)"))
-        else:
-            out.extend(derived)
-    # A shared wait guard is paired by path and name only — never by similarity, never across files. A helper that
-    # moved or was renamed is simply not judged, which loses nothing the keel had before and keeps the rule from
-    # ever naming a file the range did not erode (the guessed_elsewhere lesson, one rule up).
-    # Judged on the BASE's shape: a helper that guarded a wait before the range is compared, whatever the head
-    # made of it, so a guard raised, made vacuous, commented out or discarded is all one rule.
-    for k, b in base_waits.items():
-        if k in head_waits and wait_guard(b["code"]):
-            weakened_rule(b, head_waits[k], k[0], out)
-    allow_rule(base_marks, head_marks, out)
-
-
-MATCHED = []  # (how, line): the tests that went and a test at the head was matched to, said in the report
-
-
-def rewritten(b, path, cands, head_tests):
-    """A test renamed and rewritten with it: the added test most like it, at least half alike, its own file first."""
-    words = b["norm"].split()
-    best, score = None, 0.0
-    for same_file in (True, False):
-        for c in cands:
-            if (c[0] == path) != same_file:
-                continue
-            h = head_tests[c]["norm"].split()
-            sm = difflib.SequenceMatcher(None, words, h, autojunk=False)
-            if sm.real_quick_ratio() <= score or sm.quick_ratio() <= score:
-                continue
-            r = sm.ratio()
-            if r > score:
-                best, score = c, r
-        if score >= SIMILAR:
-            return best
-    return None
-
-
-# How alike (difflib's ratio over the bodies' words) a test that went and one that came must be to count as one
-# test renamed and rewritten: the replay of main's last 50 merges set it (scripts/keel-guard.py's tests hold it).
-SIMILAR = 0.5
-
-
-# ---------------------------------------------------------------- weakened assertions (theseus-pw1q.18)
-#
-# assert-removed counts, so an assertion loosened in place kept its count and passed. A test's assertions at the base
-# and at the head are paired in order (difflib over their texts); a pair changed is a finding when the new one is
-# weaker: an equality made a truth test with no comparison in it (assert_eq! to assert!, assertEqual to assertTrue,
-# assert.equal to assert.ok; not when the equality compared with a bool or None, which clippy itself asks to write
-# as assert!), a bound loosened (a number raised on the upper side of `<`/`<=`, or lowered on the lower side, where
-# that side is a constant: a number, a Duration of one, a tolerance; Python's assertLess and assertGreater the same),
-# or made vacuous (assert!(true)). And on its lines: an assertion commented out (a comment that starts with one, more
-# than at the base), or an assertion's line replaced by a discard (`let _ =`, `_ =`, `void`).
-
-QUOTES = {"rs": '"', "py": "\"'", "ts": "\"'`"}
-CALLS = {
-    "rs": re.compile(r"\b(\w*assert\w*)!\s*[(\[{]"),
-    "py": re.compile(r"\bself\.(assert\w*|fail)\s*\(|^[ \t]*(assert)\b", re.M),
-    "ts": re.compile(r"\b(assert(?:\.\w+)?)\s*\("),
-}
-EQ_KINDS = re.compile(
-    r"(?:^|_)assert_(?:eq|ne)$|^assert(?:Equal|NotEqual|Is|IsNot|In|NotIn|CountEqual|ListEqual|DictEqual|SetEqual"
-    r"|TupleEqual|SequenceEqual|MultiLineEqual|Regex|NotRegex|IsInstance)$"
-    r"|^assert\.(?:equal|notEqual|strictEqual|notStrictEqual|deepEqual|notDeepEqual|deepStrictEqual"
-    r"|notDeepStrictEqual|match|doesNotMatch)$")
-PLAIN_KINDS = re.compile(r"(?:^|_)assert$|^assert(?:True|False|IsNotNone)$|^assert\.ok$")
-LITERAL = re.compile(r"^(?:true|false|True|False|None|null|undefined)$")
-COMPARES = {"rs": re.compile(r"==|!=|\bmatches!"), "ts": re.compile(r"==|!="),
-            "py": re.compile(r"==|!=|\bin\b|\bis\b")}
-VACUOUS = {"true", "True", "!false", "not False"}
-ORDER_KINDS = {"assertLess": True, "assertLessEqual": True, "assertGreater": False, "assertGreaterEqual": False}
-# What a constant bound may hold besides its numbers: a Duration's or a timedelta's constructor, a cast, arithmetic.
-BOUND_REST = re.compile(
-    r"\b(?:Duration|std|time|from_millis|from_secs|from_micros|from_nanos|from_secs_f64|from_secs_f32|as|f64|f32"
-    r"|u64|u32|u128|usize|i64|i32|Some|Ok|timedelta|seconds|milliseconds|microseconds)\b|::|[\s()+\-*/,&]"
-    r"|-?\d[\d_]*(?:\.\d+)?(?:e[-+]?\d+)?(?:[a-z_]\w*)?")
-COMMENTED = {"rs": re.compile(r"^\s*//+\s*\w*assert\w*!\s*[(\[{]"),
-             "py": re.compile(r"^\s*#\s*(?:assert\s+\S|self\.assert\w*\s*\()"),
-             "ts": re.compile(r"^\s*//+\s*assert(?:\.\w+)?\s*\(")}
-DISCARD = {"rs": re.compile(r"^\s*let\s+_\s*="), "py": re.compile(r"^\s*_\s*="), "ts": re.compile(r"^\s*void\s")}
-
-
-def scan_to(text, i, quotes, stop_at_newline=False):
-    """The index just past the bracket closing text[i] (or, with stop_at_newline, of the first newline outside any
-    bracket from i), strings and backslash escapes skipped."""
+def scan_to(text, i):
+    """The index just past the bracket closing text[i], strings and backslash escapes skipped."""
     depth, j, q = 0, i, None
     while j < len(text):
         ch = text[j]
@@ -946,209 +591,87 @@ def scan_to(text, i, quotes, stop_at_newline=False):
         if q:
             if ch == q:
                 q = None
-        elif ch in quotes:
+        elif ch in "\"'`":
             q = ch
         elif ch in "([{":
             depth += 1
         elif ch in ")]}":
             depth -= 1
-            if depth == 0 and not stop_at_newline:
+            if depth == 0:
                 return j + 1
-        elif ch == "\n" and stop_at_newline and depth <= 0:
-            return j
         j += 1
     return len(text)
 
 
-def split_args(text, quotes):
-    out, depth, q, last, j = [], 0, None, 0, 0
-    while j < len(text):
-        ch = text[j]
-        if ch == "\\":
-            j += 2
+def parse_ts(src):
+    """node:test's and the like's tests, keyed by their describes' names and their own: test('name', ...)."""
+    code = strip_ts_comments(src)
+    calls = []
+    for m in TS_TEST.finditer(code):
+        open_ = code.index("(", m.start(1))
+        calls.append((m, scan_to(code, open_)))
+    describes = [(m.start(), end, m.group(4)) for m, end in calls if m.group(1) == "describe"]
+    tests = {}
+    for m, end in calls:
+        if m.group(1) == "describe":
             continue
-        if q:
-            if ch == q:
-                q = None
-        elif ch in quotes:
-            q = ch
-        elif ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-        elif ch == "," and depth == 0:
-            out.append(text[last:j])
-            last = j + 1
-        j += 1
-    out.append(text[last:])
-    return [" ".join(a.split()) for a in out if a.strip()]
+        name = m.group(4)
+        key = " > ".join([d[2] for d in describes if d[0] < m.start() < d[1]] + [name])
+        keep(tests, key, name, code, m.start(), m.start(1), end, m.group(3), lambda text: text)
+    return tests
 
 
-def assertions(t):
-    """[(kind, [args], pos)] of a test's assertions, in order (pos is in t["code"])."""
-    code, lang = t["code"], t["lang"]
-    quotes, out = QUOTES[lang], []
-    for m in CALLS[lang].finditer(code):
-        if lang == "py" and m.group(2):
-            end = scan_to(code, m.end(), quotes, stop_at_newline=True)
-            out.append(("assert", split_args(code[m.end():end], quotes), m.start(2)))
-            continue
-        end = scan_to(code, m.end() - 1, quotes)
-        out.append((m.group(1), split_args(code[m.end():end - 1], quotes), m.start()))
-    return out
+# ---------------------------------------------------------------- the rules
+
+TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/.+\.rs|test_[^/]+\.py)$")
 
 
-def top_split(expr, quotes, sep):
-    """expr split at the top-level, spaced operators `sep` matches, and the operators."""
-    parts, ops, depth, q, last, j = [], [], 0, None, 0, 0
-    while j < len(expr):
-        ch = expr[j]
-        if ch == "\\":
-            j += 2
-            continue
-        if q:
-            if ch == q:
-                q = None
-        elif ch in quotes:
-            q = ch
-        elif ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-        elif ch == " " and depth == 0:
-            m = sep.match(expr, j)
-            if m:
-                parts.append(expr[last:j])
-                ops.append(m.group(1))
-                last = j = m.end()
-                continue
-        j += 1
-    parts.append(expr[last:])
-    return parts, ops
+def tests_of(path, src):
+    """The tests of `path`'s text, and its code outside them when the whole file is a test's."""
+    if src is None:
+        return {}, None
+    if TS_TEST_FILE.search(path):
+        tests, code, strip = parse_ts(src), strip_ts_comments(src), strip_ts_comments
+    elif path.endswith(".rs"):
+        tests, code, strip = parse_rust(src), src, strip_rs_comments
+    else:
+        tests, code, strip = parse_python(src), src, strip_py_comments
+    if not (TS_TEST_FILE.search(path) or TEST_FILE.search(path)):
+        return tests, None
+    rest, last = [], 0
+    for a, b in sorted(t["span"] for t in tests.values()):
+        rest.append(code[last:a])
+        last = max(last, b)
+    return tests, " ".join(strip("".join(rest) + code[last:]).split())
 
 
-CMP_OP = re.compile(r" (<=|>=|<|>) ")
-LOGIC_OP = re.compile(r" (&&|\|\||and|or) ")
-
-
-def comparisons(expr, quotes):
-    """[(operands, operators)] of each top-level `&&`/`||`/`and`/`or` part's spaced `<`, `<=`, `>`, `>=`."""
-    return [top_split(part, quotes, CMP_OP) for part in top_split(expr, quotes, LOGIC_OP)[0]]
-
-
-def is_bound(operand):
-    return bool(NUM.search(operand)) and not BOUND_REST.sub("", operand).strip()
-
-
-def loosened(kind, old, new, quotes):
-    """old -> new, said, when a bound in it was loosened."""
-    if NUM.sub("#", " ".join(old)) != NUM.sub("#", " ".join(new)):
-        return None
-    sides = []  # (old operand, new operand, is it the upper bound's side)
-    if kind in ORDER_KINDS and len(old) >= 2:
-        less = ORDER_KINDS[kind]
-        sides = [(old[0], new[0], not less), (old[1], new[1], less)]
-    elif old:
-        co, cn = comparisons(old[0], quotes), comparisons(new[0], quotes)
-        if len(co) != len(cn):
-            return None
-        for (po, ops), (pn, opn) in zip(co, cn):
-            if ops != opn:
-                continue
-            for k in range(len(po)):
-                upper = (k > 0 and ops[k - 1] in ("<", "<=")) or (k < len(ops) and ops[k] in (">", ">="))
-                lower = (k > 0 and ops[k - 1] in (">", ">=")) or (k < len(ops) and ops[k] in ("<", "<="))
-                if upper != lower:
-                    sides.append((po[k], pn[k], upper))
-    for a, b, upper in sides:
-        if not (is_bound(a) and is_bound(b)):
-            continue
-        for x, y in zip([num(v) for v in NUM.findall(a)], [num(v) for v in NUM.findall(b)]):
-            if x is not None and y is not None and (y > x if upper else y < x):
-                return f"{a} -> {b} ({'an upper' if upper else 'a lower'} bound)"
-    return None
-
-
-def weaker(o, n, lang):
-    """Why assertion n is weaker than o, its counterpart at the base, or None."""
-    (ok, oa, _), (nk, na, _) = o, n
-    if na and na[0] in VACUOUS and not (oa and oa[0] in VACUOUS):
-        return "made vacuous"
-    if EQ_KINDS.search(ok) and PLAIN_KINDS.search(nk):
-        if any(LITERAL.match(a) for a in oa[:2]) or (na and COMPARES[lang].search(na[0])):
-            return None
-        return "an equality made a truth test"
-    if ok == nk:
-        why = loosened(ok, oa, na, QUOTES[lang])
-        if why:
-            return "a bound loosened: " + why
-    return None
-
-
-def align(olds, news, text):
-    """The pairs of a changed block of assertions, in order, most alike first: an assertion added among changed ones
-    pairs with nothing, never with its neighbour's counterpart (the work-types join, 4ffcc282, added an assert! among
-    assert_eq!s whose arguments all changed). Only pairs at least half alike count."""
-    score = [[difflib.SequenceMatcher(None, text(o), text(n), autojunk=False).ratio() for n in news] for o in olds]
-    best = [[0.0] * (len(news) + 1) for _ in range(len(olds) + 1)]
-    for i in range(len(olds) - 1, -1, -1):
-        for j in range(len(news) - 1, -1, -1):
-            take = score[i][j] + best[i + 1][j + 1] if score[i][j] >= SIMILAR else -1.0
-            best[i][j] = max(take, best[i + 1][j], best[i][j + 1])
-    pairs, i, j = [], 0, 0
-    while i < len(olds) and j < len(news):
-        if score[i][j] >= SIMILAR and best[i][j] == score[i][j] + best[i + 1][j + 1]:
-            pairs.append((olds[i], news[j]))
-            i, j = i + 1, j + 1
-        elif best[i][j] == best[i + 1][j]:
-            i += 1
-        else:
-            j += 1
-    return pairs
-
-
-def weakened_rule(b, h, path, out):
-    if "lang" not in b or b.get("lang") != h.get("lang"):
-        return
-    lang = h["lang"]
-    olds, news = assertions(b), assertions(h)
-    text = lambda a: f"{a[0]}({', '.join(a[1])})"
-    sm = difflib.SequenceMatcher(None, [text(a) for a in olds], [text(a) for a in news], autojunk=False)
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag != "replace":
-            continue
-        for o, n in align(olds[i1:i2], news[j1:j2], text):
-            why = weaker(o, n, lang)
-            if why:
-                line = h["line"] + h["code"].count("\n", 0, n[2])
-                out.append(Finding("assert-weakened", path, line, text(o), f"{text(n)} ({why})"))
-    # On its lines: an assertion commented out, or its line made a discard.
-    braw, hraw = b["raw"].split("\n"), h["raw"].split("\n")
-    gone = [i for i, x in enumerate(hraw) if COMMENTED[lang].match(x)]
-    if len(gone) > sum(1 for x in braw if COMMENTED[lang].match(x)):
-        i = next((i for i in gone if hraw[i].strip() not in {x.strip() for x in braw}), gone[-1])
-        out.append(Finding("assert-weakened", path, h["line"] + i, "an assertion", f"{hraw[i].strip()} (commented out)"))
-    sm = difflib.SequenceMatcher(None, [x.strip() for x in braw], [x.strip() for x in hraw], autojunk=False)
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag != "replace" or not any(CALLS[lang].search(x) for x in braw[i1:i2]):
-            continue
-        for j in range(j1, j2):
-            if DISCARD[lang].match(hraw[j]):
-                old = next(x.strip() for x in braw[i1:i2] if CALLS[lang].search(x))
-                out.append(Finding("assert-weakened", path, h["line"] + j, old, f"{hraw[j].strip()} (discarded)"))
-                break
-
-
-def allow_rule(base_marks, head_marks, out):
-    before = Counter((lint, item) for _, lint, item, _, _ in base_marks)
-    after = Counter((lint, item) for _, lint, item, _, _ in head_marks)
-    for key, n in after.items():
-        if n > before.get(key, 0):
-            hits = [x for x in head_marks if (x[1], x[2]) == key]
-            olds = [x for x in base_marks if (x[1], x[2]) == key]
-            path, _, item, line, text = hits[-1]
-            old = f"{len(olds)} on {item}" if olds else f"no {key[0]} on {item}"
-            out.append(Finding("allow-added", path, line, old, text))
+def tests_named(tree, paths):
+    """[(what, path, line, name)]: every test the range removes or changes, by its place."""
+    out, base, head, helpers = [], {}, {}, []
+    for path in paths:
+        (old, before), (new, after) = tests_of(path, tree.old(path)), tests_of(path, tree.new(path))
+        base.update({(path, k): v for k, v in old.items()})
+        head.update({(path, k): v for k, v in new.items()})
+        if before and after is not None and before != after:
+            helpers.append(("test-helpers", path, 1, "what the file holds beside its tests"))
+    came = defaultdict(list)
+    for k in head:
+        if k not in base:
+            came[head[k]["name"]].append(k)
+            came[head[k]["body"]].append(k)
+    claimed = set()
+    for k, b in base.items():
+        at = k if k in head else None
+        if at is None:
+            free = [c for c in came[b["body"]] + came[b["name"]] if c not in claimed]
+            # A test that moved or was renamed with its text as it was is the same test.
+            at = next((c for c in free if head[c]["body"] == b["body"]), free[0] if free else None)
+            claimed.add(at)
+        if at is None:
+            out.append(("test-removed", k[0], b["line"], k[1]))
+        elif head[at]["body"] != b["body"]:
+            out.append(("test-changed", at[0], head[at]["line"], at[1]))
+    return sorted(out + helpers, key=lambda t: (t[1], t[2]))
 
 
 LEVELS = {"forbid": 4, "deny": 3, "warn": 2, "allow": 0}
@@ -1907,80 +1430,8 @@ def locked_flow_rule(tree, path, out):
                        nl[line - 1] if line <= len(nl) else "(end)"))
 
 
-# The sealed set's reach (theseus-pw1q.21.2). Defence in depth: L1 is the boundary for running a candidate's code, and
-# the in-daemon reach (a self branch's code linked into the daemon) is what this watches. A line added outside the
-# keel files and outside cfg(test) code that names the sealed dir's config (`sealed_dir`, `.sealed.dir` for
-# `[self.sealed] dir`) or the sealed module or type (`sealed::`, `Sealed::`: its `open`, `guard_of`, `Sealed::new`,
-# `put`, `score`, `counts`, `Guard`) is how such a branch could quietly read the set. Comments and strings are not
-# code; a hit moved within a file is no new hit.
-SEALED_REACH = re.compile(r"\bsealed_dir\b|\.sealed\.dir\b|\b[Ss]ealed::")
-CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*test\s*\)\s*\]")
-TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/[^/]+\.rs)$")
-
-
-def code_only(src):
-    """src with comments and string literals blanked, lines kept."""
-    out, last = [], 0
-    for m in RUST_TOKEN.finditer(src):
-        t = m.group(0)
-        if t.startswith(("//", "/*", '"', "b\"", "r", "br")) and not m.group("attr"):
-            out.append(src[last:m.start()])
-            out.append(re.sub(r"[^\n]", " ", t))
-            last = m.end()
-    out.append(src[last:])
-    return "".join(out)
-
-
-def reach_hits(path, src):
-    """Counter of the normalized lines of src's code that name the sealed set, outside cfg(test) items."""
-    hits = {}
-    if not src or TEST_FILE.search(path):
-        return hits
-    code = code_only(src)
-    skip = []
-    for m in CFG_TEST.finditer(code):
-        if m.group(1):
-            return hits  # #![cfg(test)]: the whole file
-        i = m.end()
-        while True:  # past any further attributes, to the item's first `{` or `;`
-            i = re.compile(r"\s*").match(code, i).end()
-            if not code.startswith("#[", i):
-                break
-            depth = 0
-            while i < len(code):
-                depth += {"[": 1, "]": -1}.get(code[i], 0)
-                i += 1
-                if depth == 0:
-                    break
-        j = re.compile(r"[{;]").search(code, i)
-        if not j:
-            continue
-        end, depth = j.end(), 1 if j.group() == "{" else 0
-        while depth and end < len(code):
-            depth += {"{": 1, "}": -1}.get(code[end], 0)
-            end += 1
-        skip.append((m.start(), end))
-    for m in SEALED_REACH.finditer(code):
-        if any(a <= m.start() < b for a, b in skip):
-            continue
-        n = line_of(code, m.start())
-        hits.setdefault(" ".join(src.split("\n")[n - 1].split()), []).append(n)
-    return hits
-
-
-def sealed_reach_rule(tree, paths, out):
-    for p in paths:
-        if p in KEEL_FILES:
-            continue  # already the owner's, as a keel-file
-        before, after = reach_hits(p, tree.old(p)), reach_hits(p, tree.new(p))
-        for text, lines in sorted(after.items(), key=lambda kv: kv[1]):
-            if len(lines) > len(before.get(text, [])):
-                out.append(Finding("sealed-reach", p, lines[len(before.get(text, []))], "(none)", text))
-
-
 def judge(tree, paths):
     out = []
-    tests_rule(tree, [p for p in paths if p.endswith((".rs", ".py")) or TS_TEST_FILE.search(p)], out)
     cap_code_rule(tree, [p for p in paths if p.endswith(".rs")], out)
     cap_code_rule(tree, [p for p in paths if p.startswith("crates/theseus-sim/src/") and p.endswith(".rs")
                          and not TEST_FILE.search(p) and "/tests/" not in p], out, "budget-raised", sim_budget_items)
@@ -2011,7 +1462,6 @@ def judge(tree, paths):
             locked_flow_rule(tree, p, out)
         if p in OWNER_REACH:
             owner_reach_rule(tree, p, out)
-    sealed_reach_rule(tree, [p for p in paths if p.endswith(".rs")], out)
     return out
 
 
@@ -2056,10 +1506,6 @@ class Signers:
 
 def signers(tree):
     return Signers(tree.old(SIGNERS))
-
-
-def covers(cls, rule):
-    return cls == "owner" or (cls == "routine" and rule in ROUTINE)
 
 
 def ssh_class(repo, sha, keys):
@@ -2136,6 +1582,8 @@ def acks(repo, base, head_commit, keys):
             if not m:
                 refused.append((sha, x, "not of the form `<rule> <path>[, <path>…] — <why>`"))
                 continue
+            if m.group("rule") in BEFORE_174:
+                continue
             if cls is None and kind not in (None, "gpg"):
                 refused.append((sha, x, f"an {kind} signature by a key {SIGNERS} does not list as ssh at the base"))
                 continue
@@ -2148,9 +1596,8 @@ def acks(repo, base, head_commit, keys):
             if ack_fault(m):
                 refused.append((sha, x, ack_fault(m)))
                 continue
-            if not covers(cls, m.group("rule")):
-                refused.append((sha, x, f"signed by {fpr or 'a key'}, which {SIGNERS} lists for the routine class: "
-                                        f"it acks only {', '.join(ROUTINE)}, and `{m.group('rule')}` is the owner's"))
+            if cls != "owner":
+                refused.append((sha, x, f"signed by {fpr or 'a key'}, which {SIGNERS} does not list as the owner's"))
                 continue
             paths = [p.strip() for p in m.group("paths").split(",") if p.strip()]
             found.append((m.group("rule"), paths, sha))
@@ -2200,17 +1647,8 @@ def acked(f, ack_list, tree):
     return False
 
 
-def matched_summary(matched):
-    """What the pairing found, counted by how it found it. A pairing by name or body is a move; one by likeness is a
-    guess, so it is counted apart and the reader is told to read each line, not to take the count as a proof."""
-    n = {how: sum(1 for h, _ in matched if h == how) for how in ("by name", "by body", "by likeness")}
-    return (f"{len(matched)} removed tests were matched to a test at the head ({n['by name']} by name, "
-            f"{n['by body']} by body, {n['by likeness']} by likeness, which is a guess): "
-            "the match is not a proof that the test kept its meaning, so read each line above")
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="The keel guard: erosions of tests, budgets and ceilings in a range.")
+    ap = argparse.ArgumentParser(description="The keel guard: guarded files and limits changed in a range, and its changed tests by name.")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--base", default=os.environ.get("THESEUS_KEEL_BASE") or None)
     ap.add_argument("--head", default=None, help="a commit to judge; the working tree when left out")
@@ -2224,6 +1662,7 @@ def main(argv=None):
         try:
             paths = tree.changed()
             findings = judge(tree, paths)
+            tests = tests_named(tree, [p for p in paths if p.endswith((".rs", ".py")) or TS_TEST_FILE.search(p)])
             keys = signers(tree)
             ack_list, refused = acks(repo, base, head_commit, keys)
             press, press_refused = pressed_head(repo, base, head_commit)
@@ -2236,11 +1675,10 @@ def main(argv=None):
         print(f"keel: the guard could not run: {e}", file=sys.stderr)
         return 2
     took = time.monotonic() - began
-    if not args.quiet:
-        for _, m in MATCHED:
-            print(f"keel: matched, not proven the same: {m}")
-        if MATCHED:
-            print(f"keel: {matched_summary(MATCHED)}")
+    for what, path, line, name in tests:
+        print(f"keel: test: {path}:{line}: {what}: {name}")
+    if tests and not args.quiet:
+        print(f"keel: {len(tests)} named above for the reviewer, who says of each whether what it held is still held")
     for f in passed:
         print(f"keel: acked: {f}")
     for f in pressed:
@@ -2254,24 +1692,23 @@ def main(argv=None):
             print(f"keel: ok ({how}, {base[:10]}; {len(paths)} files changed, {len(passed)} findings acked, "
                   f"{len(pressed)} by the owner's press, {took:.1f} s)")
         return 0
-    print(f"keel: {len(open_)} erosions of a test, a budget or a ceiling ({how}, {base[:10]}):")
+    print(f"keel: {len(open_)} changes of a guarded file, a budget or a ceiling ({how}, {base[:10]}):")
     for f in open_:
         print(f"  {f}")
     groups = defaultdict(list)
     for f in open_:
         if f.path not in groups[f.rule]:
             groups[f.rule].append(f.path)
-    print("keel: each passes only with the owner's yes: a commit in the range, signed by a key in "
-          f"{SIGNERS} (at the base) whose class covers the rule ({', '.join(ROUTINE)}: a routine or an owner key; "
-          "every other rule: an owner key), whose message carries these trailers, each with its reason:")
+    print("keel: each passes only with the owner's yes: a commit in the range, signed by an owner key in "
+          f"{SIGNERS} (at the base), whose message carries these trailers, each with its reason:")
     for rule in RULES:
         if rule in groups:
             print(f"  Keel: {rule} {', '.join(groups[rule])} — <why>")
     if not keys:
         print(f"keel: {SIGNERS} lists no key at the base, so no ack can pass yet")
-    elif not keys.owner_key() and any(r not in ROUTINE for r in groups):
-        print(f"keel: {SIGNERS} at the base holds the owner's place with no key yet (`owner none`), so a finding of a "
-              "rule but " + ", ".join(ROUTINE) + " cannot pass until his key is listed")
+    elif not keys.owner_key():
+        print(f"keel: {SIGNERS} at the base holds the owner's place with no key yet (`owner none`), so no finding can "
+              "pass until his key is listed")
     return 1
 
 

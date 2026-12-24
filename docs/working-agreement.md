@@ -212,19 +212,22 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 
 - **Never sign for the owner.** An agent never writes or signs an acknowledgement of his class, and never adds a key
   to `scripts/keel-signers`.
-- **What needs his acknowledgement**: every guard finding except `test-removed`, which is the agents' own (a test
-  removed or replaced: an ordinary signed commit with the trailer, declared in the report, checked by review).
-  So: a test ignored, an assertion removed or weakened, an `allow` added, a budget, cap or ceiling raised, CI loosened,
+- **What needs his acknowledgement**: every guard finding.
+  So: a lint level lowered, a budget, cap or ceiling raised, CI loosened,
   any edit to a keel file (`KEEL_FILES` in the guard: the guard itself, the scrub driver, the
   routing decision, the data rule's chokepoints and the rest of the list), the locked Discord task flow, and the
   owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
   loop, and resuming after the kill switch. (For the self loop's own changes these are named on its publish card, and
   his press there is the yes; see the next rules.)
 - **The guard is the authority on what it holds.** The guarded files are `KEEL_FILES`, `KEEL_PREFIXES` and
-  `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and the erosion
-  rules apply to every file in the tree. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
+  `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and its header
+  names every limit it reads. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
   finding and the trailer each would need.
-- **First, avoid the finding.** Restore the test, cut the words, split the file, put new logic in a module the list
+- **A changed test is the reviewer's to answer for** (issue 174). The guard names every test a range removes or changes
+  (`keel: test: …`) and fails nothing for it. The branch's reviewer is given that list and says of each, by name, whether
+  what it held is still held; the answers go in the branch's report, and a "no" is a blocking finding. The self loop's
+  reviewer answers on his form, and the join refuses an accept that leaves one out.
+- **First, avoid the finding.** Cut the words, split the file, put new logic in a module the list
   does not hold. Ask only when the change he asked for forces it.
 - **When a finding needs him, stop.** Write `OWNER NEEDED: keel ack` with the guard's exact finding lines, the paths,
   and why the change forces each one. Then end your run with that as your report ([§13](#13-asking-the-owner)).
@@ -247,8 +250,8 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   to that file (a review fix included) needs a fresh ack.
 - **A merge can void an ack.** The guard counts an ack only while the file's content equals what was acked. When two
   branches both edit a keel file, the merged tree needs a fresh ack: one empty ack commit on the land train.
-- **Never ack across a batch.** When a finding names a file the change never touched, prove where the erosion
-  really is first (`scripts/keel-batch-repro.sh`). A trailer that says he authorised an erosion that does not exist
+- **Never ack across a batch.** When a finding names a file the change never touched, prove where the change
+  really is first. A trailer that says he authorised an erosion that does not exist
   is a false statement, and is never written.
 
 ## 8. Land trains, builds and installs

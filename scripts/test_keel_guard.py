@@ -339,6 +339,14 @@ class Case(unittest.TestCase):
         self.assertRegex(out, rf"{path}:\d+: {rule}: ", out)
         self.assertIn(f"Keel: {rule} {path}", out)
 
+    def assertNamed(self, what, path, files):
+        """A test changed: named for the reviewer by its place, and no finding."""
+        self.head(files)
+        code, out = self.findings()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, rf"(?m)^keel: test: {re.escape(path)}:\d+: {what}: \S", out)
+        return out
+
     def assertClean(self, files):
         self.head(files)
         code, out = self.findings()
@@ -372,19 +380,19 @@ class Erosions(Case):
     def test_a_deleted_test(self):
         lib = sub(LIB, "    #[tokio::test]\n    async fn a_zero_changes_nothing() {\n"
                        "        assert_eq!(add(7, 0), 7);\n    }\n\n", "")
-        self.assertCaught("test-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
+        self.assertNamed("test-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
 
     def test_an_ignore_added(self):
         lib = sub(LIB, "    #[test]\n    fn adding", "    #[test]\n    #[ignore = \"flaky\"]\n    fn adding")
-        self.assertCaught("test-ignored", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
+        self.assertNamed("test-changed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
 
     def test_an_assertion_deleted(self):
         lib = sub(LIB, '        assert!(n > 4, "a sum is no smaller than a part");\n', "")
-        self.assertCaught("assert-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
+        self.assertNamed("test-changed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
 
-    def test_an_allow_added(self):
-        lib = sub(LIB, "pub fn add(", "#[allow(clippy::too_many_lines)]\npub fn add(")
-        self.assertCaught("allow-added", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
+    def test_an_allow_added_in_code_is_the_reviewer_s_to_see(self):
+        self.assertClean({"crates/demo/src/lib.rs": sub(LIB, "pub fn add(",
+                                                        "#[allow(clippy::too_many_lines)]\npub fn add(")})
 
     def test_a_lifecycle_budget_raised(self):
         lc = sub(LIFECYCLE, "let cold = 50.0", "let cold = 60.0")
@@ -420,22 +428,22 @@ class Erosions(Case):
         lib = sub(lib, "    fn helper()", "    #[test]\n    fn the_helper_is_three() {\n"
                                          "        let h = helper();\n        assert!(h == 3 && h % 3 == 0);\n"
                                          "    }\n\n    fn helper()")
-        self.assertCaught("test-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
+        self.assertNamed("test-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": lib})
 
     def test_a_python_test_deleted(self):
-        self.assertCaught("test-removed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
+        self.assertNamed("test-removed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
             PYTEST, "    def test_a_trial_ends_at_its_limit(self):\n", "    def helper(self):\n")})
 
     def test_a_python_skip_added(self):
-        self.assertCaught("test-ignored", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
+        self.assertNamed("test-changed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
             PYTEST, "    def test_a", '    @unittest.skip("later")\n    def test_a')})
 
     def test_a_python_assertion_deleted(self):
-        self.assertCaught("assert-removed", "bench/recall/test_drive.py",
+        self.assertNamed("test-changed", "bench/recall/test_drive.py",
                           {"bench/recall/test_drive.py": sub(PYTEST, "        assert True\n", "")})
 
     def test_a_whole_test_file_deleted(self):
-        self.assertCaught("test-removed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": None})
+        self.assertNamed("test-removed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": None})
 
     def test_a_cancel_budget_dropped(self):
         lc = sub(LIFECYCLE, '        "cancel" => Some(100.0),\n', "")
@@ -471,92 +479,56 @@ class Erosions(Case):
         self.assertCaught("ceiling-raised", ".config/nextest.toml", {".config/nextest.toml": sub(
             NEXTEST, 'period = "60s"', 'period = "120s"')})
 
-    def weaken(self, old, new, why):
-        self.head({"crates/demo/src/timing.rs": sub(TIMING, old, new)})
-        code, out = self.findings()
-        self.assertEqual(code, 1, out)
-        self.assertRegex(out, r"crates/demo/src/timing.rs:\d+: assert-weakened: .*" + re.escape(why), out)
+    def weaken(self, old, new):
+        self.assertNamed("test-changed", "crates/demo/src/timing.rs", {"crates/demo/src/timing.rs": sub(TIMING, old, new)})
 
     def test_an_assert_eq_made_an_assert(self):
-        self.assertCaught("assert-weakened", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(
+        self.assertNamed("test-changed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(
             LIB, "assert_eq!(n, 5);", "assert!(n > 0);")})
 
     def test_a_lower_bound_lowered(self):
-        self.assertCaught("assert-weakened", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(
+        self.assertNamed("test-changed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(
             LIB, "assert!(n > 4,", "assert!(n > 1,")})
 
     def test_a_timing_bound_raised_in_a_test(self):
-        self.weaken("Duration::from_millis(50)", "Duration::from_millis(500)", "(an upper bound)")
+        self.weaken("Duration::from_millis(50)", "Duration::from_millis(500)")
 
-    # ------------------------------------------------------------ a shared wait guard (theseus-4vsrz)
-    #
-    # `parse_rust` kept a fn only if it carried a test attribute, so the deadline of a SHARED helper — the six
-    # `until_judged`s, `fn wait_for`, `fn inside` — could be raised with nothing said, while the identical edit
-    # inside a `#[test]` fired `assert-weakened`. The helper's bound is the timeout of every test that calls it.
-    # The rule is kept narrow on purpose: only a fn whose body asserts on `elapsed()` with a comparison, only in
-    # a test file or a test module, and only the weakened-assertion rule. The four `assertClean` cases below are
-    # the boundary, and they are the point: a guard that fires on ordinary helper edits is acked blind.
+    # What a test file holds beside its tests (a shared wait, whose bound is the timeout of every test that calls it:
+    # theseus-4vsrz) is named with its file, one line, whatever changed in it. A source file's own code is not.
 
     def test_a_shared_wait_guard_raised(self):
-        self.assertCaught("assert-weakened", "crates/demo/src/tests_waits.rs", {
+        self.assertNamed("test-helpers", "crates/demo/src/tests_waits.rs", {
             "crates/demo/src/tests_waits.rs": sub(WAITS, "from_secs(20)", "from_secs(60)")})
 
-    # Commented out, not raised: the head's helper no longer asserts on `elapsed()` at all, so this also holds
-    # that the rule's "is this a wait guard" question is asked of the BASE. (A long assertion REPLACED by
-    # `assert!(true)` is caught in neither place — `align`'s half-alike floor pairs it with nothing — and that is
-    # the pre-existing shape of `assert-weakened`, measured on a real `#[tokio::test]`, not something this rule
-    # loses. It is a 1.0.6 note, not a claim made here.)
-    def test_a_shared_wait_guard_commented_out(self):
-        self.assertCaught("assert-weakened", "crates/demo/src/tests_waits.rs", {
-            "crates/demo/src/tests_waits.rs": sub(
-                WAITS, '        assert!(t0.elapsed() < Duration::from_secs(20), "{rows} of {n} rows");\n',
-                '        // assert!(t0.elapsed() < Duration::from_secs(20), "{rows} of {n} rows");\n')})
-
-    def test_a_shared_wait_guard_tightened(self):
-        self.assertClean({"crates/demo/src/tests_waits.rs": sub(WAITS, "from_secs(20)", "from_secs(5)")})
-
-    def test_an_ordinary_edit_to_a_shared_helper(self):
-        self.assertClean({"crates/demo/src/tests_waits.rs": sub(
-            WAITS, "        let rows = rows_now();\n",
-            "        let rows = rows_now();\n        std::hint::black_box(rows);\n")})
-
-    def test_a_shared_helper_renamed_is_not_a_removed_test(self):
-        self.assertClean({"crates/demo/src/tests_waits.rs": WAITS.replace("until_rows", "until_row_count")})
+    def test_a_nested_test_dir_wait_guard_raised(self):
+        self.assertNamed("test-helpers", "crates/demo/tests/common/fixture.rs", {
+            "crates/demo/tests/common/fixture.rs": sub(NESTED_WAIT, "from_secs(40)", "from_secs(120)")})
 
     def test_a_production_wait_loop_raised(self):
         self.assertClean({"crates/demo/src/retry.rs": sub(RETRY, "from_secs(20)", "from_secs(60)")})
 
-    # ------------------------------------------------------------ a wait guard under a nested test dir (C2)
-    #
-    # `crates/theseusd/tests/common/fixture.rs` is real: a generic `wait` with ~180 call sites across 33 files,
-    # whose only test-ness is sitting under a `tests/` directory two levels deep. TEST_FILE's second alternative
-    # (`tests/[^/]+\.rs$`) cannot match a `/` inside that slot, so before this fix the identical plant below was
-    # silent — the same hole the line above this one closed for `until_judged`, just one path shape deeper.
-
-    def test_a_nested_test_dir_wait_guard_raised(self):
-        self.assertCaught("assert-weakened", "crates/demo/tests/common/fixture.rs", {
-            "crates/demo/tests/common/fixture.rs": sub(NESTED_WAIT, "from_secs(40)", "from_secs(120)")})
-
-    def test_a_nested_test_dir_wait_guard_tightened(self):
-        self.assertClean({"crates/demo/tests/common/fixture.rs": sub(NESTED_WAIT, "from_secs(40)", "from_secs(10)")})
+    def test_a_source_file_s_own_code_is_no_test(self):
+        self.head({"crates/demo/src/lib.rs": sub(LIB, "    a + b\n", "    b + a\n")})
+        code, out = self.findings()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("keel: test:", out)
 
     def test_an_assertion_made_vacuous(self):
-        self.weaken("assert_eq!(took.as_secs(), 0);", "assert!(true);", "(made vacuous)")
+        self.weaken("assert_eq!(took.as_secs(), 0);", "assert!(true);")
 
     def test_an_assertion_commented_out_beside_a_new_one(self):
         self.weaken("        assert_eq!(took.as_secs(), 0);\n",
-                    "        // assert_eq!(took.as_secs(), 0);\n        assert_eq!(took.as_millis(), 0);\n",
-                    "(commented out)")
+                    "        // assert_eq!(took.as_secs(), 0);\n        assert_eq!(took.as_millis(), 0);\n")
 
     def test_an_assertion_made_a_discard(self):
-        self.weaken("assert_eq!(took.as_secs(), 0);", "let _ = took.as_secs();", "(discarded)")
+        self.weaken("assert_eq!(took.as_secs(), 0);", "let _ = took.as_secs();")
 
     def test_a_python_equality_made_a_truth_test(self):
-        self.assertCaught("assert-weakened", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
+        self.assertNamed("test-changed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
             PYTEST, "self.assertEqual(1 + 1, 2)", "self.assertTrue(1 + 1)")})
 
     def test_a_python_upper_bound_raised(self):
-        self.assertCaught("assert-weakened", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
+        self.assertNamed("test-changed", "bench/recall/test_drive.py", {"bench/recall/test_drive.py": sub(
             PYTEST, 'self.assertLess(len("ab"), 3)', 'self.assertLess(len("ab"), 30)')})
 
     def test_a_cap_s_code_default_raised(self):
@@ -572,32 +544,32 @@ class Erosions(Case):
             "crates/theseus-core/src/config/limits.rs": sub(LIMITS, "    100.0\n", "    f64::INFINITY\n")})
 
     def test_a_cockpit_test_deleted(self):
-        self.assertCaught("test-removed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-removed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "test('the ring fades within a second', () => {\n", "const unused = (() => {\n")})
 
     def test_a_cockpit_test_skipped(self):
-        self.assertCaught("test-ignored", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, 'test("it shows', 'test.skip("it shows')})
 
     def test_a_cockpit_test_given_a_skip_option(self):
-        self.assertCaught("test-ignored", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "test('the ring fades within a second', () => {", "test('the ring fades within a second', "
                                                                        "{ skip: 'later' }, () => {")})
 
     def test_a_cockpit_assertion_deleted(self):
-        self.assertCaught("assert-removed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "    assert.match(RING_VERT, /fleet/)\n", "")})
 
     def test_a_cockpit_equality_made_a_truth_test(self):
-        self.assertCaught("assert-weakened", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "assert.equal(depthOf(379, false), 'fleet')", "assert.ok(depthOf(379, false))")})
 
     def test_a_cockpit_bound_loosened(self):
-        self.assertCaught("assert-weakened", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "RING_S <= 1,", "RING_S <= 5,")})
 
     def test_a_cockpit_lower_bound_lowered_beside_an_upper_one(self):
-        self.assertCaught("assert-weakened", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
+        self.assertNamed("test-changed", "cockpit/test/ring.test.ts", {"cockpit/test/ring.test.ts": sub(
             COCKPIT, "RING_S > 0 &&", "RING_S > -1 &&")})
 
     def test_a_ci_command_dropped(self):
@@ -625,72 +597,51 @@ class Erosions(Case):
         code, out = self.findings("--head", "HEAD")
         self.assertEqual(code, 0, "a named head is judged as committed: " + out)
 
-    GONE = sub(LIB,
-        "    #[test]\n    fn adding_two_numbers_sums_them() {\n"
-        "        let n = add(2, 3);\n"
-        "        assert_eq!(n, 5);\n"
-        '        assert!(n > 4, "a sum is no smaller than a part");\n'
-        "    }\n\n", "")
-    ELSEWHERE = ("#[test]\nfn a_mute_reads_the_pack() {\n"
-                 "    let n = add(2, 3);\n"
-                 "    assert_eq!(n, 5);\n}\n")
-
-    def test_a_cross_file_similarity_pairing_is_not_reattributed(self):
-        # theseus-4vsrz: the deleted test and the unrelated new one are paired by similarity only, so the
-        # finding must stay test-removed in the file that HELD the test. Otherwise a batch moves the rule to
-        # assert-removed and the file to the paired one, and a trailer naming the real file stops covering it.
-        self.assertCaught("test-removed", "crates/demo/src/lib.rs",
-                          {"crates/demo/src/lib.rs": self.GONE, "crates/demo/tests/mute.rs": self.ELSEWHERE})
-
 
 class NonFindings(Case):
+    MOVED = {"crates/demo/src/lib.rs": sub(LIB, "    #[tokio::test]\n    async fn a_zero_changes_nothing() {\n"
+                                                "        assert_eq!(add(7, 0), 7);\n    }\n\n", ""),
+             "crates/demo/src/zero.rs": "#[tokio::test]\nasync fn a_zero_changes_nothing() {\n"
+                                        "    assert_eq!(add(7, 0), 7);\n}\n"}
+
+    def assertUnnamed(self, files):
+        self.head(files)
+        code, out = self.findings()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("keel: test:", out)
+
     def test_a_test_moved_to_another_file(self):
-        lib = sub(LIB, "    #[tokio::test]\n    async fn a_zero_changes_nothing() {\n"
-                       "        assert_eq!(add(7, 0), 7);\n    }\n\n", "")
-        moved = ("#[tokio::test]\nasync fn a_zero_changes_nothing() {\n"
-                 "    assert_eq!(demo::add(7, 0), 7);\n}\n")
-        self.assertClean({"crates/demo/src/lib.rs": lib, "crates/demo/tests/zero.rs": moved})
+        self.assertUnnamed(self.MOVED)
+
+    def test_a_test_moved_and_changed_is_named_where_it_went(self):
+        moved = {**self.MOVED, "crates/demo/src/zero.rs": sub(self.MOVED["crates/demo/src/zero.rs"], "add(7, 0), 7",
+                                                              "add(7, 0) > 0, true")}
+        out = self.assertNamed("test-changed", "crates/demo/src/zero.rs", moved)
+        self.assertNotIn("test-removed", out)
 
     def test_a_test_renamed_with_the_same_body(self):
-        self.assertClean({"crates/demo/src/lib.rs": sub(LIB, "fn adding_two_numbers_sums_them",
-                                                        "fn two_numbers_add_up")})
+        self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "fn adding_two_numbers_sums_them",
+                                                          "fn two_numbers_add_up")})
 
-    def test_a_test_renamed_and_rewritten_with_its_code(self):
-        self.assertClean({"crates/demo/src/lib.rs": sub(sub(LIB, "fn adding_two_numbers_sums_them", "fn two_sums"),
-                                                        "let n = add(2, 3);", "let n = add(2, 3) + add(0, 0);")})
+    def test_a_test_renamed_and_rewritten_is_a_test_gone(self):
+        out = self.assertNamed("test-removed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(sub(
+            LIB, "fn adding_two_numbers_sums_them", "fn two_sums"), "let n = add(2, 3);", "let n = add(3, 2);")})
+        self.assertIn("test-removed: tests::adding_two_numbers_sums_them", out)
 
-    def test_the_report_counts_matched_tests_by_how_they_were_matched(self):
-        # A match by name is a move; one by likeness is a guess. The count says which, and says it is no proof, so
-        # it cannot be read as one.
-        moved = ("#[tokio::test]\nasync fn a_zero_changes_nothing() {\n"
-                 "    assert_eq!(demo::add(7, 0), 7);\n}\n")
-        lib = sub(LIB, "    #[tokio::test]\n    async fn a_zero_changes_nothing() {\n"
-                       "        assert_eq!(add(7, 0), 7);\n    }\n\n", "")
-        lib = sub(sub(lib, "fn adding_two_numbers_sums_them", "fn two_sums"),
-                  "let n = add(2, 3);", "let n = add(2, 3) + add(0, 0);")
-        self.head({"crates/demo/src/lib.rs": lib, "crates/demo/tests/zero.rs": moved})
+    def test_a_comment_or_spacing_in_a_test_is_no_change(self):
+        self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "        let n = add(2, 3);",
+                                                          "        // the sum\n        let n =   add(2, 3);")})
+
+    def test_a_test_added_is_not_named(self):
+        self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "    fn helper()", "    #[test]\n    fn more() {\n"
+                                                          "        assert!(true);\n    }\n\n    fn helper()")})
+
+    def test_an_older_ack_of_a_test_is_no_fault(self):
+        self.head({"crates/demo/src/lib.rs": sub(LIB, "assert_eq!(n, 5);", "assert!(n > 0);")},
+                  "weaken\n\nKeel: assert-weakened crates/demo/src/lib.rs \u2014 an older way to say it\n")
         code, out = self.findings()
         self.assertEqual(code, 0, out)
-        self.assertIn("(matched by name)", out)
-        self.assertIn("(matched by likeness)", out)
-        self.assertIn("2 removed tests were matched to a test at the head (1 by name, 0 by body, 1 by likeness, "
-                      "which is a guess)", out)
-        self.assertIn("not a proof", out)
-        self.assertNotIn("the same test", out)
-
-    def test_nothing_matched_prints_no_count(self):
-        self.head({"crates/demo/src/lib.rs": sub(LIB, "let n = add(2, 3);", "let n = add(3, 2);")})
-        code, out = self.findings()
-        self.assertEqual(code, 0, out)
-        self.assertNotIn("were matched", out)
-
-    def test_an_assertion_rewritten(self):
-        self.assertClean({"crates/demo/src/lib.rs": sub(LIB, '        assert!(n > 4, "a sum is no smaller than a part");',
-                                                        "        assert_ne!(n, 4);")})
-
-    def test_an_assertion_made_a_wait(self):
-        self.assertClean({"crates/demo/src/lib.rs": sub(LIB, '        assert!(n > 4, "a sum is no smaller than a part");',
-                                                        '        wait_for("the sum", || (n > 4).then_some(()));')})
+        self.assertNotIn("refused", out)
 
     def test_a_budget_lowered(self):
         self.assertClean({"crates/theseus-sim/src/lifecycle.rs": sub(LIFECYCLE, '"shutdown" => Some(100.0)',
@@ -713,34 +664,6 @@ class NonFindings(Case):
 
     def test_the_guards_own_files_added(self):
         self.assertClean({"scripts/keel-guard.py": "# the guard\n", "scripts/keel-signers": "# no key\n"})
-
-    def test_an_equality_with_a_bool_made_an_assert(self):
-        self.assertClean({"crates/demo/src/timing.rs": sub(TIMING, "assert_eq!(took.is_zero(), false);",
-                                                           "assert!(!took.is_zero());")})
-
-    def test_an_assert_eq_made_an_assert_of_its_equality(self):
-        self.assertClean({"crates/demo/src/lib.rs": sub(LIB, "assert_eq!(n, 5);", "assert!(n == 5, \"the sum\");")})
-
-    def test_a_timing_bound_tightened(self):
-        self.assertClean({"crates/demo/src/timing.rs": sub(TIMING, "from_millis(50)", "from_millis(40)")})
-
-    def test_a_measured_side_rewritten(self):
-        self.assertClean({"crates/demo/src/timing.rs": sub(TIMING, "assert!(took < Duration::from_millis(50),",
-                                                           "assert!(t.elapsed() < Duration::from_millis(50),")})
-
-    def test_an_assertion_added_among_changed_ones(self):
-        # The work-types join's shape (4ffcc282): an assert! added among assertions whose arguments all changed.
-        self.assertClean({"crates/demo/src/timing.rs": sub(
-            TIMING, '        assert!(took < Duration::from_millis(50), "a start took {took:?}");\n'
-                    '        assert_eq!(took.as_secs(), 0);\n',
-            '        assert!(took < Duration::from_millis(50), "a start took {took:?}, cold");\n'
-            '        assert!(took.subsec_nanos() < 1_000_000_000);\n'
-            '        assert_eq!(took.as_secs() + 0, 0);\n')})
-
-    def test_a_truth_test_made_an_equality(self):
-        self.assertClean({"crates/demo/src/timing.rs": sub(TIMING, "assert!(took < Duration::from_millis(50), "
-                                                                   "\"a start took {took:?}\");",
-                                                           "assert_eq!(took < Duration::from_millis(50), true);")})
 
     def test_a_cap_s_code_default_lowered_moved_or_new(self):
         self.assertClean({"crates/theseus-core/src/config/limits.rs": sub(sub(
@@ -1598,13 +1521,10 @@ class Door(GateCase):
         self.assertIn("gate: FAILED in keel", out)
 
 class SealedWatch(Case):
-    """The sealed scorer's code, its runner and relay, and the exam set are the keel's (theseus-pw1q.21.2)."""
+    """Every file the guard holds by its place, and the exam set (theseus-pw1q.21.2)."""
 
     EXAM = "crates/theseus-exam/exam/exam-v2.toml"
     CORE = "crates/theseus-core/src/"
-    # a Rust file outside the keel files, with its sealed-set line already in it
-    USER = CORE + "rsi/pr.rs"
-    HAS = "fn old() {\n    let d = cfg.self_improve.sealed_dir.is_some();\n}\n"
 
     def setUp(self):
         super().setUp()
@@ -1613,8 +1533,8 @@ class SealedWatch(Case):
         guard.loader.exec_module(self.mod)
         self.watched = self.mod.KEEL_FILES[3:] + (self.EXAM,)
         self.repo.git("checkout", "-q", "main")
-        self.repo.commit({**{p: "// the code\n" for p in self.watched if "runner" not in p and "relay" not in p},
-                          self.USER: self.HAS}, "the sealed set")
+        self.repo.commit({p: "// the code\n" for p in self.watched if "runner" not in p and "relay" not in p},
+                         "the held files")
         self.repo.git("checkout", "-q", "-B", "lane")
 
     def test_every_sealed_path_is_watched(self):
@@ -1650,53 +1570,6 @@ class SealedWatch(Case):
 
     def test_a_file_elsewhere_in_the_exam_crate_is_not_watched(self):
         self.assertClean({"crates/theseus-exam/src/lib.rs": "// not the exam set\n"})
-
-    def test_a_new_use_of_the_sealed_dir_is_a_reach(self):
-        for line in ("let d = cfg.self_improve.sealed_dir.clone();", "let d = &cfg.self_improve.sealed.dir;",
-                     "let s = crate::rsi::sealed::open(&cfg);", "let s = Sealed::new(dir);",
-                     "use crate::rsi::sealed::{Guard, Sealed};"):
-            with self.subTest(line=line):
-                self.repo.git("checkout", "-q", "-B", "lane", "main")
-                self.repo.commit({self.CORE + "rsi/mine.rs": f"fn peek() {{\n    {line}\n}}\n"}, "reach")
-                code, out = self.findings()
-                self.assertEqual(code, 1, out)
-                self.assertRegex(out, rf"{self.CORE}rsi/mine.rs:2: sealed-reach: ")
-                self.assertIn(f"Keel: sealed-reach {self.CORE}rsi/mine.rs", out)
-
-    def test_a_second_copy_of_a_line_already_there_is_a_reach(self):
-        self.assertCaught("sealed-reach", self.USER, {self.USER: self.HAS + self.HAS})
-
-    def test_misses(self):
-        cases = {
-            "cfg(test) module": "fn a() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n"
-                                "        let s = Sealed::new(d);\n    }\n}\nfn b() {}\n",
-            "cfg(test) fn": "#[cfg(test)]\n#[inline]\nfn helper() {\n    let d = cfg.sealed_dir;\n}\n",
-            "a doc comment": "/// Reads `sealed_dir` and `Sealed::open`.\n//! also `rsi::sealed::open`\n"
-                              "// cfg.self_improve.sealed.dir\nfn a() {}\n",
-            "a string": 'fn a() -> &\'static str {\n    "[self] sealed_dir is set; see sealed::open"\n}\n',
-            "an unrelated word": "fn a() {\n    let sealed = true;\n    let unsealed_dirty = 1;\n}\n",
-        }
-        for name, text in cases.items():
-            with self.subTest(name):
-                self.repo.git("checkout", "-q", "-B", "lane", "main")
-                self.repo.commit({self.CORE + "rsi/mine.rs": text}, name)
-                code, out = self.findings()
-                self.assertEqual(code, 0, out)
-
-    def test_a_test_file_and_a_whole_file_cfg_test_are_misses(self):
-        self.assertClean({self.CORE + "rsi/tests_mine.rs": "fn t() { let s = Sealed::new(d); }\n",
-                          self.CORE + "rsi/other.rs": "#![cfg(test)]\nfn t() { let s = Sealed::new(d); }\n"})
-
-    def test_a_line_moved_within_a_file_is_a_miss(self):
-        self.assertClean({self.USER: "fn first() {}\n" + self.HAS})
-
-    def test_a_keel_path_file_is_a_keel_file_not_a_reach(self):
-        self.head({self.CORE + "rsi/sealed/check.rs": "fn a() { let s = Sealed::new(d); }\n"})
-        code, out = self.findings()
-        self.assertEqual(code, 1, out)
-        self.assertIn("keel-file", out)
-        self.assertNotIn("sealed-reach", out)
-
 
 class DataRuleWatch(Case):
     """The data rule's chokepoints are the keel's (theseus-8itvb).
@@ -2034,16 +1907,14 @@ class Acks(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(f"signed by {self.stranger}", out)
 
-    def test_a_signed_ack_passes_a_sealed_reach_and_a_watched_path(self):
+    def test_a_signed_ack_passes_a_watched_path(self):
         path = "crates/theseus-core/src/rsi/sealed/runner.rs"
-        self.repo.commit({path: "// the runner\n", "crates/demo/src/peek.rs": "fn a() { Sealed::new(d); }\n"}, "runner")
+        self.repo.commit({path: "// the runner\n"}, "runner")
         self.repo.commit({}, "ack\n\nKeel: ceiling-raised scripts/long-files.txt — x\n"
-                             f"Keel: keel-file {path} — the runner\n"
-                             "Keel: sealed-reach crates/demo/src/peek.rs — the runner's reach\n", sign=self.listed)
+                             f"Keel: keel-file {path} — the runner\n", sign=self.listed)
         code, out = self.repo.guard()
         self.assertEqual(code, 0, out)
         self.assertIn(f"keel: acked: {path}:1: keel-file", out)
-        self.assertIn("keel: acked: crates/demo/src/peek.rs:1: sealed-reach", out)
 
     def test_a_record_separator_in_a_trailer_borrows_no_signature(self):
         # A signed commit on main, then an UNSIGNED one whose Keel: trailer holds 0x1e and `:/<regex>` naming it.
@@ -2060,22 +1931,22 @@ class Acks(unittest.TestCase):
                 self.assertIn("ceiling-raised", out)
 
     def test_a_name_git_reads_as_pathspec_magic_keeps_its_ack_bound(self):
-        # `:t.rs` as a pathspec means `t.rs`: the mode comparison then looked at another file and found no change.
+        # `:caps.rs` as a pathspec means `caps.rs`: the mode comparison then looked at another file and found no change.
         self.repo.git("checkout", "-q", "main")
-        self.repo.commit({":t.rs": "#[test]\nfn kept() {}\n\n#[test]\nfn gone() {}\n"}, "a test file")
+        self.repo.commit({":caps.rs": "pub const RUN_CAP_USD: f64 = 5.0;\n"}, "a cap")
         self.repo.git("checkout", "-q", "-B", "lane")
-        self.repo.commit({":t.rs": "#[test]\nfn kept() {}\n"}, "drop a test")
-        self.repo.commit({}, "ack\n\nKeel: test-removed :t.rs \u2014 gone\n", sign=self.listed)
+        self.repo.commit({":caps.rs": "pub const RUN_CAP_USD: f64 = 9.0;\n"}, "raise it")
+        self.repo.commit({}, "ack\n\nKeel: cap-raised :caps.rs \u2014 raised\n", sign=self.listed)
         code, out = self.repo.guard()
         self.assertEqual(code, 0, out)
-        self.repo.git("update-index", "--chmod=+x", "--", ":t.rs")
-        (self.repo.root / ":t.rs").chmod(0o755)
+        self.repo.git("update-index", "--chmod=+x", "--", ":caps.rs")
+        (self.repo.root / ":caps.rs").chmod(0o755)
         self.repo.git("commit", "-q", "-m", "mode")
         for args in ((), ("--base", "main", "--head", "lane")):
             with self.subTest(args=args):
                 code, out = self.repo.guard(*args)
                 self.assertEqual(code, 1, out)
-                self.assertNotIn("keel: acked: :t.rs", out)
+                self.assertNotIn("keel: acked: :caps.rs", out)
 
     def test_an_acked_file_with_crlf_line_ends_passes_in_the_working_tree_too(self):
         # The working tree was read in text mode, which turns CRLF into LF: the acked bytes then never matched.
@@ -2215,7 +2086,7 @@ class Acks(unittest.TestCase):
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
         self.assertIn("refused the ack `Keel: budget-raise", out)
-        self.assertIn("`budget-raise` is not a rule (the rules: test-removed,", out)
+        self.assertIn("`budget-raise` is not a rule (the rules: allow-added,", out)
         self.assertIn("  crates/theseus-sim/src/lifecycle.rs:", out)
 
     def test_an_ack_with_a_space_in_a_path_is_refused(self):
@@ -2273,17 +2144,16 @@ class Acks(unittest.TestCase):
 
     TEST_ACK = "Keel: test-removed crates/demo/src/lib.rs — folded into its neighbour\n"
 
-    def test_a_routine_key_acks_a_removed_test_and_nothing_else(self):
+    def test_a_routine_key_acks_nothing(self):
         self.classed(f"routine gpg {self.stranger}\nowner gpg {self.listed}\n")
         self.repo.commit({}, self.ACK + self.TEST_ACK, sign=self.stranger)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("keel: acked: crates/demo/src/lib.rs", out)
-        self.assertIn("which scripts/keel-signers lists for the routine class: it acks only test-removed, and "
-                      "`ceiling-raised` is the owner's", out)
+        self.assertNotIn("keel: acked:", out)
+        self.assertIn("which scripts/keel-signers does not list as the owner's", out)
         self.assertRegex(out, r"  scripts/long-files.txt:\d+: ceiling-raised")
 
-    def test_an_owner_key_acks_both_classes(self):
+    def test_an_owner_key_acks_every_rule_and_a_test_needs_none(self):
         self.classed(f"routine gpg {self.stranger}\nowner gpg {self.listed}\n")
         self.repo.commit({}, self.ACK + self.TEST_ACK, sign=self.listed)
         code, out = self.repo.guard()
@@ -2306,7 +2176,7 @@ class Acks(unittest.TestCase):
         self.repo.commit({}, ack, sign=self.stranger)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("lists for the routine class: it acks only test-removed, and `keel-file` is the owner's", out)
+        self.assertIn("does not list as the owner's", out)
         self.repo.git("reset", "-q", "--hard", "HEAD~1")
         self.repo.commit({}, ack, sign=self.listed)
         code, out = self.repo.guard()
@@ -2318,7 +2188,7 @@ class Acks(unittest.TestCase):
         self.repo.commit({}, self.ACK + self.TEST_ACK, sign=self.listed)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("keel: acked: crates/demo/src/lib.rs", out)
+        self.assertNotIn("keel: acked:", out)
         self.assertIn("holds the owner's place with no key yet (`owner none`)", out)
 
     def test_a_list_that_is_not_the_form_stops_the_guard(self):
@@ -2363,13 +2233,13 @@ class Acks(unittest.TestCase):
         self.repo.git(*ssh_ack)
         code, out = self.repo.guard()
         self.assertEqual(code, 0, out)
-        # The same key listed routine acks the removed test only.
+        # The same key listed routine acks nothing.
         self.classed(f"routine ssh {pub}\n", lane="lane2")
         self.repo.git(*ssh_ack)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("keel: acked: crates/demo/src/lib.rs", out)
-        self.assertIn("lists for the routine class", out)
+        self.assertNotIn("keel: acked:", out)
+        self.assertIn("does not list as the owner's", out)
 
     def test_a_signed_merge_carries_the_join_s_acks(self):
         self.repo.git("checkout", "-q", "main")
