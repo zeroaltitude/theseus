@@ -697,6 +697,57 @@ fn default_job_pids_max() -> u64 {
 fn default_max_jobs() -> usize {
     200
 }
+/// The core's own tools beside the toollets: the web's, a task's, a wake's, and AWS's.
+fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
+    crate::web::NAMES
+        .into_iter()
+        .chain(crate::web::request::NAMES)
+        .chain(crate::task::NAMES)
+        .chain(crate::task_graph::tools::NAMES)
+        .chain(crate::task_graph::ask::NAMES)
+        .chain(crate::wake::NAMES)
+        .chain(crate::routine_tool::NAMES)
+        .chain(crate::project_tool::NAMES)
+        .chain(crate::glide::NAMES)
+        .chain(crate::extend::NAMES)
+        .chain(crate::config_change::NAMES)
+        .chain(crate::config_change::mcp_attach::NAMES)
+        .chain(crate::mcp::restart::NAMES)
+        .chain(crate::config_change::prompt_file::NAMES)
+        .chain(crate::aws::NAMES)
+        .chain(crate::google::NAMES)
+        .chain(crate::github_acts::NAMES)
+        .chain([crate::github_acts::READ])
+        .chain(crate::term::NAMES)
+        .chain(crate::lsp::NAMES)
+        .chain(crate::history_tool::NAMES)
+        .chain(crate::look::NAMES)
+        .chain(crate::look::machine::NAMES)
+        .chain(crate::profile_tool::NAMES)
+        .chain(crate::card::tool::NAMES)
+        .chain(crate::rsi::pr::NAMES)
+        .chain(crate::rsi::evidence::NAMES)
+        .chain(crate::sudo::NAMES)
+        .chain(crate::defcon::ack_tool::NAMES)
+        .chain(crate::learning::backfill_tool::NAMES)
+        .chain(crate::import::notes_tool::NAMES)
+        .chain(crate::rex::NAMES)
+        .map(|n: &'static str| -> &'a str { n })
+}
+
+/// Every tool this build can offer, by name: the toollets, the core's own, and those a turn is offered beside them.
+#[cfg(test)]
+pub(crate) fn every_tool() -> Vec<&'static str> {
+    let toollets = theseus_tools::default_registry();
+    let names: Vec<&str> = toollets.all().map(|t| t.name()).collect();
+    (names.into_iter().map(|n| &*n.to_string().leak()))
+        .chain(core_tools())
+        .chain(crate::chat_acts::NAMES)
+        .chain(crate::google::mail::NAMES)
+        .chain(crate::tool_allow::RUNTIME.iter().copied())
+        .collect()
+}
+
 /// The smallest cap a job's output file may have: a page.
 const MIN_JOB_OUTPUT_MAX_BYTES: u64 = 4096;
 fn default_proc_env() -> Vec<String> {
@@ -710,9 +761,8 @@ fn default_proc_env() -> Vec<String> {
         "TZ",
         "CARGO_HOME",
         "RUSTUP_HOME",
-        // The owner's toolchain (theseus-v4cj): paths and names only. Each is
-        // checked against `forbidden_env` by a test; a name that could carry a
-        // credential does not belong here.
+        // The owner's toolchain (theseus-v4cj): paths and names only. A name
+        // that could carry a credential does not belong here.
         "SHELL",
         "LOGNAME",
         "XDG_CACHE_HOME",
@@ -1908,14 +1958,6 @@ impl Config {
                      found on PATH, with no '/'"
                 );
             }
-            if let Some(what) = crate::broker::launcher(program) {
-                anyhow::bail!(
-                    "broker.programs.{program}: a secret granted to a program reaches only that \
-                     program, never one it can be made to run, and {program} is {what}, whose \
-                     job is to run what the call names (theseus-txvt). Grant the secret to the \
-                     program {program} would run, and have the job run that one directly"
-                );
-            }
             if grant.env.is_empty() && grant.aws_account.is_none() {
                 anyhow::bail!(
                     "broker.programs.{program} grants nothing: name a variable and its [secrets] \
@@ -1956,42 +1998,6 @@ impl Config {
         let mcp_key = |k: &str| {
             let parts: Vec<&str> = k.split('/').collect();
             parts.len() <= 2 && parts.iter().all(|p| !p.is_empty())
-        };
-        // The core's own tools beside the toollets: the web's, a task's, a
-        // wake's, and AWS's.
-        let core_tools = || {
-            crate::web::NAMES
-                .into_iter()
-                .chain(crate::web::request::NAMES)
-                .chain(crate::task::NAMES)
-                .chain(crate::task_graph::tools::NAMES)
-                .chain(crate::task_graph::ask::NAMES)
-                .chain(crate::wake::NAMES)
-                .chain(crate::routine_tool::NAMES)
-                .chain(crate::project_tool::NAMES)
-                .chain(crate::glide::NAMES)
-                .chain(crate::extend::NAMES)
-                .chain(crate::config_change::NAMES)
-                .chain(crate::config_change::mcp_attach::NAMES)
-                .chain(crate::mcp::restart::NAMES)
-                .chain(crate::config_change::prompt_file::NAMES)
-                .chain(crate::aws::NAMES)
-                .chain(crate::google::NAMES)
-                .chain(crate::github_acts::NAMES)
-                .chain(crate::term::NAMES)
-                .chain(crate::lsp::NAMES)
-                .chain(crate::history_tool::NAMES)
-                .chain(crate::look::NAMES)
-                .chain(crate::look::machine::NAMES)
-                .chain(crate::profile_tool::NAMES)
-                .chain(crate::card::tool::NAMES)
-                .chain(crate::rsi::pr::NAMES)
-                .chain(crate::rsi::evidence::NAMES)
-                .chain(crate::sudo::NAMES)
-                .chain(crate::defcon::ack_tool::NAMES)
-                .chain(crate::learning::backfill_tool::NAMES)
-                .chain(crate::import::notes_tool::NAMES)
-                .chain(crate::rex::NAMES)
         };
         let known = |name: &str| match name.strip_prefix(crate::policy::MCP_PREFIX) {
             Some(rest) => rest.contains('/') && mcp_key(rest),

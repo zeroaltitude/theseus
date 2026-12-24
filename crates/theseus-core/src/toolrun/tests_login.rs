@@ -131,29 +131,24 @@ async fn the_operators_path_prepend_is_searched_before_everything_else() {
     );
 }
 
-/// (b) and (c): a captured secret-shaped name never reaches a job, even
-/// when the operator listed it; a name on neither list is not passed on.
+/// (b) and (c): a captured name reaches a job when the operator listed it, whatever it is called, and one of the few
+/// names no job is given never does; a name on neither list is not passed on.
 #[tokio::test]
-async fn captured_secrets_and_unlisted_names_do_not_reach_a_job() {
+async fn captured_kept_and_unlisted_names_do_not_reach_a_job() {
     let d = dir("b");
     let sh = stub(
         &d,
-        "echo JAVA_HOME=/opt/example/jdk\necho AWS_SECRET_ACCESS_KEY=example-secret-a\n\
-         echo GITHUB_TOKEN=example-secret-b\necho UNLISTED_THING=example-c",
+        "echo HARBOR_TOKEN=listed\necho LD_AUDIT=example-a\n\
+         echo AWS_PROFILE=example-b\necho UNLISTED_THING=example-c",
     );
-    // The operator listed a secret by mistake; the rule still refuses it.
-    let t = runtime(&["JAVA_HOME", "GITHUB_TOKEN"], &[]);
+    let t = runtime(&["HARBOR_TOKEN", "LD_AUDIT"], &[]);
     let got = t
         .login_env
         .capture(Some(&sh), Duration::from_secs(10))
         .await;
-    assert_eq!(got, names(&["JAVA_HOME"]));
+    assert_eq!(got, names(&["HARBOR_TOKEN"]));
     let env = t.job_base_env();
-    assert_eq!(env.len(), 1, "{env:?}");
-    for (k, v) in &env {
-        assert!(!k.contains("SECRET") && !k.contains("TOKEN") && k != "UNLISTED_THING");
-        assert!(!v.contains("example-"), "{k}");
-    }
+    assert_eq!(env, [("HARBOR_TOKEN".to_string(), "listed".to_string())]);
 }
 
 /// The warning names a refused variable and never its value.
@@ -181,14 +176,14 @@ async fn the_warning_names_a_refused_variable_and_not_its_value() {
     let d = dir("w");
     let sh = stub(
         &d,
-        "echo JAVA_HOME=/opt/example/jdk\necho AWS_SECRET_ACCESS_KEY=example-secret-zzz",
+        "echo JAVA_HOME=/opt/example/jdk\necho LD_AUDIT=example-secret-zzz",
     );
     let t = runtime(&["JAVA_HOME"], &[]);
     t.login_env
         .capture(Some(&sh), Duration::from_secs(10))
         .await;
     let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
-    assert!(log.contains("AWS_SECRET_ACCESS_KEY"), "{log}");
+    assert!(log.contains("LD_AUDIT"), "{log}");
     assert!(!log.contains("example-secret-zzz"), "{log}");
     assert!(!log.contains("/opt/example/jdk"), "{log}");
 }
@@ -351,14 +346,14 @@ async fn the_captures_child_is_registered_and_is_no_orphan() {
     );
 }
 
-/// The warning that a name looks like a secret does not name the daemon's own
-/// variables, and still names every other one (a name that is a secret's, a
-/// `THESEUS` name that is not the daemon's own).
+/// The warning does not name the daemon's own variables, and still names every
+/// other one no job is given (a loader's, a `THESEUS` name that is not the
+/// daemon's own).
 #[test]
-fn the_secret_names_warning_skips_the_daemons_own_variables_only() {
+fn the_kept_names_warning_skips_the_daemons_own_variables_only() {
     let env = parse_env(
         "THESEUS_CONFIG_CHANGE=/x\nTHESEUS_OPERATOR_UMASK=0077\nTHESEUS_RESTARTED_ONTO_VAULT=1\n\
-         GITHUB_TOKEN=a\nTHESEUS_SOMETHING_ELSE=b\nRUST_LOG=info\n",
+         LD_AUDIT=a\nTHESEUS_SOMETHING_ELSE=b\nGITHUB_TOKEN=c\n",
     );
-    assert_eq!(warned(&env), ["GITHUB_TOKEN", "THESEUS_SOMETHING_ELSE"]);
+    assert_eq!(warned(&env), ["LD_AUDIT", "THESEUS_SOMETHING_ELSE"]);
 }

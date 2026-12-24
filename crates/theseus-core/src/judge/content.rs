@@ -288,9 +288,6 @@ type UnjudgedTold = Box<dyn Fn(&str, &str) + Send + Sync>;
 #[derive(Default)]
 pub(crate) struct Point {
     names: OnceLock<DataNames>,
-    /// The operator's private names, made once: the deterministic source
-    /// (`content::deterministic::from_names`) reads it at every item's entry.
-    matcher: OnceLock<theseus_judge::names::Names>,
     /// The operator's config as the pack reads it (`[privacy] open_source_paths`,
     /// `[content_based_security] context`), made once as the core is built.
     around: OnceLock<crate::content_scene::Around>,
@@ -387,10 +384,6 @@ impl JudgeService {
     /// whether the mechanism is on (`[content_based_security] session_flags`): set once, as the core
     /// is built.
     pub fn content_from(&self, names: DataNames, enabled: bool, max_pieces: usize) {
-        let _ = self
-            .content
-            .matcher
-            .set(theseus_judge::names::Names::new(&names.private));
         let _ = self.content.names.set(names);
         self.content.off.store(!enabled, Ordering::Relaxed);
         self.content.max_pieces.store(max_pieces, Ordering::Relaxed);
@@ -475,7 +468,6 @@ impl JudgeService {
         if self.content.off.load(Ordering::Relaxed) {
             return;
         }
-        self.raise_names(session, &items);
         // The version standing in content.v4's place (issue 118).
         let name = self.placed_draft(PACK, session);
         if !self.mode_for(&name, session).on() || self.pack(&name).is_none() {
@@ -916,31 +908,6 @@ fn unjudged_notice(failed: &[&Landing]) -> String {
 }
 
 impl JudgeService {
-    /// The deterministic source for names (theseus-gyjyo.4): an item that holds
-    /// one of `[privacy] sensitive_names` raises `confidential` at its entry,
-    /// before and whether or not the pack asks, and with no model call. A flag
-    /// is on a session once, so at most one label comes of a call: the first
-    /// that the session's removals do not refuse. An item the operator's Remove
-    /// came after raises nothing (`ContentFlags::raise_after`), however often
-    /// it is offered.
-    fn raise_names(&self, session: &str, items: &[ContentItem]) {
-        let Some(names) = self.content.matcher.get().filter(|n| !n.is_empty()) else {
-            return;
-        };
-        let now = theseus_protocol::now_unix_ms();
-        let hits: Vec<(Label, u64)> = items
-            .iter()
-            .filter_map(|i| {
-                let label =
-                    content::deterministic::from_names(names, &i.node, i.kind, &i.text, now)?;
-                Some((label, i.entered_ms))
-            })
-            .collect();
-        if !hits.is_empty() {
-            self.land_deterministic(session, hits);
-        }
-    }
-
     /// Write labels no model raised, each with the time its item entered the
     /// session, in one frame with their `content.labelled` rows, then tell the
     /// operator as a pack's label is told. A flag the session already carries

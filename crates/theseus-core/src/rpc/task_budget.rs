@@ -1,7 +1,7 @@
 //! `task.budget { task, limit_usd }` (issue 40): the owner gives a running task another budget from a surface, up or
 //! down, with no model turn. The change is the kernel's (`Kernel::change_task_limit`, issue 90): the limit, the
-//! parent's carve and one `budget.limit_changed` row, in one frame. `task.update` makes the same change from his words
-//! in a conversation (`task_graph/budget.rs`), and like there an open pursuit's own budget follows.
+//! parent's carve and one `budget.limit_changed` row, in one frame. `task.update` makes the same change on his
+//! yes at a card (`task_graph/budget.rs`), and like there an open pursuit's own budget follows.
 //!
 //! **Authority** is the owner's in person: `task.start`'s rule (`Act::Task`: a private place) and, since this is his money, no
 //! agent's process behind the connection, whatever its surface (`owner_in_person_of`), as an agent's answer to a budget

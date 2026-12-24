@@ -440,13 +440,9 @@ pub fn authority_for(
     abandon_follows_posture: bool,
 ) -> Plan {
     let mut plan = plan;
-    // A budget change (issue 90) is the owner's: his own words in this turn do it without a card
-    // (`budget.rs`), and anything else keeps the card. It is no layer-1 change, so none of the
-    // rules below read it.
+    // A budget change (issue 90) is the owner's, on his yes at the card (`budget.rs`). It is no
+    // layer-1 change, so none of the rules below read it.
     if name == UPDATE && super::budget::is_budget(input) {
-        if super::budget::by_words(tc, input).is_ok() {
-            plan.authority = None;
-        }
         return plan;
     }
     // The operator set `task.close` below approve: abandoning then follows it,
@@ -519,7 +515,7 @@ impl Tool for TaskUpdate {
                         "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`."},
                         "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},
                         "reopen": {"type": "boolean"},
-                        "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: on his own words in this turn that name the figure (cite them in `said`), else his yes at a card."},
+                        "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: it asks him at a card."},
                         "objective": {"type": "string", "description": "What it is for."},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
                     },

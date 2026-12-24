@@ -2,8 +2,7 @@
 //! command line's `tasks` and `status` do.
 //!
 //! A turn ran `theseus tasks`, `theseus status` and `theseus wake list` in a shell for exactly this: the
-//! command line is a screen for the owner's terminal, and the daemon now answers it with this tool
-//! (`own_command`). The words are the daemon's own views, read with no shell.
+//! command line is a screen for the owner's terminal. The words are the daemon's own views, read with no shell.
 //!
 //! **Whose it is: Theseus's, whole** (the owner, 2026-11-19: "the scope should be global for tasks,
 //! projects, etc. It's weird if you get bad answers to things you feel like you know about"). The

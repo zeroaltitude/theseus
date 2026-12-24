@@ -110,8 +110,8 @@ divergence from the plan. What it changes:
   refused (`never`) or always sent (`always`). That is one read of the session's record: the chokepoint no longer reads
   the transcript to prove every item was judged. A turn bound for such a model waits at most `wait_ms` (4 s) for the
   checks still out for its session, then goes on the labels it has.
-- **Labels come from three places.** Jev's content pack (`content.v3`) asks four questions of every item that enters a
-  session. Two rules are free and exact: an item holding a `[privacy] sensitive_names` word raises `confidential`, and a
+- **Labels come from two places.** Jev's content pack (`content.v4`) asks four questions of every item that enters a
+  session, and is told your `[privacy] sensitive_names`. One rule is free and exact: a
   Google result raises `confidential` (a sensitive calendar, `personal`), with no model call. A Remove sticks: an item
   that entered before it cannot raise that flag again. A task, a retry, a routine's run and a draft start with their
   parent's `secret`, `confidential` and `personal` labels.
@@ -391,7 +391,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
     `executions` are gone, and an old config key fails naming the new one); the cockpit, Discord, the TUI and the CLI say
     the same words.
   - **Labels keep a session off models of restricted origin** (v1 patch3, the first section). A session carries up to
-    four labels, raised by Jev's content pack and by two free rules (a `[privacy] sensitive_names` hit and a Google
+    four labels, raised by Jev's content pack and by one free rule (a Google
     result), each removable with one tap; `[content_based_security] cn_models` reads them. Nothing walks a request for
     a name any more, and the old US-only allowlist is gone.
     Self-improvement (RSI loop 1's builds, scorer and pattern miner) is built, and on since 2026-10-18 at 12:25.

@@ -445,25 +445,11 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # as argv[0], found as exec finds it on the daemon's PATH), never through
 # `sh -c "gh ..."`: a shell would hand the variable to every program it runs,
 # and the tool result says so.
-# Nor does a program the call could make run another: a call that sets its own
-# environment gets no grant; gh gets it only for its own commands (api, pr,
-# repo, ...), never an alias, an extension, or --web's browser; git only for
-# clone, fetch, ls-remote, pull, push, and remote, never an alias, -c, or a
-# program an option or a URL names; cargo only for login, logout, owner,
-# search, yank, and publish --no-verify, which build nothing; and npm only for
-# its registry commands (publish --ignore-scripts, view, whoami, owner, ...),
-# which run no package's scripts.
-# A grant to a launcher fails to load: a shell, an interpreter, a program that
-# runs the command it is given (env, sudo, xargs, timeout, ...), or a runner of
-# a project's scripts (make, just, npx, pip, ...) would hand the variable to
-# whatever the call names. That list can't be finished (find -exec, an
-# editor), so grant only to a program whose commands run nothing you didn't
-# choose. A granted git, and the git a granted gh runs, runs no hooks and no
-# fsmonitor program (both pinned off over every config file; git 2.31 or
-# later), so your own hooks don't run for them either. What else a granted
-# program runs on its own account (a credential helper or core.sshCommand its
-# config names, ssh's own config) still gets the variable, so the secret's
-# posture is your control.
+# What the program does with it is the program's own: you named it, so nothing
+# reads its arguments or its kind to keep the value from it (issue 174). Grant to
+# a shell or an interpreter and whatever it runs gets the variable. A granted git,
+# and the git a granted gh runs, runs no hooks and no fsmonitor program (both
+# pinned off over every config file; git 2.31 or later).
 # web.search is granted its key ([tools.web] search_key_secret) the same way,
 # so each search runs at no looser a posture than that secret's.
 # [broker.programs.gh]
@@ -2002,13 +1988,10 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # later message is steered by another's. A `[routing.corrections]` section from before still
 # loads: it is ignored, and the daemon says so once at startup.
 # Sensitive names (theseus-oejh3, theseus-gyjyo.4): organisations, clients, projects and people
-# that mark your employer's work. An item that holds one (a message you send, a tool result, a
-# file read, a page fetched) raises a `confidential` label on its session at the moment it
-# enters, with the word as the label's source and no model call. That is all it does: the label
-# is the one in `[content_based_security]` below, shown to you with its Remove button, and gone
-# when you remove it. Nothing refuses a request for a name,
-# so removing the label is the whole of your say. Jev's content pack is told the list too, as its
-# private names. Matching is case-insensitive and on
+# that mark your employer's work. Jev's content pack is told the list as its private names and
+# judges each item; holding a name labels nothing by itself. The calendar's mirror and the gate on
+# what becomes public read it too.
+# Matching is case-insensitive and on
 # whole words, a name of several words as a run of them: `examplecorp` matches "ExampleCorp's
 # plan" and "examplecorp-internal" and not "examplecorpse" or "examplecorpinc" (so `examplecorpinc`
 # is listed for examplecorpinc.com), and `example-repo` matches as a unit, never the word

@@ -575,6 +575,54 @@ async fn githubs_words_are_outside_text_and_the_token_goes_only_to_its_header() 
     assert!(!r.holds(&sid, "PRRT_zz").is_empty());
 }
 
+/// `github.read` gives an issue's or pull request's words, from any repository the token sees, marked as outside text,
+/// with every secret's value put out of them; it asks nothing, changes nothing, and is the owner's as the acts are.
+#[tokio::test]
+async fn a_read_is_marked_outside_text_and_asks_nothing() {
+    let script = [
+        call("r1", "github_read", json!({"repo": REPO, "number": 12})),
+        call(
+            "r2",
+            "github_read",
+            json!({"repo": "other/place", "number": 3}),
+        ),
+        call("r3", "github_read", json!({"repo": REPO, "number": 12})),
+    ]
+    .concat();
+    let r = rig(script, |_| {}).await;
+    r.gh.pr("other/place", 3, "someone-else");
+    r.gh.st().plant = format!(" The key is {KEY}.");
+    let sid = r.dm();
+    for ask in ["read it", "and that one"] {
+        let res = r.owners_turn(&sid, ask).await;
+        assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    }
+    let got = r.results(&sid);
+    let mark = |at: &str| Some(format!("github:{at}"));
+    assert_eq!(
+        (got[0].0, &got[0].2),
+        (ResultStatus::Ok, &mark("example/repo#12"))
+    );
+    assert_eq!(
+        (got[1].0, &got[1].2),
+        (ResultStatus::Ok, &mark("other/place#3"))
+    );
+    for has in [
+        "PullRequest \"Tides\", open, by octo-bot",
+        "[the newest 1 of 9 threads]",
+        "Thread PRRT_a, open, src/tide.rs:7:",
+        "reviewer (PRRT_a_c0): Please rename it. The key is",
+    ] {
+        assert!(got[0].1.contains(has), "{has}: {}", got[0].1);
+    }
+    assert!(!got[0].1.contains(KEY), "{}", got[0].1);
+    assert!(r.rows("github.acted").is_empty());
+    let shared = r.session(Some("channel:900000000000000077"));
+    r.owners_turn(&shared, "read it").await;
+    let last = r.results(&shared).pop().unwrap();
+    assert!(last.1.contains("only in a private place"), "{}", last.1);
+}
+
 /// Only the owner's own turn in a place only he writes in: a shared channel, an agent's
 /// submission and a bot's message are each refused before any card, and GitHub hears nothing.
 #[tokio::test]

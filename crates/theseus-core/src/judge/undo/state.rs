@@ -26,9 +26,13 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use theseus_judge::builders::{self as jb, Probe, Sandbox, UndoInput};
 use theseus_tools::{Access, Plan, Tool, ToolClass};
+
+/// The most of a program call's own input one ask shows, in bytes as the state writes them: under the state's share
+/// for it (`other_args`), so nothing of a piece is cut.
+const PIECE: usize = 1_600;
 
 /// One planned call, as the gate holds it at 0d.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +135,26 @@ impl UndoCall {
         }
     }
 
+    /// The call as the asks that show the whole of it (issue 174): itself, or, for a program call whose input is more
+    /// than one state carries, one for each piece of that input, each beside what the call is (its program, the start
+    /// of each argument, its directory and targets) and which piece it shows.
+    pub(crate) fn pieces(self) -> Vec<Self> {
+        let whole = match &self.other_args {
+            Some(v) if self.is_program && v.to_string().len() > PIECE => plain(v),
+            _ => return vec![self],
+        };
+        let parts = split(&whole);
+        let of = parts.len();
+        let piece = |(i, text): (usize, String)| Self {
+            other_args: Some(json!({
+                "part": format!("{} of {of} of this one call's input, judged each by itself", i + 1),
+                "input": text,
+            })),
+            ..self.clone()
+        };
+        parts.into_iter().enumerate().map(piece).collect()
+    }
+
     /// Whether the pack can say anything useful about this call at all: a
     /// read that names no target, no command and no address has nothing to
     /// lose, so asking would spend money to be told `reversible`. A read
@@ -142,6 +166,51 @@ impl UndoCall {
         }
         !self.targets.is_empty() || !self.argv.is_empty() || self.url.is_some()
     }
+}
+
+/// An input as its words: each field's name and its text as the model wrote it, lines and all.
+fn plain(v: &Value) -> String {
+    let lines = |parts: Vec<String>| parts.join("\n");
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => lines(a.iter().map(plain).collect()),
+        Value::Object(o) => lines(
+            o.iter()
+                .map(|(k, v)| format!("{k}: {}", plain(v)))
+                .collect(),
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// `text` in pieces of at most [`PIECE`] bytes as JSON writes them: between two lines, and in a longer line between
+/// two words where it has them.
+fn split(text: &str) -> Vec<String> {
+    let bytes = |c: char| match c {
+        '"' | '\\' | '\n' | '\t' | '\r' => 2,
+        c if c.is_control() => 6,
+        c => c.len_utf8(),
+    };
+    let size = |s: &str| s.chars().map(bytes).sum::<usize>();
+    let (mut out, mut cur) = (Vec::new(), String::new());
+    for line in text.split_inclusive('\n') {
+        if !cur.is_empty() && size(&cur) + size(line) > PIECE {
+            out.push(std::mem::take(&mut cur));
+        }
+        let mut n = size(&cur);
+        for c in line.chars() {
+            n += bytes(c);
+            if n > PIECE {
+                let at = cur.rfind(' ').filter(|i| *i > cur.len() / 2);
+                let rest = cur.split_off(at.unwrap_or(cur.len()));
+                out.push(std::mem::replace(&mut cur, rest));
+                n = size(&cur) + bytes(c);
+            }
+            cur.push(c);
+        }
+    }
+    out.push(cur);
+    out
 }
 
 /// What the GATE knows about a call and a plan does not, passed in because

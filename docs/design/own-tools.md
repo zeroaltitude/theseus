@@ -124,32 +124,10 @@ path of each tool through a yes and a continuation (the answer posted once befor
 for this conversation, once), and every refusal: a no, a stop, another's answer, an agent's process, the model's words, a wall that
 changed before the call ran, and a hold with no card and no owner message.
 
-## The shell is answered with the tool that does it (issue 28, part 3, step 1)
+## The shell was answered with the tool that does it (issue 28), until issue 174
 
-A turn asked to look at Theseus ran `theseus health` and `theseus profile` in a shell although `look_theseus` was installed.
-The daemon now answers such a command **before it runs**, with the tool's name, in code and in no prompt:
-`Not run: this is `look_theseus`: use it.` The rule is `theseus_protocol::own_command` (the table and the parse); it is applied
-in the gate's admission by `toolrun/own_command.rs`. It is not the floor and touches no part of `policy.rs`.
-
-- **What is answered, and nothing else.** A call whose one program is exactly `theseus` (not a path, not `theseusd`, not `op`,
-  no environment, no `cd x &&`); whose verb and sub-verb is a **look that has a tool** in the table; that names no operand and
-  no flag but `--json`, `--plain`, `--no-stream`; and that is alone or piped into **pure filters of its output**. The line is
-  drawn narrow: `head` and `tail` with a count, `wc`, `sort`, `uniq` (flags only), and `grep` with exactly one pattern and flags
-  that read nothing (no `-r`, `-f`, `-e`), none naming a file. A second command (`;`, `&&`, `||`, `&`), a redirection but
-  `2>&1` and `2>/dev/null`, a substitution, a glob, a `~`, a comment, or any other program in the pipe: the line is not read and
-  runs as it did.
-- **What runs as it did.** An act (`theseus ask`, `profile use`), a look with no tool yet (`history`, `tasks`, …), a verb the table
-  does not know, and a command that asks for more than the tool gives (an operand, a stream flag). `config show` is one of them:
-  the command prints a waiting change whole, and the tool `config.show` reads settings by name, so they are different looks.
-- **Where it is not answered.** Only where the tool can be called: it is registered (a daemon started from a config), and the
-  turn is the owner's own conversation (`config.show`'s wall). A job, a task, the self loop, an MCP session and a shared place
-  keep the command, since the tool is refused them and the command is the only look they have.
-- **The table cannot forget a verb.** It is checked against the command tree by a test of the CLI crate
-  (`help_cmd::tests::the_verb_table_of_the_answer_is_the_command_tree`): a new verb fails it until it is classified, and a verb that
-  has a look with a tool must name every one of its sub-verbs, so a new act under it is never answered as a look. A row that
-  names a verb or sub-verb the tree does not have fails too.
-- **The record** is the call's result node: status declined, `meta.answered_with` the tool, `meta.command` the verb. No job
-  starts and no card is made.
+For three weeks the daemon read a `proc.run` for `theseus health` and its like and answered it with the tool's name, not
+running it. In thirty days it never acted, and it went by a command's words. It is gone: such a command runs, as any other.
 
 ## `look.work`; the count of answered commands (issue 28, part 3, step 4)
 
@@ -219,13 +197,8 @@ in the gate's admission by `toolrun/own_command.rs`. It is not the floor and tou
   - **The hold is by the asking model.** Another conversation's marked words are held back only when the asking turn's own model is one the labels could keep off
     (`TurnRunner::restricted_profile`, the predicate the data gate and the route's floor read for a turn's target; a turn with no target is read as one); any other turn is
     given them, marked as other conversations' words, and they are judged as any result is. Words from imported notes (a card's question) follow the same rule.
-  - **The shell answer** maps `tasks` and `status` (bare) to it and says what it gives (and that a running job, a watch and the daemon's own work are
-    not in it). `history` bare is the most recently active session's whole transcript, tool calls and results included, which the tool does not give:
-    it runs, like `history SESSION`.
 - **It is deferred, in the `look` family, and costs a request nothing** (a deferred tool is counted at a constant); the family's summary line is not
   changed, so the always-loaded text is not longer.
-- **`shell.answered`** (a ledger row): the verb, the tool named and the kind of place of each shell command the daemon answered, with no command text, so the
-  count over a week says whether the habit is fading.
 
 ## The ontology read (issue 28, part 3, step 5)
 

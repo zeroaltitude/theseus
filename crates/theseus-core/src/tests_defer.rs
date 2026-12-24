@@ -981,8 +981,8 @@ fn searched_and_called(n: u8, want: &str, id: &str, input: Value) -> Scripted {
 }
 
 /// A stand-in for the owner's model in a daemon started from a settings file: it shells `theseus
-/// health` (reaching the shell first where the place defers it), and when the answer names
-/// `look_theseus` it calls the tool the way the request lets it: loaded, the call; `tools_find`
+/// health` (reaching the shell first where the place defers it), and then calls `look_theseus` the way the request
+/// lets it: loaded, the call; `tools_find`
 /// offered, find and then the call; the provider's search, search and then the call. It ends on what
 /// the call gave.
 fn shelled(req: &ProviderRequest) -> Scripted {
@@ -1021,68 +1021,11 @@ fn started_from_a_file(c: &mut crate::Config) {
     c.config_file = Some("/nonexistent/theseus.toml".into());
 }
 
-fn without_search(c: &mut crate::Config) {
-    c.catalog.insert(
-        SONNET.into(),
-        CatalogRow {
-            tool_search: Some(false),
-            ..Default::default()
-        },
-    );
-}
-
-/// What the owner's shell look is answered with can be called in the turn that was answered: where the
-/// provider has a search, the model searches for it; where it has none, `tools_find` loads it. Either
-/// way the call runs and is not counted a miss. The terminal has the shell; the direct message
-/// defers it and the model reaches it first.
-#[tokio::test]
-async fn a_shell_look_answered_with_a_deferred_tool_can_call_it_in_the_same_turn() {
-    for (place, search) in [(None, true), (None, false), (Some(DM), true)] {
-        let r = rig_deferring(
-            |c| {
-                started_from_a_file(c);
-                // The looks load from a fresh context since issue 137; this is the path of a look that does not.
-                c.tools.defer.always_loaded = vec!["files".into(), "commands".into()];
-                if !search {
-                    without_search(c);
-                }
-            },
-            shelled,
-        );
-        let sid = session(&r.core, place);
-        let first = say(&r.core, &sid, "how is Theseus doing").await;
-        let reqs = r.requests();
-        let at = format!("{place:?}, search={search}");
-        assert!(
-            !offered(&reqs[0]).contains(&"look_theseus".to_string())
-                || deferred(&reqs[0], "look_theseus"),
-            "{at}: the look is not loaded in the first request"
-        );
-        let answer = result_of(&r.core, &sid, "s1");
-        assert!(answer.contains("`look_theseus`: use it"), "{at}: {answer}");
-        // The answer names the way to load it that this request has: the provider's search, or
-        // `tools_find` where it has none (the other is not offered).
-        let loads = if search { SEARCH_TOOL } else { "tools_find" };
-        assert!(
-            answer.contains(&format!("`{loads}` loads it")),
-            "{at}: {answer}"
-        );
-        let called = result_of(&r.core, &sid, "l1");
-        assert!(
-            !called.contains("Not run") && !called.contains("is not loaded"),
-            "{at}: the call reached the tool: {called}"
-        );
-        assert!(first.tool_calls >= 2, "{at}: {}", first.tool_calls);
-        assert_eq!(rows(&r.core, "shell.answered").len(), 1, "{at}");
-        assert!(rows(&r.core, "tools.missed").is_empty(), "{at}");
-    }
-}
-
 /// The call is what the ledger counts, and a family called in most of a place's turns loads for the
 /// next conversation: in the direct message, which has the room (the terminal has none for the look family
 /// beside its request, and a learned family that would not fit stays deferred, `tools_defer/fit.rs`).
 #[tokio::test]
-async fn a_look_called_after_the_shell_answer_is_counted_used_and_the_family_loads_next_time() {
+async fn a_look_called_after_a_shell_command_is_counted_used_and_the_family_loads_next_time() {
     let r = rig_deferring(started_from_a_file, shelled);
     let sid = session(&r.core, Some(DM));
     say(&r.core, &sid, "how is Theseus doing").await;

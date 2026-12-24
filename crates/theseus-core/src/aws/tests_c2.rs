@@ -2234,18 +2234,11 @@ async fn a_programs_aws_grant_is_a_job_session_never_the_key() {
         });
         let broker = crate::broker::Broker::new(&cfg, board(), Some(path.clone()));
         broker.set_aws(layer(&fake, owner, None));
-        let gate = broker.at_gate("proc.run", Some(&argv), &[], bin.path(), Some(&path));
+        let gate = broker.at_gate("proc.run", Some(&argv), bin.path(), Some(&path));
         assert_eq!(gate.len(), 1);
         assert_eq!(gate[0].secret, crate::broker::aws_session_label(ACCOUNT));
         let j = broker
-            .for_job_of(
-                &argv,
-                &[],
-                bin.path(),
-                Some(&path),
-                Posture::Notify,
-                Some(job),
-            )
+            .for_job_of(&argv, bin.path(), Some(&path), Posture::Notify, Some(job))
             .await;
         let env: BTreeMap<&str, &str> = j
             .env

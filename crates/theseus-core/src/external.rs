@@ -1,96 +1,129 @@
-//! The `external` marker (DD5): a tool result whose text came from outside Theseus (`http.fetch`, `web.search`,
-//! an MCP server marked external, a job that connected beyond `[sandbox] egress`) carries `external` on its node.
+//! The `external` marker (DD5): a tool result whose text came from outside Theseus carries `external` on its node.
 //! The marker is all there is: it holds nothing and waits for no one. What reads it is the content pack (the
 //! source of a label), Jev's security state (the first outside text a session read), the index (recall keeps
 //! outside text out unless asked) and egress's "outside text". The `injection` label is the one place a read of
 //! outside text can stop a later call, and it does that at the act bar, by the owner's design (R6, theseus-gyjyo.8).
 //!
-//! One program's output is marked too, with no config and no hold: `gh` prints a stranger's issue and
-//! review text (`Listed`), so a consumer that reads only the marker (consolidation, which never
-//! synthesizes a cluster with an external source, the index's `external` flag that recall filters on, and
-//! the gate's `read_any`) keeps treating it as outside text. `[policy] external_programs` is retired; the
-//! list is this file's `PROGRAMS`.
+//! **It goes by the tool** (issue 174). [`PLACED`] says for every tool, each action a tool of its own, whose words its
+//! result is. No command, script or terminal is read for a word: what a program prints is the owner's machine's, and
+//! Jev's injection question reads it as it reads every result. A job is marked by one fact alone, a host it reached
+//! beyond `[sandbox] egress` (`egress::marker`). `docs/design/outside-text.md` is the table in words.
+
+use theseus_tools::External;
 
 use crate::node::{Body, Node};
 
-/// The programs whose output is a stranger's text: `gh issue view` prints what an outside person wrote.
-pub const PROGRAMS: &[&str] = &["gh"];
-
-/// A job or a terminal that runs one of [`PROGRAMS`]: what its result is marked with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listed {
-    /// The program, as [`PROGRAMS`] names it.
-    pub program: &'static str,
-    /// The command as the marker names it: the program and its subcommand (`gh issue`), never the rest of
-    /// its argv; or a launcher and what it names (`sh, whose command names gh`).
-    pub command: String,
+/// Whose words a tool's result is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Anyone's: a page, a search. Always marked.
+    Outside,
+    /// Other people's may be in it: mail, a shared file, an issue, a log line. The tool sees who wrote each and marks
+    /// all but what is the owner's own.
+    People,
+    /// The owner's own machine, files, programs and accounts, and the receipt of what was done there. Not marked.
+    Owner,
+    /// Theseus's own words and records. Not marked, but where one shows text that was marked, it carries the mark on.
+    Theseus,
 }
 
-impl Listed {
-    /// The listed program a `proc.run` of `input` runs: its `argv[0]`, by file name; or, when that is a
-    /// shell or a launcher (`sh -c`, `env`, `xargs`, an interpreter, a runner: `broker::launcher`), any
-    /// word of its command that names one. It reads words, not what runs (`sh -c 'echo gh'` counts), which
-    /// is the cheap side to err on. None when it names none, or `input` has no argv.
-    pub fn of(input: &serde_json::Value) -> Option<Listed> {
-        // A batch's steps, each read as its own call's (theseus-7gir.3).
-        if let Some(steps) = input.get("steps").and_then(|s| s.as_array()) {
-            return steps.iter().find_map(Self::of);
-        }
-        let argv: Vec<String> = input
-            .get("argv")?
-            .as_array()?
-            .iter()
-            .filter_map(|a| a.as_str().map(str::to_string))
-            .collect();
-        let first = argv.first()?;
-        if let Some(p) = named(first) {
-            let shown = crate::narrative::subject("", Some(&argv), None, std::path::Path::new("/"));
-            return Some(Listed {
-                program: p,
-                command: shown.trim_start().to_string(),
-            });
-        }
-        crate::broker::launcher(file_name(first))?;
-        let p = argv[1..].iter().flat_map(|a| words(a)).find_map(named)?;
-        Some(Listed {
-            program: p,
-            command: format!("{}, whose command names {p}", file_name(first)),
+use Source as S;
+
+/// Every tool's place: a name, or a family (`fs.*`) whose tools with no line of their own share one. A test holds it
+/// to every tool there is.
+pub const PLACED: &[(&str, Source)] = &[
+    ("http.*", S::Outside),
+    ("web.search", S::Outside),
+    // A server answers for itself: marked, unless its `[mcp.servers]` entry says `external = false`; an extension of
+    // Theseus's own, when it may reach the network.
+    ("mcp:*", S::People),
+    ("gmail.read", S::People),
+    ("gmail.search", S::People),
+    ("gmail.*", S::Owner),
+    ("calendar.events", S::People),
+    ("calendar.*", S::Owner),
+    ("drive.find", S::People),
+    ("drive.read", S::People),
+    ("drive.*", S::Owner),
+    ("sheets.read", S::People),
+    ("sheets.*", S::Owner),
+    ("slides.*", S::Owner),
+    ("google.call", S::People),
+    ("google.sign_in_offer", S::Theseus),
+    // The acts too: a result quotes GitHub's copy of what was posted, an error its words.
+    ("github.*", S::People),
+    // An attachment: his own in his own place, anyone's in a shared one.
+    ("file.read", S::People),
+    // His accounts, but a log line, an object's body and a trail's event hold what others sent.
+    ("aws.logs.*", S::People),
+    ("aws.s3.get", S::People),
+    ("aws.call", S::People),
+    ("aws.trail", S::People),
+    ("aws.*", S::Owner),
+    // Another program's screen, as it stands.
+    ("rex.list", S::People),
+    ("rex.read", S::People),
+    ("rex.*", S::Owner),
+    ("fs.*", S::Owner),
+    ("git.*", S::Owner),
+    ("text.*", S::Owner),
+    ("code.*", S::Owner),
+    ("lsp.*", S::Owner),
+    ("proc.*", S::Owner),
+    ("job.*", S::Owner),
+    ("term.*", S::Owner),
+    ("host.*", S::Owner),
+    ("owner_ask", S::Owner),
+    ("alerts.*", S::Theseus),
+    ("card.*", S::Theseus),
+    ("channel.*", S::Theseus),
+    ("chat.*", S::Theseus),
+    ("config.*", S::Theseus),
+    ("context.*", S::Theseus),
+    ("daemon.*", S::Theseus),
+    ("defcon.*", S::Theseus),
+    ("extend.*", S::Theseus),
+    ("import.*", S::Theseus),
+    ("judge.*", S::Theseus),
+    ("look.*", S::Theseus),
+    ("mcp.*", S::Theseus),
+    ("ontology.*", S::Theseus),
+    ("plan.*", S::Theseus),
+    ("profile.*", S::Theseus),
+    ("project.*", S::Theseus),
+    ("routine.*", S::Theseus),
+    ("self.*", S::Theseus),
+    ("task.*", S::Theseus),
+    ("time.*", S::Theseus),
+    ("tools.*", S::Theseus),
+    ("vault.*", S::Theseus),
+    ("wake.*", S::Theseus),
+    ("watch", S::Theseus),
+];
+
+/// `tool`'s place: its own line, else its family's. None for a tool nobody placed.
+pub fn source(tool: &str) -> Option<Source> {
+    let family = |row: &str| {
+        row.strip_suffix('*')
+            .filter(|f| tool.starts_with(f))
+            .map(str::len)
+    };
+    PLACED
+        .iter()
+        .find(|(row, _)| *row == tool)
+        .or_else(|| {
+            (PLACED.iter())
+                .filter(|(row, _)| family(row).is_some())
+                .max_by_key(|(row, _)| family(row))
         })
-    }
-
-    /// The listed program text typed into a terminal names: any of its words, as a launcher's command is
-    /// read. A terminal sent `gh issue view 1` is outside text from then on.
-    pub fn in_text(text: &str) -> Option<Listed> {
-        let p = words(text).find_map(named)?;
-        Some(Listed {
-            program: p,
-            command: format!("a terminal sent keys that name {p}"),
-        })
-    }
-
-    /// The marker on its result: its `url` the command.
-    pub fn marker(&self) -> theseus_tools::External {
-        theseus_tools::External {
-            url: self.command.clone(),
-        }
-    }
+        .map(|(_, s)| *s)
 }
 
-/// The listed program `word` names, by file name: `gh` of `/usr/bin/gh`.
-fn named(word: &str) -> Option<&'static str> {
-    PROGRAMS.iter().copied().find(|p| *p == file_name(word))
-}
-
-/// A path's file name: `gh` of `/usr/bin/gh`.
-fn file_name(p: &str) -> &str {
-    p.rsplit('/').next().unwrap_or(p)
-}
-
-/// The words of a launcher's argument, split at spaces and the shell's punctuation:
-/// `cd x && gh issue view 1 | head` has `gh` among them.
-fn words(arg: &str) -> impl Iterator<Item = &str> {
-    arg.split(|c: char| c.is_whitespace() || "|&;()<>`'\"$={}[],!*?\\".contains(c))
-        .filter(|w| !w.is_empty())
+/// The mark `tool`'s result carries: what the tool said of it (`given`), and for one from outside, or from a tool
+/// nobody placed, a mark whatever it said.
+pub fn settled(tool: &str, ok: bool, given: Option<External>) -> Option<External> {
+    let outside = || matches!(source(tool), Some(S::Outside) | None);
+    given.or_else(|| (ok && outside()).then(|| External { url: tool.into() }))
 }
 
 /// Whether `node` is a result marked as outside text.
@@ -190,55 +223,47 @@ mod tests {
         );
     }
 
-    fn run_of(argv: &[&str]) -> serde_json::Value {
-        serde_json::json!({ "argv": argv })
+    /// Every tool there is has a place, and every place a tool.
+    #[test]
+    fn every_tool_is_placed_and_every_place_has_a_tool() {
+        let all = crate::config::every_tool();
+        for tool in &all {
+            assert!(source(tool).is_some(), "{tool} has no line in PLACED");
+        }
+        for (row, _) in PLACED.iter().filter(|(r, _)| *r != "mcp:*") {
+            let hit = |t: &&str| match row.strip_suffix('*') {
+                Some(f) => t.starts_with(f),
+                None => *t == *row,
+            };
+            assert!(all.iter().any(hit), "{row} is no tool's");
+        }
     }
 
-    /// `gh` is named by its `argv[0]`'s file name, or, in a shell or a launcher, by any word of its
-    /// command; another program, or one that only mentions `gh` in its arguments, is not.
+    /// Reads apart from sends, by the tool; a tool nobody placed is outside; no command's words are looked at.
     #[test]
-    fn gh_is_named_by_its_file_name_or_by_a_launchers_words() {
-        let direct = Listed::of(&run_of(&["gh", "issue", "view", "12"])).expect("gh is listed");
+    fn the_mark_goes_by_the_tool() {
+        assert_eq!(source("gmail.search"), Some(S::People));
+        assert_eq!(source("gmail.send"), Some(S::Owner));
+        assert_eq!(source("aws.logs.tail"), Some(S::People));
+        assert_eq!(source("aws.stack.plan"), Some(S::Owner));
+        assert_eq!(source("mcp:forge/list_issues"), Some(S::People));
+        assert_eq!(source("proc.run"), Some(S::Owner));
+        assert_eq!(source("tide.read"), None);
+        let url = |tool: &str, ok, given: Option<&str>| {
+            settled(tool, ok, given.map(|u| External { url: u.into() })).map(|e| e.url)
+        };
         assert_eq!(
-            (direct.program, direct.command.as_str()),
-            ("gh", "gh issue")
+            url("web.search", true, Some("tides")).as_deref(),
+            Some("tides")
         );
-        assert_eq!(direct.marker().url, "gh issue");
+        assert_eq!(url("web.search", true, None).as_deref(), Some("web.search"));
+        assert_eq!(url("web.search", false, None), None, "it never ran");
+        assert_eq!(url("tide.read", true, None).as_deref(), Some("tide.read"));
+        assert_eq!(url("gmail.read", true, None), None, "his own mail");
+        assert_eq!(url("proc.run", true, None), None);
         assert_eq!(
-            Listed::of(&run_of(&["/usr/local/bin/gh", "pr", "list"])).map(|l| l.command),
-            Some("gh pr".into())
+            url("proc.run", true, Some("a.test:443")).as_deref(),
+            Some("a.test:443")
         );
-        for launched in [
-            &["sh", "-c", "cd work && gh issue view 1 | head -5"][..],
-            &["env", "GH_REPO=invented/x", "gh", "api", "user"],
-            &["xargs", "-I{}", "gh", "issue", "view", "{}"],
-            &["bash", "-c", "$(command -v gh) version"],
-            &["python3", "-c", "import os; os.system('gh issue view 1')"],
-            &["timeout", "30", "/usr/bin/gh", "api", "user"],
-        ] {
-            let l =
-                Listed::of(&run_of(launched)).unwrap_or_else(|| panic!("{launched:?} names gh"));
-            assert_eq!(l.program, "gh");
-            let shell = launched[0].rsplit('/').next().unwrap();
-            assert_eq!(l.command, format!("{shell}, whose command names gh"));
-        }
-        for unlisted in [
-            &["git", "log"][..],
-            &["grep", "gh", "notes.txt"],
-            &["sh", "-c", "echo hi"],
-            &["sh", "-c", "ghost --version"],
-        ] {
-            assert_eq!(Listed::of(&run_of(unlisted)), None, "{unlisted:?}");
-        }
-        assert_eq!(
-            Listed::of(&serde_json::json!({"cmd": "gh"})),
-            None,
-            "no argv"
-        );
-        assert_eq!(
-            Listed::in_text("gh issue view 1 || true\n").map(|l| l.program),
-            Some("gh")
-        );
-        assert_eq!(Listed::in_text("echo plain\n"), None);
     }
 }

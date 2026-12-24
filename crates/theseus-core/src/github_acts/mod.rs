@@ -32,6 +32,7 @@ use crate::toolrun::TurnCtx;
 
 pub mod api;
 pub mod grant;
+pub mod read;
 pub mod run;
 pub mod tool;
 
@@ -55,6 +56,8 @@ pub const RESOLVE: &str = "github.thread_resolve";
 pub const UNRESOLVE: &str = "github.thread_unresolve";
 pub const COMMENT: &str = "github.pr_comment";
 pub const DELETE: &str = "github.comment_delete";
+/// The one read, offered with the acts ([`read`]).
+pub const READ: &str = "github.read";
 
 /// The acts' names, for the config's check of `[policy.tools]`.
 pub const NAMES: [&str; 5] = [REPLY, RESOLVE, UNRESOLVE, COMMENT, DELETE];
@@ -82,7 +85,6 @@ pub fn undo_verdict(tool: &str) -> Option<UndoVerdict> {
         sends: None,
         p: 1.0,
         floored: false,
-        unseen: false,
     })
 }
 
@@ -137,11 +139,14 @@ pub fn build(
 }
 
 impl Acts {
-    /// The five tools, each holding the acts.
+    /// The read and the five acts, each holding the acts.
     pub fn tools(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
-        tool::Kind::ALL
-            .iter()
-            .map(|k| Arc::new(tool::Act::new(*k, self.clone())) as Arc<dyn Tool>)
+        let read = Arc::new(read::Read(self.clone())) as Arc<dyn Tool>;
+        std::iter::once(read)
+            .chain(
+                (tool::Kind::ALL.iter())
+                    .map(|k| Arc::new(tool::Act::new(*k, self.clone())) as Arc<dyn Tool>),
+            )
             .collect()
     }
 
@@ -163,8 +168,8 @@ pub fn target(input: &Value) -> Option<(String, u64)> {
     Some((repo, pr))
 }
 
-/// Why this turn may not call `tool`, or none: always none for any other tool. A repository not
-/// in `[github.acts] repos`, then the owner's wall: a private place, no agent's input, no other
+/// Why this turn may not call `tool`, or none: always none for any other tool. For an act, a repository not
+/// in `[github.acts] repos`; then the owner's wall: a private place, no agent's input, no other
 /// participant's turn, the owner's principal, and in a task only one he started.
 pub fn refusal(
     acts: Option<&Arc<Acts>>,
@@ -172,14 +177,14 @@ pub fn refusal(
     tool: &str,
     input: &Value,
 ) -> Option<String> {
-    if !is_act(tool) {
+    if !is_act(tool) && tool != READ {
         return None;
     }
     let Some(acts) = acts else {
         return Some(format!("{tool}{NOT_OFFERED}"));
     };
     let repo = input.get("repo").and_then(Value::as_str).unwrap_or("");
-    if !acts.listed(repo) {
+    if is_act(tool) && !acts.listed(repo) {
         return Some(format!(
             "{tool}{NOT_LISTED}, and {repo:?} is not one: nothing was sent. Only the owner adds \
              one, in his settings"
@@ -199,7 +204,7 @@ const OWNERS: &str = " is the owner's own act: ";
 /// repository he has not listed). The gate's record names it so (`policy::modes::refusal_reason`),
 /// and not as the place rule's: a task he did not start is refused in a private place.
 pub fn is_refusal(why: &str) -> bool {
-    NAMES.iter().any(|n| {
+    NAMES.iter().chain([&READ]).any(|n| {
         why.strip_prefix(n).is_some_and(|rest| {
             [NOT_OFFERED, NOT_LISTED, OWNERS]
                 .iter()

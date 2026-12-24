@@ -603,51 +603,82 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
     assert_eq!(raise(&v2, None), None, "a pack without the question");
 }
 
-/// The unseen tail (issue 97, review round 1, B2) reads the state's own record of what it cut: a program call whose
-/// whole input did not fit is unseen, a short one and any call that is not a program are not.
+/// A long command is shown whole, a piece to an ask (issue 174): nothing of any piece is cut from its state, the
+/// pieces together are the input, each says which it is, and each keeps what the call is. A short one, and any call
+/// that is not a program, is one ask as it was.
 #[test]
-fn a_program_call_whose_input_the_state_cut_is_unseen() {
+fn a_long_command_is_shown_whole_in_pieces() {
     let pack = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
-    let built = |cmd: &str, is_program: bool| {
-        let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
+    let of = |cmd: &str, is_program: bool| {
         let mut c = call();
         c.tool = "proc.run".into();
-        c.class = "run".into();
         c.targets.clear();
-        c.argv = argv.clone();
-        c.other_args = Some(json!({ "argv": argv }));
+        c.argv = ["bash", "-c", cmd].map(String::from).to_vec();
+        c.other_args = Some(json!({ "command": cmd }));
         c.is_program = is_program;
-        let input = theseus_judge::builders::UndoInput {
-            tool: c.tool.clone(),
-            class: c.class.clone(),
-            posture: String::new(),
-            argv: c.argv.clone(),
-            steps: Vec::new(),
-            targets: Vec::new(),
-            url: None,
-            other_args: c.other_args.clone(),
-            cwd: None,
-            cwd_kind: None,
-            sandbox: Some(Sandbox::L0),
-            remote_keeps: None,
-            terminal_tail: None,
-        };
-        let state = theseus_judge::prepare(
-            &pack,
-            &theseus_judge::Input::Undo(input),
-            &theseus_judge::NoScrub,
-        )
-        .unwrap();
-        super::floor::unseen(&c, &state.state)
+        c.pieces()
     };
-    let long = format!(
-        "gh pr comment 12 --body 'Fixed.' && {}true",
-        "echo one more step && ".repeat(200)
+    let lines = "echo \"the next file\" >> 'list'\n".repeat(200) + "gh pr merge 12";
+    let one_line = format!("{}gh pr merge 12", "echo é && ".repeat(900));
+    let no_blank = format!("echo {}", "\\\"".repeat(3_000));
+    for cmd in [&lines, &one_line, &no_blank] {
+        let pieces = of(cmd, true);
+        assert!(pieces.len() > 2, "{}", pieces.len());
+        let mut shown = String::new();
+        for (i, p) in pieces.iter().enumerate() {
+            let args = p.other_args.clone().unwrap();
+            let part = args["part"].as_str().unwrap();
+            assert!(
+                part.starts_with(&format!("{} of {}", i + 1, pieces.len())),
+                "{part}"
+            );
+            shown.push_str(args["input"].as_str().unwrap());
+            let input = super::state::input_of(p, &mut Stated::default());
+            let state = theseus_judge::prepare(
+                &pack,
+                &theseus_judge::Input::Undo(input),
+                &theseus_judge::NoScrub,
+            )
+            .unwrap();
+            let cut = &state.state.truncated;
+            assert!(!cut.iter().any(|f| f == "other_args"), "{cut:?}");
+            assert_eq!(p.argv[0], "bash");
+        }
+        assert_eq!(shown, format!("command: {cmd}"));
+    }
+    assert_eq!(of("gh pr merge 12", true).len(), 1);
+    assert_eq!(of(&lines, false).len(), 1, "not a program");
+}
+
+/// The strictest piece's answer holds; alike, the earliest's.
+#[test]
+fn the_strictest_piece_holds() {
+    let v = |says, id: &str| UndoVerdict {
+        judgment: id.into(),
+        says,
+        shape: None,
+        sends: None,
+        p: 0.9,
+        floored: false,
+    };
+    use Says::{Final, Reshapeable, Reversible};
+    let of = |all: &[Says]| {
+        (all.iter().enumerate())
+            .map(|(i, s)| v(*s, &i.to_string()))
+            .reduce(UndoVerdict::stricter)
+            .map(|v| (v.says, v.judgment))
+    };
+    assert_eq!(
+        of(&[Reversible, Final, Reshapeable]),
+        Some((Final, "1".into()))
     );
-    assert!(built(&long, true), "a long program call");
-    assert!(
-        !built("gh pr comment 12 --body 'Fixed.'", true),
-        "a short one"
+    assert_eq!(
+        of(&[Reshapeable, Reversible, Reshapeable]),
+        Some((Reshapeable, "0".into()))
     );
-    assert!(!built(&long, false), "not a program");
+    assert_eq!(
+        of(&[Reversible, Reversible]),
+        Some((Reversible, "0".into()))
+    );
+    assert_eq!(of(&[]), None, "no piece answered: nothing holds");
 }

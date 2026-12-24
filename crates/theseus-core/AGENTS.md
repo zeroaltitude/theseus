@@ -804,7 +804,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   sweep (`Core::sweep_outputs`, with the spool's hourly sweep) deletes a retired session's copies, any past
   `[tools] outputs_keep_days`, and the oldest past `outputs_max_bytes`. `fs.read` has its own cap
   (`Tool::result_max_chars`, 100,000), cut as a contiguous head, never head and tail. Tests: `tests_kept.rs`. The gate's parts are
-  `policy.rs` (postures and the floor), `external.rs` (the `external` marker on a result node, and what reads it: `is_outside`, `first`, `read_any`; `Listed`/`PROGRAMS` mark `gh`'s job and terminal output with no config; it holds nothing, R6, theseus-gyjyo.8), `broker.rs` (granted
+  `policy.rs` (postures and the floor), `external.rs` (the `external` marker on a result node, whose words each tool's result is (`PLACED`, every tool has a line; issue 174), and what reads it: `is_outside`, `first`, `read_any`; it holds nothing, R6, theseus-gyjyo.8), `broker.rs` (granted
   secrets), `approval.rs` (who answers, and from where), `peer.rs` (the web UI's other-uid check at accept), and `peer_proc.rs` (who is behind a CLI answer).
   The signing door (issue 79; `signing.rs`, `signing/filter.rs`, `signing/door.rs`, `config/signing.rs`): with
   `[signing] key`, a masked shell job reaches gpg-agent only through a daemon socket the mask binds where its gpg
@@ -1012,7 +1012,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`theseus-cred get`) is gone; a stored `cred.request` action and its ledger rows still read.
   An `aws` grant (18e) is the same: an L1 job gets its job session at launch, named by its correlation id,
   and it is the only AWS credential it holds (`~/.aws` is in `sandbox::CREDENTIALS`, hidden in every
-  view whatever the approve list says; no daemon `AWS_*` variable passes `forbidden_env`; L1 has no route
+  view whatever the approve list says; no daemon variable reaches a job but those `[tools] proc_env` lists; L1 has no route
   to the metadata service). It reaches AWS through its egress list, as any host: `[sandbox] egress`, or
   the hosts its call names. Tests: `aws/tests_l1.rs`, and the daemon's `tests/sandbox.rs`.
 - **Egress** (M4 18c): `egress.rs`. `[sandbox] egress` and a call's `sandbox: { egress }`; the gate's step for
@@ -1978,9 +1978,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   - **Sensitive names** (theseus-oejh3; `config/privacy.rs`, `pack_names.rs`): `[privacy]
     sensitive_names` is the one list, matched by `theseus_judge::names::hits` (case-insensitive, whole words, a name of
     several words as a run of them). It is the content pack's `data_names.private` (`PrivacyConfig::data_names`; `[routing.data]`
-    is gone, theseus-9ymz0, and the old `private_topics` key is refused), and **an item that holds one raises a removable
-    `confidential` label at its entry** (theseus-gyjyo.4: `content::deterministic::from_names`, source `name: <word>`, no model
-    call, landed by `JudgeService::land_deterministic`, for every item kind and off with `session_flags`). Nothing refuses a
+    is gone, theseus-9ymz0, and the old `private_topics` key is refused). No text is labelled for holding one (issue 174). Nothing refuses a
     request for a name, and no label keeps a session off a model (the restricted-origin rule is gone, 2026-11-21). At start the
     embedded packs' text is checked against the list (`Core::check_pack_text_after_serving`, a `privacy.packs` startup phase
     naming pack and count, never a name). Tests: `judge/tests_content.rs`.
@@ -3574,8 +3572,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `create_message` or interaction response outside `Lane::write` must mask its text with `core.exits.text`.
   There are no shape finders: a token the vault never gave is text. `scripts/scrub.sh` keeps its own shapes. Build
   test secrets from parts: GitHub refuses a push holding one whole. The broker hands a value only to the program it is granted to, run by its
-  own argv, and never to one the call could make it run (`broker::launches`: the call's own environment, gh's
-  aliases and extensions, git's aliases, `-c`, and the programs its options and URLs name), in L1 as at L0.
+  own argv (the real file on the PATH), in L1 as at L0; what that program does with it is not read (issue 174).
 - **The AWS keys and the providers' keys are harness-only** (theseus-gh7): Theseus's own tools read them from the
   board (`aws/`, the providers), and no job is handed one unless `[broker]` names it (`Broker::may_hand_out`). `broker::harness_only` is the line `theseusd check` and health print, naming them; the
   template test holds it (`the_templates_harness_only_keys`). A program granted `aws_account` gets a short-lived

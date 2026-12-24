@@ -64,10 +64,7 @@ impl TurnRunner {
     /// text under its own id**, never the turn's joined output. A task's turns are not: their output is the
     /// report its parent judges ([`ItemKind::TaskReport`]).
     ///
-    /// Called from `finish` **before the turn's session hold is taken**: `ask_content` lands a configured
-    /// name's label at once (`land_deterministic`, which takes the session's lock), and the thread that holds
-    /// the hold for the turn's last frame must not take it again (the review of round 1). A turn that fails
-    /// before `finish` queues none: its written replies read "not judged then".
+    /// Called from `finish`. A turn that fails before it queues none: its written replies read "not judged then".
     ///
     /// **On by default; the owner may turn it off** (`[content_based_security] judge_replies`). A reply's ask is
     /// paid from the same judge day as an input's (whose judgment feeds the injection label), and replies stop

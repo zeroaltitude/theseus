@@ -4,9 +4,8 @@
 //! - The value is held on the board under its handle (`vault-use:<call>`) from the moment it is
 //!   read, so the scrubber and every exit mask it while the daemon runs.
 //! - The grant names the program's file, canonical, as the run form resolved it. A run takes it
-//!   only when `argv[0]` resolves to that same file, by its own argv, with no variable the call
-//!   sets (`launches`): never a shell, an interpreter or a wrapper that runs it, never a call that
-//!   sets `PATH`. A run that does not take it leaves it for the next.
+//!   only when `argv[0]` resolves to that same file: never a shell, an interpreter or a wrapper
+//!   that runs it. A run that does not take it leaves it for the next.
 //! - It ends at the first run that takes it, and with its turn. A turn here is what one message
 //!   began: the owner's, and the continuations his answers to cards begin, which have no message
 //!   of their own. So a run his approval let go still takes it, and once a later message (his, a
@@ -22,7 +21,7 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use super::{launcher, launches, resolve, Broker, ForJob, Grant};
+use super::{resolve, Broker, ForJob, Grant};
 use crate::policy::Posture;
 use crate::secrets::Secret;
 
@@ -62,13 +61,11 @@ impl OnceGrant {
     }
 }
 
-/// A job's facts a one-run grant is matched against, as `for_job_of` takes them: its argv, the
-/// variables the call sets, where it runs and on what PATH, the posture it ran at, whether it
+/// A job's facts a one-run grant is matched against, as `for_job_of` takes them: its argv, where it runs and on what PATH, the posture it ran at, whether it
 /// runs in the background, and its correlation id.
 #[derive(Clone, Copy)]
 pub struct OnceRun<'a> {
     pub argv: &'a [String],
-    pub env: &'a [&'a str],
     pub cwd: &'a Path,
     pub job_path: Option<&'a str>,
     pub ran_at: Posture,
@@ -171,7 +168,6 @@ impl Broker {
         &self,
         (session, turn): (&str, Option<&str>),
         argv: &[String],
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
     ) -> Result<Vec<OnceGrant>, Option<String>> {
@@ -191,7 +187,7 @@ impl Broker {
             .filter(|o| ran.as_ref() == Some(&o.file))
             .cloned()
             .collect();
-        let Some(one) = mine.first() else {
+        if mine.is_empty() {
             // Its program named in another's arguments: a shell's script, an interpreter's, or
             // a wrapper running it.
             let words: Vec<&str> = argv[1..]
@@ -214,16 +210,6 @@ impl Broker {
                         o.variable
                     )
                 }));
-        };
-        let program = one.program();
-        if let Some(what) = launcher(&program) {
-            return Err(Some(format!(
-                "{program} got no {}: it is {what}, which runs whatever the call names",
-                one.variable
-            )));
-        }
-        if let Some(why) = launches(&program, &argv[1..], env) {
-            return Err(Some(format!("{program} got no {}: {why}", one.variable)));
         }
         Ok(mine)
     }
@@ -234,11 +220,10 @@ impl Broker {
         &self,
         session: &str,
         argv: Option<&[String]>,
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
     ) -> Vec<Grant> {
-        argv.and_then(|a| self.once_taken((session, None), a, env, cwd, job_path).ok())
+        argv.and_then(|a| self.once_taken((session, None), a, cwd, job_path).ok())
             .map(|m| m.iter().map(OnceGrant::grant).collect())
             .unwrap_or_default()
     }
@@ -249,14 +234,13 @@ impl Broker {
     pub fn once_for_job(&self, turn: (&str, &str), run: &OnceRun<'_>, out: &mut ForJob) {
         let OnceRun {
             argv,
-            env,
             cwd,
             job_path,
             ran_at,
             background,
             correlation_id,
         } = *run;
-        let taken = match self.once_taken((turn.0, Some(turn.1)), argv, env, cwd, job_path) {
+        let taken = match self.once_taken((turn.0, Some(turn.1)), argv, cwd, job_path) {
             Ok(t) => t,
             Err(note) => {
                 if out.indirect.is_none() {

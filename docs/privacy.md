@@ -46,8 +46,8 @@ There is no origin firewall, origin-specific recall filter or mandatory draft-an
 `[content_based_security] cn_models` and `wait_ms` keys still load with a startup warning, but are ignored;
 `cn_models = "never"` does not exclude any model. Configure only providers you trust with this memory.
 
-Jev labels content as `secret`, `confidential`, `personal` or `injection`. A word listed under `[privacy]
-sensitive_names` raises `confidential` without a model call, as does a Google result; a sensitive calendar raises
+Jev labels content as `secret`, `confidential`, `personal` or `injection`, and is told the names listed under
+`[privacy] sensitive_names`. A Google result raises `confidential` without a model call; a sensitive calendar raises
 `personal`. These labels describe content, not which provider may see it. The owner can inspect them with
 `theseus content SESSION` and remove them with `theseus content remove`.
 

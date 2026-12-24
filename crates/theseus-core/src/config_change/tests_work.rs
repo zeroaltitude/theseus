@@ -6,7 +6,6 @@ use serde_json::json;
 
 use super::tests::rig;
 use crate::node::ResultStatus;
-use crate::test_support::stub_cli;
 
 /// "What is going on?": every part, with no card and no shell; a daemon with nothing going on says so.
 #[tokio::test]
@@ -96,73 +95,28 @@ async fn it_takes_no_session_or_place_to_read() {
     }
 }
 
-/// `theseus tasks` and `status` in the owner's shell are answered with it, and the answer is on the
-/// ledger as a row of the verb, the tool and the place, with no command text. The answer's words say
-/// what the tool gives (Theseus's work whole) and where it gives less, and never that it is "the same
-/// look".
+/// Theseus's own command line in the owner's shell runs as any command does (issue 174): the stand-in `theseus` that a
+/// test core's jobs find first records what it was asked.
 #[tokio::test]
-async fn the_shell_commands_it_replaces_are_answered_with_it_and_counted() {
-    for (line, verb) in [
+async fn theseus_run_in_a_shell_runs() {
+    for (line, ran) in [
         ("theseus tasks", "tasks"),
-        ("theseus status --json", "status"),
+        ("theseus health | head -5", "health"),
     ] {
-        let r = rig_in_its_dir();
+        let r = super::tests::rig_with(|cfg, state| {
+            cfg.tools.cwd = Some(state.to_string_lossy().into_owned())
+        });
         let sid = r.session();
         r.turn_with("proc_run", &sid, json!({"command": line}))
             .await;
         let (status, text) = r.result(&sid);
-        assert_eq!(status, ResultStatus::Declined, "{line}: {text}");
-        assert!(text.contains("`look_work`: use it"), "{text}");
-        assert!(
-            text.contains("Theseus's work") && text.contains("the conversations running"),
-            "{text}"
-        );
-        assert!(!text.contains("same look"), "{text}");
-        assert!(stub_cli::runs(&r.core).is_empty(), "{line}: it did not run");
-        let rows = r.rows("shell.answered");
-        assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0]["verb"], json!(verb));
-        assert_eq!(rows[0]["tool"], json!("look.work"));
-        assert_eq!(rows[0]["place"], json!("cli"));
-        assert!(
-            !rows[0].to_string().contains("tail"),
-            "no command text: {}",
-            rows[0]
+        assert_eq!(status, ResultStatus::Ok, "{line}: {text}");
+        assert_eq!(
+            crate::test_support::stub_cli::runs(&r.core),
+            [ran],
+            "{line}"
         );
     }
-    // `history`, bare or of a session, is another read (the most recently active session's whole
-    // transcript, or that session's), which runs: as the stand-in `theseus`, which records it.
-    for (line, ran) in [
-        ("theseus history", "history"),
-        ("theseus history ses_other", "history ses_other"),
-    ] {
-        let r = rig_in_its_dir();
-        let sid = r.session();
-        r.turn_with("proc_run", &sid, json!({"command": line}))
-            .await;
-        assert!(r.rows("shell.answered").is_empty(), "{line}");
-        assert_eq!(stub_cli::runs(&r.core), [ran], "{line}: what ran");
-    }
-}
-
-/// `theseus ontology` (bare) is answered with `look_theseus`, and the answer says the ontology comes only
-/// when the call names it.
-#[tokio::test]
-async fn the_ontology_commands_answer_says_to_name_it() {
-    let r = rig_in_its_dir();
-    let sid = r.session();
-    r.turn_with("proc_run", &sid, json!({"command": "theseus ontology"}))
-        .await;
-    let (status, text) = r.result(&sid);
-    assert_eq!(status, ResultStatus::Declined, "{text}");
-    assert!(
-        text.contains("`look_theseus`: use it") && text.contains("only when the call names it"),
-        "{text}"
-    );
-}
-
-fn rig_in_its_dir() -> super::tests::Rig {
-    super::tests::rig_with(|cfg, state| cfg.tools.cwd = Some(state.to_string_lossy().into_owned()))
 }
 
 /// Its history part copies this conversation's messages into its result, so `node.reach` of a message it

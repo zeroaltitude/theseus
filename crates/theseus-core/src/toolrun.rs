@@ -72,7 +72,6 @@ mod not_started;
 pub(crate) mod note;
 mod operands;
 pub(crate) mod order;
-mod own_command;
 mod owner_runs;
 pub(crate) use owner_runs::floor_paths;
 mod parallel;
@@ -458,32 +457,23 @@ fn inproc_deadline_ms(tool: &dyn Tool) -> u64 {
         .map_or(INPROC_DEADLINE_MS, |d| d.as_millis() as u64)
 }
 
-/// Environment names a model may never set on a job.
-fn forbidden_env(name: &str) -> bool {
+/// The few environment names no job is given: what steers the dynamic loader (`LD_AUDIT`, `LD_PRELOAD`, every other
+/// `LD_*`, `GLIBC_TUNABLES`, `GCONV_PATH`), which would load code into the job's wrapper, outside the light mask and L1
+/// (review r1's B1, 2026-12-05); and Theseus's own (`THESEUS*`), which say whose job it is. No other name is read
+/// (issue 174).
+pub(crate) fn kept_env(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    n.starts_with("OP_")
-        || n.starts_with("AWS_")
-        || n.starts_with("ANTHROPIC")
-        || n.starts_with("THESEUS")
-        || n.contains("TOKEN")
-        || n.contains("SECRET")
-        || n.contains("PASSWORD")
-        || n.contains("KEY")
-        // What steers the dynamic loader (`LD_AUDIT`, `LD_PRELOAD`, every other `LD_*`,
-        // `GLIBC_TUNABLES`, `GCONV_PATH`): it would load code into the job's wrapper, which runs
-        // outside the light mask and L1 (review r1's B1, 2026-12-05).
-        || theseus_kernel::job::loader_var(&n)
+    n.starts_with("THESEUS") || theseus_kernel::job::loader_var(&n)
 }
 
-/// The job environment from `[tools] proc_env`: each configured name the
-/// secret rule lets through and `lookup` finds, with its value, and, apart,
-/// the configured names the rule removed (so a caller can say so).
+/// The job environment from `[tools] proc_env`: each configured name that
+/// `lookup` finds, with its value, and, apart, the configured names no job is
+/// given (`kept_env`), so a caller can say so.
 fn resolve_proc_env(
     names: &[String],
     lookup: impl Fn(&str) -> Option<String>,
 ) -> (Vec<(String, String)>, Vec<String>) {
-    let (refused, allowed): (Vec<&String>, Vec<&String>) =
-        names.iter().partition(|k| forbidden_env(k));
+    let (refused, allowed): (Vec<&String>, Vec<&String>) = names.iter().partition(|k| kept_env(k));
     let kept = allowed
         .into_iter()
         .filter_map(|k| lookup(k).map(|v| (k.clone(), v)))
@@ -491,14 +481,14 @@ fn resolve_proc_env(
     (kept, refused.into_iter().cloned().collect())
 }
 
-/// `resolve_proc_env` over the daemon's own environment; the names the secret
-/// rule removed are warned about, never dropped silently.
+/// `resolve_proc_env` over the daemon's own environment; the names no job is
+/// given are warned about, never dropped silently.
 fn job_env(names: &[String]) -> Vec<(String, String)> {
     let (env, refused) = resolve_proc_env(names, |k| std::env::var(k).ok());
     if !refused.is_empty() {
         tracing::warn!(
             names = %refused.join(", "),
-            "[tools] proc_env names these, and no job sees them: their names look like secrets"
+            "[tools] proc_env names these, and no job sees them: they steer the loader or are Theseus's own"
         );
     }
     env
@@ -783,21 +773,12 @@ impl ToolRuntime {
             .pointer("/env/PATH")
             .and_then(Value::as_str)
             .or_else(|| self.proc_path());
-        // The variables the call sets: a granted program gets nothing from a
-        // call that sets any (review 2's H7).
-        let env: Vec<&str> = input
-            .get("env")
-            .and_then(Value::as_object)
-            .map(|m| m.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-        let mut grants = self
-            .broker
-            .at_gate(tool, plan.argv.as_deref(), &env, cwd, path);
+        let mut grants = self.broker.at_gate(tool, plan.argv.as_deref(), cwd, path);
         // A one-run grant of the call's session, whose earlier turns' grants have ended (issue 64).
         if let Some(session) = session {
             grants.extend(
                 self.broker
-                    .once_at_gate(session, plan.argv.as_deref(), &env, cwd, path),
+                    .once_at_gate(session, plan.argv.as_deref(), cwd, path),
             );
         }
         let (Some(granted), Some((need, setting))) =
@@ -1026,7 +1007,11 @@ impl ToolRuntime {
                 late: r.late,
                 meta: r.meta,
                 image: r.image,
-                external: r.external,
+                external: crate::external::settled(
+                    r.tool,
+                    r.status == ResultStatus::Ok,
+                    r.external,
+                ),
                 // Its whole output is held out of every compile and read
                 // back by hand (theseus-czpp).
                 payload,
@@ -1150,10 +1135,6 @@ impl ToolRuntime {
             return self
                 .invalid_json(tc, call, tool.name(), raw)
                 .map(Admitted::Answered);
-        }
-        // Theseus's own look, run in a shell, is answered with the tool that does it (issue 28).
-        if let Some(done) = self.answer_own_command(tc, tool.name(), call)? {
-            return Ok(Admitted::Answered(done));
         }
         // A change in the owner's own words: the judge reads his message before the gate (issue 44).
         if let Some(judge) = self.judge.get() {
@@ -1980,7 +1961,7 @@ impl ToolRuntime {
             crate::import::notes_tool::TOOL => {
                 self.import_notes_tool(tc, correlation_id, call, ran_at)
             }
-            // A running task's budget, on the owner's words or his yes (issue 90).
+            // A running task's budget, on the owner's yes (issue 90).
             crate::task_graph::tools::UPDATE
                 if crate::task_graph::budget::is_budget(&call.input) =>
             {
