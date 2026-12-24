@@ -2339,7 +2339,8 @@ pub fn build_runtime(
     let signing = crate::signing::Signing::new(cfg, secrets.clone());
     let hosts = Arc::new(crate::hosts::Hosts::new(cfg, secrets.clone(), &state));
     // A program's name is resolved on the daemon's own PATH (theseus-dcy).
-    let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
+    let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok())
+        .keep_apart(cfg.contribute.key_apart());
     // web.search's key: its calls run at no looser a posture than the
     // key's, and health lists the grant with its uses (DD5).
     if t.enabled && not_offered.is_empty() {

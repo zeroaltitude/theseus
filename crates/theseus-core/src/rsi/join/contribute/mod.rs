@@ -1251,7 +1251,8 @@ impl Core {
             return Ok(answer(false, String::new()));
         }
         // One was made, and what installs it has it: it is that one's turn, not another's.
-        let rows = super::rows_of(&self.store, &["self.contributed"])?.unwrap_or_default();
+        let rows = super::rows_of(&self.store, &["self.contributed"])?
+            .context("the ledger's index is still being built: ask again in a minute")?;
         let made = (rows.iter().rev())
             .find(|r| r.data["numbers"]["without"] == c.head.as_str())
             .and_then(|r| r.data["merge"].as_str());

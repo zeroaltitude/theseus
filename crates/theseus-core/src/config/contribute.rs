@@ -151,6 +151,11 @@ impl ContributeConfig {
         (!same).then_some(fork)
     }
 
+    /// The key's name where this install contributes with one, for the broker to hand out to nothing.
+    pub fn key_apart(&self) -> Option<&str> {
+        (!self.joins_the_root()).then(|| self.key())
+    }
+
     pub fn key(&self) -> &str {
         self.key.as_deref().unwrap_or(KEY)
     }

@@ -212,6 +212,9 @@ pub struct Broker {
     uses: Mutex<BTreeMap<Grant, u64>>,
     /// `vault.use`'s one-run grants (issue 64).
     once: once::Table,
+    /// A secret no grant ever hands out, under this name or any other that reads the same value: the key Theseus
+    /// contributes with (issue 160).
+    apart: Option<String>,
 }
 
 /// The job an AWS session is for: its correlation id names the session, and
@@ -269,6 +272,30 @@ impl Broker {
             wait: crate::turn::SECRET_WAIT,
             uses: Mutex::default(),
             once: once::Table::default(),
+            apart: None,
+        }
+    }
+
+    /// The same broker, which hands out the secret `name` to nothing.
+    pub fn keep_apart(mut self, name: Option<&str>) -> Self {
+        self.apart = name.map(str::to_string);
+        self
+    }
+
+    /// Why `v`, read under `name`, is not handed out: it is, or holds, the secret that is kept apart, or that one has
+    /// not resolved and cannot be told from it. The config's check compares names and references; two references may
+    /// read one value, so the values are compared where one would be handed out.
+    fn kept_apart(&self, name: &str, v: &Secret) -> Option<String> {
+        let kept = self.apart.as_deref()?;
+        match self.board.states().get(kept)? {
+            SecretState::Ready(k) if !k.is_empty() && v.expose().contains(k.expose()) => Some(
+                format!("{name} reads the key Theseus contributes with, which it hands to nothing"),
+            ),
+            SecretState::Resolving => Some(format!(
+                "the key Theseus contributes with is still resolving, and {name} is not handed out \
+                 until the two are told apart"
+            )),
+            _ => None,
         }
     }
 
@@ -532,10 +559,16 @@ impl Broker {
                 ))
             } else {
                 let left = until.saturating_duration_since(Instant::now());
+                if let Some(kept) = &self.apart {
+                    let _ = self.board.wait(kept, left).await;
+                }
                 match self.board.wait(secret, left).await {
                     Waited::Ready(v) => {
-                        out.env.push((var.clone(), v));
-                        None
+                        let why = self.kept_apart(secret, &v);
+                        if why.is_none() {
+                            out.env.push((var.clone(), v));
+                        }
+                        why
                     }
                     Waited::Failed(e) => Some(format!("{secret} did not resolve ({e})")),
                     Waited::Resolving => Some(format!(
@@ -667,6 +700,9 @@ impl Broker {
         }
         match self.board.states().get(name) {
             Some(SecretState::Ready(v)) => {
+                if let Some(why) = self.kept_apart(name, v) {
+                    return Err(why);
+                }
                 self.count(&Grant {
                     to: tool.into(),
                     variable: None,
