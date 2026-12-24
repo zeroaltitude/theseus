@@ -469,7 +469,8 @@ fn hand(tc: &TurnCtx<'_>, planned: bool, call: &str) -> Result<Hand, String> {
         let nodes = tc.store.session_nodes(tc.session_id).unwrap_or_default();
         (nodes.iter().map(|(_, n)| n))
             .filter(|n| n.turn_id.as_deref() == Some(tc.turn_id))
-            .take_while(|n| n.loop_index.is_none())
+            .take_while(|n| !matches!(n.origin, Origin::Agent | Origin::Tool))
+            .take_while(|n| !matches!(n.body, Body::ToolCall { .. }))
             .any(|n| n.origin == Origin::Operator && matches!(n.body, Body::UserMessage { .. }))
     };
     // A call that waited and runs in a later turn is not of that turn's words; nor is it his wish alone where the turn has
