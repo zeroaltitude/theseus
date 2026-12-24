@@ -1642,14 +1642,16 @@ impl Program {
             return false;
         };
         let now = (at, stamp(file));
-        if let Some((seen, answer)) = self.asked.as_mut() {
+        if let Some((seen, mut answer)) = self.asked.take() {
             match answer.try_recv() {
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return false,
-                Ok(Ok(())) => self.reads = Some(*seen),
-                Ok(Err(why)) => self.refuse(*seen, &why),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    self.asked = Some((seen, answer));
+                    return false;
+                }
+                Ok(Ok(())) => self.reads = Some(seen),
+                Ok(Err(why)) => self.refuse(seen, &why),
                 Err(_) => {}
             }
-            self.asked = None;
         }
         if self.reads != Some(now) && self.refused != Some(now) {
             let (say, answer) = tokio::sync::oneshot::channel();

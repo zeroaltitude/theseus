@@ -53,7 +53,8 @@ terminal and none of these flags the plan is shown and nothing is done.
 never written again and never removed; the command says what it would add, and you put it in. So a hub you set up by hand is
 recognised and left alone.
 
-`theseus lsp setup --remove` stops the servers and takes the files away. What is yours stays, and is named.
+`theseus lsp setup --remove` stops the servers and takes the files away. What is yours stays, and is named. A service you changed is not stopped,
+and while it stands nothing is taken away. A setup or a removal that fails at some step puts back what it did before it.
 
 **An update of Theseus** brings the program with it: `scripts/setup.sh` puts the new one in place, and so does Theseus at its start
 after it installed itself (`theseus lsp update` is the command they run). Servers that are warm go on. The hub becomes the new
@@ -132,7 +133,7 @@ journalctl --user -u theseus-lsp-hub -n 50            # the hub's own words
 - **Its file**: `serves`, the folders whose projects it serves; `never`, folders in them that it does not; `memory_budget_mib`, all its
   servers together; `idle_secs`; and a table for each language. A change is read within half a minute. A server that runs stays as
   it was started; one whose folder or language is no longer served is stopped, and all are when `never` grows. A file that does not read
-  is said in the journal, and the last one stays. `--check` in place of `--status` above reads a file and says what it would do.
+  is said in the journal, and the last one stays. A `$` in a path is written `$$`, since `$NAME` is a variable. `--check` in place of `--status` above reads a file and says what it would do.
 - **What it serves**: a workspace under one of `serves`, never one under the keys, Theseus's state or a system folder. The
   workspace is found from the file as its build tool finds it (the outermost Cargo, uv, npm, yarn or pnpm workspace, else the
   nearest `pyproject.toml`, `tsconfig.json` or `package.json`, else the git checkout).
@@ -171,8 +172,8 @@ repository's main in `~/.local/share/theseus-lsp/served/theseus`, which a timer 
 (`design/language-servers.md`). **rust-analyzer runs that main's build scripts and macros there**; it is reviewed code, and no other is served so.
 
 The timer's script never forces: a clone that holds an edit or a commit of its own is left as it is, and the unit's log says so. For the types of the
-cockpit's packages, `npm ci` in the clone's `cockpit/`. Its files are those of [`deploy/lsp`](../deploy/lsp), fitted to the machine; the clone goes
-with `--remove` unless something of yours is in it.
+cockpit's packages, `npm ci` in the clone's `cockpit/`. Its files are those of [`deploy/lsp`](../deploy/lsp), fitted to the machine. `--remove`
+takes the services and their files away; the clone stays, since there may be work of yours in it, and the command that deletes it is said.
 
 ### A service of your own
 

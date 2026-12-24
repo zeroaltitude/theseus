@@ -662,7 +662,7 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
     assert!(got.contains("not a folder this hub serves"), "{got}");
     let again = ask_with(&s, &model, "where is total elsewhere");
     assert!(
-        again.contains("does not ask the hub for it again"),
+        again.contains("asks the hub for it again when the hub's settings have changed"),
         "{again}"
     );
     assert_eq!(hub_status()["brokers"].as_array().unwrap().len(), 1);

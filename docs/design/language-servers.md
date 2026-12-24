@@ -269,6 +269,7 @@ Until build 282 the hub was set up by hand, from a page of commands and an examp
 - **Theseus's settings file is not written.** The `[lsp]` lines go in the state folder and are read where the settings say nothing, so there is
   nothing to merge, and a scratch daemon with another state folder never finds the machine's hub. That folder, the services' settings and their
   program are on the floor: a command in them runs outside a job's walls.
+- **The clone of Theseus's own code is never deleted by it**, only named: whether git holds work in it is a question with too many answers.
 - **The hub follows its file and its program without a restart**, because a restart stops every warm server, and because Theseus remembers an absent
   hub until it restarts itself. Where a rule gets stricter (a folder no longer served, `never` grown), the servers under the old one are stopped.
 - **The root helper still installs four programs.** A fifth would be refused by every helper that is installed already.

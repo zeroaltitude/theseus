@@ -496,8 +496,7 @@ fn with_copies(floor: &mut Vec<Floored>) {
 /// job gets (theseus-gyin). It takes no directory, so that claim is true by
 /// construction and not by the caller's care.
 pub fn sandbox_for(cfg: &crate::Config) -> Sandbox {
-    let (roots, mut floor) = guarded_paths(cfg);
-    floor.extend(crate::lsp::own::floor(&state_dir_in_use(cfg)));
+    let (roots, floor) = guarded_paths(cfg);
     Sandbox::new(&cfg.sandbox, &roots, &floor)
 }
 
