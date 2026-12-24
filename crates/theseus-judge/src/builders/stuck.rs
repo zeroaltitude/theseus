@@ -10,7 +10,7 @@ pub const STUCK_ROUNDS: usize = 6;
 const DID_CHARS: usize = 500;
 
 /// One round of the turn: a model's calls and their results.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StuckRound {
     /// The calls: each tool, and what it was given.

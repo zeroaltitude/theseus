@@ -72,7 +72,7 @@ fn label(id: &str, j: &str, value: &str, note: &str) -> NewRecord {
         LedgerKind::JudgeLabel,
         None,
         None,
-        json!({"id": id, "judgment": j, "pack": "loop.v2", "question": "work_state",
+        json!({"id": id, "judgment": j, "pack": "loop.v3", "question": "work_state",
             "label": value, "source": "operator", "who": "owner", "via": "cli",
             "weight": 1.0, "note": note}),
     );
@@ -82,13 +82,13 @@ fn label(id: &str, j: &str, value: &str, note: &str) -> NewRecord {
     r.scoped("judge:loop")
 }
 
-/// One `loop.v2` judgment of `name`, answered `top`, labeled `truth` (with
+/// One `loop.v3` judgment of `name`, answered `top`, labeled `truth` (with
 /// `note`), at `at_ms`.
 fn seed_one(c: &Core, name: &str, top: &str, truth: &str, note: &str, at_ms: u64) {
     let (state, blob) = loop_state(c, &format!("Paint the {name} boat by the pier."));
     let j = judgment(
         &format!("jdg_{name}"),
-        "loop.v2",
+        "loop.v3",
         &state,
         vec![choice(top, 0.95)],
         json!({"blob": blob, "session": "ses_harbor", "turn": format!("trn_{name}"),
@@ -151,7 +151,7 @@ pub(crate) fn fake(gull_breaks: bool) -> FakeJev {
     jev
 }
 
-/// The writer's reply: loop.v2 with its `progressing` option reworded.
+/// The writer's reply: loop.v3 with its `progressing` option reworded.
 pub(crate) fn writer_reply() -> Scripted {
     Scripted::text(&format!(
         "Here is the next version.\n```toml\n{}\n```\n",
@@ -160,8 +160,8 @@ pub(crate) fn writer_reply() -> Scripted {
 }
 
 /// A core with the judge on against `jev` and the writer scripted; every
-/// wired pack but loop.v2 off (the tests write loop.v2's judgments), and
-/// loop.v2 a shadow parent: wired live since the stop nudge (theseus-fh0u),
+/// wired pack but loop.v3 off (the tests write loop.v3's judgments), and
+/// loop.v3 a shadow parent: wired live since the stop nudge (theseus-fh0u),
 /// the owner's rollback leaves it acting nowhere, as it stood before.
 pub(crate) fn rig(
     script: Vec<Scripted>,
@@ -170,7 +170,7 @@ pub(crate) fn rig(
 ) -> Rig {
     let r = rig_on(script, Some(jev), |c| {
         for (p, _) in crate::judge::WIRED {
-            if *p != "loop.v2" {
+            if *p != "loop.v3" {
                 c.judge.packs.insert((*p).into(), crate::tests_judge::off());
             }
         }
@@ -180,7 +180,7 @@ pub(crate) fn rig(
         tweak(c);
     });
     let back = PackRollbackParams {
-        pack: "loop.v2".into(),
+        pack: "loop.v3".into(),
         why: Some("a shadow parent".into()),
         off: false,
     };
@@ -191,7 +191,7 @@ pub(crate) fn rig(
 pub(crate) async fn learn(c: &Arc<Core>, split: u64) -> JudgeProposal {
     c.judge_learn(
         JudgeLearnParams {
-            pack: "loop.v2".into(),
+            pack: "loop.v3".into(),
             split: Some(split.to_string()),
         },
         "cli",
@@ -264,7 +264,7 @@ async fn ten_train_errors_propose_once_and_the_holdout_never_reaches_the_writer(
 
 /// Better on train, and better on the holdout with no class worse, below
 /// the minimum: a shadow parent's place in shadow. The version is a row and
-/// a file; it stands at loop.v2's point; the rows rebuild the file; a
+/// a file; it stands at loop.v3's point; the rows rebuild the file; a
 /// rollback gives the place back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it() {
@@ -294,7 +294,7 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         p.said
             .contains("It tries that beside what it does now, and acts on neither.")
             && p.said
-                .contains("loop.v101, after loop.v2 · holdout precision"),
+                .contains("loop.v101, after loop.v3 · holdout precision"),
         "{}",
         p.said
     );
@@ -323,9 +323,9 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         "the file followed [server] state_dir"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    // It stands in loop.v2's place: a turn's end dispatches it.
+    // It stands in loop.v3's place: a turn's end dispatches it.
     let j = &c.runner.judge;
-    assert_eq!(j.placed("loop.v2", "ses_harbor"), "loop.v101");
+    assert_eq!(j.placed("loop.v3", "ses_harbor"), "loop.v101");
     let d = j
         .plan_loop_end("no_tool_calls", "trn_new", "ses_harbor")
         .unwrap();
@@ -345,11 +345,11 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         "cli",
     )
     .unwrap();
-    assert_eq!(j.placed("loop.v2", "ses_harbor"), "loop.v2");
+    assert_eq!(j.placed("loop.v3", "ses_harbor"), "loop.v3");
     let d = j
         .plan_loop_end("no_tool_calls", "trn_newer", "ses_harbor")
         .unwrap();
-    assert_eq!(d.pack, "loop.v2");
+    assert_eq!(d.pack, "loop.v3");
 }
 
 /// Better on train but worse on one holdout class: held, with why, and it
@@ -365,7 +365,7 @@ async fn a_candidate_worse_on_one_holdout_class_is_held() {
     assert_eq!(p.decision, "held", "{}", p.why);
     assert!(p.why.contains("work_state: complete's"), "{}", p.why);
     assert_eq!(p.fixed, 10);
-    assert_eq!(c.runner.judge.placed("loop.v2", "ses_harbor"), "loop.v2");
+    assert_eq!(c.runner.judge.placed("loop.v3", "ses_harbor"), "loop.v3");
     // Its row is written: the owner may still place it.
     assert_eq!(
         rows(c, "judge.learn:loop", LedgerKind::PackVersion).len(),
@@ -382,7 +382,7 @@ async fn a_live_parents_candidate_below_the_minimum_goes_to_the_canary() {
     let c = &r.core;
     c.pack_promote(
         &PackPromoteParams {
-            pack: "loop.v2".into(),
+            pack: "loop.v3".into(),
             to: "live".into(),
             ..PackPromoteParams::default()
         },
@@ -409,9 +409,9 @@ async fn a_live_parents_candidate_below_the_minimum_goes_to_the_canary() {
     let canary = in_arm(theseus_judge::learn::Arm::Canary);
     let control = in_arm(theseus_judge::learn::Arm::Control);
     let j = &c.runner.judge;
-    assert_eq!(j.placed("loop.v2", &canary), "loop.v101");
-    assert_eq!(j.placed("loop.v2", &control), "loop.v2");
-    for (session, want) in [(&canary, "loop.v101"), (&control, "loop.v2")] {
+    assert_eq!(j.placed("loop.v3", &canary), "loop.v101");
+    assert_eq!(j.placed("loop.v3", &control), "loop.v3");
+    for (session, want) in [(&canary, "loop.v101"), (&control, "loop.v3")] {
         let d = j
             .plan_loop_end("no_tool_calls", &format!("trn_{session}"), session)
             .unwrap();
@@ -581,7 +581,7 @@ async fn the_nightly_run_uses_the_interleaved_split() {
     let props = tokio::task::spawn_blocking(move || c.learn_nightly(&rt, now, |_| {}))
         .await
         .unwrap();
-    let p = props.iter().find(|p| p.root == "loop.v2").unwrap();
+    let p = props.iter().find(|p| p.root == "loop.v3").unwrap();
     assert_eq!(p.split, "interleaved");
     let holdout = (0..15)
         .filter(|i| theseus_judge::propose::interleaved_holdout(&format!("jdg_heron{i}")))
@@ -711,7 +711,7 @@ fn replay_label(id: &str, j: &str, value: &str) -> NewRecord {
         LedgerKind::JudgeLabel,
         None,
         None,
-        json!({"id": id, "judgment": j, "pack": "loop.v2", "question": "work_state",
+        json!({"id": id, "judgment": j, "pack": "loop.v3", "question": "work_state",
             "label": value, "source": "replay", "who": "replay", "via": "replay",
             "weight": crate::learning::REPLAY_WEIGHT, "note": "", "rule": "whole_turn"}),
     );
@@ -721,12 +721,12 @@ fn replay_label(id: &str, j: &str, value: &str) -> NewRecord {
     r.scoped("judge:loop")
 }
 
-/// One `loop.v2` judgment of `name` labeled by a machine alone, at `at_ms`.
+/// One `loop.v3` judgment of `name` labeled by a machine alone, at `at_ms`.
 fn seed_machine(c: &Core, name: &str, at_ms: u64) {
     let (state, blob) = loop_state(c, &format!("Paint the {name} boat by the pier."));
     let j = judgment(
         &format!("jdg_{name}"),
-        "loop.v2",
+        "loop.v3",
         &state,
         vec![choice("complete", 0.95)],
         json!({"blob": blob, "session": "ses_harbor", "turn": format!("trn_{name}"),

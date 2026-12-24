@@ -1877,7 +1877,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # order of a recall in front of the model, and security.v6's notices (below). A judgment sends its state (your messages, the assistant's final
 # text, and its tool calls, trimmed and scrubbed of secrets) to TypeSafe. It
 # runs beside the turn and the turn never waits for it: a slow or failing Jev
-# changes no turn. Among the packs that judge: loop.v2, at each turn that ends
+# changes no turn. Among the packs that judge: loop.v3, at each turn that ends
 # with no tool calls (where does the work on the ask stand?); security.v6, at
 # each call that acts once the gate has decided (how risky is it, and does it touch secrets, Theseus itself,
 # persistence or privilege, or hide what it runs?); classify.v6, at each message a person sends
@@ -1924,11 +1924,11 @@ learning_hour = 3                       # the local hour of the nightly learning
 replay_limit_usd = 0.5                  # what one `theseus judge replay` (or backfill) may spend; a run whose estimate passes it is refused
 audit_limit_usd = 5.0                   # what one `theseus judge audit` may spend on its model; the run stops before it would pass it
 holdout_days = 14                       # the holdout's days before the report's midnight; the learning loop's split from 200 labeled in it
-stop_nudge = true                       # a private turn whose last message says more work follows (loop.v2, live) goes on once more; false keeps loop.v2 in shadow; `theseus nudge off` for one session
+stop_nudge = true                       # a private turn whose last message says more work follows (loop.v3, live) goes on once more; false keeps loop.v3 in shadow; `theseus nudge off` for one session
 reversibility = true                    # a tool call that would lose something is held (undo.v3, live) and the model re-plans it; one no reshaping could save waits for you, and its card says where the call goes; false keeps undo.v3 in shadow
 # api_base = "https://api.typesafe.ai"  # Jev's endpoint (tests point it at a fake)
 # A pack's own lines, by its name. The config can lower a pack's mode, never raise it.
-# [judge.packs."loop.v2"]
+# [judge.packs."loop.v3"]
 # rung = "off"                          # off | shadow: "off" stops this pack alone
 # sample = 0.5                          # the share of its events judged in shadow (default the pack's own, 1.0)
 # [judge.packs."rerank.v1"]            # recall's +rerank arm, live (M6 32d): its own 600 ms deadline and breaker

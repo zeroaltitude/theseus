@@ -47,7 +47,7 @@ fn every_pack_has_a_stage_of_the_loop() {
     assert_eq!(route.point.stage(), "after_user_message");
     let gate = by_name("security.v6").expect("security.v6");
     assert_eq!(gate.point.stage(), "before_tool_call");
-    let stop = by_name("loop.v2").expect("loop.v2");
+    let stop = by_name("loop.v3").expect("loop.v3");
     assert_eq!(stop.point.stage(), "after_model_answer");
 }
 

@@ -686,10 +686,12 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "loop.v2",
+            "loop.v3",
             &[
                 "LoopEnd Loop UntilNoToolCalls NudgeTask",
                 "announced_unfinished Noul decides",
+                "asks_again Noul only_when Agreed",
+                "open_doubt Noul",
                 "work_state Choice decides [complete progressing blocked_needs_human thrashing off_task other]",
                 "rollback [nudge_loop]",
             ],
@@ -1156,7 +1158,7 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     assert_eq!(
         six.len(),
         35,
-        "loop.v2, security.v3, security.v4, security.v5, security.v6, classify.v6, categorize.v1, rerank.v1, \
+        "loop.v3, security.v3, security.v4, security.v5, security.v6, classify.v6, categorize.v1, rerank.v1, \
          route.v24, effort.v2, work.v1, citation.v1, people.v2, people_seen.v1, compare.v1, \
          heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \

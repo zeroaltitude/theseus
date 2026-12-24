@@ -100,7 +100,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
         "classify.v6",
         "route.v24",
         crate::judge::gate::SECURITY_PACK,
-        "loop.v2",
+        "loop.v3",
     ];
     let judged = || -> Vec<String> {
         crate::tests_judge::kinds(&c.store, "judge.call")

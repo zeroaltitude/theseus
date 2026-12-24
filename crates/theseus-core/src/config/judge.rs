@@ -532,8 +532,8 @@ pub(crate) fn the_templates_judge_section(cfg: &crate::Config) {
     let j = &cfg.judge;
     assert!(!j.enabled, "the template's judge line says off");
     assert!(cfg.secrets.contains_key(&j.key_secret));
-    assert_eq!(j.packs["loop.v2"].mode, Some(PackMode::Off));
-    assert_eq!(j.packs["loop.v2"].sample, Some(0.5));
+    assert_eq!(j.packs["loop.v3"].mode, Some(PackMode::Off));
+    assert_eq!(j.packs["loop.v3"].sample, Some(0.5));
     assert!(j.retired().is_empty(), "the template sets no retired key");
     assert_eq!(j.packs["rerank.v1"].mode, Some(PackMode::Off));
     assert_eq!(j.packs[NOTICES_PACK].notices, Some(true));
@@ -575,7 +575,7 @@ mod tests {
     fn the_judge_is_off_without_a_key_and_the_template_says_so() {
         let d = JudgeConfig::default();
         assert!(!d.enabled && d.enabled_setting.is_none());
-        assert_eq!(d.mode_of("loop.v2", PackMode::Shadow), PackMode::Off);
+        assert_eq!(d.mode_of("loop.v3", PackMode::Shadow), PackMode::Off);
         let example = crate::Config::example().judge;
         assert!(!example.enabled);
         assert!(
@@ -596,25 +596,25 @@ mod tests {
     fn the_config_lowers_a_packs_mode_and_never_raises_it() {
         let on = |extra: &str| cfg(&format!("enabled = true\n{extra}")).unwrap();
         let shadow = PackMode::Shadow;
-        assert_eq!(on("").mode_of("loop.v2", shadow), shadow);
-        let raise = on("max_mode = \"live\"\n[packs.\"loop.v2\"]\nrung = \"live\"");
-        assert_eq!(raise.mode_of("loop.v2", shadow), shadow, "never raised");
-        let canary = on("[packs.\"loop.v2\"]\nrung = \"canary\"");
-        assert_eq!(canary.mode_of("loop.v2", shadow), shadow);
-        let off = on("[packs.\"loop.v2\"]\nrung = \"off\"");
-        assert_eq!(off.mode_of("loop.v2", shadow), PackMode::Off);
+        assert_eq!(on("").mode_of("loop.v3", shadow), shadow);
+        let raise = on("max_mode = \"live\"\n[packs.\"loop.v3\"]\nrung = \"live\"");
+        assert_eq!(raise.mode_of("loop.v3", shadow), shadow, "never raised");
+        let canary = on("[packs.\"loop.v3\"]\nrung = \"canary\"");
+        assert_eq!(canary.mode_of("loop.v3", shadow), shadow);
+        let off = on("[packs.\"loop.v3\"]\nrung = \"off\"");
+        assert_eq!(off.mode_of("loop.v3", shadow), PackMode::Off);
         assert_eq!(
             off.mode_of("security.v1", shadow),
             shadow,
             "one pack's line"
         );
         let capped = on("max_mode = \"shadow\"");
-        assert_eq!(capped.mode_of("loop.v2", PackMode::Live), shadow);
+        assert_eq!(capped.mode_of("loop.v3", PackMode::Live), shadow);
         let none = on("max_mode = \"off\"");
-        assert_eq!(none.mode_of("loop.v2", shadow), PackMode::Off);
+        assert_eq!(none.mode_of("loop.v3", shadow), PackMode::Off);
     }
 
-    /// `stop_nudge` (theseus-fh0u): on by default, so loop.v2 acts as the
+    /// `stop_nudge` (theseus-fh0u): on by default, so loop.v3 acts as the
     /// ladder gives it; off, it is held in shadow, its learned versions with
     /// it, and every other pack is as it was.
     #[test]
@@ -628,9 +628,9 @@ mod tests {
         assert_eq!(
             off.mode_of("route.v3", live),
             live,
-            "loop.v2's switch alone"
+            "loop.v3's switch alone"
         );
-        let quiet = on("stop_nudge = false\n[packs.\"loop.v2\"]\nrung = \"off\"");
+        let quiet = on("stop_nudge = false\n[packs.\"loop.v3\"]\nrung = \"off\"");
         assert_eq!(quiet.mode_of(STOP_PACK, live), PackMode::Off);
     }
 
@@ -681,7 +681,7 @@ mod tests {
         assert!(cfg("enable = true").is_err(), "an unknown key");
         let bad = cfg("[packs.\"nope.v9\"]\nrung = \"off\"").unwrap();
         assert!(format!("{:#}", bad.validate(&secrets).unwrap_err()).contains("nope.v9"));
-        let bad = cfg("[packs.\"loop.v2\"]\nsample = 1.5").unwrap();
+        let bad = cfg("[packs.\"loop.v3\"]\nsample = 1.5").unwrap();
         assert!(bad.validate(&secrets).is_err());
         let on = cfg("enabled = true").unwrap();
         on.validate(&secrets).unwrap();
@@ -713,8 +713,8 @@ mod tests {
             .validate(&secrets)
             .unwrap_err();
         assert!(format!("{e:#}").contains("only \"security.v6\""), "{e:#}");
-        let s = cfg("[packs.\"loop.v2\"]\nsample = 0.25").unwrap();
-        assert_eq!(s.sample_of("loop.v2", 1.0), 0.25);
+        let s = cfg("[packs.\"loop.v3\"]\nsample = 0.25").unwrap();
+        assert_eq!(s.sample_of("loop.v3", 1.0), 0.25);
         assert_eq!(s.sample_of("security.v1", 1.0), 1.0);
         // A retired pack's table (security.v1 is no longer asked, theseus-rwpbg.6)
         // still loads while the build embeds the pack: it names a pack nothing wires.
@@ -782,7 +782,7 @@ mod tests {
                 "{rung}"
             );
             assert_eq!(
-                c.mode_of("loop.v2", PackMode::Live),
+                c.mode_of("loop.v3", PackMode::Live),
                 PackMode::Live,
                 "{rung}"
             );

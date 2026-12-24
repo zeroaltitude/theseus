@@ -14,14 +14,11 @@ use super::{Fact, Say};
 /// `promise.kept`: a reply promised a follow-up and its turn scheduled one (a
 /// wake, a task, a watch).
 pub struct PromiseKept<'a> {
-    /// The phrase of the matcher's table that found the promise.
-    pub phrase: &'a str,
     /// Wakes, tasks and watches the turn set.
     pub scheduled: u32,
-    /// The sentence that promised, and the reader that found it
-    /// (`closing_words`).
+    /// The end of the words that promised, and the judgment that found it.
     pub said: &'a str,
-    pub by: &'a str,
+    pub judgment: &'a str,
     /// The turn was held once before it kept it (`promise.guarded`).
     pub guarded: bool,
 }
@@ -30,8 +27,8 @@ impl Fact for PromiseKept<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseKept);
 
     fn row(&self) -> Value {
-        let mut v = json!({"phrase": self.phrase, "scheduled": self.scheduled,
-                           "said": self.said, "by": self.by});
+        let mut v =
+            json!({"scheduled": self.scheduled, "said": self.said, "judgment": self.judgment});
         if self.guarded {
             v["guarded"] = json!(true);
         }
@@ -43,9 +40,8 @@ impl Fact for PromiseKept<'_> {
 /// nothing, so nothing it set will wake to keep it. With the promise rule on,
 /// `wake` is the wake the harness set instead (issue 73), or `why` none was.
 pub struct PromiseUnkept<'a> {
-    pub phrase: &'a str,
     pub said: &'a str,
-    pub by: &'a str,
+    pub judgment: &'a str,
     /// The turn was held once and told to back it.
     pub guarded: bool,
     /// `unbacked`, `wake`, or `stopped` (told once, the reply said it stopped).
@@ -60,8 +56,7 @@ impl Fact for PromiseUnkept<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseUnkept);
 
     fn row(&self) -> Value {
-        let mut v = json!({"phrase": self.phrase, "said": self.said, "by": self.by,
-                           "outcome": self.outcome});
+        let mut v = json!({"said": self.said, "judgment": self.judgment, "outcome": self.outcome});
         if self.guarded {
             v["guarded"] = json!(true);
         }
@@ -84,7 +79,7 @@ impl Fact for PromiseUnkept<'_> {
             Context,
             format!(
                 "Context: the reply promised a follow-up (\"{}\") and the turn scheduled none.{then}",
-                self.phrase
+                self.said
             ),
         );
     }
@@ -95,10 +90,9 @@ impl Fact for PromiseUnkept<'_> {
 /// a question or an offer to him, and was held once: withdrawn unless the
 /// model says it is new. The row and the harness's node ride one frame.
 pub struct ReaskHeld<'a> {
-    /// The sentence, and whether it was a question or an offer
-    /// (`initiative::reask`).
+    /// The end of the held message, and the judgment that read it.
     pub said: &'a str,
-    pub form: &'a str,
+    pub judgment: &'a str,
     /// The loop whose answer asked.
     pub loop_index: u32,
     /// The pursuit whose yes covers the work: its task's short id, and when
@@ -111,17 +105,15 @@ impl Fact for ReaskHeld<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::ReaskHeld);
 
     fn row(&self) -> Value {
-        json!({"said": self.said, "form": self.form, "loop": self.loop_index,
+        json!({"said": self.said, "judgment": self.judgment, "loop": self.loop_index,
                "pursuit": self.pursuit, "yes_at_ms": self.yes_at_ms})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
         say.line(
             Context,
-            format!(
-                "Context: the reply ended on a {} to the owner while a pursuit carries his yes; the turn was held once.",
-                self.form
-            ),
+            "Context: the reply asked the owner again while a pursuit carries his yes; the turn was held once."
+                .to_string(),
         );
     }
 }
@@ -178,27 +170,19 @@ impl Fact for LoopRetold<'_> {
 /// of undone work with nothing set to do it, and was held once, told to back
 /// it or say it stopped. The row and the harness's node ride one frame.
 pub struct PromiseGuarded<'a> {
-    /// The phrase (or rule) of the reader that found it, and the sentence.
-    pub phrase: &'a str,
+    /// The end of the words that promised, the judgment that found it, and its probability.
     pub said: &'a str,
-    pub by: &'a str,
+    pub judgment: &'a str,
+    pub p: f64,
     /// The loop whose answer promised.
     pub loop_index: u32,
-    /// `loop.v2`'s verdict on the same stop, when it was judged live there:
-    /// recorded beside the reader's, in shadow (nothing here acts on it).
-    pub jev: Option<Value>,
 }
 
 impl Fact for PromiseGuarded<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseGuarded);
 
     fn row(&self) -> Value {
-        let mut v = json!({"phrase": self.phrase, "said": self.said, "by": self.by,
-                           "loop": self.loop_index});
-        if let Some(j) = &self.jev {
-            v["jev"] = j.clone();
-        }
-        v
+        json!({"said": self.said, "judgment": self.judgment, "p": self.p, "loop": self.loop_index})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
@@ -206,7 +190,7 @@ impl Fact for PromiseGuarded<'_> {
             Context,
             format!(
                 "Context: the reply promised more (\"{}\") with nothing set to do it; the turn was held once.",
-                self.phrase
+                self.said
             ),
         );
     }

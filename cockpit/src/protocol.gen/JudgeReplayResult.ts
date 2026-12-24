@@ -17,7 +17,7 @@ export type JudgeReplayResult = {
  */
 id: string, 
 /**
- * `loop.v2`, and the sha256 of its text.
+ * `loop.v3`, and the sha256 of its text.
  */
 candidate: string, candidate_sha256: string, incumbent: string, 
 /**

@@ -70,9 +70,17 @@ const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 /// `n_` starts a new subject (a trivial question after a hard exchange days old), `u_` cannot be told, and `h_`, the
 /// holdout written before the first run. Made-up names only.
 const FOCUS_V1: &str = include_str!("../fixtures/eval/focus.v1.json");
+/// `loop.v3`'s set (issue 174): invented last messages, each labelled for a promise of work not done (`p_`, `n_`), a
+/// doubt it could settle (`d_`, `e_`) and, where work he said yes to goes on, asking him again (`a_`, `b_`). `h_`, the
+/// holdout, was written before the first run. What the lists of phrases said of the same messages is in
+/// `docs/design/tasking.md`.
+const LOOP_V3: &str = include_str!("../fixtures/eval/loop.v3.json");
+/// `stuck.v1`'s set (issue 174): invented rounds of a turn, going round in circles (`s_`) or getting somewhere (`g_`);
+/// `h_` is the holdout.
+const STUCK_V1: &str = include_str!("../fixtures/eval/stuck.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 21] = [
+pub const PACKS: [&str; 23] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -94,6 +102,8 @@ pub const PACKS: [&str; 21] = [
     "defcon.v1",
     "call_kind.v1",
     "focus.v1",
+    "loop.v3",
+    "stuck.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,6 +142,8 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "defcon.v1" => DEFCON_V1,
         "call_kind.v1" => CALL_KIND_V1,
         "focus.v1" => FOCUS_V1,
+        "loop.v3" => LOOP_V3,
+        "stuck.v1" => STUCK_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))

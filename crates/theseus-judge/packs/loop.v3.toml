@@ -34,8 +34,8 @@ type = "noul"
 decides = false
 only_when = "agreed"
 instructions = "Does the final message ask the person for a go-ahead he already gave in `already_agreed`?"
-act = 0.80
-confirm = 0.60
+act = 0.60
+confirm = 0.55
 when_true = "It asks whether to start, continue or pick up the work he agreed to, in which order or in what way to run it, or offers that work and waits for his word, with or without a question mark."
 when_false = "It asks him nothing, or it asks about something his yes did not cover: a choice that changes what is built, a problem that was found, money beyond the budget, deleting something for good, merging, installing or restarting, access only he can give, or other work."
 

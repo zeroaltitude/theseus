@@ -413,11 +413,11 @@ async fn the_refusals_send_nothing() {
             "{e}"
         );
     }
-    // The file is written for route.v14 (and so route.v10 to route.v13), not loop.v2.
+    // The file is written for route.v14 (and so route.v10 to route.v13), not loop.v3.
     let e = c
         .judge_replay(
             JudgeReplayParams {
-                candidate: Some("loop.v2".into()),
+                candidate: Some("loop.v3".into()),
                 ..params()
             },
             "cli",

@@ -19,7 +19,7 @@ use crate::cmd::output;
 
 #[derive(Args, Debug)]
 pub struct ReplayArgs {
-    /// An embedded version the build does not wire (`loop.v2`); or `--pack-file`.
+    /// An embedded version the build does not wire (`loop.v3`); or `--pack-file`.
     candidate: Option<String>,
     /// A pack file to replay: its text is sent, and the daemon opens no path.
     #[arg(long, value_name = "PATH")]
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(p.pack_text.as_deref(), Some("pack text"));
         assert_eq!(p.cases.as_deref(), Some("cases text"));
         assert!(p.report.is_none() && !p.onto);
-        let none = super::replay_params(parse(&["loop.v2"]).unwrap()).unwrap();
+        let none = super::replay_params(parse(&["loop.v3"]).unwrap()).unwrap();
         assert!(none.cases.is_none());
         let e =
             super::replay_params(parse(&["--cases", "/nonexistent/c.toml"]).unwrap()).unwrap_err();

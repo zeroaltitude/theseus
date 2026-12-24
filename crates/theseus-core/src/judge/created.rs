@@ -59,6 +59,7 @@ pub const ASKED_AT: &[(Point, Builder)] = &[
     (Point::Item, Builder::Content),
     // after_model_answer: a turn's stop.
     (Point::LoopEnd, Builder::Loop),
+    (Point::LoopEnd, Builder::Stuck),
     // after_exchange: the categories, the people, the people seen.
     (Point::ExchangeEnd, Builder::Categorize),
     (Point::ExchangeEnd, Builder::People),

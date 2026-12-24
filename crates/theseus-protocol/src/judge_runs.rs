@@ -34,7 +34,7 @@ use crate::learning::PackReport;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct JudgeReplayParams {
-    /// An embedded version the build does not wire, by name (`loop.v2`).
+    /// An embedded version the build does not wire, by name (`loop.v3`).
     #[serde(default)]
     pub candidate: Option<String>,
     /// A pack file's text (`--pack-file`): the daemon parses it with the
@@ -134,7 +134,7 @@ pub struct ReplayEval {
 pub struct JudgeReplayResult {
     /// `rpl_…`: the `judge.replay` row's key.
     pub id: String,
-    /// `loop.v2`, and the sha256 of its text.
+    /// `loop.v3`, and the sha256 of its text.
     pub candidate: String,
     pub candidate_sha256: String,
     pub incumbent: String,
@@ -642,7 +642,7 @@ mod tests {
         let back: JudgeReplayParams =
             serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
         assert_eq!(back, p);
-        let old: JudgeReplayParams = serde_json::from_str(r#"{"candidate": "loop.v2"}"#).unwrap();
+        let old: JudgeReplayParams = serde_json::from_str(r#"{"candidate": "loop.v3"}"#).unwrap();
         assert!(!old.onto && old.limit.is_none());
         let r = JudgeReplayResult {
             onto: Some(OntoReplayReport {
@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(back, p);
         let plain = serde_json::to_value(JudgeReplayParams::default()).unwrap();
         assert!(plain.get("cases").is_none(), "{plain}");
-        let old: JudgeReplayParams = serde_json::from_str(r#"{"candidate": "loop.v2"}"#).unwrap();
+        let old: JudgeReplayParams = serde_json::from_str(r#"{"candidate": "loop.v3"}"#).unwrap();
         assert!(old.cases.is_none());
         let check = ReplayCheck {
             want: "opus".into(),

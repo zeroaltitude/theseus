@@ -135,6 +135,7 @@ mod spec_step;
 mod standing_step;
 pub mod stdio_step;
 mod steer_step;
+pub(crate) mod stop_step;
 mod stopping_step;
 mod subagent_step;
 mod surface_step;
@@ -2240,7 +2241,7 @@ impl TurnRunner {
             run_model = self.advance(t, &resp, uses.len(), answered, i, window_retry || fell);
             self.loops_noticed(t, i, run_model)?;
             self.repeat_noticed(t, &uses, run_model)?;
-            run_model = self.progress(t, i, run_model)?;
+            run_model = Box::pin(self.progress(t, i, run_model)).await?;
             let ended = checkpoint_step::Ended {
                 compiled: &compiled,
                 resp: &resp,
@@ -2250,23 +2251,9 @@ impl TurnRunner {
             };
             self.checkpoint_ended(t, session, ended);
             t.last = Some(resp);
-            // A stop that asks the owner while a pursuit carries his yes: held once, first (issue 73, Phase 3).
-            run_model = run_model || (window_failed.is_none() && self.reask_guard(t, i)?);
-            // A stop over an edit's errors nobody has read: once, told of them (issue 162).
-            run_model = run_model || (window_failed.is_none() && self.edit_errors(t).await?);
-            // A task's stop with steps of its own still open: once, told of them (issue 164).
-            run_model = run_model || (window_failed.is_none() && self.open_steps(t)?);
-            // A stop that announced more work goes on once (theseus-fh0u).
-            run_model = run_model || (window_failed.is_none() && self.stop_nudge(t, i).await?);
-            // A stop that would leave command outputs or unrun edits, once (theseus-53ujg.1).
-            run_model = run_model || (window_failed.is_none() && self.end_note(t, i)?);
-            // A stop whose message names a doubt, early in the turn, once (theseus-rqu7j).
-            run_model = run_model || (window_failed.is_none() && self.doubt_note(t, i)?);
-            // A stop of a turn that built something in coding or bench work: call it once as the task
-            // spells it, once (theseus-eb4o4; at close-out since issue 46).
-            run_model = run_model || (window_failed.is_none() && self.deliverable_note(t, i)?);
-            // A stop whose closing words promise undone work with nothing behind it: held once, else a wake (issue 73).
-            run_model = run_model || (window_failed.is_none() && self.promise_guard(t, i)?);
+            // A stop: the judge is asked once about its last message, and a note may send the turn on (`stop_step`).
+            run_model =
+                run_model || (window_failed.is_none() && Box::pin(self.at_stop(t, i)).await?);
             if let Some(f) = window_failed {
                 return Ok(Next::Fail(f));
             }

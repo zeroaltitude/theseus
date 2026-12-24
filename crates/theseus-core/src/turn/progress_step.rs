@@ -17,12 +17,11 @@
 //! edited yet counts no unchecked loops, and after its first edit a loop that
 //! read ground the turn had not read before (a path, a pattern, a slice of a
 //! file from a new first line), every read answering, resets the count like a
-//! passing command. So does a failing command whose failure is new to the
-//! turn (`failure_key`, theseus-fez4q): the owner's ruling is that a failing
-//! check is a progress attempt, so a failure that moves is progress, and a
-//! stall is the same failure loop after loop. The turn's first failure is the
-//! baseline, not a move; one it has met before (the same red again, or a red
-//! that flips between two) is not a move either. That count is the steer's.
+//! passing command. A failing command counts as a loop without a pass: whether
+//! its failure moved, and so was a step forward (the owner's ruling,
+//! theseus-fez4q: a failing check is a progress attempt), is the judge's to say
+//! (`stuck.v1`, issue 174), asked when a note is due and never read from the
+//! output's words. "It is getting somewhere" clears that count. That count is the steer's.
 //! The stop keeps its own (`since_check`), which only a passing command
 //! resets, for the clock's backstop (theseus-fez4q). The rule:
 //!
@@ -39,16 +38,18 @@
 //!   fires on progress, never on spend (under the owner's notify rule spend
 //!   never stops a turn), by one of three conditions (`StopCondition`, named
 //!   in the row):
-//!   - `stalled`: `STALL_LOOPS` loops with no passing check, no new ground
-//!     read after the turn's first edit and no failure it had not met (the
-//!     steer's count; a build in the background holds it). It needs no
+//!   - `stalled`: `STALL_LOOPS` loops with no passing check and no new ground
+//!     read after the turn's first edit (the steer's count; a build in the
+//!     background holds it), and the judge says the turn is stuck. With any
+//!     other answer, or none, the turn goes on and is asked about again
+//!     `STALL_LOOPS` loops later; its budget holds. It needs no
 //!     deadline, so a turn that has none, as a DM's has none, can be stopped
-//!     by it; with one it can fire at any share of it, but only on the same
-//!     failure, not on a failure that moves.
+//!     by it; with one it can fire at any share of it.
 //!   - `clock`: `STOP_SHARE` of the deadline, with `MIN_LOOPS_WITHOUT_PASS`
 //!     loops since a passing check, unless the turn has edited and read new
-//!     ground in the last of them: progress postpones the clock, but only to
-//!     the backstop.
+//!     ground in the last of them, or the judge says its failures get
+//!     somewhere: progress postpones the clock, but only to the backstop. No
+//!     answer postpones nothing here: a deadline is a deadline.
 //!   - `clock_backstop`: `HARD_STOP_SHARE` of the deadline, whatever was read.
 //!     The stop is the only thing that enforces a deadline, so a pure progress
 //!     rule is not enough: a turn that reads new ground for ever would never
@@ -64,13 +65,12 @@
 //! the turn's own `turn.submit` (`clock_step::take_deadline`), and goes with
 //! the turn, however it ends.
 
-mod failure_key;
-
 use super::clock_step::Deadline;
 use super::*;
 use crate::content::NOT_FOR_THE_PERSON;
 use crate::fact::progress::TurnProgress;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use theseus_judge::builders::{StuckInput, StuckRound, STUCK_ROUNDS};
 
 /// The notes' author on their nodes.
 pub const PROGRESS_AUTHOR: &str = "harness:progress";
@@ -212,9 +212,8 @@ pub(super) struct State {
     edited: bool,
     /// What the turn has read (keys, no contents), up to `SEEN_MAX`.
     seen: HashSet<String>,
-    /// The failures its checks have shown (`failure_key`), up to
-    /// `FAILURES_MAX`: a failure not among them has moved.
-    failures: HashSet<u64>,
+    /// The calls (`tool_use` ids) of its newest loops since a check passed, a loop each: what the judge reads.
+    rounds: VecDeque<Vec<String>>,
     steered: bool,
     /// The stop was said: the next loop is the last.
     last: bool,
@@ -269,8 +268,13 @@ impl State {
                 self.seen.insert(k);
             }
         }
-        // A failure the turn has not met moved: its check is a progress attempt.
-        let moved = check == Some(false) && self.moved(commands.failure);
+        self.rounds.push_back(commands.ids);
+        if self.rounds.len() > STUCK_ROUNDS {
+            self.rounds.pop_front();
+        }
+        if check == Some(true) {
+            self.rounds.clear();
+        }
         // The stop's count: a passing command resets it, and nothing else does.
         self.since_check = match check {
             Some(true) => 0,
@@ -279,7 +283,6 @@ impl State {
         };
         match check {
             Some(true) => (self.since_pass, self.failing) = (0, 0),
-            Some(false) if moved => (self.since_pass, self.failing) = (0, 0),
             Some(false) => {
                 (self.since_pass, self.failing) = (self.since_pass + 1, self.failing + 1)
             }
@@ -293,27 +296,17 @@ impl State {
         }
     }
 
-    /// Whether a failing check's `key` (`failure_key::key`) is a move: one
-    /// the turn has not met before. The turn's first failure is the baseline,
-    /// not a move, so the same red six times stalls in six loops; a red it has
-    /// met (the same again, or a flip between two) is none either. A check
-    /// whose text could not be read has no key and moves nothing.
-    fn moved(&mut self, key: Option<u64>) -> bool {
-        let Some(key) = key else { return false };
-        let baseline = self.failures.is_empty();
-        // Past the cap nothing is new, as with the reads.
-        let new = self.failures.len() < FAILURES_MAX && self.failures.insert(key);
-        new && !baseline
+    /// The judge says the turn is getting somewhere, or nobody could say: its loops without a pass are counted
+    /// from here.
+    fn moving(&mut self) {
+        (self.since_pass, self.failing) = (0, 0);
     }
 }
 
 /// The read keys a turn remembers: past them nothing new is coverage.
 const SEEN_MAX: usize = 4096;
-/// The failure keys a turn remembers: past them no failure is new.
-const FAILURES_MAX: usize = 256;
-/// The nodes a loop's failed commands' results are looked for among, newest
-/// first: a result is one of the last a turn wrote.
-const RESULT_WINDOW: usize = 64;
+/// The nodes the rounds' calls and results are looked for among, newest first.
+const ROUNDS_WINDOW: usize = 400;
 /// The tools that change a file, and the read-only ones that open a path.
 const EDITS: [&str; 4] = ["fs.write", "fs.edit", "fs.patch", "code.replace"];
 const READS: [&str; 4] = ["fs.read", "fs.list", "fs.glob", "fs.grep"];
@@ -340,21 +333,16 @@ pub(super) struct Commands {
     reads: Vec<String>,
     /// A `job.wait` or `job.read` answered without error.
     job_touched: bool,
-    /// The calls (`tool_use` ids) of the commands that answered with an error.
-    failed_ids: Vec<String>,
-    /// What the loop's failing check says (`failure_key::key`), set at the
-    /// loop's end by the runner, which reads the results.
-    failure: Option<u64>,
+    /// The loop's calls (`tool_use` ids), as they answered.
+    ids: Vec<String>,
 }
 
 impl Commands {
     /// A call `u` ended as `outcome`: `note`, and what it edited or opened.
     pub(super) fn note_use(&mut self, u: &ToolUse, outcome: Option<bool>) {
         self.note(&u.name, outcome);
+        self.ids.push(u.id.clone());
         let Some(error) = outcome else { return };
-        if error && is_command(&u.name) {
-            self.failed_ids.push(u.id.clone());
-        }
         let is = |canon: &str| u.name == canon || u.name == theseus_tools::wire_name(canon);
         if !error && JOB_CALLS.iter().any(|t| is(t)) {
             self.job_touched = true;
@@ -431,7 +419,7 @@ fn with<R>(t: &mut Turn<'_>, f: impl FnOnce(&mut State) -> R) -> R {
             failing: 0,
             edited: false,
             seen: HashSet::new(),
-            failures: HashSet::new(),
+            rounds: VecDeque::new(),
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -460,12 +448,9 @@ fn is_command(name: &str) -> bool {
 impl TurnRunner {
     /// After loop `i`'s results, before the checkpoint takes the loop's
     /// failure: whether the turn goes on. `going_on` is the advancer's word.
-    pub(super) fn progress(&self, t: &mut Turn<'_>, i: u32, going_on: bool) -> Result<bool> {
+    pub(super) async fn progress(&self, t: &mut Turn<'_>, i: u32, going_on: bool) -> Result<bool> {
         let guarded = self.cfg.kernel.spend_limit_mode == crate::config::SpendLimitMode::Ask;
-        let mut commands = std::mem::take(&mut t.checkpoint.commands);
-        // A failing check is told apart by what it says, read from its result.
-        commands.failure = (commands.check() == Some(false))
-            .then(|| failure_key::key(&failed_text(t, &commands.failed_ids)));
+        let commands = std::mem::take(&mut t.checkpoint.commands);
         let cost = t.cost;
         let now = Instant::now();
         // Read from the kernel; an unreadable one counts the loop as before.
@@ -487,7 +472,7 @@ impl TurnRunner {
             return Ok(false);
         }
         let verdict = decide(&signals, steered);
-        if verdict == Verdict::Nothing {
+        if verdict == Verdict::Nothing || !self.stands(t, &signals).await? {
             return Ok(true);
         }
         let limit = with(t, |s| {
@@ -502,35 +487,69 @@ impl TurnRunner {
     }
 }
 
-/// What the commands `ids` answered with, from the turn's transcript, where
-/// their results are among the last nodes. A transcript that cannot be read
-/// says nothing.
-fn failed_text(t: &Turn<'_>, ids: &[String]) -> String {
-    let Ok(nodes) = t.tc.store.transcript(t.tc.session_id) else {
-        return String::new();
+impl TurnRunner {
+    /// Whether the note the rule decided on stands, once the judge has read the turn's last rounds: asked when the
+    /// turn has stalled, and when its checks fail and the rule would steer it or call time on it early. The
+    /// backstop asks nobody.
+    async fn stands(&self, t: &mut Turn<'_>, s: &Signals) -> Result<bool> {
+        let condition = stop_condition(s);
+        let stalled = condition == Some(StopCondition::Stalled);
+        if condition == Some(StopCondition::ClockBackstop) || !(stalled || s.failing > 0) {
+            return Ok(true);
+        }
+        let ids = with(t, |s| s.rounds.clone());
+        let input = rounds(t, &ids)?;
+        let (session, turn) = (t.tc.session_id, t.tc.turn_id);
+        let stuck = self.judge.judge_stuck(session, turn, input).await;
+        // A stall ends the turn only on a yes; a deadline waits for no answer.
+        let stands = stuck.unwrap_or(!stalled);
+        if !stands {
+            with(t, State::moving);
+        }
+        Ok(stands)
+    }
+}
+
+/// The rounds whose calls are `ids`, from the turn's transcript: what each did and what it got back, as written.
+fn rounds(t: &Turn<'_>, ids: &VecDeque<Vec<String>>) -> Result<StuckInput> {
+    use crate::node::Body;
+    let nodes = t.tc.store.transcript(t.tc.session_id)?;
+    let ask = crate::judge::loop_end::ask_of(nodes.iter().map(|(_, n)| n), t.tc.task.is_some());
+    let ask = match ask.map(|n| &n.body) {
+        Some(Body::UserMessage { text, .. }) => text.clone(),
+        _ => String::new(),
     };
-    let mut text = String::new();
-    let mut found = 0;
-    for (_, n) in nodes.iter().rev().take(RESULT_WINDOW) {
-        let crate::node::Body::ToolResult {
-            tool_use_id,
-            content,
-            late: false,
-            ..
-        } = &n.body
-        else {
+    let mut rounds = vec![StuckRound::default(); ids.len()];
+    let newest = nodes.len().saturating_sub(ROUNDS_WINDOW);
+    for (_, n) in nodes.iter().skip(newest) {
+        let (id, text, did) = match &n.body {
+            Body::ToolCall {
+                tool_use_id,
+                tool,
+                input,
+                ..
+            } => (tool_use_id, format!("{tool} {input}"), true),
+            Body::ToolResult {
+                tool_use_id,
+                content,
+                late: false,
+                ..
+            } => (tool_use_id, content.to_string(), false),
+            _ => continue,
+        };
+        let Some(r) = ids.iter().position(|calls| calls.contains(id)) else {
             continue;
         };
-        if ids.contains(tool_use_id) {
-            text.push_str(content);
-            text.push('\n');
-            found += 1;
+        let to = match did {
+            true => &mut rounds[r].did,
+            false => &mut rounds[r].got,
+        };
+        if !to.is_empty() {
+            to.push('\n');
         }
-        if found == ids.len() {
-            break;
-        }
+        to.push_str(&text);
     }
-    text
+    Ok(StuckInput { ask, rounds })
 }
 
 /// A decision the turn's progress made at loop `i`: its `turn.progress` row,
@@ -584,7 +603,7 @@ pub(super) fn edited(t: &Turn<'_>) -> bool {
 /// A turn that worked and has not been sent back for a doubt yet, with less
 /// than `share` of its time and of its spend used (a share it has no measure
 /// of counts as none used, so a turn with no deadline and no spend limit is
-/// held by the phrase list alone, `close_out_step`): the numbers to tell it
+/// held by the judge's answer alone, `close_out_step`): the numbers to tell it
 /// with, and the turn is marked sent back, so it is once.
 pub(super) fn doubtful(
     t: &mut Turn<'_>,
@@ -935,7 +954,7 @@ mod tests {
             failing: 0,
             edited: false,
             seen: HashSet::new(),
-            failures: HashSet::new(),
+            rounds: VecDeque::new(),
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -990,7 +1009,7 @@ mod tests {
             failing: 0,
             edited: true,
             seen: HashSet::new(),
-            failures: HashSet::new(),
+            rounds: VecDeque::new(),
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -1250,11 +1269,11 @@ mod tests {
         assert_eq!(at(&st, 0.9), Verdict::Stop);
     }
 
-    /// A failing command whose failure has `key`.
-    fn red(key: u64) -> Commands {
+    /// A loop whose command failed.
+    fn red() -> Commands {
         let mut c = Commands::default();
         c.note("proc_run", Some(true));
-        c.failure = Some(key);
+        c.ids = vec!["red".into()];
         c
     }
 
@@ -1274,94 +1293,60 @@ mod tests {
         })
     }
 
-    /// The same failure six loops running is a stall, at any share of the
-    /// deadline (theseus-fez4q F1): the first failure is the baseline, so it is
-    /// the sixth loop, not the seventh.
+    /// Six loops running with no check passed are when the judge is asked, at any share of the
+    /// deadline (theseus-fez4q F1; issue 174), whatever the failures say.
     #[test]
-    fn the_same_failure_six_loops_running_stalls() {
+    fn six_failing_loops_running_are_a_stall_to_ask_about() {
         let mut st = edited_state();
         for n in 1..=STALL_LOOPS {
-            st.end_loop(red(7), None);
+            st.end_loop(red(), None);
             assert_eq!(counts(&st), (n, n, n), "loop {n}");
             let want = (n >= STALL_LOOPS).then_some(StopCondition::Stalled);
             assert_eq!(stop_at(&st, 0.1), want, "loop {n}");
         }
-        assert_eq!(st.failures.len(), 1);
+        assert_eq!(st.rounds.len(), STUCK_ROUNDS);
     }
 
-    /// A failure that moves is progress, and only the steer's count is
-    /// reset: edit, red, edit, red with each red another failure never stalls
-    /// at a tenth of the deadline, and the clock still ends the turn at its
-    /// backstop.
+    /// What the judge calls a step forward resets the steer's count alone: the turn is asked about again
+    /// six loops later, and the clock still ends it at its backstop.
     #[test]
-    fn a_failure_that_moves_resets_the_steers_count_and_not_the_stops() {
+    fn a_step_forward_resets_the_steers_count_and_not_the_stops() {
         let mut st = edited_state();
-        st.end_loop(edit(), None);
-        let mut after_red = Vec::new();
-        for key in 1..=8 {
-            st.end_loop(red(key), None);
-            after_red.push(st.since_pass);
-            assert_eq!(stop_at(&st, 0.1), None, "red {key}");
-            st.end_loop(edit(), None);
-            assert_eq!(stop_at(&st, 0.1), None, "edit after red {key}");
+        for asked in 1..=3 {
+            for n in 1..STALL_LOOPS {
+                st.end_loop(red(), None);
+                assert_eq!(stop_at(&st, 0.1), None, "asked {asked}, loop {n}");
+            }
+            st.end_loop(red(), None);
+            assert_eq!(stop_at(&st, 0.1), Some(StopCondition::Stalled));
+            st.moving();
+            assert_eq!(counts(&st), (0, asked * STALL_LOOPS, 0));
         }
-        assert_eq!(
-            after_red,
-            [2, 0, 0, 0, 0, 0, 0, 0],
-            "the first failure is the baseline, the rest moved"
-        );
-        assert_eq!(counts(&st), (1, 17, 0));
-        assert_eq!(st.failures.len(), 8);
         assert_eq!(stop_at(&st, 0.9), None, "progress postpones the clock");
         assert_eq!(stop_at(&st, 0.96), Some(StopCondition::ClockBackstop));
     }
 
-    /// A flip between two failures is not a move the second time round.
+    /// The rounds kept for the judge are the newest since a check passed, a loop each.
     #[test]
-    fn a_failure_that_flips_between_two_is_a_stall() {
+    fn the_rounds_kept_are_the_newest_since_a_check_passed() {
         let mut st = edited_state();
-        st.end_loop(edit(), None);
-        let mut after_red = Vec::new();
-        for key in [1, 2, 1, 2, 1, 2] {
-            st.end_loop(red(key), None);
-            after_red.push(st.since_pass);
-            st.end_loop(edit(), None);
-        }
-        assert_eq!(after_red, [2, 0, 2, 4, 6, 8]);
-        assert_eq!(st.failures.len(), 2);
-        assert_eq!(stop_at(&st, 0.1), Some(StopCondition::Stalled));
-    }
-
-    /// A failure met before a passing check is no move after it, and one the
-    /// turn has not met is; a full set moves nothing; a check whose text could
-    /// not be read has no key.
-    #[test]
-    fn what_counts_as_a_failure_the_turn_has_not_met() {
-        let mut st = edited_state();
-        st.end_loop(red(1), None);
+        st.end_loop(red(), None);
         let mut pass = Commands::default();
         pass.note("proc_run", Some(false));
         st.end_loop(pass, None);
         assert_eq!(counts(&st), (0, 0, 0));
-        st.end_loop(red(1), None);
-        assert_eq!(st.since_pass, 1, "the same failure back is not a move");
-        st.end_loop(red(2), None);
-        assert_eq!(st.since_pass, 0, "another one is");
-        let mut unread = Commands::default();
-        unread.note("proc_run", Some(true));
-        assert_eq!(unread.failure, None);
-        st.end_loop(unread, None);
-        assert_eq!(st.since_pass, 1, "no key, no move");
-        let mut full = edited_state();
-        full.failures = (0..FAILURES_MAX as u64).collect();
-        full.end_loop(red(u64::MAX), None);
-        assert_eq!(full.since_pass, 1, "past the cap nothing is new");
-        assert_eq!(full.failures.len(), FAILURES_MAX);
+        assert!(st.rounds.is_empty(), "a passing check starts them again");
+        st.end_loop(edit(), None);
+        for _ in 0..STUCK_ROUNDS {
+            st.end_loop(red(), None);
+        }
+        assert_eq!(st.rounds.len(), STUCK_ROUNDS);
+        assert!(st.rounds.iter().all(|r| r == &["red"]), "the oldest went");
     }
 
-    /// The calls of the commands that failed are kept, by either name.
+    /// A loop's calls are kept in their order, whatever became of them.
     #[test]
-    fn a_failed_command_is_remembered_by_its_call() {
+    fn a_loops_calls_are_remembered_in_order() {
         let call = |id: &str, tool: &str| ToolUse {
             id: id.into(),
             name: tool.into(),
@@ -1373,6 +1358,6 @@ mod tests {
         c.note_use(&call("c", "fs_read"), Some(true));
         c.note_use(&call("d", "proc.run"), Some(true));
         c.note_use(&call("e", "proc_run"), None);
-        assert_eq!(c.failed_ids, ["a", "d"]);
+        assert_eq!(c.ids, ["a", "b", "c", "d", "e"]);
     }
 }

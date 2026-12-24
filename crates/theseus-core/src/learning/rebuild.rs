@@ -89,6 +89,10 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a task-words state is the operator's message and the task as it stood at that \
              moment, which the record keeps only in the judgment's blob",
         ),
+        Builder::Stuck => Some(
+            "a stuck state is a turn's last rounds with their outputs as they stood at that moment, \
+             which the record keeps only in the judgment's blob",
+        ),
         Builder::SameThing
         | Builder::TwoThings
         | Builder::SameKind

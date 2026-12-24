@@ -36,12 +36,16 @@ pub const WAIT: Duration = Duration::from_millis(1_000);
 pub const POINT: &str = "stop";
 
 /// What the turn reads of `loop.v1`'s verdict at its stop.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct StopVerdict {
     pub judgment: String,
     /// The pack's deciding questions say act (`announced_unfinished`
-    /// act-true), on an answer from the pinned model.
+    /// act-true: work promised and not done), on an answer from the pinned model.
     pub acts: bool,
+    /// The message asks the person again for a yes he gave (`asks_again`), in the act band.
+    pub asks_again: bool,
+    /// It leaves a doubt the turn could settle itself (`open_doubt`), in the act band.
+    pub doubt: bool,
     /// The question that decided, and its p.
     pub by: Option<String>,
     pub p: Option<f64>,
@@ -52,9 +56,12 @@ impl StopVerdict {
     /// judgment the core may act on (`actionable`) can act.
     pub fn of(pack: &Pack, j: &Judgment) -> Self {
         let d = decide(pack, &j.answers);
+        let yes = |q| j.actionable() && j.answer(q).is_some_and(|a| a.band.acts_true());
         Self {
             judgment: j.id.clone(),
             acts: j.actionable() && d.verdict == Verdict::Act,
+            asks_again: yes("asks_again"),
+            doubt: yes("open_doubt"),
             by: d.by,
             p: d.value,
         }

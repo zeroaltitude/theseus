@@ -327,7 +327,7 @@ pub fn candidate_of(p: &JudgeReplayParams) -> anyhow::Result<(Arc<Pack>, String)
             Ok((Arc::new(pack), text.clone()))
         }
         _ => bail!(
-            "name one candidate: an embedded version (`loop.v2`) or a pack file (--pack-file)"
+            "name one candidate: an embedded version (`loop.v3`) or a pack file (--pack-file)"
         ),
     }
 }

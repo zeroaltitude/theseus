@@ -40,7 +40,7 @@ fn row(
 /// that pack reads.
 fn judgments(core: &Core, n: usize, days: u64, now: u64) {
     const PACKS: [&str; 5] = [
-        "loop.v2",
+        "loop.v3",
         "security.v1",
         "security.v3",
         "classify.v1",
@@ -136,7 +136,7 @@ async fn judge_list_pages_from_the_newest_and_answers_as_the_scan_did() {
         (
             "together",
             with(&|p| {
-                p.pack = Some("loop.v2".into());
+                p.pack = Some("loop.v3".into());
                 p.session_id = Some("ses_wren".into());
                 p.since = Some(now - 10 * DAY);
                 p.limit = Some(20);

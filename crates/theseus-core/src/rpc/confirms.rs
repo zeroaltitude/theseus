@@ -1281,7 +1281,7 @@ pub(crate) enum Act<'a> {
     Revoke { name: &'a str },
     /// One of the owner's runs over the learning ledger (M5 25d): a replay,
     /// an audit, or a backfill. Each spends money, and a backfill sends his
-    /// history to Jev. `what` names it: `replay of loop.v2`.
+    /// history to Jev. `what` names it: `replay of loop.v3`.
     JudgeRun { method: &'static str, what: &'a str },
     /// A move on the ladder (M5 26a, `pack.promote`, `pack.rollback`): a
     /// job's process that could roll a pack back could silence security's

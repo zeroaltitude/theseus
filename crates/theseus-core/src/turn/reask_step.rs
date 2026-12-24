@@ -7,16 +7,16 @@
 //! check acts on its own turns and on the conversation that opened it. Its
 //! driver keeps the work moving and picks it up after a stall, a failure or a
 //! restart, which is what 18 of the replay's 25 re-asks asked to be allowed to
-//! do (`initiative/reask.rs` has the numbers). A pursuit that waits on the
+//! do. A pursuit that waits on the
 //! owner holds nothing: its question to him (the driver's, a card of its task,
 //! a budget question) or his pause is the open one, and a reply that relays it
 //! asks nothing again.
 //!
 //! **What it does**, in a place that is not shared, with `[tasks] pursue` on
 //! and the session's nudges not off, under `may_continue`, once a turn, at a
-//! stop with no tool calls, first among the stop's notes: when the stop's own
-//! message (the loop that just answered) puts a question or an offer to the
-//! owner (`initiative::reask`), that message is held. One harness node, [`GUARD_TEXT`], and its `reask.held` row
+//! stop with no tool calls, first among the stop's notes: when the judge says
+//! that the stop's message asks him again for the go-ahead he gave
+//! (`asks_again`, `stop_step`), the message of the loop that just answered is held. One harness node, [`GUARD_TEXT`], and its `reask.held` row
 //! in one frame, and one more model call. The held words leave the turn's
 //! output and its post, and every place that showed them as they streamed is
 //! told the loop's words are now [`WITHDRAWN`] (a second `model.answered` for
@@ -34,8 +34,9 @@
 
 use theseus_kernel::Wake;
 
+use super::stop_step::last_words;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
-use crate::initiative::reask::{asked, Asked};
+use crate::judge::stop::StopVerdict;
 use crate::pursuit::Pursuit;
 
 /// The guard's author on its node.
@@ -93,19 +94,37 @@ fn held_from(output: &str, text: &str) -> Option<usize> {
     })
 }
 
+/// What he said yes to, as the judge reads it: the work, his words, the proposal they answered, and what his yes
+/// left out.
+pub(super) fn agreed(p: &Pursuit) -> String {
+    let mut out = format!("{}\nHis words: {}", p.title, p.yes.quote);
+    for (what, text) in [
+        ("He answered this", &p.yes.proposal),
+        ("Not covered", &p.scope),
+    ] {
+        if let Some(t) = text {
+            out.push_str(&format!("\n{what}: {t}"));
+        }
+    }
+    out
+}
+
 /// What the turn holds of the check, once a turn.
 #[derive(Default)]
 pub(super) struct Held {
+    /// The pursuit that carries his yes at the stop being read, when the check may act there.
+    pub(super) pursuit: Option<Pursuit>,
     /// The guard was sent this turn.
     spent: bool,
     /// The held message, while it stays withdrawn.
     guard: Option<Guarded>,
 }
 
-/// A held message: what asked, its loop, its words and its entries of the
+/// A held message: its end and what the judge said of it, its loop, its words and its entries of the
 /// post, kept to put back if the model passes it on.
 struct Guarded {
-    asked: Asked,
+    asked: String,
+    verdict: StopVerdict,
     loop_index: u32,
     /// Where its words began in the output, the words (the break before them
     /// included), and the loop's own text, as the places were told it.
@@ -145,35 +164,36 @@ impl TurnRunner {
         if t.stop_reason != "no_tool_calls" {
             return Ok(false);
         }
-        if t.reask.spent {
-            Self::reask_answered(t);
-            return Ok(false);
-        }
-        // The words first, which read nothing: most stops ask the owner nothing.
-        let text = t.last.as_ref().map(|r| r.text.as_str()).unwrap_or_default();
-        let Some(a) = asked(text) else {
+        let Some(v) = t.nudge.seen_at(i).filter(|v| v.asks_again).cloned() else {
             return Ok(false);
         };
+        let Some(p) = t.reask.pursuit.take().filter(|_| !t.reask.spent) else {
+            return Ok(false);
+        };
+        let text = t.last.as_ref().map(|r| r.text.as_str()).unwrap_or_default();
         let Some(from) = held_from(&t.output, text) else {
             return Ok(false);
         };
-        if !self.reask_here(t)? {
-            return Ok(false);
-        }
-        let going = crate::pursuit::going_here(t.tc.store, t.tc.session_id)?;
-        let Some(p) = going.first() else {
-            return Ok(false);
-        };
-        for q in &going {
-            if self.pursuit_waits_on_owner(t, q)? {
-                return Ok(false);
-            }
-        }
         if !self.may_continue(t)? {
             return Ok(false);
         }
-        Self::hold_reask(t, a, p, (i, from))?;
+        Self::hold_reask(t, v, &p, (i, from))?;
         Ok(true)
+    }
+
+    /// The pursuit that carries the owner's yes here, when the check may act on this stop: one goes on, none of
+    /// them waits on him, and no message of the turn was held yet.
+    pub(super) fn yes_carried(&self, t: &Turn<'_>) -> Result<Option<Pursuit>> {
+        if t.reask.spent || t.stop_reason != "no_tool_calls" || !self.reask_here(t)? {
+            return Ok(None);
+        }
+        let going = crate::pursuit::going_here(t.tc.store, t.tc.session_id)?;
+        for q in &going {
+            if self.pursuit_waits_on_owner(t, q)? {
+                return Ok(None);
+            }
+        }
+        Ok(going.into_iter().next())
     }
 
     /// Whether the check acts on this turn at all: pursuits on, a place that is
@@ -201,10 +221,17 @@ impl TurnRunner {
     /// The hold: its row and its node in one frame (the row waits for the
     /// node's), the held words out of the output and the post, the places told
     /// they are withdrawn, and the turn goes on.
-    fn hold_reask(t: &mut Turn<'_>, a: Asked, p: &Pursuit, (i, from): (u32, usize)) -> Result<()> {
+    fn hold_reask(
+        t: &mut Turn<'_>,
+        verdict: StopVerdict,
+        p: &Pursuit,
+        (i, from): (u32, usize),
+    ) -> Result<()> {
+        // plain cut: the turn's own output where the asking loop's words began (`held_from`)
+        let asked = last_words(&t.output[from..]);
         t.record(&fact::initiative::ReaskHeld {
-            said: &a.said,
-            form: a.form,
+            said: &asked,
+            judgment: &verdict.judgment,
             loop_index: i,
             pursuit: &p.short(),
             yes_at_ms: p.yes.at_ms,
@@ -218,7 +245,6 @@ impl TurnRunner {
         );
         t.tc.store.append(&[node.record()?])?;
         nudge_step::relayed(t, &node);
-        t.nudge.went_on();
         // plain cut: the turn's own output where the asking loop's words began (`held_from`)
         let words = t.output.split_off(from);
         let said = t.said.iter().filter(|(l, _)| *l == i).cloned().collect();
@@ -231,7 +257,8 @@ impl TurnRunner {
         });
         t.reask.spent = true;
         t.reask.guard = Some(Guarded {
-            asked: a,
+            asked,
+            verdict,
             loop_index: i,
             from,
             closing: t.promise.closing.min(from),
@@ -245,13 +272,14 @@ impl TurnRunner {
         Ok(())
     }
 
-    /// The first stop after the hold, before any other note of it (review
+    /// The first stop after the hold, loop `i`, before any other note of it (review
     /// B1): the model passed the message on (`new`, or no words, and no call
     /// since), so it comes back as it was, in the output, the post and the
     /// places, `reask.passed` says so, and the answer is out of all three;
     /// otherwise the held words stay out.
-    fn reask_answered(t: &mut Turn<'_>) {
-        let Some(g) = t.reask.guard.as_mut().filter(|g| !g.read) else {
+    pub(super) fn reask_answered(t: &mut Turn<'_>, i: u32) {
+        let stopped = t.stop_reason == "no_tool_calls";
+        let Some(g) = t.reask.guard.as_mut().filter(|g| stopped && !g.read) else {
             return;
         };
         g.read = true;
@@ -269,8 +297,10 @@ impl TurnRunner {
         t.said.retain(|(l, _)| *l < g.loop_index);
         t.said.extend(g.said);
         t.promise.closing = g.closing;
+        // The message is the turn's last again, and what the judge said of it stands.
+        t.nudge.seen(i, Some(g.verdict));
         t.record(&fact::initiative::ReaskPassed {
-            said: &g.asked.said,
+            said: &g.asked,
             loop_index: g.loop_index,
         });
         t.record(&fact::initiative::LoopRetold {

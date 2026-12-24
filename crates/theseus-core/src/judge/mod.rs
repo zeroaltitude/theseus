@@ -64,6 +64,7 @@ pub mod sink;
 pub mod small_talk;
 pub mod spend;
 pub mod stop;
+pub mod stuck;
 pub mod task_words;
 #[cfg(test)]
 mod tests_ahead;
@@ -150,6 +151,9 @@ pub const WIRED: &[(&str, PackMode)] = &[
     // What a program call does beyond this machine (issue 98): a steering line, and the groups the owner allows.
     // It lowers nothing by itself; `[judge.packs."call_kind.v1"] rung = "off"` turns both off without a build.
     (call_kind::PACK, PackMode::Live),
+    // Whether a turn whose checks keep failing is getting anywhere (issue 174): it decides from the day it lands,
+    // in the place of a comparison of the failures' words.
+    (stuck::PACK, PackMode::Live),
 ];
 
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
@@ -185,7 +189,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// the root's once it acts ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 29] = [
+pub const ASKED_IN_PLACE: [&str; 30] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -203,6 +207,7 @@ pub const ASKED_IN_PLACE: [&str; 29] = [
     crate::config::UNDO_PACK,
     content::PACK,
     LOOP_PACK,
+    stuck::PACK,
     categorize::PACK,
     people::PACK,
     people::seen::SEEN_PACK,
@@ -225,9 +230,9 @@ pub fn wired_mode(pack: &str) -> PackMode {
         .map_or(PackMode::Shadow, |(_, m)| *m)
 }
 
-/// JUDGE_STOP (§2.4), at `loop_end`: `loop.v2` since issue 46, `loop.v1`
-/// without the four questions nothing read and the three rules nothing fed.
-pub const LOOP_PACK: &str = "loop.v2";
+/// JUDGE_STOP (§2.4), at `loop_end`: `loop.v3` since issue 174, which asks what
+/// three lists of phrases read before: a promise, a re-ask, a doubt.
+pub const LOOP_PACK: &str = "loop.v3";
 
 /// The sink writes its frame at most this long after a judgment lands.
 pub const FLUSH_EVERY: Duration = Duration::from_secs(2);
@@ -832,6 +837,7 @@ impl JudgeService {
                 loops: res.loops,
                 cost_usd: res.cost_usd,
                 tool_calls: res.tool_calls,
+                agreed: None,
             },
             marked,
         );

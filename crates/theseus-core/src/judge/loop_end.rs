@@ -18,6 +18,8 @@ pub struct LoopEnd {
     pub loops: u32,
     pub cost_usd: Option<f64>,
     pub tool_calls: u32,
+    /// Work the person said yes to that is being carried now, in his words (`loop.v3`'s `asks_again`).
+    pub agreed: Option<String>,
 }
 
 impl LoopEnd {
@@ -37,21 +39,25 @@ pub fn class(task: bool, tool_calls: u32) -> &'static str {
     }
 }
 
-/// The input, from the session's nodes, oldest first. The ask is the
-/// newest message the operator wrote (a task's is its brief, its first
-/// message); the calls are this turn's, each with its result's outcome.
-pub fn input(nodes: &[Node], end: &LoopEnd, now_ms: u64) -> LoopInput {
+/// What a turn was asked: the newest message the operator wrote, else the newest message; a task's is its brief,
+/// its first. `nodes` are oldest first.
+pub fn ask_of<'n>(
+    mut nodes: impl DoubleEndedIterator<Item = &'n Node> + Clone,
+    task: bool,
+) -> Option<&'n Node> {
     let user = |n: &&Node| matches!(n.body, Body::UserMessage { .. });
-    let ask = if end.task {
-        nodes.iter().find(user)
-    } else {
-        nodes
-            .iter()
-            .rev()
-            .filter(user)
-            .find(|n| n.origin == Origin::Operator)
-            .or_else(|| nodes.iter().rev().find(user))
-    };
+    if task {
+        return nodes.find(user);
+    }
+    (nodes.clone().rev().filter(user))
+        .find(|n| n.origin == Origin::Operator)
+        .or_else(|| nodes.rev().find(user))
+}
+
+/// The input, from the session's nodes, oldest first. The ask is
+/// [`ask_of`]'s; the calls are this turn's, each with its result's outcome.
+pub fn input(nodes: &[Node], end: &LoopEnd, now_ms: u64) -> LoopInput {
+    let ask = ask_of(nodes.iter(), end.task);
     let ask_text = match ask.map(|n| &n.body) {
         Some(Body::UserMessage { text, .. }) => text.clone(),
         _ => String::new(),
@@ -104,5 +110,6 @@ pub fn input(nodes: &[Node], end: &LoopEnd, now_ms: u64) -> LoopInput {
         loops: end.loops,
         spend_usd: end.cost_usd.unwrap_or(0.0),
         minutes_since_ask,
+        agreed: end.agreed.clone(),
     }
 }

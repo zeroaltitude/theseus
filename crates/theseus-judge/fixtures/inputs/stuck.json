@@ -1,0 +1,29 @@
+{
+  "ask": "Make the tide test pass.",
+  "rounds": [
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:41"
+    },
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:42"
+    },
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:43"
+    },
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:44"
+    },
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:45"
+    },
+    {
+      "did": "fs.edit {\"path\":\"src/lib.rs\"}\nproc.run {\"argv\":[\"cargo\",\"test\"]}",
+      "got": "ok\n[exit code 101]\ntest tide_table ... FAILED\nassertion failed at src/lib.rs:46"
+    }
+  ]
+}

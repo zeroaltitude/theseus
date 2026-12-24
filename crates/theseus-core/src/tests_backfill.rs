@@ -47,7 +47,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     until_judged(&c.store, 2).await;
     turn(c, None, "Count the wrens.").await;
     let live = until_judged(&c.store, 3).await;
-    let pack = theseus_judge::pack::by_name("loop.v2").unwrap();
+    let pack = theseus_judge::pack::by_name("loop.v3").unwrap();
     let events = c.backfill_events(&pack, 0).unwrap();
     assert_eq!(events.len(), 3);
     for (_, row) in &live {
@@ -73,7 +73,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     let out = c
         .judge_backfill(
             JudgeBackfillParams {
-                pack: "loop.v2".into(),
+                pack: "loop.v3".into(),
                 since,
             },
             "cli",
@@ -137,14 +137,14 @@ async fn a_backfill_judges_each_event_once_from_the_owners_terminal() {
     assert_eq!(
         mine.data["id"],
         json!(crate::learning::backfill::event_id(
-            "loop.v2",
+            "loop.v3",
             &a.session_id,
             &a.turn_id
         ))
     );
     // Its holdout time is the event's.
     let scope = crate::learning::read_scope(&c.store, "loop").unwrap();
-    let seen = &scope.judgments["loop.v2"];
+    let seen = &scope.judgments["loop.v3"];
     assert!(seen
         .iter()
         .all(|s| Some(s.at_ms) == s.judgment.context["event_at_ms"].as_u64()));
@@ -177,7 +177,7 @@ async fn a_backfill_is_the_owners_press_and_needs_a_rebuildable_pack() {
         agent: Some("an agent's shell (pid 4242)".into()),
         ..Answerer::from("cli")
     };
-    let e = c.judge_backfill(p("loop.v2"), agents).await.unwrap_err();
+    let e = c.judge_backfill(p("loop.v3"), agents).await.unwrap_err();
     assert!(
         e.downcast_ref::<crate::approval::Refusal>().is_some(),
         "{e:#}"
@@ -226,7 +226,7 @@ async fn a_backfill_is_the_owners_press_and_needs_a_rebuildable_pack() {
     };
     for refused in [
         r2.core
-            .judge_backfill(p("loop.v2"), stranger.clone())
+            .judge_backfill(p("loop.v3"), stranger.clone())
             .await
             .unwrap_err(),
         r2.core

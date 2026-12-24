@@ -5,7 +5,7 @@
  */
 export type JudgeReplayParams = { 
 /**
- * An embedded version the build does not wire, by name (`loop.v2`).
+ * An embedded version the build does not wire, by name (`loop.v3`).
  */
 candidate: string | null, 
 /**

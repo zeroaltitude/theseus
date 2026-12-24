@@ -386,7 +386,7 @@ pub(crate) fn rig_parts(
     }
 }
 
-/// A rig whose judge is the fake `jev`, `loop.v2` alone judging, as the stop
+/// A rig whose judge is the fake `jev`, `loop.v3` alone judging, as the stop
 /// nudge's tests have it; the driver runs when `driven`.
 pub(crate) fn rig_with_jev(script: Script, jev: &FakeJev, driven: bool) -> Rig {
     let base = jev.base();
@@ -682,7 +682,7 @@ async fn a_nudged_turn_is_still_held_at_most_two_calls_past_its_end() {
     assert_eq!(res.harness_lines().len(), 2, "{:?}", res.harness_lines());
 }
 
-/// loop.v2 is shadow here: a stop it judged live below its act band nudges
+/// loop.v3 is shadow here: a stop it judged live below its act band nudges
 /// nothing, the guard holds the turn, the guard's row carries that verdict,
 /// and the turn's last stop, a different one, is judged after the turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1128,7 +1128,7 @@ async fn a_plain_turn_writes_nothing_of_the_rule() {
     assert!(!GUARD_TEXT.contains(SAID));
 }
 
-/// Issue 79, line 1 (2026-12-05 23:54): the turn set its wake, then said "I'll check again at 01:54". loop.v2
+/// Issue 79, line 1 (2026-12-05 23:54): the turn set its wake, then said "I'll check again at 01:54". loop.v3
 /// called that announced work (p 0.9, its act line) and the stop nudge sent the turn on, so the reply went out
 /// twice. A promise the turn already backs is neither nudged nor held, and counts as kept; Jev's view of the stop
 /// is still recorded, after the turn, in shadow.

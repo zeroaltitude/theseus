@@ -70,7 +70,7 @@ fn call() -> Scripted {
         &[(
             "t1",
             WIRE,
-            json!({"classification": "loop.v2", "since": since}),
+            json!({"classification": "loop.v3", "since": since}),
         )],
     )
 }
@@ -121,7 +121,7 @@ async fn the_owners_press_sends_exactly_what_the_card_counted() {
     let p = q.preview.clone().expect("the card says what is sent");
     assert_eq!(p.kind, ConfirmPreview::POST, "a post: no surface cuts it");
     for want in [
-        "loop.v2",
+        "loop.v3",
         "2 recorded turns from 2 sessions",
         "of text in all",
         "Estimated cost:",

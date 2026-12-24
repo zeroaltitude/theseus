@@ -1,10 +1,12 @@
 //! The promise rule (issue 73; theseus-slvl.9 before it): a reply that ends
 //! on a promise of undone work must have something behind it.
 //!
-//! **What is read.** A reply's closing words: what the turn wrote after its
-//! last tool call and after the last harness note it answered (`Held`'s
-//! `closing`, moved by `model_call.rs`), read by `initiative::promise`'s
-//! reader, which is free and deterministic, so the rule holds with Jev down.
+//! **What is read.** The turn's closing words: what it wrote after its last
+//! tool call and after the last harness note it answered (`Held`'s `closing`,
+//! moved by `model_call.rs`). The judge reads them at the stop
+//! (`stop_step`; `announced_unfinished`); until issue 174 a list of phrases
+//! did, wrong about seven times in ten. With no answer of the judge's nothing
+//! is held and no wake is set.
 //!
 //! **What is behind it** (`TurnRunner::behind`): something this turn set
 //! that starts a turn later and is still there, a wake or a watch still
@@ -39,41 +41,31 @@
 //!    what the harness did, and the result's `promised`, the quiet line every
 //!    surface shows under the reply when the harness acted. A turn whose
 //!    reply promises nothing writes nothing here, and no frame of its own.
-//! 4. **The decline** (Phase 1b): the broad reader errs toward asking, about
-//!    seven times in ten on a sentence that promised nothing ("I'll leave the
-//!    branch as it is"). The guard lets the model say so with the one word
-//!    [`NONE`] (or no words): that answer is the harness's business, so it
-//!    goes to no place, leaves the turn's output as it was, and shows no line;
-//!    the turn's `promised` says `declined`, and no `promise.unkept` row is
-//!    written. A guard answered after a tool call is not a decline.
+//! 4. **The decline** (Phase 1b): the model may say its message promised nothing
+//!    with the one word [`NONE`] (or no words): that answer is the harness's
+//!    business, so it goes to no place, leaves the turn's output as it was, and
+//!    shows no line; the turn's `promised` says `declined`, and no
+//!    `promise.unkept` row is written. A guard answered after a tool call is not
+//!    a decline.
 //!
 //! The stop nudge reads the same `behind` (issue 79): a turn whose wake, task,
 //! routine or job already backs what it said is not nudged to say it again.
 //!
-//! `loop.v2`'s `announced_unfinished` is the rule's other signal (the design's
-//! §3.3), and here it is shadow only: the guard's row carries the live verdict
-//! on the same stop when the stop nudge asked for one, and a guarded turn's
-//! last stop is judged after the turn, as a nudged one's is
-//! (`nudge_step::Nudge::judged_last`). Acting on it is Phase 3's.
-//!
 //! A turn that took a wake or a task's report was Theseus speaking first: its
 //! `initiative.spoke` row is what the owner's 👍 or 👎 names.
 
-use serde_json::json;
 use theseus_kernel::{FiredWake, KernelError};
 use theseus_protocol::nudge::{PromiseOutcome, PromiseWake, TurnPromise};
 use theseus_protocol::TurnSubmitResult;
 
 use super::progress_step::PROGRESS_STOP;
+use super::stop_step::{closing_of, last_words};
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
 use crate::commitments::Kind;
-use crate::initiative::promise::{closing_in, Promise};
+use crate::judge::stop::StopVerdict;
 
 /// The guard's author on its node.
 pub const GUARD_AUTHOR: &str = "harness:promise";
-
-/// What found a promise, as its rows and its line name it.
-pub const BY: &str = "closing_words";
 
 /// How far out the harness's wake for an unbacked promise falls: the owner's
 /// 15 minutes (2026-12-04, the design's proposal).
@@ -88,9 +80,9 @@ pub const MAX_RUN: u32 = 2;
 /// is in the row and the line, never in the node.
 pub const GUARD_TEXT: &str = concat!(
     "[The harness: your last message says you will do more, and nothing is set \
-     to do it, so it will not happen. Before this turn ends, start it as a task \
-     (`task_create` with a `brief`), set a wake (`wake_at`), or say plainly that \
-     you have stopped and why. If that message promised nothing (the work it \
+     to do it, so it will not happen. If you can do it now, go on and do it. If \
+     it has to wait, start it as a task (`task_create` with a `brief`) or set a \
+     wake (`wake_at`). Or say plainly that you have stopped and why. If that message promised nothing (the work it \
      names is done, or waits on the person), answer with the one word `none`. ",
     crate::content::not_for_the_person!(),
     "]"
@@ -104,6 +96,27 @@ pub const NONE: &str = "none";
 pub fn declines(answer: &str) -> bool {
     let w = answer.trim_matches(|c: char| !c.is_alphanumeric());
     w.is_empty() || w.eq_ignore_ascii_case(NONE)
+}
+
+/// A promise the judge found in a stop's closing words.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Promise {
+    /// The end of those words, as the reply wrote them ([`last_words`]).
+    said: String,
+    /// The judgment that found it, and its probability.
+    judgment: String,
+    p: f64,
+}
+
+impl Promise {
+    /// What `v` says of the closing words `text`: a promise, or none.
+    fn of(v: Option<&StopVerdict>, text: &str) -> Option<Self> {
+        v.filter(|v| v.acts).map(|v| Self {
+            said: last_words(text),
+            judgment: v.judgment.clone(),
+            p: v.p.unwrap_or_default(),
+        })
+    }
 }
 
 /// What the turn holds of its promise.
@@ -132,6 +145,13 @@ pub(super) struct Held {
 }
 
 impl Held {
+    /// The guard was answered with a decline: words that are the harness's business, which nobody judges.
+    pub(super) fn declined(&self, tool_calls: u32, output: &str) -> bool {
+        self.guard.is_some()
+            && tool_calls == self.guard_calls
+            && declines(closing_of(output, self.closing))
+    }
+
     /// The newest model call's answer was discarded, its words with it: the
     /// closing words begin where they did before that call.
     pub(super) fn rewind(&mut self) {
@@ -162,13 +182,6 @@ impl Held {
     }
 }
 
-/// The closing words of `output`, from `from` (a stale mark reads from the
-/// nearest character before it).
-fn closing_of(output: &str, from: usize) -> &str {
-    // plain cut: the reader's input, never shown or kept; the sentence it quotes is cut by `promise::shown`
-    &output[output.floor_char_boundary(from.min(output.len()))..]
-}
-
 /// What the harness's wake's turn reads: the promise, quoted.
 fn wake_note(said: &str) -> String {
     format!(
@@ -190,10 +203,8 @@ impl TurnRunner {
         if (t.stop_reason != "no_tool_calls" && !progress_stop) || t.promise.fallback.is_some() {
             return Ok(false);
         }
-        let Some(p) = closing_in(
-            closing_of(&t.output, t.promise.closing),
-            t.tc.task.is_none(),
-        ) else {
+        let said = closing_of(&t.output, t.promise.closing);
+        let Some(p) = Promise::of(t.nudge.seen_at(i), said) else {
             return Ok(false);
         };
         if !self.promise_rule_here(t)? || self.behind(t)?.is_some() {
@@ -212,7 +223,7 @@ impl TurnRunner {
     /// shared, on a daemon whose wakes fire (neither one run's nor `--stdio`'s,
     /// a task's turn there too: its place kind is the task's, so the daemon's
     /// own mark decides), and in a session that did not turn its nudges off.
-    fn promise_rule_here(&self, t: &Turn<'_>) -> Result<bool> {
+    pub(super) fn promise_rule_here(&self, t: &Turn<'_>) -> Result<bool> {
         if !self.cfg.initiative.promise_guard
             || t.tc.class == crate::places::PlaceClass::Shared
             || t.tc.outbox.one_shot.follow_ms().is_some()
@@ -269,18 +280,13 @@ impl TurnRunner {
     }
 
     /// The guard: its row and its node in one frame (the row waits for the
-    /// node's), and the turn goes on. `loop.v2`'s live verdict on this stop,
-    /// when the stop nudge asked for one, rides the row in shadow.
+    /// node's), and the turn goes on.
     fn hold(t: &mut Turn<'_>, p: Promise, i: u32) -> Result<()> {
-        let jev = t.nudge.seen_at(i).map(|v| {
-            json!({"judgment": v.judgment, "by": v.by, "p": v.p, "acts": v.acts, "mode": "shadow"})
-        });
         t.record(&fact::initiative::PromiseGuarded {
-            phrase: p.form,
             said: &p.said,
-            by: BY,
+            judgment: &p.judgment,
+            p: p.p,
             loop_index: i,
-            jev,
         });
         let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);
         let node = Node::relayed(
@@ -292,7 +298,6 @@ impl TurnRunner {
         );
         t.tc.store.append(&[node.record()?])?;
         nudge_step::relayed(t, &node);
-        t.nudge.went_on();
         t.promise.guard = Some((p, i));
         t.promise.guard_calls = t.tool_calls;
         t.stop_reason.clear();
@@ -371,10 +376,10 @@ impl TurnRunner {
     /// the turn's end took (`late`) were queued when its stop was judged:
     /// they back it still, since the next turn reads them (issue 73's review, A5).
     fn promise_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult, late: u32) {
-        let now = closing_in(
-            closing_of(&result.output, t.promise.closing),
-            t.tc.task.is_none(),
-        );
+        let last = result.loops.saturating_sub(1);
+        let read = t.nudge.seen_at(last).is_some();
+        let said = closing_of(&result.output, t.promise.closing);
+        let now = Promise::of(t.nudge.seen_at(last), said);
         let guard = t.promise.guard.take();
         let guarded = guard.is_some();
         let fallback = t.promise.fallback.take();
@@ -385,7 +390,7 @@ impl TurnRunner {
         });
         let line = |p: &Promise, i: u32, outcome| TurnPromise {
             said: p.said.clone(),
-            by: BY.into(),
+            by: p.judgment.clone(),
             loop_index: i,
             guarded,
             outcome,
@@ -401,9 +406,8 @@ impl TurnRunner {
                 .ok()
                 .map(|w| (w.wake_id.as_str(), w.due_at_ms));
             t.record(&fact::initiative::PromiseUnkept {
-                phrase: p.form,
                 said: &p.said,
-                by: BY,
+                judgment: &p.judgment,
                 guarded,
                 outcome: if at.is_some() { "wake" } else { "unbacked" },
                 wake: at,
@@ -418,17 +422,14 @@ impl TurnRunner {
         }
         // The promise the rows name: the guard's (the one the person read
         // first), else the closing words'.
-        let Some((p, i)) =
-            guard.or_else(|| now.clone().map(|p| (p, result.loops.saturating_sub(1))))
-        else {
+        let Some((p, i)) = guard.or_else(|| now.clone().map(|p| (p, last))) else {
             return;
         };
         if let Some(kept) = behind {
             t.record(&fact::initiative::PromiseKept {
-                phrase: p.form,
                 scheduled: t.tc.commitments.scheduled(),
                 said: &p.said,
-                by: BY,
+                judgment: &p.judgment,
                 guarded,
             });
             if guarded {
@@ -441,25 +442,26 @@ impl TurnRunner {
         }
         // Told once, the model said its message promised nothing (Phase 1b): no row, no line, no post. Only an
         // answer that ended the turn as answers do declines: a failed or stopped call said nothing.
-        let answered = closing_of(&result.output, t.promise.closing);
         let ended = result.stop_reason == "no_tool_calls";
-        if guarded && ended && t.tool_calls == t.promise.guard_calls && declines(answered) {
+        if guarded && ended && t.tool_calls == t.promise.guard_calls && declines(said) {
             Self::declined(t, result, i);
             result.promised = Some(line(&p, i, PromiseOutcome::Declined));
             return;
         }
         // Unbacked with no wake: told once, the closing words promise nothing
-        // now (it stopped), or the rule did not act where the turn ended.
-        let outcome = match (guarded, now.is_none()) {
+        // now, as the judge read them (it stopped); or nobody read them, or the
+        // rule did not act where the turn ended.
+        let outcome = match (guarded, read && now.is_none()) {
             (true, true) => "stopped",
             _ => "unbacked",
         };
-        let why = (guarded && outcome == "unbacked")
-            .then(|| format!("the turn ended ({})", result.stop_reason));
+        let why = (guarded && outcome == "unbacked").then(|| match ended && !read {
+            true => "the judge gave no answer".to_string(),
+            false => format!("the turn ended ({})", result.stop_reason),
+        });
         t.record(&fact::initiative::PromiseUnkept {
-            phrase: p.form,
             said: &p.said,
-            by: BY,
+            judgment: &p.judgment,
             guarded,
             outcome,
             wake: None,
