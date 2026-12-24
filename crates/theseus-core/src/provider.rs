@@ -907,6 +907,7 @@ mod access;
 pub mod binding;
 mod count;
 mod digest;
+pub mod key;
 pub mod level;
 pub use binding::Binding;
 pub mod one_tool;
