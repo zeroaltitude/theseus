@@ -105,7 +105,8 @@ In the clone: `git config theseus.pushmain never`, and `user.name` and `user.ema
 ## If the root is yours
 
 An install with a checkout and no `[contribute]` section (or a `fork` that is the root) joins its fixes to the root's
-`main` itself, after one card for each. Nothing on this page changes it, and `theseus self setup` says so. A
+`main` itself, after one card for each. Nothing on this page changes it, and `theseus self setup` says so. If the root turns
+out not to be yours to push to, take `repo` out of `[self]` and run the setup: it makes a fork and a clone of its own. A
 `[contribute]` section with neither a `fork` nor `only_report` does not load, so a half-made setup is never taken for
 the root's own.
 

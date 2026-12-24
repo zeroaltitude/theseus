@@ -353,6 +353,28 @@ async fn taking_away_leaves_what_is_not_the_setups_any_more() {
     assert!(y.text().contains("mode = \"off\"") && !y.text().contains("fork"));
 }
 
+/// What a refused push of a project's main tells a person to do: with `repo` out of the settings, the setup makes a fork.
+#[tokio::test]
+async fn a_checkout_taken_out_of_the_settings_leaves_a_whole_setup_to_do() {
+    let y = Yard::new().await;
+    let own = y
+        .text()
+        .replace("mode = \"off\"", "mode = \"act\"\nrepo = \"/yard\"");
+    std::fs::write(&y.config, &own).unwrap();
+    let look = SelfSetupArgs {
+        plan: true,
+        json: true,
+        ..y.args()
+    };
+    let has = |p: Person, name: &str| {
+        let plan: Plan = serde_json::from_str(&p.told).unwrap();
+        plan.steps.iter().any(|s| s.name == name)
+    };
+    assert!(has(y.run(&look, &[]).await.1, "joined"));
+    std::fs::write(&y.config, own.replace("repo = \"/yard\"\n", "")).unwrap();
+    assert!(has(y.run(&look, &[]).await.1, "fork"));
+}
+
 /// The maintainer's install: told what the three questions are there, and nothing is asked or changed.
 #[tokio::test]
 async fn an_install_that_joins_the_root_has_nothing_to_set_up() {

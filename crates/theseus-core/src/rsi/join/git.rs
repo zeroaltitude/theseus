@@ -436,8 +436,8 @@ fn not_yours(said: &str) -> &'static str {
     ];
     match why.iter().any(|w| said.contains(w)) {
         true => {
-            ". If this project is not yours, its fixes go by a fork: `theseus self setup` makes one, and each fix is then \
-             offered to the project as a pull request"
+            ". If this project is not yours to push to: take `repo` out of `[self]` in your settings and run \
+             `theseus self setup`. It makes a fork, and each fix is then offered to the project as a pull request"
         }
         false => "",
     }
