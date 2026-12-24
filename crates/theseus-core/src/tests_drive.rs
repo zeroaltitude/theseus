@@ -207,11 +207,22 @@ async fn what_he_asks_for_is_carried_to_its_end() {
         .iter()
         .find(|c| c.said().contains("is done"))
         .expect("he is told of the end");
+    let post = end.post.as_deref().expect("where he asked for it, too");
+    let post = r.core.kernel.outbox_action(post).unwrap().unwrap();
+    assert!(post.args.to_string().contains("is done"), "{post:?}");
     his(&r, json!({"do": "undo", "id": end.undo()})).await;
     let v = stands(&r, &id);
     assert_eq!((v.stage, v.asks), (Stage::Blocked, true), "{v:?}");
     r.core.drive();
     assert_eq!(runs(&r, &id), 1, "taking an end back starts nothing");
+    // The run's report waits before his next message: the turn is his all the same, and his word is his word.
+    he_says(&r, &s, "and light them again, please").await;
+    let again = || {
+        let all = graph::all(&r.core.store).unwrap();
+        let mut two = all.into_iter().filter(|t| t.session.is_none());
+        two.any(|t| t.id != id && t.title == "Light the buoys" && t.state == TaskState::Done)
+    };
+    until(&r, "the second is done, with no press", again).await;
 }
 
 /// KEY: two tries out of one budget and no third; then the task has failed, says why, and asks once. His word tries again.

@@ -269,12 +269,30 @@ impl Core {
             ..Hand::default()
         };
         let tasks = graph::all(&self.store)?;
-        let out = self
+        let from = tasks.iter().find(|t| t.id == what.0);
+        let from = from.map(|t| t.origin.session.clone()).unwrap_or_default();
+        let mut out = self
             .with_world(home, key, false, |w| acts::settle(w, tasks, what, &hand))
             .map_err(|n| Refused(n.words().to_string()))?;
-        let (records, changes) =
+        // Asked for in his direct messages, its end is told there, with Undo, beside the run's own report.
+        let dm = self.outbox.target(&from);
+        let dm = dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        let told = out.told().filter(|c| dm && !c.lines.is_empty());
+        let post = match told.map(crate::project::asked::undo_body) {
+            Some(body) => Some(self.outbox.stage_to_operator(Some(&from), body)?),
+            None => None,
+        };
+        let (post, staged) = post.unzip();
+        if let Some(post) = &post {
+            out.told_by(&post.correlation_id);
+        }
+        let (mut records, changes) =
             out.frame(&self.session_rec(home), home, &json!({"by": "Theseus"}))?;
+        records.extend(staged.into_iter().flatten());
         self.store.append(&records)?;
+        if let Some(post) = &post {
+            self.outbox.posted(post);
+        }
         Ok(changes)
     }
 

@@ -463,15 +463,14 @@ fn hand(tc: &TurnCtx<'_>, planned: bool, call: &str) -> Result<Hand, String> {
                 .into(),
         );
     }
+    // What a turn begins with is all that came before its first answer: a task's report that waited for him stands before
+    // the message he wrote.
     let opened = || {
-        let nodes = tc.store.session_nodes(tc.session_id).ok()?;
-        let opening = nodes.into_iter().map(|(_, n)| n).find(|n| {
-            n.turn_id.as_deref() == Some(tc.turn_id) && matches!(n.body, Body::UserMessage { .. })
-        })?;
-        Some(
-            opening.origin == Origin::Operator
-                && !crate::content::harness_own(opening.origin, opening.author.as_deref()),
-        )
+        let nodes = tc.store.session_nodes(tc.session_id).unwrap_or_default();
+        (nodes.iter().map(|(_, n)| n))
+            .filter(|n| n.turn_id.as_deref() == Some(tc.turn_id))
+            .take_while(|n| n.loop_index.is_none())
+            .any(|n| n.origin == Origin::Operator && matches!(n.body, Body::UserMessage { .. }))
     };
     // A call that waited and runs in a later turn is not of that turn's words; nor is it his wish alone where the turn has
     // read what others wrote.
@@ -494,7 +493,7 @@ fn hand(tc: &TurnCtx<'_>, planned: bool, call: &str) -> Result<Hand, String> {
             && tc.task.is_none()
             && tc.sink.owner
             && tc.sink.agent.is_none()
-            && opened() == Some(true),
+            && opened(),
     })
 }
 
@@ -601,8 +600,7 @@ pub fn act<'a>(
         if dm && (!nothing || out.told_before) {
             // One message for the turn: a later act of it writes the first again, also when nothing is left to say.
             let body = match nothing {
-                false => json!({"kind": KIND, "text": told.said(), "undo": told.id,
-                                "back": told.undo(), crate::outbox::ANNOUNCE_KEY: false}),
+                false => undo_body(told),
                 true => told_body(told, "Nothing of it is changed any more."),
             };
             let (post, more) =
@@ -652,6 +650,12 @@ pub fn act<'a>(
         ));
     }
     Ok(done)
+}
+
+/// The message that says what was changed, with its Undo.
+pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
+    json!({"kind": KIND, "text": c.said(), "undo": c.id, "back": c.undo(),
+           crate::outbox::ANNOUNCE_KEY: false})
 }
 
 /// The turn's message with nothing in it to take back: `said`, and no button.
