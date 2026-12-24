@@ -152,11 +152,14 @@ async fn a_look_shows_everything_and_changes_nothing() {
     for (id, does) in [
         (
             "key",
-            "GitHub: signed in as sailor (the key can do public_repo)",
+            "signed in to GitHub as sailor (the key can do public_repo)",
         ),
-        ("fork", "Fork: ship/yard into your account, as sailor/yard"),
-        ("clone", "Clone: "),
-        ("proof", "Proof: one build and the short tests"),
+        (
+            "fork",
+            "a fork of ship/yard in your account, as sailor/yard",
+        ),
+        ("clone", "a clone of the shared Theseus in "),
+        ("proof", "a proof: one build and the short tests"),
         ("settings", "contribute.fork = \"sailor/yard\""),
     ] {
         assert!(step(&p, id).does.contains(does), "{id}: {:?}", step(&p, id));

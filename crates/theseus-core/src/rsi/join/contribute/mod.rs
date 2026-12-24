@@ -327,7 +327,13 @@ impl Run<'_> {
     }
 
     /// Send it: the checks, the card or the standing yes, the push and the pull request.
-    async fn send(&mut self, l: &Ladder, c: &mut Change, protected: &str) -> Result<Went> {
+    async fn send(
+        &mut self,
+        l: &Ladder,
+        remote: &str,
+        c: &mut Change,
+        protected: &str,
+    ) -> Result<Went> {
         if l.keep == Choice::No {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
             return Ok(Went::On);
@@ -464,7 +470,6 @@ impl Run<'_> {
     async fn send_card(
         &self,
         l: &Ladder,
-        remote: &str,
         who: &Account,
         c: &Change,
         ask: Ask,
@@ -539,7 +544,6 @@ impl Run<'_> {
     async fn sent(
         &mut self,
         l: &Ladder,
-        remote: &str,
         hub: &Signed,
         c: &mut Change,
         s: &Sending,

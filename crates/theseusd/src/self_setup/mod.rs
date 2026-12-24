@@ -657,13 +657,13 @@ impl<'a> Setup<'a> {
                 Part::Settings,
                 "settings",
                 format!(
-                    "Settings in {config}, the old file kept beside it:\n{}{halts}",
+                    "write these settings in {config}, the old file kept beside it:\n{}{halts}",
                     lines.join("\n")
                 ),
             );
             return;
         }
-        f.done("settings", format!("settings in {config}"));
+        f.done("settings", format!("the settings are in {config}"));
         f.steps.extend(self.service().map(Seen::from));
         let b = &self.cfg.self_improve.budget;
         if f.switch == steps::Switch::Released {
@@ -678,7 +678,7 @@ impl<'a> Setup<'a> {
         f.steps.push(
             yours(
                 "start",
-                "Starting self-improvement, which costs money",
+                "start self-improvement, which costs money",
                 say,
                 Some("theseus self resume"),
                 "`theseus self log` no longer says it is halted",
@@ -733,7 +733,7 @@ impl<'a> Setup<'a> {
                     Part::Fork,
                     "fork",
                     format!(
-                        "Fork: {} into your account, once the key is there",
+                        "a fork of {} in your account, once the key is there",
                         self.root
                     ),
                 );
@@ -769,7 +769,7 @@ impl<'a> Setup<'a> {
         };
         f.done(
             "key",
-            format!("GitHub: signed in as {}{}", who.login, kind_of(&who)),
+            format!("signed in to GitHub as {}{}", who.login, kind_of(&who)),
         );
         f.key = Some((reference, key));
         if !only_report {
@@ -789,7 +789,7 @@ impl<'a> Setup<'a> {
         );
         yours(
             "key",
-            "GitHub: no key yet. It takes a GitHub account, and a page that makes the key",
+            "no GitHub key yet. It takes a GitHub account, and a page that makes the key",
             say,
             Some("theseus self setup"),
             PLAN_AGAIN,
@@ -815,12 +815,12 @@ impl<'a> Setup<'a> {
             Ok(None) => f.part(
                 Part::Fork,
                 "fork",
-                format!("Fork: {} into your account, as {slug}", self.root),
+                format!("a fork of {} in your account, as {slug}", self.root),
             ),
             Ok(Some(r))
                 if (r.parent.as_deref()).is_some_and(|p| p.eq_ignore_ascii_case(&self.root)) =>
             {
-                f.done("fork", format!("fork: {}", r.full_name));
+                f.done("fork", format!("your fork is {}", r.full_name));
             }
             Ok(Some(r)) => f.in_the_way(
                 "fork",
@@ -838,12 +838,12 @@ impl<'a> Setup<'a> {
         let cloned = self.cloned();
         let empty = std::fs::read_dir(&self.dir).map_or(true, |mut d| d.next().is_none());
         match (cloned, empty) {
-            (true, _) => f.done("clone", format!("clone: {}", self.dir.display())),
+            (true, _) => f.done("clone", format!("the clone is in {}", self.dir.display())),
             (false, true) => f.part(
                 Part::Clone,
                 "clone",
                 format!(
-                    "Clone: {} (about 0.3 GB; builds beside it need about {DISK_GB} GB)",
+                    "a clone of the shared Theseus in {} (about 0.3 GB; builds beside it need about {DISK_GB} GB)",
                     self.dir.display()
                 ),
             ),
@@ -863,7 +863,7 @@ impl<'a> Setup<'a> {
                 Part::Rust,
                 "rust",
                 format!(
-                    "Rust {}: {}\n(rustup from static.rust-lang.org, checked against its published sum; the tools from \
+                    "Rust {}, of which is missing: {}\n(rustup from static.rust-lang.org, checked against its published sum; the tools from \
                      crates.io)",
                     channel(),
                     lacks.join(", ")
@@ -878,7 +878,7 @@ impl<'a> Setup<'a> {
             Some(p) => f.done(
                 "proof",
                 format!(
-                    "proof: built in {}, {} tests passed",
+                    "proved: built in {}, {} tests passed",
                     minutes(p.secs),
                     p.tests
                 ),
@@ -886,7 +886,7 @@ impl<'a> Setup<'a> {
             None => f.part(
                 Part::Proof,
                 "proof",
-                "Proof: one build and the short tests, with nothing changed. It calls no model",
+                "a proof: one build and the short tests, with nothing changed. It calls no model",
             ),
         }
     }
