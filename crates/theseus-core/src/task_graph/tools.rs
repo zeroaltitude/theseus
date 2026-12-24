@@ -1397,6 +1397,12 @@ pub fn create_item<'a>(
         rec.id,
         super::line(&rec)
     );
+    if rec.parent.is_none() {
+        done.text.push_str(
+            "\nIt is a step of this conversation's own, for you to do here. One that is for later, or for them, is \
+             nobody's yet: say whose with task_update, `owner`.",
+        );
+    }
     done.meta = json!({"task": rec.id, "version": rec.version, "opened": true});
     Ok(done)
 }

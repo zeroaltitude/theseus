@@ -43,11 +43,12 @@ What is not here cannot happen: the one place that changes what the owner plans 
 | Blocked, With you, Scheduled, In progress | Ready | “Have Theseus do it”, or his answer | his, or Theseus's for him, with Undo |
 | Blocked, Scheduled | Ready | what it waited for is done, or its time has come | Theseus's engine: he is told of an end |
 | Ready | In progress | a place is free | nobody's: it happens |
+| Blocked | With you, Scheduled | what it waited for is done, and it is his, or has a date | nobody's: it happens |
+| Blocked, With you, Scheduled, Ready | In progress | a conversation takes it and holds it | Theseus's |
 | Ready | Blocked | it must ask first after all | Theseus's engine: he is told of an end |
 | In progress | Ready, Scheduled, Blocked | its run waits its turn again, sleeps until a time, or asks; or the conversation left the step | nobody's: it happens |
 | Blocked, Scheduled | In progress | its run goes on: he answered, or the time has come | nobody's: it happens |
-| In progress | Done, Blocked | its run closes it with what shows it, or names what is missing | Theseus's |
-| In progress, Ready, Blocked | Ready, Blocked, Failed | its run ended without it: tried again, asked about, or failed when no try is left | Theseus's engine: he is told of an end |
+| In progress | Done, Ready, Blocked, Failed | its run ended: done, with what shows it; tried again; asked about; or failed, when no try is left | Theseus's engine: he is told of an end |
 | Scheduled | With you, Blocked | its time has come: he is reminded, and asked where nobody said whose it is | nobody's: it happens |
 | In progress, Ready, Blocked, Scheduled, With you | With you, Scheduled, Blocked | “I'll do it”; it is given a date; it waits for another now; it is edited or moved | his, or Theseus's for him, with Undo |
 | In progress, Ready, Blocked, Scheduled, With you | Paused | he pauses it | his alone |
@@ -77,7 +78,6 @@ stateDiagram-v2
     Wontdo: Won't do
   }
   Blocked --> Done
-  Blocked --> Failed
   Blocked --> Inprogress
   Blocked --> Paused
   Blocked --> Ready
@@ -112,7 +112,6 @@ stateDiagram-v2
   Paused --> Wontdo
   Ready --> Blocked
   Ready --> Done
-  Ready --> Failed
   Ready --> Inprogress
   Ready --> Paused
   Ready --> Scheduled
@@ -127,6 +126,7 @@ stateDiagram-v2
   Scheduled --> Wontdo
   Withyou --> Blocked
   Withyou --> Done
+  Withyou --> Inprogress
   Withyou --> Paused
   Withyou --> Ready
   Withyou --> Scheduled

@@ -633,6 +633,12 @@ pub fn act<'a>(
         false => format!("{}{how} [{}]", out.said, ids.join(", ")),
     };
     let made = out.changed.first().map(|(_, t, _)| t);
+    if let Some(PlanAct::Add { owner: Some(o), .. }) = acts.first() {
+        done.text.push_str(match ToDo::named(o) {
+            Some(ToDo::Theseus) => " A run of its own does it when its time comes, and they are told what came of it: set no wake for it.",
+            _ => " With a date, they are reminded of it then: set no wake for it.",
+        });
+    }
     let review = (review.filter(|r| super::review::asked(r))).zip(ext);
     if let (Some((schedule, (book, cfg))), Some(p)) = (review, made) {
         let new = super::review::request(cfg, (&p.id, &p.title), schedule, None);

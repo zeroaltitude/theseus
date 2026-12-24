@@ -41,7 +41,8 @@ fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
             }
             let id = told_id(&first);
             let close = |outcome: &str, note: &str| {
-                let shown = json!([{"identity": "seen", "note": note}]);
+                let one = json!({"identity": "seen", "note": note});
+                let shown = json!([one, one]);
                 let close = json!({"id": id, "version": 1, "outcome": outcome, "evidence": shown});
                 Scripted::tools("", &[("t_close", "task_close", close)])
             };
@@ -404,13 +405,20 @@ async fn what_it_waited_for_makes_it_ready() {
     .await;
     // Dead: it is asked, and never waited for in vain.
     let bell = written(&r, "Bell").await.id;
-    let bell_waits = json!({"do": "edit", "id": bell, "patch": {"waits_for": [buoy]}});
+    let rope = written(&r, "Rope").await.id;
+    let bell_waits = json!({"do": "edit", "id": bell, "patch": {"waits_for": [buoy, rope]}});
     his(&r, bell_waits).await;
     his(&r, json!({"do": "start", "ids": [bell]})).await;
-    his(&r, json!({"do": "drop", "ids": [buoy]})).await;
-    let v = stands(&r, &bell);
-    assert_eq!(v.line, "Blocked: “Buoy” won't be done. Go on without it?");
-    assert!(v.asks);
+    his(&r, json!({"do": "drop", "ids": [buoy, rope]})).await;
+    // One answer lets go of the one it was asked about, and of no other; without a name, of none.
+    for (without, title) in [(None, "Buoy"), (Some(&buoy), "Buoy"), (Some(&rope), "Rope")] {
+        let v = stands(&r, &bell);
+        let line = format!("Blocked: “{title}” won't be done. Go on without it?");
+        assert_eq!((v.line, v.asks, runs(&r, &bell)), (line, true, 0));
+        let press = json!({"do": "start", "ids": [bell], "without": without});
+        his(&r, press).await;
+    }
+    until(&r, "the bell", || task(&r, &bell).state == TaskState::Done).await;
     // A date: nothing before it, and a run once it has come, also where the daemon was down then.
     let horn = written(&r, "Horn").await.id;
     his(
@@ -577,6 +585,13 @@ async fn what_was_agreed_is_what_runs() {
         assert!(act(&r, a.clone()).await.is_err(), "{a}");
     }
     assert_eq!(task(&r, &t.id).owner, "theseus");
+    // A run that is not its own is held where it is shown, and by no press on the task.
+    let own = doing::get(&r.core.store, &t.id).unwrap().unwrap();
+    keep(&r, &t.id, |d| d.run = None);
+    assert_eq!(stands(&r, &t.id).offers, []);
+    let said = act(&r, json!({"do": "pause", "ids": [t.id]})).await;
+    assert!(said.unwrap_err().contains("pause or stop that run itself"));
+    keep(&r, &t.id, |d| *d = own);
     // A hold on its run, from wherever, is a pause of the task, and so is its end.
     let run = doing::get(&r.core.store, &t.id)
         .unwrap()
@@ -600,6 +615,39 @@ async fn what_was_agreed_is_what_runs() {
         );
     }
     r.model.gate.add_permits(100);
+}
+
+/// KEY: more than a task gets anyway is the figure he named, in the words of this turn; he is told of it beside whose it is.
+/// And what is shown twice shows one line of what done means.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_larger_budget_is_his_to_name() {
+    let asks = json!({"title": "Dredge", "owner": "theseus", "due": "in 3d", "budget_usd": 40,
+                      "acceptance": ["it is deep", "it is wide"]});
+    let r = carrying(true, asks, says("done"));
+    let find = || {
+        let all = graph::all(&r.core.store).unwrap();
+        all.into_iter().find(|t| t.title == "Dredge")
+    };
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "dredge the harbour").await;
+    assert!(find().is_none(), "no figure of his, no task at that price");
+    he_says(&r, &s, "dredge the harbour, for $40 at most").await;
+    let id = find().expect("written down").id;
+    let told = news(&r).join(" ");
+    assert!(
+        told.contains("and Theseus's to do on ") && told.contains(", with a budget of $40"),
+        "{told}"
+    );
+    his(
+        &r,
+        json!({"do": "edit", "id": id, "patch": {"due": "none"}}),
+    )
+    .await;
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    until(&r, "it asks", || {
+        stands(&r, &id).line == "Theseus is back: is it done?"
+    })
+    .await;
 }
 
 /// A step a conversation left is paused, given away and taken by one press each; and what the run of a task writes or starts is

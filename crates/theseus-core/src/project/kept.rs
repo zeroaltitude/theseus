@@ -293,11 +293,21 @@ impl Undoing {
     }
 
     /// What he is told of it: what each task has become since the turn began, the same thing of several in one line.
-    pub(super) fn lines(&self, place: &dyn Fn(Option<&str>) -> String) -> Vec<PlanLine> {
+    /// `more`: what is said beside whose a task is now, of the task as it is.
+    pub(super) fn lines(
+        &self,
+        place: &dyn Fn(Option<&str>) -> String,
+        more: &dyn Fn(&str, bool) -> String,
+    ) -> Vec<PlanLine> {
         let mut out: Vec<PlanLine> = Vec::new();
         for e in &self.entries {
             let (what, title) = match &e.before {
-                Some(b) => (b.became(&e.after, e.kind, place), &b.title),
+                Some(b) => {
+                    let given = b.owner != e.after.owner && !e.after.state.is_closed();
+                    let more = given.then(|| more(&e.id, false)).unwrap_or_default();
+                    let what = b.became(&e.after, e.kind, place);
+                    (what.map(|w| w + &more), &b.title)
+                }
                 None if e.after.state == TaskState::Abandoned => (None, &e.after.title),
                 None => {
                     let what = match e.kind {
@@ -311,7 +321,9 @@ impl Undoing {
                         }
                     };
                     let what = match e.after.whose() {
-                        Some(whose) if e.kind.is_item() => format!("{what}, and {whose}"),
+                        Some(whose) if e.kind.is_item() && !e.after.state.is_closed() => {
+                            format!("{what}, and {whose}{}", more(&e.id, true))
+                        }
                         _ => what,
                     };
                     // Made and finished in the one turn.

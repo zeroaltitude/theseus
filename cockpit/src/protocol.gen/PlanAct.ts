@@ -11,7 +11,11 @@ export type PlanAct = { "do": "new", title: string, objective?: string, acceptan
 /**
  * Whose it is to do: `owner` or `theseus`; left out, he is asked.
  */
-owner?: string, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
+owner?: string, 
+/**
+ * The budget of one that is Theseus's, in dollars, for all its tries.
+ */
+budget_usd?: number, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
 /**
  * What shows it, in a line.
  */
@@ -27,7 +31,11 @@ budget_usd?: number,
 /**
  * A line of his to go with it: the answer to what it needed.
  */
-say?: string, } | { "do": "pause", ids: Array<string>, } | { "do": "resume", ids: Array<string>, } | { "do": "move", ids: Array<string>, 
+say?: string, 
+/**
+ * The task it waited for in vain, which he was asked about: it goes on without that one, and no other.
+ */
+without?: string, } | { "do": "pause", ids: Array<string>, } | { "do": "resume", ids: Array<string>, } | { "do": "move", ids: Array<string>, 
 /**
  * A project, a milestone, a task, or `inbox`.
  */

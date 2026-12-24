@@ -1694,19 +1694,26 @@ impl Desk<'_> {
     }
 
     fn said_of(&self, u: &Undoing) -> Vec<wire::PlanLine> {
-        let mut lines = u.lines(&|p| self.place_words(p));
-        // What is Theseus's to do may cost, and says how much.
-        for l in lines
-            .iter_mut()
-            .filter(|l| l.what.contains(super::kept::THESEUS_DOES))
-        {
-            let kept = l.ids.first().and_then(|id| self.kept(id).ok());
+        // Theseus's may cost, and says how much; a new one with a date says what comes then.
+        let more = |id: &str, new: bool| {
+            let Ok(t) = self.get(id) else {
+                return String::new();
+            };
+            let whose = ToDo::of(&t.owner);
+            let due = t.due_at_ms.filter(|_| new);
+            let due = due.map(|d| super::stage::at(d, self.w.now_ms));
+            let mut out = match (whose, due) {
+                (ToDo::Unsaid, _) | (_, None) => String::new(),
+                (ToDo::Theseus, Some(d)) => format!(" on {d}"),
+                (ToDo::His, Some(d)) => format!(", with a reminder on {d}"),
+            };
+            let kept = self.kept(id).ok().filter(|_| whose == ToDo::Theseus);
             if let Some(b) = kept.and_then(|d| d.budget_micros) {
-                l.what
-                    .push_str(&format!(", with a budget of {}", theseus_kernel::usd(b)));
+                out.push_str(&format!(", with a budget of {}", theseus_kernel::usd(b)));
             }
-        }
-        lines
+            out
+        };
+        u.lines(&|p| self.place_words(p), &more)
     }
 
     /// Each record that changed, at its next version, and what its row says.
@@ -1819,7 +1826,7 @@ impl Desk<'_> {
         // What a run left that ended nothing is in the task's history, and is no act he takes back.
         if acts.is_empty()
             && !now
-                .lines(&|_| String::new())
+                .lines(&|_| String::new(), &|_, _| String::new())
                 .iter()
                 .any(|l| !l.what.is_empty())
         {

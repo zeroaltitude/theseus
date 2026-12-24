@@ -23,6 +23,10 @@ unsaid?: boolean,
  */
 run?: string, 
 /**
+ * What it waits for in vain, by its id: to have Theseus do it is to go on without that one.
+ */
+without?: string, 
+/**
  * The first buttons.
  */
 offers?: Array<StageOffer>, };
