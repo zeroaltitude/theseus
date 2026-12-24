@@ -46,6 +46,12 @@ fn held(p: &Place, main: &str, c: &Change) -> Result<bool> {
     Ok(false)
 }
 
+/// Whether the root's main of now holds `c`: no build is without it then.
+pub fn root_holds(p: &Place, remote: &str, c: &Change) -> Result<bool> {
+    git::fetch(p, remote)?;
+    held(p, &git::main_of(p, remote)?, c)
+}
+
 /// The root's main of now with `used`, then `new` when one is to join them.
 pub fn make(
     p: &Place,

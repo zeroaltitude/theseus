@@ -563,6 +563,14 @@ async fn used_here_is_the_root_with_every_change_in_use() {
         !said.contains("revert") && !said.contains("in use here"),
         "{said}"
     );
+    let row = p.r.rows("self.installed").last().unwrap().clone();
+    assert!(
+        row["undo"].is_null()
+            && row["what"]
+                .as_str()
+                .unwrap()
+                .contains("without self branch")
+    );
 }
 
 /// A build that nothing took is made again, twice at most, and then said.
@@ -661,6 +669,26 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
         [PullState::Accepted(taken.clone()), PullState::Declined]
     );
     assert!(p.told().contains("Your fix is in the shared Theseus"));
+    // Nothing takes out what the shared one holds: that is said, and not claimed.
+    let head = p.book().changes[0].head.clone();
+    Book::update(&core.store, |b| {
+        b.of(&head).unwrap().used = Some("abcdef0123456789".into());
+    })
+    .unwrap();
+    let what = SelfRevertParams {
+        merge: "abcdef0123456789".into(),
+        ..Default::default()
+    };
+    let seams = crate::rsi::revert::Seams {
+        installer: p.r.seams().installer,
+        ..Default::default()
+    };
+    let e = core
+        .self_revert(&what, &owner_in_dm(), &seams)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("every build has it"), "{e:#}");
+    assert!(!p.book().changes[0].out);
     p.answer("keep", false);
     core.contribute_follow(later + 1).await.unwrap();
     assert!(p.book().changes[1].out);
@@ -1016,7 +1044,7 @@ async fn a_word_written_into_the_loops_conversation_is_the_persons_own() {
     let (brief, his) = (says("the loop's brief"), says("the lamp my aunt sold"));
     let mut records = vec![brief.record().unwrap(), his.record().unwrap()];
     let mark = crate::exchange::OwnerMark {
-        node: his.id.clone(),
+        node: his.id,
         ..crate::view_gate::test_mark(&core.runner, &s, true)
     };
     records.push(crate::exchange::mark_record(&mark).unwrap());

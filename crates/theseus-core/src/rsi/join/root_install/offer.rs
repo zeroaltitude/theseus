@@ -345,7 +345,7 @@ pub(super) fn question_text(go: &Go, way: Way, old_dir: &str) -> String {
         ),
         Way::Without => (
             "Install the build with a fix taken out",
-            "in no shared main: it is this Theseus's own",
+            "what you asked for: this Theseus without that fix",
         ),
     };
     format!(

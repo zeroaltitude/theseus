@@ -395,6 +395,7 @@ impl Core {
             binaries: BINARIES.iter().map(|b| (*b).to_string()).collect(),
             version: crate::VERSION.into(),
             branch: branch.clone(),
+            way: Way::of(j),
         };
         let text = notice(j, review, commit);
         let (post, mut frame) = self

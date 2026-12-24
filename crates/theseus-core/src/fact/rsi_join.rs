@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use theseus_protocol::LedgerKind;
 use theseus_protocol::NarrativePart::Approval;
 
+use super::rsi_install::Way;
 use super::{Fact, Say};
 
 /// An independent review's verdict on a branch at its head.
@@ -120,18 +121,22 @@ pub struct SelfInstalled {
     pub binaries: Vec<String>,
     pub version: String,
     pub branch: String,
+    /// What the build is: one a fix was taken out of has no way back of its own.
+    pub way: Way,
 }
 
 impl Fact for SelfInstalled {
     const KIND: Option<LedgerKind> = Some(LedgerKind::SelfInstalled);
 
     fn row(&self) -> Value {
+        let out = self.way == Way::Without;
+        let of = if out { "without" } else { "from" };
         json!({"merge": self.merge, "binaries": self.binaries, "version": self.version,
                "branch": self.branch,
-               "what": format!("installed {} ({}), from self branch {}", short(&self.merge),
+               "what": format!("installed {} ({}), {of} self branch {}", short(&self.merge),
                    self.version, self.branch),
                "why": null, "numbers": {"binaries": self.binaries.len()},
-               "undo": format!("theseus self revert {}", self.merge)})
+               "undo": (!out).then(|| format!("theseus self revert {}", self.merge))})
     }
 }
 

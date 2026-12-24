@@ -1289,6 +1289,18 @@ impl Core {
         )
         .await?
         .map_err(anyhow::Error::msg)?;
+        let (p, r, one) = (place.clone(), super::remote_of(&self.cfg), c.clone());
+        if matches!(
+            blocking(move || line::root_holds(&p, &r, &one)).await,
+            Ok(true)
+        ) {
+            let _ = held.release("the root's main holds it");
+            anyhow::bail!(
+                "the shared Theseus holds \"{}\" by now, so every build has it: there is no copy of your own left to take \
+                 out, and nothing was changed",
+                c.title
+            );
+        }
         // His word stands from here, whatever the build then says: two that are in each other's way go one after the other.
         Book::update(&self.store, |b| {
             if let Some(o) = b.of(&c.head) {
