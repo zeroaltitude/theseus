@@ -979,3 +979,26 @@ async fn a_report_that_was_cut_is_not_sent_twice() {
     );
     assert!(p.book().reports[0].step.settled());
 }
+
+/// What came with a message is the person's own as much as the message: its text is in what a change is held against.
+#[tokio::test]
+async fn a_text_that_came_with_a_message_is_the_persons_own_too() {
+    let p = port(|_| {}).await;
+    let text = "two adults to the island on the ninth of May".to_string();
+    let said = crate::node::Body::UserMessage {
+        text: "see this".into(),
+        attachments: vec![crate::node::Attachment {
+            name: "list.txt".into(),
+            media_type: "text/plain".into(),
+            size: 44,
+            content: crate::node::AttachmentContent::Text { text, cut: false },
+        }],
+        parts: vec![],
+    };
+    let n = crate::node::Node::harness_body("msg", "ses_x", "a person", said);
+    let all = p.r.core.said_in(&n).unwrap().join(" ");
+    assert!(
+        all.contains("see this") && all.contains("on the ninth of May"),
+        "{all}"
+    );
+}

@@ -10,7 +10,7 @@ pub const MEMORY_GB: u64 = 12;
 /// the install's.
 pub const DISK_GB: u64 = 60;
 /// What a first build took on the machine it was measured on, in minutes, and how many cores that had.
-const MEASURED: (u64, u64) = (6, 32);
+const MEASURED: (u64, u64) = (4, 32);
 
 /// The machine, as the setup shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,7 +177,7 @@ mod tests {
         };
         assert!(!m(12, 60).small());
         assert!(m(11, 600).small() && m(64, 59).small());
-        assert_eq!(m(12, 60).minutes(), 24);
+        assert_eq!(m(12, 60).minutes(), 16);
     }
 
     #[test]

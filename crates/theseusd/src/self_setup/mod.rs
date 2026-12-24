@@ -408,10 +408,30 @@ fn too_small(at: &Machine) -> String {
 /// The plan at a terminal, one step a line: a person is not told how an agent would go on.
 fn words(plan: &Plan) -> String {
     let line = |s: &Step| {
-        let does = s.does.replace('\n', "\n         ");
+        let does = wrapped(&s.does, 9);
         format!("  {:<6} {does}", s.state.words())
     };
     plan.steps.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// `text` in lines of a terminal's width, each after the first set in by `by`.
+fn wrapped(text: &str, by: usize) -> String {
+    const WIDE: usize = 110;
+    let (mut out, mut at) = (String::new(), 0);
+    for w in text.split(' ') {
+        let n = w.chars().count();
+        if at > 0 && at + 1 + n > WIDE {
+            out.push('\n');
+            out.push_str(&" ".repeat(by));
+            at = 0;
+        } else if at > 0 {
+            out.push(' ');
+            at += 1;
+        }
+        out.push_str(w);
+        at += n;
+    }
+    out
 }
 
 /// `--plan`: the plan, and nothing else done.
@@ -508,6 +528,11 @@ impl<'a> Setup<'a> {
             .dir
             .clone()
             .or_else(|| made.clone.clone())
+            // One that was set up by hand is the one it goes on with.
+            .or_else(|| {
+                let repo = cfg.self_improve.repo.as_deref()?;
+                (!cfg.contribute.is_default()).then(|| theseus_core::config::expand(repo))
+            })
             .unwrap_or_else(|| state.join("self").join("source"));
         let dir = match dir.is_absolute() {
             true => dir,
@@ -550,8 +575,8 @@ impl<'a> Setup<'a> {
         f.done(
             "joined",
             format!(
-                "This install joins its fixes to the root itself (it has a checkout, and no fork is named).\nkeep it on \
-                 GitHub: goes with the join\nuse it here: [self] install = {install}\npropose it: joined to main, after \
+                "This install joins its fixes to the root itself (it has a checkout, and no fork is named): keep it on \
+                 GitHub: goes with the join; use it here: [self] install = {install}; propose it: joined to main, after \
                  your one card"
             ),
         );
@@ -650,15 +675,15 @@ impl<'a> Setup<'a> {
                 lines.push("the key's reference and the fork, once the key is there".into());
             }
             let halts = match f.switch == steps::Switch::Released {
-                true => "\nthe switch was released before, so it is halted first: nothing starts until you say so",
+                true => "; the switch was released before, so it is halted first, and nothing starts until you say so",
                 false => "",
             };
             f.part(
                 Part::Settings,
                 "settings",
                 format!(
-                    "write these settings in {config}, the old file kept beside it:\n{}{halts}",
-                    lines.join("\n")
+                    "write these settings in {config}, the old file kept beside it: {}{halts}",
+                    lines.join("; ")
                 ),
             );
             return;
@@ -863,7 +888,7 @@ impl<'a> Setup<'a> {
                 Part::Rust,
                 "rust",
                 format!(
-                    "Rust {}, of which is missing: {}\n(rustup from static.rust-lang.org, checked against its published sum; the tools from \
+                    "Rust {}, of which is missing: {} (rustup from static.rust-lang.org, checked against its published sum; the tools from \
                      crates.io)",
                     channel(),
                     lacks.join(", ")

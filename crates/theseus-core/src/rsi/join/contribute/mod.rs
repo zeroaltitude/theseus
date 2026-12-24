@@ -1013,10 +1013,19 @@ impl Core {
                 continue;
             }
             for (_, n) in self.store.session_nodes_once(&s)? {
-                k.words.extend(self.said_in(&n.body)?);
+                k.words.extend(self.said_in(&n)?);
             }
         }
         Ok(k)
+    }
+
+    /// Whether the administrator's helper has its card out for `commit`: the card itself, not what was written of it, since
+    /// a stop between the two leaves one without the other.
+    fn helper_asks(&self, commit: &str) -> Result<bool> {
+        Ok((self.kernel.pending_confirms()?.iter()).any(|a| {
+            a.tool == super::root_install::ACK
+                && (a.proposal.as_ref()).is_some_and(|p| p.args["merge"] == commit)
+        }))
     }
 
     /// Whether the build `c` was handed on with has come to its end, and to which: it runs, the owner declined it at the
@@ -1038,11 +1047,7 @@ impl Core {
             rows.iter().rev().find(mine)
         };
         let helper = of("self.root_install").and_then(|r| r.data["step"].as_str());
-        // The helper's card itself, not what was written of it: a stop between the two leaves one without the other.
-        let waits = (self.kernel.pending_confirms()?.iter()).any(|a| {
-            a.tool == super::root_install::ACK
-                && (a.proposal.as_ref()).is_some_and(|p| p.args["merge"] == built.as_str())
-        });
+        let waits = self.helper_asks(&built)?;
         if self.runs_commit().as_deref() == Some(built.as_str()) {
             c.here = Step::Done;
         } else if waits || self.install_blocked().is_some() {
@@ -1245,6 +1250,16 @@ impl Core {
         if c.out && (runs.is_none() || c.used != runs) {
             return Ok(answer(false, String::new()));
         }
+        // One was made, and what installs it has it: it is that one's turn, not another's.
+        let rows = super::rows_of(&self.store, &["self.contributed"])?.unwrap_or_default();
+        let made = (rows.iter().rev())
+            .find(|r| r.data["numbers"]["without"] == c.head.as_str())
+            .and_then(|r| r.data["merge"].as_str());
+        if let Some(made) = made.filter(|_| c.out) {
+            if self.helper_asks(made)? || self.install_blocked().is_some() {
+                return Ok(answer(false, made.to_string()));
+            }
+        }
         let repo = (self.cfg.self_improve.repo.clone())
             .context("[self] repo is not set, so nothing can be built")?;
         let place = self.tools.self_pr.place(&repo);
@@ -1360,7 +1375,7 @@ impl Core {
 
 impl Core {
     /// What a node of a conversation says, whoever said it, with the whole of what it relays of another.
-    fn said_in(&self, body: &crate::node::Body) -> Result<Vec<String>> {
+    fn said_in(&self, n: &crate::node::Node) -> Result<Vec<String>> {
         use crate::node::Body;
         use crate::quotes::{read, Part, Read};
         let relayed = |parts: &[Part]| -> Result<Vec<String>> {
@@ -1376,22 +1391,16 @@ impl Core {
                 })
                 .collect()
         };
-        Ok(match body {
-            Body::UserMessage { text, parts, .. } => {
-                let mut all = relayed(parts)?;
-                all.push(text.clone());
-                all
-            }
+        let mut all: Vec<String> = crate::quotes::whole_of(n).into_iter().collect();
+        match &n.body {
+            Body::UserMessage { parts, .. } => all.extend(relayed(parts)?),
             Body::ToolResult { content, parts, .. } => {
-                let mut all = relayed(parts)?;
+                all.extend(relayed(parts)?);
                 all.push(content.clone());
-                all
             }
-            Body::AssistantMessage { blocks, .. } => (blocks.iter())
-                .filter_map(|b| b["text"].as_str().map(str::to_string))
-                .collect(),
-            _ => vec![],
-        })
+            _ => {}
+        }
+        Ok(all)
     }
 }
 

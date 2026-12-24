@@ -114,7 +114,10 @@ impl ContributeConfig {
             let (Some(a), Some(b)) = (reference, secrets.get(name)) else {
                 return name == key;
             };
-            name == key || a == b || file(a).is_some_and(|a| Some(a) == file(b))
+            name == key
+                || a == b
+                || in_one_note(a, b)
+                || file(a).is_some_and(|a| Some(a) == file(b))
         };
         let handed = broker.secrets.keys().any(same)
             || (broker.programs.values()).any(|p| p.env.values().any(same));
@@ -190,6 +193,19 @@ impl ContributeConfig {
         }
         stand_ins_ok(self.endpoint.as_deref(), self.git_base.as_deref())
     }
+}
+
+/// Whether two `op://` references read one secret: the same field, by the same line of it or by the whole.
+fn in_one_note(a: &str, b: &str) -> bool {
+    let parts = |r: &str| {
+        let (field, line) = r.split_once('#').unwrap_or((r, ""));
+        (r.starts_with("op://"))
+            .then(|| (field.trim().to_string(), line.trim().to_ascii_lowercase()))
+    };
+    let (Some((a, la)), Some((b, lb))) = (parts(a), parts(b)) else {
+        return false;
+    };
+    a == b && (la == lb || la.is_empty() || lb.is_empty())
 }
 
 /// Stand-ins for GitHub are on this machine, or none: a key is never sent to an address somebody typed.
@@ -272,6 +288,11 @@ mod tests {
         let refused = Config::parse(&format!("{f}{grant}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::parse(grant).is_ok());
+        // One line of one note, however its label is written, and the note whole.
+        assert!(in_one_note("op://a/b/note#GitHub", "op://a/b/note#github"));
+        assert!(in_one_note("op://a/b/note#GitHub", "op://a/b/note"));
+        assert!(!in_one_note("op://a/b/note#GitHub", "op://a/b/note#other"));
+        assert!(!in_one_note("op://a/b/c", "op://a/b/d"));
         // One file by two names of its own.
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
