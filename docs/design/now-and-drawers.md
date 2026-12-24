@@ -44,6 +44,8 @@ days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet
   a pane that did would take each agent's conversation out of the list as the owner walked down it.
 - **Before the mark** (build 275): sorted once, after a start, by the mark of the first message (`OwnerMark`, since 2026-11-21), never by a word of it. One that cannot be told is
   with Humans.
+- **A fork is with who made it** (`started::of_fork`), in the fork's own frame. It carries its source's authority, so a principal says who a conversation acts as and not whose it is: what is planned or started in a
+  fork of Theseus's own conversation is placed by the conversation, and only what the loop filed itself (`rsi::backlog::filed_by_loop`) by its principal.
 - **`web#1` was no agent.** The first builds wrote the connection's label where the principal goes, and a principal that was not the owner's was read as an agent's name. A
   connection's label says which connection opened the session and nothing of who was behind it.
 

@@ -10,7 +10,7 @@
 //! Humans from then on) and no person's terminal or page has it open now (`SessionBus::opened`). Everything else is with
 //! Humans. Sessions from before the mark are sorted once, after a start, by who wrote their first message ([`sort_old`]).
 
-use theseus_kernel::{Execution, SessionKind};
+use theseus_kernel::{Execution, Kernel, SessionKind};
 use theseus_protocol::tasks::TaskRecord;
 use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_store::{kinds, NewRecord};
@@ -61,7 +61,7 @@ pub(crate) fn record(session: &str, started: &Started) -> anyhow::Result<NewReco
 
 /// Who started `e`'s session, and whether it is with Agents (`others`): the one rule, which every surface reads.
 pub(crate) fn of(core: &Core, e: &Execution) -> Option<Started> {
-    let mine = own(&core.store, e)?;
+    let mine = own(&core.store, &core.kernel, e)?;
     let mut others = mine.others;
     let mut at = Some(e.clone());
     for _ in 0..16 {
@@ -71,7 +71,7 @@ pub(crate) fn of(core: &Core, e: &Execution) -> Option<Started> {
             others = false;
             break;
         }
-        match own(&core.store, &x) {
+        match own(&core.store, &core.kernel, &x) {
             // What he started himself is his, whatever it hangs under.
             Some(s) if s.by == StartedBy::Owner => {
                 others = false;
@@ -101,14 +101,14 @@ fn has_written(store: &Store, session: &str) -> bool {
 /// only where that is not known already: who started it says so, or nothing puts it with Agents. A task of an agent's
 /// conversation is with Agents by its parent alone, so his word in it is kept too.
 pub(crate) fn person_wrote(
-    core: (&Store, &theseus_kernel::Kernel),
+    core: (&Store, &Kernel),
     execution: &str,
     mark: Option<&OwnerMark>,
 ) -> Option<NewRecord> {
     mark?.person()?;
     let (store, kernel) = core;
     let e = kernel.execution(execution).ok().flatten()?;
-    let new = own(store, &e).is_some_and(|s| s.by != StartedBy::Owner)
+    let new = own(store, kernel, &e).is_some_and(|s| s.by != StartedBy::Owner)
         && !has_written(store, &e.session_id);
     new.then(|| NewRecord::json(kinds::META, Some(&person_key(&e.session_id)), &true).ok())
         .flatten()
@@ -144,7 +144,13 @@ fn is_fork(store: &Store, session: &str) -> bool {
     matches!(rec, Ok(Some(r)) if r.forked_from.is_some())
 }
 
-fn own(store: &Store, e: &Execution) -> Option<Started> {
+/// Whether what `e` hangs under has the principal `theirs` too.
+fn inherits(kernel: &Kernel, e: &Execution, theirs: &str) -> bool {
+    let up = e.parent.as_deref().map(|id| kernel.execution(id));
+    matches!(up, Some(Ok(Some(up))) if up.authority.principal == theirs)
+}
+
+fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {
     if let Ok(Some(s)) = store.get_meta::<Started>(&key(&e.session_id)) {
         return Some(s);
     }
@@ -153,6 +159,8 @@ fn own(store: &Store, e: &Execution) -> Option<Started> {
         crate::turn::OPERATOR => {}
         label if is_connection(label) => return None,
         _ if is_fork(store, &e.session_id) => return None,
+        // A task carries the authority of what it hangs under, which is asked in its turn ([`of`]).
+        theirs if e.kind == SessionKind::Task && inherits(kernel, e, theirs) => {}
         crate::rsi::backlog::PRINCIPAL => return said(StartedBy::Theseus),
         other => return Some(Started::new(StartedBy::Agent, Some(other.to_string()))),
     }
@@ -160,9 +168,7 @@ fn own(store: &Store, e: &Execution) -> Option<Started> {
         let id = crate::task_graph::of_session(&e.session_id);
         let rec: Option<TaskRecord> = crate::task_graph::get(store, &id).ok().flatten();
         return match rec {
-            Some(r) if r.origin.principal == crate::rsi::backlog::PRINCIPAL => {
-                said(StartedBy::Theseus)
-            }
+            Some(r) if crate::rsi::backlog::filed_by_loop(&r) => said(StartedBy::Theseus),
             // A task whose brief its parent's session relayed was opened by that session's model; the owner's or an
             // agent's `task.start` from before this record says neither.
             _ => match crate::task::brief(store, &e.session_id) {
@@ -199,7 +205,7 @@ pub(crate) fn sort_old(core: &Core, rec: &SessionRecord) -> anyhow::Result<bool>
     else {
         return Ok(false);
     };
-    let known = own(store, &e);
+    let known = own(store, &core.kernel, &e);
     if rec.kind != SessionKind::Conversation || known.as_ref().is_some_and(|s| !s.others) {
         return Ok(false);
     }

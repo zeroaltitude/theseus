@@ -9,6 +9,8 @@ use theseus_protocol::work::shelf::{shelf, End, Facts, Shelf};
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{ExecutionView, Level, SessionKind, WaitingOn};
 
+use crate::rsi::backlog::filed_by_loop;
+
 /// What an execution's own view does not say of it.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Beside {
@@ -97,18 +99,14 @@ impl Records<'_> {
         if t.session.is_some() {
             return None;
         }
-        // The self loop files its items as proposed to itself; anybody else's proposal waits for the owner's yes.
-        let loops = t.origin.principal == crate::rsi::SELF_PRINCIPAL;
         let part = crate::task_graph::steps::run_of(t, self.all).is_some();
         shelf(&Facts {
-            asks: waits(t) && !(part && t.state == TaskState::Failed),
+            asks: self.waits(t) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
             // One he took over is his to do, whoever wrote it.
-            agents: loops
-                || (t.origin.by_model
-                    && t.owner == crate::task_graph::AGENT
-                    && (self.agents)(&t.origin.session)),
+            agents: t.owner == crate::task_graph::AGENT
+                && (filed_by_loop(t) || (t.origin.by_model && (self.agents)(&t.origin.session))),
             ended: ended(t.state),
             // Somebody holds it and has begun: it is at work, as its holder is. One that was begun and that nobody holds is
             // planned still. A claim past its lease is no claim (`task_graph::shown`).
@@ -135,7 +133,7 @@ impl Records<'_> {
             }
         }
         for t in self.all.values().filter(is_project) {
-            let asks = waits(t);
+            let asks = self.waits(t);
             let mut of = under.remove(t.id.as_str()).unwrap_or_default();
             of.extend(asks.then_some(Shelf::NeedsYou));
             let end = ended(t.state).filter(|_| !asks);
@@ -145,6 +143,20 @@ impl Records<'_> {
             );
         }
         out
+    }
+
+    /// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person,
+    /// or it failed. The self loop files its items as proposed to itself, and tries what failed again; so does a session of
+    /// its own, which is with Agents. A conversation of his that carries the loop's principal, a fork, does neither.
+    fn waits(&self, t: &TaskRecord) -> bool {
+        let to_itself = || {
+            filed_by_loop(t)
+                || (t.origin.principal == crate::rsi::SELF_PRINCIPAL
+                    && (self.agents)(&t.origin.session))
+        };
+        t.proposal.is_some()
+            || t.state == TaskState::WaitingHuman
+            || (matches!(t.state, TaskState::Proposed | TaskState::Failed) && !to_itself())
     }
 
     /// The project `t` is part of, at any depth.
@@ -159,15 +171,6 @@ impl Records<'_> {
         }
         None
     }
-}
-
-/// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person, or it
-/// failed. The self loop files its items as proposed to itself, and tries what failed again.
-fn waits(t: &TaskRecord) -> bool {
-    t.proposal.is_some()
-        || t.state == TaskState::WaitingHuman
-        || (t.origin.principal != crate::rsi::SELF_PRINCIPAL
-            && matches!(t.state, TaskState::Proposed | TaskState::Failed))
 }
 
 fn ended(s: TaskState) -> Option<End> {

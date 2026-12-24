@@ -254,7 +254,24 @@ async fn a_word_of_his_in_an_agents_task_makes_it_his() {
 /// Agents. One from before this was written is not known, so nothing hides it.
 #[tokio::test]
 async fn a_fork_is_with_who_made_it() {
-    let r = quiet_rig();
+    let r = rig(
+        |req| match last_user(req) {
+            said if said.starts_with("PLAN") => Scripted::tools(
+                "Noted.",
+                &[("t_plan", "task_create", json!({"title": "Paint the buoy"}))],
+            ),
+            said if said.starts_with("START") => Scripted::tools(
+                "On it.",
+                &[(
+                    "t_task",
+                    "task_create",
+                    json!({"brief": "Chart the reef", "arrangement": crate::tests_tasks::arranged()}),
+                )],
+            ),
+            _ => Scripted::text("ok"),
+        },
+        |c| c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act,
+    );
     let selfs = theseus_kernel::Authority {
         principal: crate::rsi::SELF_PRINCIPAL.into(),
         ..Default::default()
@@ -281,6 +298,24 @@ async fn a_fork_is_with_who_made_it() {
         };
         me.call(m, json!({"session_id": mine, "open": open})).await;
         assert_eq!(shelf(&info(&mut me, &mine).await), with_him, "open {open}");
+    }
+
+    // What is planned and started in it is his too, though it carries the loop's principal; the same in the loop's own
+    // conversation is with Agents. The work board, open already, says so as well.
+    for (sid, plan, theirs) in [(&mine, Shelf::Open, false), (&source, Shelf::Agents, true)] {
+        for words in ["PLAN", crate::tests_tasks::ASK] {
+            let who = if theirs { &mut a } else { &mut me };
+            says(who, sid, words).await;
+        }
+        let l = r.core.task_list(Default::default()).unwrap();
+        let of = |t: &&TaskRecord| t.origin.session == *sid.as_str() && t.session.is_none();
+        let rec = l.records.iter().find(of).expect("the plan is written");
+        assert_eq!(l.shelves.get(&rec.id), Some(&plan), "theirs {theirs}");
+        let up = |t: &&theseus_protocol::TaskInfo| t.parent_session_id == *sid;
+        let run = l.tasks.iter().find(up).expect("the task runs");
+        assert_eq!(others(&info(&mut me, &run.task_id).await), theirs);
+        let held = || r.core.push.work_all().get(&rec.id).and_then(|v| v.shelf);
+        until("the board says the same", || held() == Some(plan)).await;
     }
 
     let its = a.call(method::SESSION_FORK, p).await;
@@ -749,6 +784,8 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
         "not started"
     );
+    let mut filed = at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL);
+    filed.origin.session = "self:backlog".into();
     let run = |id: &str, project: &str| TaskRecord {
         session: Some(format!("ses_{id}")),
         parent: Some(project.into()),
@@ -758,7 +795,14 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_failed", TaskState::Failed, "operator"),
         at("tsk_asks", TaskState::WaitingHuman, "operator"),
         at("tsk_offered", TaskState::Proposed, "operator"),
-        at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL),
+        filed,
+        // Written in a conversation that carries the loop's principal: the loop's own, or a fork the owner made of one.
+        at("tsk_fork", TaskState::Accepted, crate::rsi::SELF_PRINCIPAL),
+        at(
+            "tsk_fork_failed",
+            TaskState::Failed,
+            crate::rsi::SELF_PRINCIPAL,
+        ),
         offered,
         taken,
         held,
@@ -787,6 +831,9 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
             assert_eq!(on.get(id), Some(&Shelf::NeedsYou), "{id}, agents {agents}");
         }
         assert_eq!(on.get("tsk_loops"), Some(&Shelf::Agents));
+        let his = |s| if agents { Shelf::Agents } else { s };
+        assert_eq!(on.get("tsk_fork"), Some(&his(Shelf::Open)));
+        assert_eq!(on.get("tsk_fork_failed"), Some(&his(Shelf::NeedsYou)));
         assert_eq!(on.get("tsk_taken"), Some(&Shelf::Open), "agents {agents}");
         assert_eq!(on.get("tsk_run"), None, "its run is listed");
     }
