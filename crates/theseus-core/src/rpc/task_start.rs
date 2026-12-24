@@ -193,12 +193,11 @@ impl Core {
         );
         // The project it is filed under is read, and the run opened, under the lock a project is closed under.
         let plan_lock = (under.is_none()).then(|| self.store.lock_task(crate::project::acts::LOCK));
-        let mut graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
-        if let Some(u) = under {
-            graph.parent = Some(u.task.to_string());
-            graph.origin.project.clone_from(&u.project);
-            graph.origin.self_started = true;
-        }
+        let graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
+        let graph = match under {
+            Some(u) => u.hangs(graph),
+            None => graph,
+        };
         let created = created_in(&home_session, &graph, &task_session);
         let home_rec = self.rec(Some(&home_session));
         let created_row = crate::fact::task_graph::row_of(&home_rec, "created", &created)?;
@@ -235,13 +234,7 @@ impl Core {
             available: self.kernel.room(&parent),
             expect: p.expect,
             private,
-            started: match under {
-                None => crate::started::by(who, false),
-                Some(_) => Some(theseus_protocol::work::card::Started::new(
-                    theseus_protocol::work::card::StartedBy::Theseus,
-                    None,
-                )),
-            },
+            started: started_by(who, under),
             under,
         };
         let opened =
@@ -418,6 +411,28 @@ struct Under<'a> {
     from: &'a [String],
     /// What is kept of the task once the run in that session is opened.
     kept: &'a dyn Fn(&str) -> anyhow::Result<NewRecord>,
+}
+
+impl Under<'_> {
+    /// The run's own record, under its task.
+    fn hangs(&self, mut run: crate::task_graph::TaskRecord) -> crate::task_graph::TaskRecord {
+        run.parent = Some(self.task.to_string());
+        run.origin.project.clone_from(&self.project);
+        run.origin.self_started = true;
+        run
+    }
+}
+
+/// Who a start is by: who asked, or Theseus where the engine opens it.
+fn started_by(
+    who: &Answerer,
+    under: Option<&Under<'_>>,
+) -> Option<theseus_protocol::work::card::Started> {
+    use theseus_protocol::work::card::{Started, StartedBy};
+    match under {
+        None => crate::started::by(who, false),
+        Some(_) => Some(Started::new(StartedBy::Theseus, None)),
+    }
 }
 
 /// Everything the open's frame is built from.

@@ -442,6 +442,47 @@ fn hand(tc: &TurnCtx<'_>, planned: bool, call: &str) -> Result<Hand, String> {
     })
 }
 
+/// How `t` stands, as a tool's act reads it. Whether it waits for his press is the engine's to say, and both are steps there
+/// are.
+fn stage_of(
+    tc: &TurnCtx<'_>,
+    all: &[TaskRecord],
+    t: &TaskRecord,
+    d: Option<&Doing>,
+) -> theseus_protocol::stage::Stage {
+    let paused = |session: &str| {
+        let key = format!("{}{session}", crate::rpc::task_pause::KEY);
+        tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
+    };
+    let r = Reads {
+        now_ms: theseus_protocol::now_unix_ms(),
+        auto: true,
+        exec: &|id| tc.kernel.execution(id).ok().flatten(),
+        held: &paused,
+        name: &|_| String::new(),
+        doing: &|_| None,
+    };
+    r.why(&Tree::of(all), t, d).stage()
+}
+
+/// The acts, or what a run says of its own task, on the records as they are; and, for the latter, what the run is told.
+fn written(
+    w: &World<'_>,
+    all: Vec<TaskRecord>,
+    (acts, seen): (&[PlanAct], &Asked),
+    hand: &Hand,
+) -> Result<acts::Written, String> {
+    let said = |n: acts::No| n.words().to_string();
+    let Some((task, verdict)) = &seen.verdict else {
+        return acts::write(w, all, acts, hand, seen).map_err(said);
+    };
+    let how = acts::Settled::Said(verdict.clone());
+    let mut out = acts::settle(w, all, (task, &how, 0), hand).map_err(said)?;
+    out.said =
+        "Kept: the task is closed by it once this run has ended. Give your report now.".into();
+    Ok(out)
+}
+
 /// `acts` done, in the frame that settles the call `call`; the owner is told in the same frame. `review`: the weekly review
 /// a new project is made with, which he said yes to; then the wake that spends and the project it serves are one frame,
 /// before the call's own.
@@ -460,22 +501,8 @@ pub fn act<'a>(
         e.is_some_and(|e| !e.state.is_terminal())
     };
     let reached = |post: &str| reached(tc.kernel, post);
-    let paused = |session: &str| {
-        let key = format!("{}{session}", crate::rpc::task_pause::KEY);
-        tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
-    };
-    let stage = |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| {
-        let r = Reads {
-            now_ms: theseus_protocol::now_unix_ms(),
-            // Whether it waits for his press is the engine's to say; both are steps there are.
-            auto: true,
-            exec: &|id| tc.kernel.execution(id).ok().flatten(),
-            held: &paused,
-            name: &|_| String::new(),
-            doing: &|_| None,
-        };
-        Some(r.why(&Tree::of(all), t, d).stage())
-    };
+    let stage =
+        |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| Some(stage_of(tc, all, t, d));
     let w = World {
         store: tc.store,
         stage: &stage,
@@ -499,18 +526,7 @@ pub fn act<'a>(
         seen.verdict.is_some() || acts.iter().any(|a| in_the_plan(&all, a)),
         call,
     )?;
-    let mut out = match &seen.verdict {
-        Some((task, said)) => {
-            let how = acts::Settled::Said(said.clone());
-            acts::settle(&w, all, (task, &how, 0), &hand)
-        }
-        None => acts::write(&w, all, acts, &hand, seen),
-    }
-    .map_err(|n| n.words().to_string())?;
-    if seen.verdict.is_some() {
-        out.said =
-            "Kept: the task is closed by it once this run has ended. Give your report now.".into();
-    }
+    let mut out = written(&w, all, (acts, seen), &hand)?;
     let mut done = Done::default();
     let mut how = "";
     if let Some(told) = out.told() {

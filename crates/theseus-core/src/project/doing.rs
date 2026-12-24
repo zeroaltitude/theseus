@@ -138,7 +138,7 @@ mod tests {
         );
         let pressed = Doing {
             pressed: true,
-            ..word.clone()
+            ..word
         };
         assert_eq!(asks(&pressed, 11 * DAY, None, false), None);
         let changed = Doing {

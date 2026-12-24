@@ -13,6 +13,7 @@
 //! - **It never starts on a guess:** `Doing::asks_first` says when the owner is asked instead, and a name in the record
 //!   with no word kept of it is nobody's word.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -71,6 +72,23 @@ enum Step {
     Rests(u64),
 }
 
+/// What one task needed.
+enum One {
+    /// Its run is opened, in the frame that says so.
+    Opened,
+    /// Its run ended, and is to be worked in.
+    Ended {
+        run: String,
+        how: Settled,
+        spent: Micros,
+    },
+    /// Nothing, until then where a time is known.
+    Rests(u64),
+}
+
+/// No time that a clock reaches.
+const NEVER: u64 = LOOKING - 1;
+
 impl Core {
     /// The driver's tick.
     pub(crate) fn drive_if_due(&self) {
@@ -87,8 +105,10 @@ impl Core {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.tools.drive.looks();
+        // One that cannot be read or written stops no other: it is looked at again in a minute.
+        let mut bad = HashSet::new();
         for _ in 0..STEPS {
-            match self.drive_once() {
+            match self.drive_once(&mut bad) {
                 Ok(Step::Took) => {}
                 Ok(Step::Rests(until)) => return self.tools.drive.at(until),
                 Err(e) => {
@@ -101,55 +121,96 @@ impl Core {
         self.tools.drive.at(self.kernel.now_ms() + LOOK_MS);
     }
 
-    fn drive_once(&self) -> Result<Step> {
-        // Nothing of it is read where nothing is Theseus's.
-        let any = |all: &[TaskRecord]| all.iter().any(is_theseus);
-        if !any(&graph::all(&self.store)?) {
-            return Ok(Step::Rests(LOOKING - 1));
+    fn drive_once(&self, bad: &mut HashSet<String>) -> Result<Step> {
+        // Nothing more is read where nothing is Theseus's.
+        if !graph::all(&self.store)?.iter().any(is_theseus) {
+            return Ok(Step::Rests(NEVER));
         }
         // Read before the lock: it may open a session.
         let home = self.home()?;
         let plan = self.store.lock_task(LOCK);
         let all = graph::all(&self.store)?;
         let tree = Tree::of(&all);
-        let now = self.kernel.now_ms();
-        let mut next = LOOKING - 1;
+        let mut next = match bad.is_empty() {
+            true => NEVER,
+            false => self.kernel.now_ms() + LOOK_MS,
+        };
         for t in all.iter().filter(|t| is_theseus(t) && planned(&all, t)) {
-            let Some(d) = doing::get(&self.store, &t.id)? else {
-                continue;
-            };
-            if let Some(run) = d.at_work() {
-                let Some((how, spent)) = self.left_by(run, t, &d)? else {
-                    next = next.min(now + LOOK_MS);
-                    self.hold_agrees(run, t);
-                    continue;
-                };
-                // What he holds stands as it is, its run's end too, until he lets it go on.
-                if t.state == TaskState::Suspended {
-                    continue;
-                }
-                drop(plan);
-                // An end the plan does not allow (a part of it is open still) is his to settle.
-                if let Err(e) = self.plan_settle((&t.id, run), &how, spent) {
-                    tracing::info!(error = %format!("{e:#}"), task = %t.id, "a run's word on its task was not taken: he is asked");
-                    self.plan_settle((&t.id, run), &Settled::Left(Left::Unsaid), spent)?;
-                }
-                return Ok(Step::Took);
-            }
-            if t.state.is_closed() {
+            if bad.contains(&t.id) {
                 continue;
             }
-            match self.with_reads(|r| r.why(&tree, t, Some(&d))) {
-                Why::Starting => {
-                    self.open_for(t, d, &all, &home)?;
+            let took = match self.drive_one(t, (&all, &tree), &home) {
+                Ok(One::Rests(until)) => {
+                    next = next.min(until);
+                    continue;
+                }
+                Ok(One::Opened) => Ok(()),
+                Ok(One::Ended { run, how, spent }) => {
                     drop(plan);
-                    return Ok(Step::Took);
+                    self.drive_settle((t, &run), &how, spent)
                 }
-                Why::Dated(_) => next = next.min(t.due_at_ms.unwrap_or(next)),
-                _ => {}
+                Err(e) => Err(e),
+            };
+            if let Err(e) = took {
+                tracing::warn!(error = %format!("{e:#}"), task = %t.id, "a task was not taken further: again in a minute");
+                bad.insert(t.id.clone());
             }
+            return Ok(Step::Took);
         }
         Ok(Step::Rests(next))
+    }
+
+    /// Where `t` stands, and its run opened where nothing holds it. The caller holds the plan's lock.
+    fn drive_one(
+        &self,
+        t: &TaskRecord,
+        (all, tree): (&[TaskRecord], &Tree<'_>),
+        home: &crate::wake_home::Home,
+    ) -> Result<One> {
+        let now = self.kernel.now_ms();
+        let Some(d) = doing::get(&self.store, &t.id)? else {
+            return Ok(One::Rests(NEVER));
+        };
+        if let Some(run) = d.at_work() {
+            let Some((how, spent)) = self.left_by(run, t, &d)? else {
+                self.hold_agrees(run, t);
+                return Ok(One::Rests(now + LOOK_MS));
+            };
+            // What he holds stands as it is, its run's end too, until he lets it go on.
+            return Ok(match t.state {
+                TaskState::Suspended => One::Rests(NEVER),
+                _ => One::Ended {
+                    run: run.to_string(),
+                    how,
+                    spent,
+                },
+            });
+        }
+        if t.state.is_closed() {
+            return Ok(One::Rests(NEVER));
+        }
+        match self.with_reads(|r| r.why(tree, t, Some(&d))) {
+            Why::Starting => {
+                self.open_for(t, d, all, home)?;
+                Ok(One::Opened)
+            }
+            Why::Dated(_) => Ok(One::Rests(t.due_at_ms.unwrap_or(NEVER))),
+            _ => Ok(One::Rests(NEVER)),
+        }
+    }
+
+    /// The end of `t`'s run worked in. One the plan does not allow (a part of the task is open still) is his to settle.
+    fn drive_settle(
+        &self,
+        (t, run): (&TaskRecord, &str),
+        how: &Settled,
+        spent: Micros,
+    ) -> Result<()> {
+        let Err(e) = self.plan_settle((&t.id, run), how, spent) else {
+            return Ok(());
+        };
+        tracing::info!(error = %format!("{e:#}"), task = %t.id, "a run's word on its task was not taken: he is asked");
+        self.plan_settle((&t.id, run), &Settled::Left(Left::Unsaid), spent)
     }
 
     /// What the run in `session` left of `t`, and what it spent; none while it is at work.
@@ -185,8 +246,7 @@ impl Core {
             (said, _) => {
                 let why = match said {
                     Some(Verdict::Failed(why)) => why.clone(),
-                    _ => (e.ended_reason.clone())
-                        .unwrap_or_else(|| "its run ended without it".into()),
+                    _ => (e.ended_reason).unwrap_or_else(|| "its run ended without it".into()),
                 };
                 match () {
                     // Too little is left of it for another.

@@ -745,19 +745,22 @@ async fn what_stands_open_under_an_ended_run_is_closed_once_and_nothing_else() {
     assert_eq!(shelves.get("tsk_stands"), None, "its run's card tells it");
 }
 
-/// A planned record that failed, one that waits for a person, and a proposal of anybody's but the self loop's need the owner;
-/// a project is where the most urgent thing under it is, a run of one of its tasks among them.
-#[test]
-fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs() {
-    let by = |principal: &str| TaskOrigin {
+fn told_by(principal: &str) -> TaskOrigin {
+    TaskOrigin {
         session: "ses_talk".into(),
         principal: principal.into(),
         by_model: true,
         ..Default::default()
-    };
+    }
+}
+
+/// A planned record that failed, one that waits for a person, and a proposal of anybody's but the self loop's need the owner;
+/// a project is where the most urgent thing under it is, a run of one of its tasks among them.
+#[test]
+fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs() {
     let at = |id: &str, state, principal: &str| TaskRecord {
         state,
-        ..planned(id, id, None, by(principal))
+        ..planned(id, id, None, told_by(principal))
     };
     let mut coast = at("tsk_coast", TaskState::Accepted, "operator");
     coast.kind = TaskKind::Project;

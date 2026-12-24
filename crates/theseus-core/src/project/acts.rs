@@ -101,6 +101,9 @@ impl Hand {
 
 // ---------------------------------------------------------------- the act
 
+/// How a task stands on the records given, by what is kept of it.
+pub type StageOf<'a> = dyn Fn(&[TaskRecord], &TaskRecord, Option<&Doing>) -> Option<Stage> + 'a;
+
 /// What `write` reads beside the records.
 pub struct World<'a> {
     pub store: &'a Store,
@@ -114,7 +117,7 @@ pub struct World<'a> {
     /// The self loop's own list, which no act touches.
     pub apart: Option<String>,
     /// How a task stands, given what is kept of it when it is Theseus's; none where nobody can say (a test's).
-    pub stage: &'a dyn Fn(&[TaskRecord], &TaskRecord, Option<&Doing>) -> Option<Stage>,
+    pub stage: &'a StageOf<'a>,
     /// Whether the message with this id is with him (`kept::changes`).
     pub reached: &'a dyn Fn(&str) -> bool,
     /// What new ids are made from: the call's own id, so that a call made again finds what it made.
