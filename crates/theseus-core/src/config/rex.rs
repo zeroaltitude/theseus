@@ -43,16 +43,12 @@ pub struct RexServer {
     /// Follow the server's events and tell the owner once, in his DM, when a program in a pane
     /// reports that it is blocked, and again when it clears. Default true: naming a server is the
     /// owner's word that it is his.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    #[serde(default = "yes")]
     pub watch: bool,
 }
 
 fn yes() -> bool {
     true
-}
-
-fn is_yes(b: &bool) -> bool {
-    *b
 }
 
 impl RexConfig {

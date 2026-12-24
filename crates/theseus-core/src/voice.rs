@@ -331,8 +331,7 @@ mod tests {
     use crate::config::Config;
 
     /// A config with no `[voice]`, as the owner's note has none until he pastes
-    /// one: voice is off, its key is no secret Theseus reads, and the
-    /// section stays out of `theseusd config`.
+    /// one: voice is off, its key is no secret Theseus reads, and `theseusd config` says it is off.
     #[test]
     fn a_config_without_voice_has_it_off() {
         let cfg = Config::example();
@@ -340,7 +339,7 @@ mod tests {
         assert!(cfg.voice.is_default());
         assert_eq!(cfg.voice_key_secret(), None);
         let printed = toml::to_string(&cfg).unwrap();
-        assert!(!printed.contains("[voice]"), "{printed}");
+        assert!(printed.contains("[voice]\nenabled = false\n"), "{printed}");
     }
 
     /// The switches a call reads are on in a config with no `[voice]` section

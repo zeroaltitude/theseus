@@ -28,9 +28,3 @@ impl Default for VaultConfig {
         }
     }
 }
-
-impl VaultConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}

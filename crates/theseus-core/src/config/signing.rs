@@ -22,12 +22,6 @@ pub struct SigningConfig {
     pub passphrase: Option<String>,
 }
 
-impl SigningConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// Whether `k` is a whole fingerprint: 40 hex digits (v4) or 64 (v5 and v6).
 pub fn is_fingerprint(k: &str) -> bool {
     (k.len() == 40 || k.len() == 64) && k.chars().all(|c| c.is_ascii_hexdigit())

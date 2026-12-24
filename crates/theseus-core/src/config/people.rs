@@ -76,10 +76,6 @@ impl Default for PeopleConfig {
 }
 
 impl PeopleConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub(crate) fn validate(&self) -> Result<()> {
         if !(0.5 < self.confirm && self.confirm <= self.act && self.act <= 1.0) {
             bail!(

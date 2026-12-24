@@ -371,6 +371,7 @@ fn base64_chars(content: &Value) -> usize {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Timeouts {
     /// TCP + TLS establishment.
     pub connect_secs: u64,

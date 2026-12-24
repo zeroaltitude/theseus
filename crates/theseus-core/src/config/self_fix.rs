@@ -71,11 +71,6 @@ impl Default for SelfFixConfig {
 }
 
 impl SelfFixConfig {
-    /// A config that says nothing serializes to nothing.
-    pub fn is_default(&self) -> bool {
-        self == &Self::default()
-    }
-
     /// Whether a fix may be tried at all.
     pub fn on(&self) -> bool {
         self.mode == FixMode::On

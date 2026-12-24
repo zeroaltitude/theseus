@@ -58,9 +58,8 @@ fn a_setting_says_its_value_its_source_its_weight_and_its_restart() {
     assert!(said.contains("fresh code"), "{said}");
 }
 
-/// A name in no table says so and names the tables, so a typo finds its table;
-/// one in a table that has no value for it (an optional setting, or a typo) says
-/// that, and where to look.
+/// A name nobody has says so, and never "or": with the nearest that there are, else the tables. A setting that is there
+/// and has no value says that, and nothing of names.
 #[test]
 fn a_name_that_is_no_setting_says_so() {
     let said = read(FILE, &["nope.x"]);
@@ -68,9 +67,22 @@ fn a_name_that_is_no_setting_says_so() {
         said.contains("no such setting") && said.contains("discord"),
         "{said}"
     );
-    let said = read(FILE, &["discord.nope"]);
+    let said = read(FILE, &["discord.forums"]);
     assert!(
-        said.contains("or no setting has this name") && said.contains("`discord`"),
+        said.contains("- discord.forums: no such setting in this build. The nearest that there are: discord.forum"),
+        "{said}"
+    );
+    // One that was renamed or taken back is answered as a load answers it.
+    let said = read(FILE, &["content.enabled"]);
+    assert!(
+        said.contains("it was renamed to `[content_based_security] session_flags`"),
+        "{said}"
+    );
+    let said = read(FILE, &["policy.allow_argv"]);
+    assert!(said.contains("it was retired: no security"), "{said}");
+    let said = read(FILE, &["self.repo"]);
+    assert!(
+        said.contains("not set, and it has no default value") && !said.contains("no such setting"),
         "{said}"
     );
 }

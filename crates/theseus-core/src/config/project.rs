@@ -71,10 +71,6 @@ pub struct ProjectConfig {
 }
 
 impl ProjectConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The level's budget, in tokens.
     pub fn max_tokens(&self) -> u64 {
         self.max_tokens.unwrap_or(MAX_TOKENS)

@@ -45,12 +45,6 @@ impl Default for StandingConfig {
     }
 }
 
-impl StandingConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

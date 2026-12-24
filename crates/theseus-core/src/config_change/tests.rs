@@ -854,19 +854,27 @@ async fn the_model_has_no_field_for_a_before_or_for_text_to_write() {
     assert!(r.asked().is_empty());
 }
 
-/// A candidate that does not load is refused with the loader's words, and no
-/// card is made; neither is a change that changes nothing.
+/// A name that is no setting's is refused with the nearest that are, a candidate that does not load with the loader's
+/// words, and no card is made; neither is a change that changes nothing.
 #[tokio::test]
 async fn a_candidate_that_does_not_load_makes_no_card() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("lsp.nope", json!(true))).await;
+    r.turn(&sid, change("lsp.enable", json!(true))).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(
-        text.contains("do not load") && text.contains("nope"),
+        text.contains(
+            "lsp.enable: no such setting in this build. The nearest that there are: lsp.enabled"
+        ),
         "{text}"
     );
+    assert!(r.asked().is_empty());
+    let sid = r.session();
+    r.turn(&sid, change("lsp.enabled", json!("perhaps"))).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(text.contains("do not load"), "{text}");
     assert!(r.asked().is_empty());
     let sid = r.session();
     r.turn(&sid, change("lsp.enabled", json!(true))).await;

@@ -135,8 +135,8 @@ fn the_sparse_config_stays_sparse() {
     let note = sparse_note(&text(SET, "[judge]\nenabled = true")).unwrap();
     assert!(note.contains("enabled = true"), "{note}");
     // A memory mode of the operator's own is kept, and the default's goes.
-    let note = sparse_note(&text("", "[memory]\nmode = \"shadow\"")).unwrap();
-    assert!(note.contains("mode = \"shadow\""), "{note}");
+    let note = sparse_note(&text("", "[memory]\nmode = \"off\"")).unwrap();
+    assert!(note.contains("mode = \"off\""), "{note}");
     let note = sparse_note(&text("", "[memory]\nmode = \"live\"")).unwrap();
     assert!(!note.contains("[memory]"), "{note}");
     // The template cut is sparse in these two tables as well.

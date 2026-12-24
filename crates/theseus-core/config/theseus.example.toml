@@ -1812,6 +1812,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # version_label = "1.0.6"                 # keep only the issues also carrying this label (unset: every one taken)
 # max = 20                                # the most issues one night takes, most recently updated first
 # file = "~/.theseus/github-issues.json"  # self.open_work's listing in chat (a JSON array); the night does not read it
+# endpoint = "http://127.0.0.1:7498"      # tests and scratch daemons only: a stand-in for GitHub on this machine
 
 # The self loop's repair in place (issue 36). A self build whose gate is red in
 # its own work (formatting, lint, a build error, a failing test), or whose
@@ -1840,6 +1841,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # propose = "ask"                         # open a pull request on the root, under your name; it keeps the fix on your fork too
 # only_report = false                     # true: build nothing; report a fault to the root, after you have read it
 # key = "github_contribute"               # the [secrets] name of the GitHub key, which the daemon alone uses
+# endpoint = "http://127.0.0.1:7498"      # tests and scratch daemons only: a stand-in for GitHub's API on this machine
+# git_base = "file:///tmp/github"         # tests and scratch daemons only: where git finds <owner>/<name> instead of GitHub
 
 [sandbox]
 default = "l0"                          # l0 | l1: the class of every proc.run (built-in l0; "l1" runs every job in the sandbox)
@@ -1915,7 +1918,7 @@ key_secret = "jev_api_key"              # the [secrets] entry holding the Jev ke
 max_mode = "live"                       # a ceiling on every pack: "shadow" acts on nothing, "off" calls nothing
 shadow_limit_usd_per_day = 1.0          # the judge's day budget; shadow stops at 70% of it, live runs on to all of it, each paused until midnight
 max_in_flight = 8                       # Jev calls at once; a shadow judgment with none free is skipped and counted
-connect_secs = 2
+connect_secs = 2                        # reaching Jev at all
 total_secs = 5                          # a whole call, connect included
 learning_hour = 3                       # the local hour of the nightly learning report (labels, calibration, holdouts); a missed night runs 10 minutes after the next start
 replay_limit_usd = 0.5                  # what one `theseus judge replay` (or backfill) may spend; a run whose estimate passes it is refused

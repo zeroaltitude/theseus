@@ -78,19 +78,12 @@ fn a_bad_persona_field_is_refused_naming_the_allowed_values() {
     assert!(e.contains("unknown field `mood`"), "{e}");
 }
 
-/// A config that sets none of the new fields shows none of them.
+/// A config that sets none of the new fields shows none of them, but for the one that has a default.
 #[test]
 fn unset_fields_are_not_written_back() {
     let (cfg, _) = Config::parse(&doc("[personas.p]\nfiles = [\"~/p.md\"]")).unwrap();
-    let shown = toml::to_string_pretty(&cfg).unwrap();
-    for k in ["emoji", "card", "tts_voice", "avatar", "initiative"] {
-        // A key, not a word of another key (`[discord] app_emojis`).
-        let key = format!("{k} =");
-        assert!(
-            !shown.lines().any(|l| l.trim_start().starts_with(&key)),
-            "{k}: {shown}"
-        );
-    }
+    let shown = toml::Table::try_from(&cfg.personas["p"]).unwrap();
+    assert_eq!(shown.keys().collect::<Vec<_>>(), ["files", "initiative"]);
 }
 
 /// Persona engagement (theseus-c1uz): `[threads] persona_engage` is `shadow`

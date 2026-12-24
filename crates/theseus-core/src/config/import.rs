@@ -88,9 +88,9 @@ impl NotesImportConfig {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportConfig {
-    #[serde(default, skip_serializing_if = "OpenclawSyncConfig::is_default")]
+    #[serde(default)]
     pub openclaw: OpenclawSyncConfig,
-    #[serde(default, skip_serializing_if = "NotesImportConfig::is_default")]
+    #[serde(default)]
     pub notes: NotesImportConfig,
 }
 

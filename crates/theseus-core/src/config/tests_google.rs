@@ -65,7 +65,7 @@ fn the_loader_checks_the_account_the_services_the_names_and_the_endpoint() {
 }
 
 #[test]
-fn the_template_has_a_google_section_and_markers_and_an_empty_one_serializes_to_nothing() {
+fn the_template_has_a_google_section_and_markers_and_an_empty_one_is_printed_with_its_defaults() {
     assert!(Config::EXAMPLE_TOML.contains("# [google]"));
     for marker in [
         "# gw-mail: the gmail.* lines",
@@ -77,7 +77,10 @@ fn the_template_has_a_google_section_and_markers_and_an_empty_one_serializes_to_
     }
     assert!(!Config::example().google.account.is_empty() || Config::example().google.is_empty());
     let text = toml::to_string(&Config::example()).unwrap();
-    assert!(!text.contains("[google]"), "no account: no section");
+    assert!(
+        text.contains("[google]\n"),
+        "no account, and its defaults: {text}"
+    );
 }
 
 #[test]

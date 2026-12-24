@@ -358,7 +358,7 @@ async fn an_open_task_has_no_cap_on_moves() {
     let t = task_with_open(
         loops(16, 0),
         None,
-        |c| c.routing.task_checkpoints.max_switches = Some(1),
+        |c| c.routing.task_checkpoints.max_switches = Some(1.into()),
         |j| {
             on_trigger_pick(j, "failing: 3 failed", "sonnet");
             on_trigger_pick(j, "failing: 7 failed", "opus");

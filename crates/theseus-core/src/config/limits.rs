@@ -23,10 +23,6 @@ pub enum SpendLimitMode {
 }
 
 impl SpendLimitMode {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Notify => "notify",
@@ -52,10 +48,6 @@ pub enum DailyCeilingMode {
 }
 
 impl DailyCeilingMode {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Notify => "notify",
@@ -75,12 +67,6 @@ pub enum MaxLoopsMode {
     Notify,
     /// At `max_loops` the turn ends: "the loop cap is reached".
     End,
-}
-
-impl MaxLoopsMode {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 pub(super) fn default_spend_limit_usd() -> f64 {

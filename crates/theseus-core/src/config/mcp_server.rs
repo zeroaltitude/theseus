@@ -72,12 +72,6 @@ impl Default for McpServerConfig {
     }
 }
 
-impl McpServerConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 impl crate::config::Config {
     /// `[mcp_server]`: a key that `[secrets]` names when it is on, a limit
     /// above zero, and at least one request a minute.

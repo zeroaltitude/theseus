@@ -676,8 +676,8 @@ fn context_files_come_in_two_levels_and_must_be_absolute_or_home_paths() {
         let e = format!("{:#}", Config::parse(&doc).unwrap_err());
         assert!(e.contains("unknown field `context_files`"), "{e}");
     }
-    // A config that never names context files has none, says nothing new,
-    // and `theseusd config` shows neither table.
+    // A config that never names context files has none and says nothing new; `theseusd config` shows the system level's
+    // table with nothing in it (issue 170), and no persona.
     let (plain, w) = Config::parse("[secrets]\nanthropic_api_key = \"op://v/i/f\"\n").unwrap();
     assert!(w.is_empty(), "{w:?}");
     assert!(plain
@@ -689,7 +689,7 @@ fn context_files_come_in_two_levels_and_must_be_absolute_or_home_paths() {
         .is_empty());
     let shown = toml::to_string_pretty(&plain).unwrap();
     assert!(
-        !shown.contains("[context]") && !shown.contains("personas"),
+        shown.contains("[context]\n\n") && !shown.contains("personas"),
         "{shown}"
     );
     let shown = toml::to_string_pretty(&cfg).unwrap();

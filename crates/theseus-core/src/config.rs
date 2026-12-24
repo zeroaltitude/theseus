@@ -32,6 +32,7 @@ pub mod content_based_security;
 pub mod contribute;
 pub(crate) mod import;
 mod judge;
+pub(crate) mod known;
 mod limits;
 mod lookup;
 pub(crate) mod lsp;
@@ -125,7 +126,7 @@ pub struct Config {
     pub profiles: BTreeMap<String, ProfileConfig>,
     /// `[context]`: the system level of context files, which every session
     /// gets, and the persona in play (theseus-c48).
-    #[serde(default, skip_serializing_if = "ContextConfig::is_empty")]
+    #[serde(default)]
     pub context: ContextConfig,
     /// `[personas.<name>]`: each persona's context files, added after the
     /// system level's while it is in play (theseus-c48).
@@ -144,7 +145,7 @@ pub struct Config {
     pub secrets: BTreeMap<String, String>,
     /// `[broker]`: which program gets which secret, in which variable, and
     /// each secret's posture (theseus-dcy). Empty until a grant is added.
-    #[serde(default, skip_serializing_if = "BrokerConfig::is_empty")]
+    #[serde(default)]
     pub broker: BrokerConfig,
     #[serde(default)]
     pub server: ServerConfig,
@@ -161,7 +162,7 @@ pub struct Config {
     pub owner_proof: owner_proof::OwnerProofConfig,
     /// `[vault]`: whether the owner's Discord direct messages may take a secret's
     /// value in a form (issue 29).
-    #[serde(default, skip_serializing_if = "vault::VaultConfig::is_default")]
+    #[serde(default)]
     pub vault: vault::VaultConfig,
     #[serde(default)]
     pub telemetry: crate::telemetry::TelemetryConfig,
@@ -181,139 +182,130 @@ pub struct Config {
     #[serde(default)]
     pub discord: DiscordConfig,
     /// `[voice]` (rows 77 and 78): speech in a voice channel, in `crate::voice`.
-    #[serde(default, skip_serializing_if = "crate::voice::VoiceConfig::is_default")]
+    #[serde(default)]
     pub voice: crate::voice::VoiceConfig,
     /// `[aws.accounts.<id>]`: the AWS accounts Theseus owns (AWS design
     /// §3.5). None: no AWS tool, and nothing AWS runs.
-    #[serde(default, skip_serializing_if = "AwsConfig::is_empty")]
+    #[serde(default)]
     pub aws: AwsConfig,
     /// `[work_hosts]` (issue 87): the machines Theseus may send typed work to, `config/work_hosts.rs`.
-    #[serde(default, skip_serializing_if = "work_hosts::WorkHostsConfig::is_empty")]
+    #[serde(default)]
     pub work_hosts: work_hosts::WorkHostsConfig,
     /// `[google]`: Google Workspace (the Google design, §2.1). No `account`: no
     /// Google tool, and nothing Google runs.
-    #[serde(default, skip_serializing_if = "GoogleConfig::is_empty")]
+    #[serde(default)]
     pub google: GoogleConfig,
     /// `[index]`: the index tender (roadmap row 51).
     #[serde(default)]
     pub index: IndexConfig,
     /// `[memory]`: recall (M6 step 30a), off by default, in `config/memory.rs`.
-    #[serde(default, skip_serializing_if = "MemoryConfig::is_default")]
+    #[serde(default)]
     pub memory: MemoryConfig,
     /// `[routing]`: Jev's model per interaction mode (M5 25e), in `config/routing.rs`.
-    #[serde(default, skip_serializing_if = "RoutingConfig::is_default")]
+    #[serde(default)]
     pub routing: RoutingConfig,
     /// `[privacy]`: the one list of sensitive names (theseus-oejh3), `config/privacy.rs`.
-    #[serde(default, skip_serializing_if = "privacy::PrivacyConfig::is_default")]
+    #[serde(default)]
     pub privacy: privacy::PrivacyConfig,
     /// `[content_based_security]`: what a content flag does (theseus-9ymz0, theseus-gyjyo.2),
     /// `config/content_based_security.rs`.
-    #[serde(
-        default,
-        skip_serializing_if = "content_based_security::ContentBasedSecurityConfig::is_default"
-    )]
+    #[serde(default)]
     pub content_based_security: content_based_security::ContentBasedSecurityConfig,
     /// `[mcp.servers.<name>]`: the MCP servers whose tools turns are offered
     /// (M7 36b), in `config::mcp`.
-    #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
+    #[serde(default)]
     pub mcp: McpConfig,
     /// `[mcp_server]` (step 41b): Theseus's own MCP server, off by default.
-    #[serde(
-        default,
-        skip_serializing_if = "mcp_server::McpServerConfig::is_default"
-    )]
+    #[serde(default)]
     pub mcp_server: mcp_server::McpServerConfig,
     /// `[sudo]` (lane D): the `[secrets]` entry of `proc.sudo`'s password, if any.
-    #[serde(default, skip_serializing_if = "sudo::SudoConfig::is_default")]
+    #[serde(default)]
     pub sudo: sudo::SudoConfig,
     /// `[rex]` (issue 83): the Rex servers Theseus may watch and drive; none by default.
-    #[serde(default, skip_serializing_if = "rex::RexConfig::is_default")]
+    #[serde(default)]
     pub rex: rex::RexConfig,
     /// `[signing]` (issue 79): the key masked jobs sign with through the door, and its passphrase.
-    #[serde(default, skip_serializing_if = "signing::SigningConfig::is_default")]
+    #[serde(default)]
     pub signing: signing::SigningConfig,
     /// `[lsp]`: the language servers its tools ask (L2; issue 143), off by default, in `config/lsp.rs`.
-    #[serde(default, skip_serializing_if = "LspConfig::is_default")]
+    #[serde(default)]
     pub lsp: LspConfig,
     /// Neither the settings nor `theseus lsp setup` said anything of `[lsp]` (issue 161): set by the daemon, never by a file.
     #[serde(skip)]
     pub lsp_unsaid: bool,
     /// `[sessions]`: the state windows and the re-title (theseus-emqx).
-    #[serde(default, skip_serializing_if = "SessionsConfig::is_default")]
+    #[serde(default)]
     pub sessions: SessionsConfig,
     /// `[routines]`: recurring work, a run a task (theseus-pvm5c), `config/routines.rs`.
-    #[serde(default, skip_serializing_if = "RoutinesConfig::is_default")]
+    #[serde(default)]
     pub routines: RoutinesConfig,
     /// `[route_bench]`: your own benchmark's sampler (theseus-pw1q.12), `config/route.rs`.
-    #[serde(default, skip_serializing_if = "RouteConfig::is_default")]
+    #[serde(default)]
     pub route_bench: RouteConfig,
     /// `[persona_import]`: the agent import and the recall boost (theseus-a8n7), `config/persona_settings.rs`.
-    #[serde(default, skip_serializing_if = "PersonaSettings::is_default")]
+    #[serde(default)]
     pub persona_import: PersonaSettings,
     /// `[project]`: the repository's own instruction files' budget
     /// (theseus-wadu), `config/project.rs`. Not `[projects]` below it.
-    #[serde(default, skip_serializing_if = "ProjectConfig::is_default")]
+    #[serde(default)]
     pub project: ProjectConfig,
     /// `[projects]`: long-term work (theseus-n5ui2), `config/projects.rs`.
-    #[serde(default, skip_serializing_if = "ProjectsConfig::is_default")]
+    #[serde(default)]
     pub projects: ProjectsConfig,
     /// `[standing]`: what the owner's words become, `config/standing.rs` (theseus-slvl.5).
-    #[serde(default, skip_serializing_if = "StandingConfig::is_default")]
+    #[serde(default)]
     pub standing: StandingConfig,
     /// `[threads]`: threads on virtual places (theseus-nhew), `config/threads.rs`.
-    #[serde(default, skip_serializing_if = "ThreadsConfig::is_default")]
+    #[serde(default)]
     pub threads: ThreadsConfig,
     /// `[initiative]`: what Theseus says first, in its persona's voice (theseus-slvl.9), `config/initiative.rs`.
-    #[serde(default, skip_serializing_if = "InitiativeConfig::is_default")]
+    #[serde(default)]
     pub initiative: InitiativeConfig,
     /// `[tasks]`: the owner's yes pursued to its end (issue 73, Phase 2), `config/tasks.rs`.
-    #[serde(default, skip_serializing_if = "TasksConfig::is_default")]
+    #[serde(default)]
     pub tasks: TasksConfig,
     /// `[watch_for]`: checks with no model until a condition holds (theseus-f2r2b), `config/watches.rs`.
-    #[serde(default, skip_serializing_if = "WatchesConfig::is_default")]
+    #[serde(default)]
     pub watch_for: WatchesConfig,
     /// `[cockpit]`: the link a reply's footer carries (theseus-x9swu), `config/cockpit.rs`.
-    #[serde(default, skip_serializing_if = "CockpitConfig::is_default")]
+    #[serde(default)]
     pub cockpit: CockpitConfig,
     /// `[prefix]`, retired with the prefix library (2026-11-22): `config/prefix.rs`.
-    #[serde(default, skip_serializing_if = "PrefixConfig::is_default")]
+    #[serde(default, skip_serializing)]
     pub prefix: PrefixConfig,
     /// `[notify]`: when an open question pings the owner's DM (theseus-j7cje), `config/notify.rs`.
-    #[serde(default, skip_serializing_if = "NotifyConfig::is_default")]
+    #[serde(default)]
     pub notify: NotifyConfig,
     /// `[cache]`: the keep-warm read and the cold rewrite's stubs (theseus-ezeg).
-    #[serde(default, skip_serializing_if = "CacheConfig::is_default")]
+    #[serde(default)]
     pub cache: CacheConfig,
     /// `[people]`: people proposed from text (theseus-wy7y), `config/people.rs`.
-    #[serde(default, skip_serializing_if = "people::PeopleConfig::is_default")]
+    #[serde(default)]
     pub people: people::PeopleConfig,
     /// `[card]`: the owner card proposed from the imported history
     /// (theseus-slvl.6), `config/card.rs`.
-    #[serde(default, skip_serializing_if = "card::CardConfig::is_default")]
+    #[serde(default)]
     pub card: card::CardConfig,
     /// `[ontology]`: Jev files each message's session into the ontology
     /// (theseus-xzxqv), `config/ontology.rs`.
-    #[serde(default, skip_serializing_if = "ontology::OntologyConfig::is_default")]
+    #[serde(default)]
     pub ontology: ontology::OntologyConfig,
     /// `[import]`: the nightly OpenClaw sync (theseus-pjmj7), off until `[import.openclaw] state_dir` is set,
     /// in `config/import.rs`.
-    #[serde(default, skip_serializing_if = "import::ImportConfig::is_default")]
+    #[serde(default)]
     pub import: import::ImportConfig,
     /// `[self]`: self-improvement, off by default (theseus-pw1q), in `config/self_improve.rs`.
     #[serde(default, rename = "self")]
-    #[serde(skip_serializing_if = "self_improve::SelfImproveConfig::is_default")]
     pub self_improve: self_improve::SelfImproveConfig,
     /// `[self_issues]`: the repository's own open GitHub issues as a second
     /// backlog source (theseus-dl4pu), OFF by default, in
     /// `config/self_issues.rs` — which says why the keys are not under
     /// `[self]`: that section's type is in a keel-guarded file.
     #[serde(default)]
-    #[serde(skip_serializing_if = "self_issues::SelfIssuesConfig::is_default")]
     pub self_issues: self_issues::SelfIssuesConfig,
     /// `[self_fix]`: the self loop's repair in place (issue 36), ON by default, in
     /// `config/self_fix.rs`, a section of its own for the same reason as `[self_issues]`.
     #[serde(default)]
-    #[serde(skip_serializing_if = "self_fix::SelfFixConfig::is_default")]
     pub self_fix: self_fix::SelfFixConfig,
     /// `[contribute]`: what becomes of a self change where the root is somebody else's (issue 160), in
     /// `config/contribute.rs`.
@@ -328,7 +320,6 @@ pub struct Config {
     pub judge: JudgeConfig,
     /// `[places]` (the place rule).
     #[serde(default)]
-    #[serde(skip_serializing_if = "PlacesConfig::is_empty")]
     pub places: PlacesConfig,
     /// The 1Password token file this daemon was pointed at (`--op-token-file` or
     /// `THESEUS_OP_TOKEN_FILE`): set at startup, never from the TOML; the floor keeps it (theseus-8az).
@@ -886,7 +877,7 @@ pub struct PolicyConfig {
     /// earlier build still has the section; it is read, ignored, and warned
     /// of (`Config::parse`), never written back.
     #[serde(default, skip_serializing)]
-    pub earned: Option<toml::Table>,
+    pub earned: Option<toml::Value>,
 }
 
 fn default_agent_processes() -> Vec<String> {
@@ -949,7 +940,7 @@ pub struct KernelSection {
     /// it does is `spend_limit_mode`: a notice, or the question (theseus-usei).
     #[serde(default = "limits::default_spend_limit_usd")]
     pub spend_limit_usd: f64,
-    #[serde(default, skip_serializing_if = "SpendLimitMode::is_default")]
+    #[serde(default)]
     pub spend_limit_mode: SpendLimitMode,
     /// Under notify, the multiple of the limit at which calls stop anyway
     /// (theseus-jse4); 0 never.
@@ -963,7 +954,7 @@ pub struct KernelSection {
     #[serde(default = "limits::default_daily_ceiling_usd")]
     pub daily_spend_ceiling_usd: f64,
     /// What reaching it does (theseus-9e02): a warning, or the stop.
-    #[serde(default, skip_serializing_if = "DailyCeilingMode::is_default")]
+    #[serde(default)]
     pub daily_spend_ceiling_mode: DailyCeilingMode,
     /// Under notify, where the day stops (theseus-9e02); 0 never.
     #[serde(default = "limits::default_daily_runaway_usd")]
@@ -1202,7 +1193,7 @@ pub struct GitHubConfig {
     #[serde(default = "default_warn_days")]
     pub warn_days: i64,
     /// `[github.acts]`: the repositories the typed review acts work on (issue 92).
-    #[serde(default, skip_serializing_if = "github_acts::GitHubActs::is_default")]
+    #[serde(default)]
     pub acts: github_acts::GitHubActs,
 }
 
@@ -1299,7 +1290,7 @@ pub struct ProfileConfig {
     /// Tool loops per turn before a notice, or the turn's end: `on_max_loops`.
     #[serde(default = "default_max_loops")]
     pub max_loops: u32,
-    #[serde(default, skip_serializing_if = "MaxLoopsMode::is_default")]
+    #[serde(default)]
     pub on_max_loops: MaxLoopsMode,
     /// Server-side refusal fallbacks where the model supports them.
     #[serde(default = "default_true")]
@@ -1374,7 +1365,7 @@ pub struct ModelConfig {
     pub thinking_display: ThinkingDisplay,
     #[serde(default = "default_max_loops")]
     pub max_loops: u32,
-    #[serde(default, skip_serializing_if = "MaxLoopsMode::is_default")]
+    #[serde(default)]
     pub on_max_loops: MaxLoopsMode,
     #[serde(default = "default_true")]
     pub refusal_fallbacks: bool,
@@ -1474,7 +1465,7 @@ pub struct ServerConfig {
     /// Retired (route.v10, theseus-h66v4: the China-origin draft is gone):
     /// read, warned of (`Config::parse`), ignored and never written back.
     #[serde(default, skip_serializing)]
-    pub drafts_dir: Option<String>,
+    pub drafts_dir: Option<toml::Value>,
     #[serde(default = "default_socket")]
     pub socket: String,
     /// How long a clean stop waits, from its start, for the posts it has
