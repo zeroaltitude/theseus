@@ -704,7 +704,7 @@ impl Core {
                 continue;
             }
             joined_one = true;
-            if !run.join(&remote_of(&self.cfg)).await? {
+            if !run.contribute(&remote_of(&self.cfg)).await? {
                 // Waiting for the owner's yes is no reason to stop reviewing the rest; no later
                 // branch joins before it (one join a pass, oldest first).
                 if pass_parked(run.pass, b) {

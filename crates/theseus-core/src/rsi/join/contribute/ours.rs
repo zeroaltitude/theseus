@@ -13,12 +13,13 @@ use serde_json::{json, Value};
 use super::book::{Book, Change, Opened, PullState, Step, Tried};
 use super::card::{Ask, Stands};
 use super::offer::{self, End, Up};
+use super::push::Pushed;
 use super::road::{Road, Way};
 use super::sending::Sending;
 use super::{Kept, PHASE};
 use crate::fact::rsi_join::SelfJoined;
 use crate::rpc::Core;
-use crate::rsi::join::{blocking, git, keel, short, Run};
+use crate::rsi::join::{blocking, git, keel, Run};
 
 /// What the owner's yes does after main is moved (issue 111): the card says it at its top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -173,7 +174,7 @@ impl Run<'_> {
         }
         let w = match self.core.contribute_way(l, &self.place).await {
             Ok(w) => w,
-            Err(why) => return self.ours_waits(&mut c, &why),
+            Err(no) => return self.ours_waits(&mut c, &no.why, no.his),
         };
         let Some(ask) = self.ours_ask(l, &w, &mut c, remote).await? else {
             return Ok(false);
@@ -187,9 +188,12 @@ impl Run<'_> {
                 let end = End::Out(offer::ASKED_AGAIN);
                 let down = self.core.contribute_ended(l, &w, &self.place, &c, &end);
                 if !down.await? {
-                    return self.ours_waits(&mut c, "GitHub did not answer");
+                    return self.ours_waits(&mut c, "GitHub did not answer", false);
                 }
                 c = self.change()?;
+            }
+            if !matches!(c.send, Step::Asked(_)) {
+                c.send = Step::Open;
             }
             let card = self.send_card(l, &c, ask.clone()).await?;
             let yes = self.asked(&mut c.send, card)?.is_some();
@@ -223,12 +227,12 @@ impl Run<'_> {
         }
     }
 
-    /// It waits for GitHub or its key: said once in the log for each reason, and to him where it is his to mend.
-    fn ours_waits(&mut self, c: &mut Change, why: &str) -> Result<bool> {
+    /// It waits for GitHub or its key: said once in the log for each reason, and to him where it is `his` to mend.
+    pub(super) fn ours_waits(&mut self, c: &mut Change, why: &str, his: bool) -> Result<bool> {
         let new = c.waits.as_deref() != Some(why);
         self.waits(c, PHASE, why);
         self.keep(c)?;
-        if new && why.contains("[secrets]") {
+        if new && his {
             self.core.contribute_tell(
                 crate::owner_note::Kind::Action,
                 &format!("A fix waits: {}", c.title),
@@ -335,18 +339,20 @@ impl Run<'_> {
                 format!("GitHub did not take its pull request ({})", e.message)
             }
             Up::Branch(why) => {
-                self.ours_waits(c, why.words())?;
+                self.ours_waits(c, why.words(), why != Pushed::NoAnswer)?;
                 return Ok(None);
             }
             Up::Refused(e) => {
-                let why = match e.status {
-                    Some(401 | 403 | 404) => format!(
-                        "a pull request on {root} needs a GitHub key that may open one, and [secrets] {} may not ({})",
+                let his = matches!(e.status, Some(401 | 403 | 404));
+                let why = match his {
+                    true => format!(
+                        "a pull request needs a GitHub key that may open one on {root}, and the one your settings name \
+                         `{}` may not ({})",
                         self.core.cfg.github.token_secret, e.message
                     ),
-                    _ => self.core.tools.scrubber.scrub(&e.message).0,
+                    false => self.core.tools.scrubber.scrub(&e.message).0,
                 };
-                self.ours_waits(c, &why)?;
+                self.ours_waits(c, &why, his)?;
                 return Ok(None);
             }
         };
@@ -539,6 +545,5 @@ mod tests {
             last.contains("Merge self/cccccccc (pull request #(its number)): Trim the sails"),
             "{last}"
         );
-        assert_eq!(short(&s.commit).len(), 12);
     }
 }

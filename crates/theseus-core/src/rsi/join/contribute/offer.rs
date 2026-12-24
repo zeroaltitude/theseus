@@ -229,8 +229,8 @@ impl Core {
         };
         let w = match self.contribute_way(&l, p).await {
             Ok(w) => w,
-            Err(why) => {
-                tracing::info!(%why, "self-contribute: a pull request that ended waits to be told");
+            Err(no) => {
+                tracing::info!(why = %no.why, "self-contribute: a pull request that ended waits to be told");
                 return Ok(());
             }
         };

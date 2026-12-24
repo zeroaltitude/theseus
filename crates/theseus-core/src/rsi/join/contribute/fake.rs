@@ -32,7 +32,8 @@ pub struct State {
 
 pub struct Fake {
     pub url: String,
-    state: Arc<Mutex<State>>,
+    /// For a hook to change while the loop runs; else [`Self::st`].
+    pub state: Arc<Mutex<State>>,
 }
 
 impl Fake {
@@ -79,12 +80,6 @@ impl Fake {
             }
         });
         Self { url, state }
-    }
-
-    /// Its state, for a hook to change while the loop runs.
-    #[allow(dead_code)]
-    pub fn state(&self) -> Arc<Mutex<State>> {
-        self.state.clone()
     }
 
     pub fn st(&self) -> MutexGuard<'_, State> {

@@ -12,6 +12,8 @@ use serde_json::Value;
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 use theseus_store::NewRecord;
 
+use super::contribute::sending::Sending;
+use super::contribute::Kept;
 use super::planted::{self, Outcome};
 use super::review::Ask;
 use super::unreviewable::{self, HOLD_AFTER};
@@ -176,19 +178,8 @@ impl Run<'_> {
         let Some(target) = who.target.clone() else {
             return Ok(None);
         };
-        // What it would be in public is made and checked before anything is spent on it.
-        self.public = None;
-        let public = match self.public_text().await? {
-            Ok(public) => public,
-            Err(super::contribute::Kept::Holds(why)) => {
-                self.private(&why)?;
-                return Ok(Some("reject".into()));
-            }
-            // It is read again before its card is asked, and held there if it still cannot be.
-            Err(super::contribute::Kept::Unread(why)) => {
-                tracing::info!(branch = %self.b.branch, %why, "self-review: what would be public could not be read");
-                None
-            }
+        let Some(public) = self.public_or_back().await? else {
+            return Ok(Some("reject".into()));
         };
         let Some(planted) = self.planted().await else {
             return Ok(None);
@@ -280,6 +271,24 @@ impl Run<'_> {
             ..ran
         })?;
         Ok(Some(v.into()))
+    }
+
+    /// What it would be in public, made and checked before anything is spent on its review. None when it holds what must
+    /// not be public: it is rejected, and its builder is told what kind of thing and where.
+    async fn public_or_back(&mut self) -> Result<Option<Option<(Sending, String)>>> {
+        self.public = None;
+        match self.public_text().await? {
+            Ok(public) => Ok(Some(public)),
+            Err(Kept::Holds(why)) => {
+                self.private(&why)?;
+                Ok(None)
+            }
+            // It is read again before its card is asked, and held there if it still cannot be.
+            Err(Kept::Unread(why)) => {
+                tracing::info!(branch = %self.b.branch, %why, "self-review: what would be public could not be read");
+                Ok(Some(None))
+            }
+        }
     }
 
     /// A review that ends before its planted revert runs, its verdict written: no independent

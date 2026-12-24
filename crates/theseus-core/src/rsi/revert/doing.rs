@@ -99,23 +99,13 @@ impl Core {
             Err(why) => return Ok(self.revert_held(j, "lock", &why, false)),
         };
         // Asked again under the lock: another may have ended it while this one waited.
-        let done = match super::seen(self)? {
-            Some(s) if s.undone.iter().any(|(m, _)| *m == j.merge) => {
-                let at = s.undone.iter().find(|(m, _)| *m == j.merge);
-                let at = at.map(|(_, r)| r.clone()).unwrap_or_default();
-                held.release(&format!("{} was reverted already", short(&j.merge)))?;
-                return Ok(Done::Reverted(at));
-            }
-            Some(s) if !fresh && s.held.contains(&j.merge) => Ok(Done::Held {
-                phase: "lock".into(),
-                why: "it was held for the owner meanwhile".into(),
-                card: true,
-            }),
-            _ => {
-                self.reverting(seams, &place, &remote, j, cause, fresh)
-                    .await
-            }
-        };
+        if let Some(done) = self.revert_ended(j, fresh)? {
+            held.release(&format!("{} had come to its end", short(&j.merge)))?;
+            return Ok(done);
+        }
+        let done = self
+            .reverting(seams, &place, &remote, j, cause, fresh)
+            .await;
         let said = match &done {
             Ok(Done::Reverted(r)) => format!("reverted {} as {r}", short(&j.merge)),
             Ok(Done::Held { phase, .. }) => {
@@ -159,6 +149,24 @@ impl Core {
         Ok(done)
     }
 
+    /// How the revert of `j` ended already, if it did: made, or held for the owner, whose own word of now (`fresh`) lifts
+    /// that.
+    fn revert_ended(&self, j: &Joined, fresh: bool) -> Result<Option<Done>> {
+        let Some(seen) = super::seen(self)? else {
+            return Ok(None);
+        };
+        if let Some((_, revert)) = seen.undone.iter().find(|(m, _)| *m == j.merge) {
+            return Ok(Some(Done::Reverted(revert.clone())));
+        }
+        Ok(
+            (!fresh && seen.held.contains(&j.merge)).then(|| Done::Held {
+                phase: "lock".into(),
+                why: "it was held for the owner meanwhile".into(),
+                card: true,
+            }),
+        )
+    }
+
     /// Under the lock: the tries.
     async fn reverting(
         self: &Arc<Self>,
@@ -182,7 +190,7 @@ impl Core {
         };
         let w = match self.contribute_way(&l, place).await {
             Ok(w) => w,
-            Err(why) => return self.undo_waits(j, &mut c, &why),
+            Err(no) => return self.undo_waits(j, &mut c, &no.why),
         };
         let mut put = Put {
             l,
@@ -293,11 +301,11 @@ impl Core {
                 propose: put.l.proposes(),
                 body: s.text.clone(),
                 sending: s.clone(),
-                joins: Some(Joins {
+                joins: Some(Box::new(Joins {
                     address: put.w.by.1.clone(),
                     protected: String::new(),
                     installs: Installs::No,
-                }),
+                })),
             });
         }
         // One we closed ourselves goes on; one somebody else closed, only on his own word of now.

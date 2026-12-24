@@ -36,7 +36,7 @@ const SESSION: &str = "self.publish.session";
 const SUPERSEDED: &str = "superseded";
 /// What an agent's process is told when it says yes.
 pub const AGENT_REFUSAL: &str =
-    "an agent's process is not the owner, and this is the owner's own to allow: press it in the DM, or answer from \
+    "an agent's process is not the owner, and only the owner answers this: press it in the DM, or answer from \
      your own terminal";
 /// What an answer that is not the press in the DM is told, on a card that names guarded parts: that press is the keel's
 /// acknowledgement (issue 111), and no other answer is.
@@ -67,7 +67,7 @@ pub enum Ask {
         body: String,
         /// Theseus merges it itself, on these terms: the root is this install's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        joins: Option<Joins>,
+        joins: Option<Box<Joins>>,
     },
     /// Build it into this Theseus.
     Use { head: String },

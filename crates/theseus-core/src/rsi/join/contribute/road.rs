@@ -97,9 +97,28 @@ pub struct Way {
     pub hub: Option<GitHub>,
 }
 
+/// Why nothing can be sent just now, in words that hold nothing of a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoWay {
+    pub why: String,
+    /// It is the person's to mend: it does not pass by itself.
+    pub his: bool,
+}
+
+impl NoWay {
+    fn his(why: String) -> Self {
+        Self { why, his: true }
+    }
+
+    /// GitHub did not answer, or was not well.
+    pub fn passes(why: String) -> Self {
+        Self { why, his: false }
+    }
+}
+
 impl Core {
-    /// What `l` is gone along with, asked of GitHub now; or why not, in words that hold nothing of a key.
-    pub(in crate::rsi) async fn contribute_way(&self, l: &Road, p: &Place) -> Result<Way, String> {
+    /// What `l` is gone along with, asked of GitHub now; or why not.
+    pub(in crate::rsi) async fn contribute_way(&self, l: &Road, p: &Place) -> Result<Way, NoWay> {
         let Some(url) = l.own.clone() else {
             let (hub, key, who) = self.contribute_key().await?;
             let site = self.cfg.contribute.git_base.clone();
@@ -126,40 +145,45 @@ impl Core {
 
     /// GitHub for the pull requests of a root that is this install's own, with the token the loop already reads that
     /// repository's issues with (`[github] token_secret`). It must be one that may write there.
-    async fn own_hub(&self, root: &str) -> Result<GitHub, String> {
+    async fn own_hub(&self, root: &str) -> Result<GitHub, NoWay> {
         let name = &self.cfg.github.token_secret;
-        let needs = "a pull request on it needs a GitHub key that may write there";
-        let Waited::Ready(key) = self.secrets.wait(name, KEY_WAIT).await else {
-            return Err(format!(
-                "{needs}, and [secrets] {name} (`[github] token_secret`) could not be read"
-            ));
+        let his = |what: &str| {
+            NoWay::his(format!(
+                "a pull request needs a GitHub key that may write to {root}, and the one your settings name `{name}` {what}"
+            ))
         };
-        let hub =
-            GitHub::new(key, self.cfg.contribute.endpoint.as_deref()).map_err(|e| e.message)?;
+        let Waited::Ready(key) = self.secrets.wait(name, KEY_WAIT).await else {
+            return Err(his("could not be read"));
+        };
+        let hub = GitHub::new(key, self.cfg.contribute.endpoint.as_deref())
+            .map_err(|e| NoWay::his(e.message))?;
         match hub.repo(root).await {
             Ok(Some(r)) if r.push => Ok(hub),
-            Ok(_) => Err(format!("{needs}, and [secrets] {name} may not, for {root}")),
-            Err(e) if e.status == Some(401) => Err(format!(
-                "{needs}, and GitHub does not know [secrets] {name} any more"
-            )),
-            Err(e) => Err(self.tools.scrubber.scrub(&e.message).0),
+            Ok(_) => Err(his("may not")),
+            Err(e) if e.status == Some(401) => Err(his("is not known to GitHub any more")),
+            Err(e) => Err(NoWay::passes(self.tools.scrubber.scrub(&e.message).0)),
         }
     }
 
     /// GitHub with the key a contributor's Theseus is given, that key, and the account it is; or why not, in words that
     /// hold nothing of the key.
-    async fn contribute_key(&self) -> Result<(GitHub, crate::secrets::Secret, Account), String> {
+    pub(super) async fn contribute_key(
+        &self,
+    ) -> Result<(GitHub, crate::secrets::Secret, Account), NoWay> {
         let c = &self.cfg.contribute;
         let Some(key) = self.secrets.own_key(KEY_WAIT).await else {
-            return Err(format!(
+            return Err(NoWay::his(format!(
                 "the GitHub key ([secrets] {}) is not there: run `theseus self setup`",
                 c.key()
-            ));
+            )));
         };
-        let hub = GitHub::new(key.clone(), c.endpoint.as_deref()).map_err(|e| e.message)?;
+        let hub =
+            GitHub::new(key.clone(), c.endpoint.as_deref()).map_err(|e| NoWay::his(e.message))?;
         let who = hub.account().await.map_err(|e| match e.status {
-            Some(401) => "GitHub does not know the key any more: run `theseus self setup`".into(),
-            _ => self.tools.scrubber.scrub(&e.message).0,
+            Some(401) => {
+                NoWay::his("GitHub does not know the key any more: run `theseus self setup`".into())
+            }
+            _ => NoWay::passes(self.tools.scrubber.scrub(&e.message).0),
         })?;
         Ok((hub, key, who))
     }

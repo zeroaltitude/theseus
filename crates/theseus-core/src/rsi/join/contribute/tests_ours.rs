@@ -264,7 +264,7 @@ async fn a_join_that_was_cut_off_goes_on_where_it_was() {
     p.hub.st().no_pulls = true;
     assert_eq!(p.pass().await.parked.len(), 1);
     assert_eq!((p.heads().lines().count(), p.hub.st().pulls.len()), (2, 0));
-    assert!(p.told().contains("[secrets] github_token"), "{}", p.told());
+    assert!(p.told().contains("`github_token` may not"), "{}", p.told());
     p.pass().await;
     assert_eq!(p.told().matches("A fix waits").count(), 1, "told once");
     p.hub.st().no_pulls = false;
@@ -433,7 +433,7 @@ async fn one_that_was_closed_by_hand_is_not_merged() {
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.agreed().await;
     let main = p.r.upstream_main();
-    let (hub, up) = (p.hub.state(), p.r.f.upstream.clone());
+    let (hub, up) = (p.hub.state.clone(), p.r.f.upstream.clone());
     let seams = Seams {
         before_push: Some(Arc::new(move |_| {
             assert!(up.exists());
@@ -538,11 +538,7 @@ async fn a_key_that_may_not_write_is_said_before_he_is_asked() {
     }
     assert!(p.cards().is_empty());
     let told = p.told();
-    assert_eq!(
-        told.matches("[secrets] github_token may not").count(),
-        1,
-        "{told}"
-    );
+    assert_eq!(told.matches("`github_token` may not").count(), 1, "{told}");
     p.hub.st().writes.push(ROOT.into());
     p.pass().await;
     assert_eq!(p.cards().len(), 1);
@@ -696,13 +692,12 @@ async fn a_revert_goes_the_same_road_and_waits_for_github() {
     // The next pass of the join clears it away.
     p.pass().await;
     assert_eq!(p.heads(), "main");
-    let st = p.hub.st();
-    assert_eq!(st.pulls[1]["merged"], true);
-    assert!(st.pulls[1]["body"]
+    let undo = p.hub.st().pulls[1].clone();
+    assert_eq!(undo["merged"], true);
+    assert!(undo["body"]
         .as_str()
         .unwrap()
         .contains("Merged into main as"));
-    drop(st);
     assert!(p.cards().is_empty(), "nobody is asked for a revert");
     let again = core
         .self_revert(&what, &owner(), &undo_seams(&p))

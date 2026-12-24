@@ -252,8 +252,13 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
         "failed"
     );
     let merge = &pass.joined[0].1;
-    let parents = git(&r.f.upstream, &["rev-list", "--parents", "-n", "1", merge]);
-    assert!(parents.ends_with(head), "the fix's head joined: {parents}");
+    let tree = |c: &str| git(&r.f.place.repo, &["rev-parse", &format!("{c}^{{tree}}")]);
+    let sent = git(&r.f.upstream, &["rev-parse", &format!("{merge}^2")]);
+    assert_eq!(
+        tree(&sent),
+        tree(head),
+        "the fix's head joined, as one commit"
+    );
 }
 
 /// Over the cap: the commit is refused before the gate runs again, the attempt is red and uses

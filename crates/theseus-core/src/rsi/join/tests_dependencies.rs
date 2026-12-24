@@ -12,7 +12,7 @@ use crate::rsi::deps::tests::{cargo_lock, npm_lock};
 
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const SUM_A: &str = "92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2";
-const SUM_B: &str = "0000000000000000000000000000000000000000000000000000000000000001";
+const SUM_B: &str = "a0b0c0d0e0f00000a0b0c0d0e0f00000a0b0c0d0e0f00000a0b0c0d0e0f00001";
 
 /// Main gains `file`, and the repo has seen it.
 fn main_gains(r: &Rig, file: &str, text: &str) {

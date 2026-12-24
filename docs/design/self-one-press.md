@@ -7,9 +7,10 @@ to judge.
 
 ## The one gate
 
-The join already asked his yes before publishing to main on every join (`rsi/join/joining.rs`, `owner_yes`; issue 53),
+The join already asked his yes before publishing to main on every join (issue 53),
 and `[self] install = "auto"` then installs with no second card. So one press is main and live. That press is now the
-only approval in front of a self change, and its card says everything (`rsi/join/publish.rs`):
+only approval in front of a self change, and its card says everything (`rsi/join/contribute/ours.rs`; since issue 172 the
+change goes by a branch and a pull request, and the card shows the one commit that is sent: `contributing.md`):
 
 - **At its top, what a yes does**: "Yes publishes this change to main AND installs it" under `install = "auto"`; that a
   second card installs it on a root-owned layout under `"ask"`; that it is not installed otherwise.
@@ -23,20 +24,20 @@ only approval in front of a self change, and its card says everything (`rsi/join
 
 ## The press is the keel's acknowledgement, for that head
 
-A card that names protected things is answered yes only by the owner's own press in his DM (`rpc/confirms.rs`; a CLI
-or web answer is refused with `publish::NOT_THE_PRESS`). Then the join runs main's gate on its merge with
-`THESEUS_KEEL_PRESSED=<the head he pressed for>` (`rsi/tree.rs`, `KeelRange::Pressed`), and main's keel guard
+A card that names protected things is answered yes only by the owner's own press in his DM (`contribute/card.rs`,
+`judge_contribute`; a CLI or web answer is refused with `card::NOT_THE_PRESS`). Then the join runs main's gate on its merge with
+`THESEUS_KEEL_PRESSED=<the commit he pressed for>` (`rsi/tree.rs`, `KeelRange::Pressed`), and main's keel guard
 (`scripts/keel-guard.py`) takes the press as the acknowledgement of a finding when:
 
 - HEAD is a merge whose first parent is the range's base and whose second parent is the pressed head; and
 - the finding's file is at the head exactly as the pressed head had it (what he was shown is what is judged).
 
 A press for another commit, a range that is not that merge, and a file the merge holds otherwise count for nothing,
-and the guard says why. A branch that moves after the press is asked again on a new card (`owner_yes` reads the
-question asked for the head; `tests_publish::a_moved_head_voids_the_yes`).
+and the guard says why. A branch that moves after the press is asked again on a new card, and so is a change that touches
+other protected things by the time it is merged (`contribute/ours.rs`; `tests_publish::a_moved_head_voids_the_yes`).
 
 **What stands as the acknowledgement, and why a session cannot make one.** The acknowledgement is the kernel's record
-of the owner's yes to the publish question asked for that head: a planned `self.publish.ack` action bound by his
+of the owner's yes to the question asked for that commit: a planned `self.contribute.ack` action bound by his
 answer, which `rpc::confirms` accepts only from the Discord binding (in process: no socket client can name its surface
 as Discord) for a press by his Discord user id in his DM (the place rule, `places::owner_in_private`). The daemon reads
 that record in the join and is the only process that sets `THESEUS_KEEL_PRESSED`, on the gate it launches on the merge

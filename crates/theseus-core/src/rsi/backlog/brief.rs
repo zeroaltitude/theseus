@@ -43,7 +43,8 @@ pub fn rules(tries: u32) -> String {
          evidence, and yours to fix when it is the problem in front of you: say which in your \
          why.\n\
          6. {TESTIMONY}\n\
-         7. {CODE_TOOLS}"
+         7. {CODE_TOOLS}\n\
+         8. {PUBLIC_RULE}"
     )
 }
 
@@ -75,7 +76,7 @@ pub const FIX_RULE: &str =
     "A small fault your gate or your review finds may be repaired in place by \
      another model, which is no reason to skip running your own tests.";
 
-/// The rule's last word (issues 160 and 172): the change becomes a pull request that anyone can read, and its why the text
+/// That it is public (issues 160 and 172): the change becomes a pull request that anyone can read, and its why the text
 /// of it.
 pub const PUBLIC_RULE: &str =
     "This change goes to a public project that anyone can read, and your why is the text of its pull request: say there \
@@ -90,15 +91,11 @@ pub const FORK_RULE: &str =
      not taken from here.";
 
 /// [`rules`] as a builder is told them under `cfg`: with [`FIX_RULE`] after them while `[self_fix]`
-/// is on, [`PUBLIC_RULE`], and [`FORK_RULE`] where the change is offered to somebody else's root.
+/// is on, and [`FORK_RULE`] where the change is offered to somebody else's root.
 pub fn rules_now(cfg: &crate::Config, tries: u32) -> String {
     let mut told = rules(tries);
     let fork = !cfg.contribute.joins_the_root();
-    for (on, rule) in [
-        (cfg.self_fix.on(), FIX_RULE),
-        (true, PUBLIC_RULE),
-        (fork, FORK_RULE),
-    ] {
+    for (on, rule) in [(cfg.self_fix.on(), FIX_RULE), (fork, FORK_RULE)] {
         if on {
             told = format!("{told}\n{rule}");
         }

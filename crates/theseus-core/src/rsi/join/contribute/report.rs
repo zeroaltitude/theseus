@@ -181,8 +181,8 @@ impl Core {
         let asked = r.step.clone();
         let hub = match self.contribute_key().await {
             Ok((hub, ..)) => hub,
-            Err(why) => {
-                tracing::info!(%why, "self-contribute: a report waits");
+            Err(no) => {
+                tracing::info!(why = %no.why, "self-contribute: a report waits");
                 return Ok(());
             }
         };

@@ -771,7 +771,7 @@ async fn a_fork_that_is_the_root_joins_as_ever() {
     let c = p.card("send");
     assert!(c.input["what"]["joins"].is_object() && c.grant_offer.is_none());
     let wrote = |l: &&String| !l.starts_with("GET ");
-    assert!(p.hub.st().asked.iter().filter(wrote).next().is_none());
+    assert!(p.hub.st().asked.iter().find(wrote).is_none());
 }
 
 /// The clone the setup marks never pushes a main, whatever asks it to.
