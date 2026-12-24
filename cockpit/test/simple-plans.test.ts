@@ -201,6 +201,11 @@ test('a task that has ended says when, and where it came from, and a press there
   await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
   await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
   assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
+  // He shuts it, and presses the place again.
+  await b.eval(`document.querySelector('.wk-drawer[aria-expanded="true"]').click()`)
+  await b.until(`!document.querySelector('.wk-drawer[aria-expanded="true"]')`)
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
 }))
 
 test('from what changed while he was away, a press on where a finished task came from opens its drawer, on it (issue 169)', { skip }, async () => {

@@ -11,6 +11,7 @@ import { reading, useComposing, wordsKept } from '@/lib/composing'
 import { useDrafts } from '@/lib/drafts'
 import { buildKey, Fields, hearBuild, holdsUnsent, STALE_TITLE, staleStep, standsOpen, type Field } from '@/lib/stale'
 import { useOpsUi } from '@/ops/ui'
+import { usePlanSaid } from '@/plan/usePlan'
 
 /** The pages that load themselves: what is his on them is known here. */
 const ALONE: ReadonlySet<string> = new Set(['/', '/work', '/bench', '/telemetry'])
@@ -21,7 +22,10 @@ const fieldOf = (e: Event): Field | null => (e.target instanceof HTMLInputElemen
 /** What is his on the page and nowhere else: what he changed, what stands open, what he has not sent. */
 const loses = (fields: Fields): boolean => {
   const ui = useOpsUi.getState()
-  return !ALONE.has(window.location.pathname) || fields.any() || standsOpen(document) || wordsKept() || !!ui.toast
+  // An Undo that waits where the task stands, whether that is on the screen now or not.
+  const { last, touched } = usePlanSaid.getState()
+  const undo = [last, ...Object.values(touched)].some((s) => !!s?.undo)
+  return !ALONE.has(window.location.pathname) || fields.any() || undo || standsOpen(document) || wordsKept() || !!ui.toast
     || holdsUnsent({ book: useComposing.getState().book, reads: reading.files, drafts: useDrafts.getState().drafts.length, picked: ui.turnProfile })
 }
 
