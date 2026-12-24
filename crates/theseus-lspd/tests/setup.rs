@@ -50,6 +50,12 @@ while [ $# -gt 0 ]; do case $1 in --unit) unit=$2; shift 2 ;; -*) shift ;; *) br
 setsid "$@" < /dev/null > /dev/null 2>> "$FAKE/$unit.log" & echo $! > "$FAKE/$unit.service.pid"
 "#;
 
+/// What the stand-ins, the clone's script and git run.
+const TOOLS: [&str; 18] = [
+    "bash", "sh", "env", "sed", "cat", "ls", "tr", "grep", "basename", "sleep", "setsid", "touch",
+    "git", "script", "rm", "mkdir", "uname", "dirname",
+];
+
 struct Rig {
     dir: tempfile::TempDir,
 }
@@ -83,7 +89,25 @@ impl Rig {
         r.program("bin/systemctl", SYSTEMCTL);
         r.program("bin/systemd-run", SYSTEMD_RUN);
         r.program("bin/journalctl", "#!/bin/sh\necho 'its last words'\n");
+        std::fs::create_dir(r.at("tools")).unwrap();
+        for t in TOOLS {
+            let mut at = ["/usr/bin", "/bin"]
+                .map(|d| Path::new(d).join(t))
+                .into_iter();
+            let at = at.find(|p| p.exists()).unwrap_or_else(|| panic!("no {t}"));
+            std::os::unix::fs::symlink(at, r.at("tools").join(t)).unwrap();
+        }
         r
+    }
+
+    /// Its own `PATH`: the stand-ins, and the few tools they and git need. What else the machine has, a Node or a server of its own, is not
+    /// the test's.
+    fn path(&self) -> String {
+        format!(
+            "{}:{}",
+            self.at("bin").display(),
+            self.at("tools").display()
+        )
     }
 
     /// With a Python server, which is the fake one of `theseus-lsp`, and a project for it.
@@ -127,10 +151,7 @@ impl Rig {
         c.args(args)
             .env_clear()
             .env("HOME", self.at("home"))
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", self.at("bin").display()),
-            )
+            .env("PATH", self.path())
             .env("XDG_RUNTIME_DIR", self.at("run"))
             .env("XDG_CONFIG_HOME", self.at("home/.config"))
             .env("FAKE", self.at("fake"))
@@ -154,10 +175,7 @@ impl Rig {
         c.args(["-qec", &format!("{LSPD} {}", args.join(" ")), "/dev/null"])
             .env_clear()
             .env("HOME", self.at("home"))
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", self.at("bin").display()),
-            )
+            .env("PATH", self.path())
             .env("XDG_RUNTIME_DIR", self.at("run"))
             .env("XDG_CONFIG_HOME", self.at("home/.config"))
             .env("FAKE", self.at("fake"))
@@ -443,7 +461,7 @@ fn an_agent_does_the_plan_it_was_shown_and_leaves_the_persons_own() {
     }
     assert_eq!(state("restart"), "yours");
     for s in steps.iter().filter(|s| s["state"] == "yours") {
-        // What needs more than one command says how, and names none.
+        // What needs more than one command says how, and names none: here there is neither rustup nor a Node.
         let run = s["run"].as_str();
         assert_eq!(
             run.is_none(),
@@ -814,11 +832,7 @@ fn a_server_this_shell_does_not_find_stays() {
     let r = Rig::with_python();
     std::fs::create_dir_all(r.at("home/venv/bin")).unwrap();
     std::fs::rename(r.at("home/.local/bin/ty"), r.at("home/venv/bin/ty")).unwrap();
-    let path = format!(
-        "{}:{}:/usr/bin:/bin",
-        r.at("home/venv/bin").display(),
-        r.at("bin").display()
-    );
+    let path = format!("{}:{}", r.at("home/venv/bin").display(), r.path());
     let active = [("PATH", path.as_str())];
     let (_, said) = r.run_as(Path::new(LSPD), &["setup", "--plan", "--json"], &active);
     let p: serde_json::Value = serde_json::from_str(&said).unwrap();
