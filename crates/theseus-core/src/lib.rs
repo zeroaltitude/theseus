@@ -551,6 +551,8 @@ mod tests_old_store;
 #[cfg(test)]
 mod tests_old_threads;
 #[cfg(test)]
+mod tests_one_call;
+#[cfg(test)]
 mod tests_one_hour;
 #[cfg(test)]
 mod tests_one_turn;
