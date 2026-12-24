@@ -15,8 +15,8 @@ use crate::rsi::tree;
 
 /// Keeps every job's arguments; settles each job at once unless told to hold it running.
 #[derive(Default)]
-struct Kept {
-    args: Mutex<Vec<WrapperArgs>>,
+pub(super) struct Kept {
+    pub(super) args: Mutex<Vec<WrapperArgs>>,
     hold: bool,
     /// A file the launch writes to before it returns, as a command that writes at once would.
     writes: Option<PathBuf>,
@@ -56,7 +56,7 @@ impl crate::toolrun::JobLauncher for Kept {
     }
 }
 
-fn rig(kept: &Arc<Kept>) -> Rig {
+pub(super) fn rig(kept: &Arc<Kept>) -> Rig {
     rig_launching(
         fixture(),
         SelfMode::Act,
@@ -71,7 +71,7 @@ fn rig(kept: &Arc<Kept>) -> Rig {
 
 /// A self session, its task, and the tree its item opened (a real worktree: a closed item has
 /// none, and the folder is only for an open one).
-fn item(r: &Rig, id: &str) -> (String, tree::Tree) {
+pub(super) fn item(r: &Rig, id: &str) -> (String, tree::Tree) {
     let sid = task_record(r, id);
     let t = tree::open(&r.f.place, id, theseus_protocol::now_unix_ms()).unwrap();
     (sid, t)

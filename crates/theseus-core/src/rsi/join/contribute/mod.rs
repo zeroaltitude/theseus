@@ -33,6 +33,7 @@ use crate::config::contribute::Choice;
 use crate::config::self_improve::SelfInstall;
 use crate::fact::rsi_contribute::SelfContributed;
 use crate::rpc::Core;
+use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Verdict};
 use crate::secrets::Secret;
 
@@ -711,7 +712,7 @@ impl Run<'_> {
         c.here = Step::Handed;
         self.keep(c)?;
         if self.core.root_install_applies().await {
-            let (core, place) = (self.core.clone(), self.place.clone());
+            let (core, place) = (self.core.clone(), self.place_to_install());
             if core
                 .root_install_after_join(&place, &commit, &c.branch, &c.title)
                 .await
@@ -720,7 +721,7 @@ impl Run<'_> {
             }
         }
         let (p, i, m) = (
-            self.place.clone(),
+            self.place_to_install(),
             self.seams.installer.clone(),
             commit.clone(),
         );
@@ -1082,7 +1083,8 @@ impl Core {
                 "Your Theseus is as it was. `theseus self log` has what the install said.",
             );
         } else {
-            c.tries += 1;
+            // One that his halt ended (issue 171) did not fail.
+            c.tries += u32::from(helper != Some("halted"));
             c.here = Step::Agreed;
         }
         Ok(true)
@@ -1274,7 +1276,8 @@ impl Core {
         }
         let repo = (self.cfg.self_improve.repo.clone())
             .context("[self] repo is not set, so nothing can be built")?;
-        let place = self.tools.self_pr.place(&repo);
+        let mut place = self.tools.self_pr.place(&repo);
+        place.launcher = place.launcher.map(Launcher::first);
         let holder = format!(
             "theseusd self-revert {} (pid {})",
             publish::short(&built),

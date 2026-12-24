@@ -1604,7 +1604,8 @@ impl ToolRuntime {
         g: &Gated,
     ) -> Result<Action> {
         let retry = map_retry(tool.retry());
-        let deadline = Some(self.deadline_ms(tool, &call.input));
+        let deadline =
+            Some(self.deadline_ms(tool, &call.input) + self.turns_ms(tc, tool, &call.input));
         let node = |a: &Action| {
             Self::tool_call_node(
                 tc,

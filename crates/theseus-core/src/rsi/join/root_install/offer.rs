@@ -18,7 +18,7 @@ use crate::fact::rsi_install::Way;
 use crate::ledger::LedgerRow;
 use crate::rpc::Core;
 use crate::rsi::join::{blocking, install};
-use crate::rsi::tree::Place;
+use crate::rsi::tree::{Place, Stop};
 use crate::session::SessionRecord;
 use crate::turn::OPERATOR;
 
@@ -147,19 +147,7 @@ impl Core {
             Ok(t) => t,
             Err(e) => {
                 self.root_install_idle();
-                let why = format!("{e:#}");
-                self.root_row(
-                    "refused",
-                    merge,
-                    "the build for the install failed",
-                    &why,
-                    Value::Null,
-                );
-                self.root_tell(super::not_in(
-                    what,
-                    "It could not be built for the install.",
-                    &[&why, &format!("commit {}", short(merge))],
-                ));
+                self.root_not_built(place, merge, what, &format!("{e:#}"));
                 return true;
             }
         };
@@ -196,6 +184,31 @@ impl Core {
             );
         }
         true
+    }
+
+    /// The build for the install did not come to be: a row, and the owner told. His halt that reached it while it waited
+    /// (issue 171) is no fault of the build's: a step of its own, so that a fix he agreed to is built again
+    /// (`contribute_ran`).
+    fn root_not_built(&self, place: &Place, merge: &str, what: &str, why: &str) {
+        let halted = place.stop.as_ref().and_then(Stop::check).is_some();
+        let (step, row, said) = match halted {
+            true => (
+                "halted",
+                "self-improvement was halted before the build for the install",
+                "Self-improvement was halted before it was built for the install.",
+            ),
+            false => (
+                "refused",
+                "the build for the install failed",
+                "It could not be built for the install.",
+            ),
+        };
+        self.root_row(step, merge, row, why, Value::Null);
+        self.root_tell(super::not_in(
+            what,
+            said,
+            &[why, &format!("commit {}", short(merge))],
+        ));
     }
 
     /// The helper is not there: a row, and for `"ask"` (which has no other word to the owner) the plain step.

@@ -255,6 +255,28 @@ async fn a_lent_slot_goes_to_the_next_turn_and_is_taken_back_at_the_head() {
     assert!(!adm.lend("exe_job"), "a dropped slot is no one's to lend");
 }
 
+/// Two calls of one answer end together with every slot taken: the turn takes its one slot again, once.
+#[tokio::test(start_paused = true)]
+async fn two_calls_of_a_turn_take_its_slot_back_once() {
+    let adm = Admission::new(2, STUCK);
+    let mut mine = adm.try_take(Class::Wake).unwrap();
+    mine.bind("exe_two");
+    assert!(adm.lend("exe_two"));
+    let others = [(); 2].map(|()| adm.try_take(Class::Wake).unwrap());
+    let back = [(); 2].map(|()| {
+        let adm = adm.clone();
+        tokio::spawn(async move { adm.retake("exe_two").await })
+    });
+    settle().await;
+    drop(others);
+    for b in back {
+        b.await.unwrap();
+    }
+    assert_eq!(adm.load(), (1, 0), "one slot, and nobody waits");
+    drop(mine);
+    assert_eq!(adm.load(), (0, 0));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_waiter_that_went_away_loses_no_slot() {
     let adm = Admission::new(1, STUCK);

@@ -58,8 +58,10 @@ pub const COMPLETE: &str = "<!-- REPORT COMPLETE -->";
 /// second gate's start after a red, the report (issue 108; the ledger's 30 days to 2026-12-12: a median of about
 /// 21 minutes a call, at most about 99).
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(3600);
-/// `self.propose_change`'s deadline: [`tree::GATE_SILENCE`] and [`DEADLINE_MARGIN`].
-pub const DEADLINE: std::time::Duration = tree::GATE_SILENCE.saturating_add(DEADLINE_MARGIN);
+/// `self.propose_change`'s deadline: [`tree::GATE_SILENCE`], [`DEADLINE_MARGIN`], and a wait for its turns to compile.
+pub const DEADLINE: std::time::Duration = tree::GATE_SILENCE
+    .saturating_add(DEADLINE_MARGIN)
+    .saturating_add(super::turns::LONGEST);
 
 /// What the tool reaches the core through, attached once the core is built,
 /// and where the self trees live.
@@ -104,6 +106,8 @@ pub struct Board {
     /// The watch over the loop's runs (issue 99): each run's row, and the owner told at once of
     /// what he approves.
     pub(crate) watch: Arc<super::watch::Watch>,
+    /// Who compiles on this machine, and who waits to (issue 171).
+    pub(crate) turns: Arc<super::turns::Turns>,
 }
 
 impl Board {
@@ -303,7 +307,8 @@ impl Board {
         }
         // Only an attached board's places launch (a daemon's).
         self.core.get()?.upgrade()?;
-        Some(super::launch::Launcher::new().watched(self.watch.clone()))
+        let launcher = super::launch::Launcher::new().watched(self.watch.clone());
+        Some(launcher.in_turn(self.turns.clone()))
     }
 
     pub(crate) fn place(&self, repo: &str) -> Place {
@@ -731,6 +736,10 @@ async fn attempt(
     if let Some(back) = prechecked(core, board, place, tc, a).await {
         return back;
     }
+    // The check may have waited long for its turn.
+    if let Some(why) = place.stop.as_ref().and_then(tree::Stop::check) {
+        return halted(a, GATE, &why);
+    }
     // The gate, and a red in the change's own work once to a fixer (issue 36).
     let (run, commits) = match fixing::gated(core, board, place, tc, a, commits).await {
         Ok(r) => r,
@@ -814,7 +823,8 @@ async fn prechecked(
         return None;
     }
     let (item, branch) = (a.i.item.trim(), a.tree.branch.clone());
-    let back = super::precheck::before_gate(&core.tools, tc, item, &branch, &a.tree.dir).await?;
+    let back =
+        super::precheck::before_gate(&core.tools, tc, (item, &branch), &a.tree.dir, place).await?;
     a.verdict = "prechecked";
     let meta = json!({"tree": a.tree.dir, "branch": branch, "phase": "prechecked"});
     Some(Ok((back, meta)))
@@ -926,7 +936,13 @@ async fn judged(
         }
         a.base = Some(split);
     }
-    Ok(run)
+    // A look that his stop ended while it waited for its turn (issue 171) said nothing: the suite's red is no verdict then.
+    let looked = rerun::failed_in_suite(&run).filter(|_| !rerun::too_many(&run));
+    let stop = looked.and(place.stop.as_ref());
+    match stop.and_then(tree::Stop::check) {
+        Some(why) => Err(halted(a, GATE, &why)),
+        None => Ok(run),
+    }
 }
 
 /// A halt between phases: the row says where.

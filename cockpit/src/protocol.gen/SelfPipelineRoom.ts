@@ -18,6 +18,11 @@ cpu_load?: number,
  */
 cpu_load_busy?: number, 
 /**
+ * What of Theseus's own compiles now, and what waits for its turn to, first come first, each with its minutes
+ * (issue 171).
+ */
+compiles?: Array<string>, waits?: Array<string>, 
+/**
  * `slots`, `disk`, `memory`, `cpu`, `budget`, or none: a start may go.
  */
 hold?: string, why?: string, };

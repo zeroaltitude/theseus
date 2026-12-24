@@ -122,6 +122,14 @@ pub fn lines(r: &SelfPipelineResult) -> Vec<String> {
         cpu_load_text(room)
     ));
     out.push(host);
+    for (what, who) in [
+        ("Compiling now", &room.compiles),
+        ("Waiting for a turn to compile", &room.waits),
+    ] {
+        if !who.is_empty() {
+            out.push(format!("{what}: {}.", who.join("; ")));
+        }
+    }
     match (&room.hold, &room.why) {
         (Some(h), Some(w)) => out.push(format!("Next start waits ({h}): {w}.")),
         (None, Some(w)) => out.push(format!("{w}.")),

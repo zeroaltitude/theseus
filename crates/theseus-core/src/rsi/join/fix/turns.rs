@@ -141,6 +141,18 @@ pub(crate) fn review_limit(core: &Core) -> Option<Duration> {
 /// fixer or an approver stopped there is a fix that did not hold.
 pub const LIMIT_CLASS: &str = "turn_limit";
 
+/// Until `session`'s turn has run for `limit`: what it stood in line to compile is no time of its own (issue 171).
+async fn past(core: &Core, session: &str, limit: Duration) {
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let whole = limit + core.tools.self_pr.turns.waited(session);
+        match whole.saturating_sub(t0.elapsed()) {
+            Duration::ZERO => return,
+            left => tokio::time::sleep(left).await,
+        }
+    }
+}
+
 /// `turn` (of `session`, whose execution is `exec`) to its end, or stopped once it has run for
 /// `limit`: its execution is stopped, the turn is let reach its next step, and the answer is a
 /// failed turn of [`LIMIT_CLASS`] that says it ran past its limit.
@@ -154,7 +166,7 @@ pub(crate) async fn within(
     tokio::pin!(turn);
     tokio::select! {
         r = &mut turn => r,
-        () = tokio::time::sleep(limit) => {
+        () = past(core, session, limit) => {
             // Its execution is stopped, and the turn is given a minute to reach its next step and
             // settle what it holds; a turn with no execution has nothing to stop or wait for.
             if let Some(e) = exec {

@@ -138,15 +138,15 @@ impl ToolRuntime {
                 .hold_step(tc, job, specs, i, (&before, &passed))
                 .await?;
             t0 += held_at.elapsed();
-            let held_note = match held {
-                Ok(note) => note,
+            let start = match held {
+                Ok(start) => start,
                 Err(answered) => return Ok(answered),
             };
             let mut launched = match self.launch(tc, job, spec, &waiting, bound).await? {
                 Ok(l) => l,
                 Err(answered) => return Ok(answered),
             };
-            launched.note = super::job::join_notes(held_note, launched.note.take());
+            launched.began_with(start, id, job.spool);
             let head = format!("{before}[{}]\n", named(i, n, spec));
             let after = not_run(specs, i + 1);
             let steps = rows(specs, &passed, i);
@@ -229,8 +229,8 @@ impl ToolRuntime {
         Err(anyhow!("a batch's last step ended it without an answer"))
     }
 
-    /// The memory hold before step `i` (issue 84): the line that says it
-    /// waited, or the call's answer when the step is not to start. The steps
+    /// The holds before step `i` (`ToolRuntime::hold`): the line that says it
+    /// waited with its place among those that compile, or the call's answer when the step is not to start. The steps
     /// before it ran: their output and status (`before`, `passed`) stay in
     /// the answer, and this step and the rest are the unstarted.
     async fn hold_step(
@@ -240,11 +240,11 @@ impl ToolRuntime {
         specs: &[JobSpec],
         i: usize,
         (before, passed): (&str, &[Value]),
-    ) -> Result<Result<Option<String>, CallOutcome>> {
+    ) -> Result<Result<super::job::Start, CallOutcome>> {
         let (n, id, spec) = (specs.len(), job.correlation_id, &specs[i]);
-        let held = self.hold_for_memory(tc, id, &spec.argv).await?;
+        let held = self.hold(tc, id, &spec.argv).await?;
         Ok(Ok(match held {
-            super::job::Held::Go(note) => note,
+            super::job::Held::Go(start) => start,
             super::job::Held::Refused(why) if i == 0 => {
                 return self
                     .settle_job_failure(tc, id, job.tool.name(), job.call, &why)

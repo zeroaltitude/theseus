@@ -107,12 +107,15 @@ async fn a_build_in_its_gate_is_not_unknown_at_ten_minutes_and_is_past_its_deadl
     assert!(said.contains("gate"), "the call ran to its end: {said}");
 }
 
-/// The deadline is the gate's silence limit and the margin, and well past the in-process default.
+/// The deadline is the gate's silence limit, the margin and the longest wait for a turn to compile (issue 171), and well past
+/// the in-process default.
 #[test]
-fn the_deadline_is_the_gates_silence_and_the_margin() {
+fn the_deadline_is_the_gates_silence_the_margin_and_a_wait() {
     assert_eq!(
         DEADLINE,
-        crate::rsi::tree::GATE_SILENCE + crate::rsi::pr::DEADLINE_MARGIN
+        crate::rsi::tree::GATE_SILENCE
+            + crate::rsi::pr::DEADLINE_MARGIN
+            + crate::rsi::turns::LONGEST
     );
     assert_eq!(
         theseus_tools::Tool::deadline(&crate::rsi::pr::ProposeChange),
@@ -121,7 +124,7 @@ fn the_deadline_is_the_gates_silence_and_the_margin() {
 }
 
 /// Review round 1: a self build cut by the daemon's death is an earlier process's in-process call. The first heartbeat
-/// after the restart marks it unknown (`in_process_before_restart`), long before its three-hour deadline.
+/// after the restart marks it unknown (`in_process_before_restart`), long before its deadline.
 #[tokio::test]
 async fn a_build_cut_by_a_restart_is_unknown_at_the_first_heartbeat_not_at_its_deadline() {
     let r = rig(SelfMode::Act, None);

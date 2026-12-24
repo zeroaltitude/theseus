@@ -775,6 +775,11 @@ with its card. The rest of the queue goes on.
   five-minute load average under two runnable tasks a core; CPU *pressure* is shown, not held on: its `some` line
   reads busy on a host with idle cores, and the system-wide `full` line is always zero). A hold on the slots names
   the trees that hold them.
+- Its heavy compiles take turns (issue 171, `rsi/turns.rs`): a gate, the planted check, tests run again, an install's build, the
+  check before a gate, and a builder's or a reviewer's own `cargo` command. One runs at a time, the first that asked first; a
+  second beside it only where the memory that is available would hold both at their largest, 13 GB each. The wait uses up none of
+  the time a command or a turn has, and says what it waits for: in the command's result, and in `theseus self pipeline`. A build in
+  a conversation of the owner's waits for no turn, and the loop's wait for it.
 - A cap on tries: an item has three (`rsi/backlog/attempts.rs`: a red gate, a rejecting review, or a build that died
   with no gate; a gate that never judged the code is none, and an aborted gate, exit 75, is run again twice at most, free, and
   one that still aborts is a red of its item, one try and no part of the kill switch's count; a red suite's failures,
