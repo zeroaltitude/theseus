@@ -68,6 +68,13 @@ The first two make a Theseus. Offer the others once, and set one up only on a ye
 `COMMAND --plan --json`, then `COMMAND --apply ID`.
 
 <!-- the list of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| Command | What there is after it | What it does itself | Your person's own |
+|---|---|---|---|
+| `scripts/setup.sh` | Theseus's programs, built on this machine | `machine`, `rust`, `node`, `build`, `programs`, `service` | `system`, `vault`, `settings` |
+| `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `discord`, `service`, `question` | `keys`, `linger` |
+| `theseus lsp setup` | better answers to questions about code | `server-*`, `program`, `settings`, `unit`, `theseus`, `theseus-code-files`, `list`, `service`, `question`, `by-hand`, `services`, `delete`, `stays`, `remove` | `folders`, `not-running`, `yours`, `theseus-code-rust`, `theseus-code`, `restart`, `clone` |
+| `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
+| `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `built`, `unsent` | `key`, `service`, `start` |
 <!-- its end -->
 
 In order: `scripts/setup.sh --plan` and `scripts/setup.sh --apply`; `theseus init --plan` and `theseus init --apply`;

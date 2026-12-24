@@ -466,14 +466,12 @@ impl Core {
     /// the build's tree.
     pub fn bring_own_broker(&self) {
         let beside = std::env::current_exe().map(|p| p.with_file_name(BROKER));
-        let (Some(repo), Some(commit), Ok(beside)) = (
-            &self.cfg.self_improve.repo,
-            crate::build().commit.as_deref(),
-            beside,
-        ) else {
+        let (Some(repo), Some(commit), Ok(beside)) =
+            (&self.cfg.self_improve.repo, crate::build().commit, beside)
+        else {
             return;
         };
-        let built = target_of(&self.tools.self_pr.place(repo), commit)
+        let built = target_of(&self.tools.self_pr.place(repo), &commit)
             .join("release")
             .join(BROKER);
         if beside.is_file() || !built.is_file() {
