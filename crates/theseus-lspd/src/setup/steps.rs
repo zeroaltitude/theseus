@@ -143,7 +143,7 @@ pub fn of_another_program(here: &Here, a: &Args, all: &[Server]) -> Plan {
         "program",
         format!("{short} is there already and is not this command's, and the service would run it"),
         "There is a language-server program from before that you put there. Moved away, the setup puts this Theseus's own in its place; services of your own that name it then start with that one.",
-        &format!("mv {0} {0}.before", shell(&full)),
+        &format!("mv -i {0} {0}.before", shell(&full)),
         "theseus lsp setup --plan",
     ));
     plan(a.command(), steps, &looked(&[here.sums.look(at)]))

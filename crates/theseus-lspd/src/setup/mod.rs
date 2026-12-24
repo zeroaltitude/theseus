@@ -72,9 +72,15 @@ fn args(given: &[String]) -> Result<Args> {
     let mut given = given.iter();
     while let Some(g) = given.next() {
         match g.as_str() {
-            "--folder" => a
-                .folders
-                .push(given.next().context("--folder needs a folder")?.clone()),
+            "--folder" => {
+                // Absolute from here on, so that the command a plan prints is this one again in any shell.
+                let f = given.next().context("--folder needs a folder")?;
+                let home = std::env::var("HOME").unwrap_or_default();
+                a.folders.push(match f.strip_prefix("~/") {
+                    Some(rest) if !home.is_empty() => format!("{home}/{rest}"),
+                    _ => f.clone(),
+                });
+            }
             "--remove" => a.remove = true,
             "--plan" => a.plan = true,
             "--json" => a.json = true,
@@ -947,7 +953,7 @@ async fn start(
         .iter()
         .any(|k| plan.new_code.contains(k) || again(k))
     {
-        written(&[own_code::script(p)])?;
+        written(&[own_code::script(p), p.broker.clone()])?;
         for mover in own_code::units(p, &plan.own_code).iter().take(2) {
             still_ours(mover)?;
         }
