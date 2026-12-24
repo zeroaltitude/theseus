@@ -278,6 +278,11 @@ memory?: MemoryHealth,
  */
 lsp?: Array<LspServerStatus>, 
 /**
+ * Where nobody has said anything of language servers and there is code they would help with (issue 161): one line that
+ * says how to set them up.
+ */
+lsp_offer?: string, 
+/**
  * The daemon's own memory and its largest caches (theseus-9lxe).
  */
 resident?: ResidentHealth, 
