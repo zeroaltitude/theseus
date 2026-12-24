@@ -486,8 +486,8 @@ pub struct TaskStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub without: Option<String>,
-    /// The first buttons.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The first buttons; none where no press of his would hold.
+    #[serde(default)]
     pub offers: Vec<StageOffer>,
 }
 

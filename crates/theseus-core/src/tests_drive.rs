@@ -259,7 +259,9 @@ async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {
         .collect();
     assert!(!briefs.is_empty());
     *how.lock().unwrap() = "done";
-    his(&r, json!({"do": "start", "ids": [id]})).await;
+    // Given again with no sum, it keeps the one it had.
+    let again = his(&r, json!({"do": "start", "ids": [id]})).await;
+    assert!(again.said.contains("with a budget of $4"), "{}", again.said);
     until(&r, "it is done", || task(&r, &id).state == TaskState::Done).await;
 }
 
@@ -562,6 +564,7 @@ async fn what_was_agreed_is_what_runs() {
     );
     let kept = doing::get(&r.core.store, &ring.id).unwrap().unwrap();
     assert_eq!(kept.budget_micros, Some(250_000), "the figure he named");
+    assert_eq!(kept.asked_in.as_ref(), Some(&s), "its end is told there");
     // Shown at one version, changed, and pressed: nothing starts.
     let t = written(&r, "Tar the hull").await;
     let look = json!({"act": {"do": "start", "ids": [t.id]}, "look": true});
@@ -643,8 +646,10 @@ async fn a_larger_budget_is_his_to_name() {
         all.into_iter().find(|t| t.title == "Dredge")
     };
     let s = parent_session(&r.core);
-    he_says(&r, &s, "dredge the harbour").await;
-    assert!(find().is_none(), "no figure of his, no task at that price");
+    for words in ["dredge the harbour", "dredge the harbour for $5, not $40"] {
+        he_says(&r, &s, words).await;
+        assert!(find().is_none(), "{words}: no task at that price");
+    }
     he_says(&r, &s, "dredge the harbour, for $40 at most").await;
     let id = find().expect("written down").id;
     let told = news(&r).join(" ");

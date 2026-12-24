@@ -321,8 +321,8 @@ fn dearer(tc: &TurnCtx<'_>, budget_usd: Option<f64>) -> Result<(), String> {
         let his = n.turn_id.as_deref() == Some(tc.turn_id) && n.origin == Origin::Operator;
         match &n.body {
             Body::UserMessage { text, .. } if his => {
-                let figures = crate::task_graph::budget::figures(text);
-                figures.iter().any(|f| (f - b).abs() < 0.005)
+                let to = theseus_kernel::usd_to_micros(b);
+                crate::task_graph::budget::names(text, to, super::drive::budget(tc.kernel))
             }
             _ => false,
         }
@@ -330,7 +330,7 @@ fn dearer(tc: &TurnCtx<'_>, budget_usd: Option<f64>) -> Result<(), String> {
     match said {
         true => Ok(()),
         false => Err(format!(
-            "a budget over ${most:.2} is the owner's to say, and this turn's message names no ${b:.2}: leave it out, or ask"
+            "a budget over ${most:.2} is the owner's to say, and this turn's message does not name ${b:.2} alone: leave it out, or ask"
         )),
     }
 }
@@ -634,7 +634,7 @@ pub fn act<'a>(
     let made = out.changed.first().map(|(_, t, _)| t);
     if let Some(PlanAct::Add { owner: Some(o), .. }) = acts.first() {
         done.text.push_str(match ToDo::named(o) {
-            Some(ToDo::Theseus) => " A run of its own does it when its time comes, and they are told what came of it: set no wake for it.",
+            Some(ToDo::Theseus) => " A run of its own does it once it may start, and they are told what came of it: set no wake for it.",
             _ => " With a date, they are reminded of it then: set no wake for it.",
         });
     }

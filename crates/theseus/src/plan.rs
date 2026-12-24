@@ -217,7 +217,9 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
     let l: TaskListResult = serde_json::from_value(l)?;
     *budget_usd = budget_usd.or(l.start_usd);
     let stands = (r.changed.first()).and_then(|t| l.stages.get(&t.id));
-    *without = stands.and_then(|s| s.without.clone());
+    // One answer is for one task.
+    let one = stands.filter(|_| ids.len() == 1);
+    *without = one.and_then(|s| s.without.clone());
     let line = stands.map_or(String::new(), |s| format!("{}\n", s.line));
     let budget = budget_usd.map_or("what a run gets here".into(), |b| format!("${b:.2}"));
     let more = match ids.len() {

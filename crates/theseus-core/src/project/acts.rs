@@ -292,6 +292,8 @@ struct Desk<'w> {
     marks: BTreeMap<String, Marks>,
     /// What is kept of the tasks that are Theseus's, where this changes it.
     doing: BTreeMap<String, Doing>,
+    /// What was Theseus's already, and is given it again.
+    again: Vec<String>,
     asked: Asked,
     there: Option<TaskRecord>,
     made: usize,
@@ -472,6 +474,7 @@ impl<'w> Desk<'w> {
             titles: BTreeMap::new(),
             marks: BTreeMap::new(),
             doing: BTreeMap::new(),
+            again: Vec::new(),
             asked: asked.clone(),
             there: None,
             made: 0,
@@ -773,7 +776,8 @@ impl Desk<'_> {
             Some(ToDo::His) => t.owner = stage::HIS.into(),
             Some(ToDo::Theseus) => {
                 t.owner = stage::THESEUS.into();
-                self.doing.insert(t.id.clone(), self.word(*budget_usd)?);
+                self.doing
+                    .insert(t.id.clone(), self.word(*budget_usd, None)?);
             }
             _ => {}
         }
@@ -785,7 +789,8 @@ impl Desk<'_> {
 
     /// What is kept of a task that this hand has Theseus do: whether it is the owner's own word, and what he is asked
     /// where it is not.
-    fn word(&self, budget_usd: Option<f64>) -> Result<Doing, No> {
+    /// `had`: the budget it has already, which stays where nobody names another.
+    fn word(&self, budget_usd: Option<f64>, had: Option<u64>) -> Result<Doing, No> {
         // Under a cent is nobody's meaning, and would read as none said.
         if budget_usd.is_some_and(|b| !(b.is_finite() && b >= 0.01)) {
             return no("a budget is at least one cent");
@@ -796,9 +801,10 @@ impl Desk<'_> {
             pressed: self.hand.his,
             first: (!self.hand.is_his_word()).then(|| doing::SHALL_IT.to_string()),
             // Now, and not when it starts: it is what he is told.
-            budget_micros: Some(
-                budget_usd.map_or(self.w.budget_micros, theseus_kernel::usd_to_micros),
-            ),
+            budget_micros: (budget_usd.map(theseus_kernel::usd_to_micros))
+                .or(had)
+                .or(Some(self.w.budget_micros)),
+            asked_in: self.hand.turn.as_ref().map(|(s, _)| s.clone()),
             settled: true,
             ..Doing::default()
         })
@@ -888,11 +894,11 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// What will not be done is waited for no more: all of it, or only the one he was asked about and answered.
-    fn free(&mut self, id: &str, only: Option<&str>) -> Result<(), No> {
+    /// The one he was asked about is waited for no more, if it is waited for in vain.
+    fn free(&mut self, id: &str, only: &str) -> Result<(), No> {
         let deps = self.get(id)?.deps.clone();
         let kept: Vec<String> = (deps.into_iter())
-            .filter(|d| only.is_some_and(|o| o != d.as_str()) || !self.dead_for(d, id))
+            .filter(|d| only != d.as_str() || !self.dead_for(d, id))
             .collect();
         self.at(id)?.deps = kept;
         Ok(())
@@ -928,13 +934,6 @@ impl Desk<'_> {
         }
         let ended = t.state.is_closed();
         self.take_up(id)?;
-        let parts: Vec<String> = (graph::subtree(&self.now, id).into_iter())
-            .filter(|t| takes && t.claim.is_some() && !of_a_run(&self.now, t))
-            .map(|t| t.id.clone())
-            .collect();
-        for part in parts {
-            self.at(&part)?.claim = None;
-        }
         let entry = self.note(entry, None);
         let his = self.hand.his;
         let t = self.at(id)?;
@@ -955,8 +954,6 @@ impl Desk<'_> {
     fn mine(&mut self, ids: &[String]) -> Result<(), No> {
         for id in ids {
             self.taken(id, "the owner's to do", self.hand.his)?;
-            // His own to do waits in vain for nothing.
-            self.free(id, None)?;
             self.at(id)?.owner = stage::HIS.into();
         }
         Ok(())
@@ -964,23 +961,26 @@ impl Desk<'_> {
 
     fn start(&mut self, id: &str, a: &PlanAct) -> Result<(), No> {
         let PlanAct::Start {
+            ids,
             budget_usd,
             say,
             without,
-            ..
         } = a
         else {
             unreachable!("asked for Start alone")
         };
         let had = self.kept(id)?;
+        let again = ToDo::of(&self.get(id)?.owner) == ToDo::Theseus;
         self.taken(id, "Theseus's to do", false)?;
         // One that waits in vain is asked about by name, and only that answer lets it go.
         if let Some(without) = without.as_deref().filter(|_| self.hand.his) {
-            self.free(id, Some(without))?;
+            if ids.len() > 1 {
+                return no("what a task goes on without is answered for one task at a time");
+            }
+            self.free(id, without)?;
         }
-        let again = ToDo::of(&self.get(id)?.owner) == ToDo::Theseus;
         self.at(id)?.owner = stage::THESEUS.into();
-        let mut d = self.word(*budget_usd)?;
+        let mut d = self.word(*budget_usd, had.budget_micros.filter(|_| again))?;
         d.say = say
             .as_deref()
             .map(text)
@@ -988,7 +988,7 @@ impl Desk<'_> {
             .filter(|s| !s.is_empty());
         // Asked again, it keeps its budget, and the next run knows what went wrong.
         if again {
-            d.budget_micros = d.budget_micros.or(had.budget_micros);
+            self.again.push(id.into());
             d.wrong = had.wrong;
             d.run = had.run;
         }
@@ -1713,7 +1713,19 @@ impl Desk<'_> {
             }
             out
         };
-        u.lines(&|p| self.place_words(p), &more)
+        let mut lines = u.lines(&|p| self.place_words(p), &more);
+        // Said again to one that is Theseus's already: its words are the same, and it may start all the same.
+        for id in &self.again {
+            let said = lines.iter().any(|l| l.ids.contains(id));
+            if let (false, Some(t)) = (said, by_id(&self.now, id)) {
+                lines.push(wire::PlanLine {
+                    what: format!("Theseus's to do, told again{}", more(id, false)),
+                    ids: vec![id.clone()],
+                    titles: vec![t.title.clone()],
+                });
+            }
+        }
+        lines
     }
 
     /// Each record that changed, at its next version, and what its row says.

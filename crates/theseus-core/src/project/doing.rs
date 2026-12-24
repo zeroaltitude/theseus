@@ -45,6 +45,9 @@ pub struct Doing {
     /// He is asked this before it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<String>,
+    /// The conversation it was asked for in, where it was no press: its end is told there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_in: Option<String>,
     /// The turn whose words asked for it, where it was no press.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,

@@ -415,6 +415,13 @@ fn an_old_hold_does_not_come_back() {
     assert!(r.get("part").claim.is_some());
     r.act(
         A::Mine {
+            ids: ids(&["loose"]),
+        },
+        &his(),
+    );
+    assert!(r.get("part").claim.is_some());
+    r.act(
+        A::Mine {
             ids: ids(&["part"]),
         },
         &his(),

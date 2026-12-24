@@ -270,7 +270,9 @@ impl Core {
         };
         let tasks = graph::all(&self.store)?;
         let from = tasks.iter().find(|t| t.id == what.0);
-        let from = from.map(|t| t.origin.session.clone()).unwrap_or_default();
+        let from = (doing::get(&self.store, what.0)?.and_then(|d| d.asked_in))
+            .or_else(|| from.map(|t| t.origin.session.clone()))
+            .unwrap_or_default();
         let mut out = self
             .with_world(home, key, false, |w| acts::settle(w, tasks, what, &hand))
             .map_err(|n| Refused(n.words().to_string()))?;

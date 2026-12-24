@@ -132,7 +132,7 @@ impl Reads<'_> {
     }
 
     /// How what `t` waits for stands, the first that is not done.
-    fn waits(&self, tree: &Tree<'_>, t: &TaskRecord, theseus: bool) -> Option<(Waits, String)> {
+    fn waits(&self, tree: &Tree<'_>, t: &TaskRecord, whose: ToDo) -> Option<(Waits, String)> {
         let dead = |id: &str, title: &str, how: &str| {
             let w = Waits {
                 title: title.into(),
@@ -140,7 +140,7 @@ impl Reads<'_> {
             };
             Some((w, id.to_string()))
         };
-        let needs = match theseus {
+        let needs = match whose == ToDo::Theseus {
             true => tree.needs(&t.id),
             // What is his he may do with parts of it open.
             false => t.deps.iter().map(String::as_str).collect(),
@@ -148,6 +148,9 @@ impl Reads<'_> {
         let mut open = None;
         for id in &needs {
             let Some(d) = tree.by.get(id) else {
+                if whose == ToDo::His {
+                    continue;
+                }
                 return dead(id, "a task it waited for", "is gone");
             };
             // A run that was cancelled keeps an open record: its execution says so.
@@ -162,6 +165,8 @@ impl Reads<'_> {
             });
             match ended {
                 Some(Stage::Done) => {}
+                // What is his to do waits in vain for nothing.
+                Some(_) if whose == ToDo::His => {}
                 Some(Stage::Failed) => return dead(id, &d.title, "failed"),
                 Some(_) => return dead(id, &d.title, theseus_protocol::plan::DROP.past),
                 None => open = open.or(Some((id.to_string(), d.title.clone()))),
@@ -169,6 +174,9 @@ impl Reads<'_> {
         }
         let (id, title) = open?;
         if tree.circle(&t.id) {
+            if whose == ToDo::His {
+                return None;
+            }
             return dead(&id, &title, "waits for this one too");
         }
         Some((Waits { title, dead: None }, id))
@@ -216,7 +224,7 @@ impl Reads<'_> {
             change_waits: t.proposal.is_some(),
             run,
             held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
-            waits: self.waits(tree, t, theseus).map(|(w, _)| w),
+            waits: self.waits(tree, t, whose).map(|(w, _)| w),
             left: doing.and_then(|d| d.left.clone()),
             whose,
             first: match (theseus, doing) {
@@ -235,7 +243,8 @@ impl Reads<'_> {
     /// As a surface shows it: with the run it is about.
     pub fn view(&self, tree: &Tree<'_>, t: &TaskRecord) -> TaskStage {
         let doing = (self.doing)(&t.id);
-        let mut v = self.why(tree, t, doing.as_ref()).view();
+        let why = self.why(tree, t, doing.as_ref());
+        let mut v = why.view();
         let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
         let live = |r: &&&TaskRecord| self.exec_of(r).is_some_and(|e| !e.state.is_terminal());
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
@@ -252,9 +261,9 @@ impl Reads<'_> {
                 .retain(|o| matches!(o, StageOffer::Resume | StageOffer::Pause)),
             None => {}
         }
-        if v.asks {
-            let waits = self.waits(tree, t, ToDo::of(&t.owner) == ToDo::Theseus);
-            v.without = waits.filter(|(w, _)| w.dead.is_some()).map(|(_, id)| id);
+        // The one it was asked about, and only where that is what is asked.
+        if matches!(why, Why::DeadWait(..)) {
+            v.without = self.waits(tree, t, ToDo::of(&t.owner)).map(|(_, id)| id);
         }
         v
     }
