@@ -583,3 +583,55 @@ async fn settings_wait_while_the_switch_is_not_known() {
     let own = f.plan();
     assert_eq!(step(&own, "settings").state, State::Yours);
 }
+
+/// A fix is read by a second model before it counts, so a setup that finds one model names another: a profile there is,
+/// else one it adds, of the same provider; and where it can do neither, it says whose step that is.
+#[tokio::test]
+async fn a_second_model_is_seen_to_or_asked_for() {
+    let cases = [
+        ("", Some(("reviewer", true))),
+        ("[profiles.first]\nmodel = \"claude-sonnet-5-6\"\n[profiles.opus]\nmodel = \"claude-opus-5-6\"\n", Some(("opus", false))),
+        ("[profiles.yard]\nprovider = \"yard\"\nmodel = \"claude-opus-5-6\"\n[providers.yard]\napi_base = \"https://yard.invalid\"\napi_key_secret = \"anthropic_api_key\"\n", Some(("reviewer", true))),
+        ("[model]\napi_base = \"https://proxy.invalid\"\n", None),
+    ];
+    for (more, want) in cases {
+        let y = Yard::new().await;
+        let was = y.text() + more;
+        std::fs::write(&y.config, &was).unwrap();
+        let args = y.args();
+        y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+            .await;
+        let now = y.text();
+        let (cfg, _) = Config::parse(&now).unwrap();
+        let named = cfg.self_improve.reviewer_profile.as_deref();
+        assert_eq!(named, want.map(|w| w.0), "{more}");
+        assert_eq!(
+            now.contains("[profiles.reviewer]"),
+            want.is_some_and(|w| w.1),
+            "{now}"
+        );
+        let look = SelfSetupArgs {
+            plan: true,
+            json: true,
+            ..y.args()
+        };
+        let (_, p) = y.run(&look, &[]).await;
+        let plan: Plan = serde_json::from_str(&p.told).unwrap();
+        assert_eq!(
+            plan.steps.iter().any(|s| s.name == "reviewer"),
+            want.is_none()
+        );
+        assert_eq!(
+            step(&plan, "settings").state,
+            State::Done,
+            "a second look asks for nothing"
+        );
+        // And it goes as it came.
+        let back = SelfSetupArgs {
+            remove: true,
+            ..y.args()
+        };
+        y.run(&back, &["y", "y"]).await;
+        assert_eq!(y.text(), was, "{more}");
+    }
+}

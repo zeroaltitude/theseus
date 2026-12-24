@@ -29,11 +29,13 @@ use theseus_protocol::setup::{Plan, State, Step};
 use crate::init::{Ask, Terminal};
 
 mod machine;
+mod reviewer;
 mod steps;
 #[cfg(test)]
 mod tests;
 
 use machine::{Machine, DISK_GB, MEMORY_GB};
+use reviewer::{Reviewer, READER};
 
 /// The Rust the shared Theseus is built with, as this build knows it.
 const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
@@ -689,6 +691,20 @@ impl<'a> Setup<'a> {
             return;
         }
         f.done("settings", format!("the settings are in {config}"));
+        if !only_report && self.reviewer() == Reviewer::None {
+            f.steps.push(
+                yours(
+                    "reviewer",
+                    "a second model, which reads each fix before it counts",
+                    "Every fix is read by another model than the one that wrote it, and your settings name one model \
+                     only. Until there is a second, no fix gets through. Add a profile with another model to your \
+                     settings, and name it as `[self] reviewer_profile`",
+                    None,
+                    PLAN_AGAIN,
+                )
+                .into(),
+            );
+        }
         f.steps.extend(self.service().map(Seen::from));
         let b = &self.cfg.self_improve.budget;
         if f.switch == steps::Switch::Released {
@@ -963,6 +979,16 @@ impl<'a> Setup<'a> {
                     ));
                 }
             }
+        }
+        match self.reviewer() {
+            Reviewer::Named(p) if !only_report => {
+                w.push(("self.reviewer_profile".into(), json!(p)));
+            }
+            Reviewer::Made(m) if !only_report => {
+                w.push((format!("profiles.{READER}.model"), json!(m)));
+                w.push(("self.reviewer_profile".into(), json!(READER)));
+            }
+            _ => {}
         }
         for (k, v) in [
             ("endpoint", &self.args.endpoint),

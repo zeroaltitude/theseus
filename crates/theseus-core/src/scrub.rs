@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 
-use crate::secrets::{SecretBoard, SecretState};
+use crate::secrets::SecretBoard;
 
 pub use cut::Cuts;
 

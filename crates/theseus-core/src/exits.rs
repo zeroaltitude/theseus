@@ -42,7 +42,7 @@ use crate::provider::{
     CountFuture, DeltaSink, Provider, ProviderFuture, ProviderRequest, WarmFuture,
 };
 use crate::scrub::{Substitution, MIN_VALUE};
-use crate::secrets::{SecretBoard, SecretState};
+use crate::secrets::SecretBoard;
 use crate::store::Store;
 
 /// One value the vault resolved, and its name.

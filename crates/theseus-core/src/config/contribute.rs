@@ -299,6 +299,20 @@ mod tests {
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
         assert!(parse("[contribute]\nonly_report = true\n").is_ok());
+        assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
+        assert!(parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
+        for k in ["root", "fork", "keep", "propose", "only_report"] {
+            assert!(
+                Config::EXAMPLE_TOML.contains(&format!("\n# {k} = ")),
+                "the template names {k}"
+            );
+        }
+    }
+
+    /// The key is the daemon's alone: no program, server or variable is given it, by any name.
+    #[test]
+    fn a_key_that_something_else_would_be_given_is_refused_at_load() {
+        let f = "[contribute]\nfork = \"me/yard\"\n";
         let env = "[secrets]\nanthropic_api_key = \"env:MODEL\"\ngithub_contribute = \"env:KEY\"\n";
         let refused = Config::parse(&format!("{f}{env}")).unwrap_err();
         assert!(format!("{refused:#}").contains("every program Theseus starts would get"));
@@ -349,14 +363,6 @@ mod tests {
             .replacen("op://a/b/c", &format!("file:{}", b.display()), 1);
         let refused = Config::parse(&format!("{f}{by_file}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
-        assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
-        assert!(parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
-        for k in ["root", "fork", "keep", "propose", "only_report"] {
-            assert!(
-                Config::EXAMPLE_TOML.contains(&format!("\n# {k} = ")),
-                "the template names {k}"
-            );
-        }
     }
 
     #[test]

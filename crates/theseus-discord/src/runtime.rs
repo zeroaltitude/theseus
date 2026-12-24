@@ -295,7 +295,7 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
     let phase = core.startup_log.begin("discord.token", true, t0);
     let mut rx = core.secrets.subscribe();
     loop {
-        let state = rx.borrow_and_update().get(name).cloned();
+        let state = rx.borrow_and_update().get(name).map(SecretState::handed);
         match state {
             Some(SecretState::Ready(token)) => {
                 core.startup_log.end(
