@@ -67,6 +67,8 @@ pub const ALLOW_SAID_VERSION: u32 = 1;
 
 /// `task_words.v1`'s builder (module `task_words`, issue 44).
 pub const TASK_WORDS_VERSION: u32 = 1;
+/// `stuck.v1`'s builder (module `stuck`, issue 174).
+pub const STUCK_VERSION: u32 = 1;
 
 /// `call_kind.v1`'s builder (module `call_kind`, issue 98).
 pub const CALL_KIND_VERSION: u32 = 1;
@@ -184,6 +186,10 @@ pub struct LoopInput {
     /// What the turn (or the task, for a task) has spent so far.
     pub spend_usd: f64,
     pub minutes_since_ask: u64,
+    /// `loop.v3`'s `asks_again` (issue 174): work the person already said yes to, which is being carried, in
+    /// his own words. Left out of the state, and the question not asked, when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<String>,
 }
 
 /// The session's hold on external text (T1).
@@ -498,6 +504,8 @@ pub enum Input {
     /// `task_words.v1`'s (issue 44): one message of the operator's and the
     /// one task it addresses.
     TaskWords(TaskWordsInput),
+    /// `stuck.v1`'s (issue 174): a turn's last rounds with no check passed.
+    Stuck(StuckInput),
     /// `allow_said.v1`'s (chat-acts-are-tools, S43-1): the operator's latest
     /// message and the held call the assistant decided it means.
     AllowSaid(AllowSaidInput),
@@ -564,6 +572,7 @@ impl Input {
             Input::Tools(_) => Builder::Tools,
             Input::Content(_) => Builder::Content,
             Input::TaskWords(_) => Builder::TaskWords,
+            Input::Stuck(_) => Builder::Stuck,
             Input::Delay(_) => Builder::Delay,
             Input::Defcon(_) => Builder::Defcon,
             Input::Precedence(_) => Builder::Precedence,
@@ -595,6 +604,7 @@ impl Input {
             Builder::Compare => Input::Compare(serde_json::from_str(json)?),
             Builder::Heard => Input::Heard(serde_json::from_str(json)?),
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
+            Builder::Stuck => Input::Stuck(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
             Builder::CallKind => Input::CallKind(serde_json::from_str(json)?),
             Builder::Focus => Input::Focus(serde_json::from_str(json)?),
@@ -658,6 +668,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::Compare(i) => compare::compare(i, cap, scrub),
         Input::Heard(i) => heard::heard(i, cap, scrub),
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
+        Input::Stuck(i) => stuck::stuck(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
         Input::CallKind(i) => call_kind::call_kind(i, cap, scrub),
         Input::Focus(i) => focus::focus(i, cap, scrub),
@@ -863,9 +874,18 @@ pub fn loop_state(i: &LoopInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         .scalar("loops", i.loops)
         .scalar("spend_usd", dollars(i.spend_usd))
         .scalar("minutes_since_ask", i.minutes_since_ask);
+    let mut dynamic = Dynamic::default();
+    if let Some(yes) = i.agreed.as_deref().map(str::trim).filter(|y| !y.is_empty()) {
+        b.text("already_agreed", 7, share(cap, 12), Keep::Both, yes);
+        let item = Item {
+            key: "agreed".into(),
+            text: "The person already said yes to work that goes on.".into(),
+        };
+        dynamic.sources.insert(Source::Agreed, vec![item]);
+    }
     Prepared {
         state: Arc::new(b.build()),
-        dynamic: Dynamic::default(),
+        dynamic,
     }
 }
 
@@ -885,6 +905,7 @@ mod people;
 pub mod precedence;
 mod rerank;
 mod security2;
+mod stuck;
 mod sweep;
 mod sweep_names;
 mod task_words;
@@ -905,6 +926,7 @@ pub use heard::{HeardInput, HeardOverlap, SAID};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};
 pub use people::{HeldPerson, PeopleInput, PeopleSeenInput, PersonCandidate, PEOPLE, SEEN};
 pub use rerank::{RerankInput, RerankNote, RERANK_NOTES};
+pub use stuck::{StuckInput, StuckRound, STUCK_ROUNDS};
 pub use sweep::{
     SameThingInput, SweepCategory, TwoThingsInput, FIRST_ASKED, SAMPLE as SWEEP_SAMPLE,
     TITLES as SWEEP_TITLES,

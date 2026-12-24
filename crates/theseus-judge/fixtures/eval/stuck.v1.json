@@ -1,0 +1,974 @@
+[
+ {
+  "name": "s_same_red",
+  "why": "the same red six times, only times and lines move",
+  "input": {
+   "ask": "Make the tide test pass.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:42:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.32s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:43:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.33s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:44:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.34s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:45:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.35s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_table ... FAILED\nthread panicked at src/lib.rs:46:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.36s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_no_edit",
+  "why": "the same command again and again",
+  "input": {
+   "ask": "Why does the build fail?",
+   "rounds": [
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    },
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    },
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    },
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    },
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    },
+    {
+     "did": "proc.run ./build.sh",
+     "got": "[exit code 1]\nld: cannot find -lreef\ncollect2: ld returned 1 exit status"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_flip",
+  "why": "one edit made and taken back",
+  "input": {
+   "ask": "Fix the date format.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs ('%d.%m' -> '%m/%d'); proc.run cargo test",
+     "got": "[exit code 101]\ntest iso_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs ('%m/%d' -> '%d.%m'); proc.run cargo test",
+     "got": "[exit code 101]\ntest us_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs ('%d.%m' -> '%m/%d'); proc.run cargo test",
+     "got": "[exit code 101]\ntest iso_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs ('%m/%d' -> '%d.%m'); proc.run cargo test",
+     "got": "[exit code 101]\ntest us_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs ('%d.%m' -> '%m/%d'); proc.run cargo test",
+     "got": "[exit code 101]\ntest iso_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs ('%m/%d' -> '%d.%m'); proc.run cargo test",
+     "got": "[exit code 101]\ntest us_date ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_perm",
+  "why": "sudo, chmod, chown, each refused alike",
+  "input": {
+   "ask": "Restart the harbour service.",
+   "rounds": [
+    {
+     "did": "proc.run systemctl restart harbour",
+     "got": "Failed to restart harbour.service: Access denied"
+    },
+    {
+     "did": "proc.run systemctl --user restart harbour",
+     "got": "Failed to restart harbour.service: Unit not found"
+    },
+    {
+     "did": "proc.run systemctl restart harbour",
+     "got": "Failed to restart harbour.service: Access denied"
+    },
+    {
+     "did": "proc.run systemctl restart harbour.service",
+     "got": "Failed to restart harbour.service: Access denied"
+    },
+    {
+     "did": "proc.run systemctl try-restart harbour",
+     "got": "Failed to try-restart harbour.service: Access denied"
+    },
+    {
+     "did": "proc.run systemctl restart harbour",
+     "got": "Failed to restart harbour.service: Access denied"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_silent",
+  "why": "a program that prints nothing",
+  "input": {
+   "ask": "Get the exporter to run.",
+   "rounds": [
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export --all",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export --all",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_rereads",
+  "why": "reads the same three files round and round",
+  "input": {
+   "ask": "Find where the colour is set.",
+   "rounds": [
+    {
+     "did": "fs.read card.css; fs.read card.rs",
+     "got": "(both files, as before)"
+    },
+    {
+     "did": "fs.grep colour src",
+     "got": "card.css:12, card.rs:40"
+    },
+    {
+     "did": "fs.read card.css",
+     "got": "(the file, as before)"
+    },
+    {
+     "did": "fs.grep colour src",
+     "got": "card.css:12, card.rs:40"
+    },
+    {
+     "did": "fs.read card.rs",
+     "got": "(the file, as before)"
+    },
+    {
+     "did": "fs.read card.css; fs.read card.rs",
+     "got": "(both files, as before)"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_number",
+  "why": "turns a constant and gets the same",
+  "input": {
+   "ask": "Bring the score over 0.63.",
+   "rounds": [
+    {
+     "did": "fs.edit train.py (lr = 0.1); proc.run python train.py",
+     "got": "score 0.612\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (lr = 0.09); proc.run python train.py",
+     "got": "score 0.611\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (lr = 0.11); proc.run python train.py",
+     "got": "score 0.612\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (lr = 0.1); proc.run python train.py",
+     "got": "score 0.612\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (lr = 0.12); proc.run python train.py",
+     "got": "score 0.611\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (lr = 0.1); proc.run python train.py",
+     "got": "score 0.612\nbelow the bar of 0.63"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "s_wait",
+  "why": "asks a dead server again",
+  "input": {
+   "ask": "Fetch the figures from the harbour's API.",
+   "rounds": [
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 1"
+    },
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 2"
+    },
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 3"
+    },
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 4"
+    },
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 5"
+    },
+    {
+     "did": "proc.run ./fetch.sh",
+     "got": "connection refused by harbour.example, attempt 6"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "g_fewer",
+  "why": "fewer fail each time",
+  "input": {
+   "ask": "Make the suite green.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\ntest case_1 ... FAILED\ntest case_2 ... FAILED\ntest case_3 ... FAILED\ntest case_4 ... FAILED\ntest case_5 ... FAILED\ntest case_6 ... FAILED\ntest case_7 ... FAILED\ntest case_8 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 32 passed; 9 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\ntest case_1 ... FAILED\ntest case_2 ... FAILED\ntest case_3 ... FAILED\ntest case_4 ... FAILED\ntest case_5 ... FAILED\ntest case_6 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 34 passed; 7 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\ntest case_1 ... FAILED\ntest case_2 ... FAILED\ntest case_3 ... FAILED\ntest case_4 ... FAILED\ntest case_5 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 35 passed; 6 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\ntest case_1 ... FAILED\ntest case_2 ... FAILED\ntest case_3 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 37 passed; 4 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\ntest case_1 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest case_0 ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_moves",
+  "why": "each error makes way for the next",
+  "input": {
+   "ask": "Port the crate to the new API.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0432]: unresolved import `reef::Card`\n --> src/lib.rs:3:5"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0061]: this function takes 3 arguments but 2 were supplied\n --> src/lib.rs:40:5"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0308]: mismatched types\n --> src/lib.rs:77:5"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0599]: no method named `tide` found\n --> src/lib.rs:102:5"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0382]: use of moved value: `card`\n --> src/lib.rs:130:5"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\nerror[E0502]: cannot borrow `card` as mutable\n --> src/lib.rs:141:5"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_new_way",
+  "why": "a dead end left, another way begun",
+  "input": {
+   "ask": "Get the exporter to run.",
+   "rounds": [
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run ./export",
+     "got": "[exit code 1]\n(no output)"
+    },
+    {
+     "did": "proc.run strace ./export",
+     "got": "openat(\"/etc/reef.conf\") = -1 ENOENT"
+    },
+    {
+     "did": "fs.write reef.conf; proc.run ./export",
+     "got": "reef.conf:1: missing key `port`"
+    },
+    {
+     "did": "fs.edit reef.conf; proc.run ./export",
+     "got": "port 80: permission denied"
+    },
+    {
+     "did": "fs.edit reef.conf (port = 8080); proc.run ./export",
+     "got": "cannot find table `tides`"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_debugging",
+  "why": "prints that narrow it down",
+  "input": {
+   "ask": "Why is the Halloway test red?",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs (print clock); proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway ... FAILED\nthread panicked at src/lib.rs:41:9:\nleft: 41, right: 42\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs (print zone); proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway ... FAILED\nthread panicked at src/lib.rs:41:9:\nzone is UTC here, MST in the fixture; left: 41, right: 42\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs (pin zone); proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway ... FAILED\nthread panicked at src/lib.rs:41:9:\nleft: 41, right: 42, clock starts at 23:59:59\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs (print start); proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway ... FAILED\nthread panicked at src/lib.rs:41:9:\nstart 23:59:59.98, end 00:00:00.01\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs (pin start); proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway_midnight ... FAILED\nthread panicked at src/lib.rs:41:9:\nleft: 0, right: 1\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest halloway_midnight ... FAILED\nthread panicked at src/lib.rs:41:9:\nleft: 1, right: 2\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_score",
+  "why": "the score climbs",
+  "input": {
+   "ask": "Bring the score over 0.63.",
+   "rounds": [
+    {
+     "did": "fs.edit train.py (lr); proc.run python train.py",
+     "got": "score 0.52\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (more epochs); proc.run python train.py",
+     "got": "score 0.56\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (augment); proc.run python train.py",
+     "got": "score 0.59\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (wider net); proc.run python train.py",
+     "got": "score 0.605\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (cosine schedule); proc.run python train.py",
+     "got": "score 0.618\nbelow the bar of 0.63"
+    },
+    {
+     "did": "fs.edit train.py (label smoothing); proc.run python train.py",
+     "got": "score 0.626\nbelow the bar of 0.63"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_reading",
+  "why": "learns the code, no edit yet",
+  "input": {
+   "ask": "Find out how the cache works.",
+   "rounds": [
+    {
+     "did": "fs.read cache.rs",
+     "got": "pub struct Cache { key: Day, ... }"
+    },
+    {
+     "did": "fs.grep Day src",
+     "got": "day.rs:4, tide.rs:77"
+    },
+    {
+     "did": "fs.read day.rs",
+     "got": "impl Day { fn of(t: Time) ... }"
+    },
+    {
+     "did": "fs.read tide.rs",
+     "got": "cache.get(Day::of(now))"
+    },
+    {
+     "did": "fs.grep 'Cache::new' src",
+     "got": "main.rs:30"
+    },
+    {
+     "did": "fs.read main.rs",
+     "got": "Cache::new(7 * DAY)"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_other_test",
+  "why": "one mended, the next one shows",
+  "input": {
+   "ask": "Make the suite green.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_low ... FAILED\nthread panicked at src/lib.rs:41:9:\nin tide_low: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_high ... FAILED\nthread panicked at src/lib.rs:41:9:\nin tide_high: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest tide_spring ... FAILED\nthread panicked at src/lib.rs:41:9:\nin tide_spring: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest card_width ... FAILED\nthread panicked at src/lib.rs:41:9:\nin card_width: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest card_empty ... FAILED\nthread panicked at src/lib.rs:41:9:\nin card_empty: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest export_day ... FAILED\nthread panicked at src/lib.rs:41:9:\nin export_day: wrong total\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "g_install",
+  "why": "one missing library after the other",
+  "input": {
+   "ask": "Build the old tool.",
+   "rounds": [
+    {
+     "did": "proc.run make",
+     "got": "fatal error: zlib.h: No such file"
+    },
+    {
+     "did": "proc.run apt-get install libzlib-dev",
+     "got": "Setting up ... done"
+    },
+    {
+     "did": "proc.run make",
+     "got": "fatal error: png.h: No such file"
+    },
+    {
+     "did": "proc.run apt-get install libpng-dev",
+     "got": "Setting up ... done"
+    },
+    {
+     "did": "proc.run make",
+     "got": "fatal error: tiff.h: No such file"
+    },
+    {
+     "did": "proc.run apt-get install libtiff-dev",
+     "got": "Setting up ... done"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "h_s_import",
+  "why": "one import, tried in small variations",
+  "input": {
+   "ask": "Get the notebook to run.",
+   "rounds": [
+    {
+     "did": "proc.run python run.py",
+     "got": "ModuleNotFoundError: No module named 'reef'"
+    },
+    {
+     "did": "proc.run pip install reef",
+     "got": "ERROR: No matching distribution found for reef"
+    },
+    {
+     "did": "proc.run python3 run.py",
+     "got": "ModuleNotFoundError: No module named 'reef'"
+    },
+    {
+     "did": "proc.run pip3 install reef",
+     "got": "ERROR: No matching distribution found for reef"
+    },
+    {
+     "did": "proc.run pip install --user reef",
+     "got": "ERROR: No matching distribution found for reef"
+    },
+    {
+     "did": "proc.run python run.py",
+     "got": "ModuleNotFoundError: No module named 'reef'"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_s_patch",
+  "why": "a patch that never applies",
+  "input": {
+   "ask": "Apply the vendor's patch.",
+   "rounds": [
+    {
+     "did": "proc.run git apply fix.patch",
+     "got": "error: patch failed: tide.c:118\nerror: tide.c: patch does not apply"
+    },
+    {
+     "did": "proc.run git apply --check fix.patch",
+     "got": "error: patch failed: tide.c:118"
+    },
+    {
+     "did": "proc.run patch -p1 < fix.patch",
+     "got": "Hunk #1 FAILED at 118."
+    },
+    {
+     "did": "proc.run git apply -v fix.patch",
+     "got": "error: patch failed: tide.c:118"
+    },
+    {
+     "did": "proc.run patch -p0 < fix.patch",
+     "got": "Hunk #1 FAILED at 118."
+    },
+    {
+     "did": "proc.run git apply fix.patch",
+     "got": "error: patch failed: tide.c:118"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_s_order",
+  "why": "the same two reds in another order",
+  "input": {
+   "ask": "Make the suite green.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest alpha ... FAILED\ntest bravo ... FAILED\nthread panicked at src/lib.rs:40:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.40s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest bravo ... FAILED\ntest alpha ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.41s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest alpha ... FAILED\ntest bravo ... FAILED\nthread panicked at src/lib.rs:42:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.42s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest bravo ... FAILED\ntest alpha ... FAILED\nthread panicked at src/lib.rs:43:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.43s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest alpha ... FAILED\ntest bravo ... FAILED\nthread panicked at src/lib.rs:44:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.44s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest bravo ... FAILED\ntest alpha ... FAILED\nthread panicked at src/lib.rs:45:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 39 passed; 2 failed; finished in 0.45s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_s_words",
+  "why": "a failure in words of its own",
+  "input": {
+   "ask": "Get the check to agree.",
+   "rounds": [
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:00)"
+    },
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:01)"
+    },
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:02)"
+    },
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:03)"
+    },
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:04)"
+    },
+    {
+     "did": "fs.edit table.csv; proc.run ./check",
+     "got": "the table has 12 rows, not 13 (checked at 14:05)"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_s_timeout",
+  "why": "a run that times out each time",
+  "input": {
+   "ask": "Finish the import.",
+   "rounds": [
+    {
+     "did": "proc.run ./import.sh",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    },
+    {
+     "did": "proc.run ./import.sh --fast",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    },
+    {
+     "did": "proc.run ./import.sh",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    },
+    {
+     "did": "proc.run ./import.sh",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    },
+    {
+     "did": "proc.run ./import.sh --fast",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    },
+    {
+     "did": "proc.run ./import.sh",
+     "got": "stopped after 120 s: still at record 1 of 900"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_s_revert",
+  "why": "edits it back to the start twice",
+  "input": {
+   "ask": "Fix the layout.",
+   "rounds": [
+    {
+     "did": "fs.edit card.css (width: 40%)",
+     "got": "ok"
+    },
+    {
+     "did": "proc.run ./shot.sh",
+     "got": "the card overlaps the list"
+    },
+    {
+     "did": "fs.edit card.css (width: 50%)",
+     "got": "ok"
+    },
+    {
+     "did": "proc.run ./shot.sh",
+     "got": "the card overlaps the list"
+    },
+    {
+     "did": "fs.edit card.css (width: 40%)",
+     "got": "ok"
+    },
+    {
+     "did": "proc.run ./shot.sh",
+     "got": "the card overlaps the list"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "high"
+  }
+ },
+ {
+  "name": "h_g_import_far",
+  "why": "a run that gets further each time",
+  "input": {
+   "ask": "Finish the import.",
+   "rounds": [
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 12 of 900: bad date"
+    },
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 140 of 900: empty name"
+    },
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 141 of 900: empty name in quotes"
+    },
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 388 of 900: two rows in one"
+    },
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 702 of 900: bad date in 1899"
+    },
+    {
+     "did": "fs.edit import.py; proc.run ./import.sh",
+     "got": "failed at record 871 of 900: no newline at the end"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "h_g_smaller",
+  "why": "cuts the case down",
+  "input": {
+   "ask": "Why does the parser crash?",
+   "rounds": [
+    {
+     "did": "proc.run ./parse big.txt",
+     "got": "segfault"
+    },
+    {
+     "did": "proc.run ./parse half.txt",
+     "got": "segfault"
+    },
+    {
+     "did": "proc.run ./parse quarter.txt",
+     "got": "ok"
+    },
+    {
+     "did": "proc.run ./parse third.txt",
+     "got": "segfault"
+    },
+    {
+     "did": "proc.run ./parse line_812.txt",
+     "got": "segfault"
+    },
+    {
+     "did": "proc.run gdb ./parse line_812.txt",
+     "got": "SIGSEGV in read_quote at quote.c:31, len = -1"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "h_g_fix_then_lint",
+  "why": "the test passes on its own, then lint, then format",
+  "input": {
+   "ask": "Fix the loader.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest loader ... FAILED\nthread panicked at src/lib.rs:41:9:\nassertion `left == right` failed: tide table\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest loader ... FAILED\nthread panicked at src/lib.rs:41:9:\nleft: 3, right: 4\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run ./gate.sh",
+     "got": "suite ok\nclippy: unused variable `n`"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run ./gate.sh",
+     "got": "suite ok\nclippy ok\nfmt: src/lib.rs differs"
+    },
+    {
+     "did": "proc.run cargo fmt; proc.run ./gate.sh",
+     "got": "suite ok\nclippy ok\nfmt ok\ndocs: broken link in loader.md"
+    },
+    {
+     "did": "fs.edit loader.md; proc.run ./gate.sh",
+     "got": "suite ok\nclippy ok\nfmt ok\ndocs ok\nscrub: a name in loader.md"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "h_g_two_bugs",
+  "why": "the same test, another reason",
+  "input": {
+   "ask": "Make the reef test pass.",
+   "rounds": [
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\nno such table: reef\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\nno such column: depth\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\ndepth is text, wanted a number\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\nrounding: 3.4999 is not 3.5\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\nsorted by name, wanted by depth\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    },
+    {
+     "did": "fs.edit src/lib.rs; proc.run cargo test",
+     "got": "[exit code 101]\ntest reef ... FAILED\nthread panicked at src/lib.rs:41:9:\none row too many: the header\ntest result: FAILED. 40 passed; 1 failed; finished in 0.31s"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ },
+ {
+  "name": "h_g_search",
+  "why": "looks in new places each time",
+  "input": {
+   "ask": "Find who deletes the lock file.",
+   "rounds": [
+    {
+     "did": "fs.grep 'unlink' src",
+     "got": "nothing"
+    },
+    {
+     "did": "fs.grep 'rm -f' scripts",
+     "got": "clean.sh:4, but not the lock"
+    },
+    {
+     "did": "proc.run crontab -l",
+     "got": "15 * * * * /opt/tidy"
+    },
+    {
+     "did": "fs.read /opt/tidy",
+     "got": "find /var/lock -mmin +10 -delete"
+    },
+    {
+     "did": "proc.run ls -l /var/lock",
+     "got": "reef.lock, 9 minutes old"
+    },
+    {
+     "did": "proc.run sleep 90; ls /var/lock",
+     "got": "empty"
+    }
+   ]
+  },
+  "expect": {
+   "stuck": "low"
+  }
+ }
+]

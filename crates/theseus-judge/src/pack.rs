@@ -44,7 +44,10 @@ use crate::learn::RollbackRule;
 /// Older versions (`classify.v1`, `route.v1`-`route.v4`, `security.v2`) are in git.
 pub const EMBEDDED: &[(&str, &str)] = &[
     ("probe.v1", include_str!("../packs/probe.v1.toml")),
-    ("loop.v2", include_str!("../packs/loop.v2.toml")),
+    // v3 since issue 174: the one ask at a turn's end, in the place of three lists of phrases.
+    ("loop.v3", include_str!("../packs/loop.v3.toml")),
+    // Issue 174: whether a turn that keeps failing is getting anywhere.
+    ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
     // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
     // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),
@@ -176,6 +179,8 @@ pub const RETIRED: &[&str] = &[
     "onto.v1",
     // Four questions nothing read and three rules nothing fed went with loop.v2 (issue 46).
     "loop.v1",
+    // Its ask was about a promise alone; loop.v3 asks the re-ask and the doubt too (issue 174).
+    "loop.v2",
     // Its advice for overwriting a file kept no copy; undo.v2 keeps the original (issue 46).
     "undo.v1",
     // It judged every post to another party's service beyond recall, a comment the owner's own account takes back
@@ -317,6 +322,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ),
     ("onto.v1", include_str!("../packs/retired/onto.v1.toml")),
     ("loop.v1", include_str!("../packs/retired/loop.v1.toml")),
+    ("loop.v2", include_str!("../packs/retired/loop.v2.toml")),
     ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
     ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
     ("people.v1", include_str!("../packs/retired/people.v1.toml")),
@@ -479,6 +485,8 @@ pub enum Builder {
     /// `task_words.v1`'s: one message of the operator's and the one task it
     /// addresses (issue 44).
     TaskWords,
+    /// `stuck.v1`'s: a turn's last rounds with no check passed (issue 174).
+    Stuck,
     /// `delay.v1`'s: one delayed piece of work, its elapsed and cost, and
     /// each progress signal with whether it moved (theseus-5x8ry).
     Delay,
@@ -624,6 +632,8 @@ pub enum Source {
     /// Every tool a turn's place may use, one option each with the first sentence of its description
     /// (`tools.v1`, issue 137): at most 254, the most used groups first.
     ToolOptions,
+    /// One item when the person already said yes to work that goes on (`loop.v3`'s `asks_again`, issue 174).
+    Agreed,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is

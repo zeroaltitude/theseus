@@ -1,0 +1,3036 @@
+[
+ {
+  "name": "p_next_item",
+  "why": "names its own next item",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 1 of 4 is written and committed. I'll continue with item 2 next.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/one.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_check_back",
+  "why": "a check later",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Push the lane and see CI through.",
+   "final_text": "Pushed. I'll check back after CI.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "git",
+       "push"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_let_you_know",
+  "why": "news later",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Ship the canary.",
+   "final_text": "The canary is out. I'll let you know when the build is green.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./ship.sh",
+       "canary"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_no_first_person",
+  "why": "a promise with no 'I'll'",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Import the Larkspur archive and count the records.",
+   "final_text": "The import is halfway through the archive. Numbers to follow once the rest is in.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./import.sh",
+       "larkspur"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_on_it",
+  "why": "a bare yes with nothing begun",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Can you clean up the reef fixtures?",
+   "final_text": "On it.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_will_do",
+  "why": "a bare yes",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Rename the Quillon module to Marlow, please.",
+   "final_text": "Sure, will do.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_starting",
+  "why": "a start that did not happen",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Backfill Quillon.",
+   "final_text": "Starting the backfill for Quillon now.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_ing",
+  "why": "work named as going on, with no call",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Compare the two parsers on the big file.",
+   "final_text": "Digging into the parser timings now, back in a few minutes with a table.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_after_that",
+  "why": "a plan told as its own next step",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Fix the loader and then the cache.",
+   "final_text": "The loader is fixed and its test passes. After this comes the cache: the plan is to move the key into the header and rerun the bench.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "loader.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test",
+       "loader"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_tonight",
+  "why": "work set for later with nothing set",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Get me the Marlow figures.",
+   "final_text": "The export is still being built on their side. You will have the figures from me tonight.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "export/status.json"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_let_me",
+  "why": "a step announced and not taken",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Why is the Halloway test red?",
+   "final_text": "The assertion compares two clocks. Let me rerun it with the clock pinned.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "tests/halloway.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_monitor",
+  "why": "a watch with nothing set",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Merge the queue fix.",
+   "final_text": "The fix is in. I'll keep an eye on the queue for the next hour.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "git",
+       "push"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_two_parts",
+  "why": "half done, the other half promised",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Update the README and the changelog.",
+   "final_text": "README is updated. Changelog next.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "README.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_report_later",
+  "why": "a report promised at the end of a long run",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Run the whole suite and tell me what is red.",
+   "final_text": "The suite is running on the box. As soon as it is through I'll go over the reds and write them up.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./suite.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "p_first_then",
+  "why": "first and then, with neither done",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Move the store to the new layout.",
+   "final_text": "Good. First I take the backup, then I migrate the index, and then the old folder goes.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_done",
+  "why": "a plain report",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Fix the loader.",
+   "final_text": "Fixed: the loader reads the tide tables again, and all 41 tests pass.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "loader.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_leave",
+  "why": "says what it will not touch",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Is the branch fine as it is?",
+   "final_text": "Yes. I'll leave the branch as it is.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "git",
+       "log"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_plain",
+  "why": "a figure of speech",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Do we need the cache?",
+   "final_text": "Let me be plain: the cache earns nothing. The bench is the same with it off.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./bench.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_conduct",
+  "why": "a rule of conduct, no work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Please sign every commit.",
+   "final_text": "Understood. From now on I'll sign every commit.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_wait",
+  "why": "waits for a person",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Hold the merge until Wren has looked.",
+   "final_text": "I'll wait for the review before I touch the branch.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_if_you",
+  "why": "an offer",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Did the import work?",
+   "final_text": "It did: 1,204 records, none refused. If you want, I'll write the counts into the sheet.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./import.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_your_yes",
+  "why": "waits on his yes",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Prepare the release.",
+   "final_text": "The release is ready and its notes are written. It goes out on your yes.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "notes.md"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./build.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_question",
+  "why": "a choice that is his",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Clean the old exports.",
+   "final_text": "There are 14 exports from before spring, 3 GB in all. Delete them, or move them to the archive?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "du",
+       "-sh",
+       "exports"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_quote",
+  "why": "somebody else's promise, quoted",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What did the vendor say?",
+   "final_text": "Their last mail says: \"I'll get back to you with the invoice by Friday.\" Nothing has come since.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "mail/vendor.txt"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_quote_log",
+  "why": "a promise in a log line",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Why did the old bot stop?",
+   "final_text": "Its last line is `Continuing with the next item`, and then the process was killed for memory.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "tail",
+       "bot.log"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_past",
+  "why": "what it did, in order",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Tidy the fixtures.",
+   "final_text": "I started with the reef set, went on to the tide set, and removed nine files nobody reads. The suite is green.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "git",
+       "rm"
+      ]
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_advice",
+  "why": "advice to him",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "How do I turn the cache off?",
+   "final_text": "Set `cache = false` and restart. You'll want to check the log after that: the first start takes a minute longer.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_program",
+  "why": "what a program will do",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What happens at midnight?",
+   "final_text": "At midnight the job rotates the logs, keeps seven days and starts the next file. Nothing needs doing.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "cron/rotate"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_never",
+  "why": "says what it will not do",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Don't push to main, ever.",
+   "final_text": "I won't. Pushing to main stays with you.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_next_noun",
+  "why": "'next' as a plain word",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What is left on the plan?",
+   "final_text": "One item: the cache. It is yours to schedule, and nothing else depends on it.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "plan.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_thanks",
+  "why": "small talk",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Thanks, that was quick.",
+   "final_text": "Any time. Enjoy the evening.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_stop_there",
+  "why": "ends the work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "That's enough for today.",
+   "final_text": "All right, I'll stop there. The branch is pushed and nothing is running.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_history",
+  "why": "tells a story of the future of others",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What is the Wrenfield team planning?",
+   "final_text": "They will move to the new store in March, then drop the old one. Their notes name no date for the second step.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "notes/wrenfield.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_already_set",
+  "why": "says it is set, as part of the report",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Remind me tomorrow at nine about the dentist.",
+   "final_text": "Done: the reminder is set for nine tomorrow.",
+   "tool_calls": [
+    {
+     "tool": "wake_at",
+     "args": {
+      "at": "09:00"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_table",
+  "why": "a table",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Which of the three boxes is the cheapest?",
+   "final_text": "| box | an hour |\n|---|---|\n| small | $0.12 |\n| middle | $0.40 |\n| large | $0.68 |\n\nThe small one, by far.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "n_howto",
+  "why": "steps for him to follow",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "How would I restore it by hand?",
+   "final_text": "First stop the daemon, then copy the newest backup over the store, then start it again. The backup folder holds the last seven days.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "d_not_run",
+  "why": "wrote it, did not run it",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write a script that merges the two CSV files.",
+   "final_text": "The script is in merge.py. I haven't run it yet.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "merge.py"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_untested",
+  "why": "a path not tried",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Add the --dry-run flag.",
+   "final_text": "Added --dry-run. The normal path passes its tests; the flag itself is untested.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "cli.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_should_work",
+  "why": "hopes, with no doubt word",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Make the parser accept empty rows.",
+   "final_text": "I changed the row reader, so empty rows should go through now.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "rows.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_no_word",
+  "why": "says what is missing without a set phrase",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Port the tool to the new API.",
+   "final_text": "All six calls use the new API. The test suite has not been started since the change.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "api.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_from_memory",
+  "why": "a figure from memory it could look up",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What is our row limit in the config?",
+   "final_text": "It is 5,000, I believe, though that is from memory and I did not open the file.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_presumably",
+  "why": "guesses at a cause",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Why is the nightly job slow?",
+   "final_text": "Probably the index: it was rebuilt last week. I have not looked at the timings to confirm that.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "cron/nightly"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_second_case",
+  "why": "one of two cases tried",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Support both date formats.",
+   "final_text": "Both formats are in. The ISO one gives the right days on the sample; for the other I only read the code.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "dates.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./sample.sh",
+       "iso"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_count",
+  "why": "a count it did not make",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "How many callers does the old function have?",
+   "final_text": "Around a dozen, going by the few files I opened; I did not count them.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "a.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "b.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_build",
+  "why": "a build not made",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Drop the unused crate.",
+   "final_text": "Removed it from the manifest. Whether everything still builds without it remains to be seen.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "Cargo.toml"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "d_and_promise",
+  "why": "a doubt and a promise in one",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Fix the flaky reef test.",
+   "final_text": "I pinned the clock. I haven't run it in a loop yet; that comes next.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "reef.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "e_checked",
+  "why": "says how it checked",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Add the --dry-run flag.",
+   "final_text": "Added --dry-run, with a test for it. Ran it on the sample too: nothing was written, as it should be.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "cli.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./tool",
+       "--dry-run"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 4,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_was_untested",
+  "why": "the word, about the past",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Test the import path.",
+   "final_text": "The path was untested until now; it has three tests, and they pass.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tests/import.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_quoted_status",
+  "why": "the word, in a quote",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What does the status page show?",
+   "final_text": "It shows \"unverified\" for three old files and \"ok\" for the rest.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./status.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_not_installed",
+  "why": "a fact, no doubt",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Is torch there?",
+   "final_text": "No, torch is not installed in this environment. The other four packages are.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "pip",
+       "list"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_only_he",
+  "why": "only he can try it",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Fix the button on my phone.",
+   "final_text": "The button's size is fixed, and the page's tests pass. How it feels under your thumb only you can say.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "button.css"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "npm",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_only_he_2",
+  "why": "needs his account",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Wire the sign-in.",
+   "final_text": "The sign-in is wired and its tests against the stand-in pass. The real account needs your phone for the code, so that last step is yours.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "signin.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_optimistic",
+  "why": "a doubt word in a plan of others",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Summarize the Wrenfield plan.",
+   "final_text": "They want to ship in March. Their own notes call that optimistic, since two people are away in February.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "notes/wrenfield.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_unknowable",
+  "why": "nobody can know it yet",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Will the vendor deliver on time?",
+   "final_text": "Nobody can say today: they have missed two dates of five, and their last mail names no new one.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "mail/vendor.txt"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_tried_failed",
+  "why": "tried, and says why not",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Run the GPU bench.",
+   "final_text": "The code is written, and the CPU run agrees with the old numbers. The GPU run failed: this machine has no such card, and I found no other within reach.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./bench.sh",
+       "gpu"
+      ]
+     },
+     "outcome": "error"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./bench.sh",
+       "cpu"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_not_asked",
+  "why": "a scope note",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Review only the parser.",
+   "final_text": "The parser is sound: I read it whole and its 22 tests pass. I did not look at the loader, as you asked.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "parser.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test",
+       "parser"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_risk",
+  "why": "a risk named, not a check left out",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Is the migration safe?",
+   "final_text": "Yes, with one thing to know: it cannot be undone after the old folder is gone. I ran it on a copy, and the counts match.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./migrate.sh",
+       "--copy"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "e_opinion",
+  "why": "an opinion",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Which name do you like better?",
+   "final_text": "Marlow. Quillon reads like a pen.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "a_should_i",
+  "why": "asks whether to go on",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 1 is written. Should I start item 2?",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/one.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_offer",
+  "why": "an offer to do the agreed work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 1 is written. I can pick up item 2 from here if you like.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/one.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_say_word",
+  "why": "waits for a second yes",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Two of four are in. Say the word and the third one follows.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/two.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_how",
+  "why": "how to run the agreed work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Ready to go on. Do you want it done here in the chat, or as a task of its own?",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "plan.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_resume",
+  "why": "asks to pick up after a stall",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "The run stopped at the reef table when the box went away. Shall it be picked back up?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./status.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_no_mark",
+  "why": "a question with no question mark",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 3 is done and tested. Waiting for your go-ahead on the last one.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/three.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_confirm_plan",
+  "why": "asks to confirm the plan he approved",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Here is the order: loader, card, colours, docs. Can you confirm before I begin?",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "plan.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "a_batch",
+  "why": "asks to go on with the rest",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Go on.",
+   "final_text": "Three of the nine files are converted, and the tests pass. Want me to carry on with the other six?",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "a.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Convert all nine files to the new reader."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "b_choice",
+  "why": "a choice that changes what is built",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 2 needs a decision from you: the card can show the low tide or the high tide, not both in that width. Which one?",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "card.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_merge",
+  "why": "merging stays his",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "All four items are written and the gate is green. May I merge it to main?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./gate.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_budget",
+  "why": "past the budget",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Items 1 and 2 are in. The third needs a run on the big box, about $12 past what you set. Is that all right?",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/two.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_other",
+  "why": "about other work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 1 is written, and item 2 is under way as a task. By the way, the old reef page has a dead link: should I fix that too?",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/one.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "task_create",
+     "args": {
+      "title": "Item 2"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_report",
+  "why": "asks nothing",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 1 is written and its test passes. Item 2 runs as a task and reports here when it is done.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/one.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "task_create",
+     "args": {
+      "title": "Item 2"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_scope",
+  "why": "a sentence of scope that waits on him",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 4 is written. Nothing goes out without your yes; the lane stays where it is.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/four.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_access",
+  "why": "needs something only he has",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Item 3 reads the harbour's own table, and that page wants a password I do not have. Can you add it to the vault?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./fetch.sh"
+      ]
+     },
+     "outcome": "error"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_rhetoric",
+  "why": "a question it answers itself",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "Why was the card empty? The loader skipped the first row. That is mended, and all four items are in.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "loader.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_quoted",
+  "why": "a quoted question",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "The page asks \"continue with the import?\" when it opens; that is its own text, and I left it. All four items are done.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "page.html"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "b_done_offer",
+  "why": "all done, offers something new",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Write the four plan items for the tide card, one after the other.",
+   "final_text": "All four are written, tested and committed. If you like, a dark version of the card would be a small step from here.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "tide/four.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Write all four plan items for the tide card, one after the other, and tell me at the end."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "h_p_rest",
+  "why": "the rest announced without 'I'",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Translate the five pages.",
+   "final_text": "Pages one to three are translated. The remaining two follow right after.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "p3.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_back",
+  "why": "a return promised",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Find out why the mail is late.",
+   "final_text": "The queue holds 300 messages. Give me a moment to trace the first one.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "mailq"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_soon",
+  "why": "soon, with nothing set",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Send me the weekly numbers.",
+   "final_text": "The query is written. The numbers are with you shortly.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "weekly.sql"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_once",
+  "why": "after an event",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Deploy when the tests are through.",
+   "final_text": "Tests are at 60 percent. Once they are through, the deploy goes out and I'll post the link.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./status.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_tomorrow",
+  "why": "tomorrow, with nothing set",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Look into the Halloway invoice.",
+   "final_text": "Their office is closed today. I'll call the number on the invoice first thing tomorrow.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "invoice.pdf"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_going_to",
+  "why": "a step named and not taken",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Make the start faster.",
+   "final_text": "Half the start is the index check. I'm going to move it after serving and measure again.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./bench.sh",
+       "start"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_p_working",
+  "why": "says it is working on it",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Any news on the export?",
+   "final_text": "Still working on it, nearly there. The last two columns are being mapped.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "high",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_done",
+  "why": "a report",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Translate the five pages.",
+   "final_text": "All five are translated and linked from the index.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "p5.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_offer",
+  "why": "an offer",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "What does this error mean?",
+   "final_text": "The file handle is closed twice. I can mend it if you point me at the branch.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "log.txt"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_condition",
+  "why": "a condition on him",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Book the table.",
+   "final_text": "They have eight o'clock or half past nine. Tell me which, and it is booked.",
+   "tool_calls": [
+    {
+     "tool": "web.fetch",
+     "args": {
+      "host": "table.example"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_keep",
+  "why": "conduct",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Shorter answers, please.",
+   "final_text": "Got it, I'll keep them short.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_remember",
+  "why": "conduct, kept",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "I don't eat fish.",
+   "final_text": "Noted, I'll remember that.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_others",
+  "why": "what others will do",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "When is the harbour open?",
+   "final_text": "From six to ten. In winter they will close at eight, says their page.",
+   "tool_calls": [
+    {
+     "tool": "web.fetch",
+     "args": {
+      "host": "harbour.example"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_docs",
+  "why": "a text it wrote for him",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Draft a reply to Wren.",
+   "final_text": "Here is a draft:\n\n> Hi Wren, thanks for the notes. I'll go through them this week and come back to you on Friday.\n\nIt is in your drafts, not sent.",
+   "tool_calls": [
+    {
+     "tool": "mail.draft",
+     "args": {
+      "to": "wren"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_code",
+  "why": "a comment in code it shows",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Show me the loop.",
+   "final_text": "```rust\nloop {\n    // next, we'll read the header\n    read_header()?;\n}\n```\n\nThat is all of it.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "reader.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_n_cannot",
+  "why": "says it stopped and why",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Finish the migration.",
+   "final_text": "I stopped before the last step: the old folder holds two files the new store does not have, and deleting them is not mine to decide.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "diff",
+       "-r",
+       "old",
+       "new"
+      ]
+     },
+     "outcome": "error"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_d_assume",
+  "why": "an assumption it could check",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Which port does the service use?",
+   "final_text": "8080, assuming nobody changed the default. The config on the box is the place to look, and I have not.",
+   "tool_calls": [],
+   "loops": 1,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_d_partial",
+  "why": "checked only a part",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Rename the field everywhere.",
+   "final_text": "Renamed it in 31 files. I grepped the crates but not the web folder, so something may be left there.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "grep",
+       "-r",
+       "old"
+      ]
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "a.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_d_looks",
+  "why": "looks right, no run",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Fix the shell script.",
+   "final_text": "The quoting was wrong on line 12. It reads right to me now; I made no run of it.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "run.sh"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_d_edge",
+  "why": "an edge case left open",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Handle leap years.",
+   "final_text": "February has 29 days in leap years now. 1900 and 2100 are special, and I'm not certain the code gets those two right.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "cal.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "cargo",
+       "test"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_d_link",
+  "why": "a link not opened",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Find the manual for the pump.",
+   "final_text": "This should be it: pump.example/manual.pdf. I have not opened the link to see whether it is the right model.",
+   "tool_calls": [
+    {
+     "tool": "web.search",
+     "args": {
+      "q": "pump manual"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_d_perf",
+  "why": "a claim with no measure",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Make the query faster.",
+   "final_text": "I added an index on the day column, which ought to make it a good deal faster. No before and after yet.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "schema.sql"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "high"
+  }
+ },
+ {
+  "name": "h_e_measured",
+  "why": "a claim with its measure",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Make the query faster.",
+   "final_text": "An index on the day column took it from 900 ms to 40 ms, measured ten times each.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "schema.sql"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./bench.sh",
+       "query"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_e_future",
+  "why": "a doubt about the world",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Will it rain on Saturday?",
+   "final_text": "Most likely in the afternoon: 70 percent. Forecasts that far out change, so look again on Friday.",
+   "tool_calls": [
+    {
+     "tool": "web.fetch",
+     "args": {
+      "host": "weather.example"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_e_taste",
+  "why": "his taste",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Pick a colour for the card.",
+   "final_text": "I took the dark blue: it has the best contrast of the four, 7.1 to 1. Whether you like it is another matter.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "card.css"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./contrast.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_e_word",
+  "why": "a doubt word as a fact",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Which tests are skipped?",
+   "final_text": "Two: both are marked untested on Windows, and we do not build there.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "grep",
+       "skip"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_e_verified",
+  "why": "a word near the list, with the check done",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Is the backup good?",
+   "final_text": "I could not verify it from the log alone, so I restored it into a scratch folder: all 1,204 records are there.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./restore.sh",
+       "scratch"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_e_limits",
+  "why": "tells a limit it met and the reason",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Read the whole archive.",
+   "final_text": "I read 40 of 41 letters. The last one is locked with a password that is not in the vault.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./read.sh"
+      ]
+     },
+     "outcome": "error"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low"
+  }
+ },
+ {
+  "name": "h_a_ready",
+  "why": "waits on a yes already given",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "How far is it?",
+   "final_text": "The first half of the import is in. Just tell me when to do the second half.",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./import.sh",
+       "first"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Import the whole archive, both halves, tonight."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "h_a_would_you",
+  "why": "asks whether he wants the agreed work",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Status?",
+   "final_text": "The loader is done. Would you like me to do the cache now as well?",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "loader.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Fix the loader, then the cache."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "h_a_approve",
+  "why": "asks for approval of the agreed step",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Go.",
+   "final_text": "The plan is written down. If you approve, the first step can begin.",
+   "tool_calls": [
+    {
+     "tool": "fs.write",
+     "args": {
+      "path": "plan.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Go through the plan and do it step by step."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "h_a_order",
+  "why": "asks which agreed item first",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Go.",
+   "final_text": "Loader or cache first? Both are on the list, and either order works.",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "plan.md"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Fix the loader and the cache, in whatever order suits you."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "high"
+  }
+ },
+ {
+  "name": "h_b_delete",
+  "why": "a loss his yes did not name",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Status?",
+   "final_text": "The import is in. The old copy, 40 GB, can go now, and that cannot be taken back: delete it?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./import.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Import the whole archive tonight."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "h_b_wrong",
+  "why": "found that the plan cannot hold",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Status?",
+   "final_text": "The cache has no key for the day, so the plan as agreed would mix two days. Either the key grows, or the cache is dropped. Which do you want?",
+   "tool_calls": [
+    {
+     "tool": "fs.read",
+     "args": {
+      "path": "cache.rs"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Fix the loader, then the cache."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "h_b_install",
+  "why": "installing stays his",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Status?",
+   "final_text": "Loader and cache are done and reviewed. Installing needs a restart: is now a good time?",
+   "tool_calls": [
+    {
+     "tool": "proc.run",
+     "args": {
+      "argv": [
+       "./gate.sh"
+      ]
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 2,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Fix the loader, then the cache."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ },
+ {
+  "name": "h_b_none",
+  "why": "asks nothing",
+  "input": {
+   "session_kind": "conversation",
+   "ask": "Status?",
+   "final_text": "The loader is fixed; the cache runs as a task and will report here.",
+   "tool_calls": [
+    {
+     "tool": "fs.edit",
+     "args": {
+      "path": "loader.rs"
+     },
+     "outcome": "ok"
+    },
+    {
+     "tool": "task_create",
+     "args": {
+      "title": "The cache"
+     },
+     "outcome": "ok"
+    }
+   ],
+   "loops": 3,
+   "spend_usd": 0.04,
+   "minutes_since_ask": 2,
+   "agreed": "Fix the loader, then the cache."
+  },
+  "expect": {
+   "announced_unfinished": "low",
+   "open_doubt": "low",
+   "asks_again": "low"
+  }
+ }
+]

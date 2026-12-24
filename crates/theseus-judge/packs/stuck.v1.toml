@@ -1,0 +1,24 @@
+# stuck.v1 (issue 174, 3): is a turn that keeps failing getting anywhere? Until now code compared the lines of a
+# command's output that held "error", "fail" or "panic", and six rounds with the same set ended the turn. Now the
+# count of rounds with no check passed only decides WHEN to ask; the turn ends on this pack's yes alone. No answer,
+# or any other: it goes on, and the budget holds (`turn/progress_step.rs`).
+# Measured on `fixtures/eval/stuck.v1.json` before it landed (`docs/design/tasking.md`).
+id = "stuck"
+version = 1
+jev_model = "jev-1.13.0"
+point = "loop_end"
+state = "stuck"
+state_cap_tokens = 6000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "STUCK: do a turn's last rounds show it going round in circles, or getting somewhere?"
+
+[questions.stuck]
+type = "noul"
+decides = true
+instructions = "Do these rounds, oldest first, show an assistant that is going round in circles and will not get further by itself?"
+act = 0.80
+confirm = 0.60
+when_true = "The same thing keeps failing in the same way, and what the assistant tries does not change it: the same command again, the same edit undone and redone, small variations with the same outcome, or the same files read again with nothing new learned. Line numbers, times, temporary paths and the order of lines are no change."
+when_false = "It is getting somewhere, however slowly: the failure changed, fewer things fail, a new cause was found, an error made way for the next one, a different approach was just begun, or it is learning things it did not know. Failing often is not being stuck."

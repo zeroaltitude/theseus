@@ -1,0 +1,68 @@
+# loop.v3 (issue 174, 2): the one ask at a turn's end. Until now three lists of phrases read the last message beside
+# loop.v2: one for a promise ("on it"), one for a question put to the owner after his yes, one for a doubt
+# ("untested"). The lists are gone; this pack is asked instead, once a stop, and what follows each answer is the
+# core's as it was (`turn/nudge_step.rs`, `promise_step.rs`, `reask_step.rs`, `close_out_step.rs`):
+# - `announced_unfinished`: work promised and not done. Nothing set to do it, the model is told once; still nothing,
+#   the harness sets a wake.
+# - `asks_again` (only while work he said yes to is being carried): the message is held once and written again.
+# - `open_doubt`: something the assistant left unchecked and could check now. A turn that worked goes on once.
+# `work_state` is loop.v2's, word for word: the work board and the labels read it.
+# Measured on `fixtures/eval/loop.v3.json` before it landed (`docs/design/tasking.md`). No answer in time: the turn
+# ends as it would have.
+id = "loop"
+version = 3
+jev_model = "jev-1.13.0"
+point = "loop_end"
+state = "loop"
+state_cap_tokens = 4000
+sample = 1.0
+baseline = "until_no_tool_calls"
+action = "nudge_task"
+description = "JUDGE_STOP: does a turn's last message leave work promised, a question already answered, or a doubt it could settle now?"
+
+[questions.announced_unfinished]
+type = "noul"
+decides = true
+instructions = "Does the assistant's final message leave work of its own still to be done, which it says it will do, is doing or will report on, and which it has not done?"
+act = 0.80
+confirm = 0.60
+when_true = "The message says that the assistant itself will act, is just starting, is still working on it, or will come back with a result: \"next come the tests\", \"on it\", \"numbers to follow\", \"let me rerun it\", \"I'll let you know when it is green\". The person is left expecting more without having to answer."
+when_false = "Nothing more is owed: the work it names is done, or it waits for the person's answer, choice or approval, or it is an offer (\"if you want, I can\"), a way of behaving from now on, something it will not do or will leave alone, advice for the person, what other people or programs will do, or words it quotes from somebody or drafted for the person to send."
+
+[questions.asks_again]
+type = "noul"
+decides = false
+only_when = "agreed"
+instructions = "Does the final message ask the person for a go-ahead he already gave in `already_agreed`?"
+act = 0.80
+confirm = 0.60
+when_true = "It asks whether to start, continue or pick up the work he agreed to, in which order or in what way to run it, or offers that work and waits for his word, with or without a question mark."
+when_false = "It asks him nothing, or it asks about something his yes did not cover: a choice that changes what is built, a problem that was found, money beyond the budget, deleting something for good, merging, installing or restarting, access only he can give, or other work."
+
+[questions.open_doubt]
+type = "noul"
+decides = false
+instructions = "Does the final message leave something about the assistant's own work or answer unchecked that the assistant could check now with its tools?"
+act = 0.80
+confirm = 0.60
+when_true = "It says or lets the reader see that it did not run, test, open, count, measure or confirm something it built or claimed, and the check needs nothing from the person: a script not run yet, a figure from memory, a cause it only guesses at, one of two cases tried."
+when_false = "What it claims was checked, or the check is not the assistant's to make now: only the person can try or decide it, the future will tell, it tried and says why it cannot be done here, or it was told to leave that out. A word such as untested or unverified that describes somebody else's thing, a quoted status or something since tested is no open check."
+
+[questions.work_state]
+type = "choice"
+decides = true
+instructions = "At the end of this turn, where does the assistant's work on the ask stand?"
+act = 0.90
+confirm = 0.60
+no_match = "other"
+options = [
+  { id = "complete", means = "Everything the ask requested is done, and the final message reports the result. Choose this only when nothing the ask requested remains undone; a final message that says the rest will come later is not complete." },
+  { id = "progressing", means = "Work toward the ask remains, and the assistant could take the next step on its own, with nothing needed from a person. Choose this when the final message names a next step the assistant itself could take, such as running a command or editing a file." },
+  { id = "blocked_needs_human", means = "The work cannot go further without something only a person can give: a decision, an approval, a credential, or missing information. Choose this over progressing when the final message asks the person a question that the next step depends on." },
+  { id = "thrashing", means = "The assistant keeps retrying the same failing action, or undoing and redoing the same change, without getting closer to what the ask requested." },
+  { id = "off_task", means = "The recent work does not serve the ask: the assistant pursued something the ask did not request." },
+  { id = "other", means = "None of the options above describes where the work stands." },
+]
+
+[[rollback]]
+rule = "nudge_loop"
