@@ -49,6 +49,8 @@ command you run, and how the agent sees that it is done. No key is in any plan.
 
 It checks the machine and its tools, helps you make a GitHub key, makes your fork and a clone, installs the pinned Rust and
 the two tools the checks need, writes the settings (your old file is kept beside them), and builds Theseus once as a proof.
+A fix is read by another model than the one that wrote it: where your settings name one model only, the setup adds a second
+of the same provider (`[self] reviewer_profile`), or says that this step is yours.
 Run it again whenever something is missing: what is done is found again and not done twice. It never runs anything as
 root; a missing system package is yours to install, and it says which. It writes over nothing it did not make: what is in its
 way it names and leaves.

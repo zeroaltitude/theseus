@@ -828,6 +828,10 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
                 text = edit::apply(&text, &[edit::Change::Remove(gone)]).map_err(|e| anyhow!(e))?;
             }
         }
+        // Nor does the blank line that stood before it stay at the end.
+        while text.ends_with("\n\n") && !s.text.ends_with("\n\n") {
+            text.pop();
+        }
         Config::parse(&text)
             .context("the config would not load without them, so nothing was changed")?;
         let kept = keep_beside(&s.config, &s.text)?;
