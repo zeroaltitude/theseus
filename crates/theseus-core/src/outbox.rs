@@ -120,6 +120,8 @@ pub const OPERATOR_KINDS: &[&str] = &[
     "aws_alerts",
     // DEFCON worsened (issue 87): one alert a worsening, with its Acknowledge button.
     "defcon",
+    // What Theseus proposes about his plan, asked in his direct messages with its two answers (issue 157).
+    "plan_told",
 ];
 /// The downstream key of a post that creates messages: Discord's nonce.
 pub const NONCE_KEY: &str = "discord.nonce";
@@ -1753,8 +1755,10 @@ mod tests {
         "needs_you.rs",
         "outbox.rs",
         "personas/note.rs",
+        "project/asked.rs",
         "retract.rs",
         "rpc/disk_watch.rs",
+        "rpc/plan.rs",
         "rpc/question_waits.rs",
         "rpc/routines_watch.rs",
         "rsi/digest.rs",

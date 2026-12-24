@@ -93,7 +93,7 @@ impl Core {
     }
 
     /// Whether the task's requests have carried a project of the owner's: it is in one, it was in one once (`CARRIED`,
-    /// kept past a detach), or it hangs under a project's plan, whose line it is shown.
+    /// kept past a detach), or it hangs under something he plans, whose line it is shown.
     fn shown_a_project(&self, rec: &SessionRecord) -> anyhow::Result<bool> {
         let sid = rec.session_id.as_str();
         if rec.project.is_some()
@@ -105,7 +105,7 @@ impl Core {
         }
         let tasks = crate::task_graph::all(&self.store)?;
         let own = tasks.iter().find(|t| t.session.as_deref() == Some(sid));
-        Ok(own.is_some_and(|t| crate::project::project_of(&tasks, t).is_some()))
+        Ok(own.is_some_and(|t| crate::project::planned::under_a_plan(&tasks, t)))
     }
 
     /// Give the task `p.task` the home `p.home`, for `who`.

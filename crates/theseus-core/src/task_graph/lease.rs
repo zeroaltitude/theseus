@@ -295,6 +295,8 @@ impl Core {
     }
 
     fn free_lease(&self, id: &str, now_ms: u64) -> anyhow::Result<bool> {
+        // An act on the plan reads the records under this lock alone.
+        let _plan = self.store.lock_task(crate::project::acts::LOCK);
         let lock = self.store.lock_task(id);
         let Some(mut rec) = super::get(&self.store, id)? else {
             drop(lock);

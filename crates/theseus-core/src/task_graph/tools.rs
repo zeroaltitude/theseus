@@ -35,6 +35,7 @@ use super::{
     check, get, record, NewTask, TaskEvidence, TaskOrigin, TaskProposal, TaskRecord, TaskState,
 };
 use crate::fact::task_graph::{self as facts, Change};
+use crate::project::{acts, asked, planned::planned};
 use crate::store::SessionLock;
 use crate::toolrun::TurnCtx;
 
@@ -58,30 +59,36 @@ pub fn is_edit(name: &str) -> bool {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Patch {
+pub(crate) struct Patch {
     #[serde(default)]
-    title: Option<String>,
+    pub(crate) title: Option<String>,
     #[serde(default)]
-    deps: Option<Vec<String>>,
+    pub(crate) deps: Option<Vec<String>>,
     #[serde(default)]
-    owner: Option<String>,
+    pub(crate) owner: Option<String>,
     #[serde(default)]
-    objective: Option<String>,
+    pub(crate) objective: Option<String>,
     #[serde(default)]
-    acceptance: Option<Vec<String>>,
+    pub(crate) acceptance: Option<Vec<String>>,
     /// A milestone's or project's date, in `wake.at`'s words; `none` clears
     /// it (theseus-n5ui2).
     #[serde(default)]
-    due: Option<String>,
+    pub(crate) due: Option<String>,
     /// A running task's budget in dollars, raised or lowered (issue 90;
     /// `budget.rs`). It changes alone.
     #[serde(default)]
-    budget_usd: Option<f64>,
+    pub(crate) budget_usd: Option<f64>,
+    /// Where it goes: a project, a milestone, a task, or `inbox` (issue 157).
+    #[serde(default)]
+    pub(crate) parent: Option<String>,
+    /// A task that ended is open again (issue 157).
+    #[serde(default)]
+    pub(crate) reopen: Option<bool>,
 }
 
 impl Patch {
     /// The layer-1 fields it changes, as a card names them.
-    fn layer1(&self) -> Option<&'static str> {
+    pub(crate) fn layer1(&self) -> Option<&'static str> {
         match (self.objective.is_some(), self.acceptance.is_some()) {
             (true, true) => Some("objective and acceptance"),
             (true, false) => Some("objective"),
@@ -96,22 +103,24 @@ impl Patch {
             && self.owner.is_none()
             && self.due.is_none()
             && self.budget_usd.is_none()
+            && self.parent.is_none()
+            && self.reopen.is_none()
             && self.layer1().is_none()
     }
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct UpdateIn {
-    id: String,
-    version: u64,
-    patch: Patch,
+pub(crate) struct UpdateIn {
+    pub(crate) id: String,
+    pub(crate) version: u64,
+    pub(crate) patch: Patch,
     /// The owner's message the change is in (issue 44): its node id.
     #[serde(default)]
-    said: Option<String>,
+    pub(crate) said: Option<String>,
     /// What the change does to his objective.
     #[serde(default)]
-    kind: Option<super::words::Kind>,
+    pub(crate) kind: Option<super::words::Kind>,
 }
 
 impl UpdateIn {
@@ -154,37 +163,40 @@ fn would(tc: &TurnCtx<'_>, input: &Value) -> Result<(super::words::Kind, bool), 
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SplitIn {
-    id: String,
-    version: u64,
-    into: Vec<String>,
+pub(crate) struct SplitIn {
+    pub(crate) id: String,
+    pub(crate) version: u64,
+    pub(crate) into: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Outcome {
+pub(crate) enum Outcome {
     Done,
     Abandoned,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct EvidenceIn {
-    identity: String,
+pub(crate) struct EvidenceIn {
+    pub(crate) identity: String,
     #[serde(default)]
-    node: Option<String>,
+    pub(crate) node: Option<String>,
     #[serde(default)]
-    note: Option<String>,
+    pub(crate) note: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CloseIn {
-    id: String,
-    version: u64,
-    outcome: Outcome,
+pub(crate) struct CloseIn {
+    pub(crate) id: String,
+    pub(crate) version: u64,
+    pub(crate) outcome: Outcome,
     #[serde(default)]
-    evidence: Vec<EvidenceIn>,
+    pub(crate) evidence: Vec<EvidenceIn>,
+    /// Of a project: where its open tasks go.
+    #[serde(default)]
+    pub(crate) open: Option<theseus_protocol::plan::OpenGoes>,
 }
 
 fn title_ok(t: &str) -> Result<(), String> {
@@ -200,7 +212,7 @@ fn title_ok(t: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn update_in(input: &Value) -> Result<UpdateIn, String> {
+pub(crate) fn update_in(input: &Value) -> Result<UpdateIn, String> {
     let i: UpdateIn = parse(input)?;
     if i.patch.is_empty() {
         return Err(
@@ -240,7 +252,7 @@ fn update_in(input: &Value) -> Result<UpdateIn, String> {
     Ok(i)
 }
 
-fn split_in(input: &Value) -> Result<SplitIn, String> {
+pub(crate) fn split_in(input: &Value) -> Result<SplitIn, String> {
     let i: SplitIn = parse(input)?;
     if i.into.is_empty() || i.into.len() > MAX_SPLIT {
         return Err(format!("`into` names 1 to {MAX_SPLIT} children's titles"));
@@ -251,8 +263,11 @@ fn split_in(input: &Value) -> Result<SplitIn, String> {
     Ok(i)
 }
 
-fn close_in(input: &Value) -> Result<CloseIn, String> {
+pub(crate) fn close_in(input: &Value) -> Result<CloseIn, String> {
     let i: CloseIn = parse(input)?;
+    if (i.evidence.iter()).any(|e| crate::project::planned::is_reserved(&e.identity)) {
+        return Err("evidence is named for what shows it, such as commit:<sha>".into());
+    }
     if i.outcome == Outcome::Done && i.evidence.is_empty() {
         return Err(
             "closing a task `done` takes its evidence: at least one entry, each an \
@@ -320,6 +335,9 @@ pub fn change_of(
     let id = input.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
     let t = super::resolve(&all, id).ok()?;
+    if planned(&all, t) {
+        return None;
+    }
     let lines = |a: &[String]| a.join("; ");
     let (field, before, after) = match name {
         CLOSE => (
@@ -360,7 +378,7 @@ fn owners_target(store: &crate::store::Store, name: &str, input: &Value) -> Opti
     let id = input.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
     let t = super::resolve(&all, id).ok()?;
-    t.is_owners().then(|| t.clone())
+    (t.is_owners() && !planned(&all, t)).then(|| t.clone())
 }
 
 /// Whether a layer-1 call waits for the operator: it names one of the
@@ -373,7 +391,7 @@ fn waits(store: &crate::store::Store, name: &str, input: &Value) -> bool {
         return true;
     };
     match super::all(store) {
-        Ok(all) => super::resolve(&all, id).map_or(true, TaskRecord::is_owners),
+        Ok(all) => super::resolve(&all, id).map_or(true, |t| t.is_owners() && !planned(&all, t)),
         Err(_) => true,
     }
 }
@@ -445,14 +463,13 @@ impl Tool for TaskUpdate {
     }
 
     fn description(&self) -> &'static str {
-        "Edit a task in the task graph. Name the `version` you read; if the task changed since, \
-         the edit is refused with the task as it is now, and you read it again. `title`, `deps` \
-         (the tasks it waits on), and `owner` apply at once. On a task the task graph marks \
-         \"the operator's objective\", `objective` and `acceptance` are the operator's: a change \
-         to either becomes a proposal that waits for the operator's yes, and nothing changes \
-         until then. On any other task (a plan item, a split's child) they apply at once. On \
-         the operator's task, name the operator's message that asks the change in `said`, and \
-         its `kind`. `budget_usd` raises or lowers a running task's budget, alone in the patch."
+        "Edit a task in the task graph. Name the `version` you read; a stale one is refused with \
+         the task as it is now. A change applies at once, and the operator is told of one in a \
+         project or the Inbox, with Undo: do what they ask, or what helps, and ask first only \
+         when it is not clear which task is meant. On a run marked \"the operator's objective\", \
+         `objective` and `acceptance` wait for the operator's yes: name the message that asks in \
+         `said`, and its `kind`. `budget_usd` raises or lowers a running task's budget, alone in \
+         the patch."
     }
 
     fn input_schema(&self) -> Value {
@@ -467,10 +484,12 @@ impl Tool for TaskUpdate {
                         "title": {"type": "string"},
                         "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on, replacing the list."},
                         "owner": {"type": "string", "description": "`agent`, or a person."},
-                        "due": {"type": "string", "description": "A milestone's or project's date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`. A milestone's date sets its reminder."},
+                        "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`. A milestone's sets its reminder."},
+                        "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},
+                        "reopen": {"type": "boolean"},
                         "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: on his own words in this turn that name the figure (cite them in `said`), else his yes at a card."},
-                        "objective": {"type": "string", "description": "On the operator's task, a proposal that waits for the operator."},
-                        "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each. On the operator's task, a proposal that waits for the operator."}
+                        "objective": {"type": "string", "description": "What it is for."},
+                        "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
                     },
                     "additionalProperties": false
                 },
@@ -503,6 +522,8 @@ impl Tool for TaskUpdate {
             ("deps", i.patch.deps.is_some()),
             ("owner", i.patch.owner.is_some()),
             ("due", i.patch.due.is_some()),
+            ("parent", i.patch.parent.is_some()),
+            ("reopen", i.patch.reopen.is_some()),
             ("budget_usd", i.patch.budget_usd.is_some()),
             ("objective", i.patch.objective.is_some()),
             ("acceptance", i.patch.acceptance.is_some()),
@@ -580,12 +601,11 @@ impl Tool for TaskClose {
     }
 
     fn description(&self) -> &'static str {
-        "Close a task: `done` with its evidence (each an identity, such as `commit:<sha>` or \
-         `job:<id>`, and its node when you have one), or `abandoned`. Evidence is only ever \
-         added. Abandoning a task the task graph marks \"the operator's objective\" is the \
-         operator's: it waits for the operator's yes unless the operator set closing to \
-         notify, then it runs and tells them; any other task's applies at once. Name \
-         the `version` you read; a stale one is refused with the task as it is now."
+        "Close a task: `done` with its evidence, or `abandoned`. The operator is told of one in a \
+         project or the Inbox, with Undo; before you close a project, or drop many, ask in words \
+         what ends and where a project's open tasks go. Abandoning a run marked \"the operator's \
+         objective\" waits for their yes unless they set closing to notify. Name the `version` \
+         you read; a stale one is refused with the task as it is now."
     }
 
     fn input_schema(&self) -> Value {
@@ -595,6 +615,7 @@ impl Tool for TaskClose {
                 "id": id_schema(),
                 "version": version_schema(),
                 "outcome": {"type": "string", "enum": ["done", "abandoned"]},
+                "open": {"type": "string", "enum": ["inbox", "drop"], "description": "A project's open tasks go here."},
                 "evidence": {
                     "type": "array",
                     "maxItems": MAX_EVIDENCE,
@@ -655,6 +676,8 @@ pub struct Done<'a> {
     pub records: Vec<NewRecord>,
     pub changes: Vec<(&'static str, Change)>,
     pub locks: Vec<SessionLock<'a>>,
+    /// Posts staged in its frame, sent once it is written.
+    pub posts: Vec<theseus_kernel::Action>,
 }
 
 impl Default for Done<'_> {
@@ -665,6 +688,7 @@ impl Default for Done<'_> {
             records: vec![],
             changes: vec![],
             locks: vec![],
+            posts: vec![],
         }
     }
 }
@@ -675,15 +699,27 @@ impl<'a> Done<'a> {
         self.records.append(&mut d.records);
         self.changes.append(&mut d.changes);
         self.locks.append(&mut d.locks);
+        self.posts.append(&mut d.posts);
         (d.text, d.meta)
     }
 
+    /// A changed record and its row. **Not a planned one's**, but for a claim: those are written by the one rule
+    /// (`project::acts::write`), and a tool that came here with one has gone round it.
     pub(crate) fn row(
         &mut self,
         tc: &TurnCtx<'_>,
         verb: &'static str,
         c: Change,
     ) -> Result<(), String> {
+        if verb != "claimed" && (c.task.parent.is_some() || !c.task.kind.is_item()) {
+            let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+            if planned(&all, &c.task) {
+                return Err(format!(
+                    "task {} is of what the owner plans, and is changed only by an act of the plan",
+                    c.task.id
+                ));
+            }
+        }
         self.records
             .push(record(&c.task).map_err(|e| format!("{e:#}"))?);
         self.records
@@ -714,12 +750,22 @@ pub(crate) fn change(
     }
 }
 
+/// The tasks a call may name: in a place that others read, not what the owner plans, so that a name, a part of an id
+/// or a refusal tells nothing of it.
+pub(crate) fn nameable(tc: &TurnCtx<'_>) -> Result<Vec<TaskRecord>, String> {
+    let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+    Ok(match tc.class {
+        crate::places::PlaceClass::Private => all,
+        crate::places::PlaceClass::Shared => crate::project::planned::unplanned(all),
+    })
+}
+
 /// Lock a task and read it, or say why not.
 pub(super) fn locked<'a>(
     tc: &TurnCtx<'a>,
     id: &str,
 ) -> Result<(SessionLock<'a>, TaskRecord), String> {
-    let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+    let all = nameable(tc)?;
     let id = super::resolve(&all, id)?.id.clone();
     let lock = tc.store.lock_task(&id);
     let rec = get(tc.store, &id)
@@ -729,7 +775,7 @@ pub(super) fn locked<'a>(
 }
 
 /// The compare of compare-and-swap, with its refusal recorded.
-pub(super) fn cas(tc: &TurnCtx<'_>, rec: &TaskRecord, version: u64) -> Result<(), String> {
+pub(crate) fn cas(tc: &TurnCtx<'_>, rec: &TaskRecord, version: u64) -> Result<(), String> {
     check(rec, version).map_err(|stale| {
         facts::record(
             &tc.rec(),
@@ -751,14 +797,30 @@ pub fn run<'a>(
     input: &Value,
     correlation_id: &str,
     (approved, said_yes, lease_ms): (bool, bool, u64),
+    may_close: &dyn Fn(&TaskRecord) -> Result<(), String>,
 ) -> Result<Done<'a>, String> {
-    match name {
-        UPDATE => update(tc, input, approved, lease_ms),
-        SPLIT => split(tc, input, correlation_id, lease_ms),
-        CLOSE => close(tc, input, correlation_id, approved, said_yes),
-        super::lease::CLAIM => super::lease::claim(tc, input, lease_ms),
-        other => Err(format!("{other} is not a task tool")),
+    // Held until the frame is written, on both answers below: a task cannot become his while a tool writes it.
+    let plan = tc.store.lock_task(acts::LOCK);
+    // What goes on in a project is asked under the lock a run of it starts under, of what this place may name.
+    if name == CLOSE {
+        let all = nameable(tc)?;
+        let named = input.get("id").and_then(Value::as_str);
+        if let Some(p) = named.and_then(|n| super::resolve(&all, n).ok()) {
+            may_close(p)?;
+        }
     }
+    let mut done = match asked::of_edit(tc, name, input, (correlation_id, lease_ms))? {
+        Some((acts, seen)) => asked::act(tc, &acts, &seen, correlation_id, None, None)?,
+        None => match name {
+            UPDATE => update(tc, input, approved, lease_ms)?,
+            SPLIT => split(tc, input, correlation_id, lease_ms)?,
+            CLOSE => close(tc, input, correlation_id, approved, said_yes)?,
+            super::lease::CLAIM => super::lease::claim(tc, input, lease_ms)?,
+            other => return Err(format!("{other} is not a task tool")),
+        },
+    };
+    done.locks.push(plan);
+    Ok(done)
 }
 
 /// `task.update`: layer 2 applies; layer 1 only with the operator's yes.
@@ -773,6 +835,12 @@ fn update<'a>(
     let i = update_in(input)?;
     if i.patch.budget_usd.is_some() {
         return Err("a budget change runs through the budget path (`budget.rs`)".into());
+    }
+    if i.patch.parent.is_some() || i.patch.reopen.is_some() {
+        return Err(format!(
+            "Refused: task {} is a run: it stays where it is, and is not opened again",
+            i.id
+        ));
     }
     let (lock, mut rec) = locked(tc, &i.id)?;
     done.locks.push(lock);
@@ -790,7 +858,7 @@ fn update<'a>(
     let layer1 = i.patch.layer1().filter(|_| rec.is_owners());
     let by_words = his_words(tc, &rec, &i, layer1, approved, &mut done)?;
     if let Some(deps) = &i.patch.deps {
-        let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+        let all = nameable(tc)?;
         for d in deps {
             if d == &rec.id {
                 return Err(format!("task {} cannot wait on itself", rec.id));
@@ -1173,6 +1241,22 @@ pub fn from_pieces(
     (objective, accept)
 }
 
+/// The messages an item quotes, each found whole.
+fn pieces_of(
+    tc: &TurnCtx<'_>,
+    item: &Item<'_>,
+    correlation_id: &str,
+) -> Result<Vec<crate::arrangement::Piece>, String> {
+    let Some(a) = item.arrangement else {
+        return Ok(vec![]);
+    };
+    a.check()?;
+    let nodes = (tc.store.transcript(tc.session_id)).map_err(|e| format!("{e:#}"))?;
+    let holder = crate::task::holder_of(&nodes, correlation_id);
+    crate::arrangement::resolve(a, &nodes, holder.as_deref(), &tc.scrubber.cuts())
+        .map_err(|r| r.message)
+}
+
 pub fn create_item<'a>(
     tc: &TurnCtx<'a>,
     item: &Item<'_>,
@@ -1183,6 +1267,26 @@ pub fn create_item<'a>(
         .ok_or("a plan item needs a `title` (or give a `brief` to start a task session)")?
         .trim();
     title_ok(title)?;
+    let plan = tc.store.lock_task(acts::LOCK);
+    let pieces = pieces_of(tc, item, correlation_id)?;
+    let (objective, acceptance) = from_pieces(&pieces, item.objective, item.acceptance, title);
+    let mut origin = TaskOrigin {
+        session: tc.session_id.into(),
+        principal: super::principal_of(tc.kernel, tc.execution_id),
+        by_model: true,
+        ..Default::default()
+    };
+    item.own.inspect(|w| w.apply(&mut origin));
+    if let Some(a) = asked::of_create(tc, item, title, (&objective, &acceptance))? {
+        let seen = acts::Asked {
+            origin: Some(origin),
+            pieces: pieces.len(),
+            ..Default::default()
+        };
+        let mut done = asked::act(tc, &[a], &seen, correlation_id, item.ext, item.review)?;
+        done.locks.push(plan);
+        return Ok(done);
+    }
     let id = super::id_from(correlation_id);
     if let Some(had) = get(tc.store, &id).map_err(|e| format!("{e:#}"))? {
         return Ok(Done {
@@ -1196,7 +1300,7 @@ pub fn create_item<'a>(
             ..Done::default()
         });
     }
-    let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+    let all = nameable(tc)?;
     let parent = match item.parent {
         Some(p) => {
             let p = super::resolve(&all, p)?;
@@ -1216,21 +1320,6 @@ pub fn create_item<'a>(
             return Err(format!("no task is named `{d}` (deps name tasks by id)"));
         }
     }
-    let pieces = match item.arrangement {
-        Some(a) => {
-            a.check()?;
-            let nodes = tc
-                .store
-                .transcript(tc.session_id)
-                .map_err(|e| format!("{e:#}"))?;
-            let holder = crate::task::holder_of(&nodes, correlation_id);
-            crate::arrangement::resolve(a, &nodes, holder.as_deref(), &tc.scrubber.cuts())
-                .map_err(|r| r.message)?
-        }
-        None => vec![],
-    };
-    let (objective, acceptance) = from_pieces(&pieces, item.objective, item.acceptance, title);
-    let long = crate::project::create::Long::read(tc, item, &all, parent.as_deref())?;
     let rec = NewTask {
         id,
         title,
@@ -1239,32 +1328,20 @@ pub fn create_item<'a>(
         parent,
         deps: item.deps.to_vec(),
         session: None,
-        origin: {
-            let mut o = TaskOrigin {
-                session: tc.session_id.into(),
-                principal: super::principal_of(tc.kernel, tc.execution_id),
-                by_model: true,
-                ..Default::default()
-            };
-            item.own.inspect(|w| w.apply(&mut o));
-            o
-        },
+        origin,
         state: TaskState::Accepted,
     }
     .build(theseus_protocol::now_unix_ms());
-    let (rec, more, said) = long.apply(tc, rec, item)?;
     let mut done = Done::default();
+    done.locks.push(plan);
     done.row(
         tc,
         "created",
         change(tc, &rec, None, json!({"pieces": pieces.len()})),
     )?;
-    for m in &more {
-        done.row(tc, "created", change(tc, m, None, json!({"pieces": 0})))?;
-    }
     done.text = format!(
         "Recorded task {} as a plan item (no session works on it; split it, close it with its \
-         evidence, or start a task session for it with `brief`): {}{said}",
+         evidence, or start a task session for it with `brief`): {}",
         rec.id,
         super::line(&rec)
     );
@@ -1451,8 +1528,12 @@ pub fn lock_for_answer<'a>(
     authority_of(&p.tool, &p.args)?;
     let id = p.args.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
-    let id = super::resolve(&all, id).ok()?.id.clone();
-    Some(store.lock_task(&id))
+    let t = super::resolve(&all, id).ok()?;
+    // What is planned is written under the plan's lock, by everybody.
+    Some(store.lock_task(match planned(&all, t) {
+        true => acts::LOCK,
+        false => &t.id,
+    }))
 }
 
 /// A task session's close by its report (`turn.rs`): the change the frame

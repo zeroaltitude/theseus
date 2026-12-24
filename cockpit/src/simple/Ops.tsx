@@ -47,6 +47,7 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { State } from './work/parts'
 import './work/work.css'
+import { INBOX, placeOf, placeWords } from '@/lib/plans'
 import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
@@ -357,11 +358,13 @@ const begun = (r: OpsRow): boolean => r.record?.state === 'in_progress' && r.she
 function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; pausedPanels: readonly ReactNode[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
   const [open, setOpen] = useState(all)
   const steps = open ? next : next.slice(0, SHORT)
+  const by = useMemo(() => new Map(rows.flatMap((r) => (r.record ? [[r.record.id, r.record] as const] : []))), [rows])
   const after = (r: OpsRow): string => {
-    const who = (r.carrier && rowFor(rows, r.carrier)) || (r.parent && rowFor(rows, r.parent)) || undefined
-    if (begun(r)) return [who && `under ${who.title}`, `last changed ${ago(r.activityMs, now)}`].filter(Boolean).join(' · ')
-    const what = r.plan ? 'a plan' : 'a task'
-    const line = who ? `${what} ${who.bucket === 'working' ? 'after' : 'under'} ${who.title}` : `${what} no one has taken yet`
+    // Where it is, as every list says it; and what it comes after, where that is at work.
+    const who = r.carrier ? rowFor(rows, r.carrier) : undefined
+    const place = r.record && (!r.record.parent || r.record.parent === INBOX || by.has(r.record.parent)) && placeWords(placeOf(r.record.parent, by))
+    if (begun(r)) return [place, `last changed ${ago(r.activityMs, now)}`].filter(Boolean).join(' · ')
+    const line = [place, who?.bucket === 'working' && `after ${who.title}`].filter(Boolean).join(', ')
     return [line, lifeWords(r, now)].filter(Boolean).join(' · ')
   }
   return (

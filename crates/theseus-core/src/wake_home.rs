@@ -24,6 +24,7 @@ use theseus_kernel::{Execution, FiredWake, NoticePost, PendingWake, Post, RetryC
 
 use crate::fact::{self, wake::WakeFired};
 use crate::outbox::NONCE_KEY;
+use crate::project::{acts, remind};
 use crate::rpc::Core;
 use crate::session::SessionRecord;
 
@@ -158,15 +159,24 @@ impl Core {
             .filter(|w| w.notice_due(now))
             .any(|w| self.notice_target(e, w).is_none());
         let home = if placeless { Some(self.home()?) } else { None };
+        // A milestone's is said as the plan has it, so the plan stands still until it is written.
+        let of_plan = |w: &PendingWake| w.notice_due(now) && remind::is_milestones(w);
+        let _plan = (e.wakes.iter().any(of_plan)).then(|| self.store.lock_task(acts::LOCK));
+        let grace = self.runner.tools.projects.overdue_after_ms();
         let sent = self.kernel.fire_notices(&e.id, |e, f| {
             let own = self.notice_target(e, &f.wake);
             let target = own.or_else(|| home.as_ref().and_then(|h| h.target.clone()));
+            let says = remind::says(&self.store, &f.wake, now, grace)?;
+            let mut f = f.clone();
             Ok(NoticePost {
-                post: target.map(|target| Post {
+                post: target.zip(says).map(|(target, says)| Post {
                     session_id: e.session_id.clone(),
                     execution_id: e.id.clone(),
                     target,
-                    body: reminder_body(f),
+                    body: {
+                        f.wake.note = says;
+                        reminder_body(&f)
+                    },
                     retry_class: RetryClass::IdempotentWithKey {
                         key: NONCE_KEY.into(),
                     },

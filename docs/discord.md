@@ -83,6 +83,9 @@ These the core judges as the owner's, from a private place.
 |---|---|
 | `/project trust\|untrust\|trusted` | A repository's own instruction files: trust them, take the trust back, or list them |
 | `/project show\|attach\|detach` | In your direct messages: which project this conversation (or another you pick) files its work under, and changing it. Future work only |
+| `/project inbox` | In your direct messages: your tasks that are in no project, a menu to mark several won't do, and what Theseus changed since you looked |
+| `/project task add\|done\|wont-do\|reopen\|edit\|move` | In your direct messages: your tasks, by a line, a pick or a form. Each answer says what it did, with an Undo button |
+| `/project new\|edit\|close` | In your direct messages: make a project (it costs nothing), change its words or date, end it. A close shows first what ends, and asks where the open tasks go |
 | `/project item add\|close\|list` | A project's own list of items: add one, close one, or list the open ones |
 | `/orders` | Your standing orders, preferences and facts, kept in every prompt of their scope, with Revoke |
 | `/extensions` | The loaded extensions: each one's digest, tools, and who acked it, with Revoke |
@@ -132,6 +135,9 @@ sign-in it began (who began it, where, its stage, until when): an I agree, a Pas
 (another person's, a newer sign-in's, an old one, one past its time) is refused before anything reaches the daemon.
 What you agreed to is that record's, never the button's. A value you paste passes through Discord to Theseus and is
 kept nowhere. A turn posts at most one card for a server, for Google or for the alerts in fifteen minutes.
+
+When Theseus changes your plan as you ask it to in your direct messages, one message says all that the turn changed, with one
+**Undo** for it.
 
 `/project trust <path>` lets a repository's own `AGENTS.md` and `CLAUDE.md` join the system block;
 `/project untrust <path>` takes that back, naming the files without reading them; `/project trusted`

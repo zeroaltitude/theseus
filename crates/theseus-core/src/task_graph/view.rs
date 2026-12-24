@@ -23,7 +23,7 @@
 use serde_json::Value;
 use theseus_protocol::tasks::TaskViewSummary;
 
-use super::{depth, line, scope, TaskRecord, OWNERS_MARK};
+use super::{depth, line_in, scope, TaskRecord, OWNERS_MARK};
 
 /// The view's bound, in tokens (estimated at `BYTES_PER_TOKEN`): lowered from 1,500 so it fits the harness's
 /// part of the block beside the message (`turn::now_step::BUDGET_TOKENS`, issue 46).
@@ -169,7 +169,11 @@ pub fn render_for(
                 continue;
             }
         }
-        full.push((!t.state.is_closed(), false, format!("{pad}- {}", line(t))));
+        full.push((
+            !t.state.is_closed(),
+            false,
+            format!("{pad}- {}", line_in(tasks, t)),
+        ));
     }
     let head = format!(
         "{HEAD} {open} open, {closed} closed. Edit it with \

@@ -27,6 +27,7 @@
 //! - **The report** goes to the parent's place (`report_to: home`, the default)
 //!   or to nobody (`board`). It never starts a turn of the parent.
 
+use crate::fact::task_graph::Change;
 use anyhow::anyhow;
 use serde_json::json;
 use theseus_kernel::{
@@ -50,6 +51,16 @@ use crate::task::{short, DEFAULT_SHARE, MAX_BRIEF_CHARS};
 const INSTEAD: &str =
     "Start it from the owner's own shell (`theseus task start`), the terminal UI \
                        (N), the web UI, or the owner's DM.";
+
+/// The change that a task's record is: `graph`, new, of the run in `session`, made in `home`.
+fn created_in(home: &str, graph: &crate::task_graph::TaskRecord, session: &str) -> Change {
+    Change {
+        session_id: home.to_string(),
+        task: graph.clone(),
+        from: None,
+        detail: json!({"session": session}),
+    }
+}
 
 impl Core {
     /// The wire method (`rpc_prefixed`'s `task.start`).
@@ -128,13 +139,10 @@ impl Core {
             now,
             &cuts,
         );
+        // The project it is filed under is read, and the run opened, under the lock a project is closed under.
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
-        let created = crate::fact::task_graph::Change {
-            session_id: home_session.clone(),
-            task: graph.clone(),
-            from: None,
-            detail: json!({"session": task_session}),
-        };
+        let created = created_in(&home_session, &graph, &task_session);
         let home_rec = self.rec(Some(&home_session));
         let created_row = crate::fact::task_graph::row_of(&home_rec, "created", &created)?;
         let (by, via) = (who.who(), who.via());
@@ -177,6 +185,7 @@ impl Core {
                 .open_task_owned(&home_exec, &correlation_id, want, opening, |task| {
                     self.owned_task_records(task, draft)
                 });
+        drop(plan_lock);
         let opened = opened.map_err(open_refusal)?;
         let task = &opened.task;
         if let (true, Some(a)) = (outside, arrangement.as_ref()) {

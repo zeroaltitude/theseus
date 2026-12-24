@@ -156,6 +156,24 @@ impl FakeDiscord {
         })
     }
 
+    /// The option `focused` of `/<command> <group> <sub>` as it is typed.
+    pub fn autocomplete_in_group(
+        &self,
+        from: &Sender<'_>,
+        command: &str,
+        (group, sub, focused): (&str, &str, &str),
+        typed: &str,
+    ) -> Result<String, String> {
+        let option = json!({"name": focused, "type": 3, "value": typed, "focused": true});
+        let data = json!({"id": "1000000000000000004", "name": command, "type": 1, "options": [
+            {"name": group, "type": 2, "options": [{"name": sub, "type": 1, "options": [option]}]}]});
+        self.send_interaction(from, |i| {
+            let mut d = fake_gateway::slash_command(i, None, data);
+            d["type"] = json!(4);
+            d
+        })
+    }
+
     /// The autocomplete of `command`'s option `focused`, after `typed`.
     pub fn autocomplete_typed(
         &self,

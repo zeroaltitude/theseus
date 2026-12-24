@@ -57,10 +57,15 @@ pub(super) fn options() -> [CommandOption; 3] {
     ]
 }
 
-/// What has been typed so far of the option in focus: its name and its text.
+/// What has been typed so far of the option in focus: its name and its text, in a group's subcommand too.
 fn focused(options: &[CommandDataOption]) -> Option<(&str, &str)> {
-    let CommandOptionValue::SubCommand(inner) = &options.first()?.value else {
-        return None;
+    let inner = match &options.first()?.value {
+        CommandOptionValue::SubCommand(inner) => inner,
+        CommandOptionValue::SubCommandGroup(subs) => match &subs.first()?.value {
+            CommandOptionValue::SubCommand(inner) => inner,
+            _ => return None,
+        },
+        _ => return None,
     };
     inner.iter().find_map(|o| match &o.value {
         CommandOptionValue::Focused(t, _) => Some((o.name.as_str(), t.as_str())),
@@ -69,7 +74,7 @@ fn focused(options: &[CommandDataOption]) -> Option<(&str, &str)> {
 }
 
 /// The choices whose name holds what was typed, case aside.
-fn matching(all: Vec<(String, String)>, typed: &str) -> Vec<(String, String)> {
+pub(super) fn matching(all: Vec<(String, String)>, typed: &str) -> Vec<(String, String)> {
     let want = typed.trim().to_lowercase();
     all.into_iter()
         .filter(|(name, _)| name.to_lowercase().contains(&want))
@@ -88,7 +93,7 @@ fn choice(a: &Filed) -> (String, String) {
 }
 
 /// A refusal as he reads it: the core's own reason, and that nothing changed.
-fn refused(e: &CallError) -> String {
+pub(super) fn refused(e: &CallError) -> String {
     let why = e.data.get("why").and_then(serde_json::Value::as_str);
     match (e.code, why) {
         (error_code::REFUSED, Some(why)) => format!("🔐 {why}. Nothing changed."),
@@ -116,7 +121,7 @@ fn shown(a: &Filed) -> String {
 
 impl Shared {
     /// Whether `i` came from the owner's own direct messages.
-    fn in_his_dm(&self, d: Option<&DiscordOrigin>) -> bool {
+    pub(super) fn in_his_dm(&self, d: Option<&DiscordOrigin>) -> bool {
         d.is_some_and(|d| {
             d.guild_id.is_none() && self.is_private(&super::project_trust::typed_in(d))
         })
@@ -146,6 +151,7 @@ impl Shared {
                     )
                     .await
                     .map(|r| r.projects.into_iter().map(|p| (p.title, p.id)).collect()),
+                "task" | "ended" | "to" => self.plan_choices(name).await,
                 _ => (self.attachments(None).await).map(|l| l.iter().map(choice).collect()),
             };
             match all {

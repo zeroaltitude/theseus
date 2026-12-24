@@ -1,0 +1,460 @@
+//! `project.act` (issue 157, step 2): the owner's surfaces' way to change what he plans. Who asks is judged once
+//! ([`Core::plan_hand`]: he, in person, or anyone else who may ask at all), and `project::acts::write` does the rest:
+//! what was not done by his own hand is in the list of what changed, which he reads (`project.changes`). `project.create`, `.item.add`, `.item.close` and `.close` are this
+//! call with the act written out.
+//!
+//! One frame for each act, under the `plan` lock, then the locks of the tasks it changes (a claim is written under its
+//! task's own). What follows a frame: the claims noted, the change announced, the milestones' reminders in Home. A
+//! close stops the weekly review last: a review starts only while its project is open (`project::review::over`), and a
+//! close that was cut off between is finished by the same call.
+
+use serde_json::json;
+use theseus_protocol::plan::{
+    ChangesParams, ChangesResult, PlanAct, PlanActParams, PlanActResult, INBOX,
+};
+use theseus_protocol::routines::RoutineNameParams;
+use theseus_protocol::tasks::{TaskOrigin, TaskRecord};
+use theseus_protocol::{error_code, method};
+
+use super::confirms::Act;
+use super::projects::failure;
+use super::server::RpcFailure;
+use super::Core;
+use crate::approval::Answerer;
+use crate::project::acts::{self, Asked, Hand, No, World, Written};
+use crate::store::SessionLock;
+use crate::task_graph as graph;
+
+const WHY: &str = "what the owner plans is his own to change";
+const GIVEN: &str = "it is changed";
+
+impl From<No> for RpcFailure {
+    fn from(n: No) -> Self {
+        let code = match &n {
+            No::Words(_) => error_code::INVALID_PARAMS,
+            No::Stale(_) | No::NotHis(_) => error_code::REFUSED,
+        };
+        RpcFailure::new(code, n.words())
+    }
+}
+
+/// An act's frame, about to be written: the locks it is written under, and what it says.
+pub(super) struct Ready<'a> {
+    pub out: Written,
+    pub records: Vec<theseus_store::NewRecord>,
+    changes: Vec<(&'static str, crate::fact::task_graph::Change)>,
+    /// The message that told him of what an undo took back, written over.
+    post: Option<theseus_kernel::Action>,
+    home: String,
+    _locks: Vec<SessionLock<'a>>,
+}
+
+impl Core {
+    /// Whose hand an act is, for one who may ask at all; a no is one `approval.refused` row and the error.
+    pub(super) fn plan_hand(
+        &self,
+        who: &Answerer,
+        method: &'static str,
+        what: &str,
+    ) -> Result<Hand, RpcFailure> {
+        self.judge_act(who, Act::Session { method, what })
+            .map_err(failure)?;
+        let rule = &self.runner.place_rule;
+        let his = crate::places::owner_in_person_of(who, rule, &self.cfg, WHY, GIVEN).is_ok();
+        Ok(Hand {
+            by: match (&who.agent, his) {
+                (Some(a), false) => format!("an agent ({a})"),
+                _ => who.label.clone(),
+            },
+            his,
+            ..Hand::default()
+        })
+    }
+
+    /// `act` worked out and ready to be written, its locks held; or why it will not do. The caller holds none.
+    pub(super) fn plan_ready(
+        &self,
+        act: &PlanAct,
+        asked: &Asked,
+        key: Option<&str>,
+        (hand, who): (&Hand, &Answerer),
+    ) -> Result<Ready<'_>, RpcFailure> {
+        let home = self.home().map_err(RpcFailure::from)?.session_id;
+        let kc = &self.kernel;
+        let when = |s: &str| crate::project::create::due_of(kc, s, "its date");
+        let alive = |e: &str| {
+            let e = kc.execution(e).ok().flatten();
+            e.is_some_and(|e| !e.state.is_terminal())
+        };
+        let reached = |post: &str| crate::project::asked::reached(kc, post);
+        let w = World {
+            store: &self.store,
+            reached: &reached,
+            now_ms: kc.now_ms(),
+            when: &when,
+            alive: &alive,
+            max_milestones: self.runner.tools.projects.max_milestones,
+            apart: crate::rsi::backlog::container(&self.store),
+            key: match key {
+                // A press asked twice makes one task: its id is the asker's own, and of what he asked, so that another line
+                // sent with it is another task.
+                Some(k) => {
+                    use sha2::{Digest, Sha256};
+                    let what = serde_json::to_string(act).unwrap_or_default();
+                    let whole = Sha256::digest(format!("{k}\n{what}").as_bytes());
+                    format!("act_{}", hex::encode(&whole[..16]))
+                }
+                None => theseus_kernel::new_id("act"),
+            },
+            origin: TaskOrigin {
+                session: home.clone(),
+                principal: "operator".into(),
+                by_model: !hand.his,
+                ..Default::default()
+            },
+        };
+        let plan = self.store.lock_task(acts::LOCK);
+        let mut held: Vec<(String, SessionLock<'_>)> = Vec::new();
+        // Which tasks it changes is known once it is worked out; it is worked out again under their locks.
+        loop {
+            let tasks = graph::all(&self.store)?;
+            // What goes on in it stops a close before anything is said of what is in it.
+            if let PlanAct::Close { id, .. } = act {
+                if let Ok(p) = super::project_items::project_by(&tasks, id) {
+                    self.may_close(p, &graph::all_shown(&self.store, kc)?)?;
+                }
+            }
+            let out = acts::write(&w, tasks, std::slice::from_ref(act), hand, asked)?;
+            // An undo that ends a project it had made is a close too.
+            let ends = |t: &&TaskRecord| crate::project::is_project(t) && t.state.is_closed();
+            for p in out.changed.iter().map(|(_, t, _)| t).filter(ends) {
+                self.may_close(p, &graph::all_shown(&self.store, kc)?)?;
+            }
+            let mut ids: Vec<String> = (out.changed.iter())
+                .filter(|(_, _, from)| from.is_some())
+                .map(|(_, t, _)| t.id.clone())
+                .collect();
+            ids.sort();
+            ids.dedup();
+            if ids.iter().any(|id| !held.iter().any(|(h, _)| h == id)) {
+                held.clear();
+                held = (ids.into_iter())
+                    .map(|id| (id.clone(), self.store.lock_task(&id)))
+                    .collect();
+                continue;
+            }
+            let rec = self.session_rec(&home);
+            let said = json!({"by": who.who(), "via": who.via()});
+            let (mut records, changes) = out.frame(&rec, &home, &said)?;
+            let mut post = None;
+            if let Some(c) = &out.taken_back {
+                let body = crate::project::asked::told_body(c, &out.said);
+                let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
+                records.extend(more);
+                post = Some(a);
+            }
+            return Ok(Ready {
+                out,
+                records,
+                post,
+                changes,
+                home,
+                _locks: std::iter::once(plan)
+                    .chain(held.into_iter().map(|(_, l)| l))
+                    .collect(),
+            });
+        }
+    }
+
+    /// What follows the frame of `r`, once it is written.
+    pub(super) fn plan_written(&self, r: Ready<'_>, who: &Answerer) -> Written {
+        let Ready {
+            mut out,
+            changes,
+            post,
+            home,
+            _locks,
+            ..
+        } = r;
+        drop(_locks);
+        if let Some(a) = &post {
+            self.outbox.posted(a);
+        }
+        for (_, t, _) in &out.changed {
+            self.tools.leases.note(t);
+        }
+        let rec = self.session_rec(&home);
+        for (verb, c) in &changes {
+            crate::fact::task_graph::announce(&rec, verb, c);
+        }
+        // A project's change syncs every milestone under it, a milestone's its own; a task's nothing.
+        for (_, t, _) in out.changed.iter().filter(|(_, t, _)| !t.kind.is_item()) {
+            out.reminders += self.reminders_follow(t, &who.label);
+        }
+        out
+    }
+
+    /// The reminders of `t`, a project or a milestone, as its act left it; how many were cancelled. Then they are owed no more.
+    fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
+        let Some(done) = self.sync_reminders_counted(t, by) else {
+            return 0;
+        };
+        let _plan = self.store.lock_task(acts::LOCK);
+        let settled = crate::project::kept::owed(&self.store).and_then(|mut all| {
+            // An act since then owes its own.
+            if all.get(&t.id).is_some_and(|v| *v <= t.version) {
+                all.remove(&t.id);
+                self.store
+                    .append(&[crate::project::kept::owed_record(&all)?])?;
+            }
+            Ok(())
+        });
+        if let Err(e) = settled {
+            tracing::warn!(error = %format!("{e:#}"), task = %t.id, "its reminders are looked at again at the next start");
+        }
+        done.cancelled
+    }
+
+    /// What follows a tool's changes, as `plan_written` does after his: the milestones' reminders, and the end of a closed
+    /// project's review.
+    pub(crate) fn plan_followed(
+        self: &std::sync::Arc<Self>,
+        changes: &[(&'static str, crate::fact::task_graph::Change)],
+    ) {
+        for (_, c) in changes.iter().filter(|(_, c)| !c.task.kind.is_item()) {
+            self.reminders_follow(&c.task, "Theseus");
+            let Some(id) = (c.task.review.clone())
+                .filter(|_| crate::project::is_project(&c.task) && c.task.state.is_closed())
+            else {
+                continue;
+            };
+            let core = self.clone();
+            // Its wake is the project's too: until this has run, a fire finds the project closed and starts nothing.
+            tokio::spawn(async move {
+                let Ok(spec) = core.runner.tools.routines.find(&core.store, &id) else {
+                    return;
+                };
+                if let Err(e) = core.routine_ended(&spec, "Theseus").await {
+                    tracing::warn!(error = %e.message, "a closed project's review was not stopped");
+                }
+            });
+        }
+    }
+
+    /// What follows an act's frame, done at a start for whatever a stop cut off between: the reminders that are owed, and the
+    /// end of a closed project's review. Where nothing was left, it changes nothing.
+    pub(crate) async fn plans_settled(&self) {
+        let owed = crate::project::kept::owed(&self.store);
+        let (Ok(tasks), Ok(owed)) = (graph::all(&self.store), owed) else {
+            tracing::warn!("what is planned could not be read: its reminders were not checked");
+            return;
+        };
+        for t in tasks.iter().filter(|t| owed.contains_key(&t.id)) {
+            self.reminders_follow(t, "Theseus");
+        }
+        for p in tasks.iter().filter(|t| crate::project::is_project(t)) {
+            let review = p.review.as_deref().filter(|_| p.state.is_closed());
+            let Some(Ok(spec)) = review.map(|id| self.runner.tools.routines.find(&self.store, id))
+            else {
+                continue;
+            };
+            if let Err(e) = self.routine_ended(&spec, "Theseus").await {
+                tracing::warn!(error = %e.message, "a closed project's review was not stopped");
+            }
+        }
+    }
+
+    /// `may_close`, for a tool's close of `p`; nothing to say of what is no project.
+    pub(crate) fn may_close_by(&self, p: &TaskRecord) -> Result<(), String> {
+        if !crate::project::is_project(p) {
+            return Ok(());
+        }
+        let tasks = graph::all_shown(&self.store, &self.kernel).map_err(|e| format!("{e:#}"))?;
+        self.may_close(p, &tasks).map_err(|e| e.message)
+    }
+
+    /// An act, judged, written and followed; a close's review still runs (`project_act` stops it).
+    pub(crate) fn plan_act(
+        &self,
+        p: &PlanActParams,
+        (hand, who): (&Hand, &Answerer),
+    ) -> Result<Written, RpcFailure> {
+        let asked = Asked {
+            versions: p.versions.clone(),
+            ..Asked::default()
+        };
+        let r = self.plan_ready(&p.act, &asked, p.key.as_deref(), (hand, who))?;
+        if !r.records.is_empty() {
+            self.store.append(&r.records)?;
+        }
+        Ok(self.plan_written(r, who))
+    }
+
+    /// `project.act`.
+    pub async fn project_act(
+        &self,
+        p: &PlanActParams,
+        who: impl Into<Answerer>,
+    ) -> Result<PlanActResult, RpcFailure> {
+        let who = who.into();
+        if let (PlanAct::Close { id, .. }, true) = (&p.act, p.look) {
+            return self.close_looked(id);
+        }
+        let hand = self.plan_hand(&who, method::PROJECT_ACT, "a change of what is planned")?;
+        if matches!(p.act, PlanAct::Seen { .. }) && !hand.his {
+            return Err(No::NotHis("Only the owner says what he has seen.".into()).into());
+        }
+        if let PlanAct::Close { id, .. } = &p.act {
+            if let Some(said) = self.review_left(id, &who).await? {
+                return Ok(PlanActResult {
+                    said,
+                    ..Default::default()
+                });
+            }
+        }
+        // A close that is taken back opens its project without its review: whatever of that still runs stops first.
+        if let PlanAct::Undo { id, .. } = &p.act {
+            for review in crate::project::kept::reviews_of(&self.store, id)? {
+                self.review_ended(&review, &who).await?;
+            }
+        }
+        let out = self.plan_act(p, (&hand, &who))?;
+        let mut said = out.said;
+        // Of a project that ended by it, closed or taken back.
+        for (_, t, _) in (out.changed.iter()).filter(|(_, t, _)| crate::project::is_project(t)) {
+            if !t.state.is_closed() {
+                continue;
+            }
+            // The act is written: what follows it can fail, and he still has the act and its Undo.
+            match self.review_stopped(t, &who).await {
+                Ok(Some(_)) => said.push_str(" Its weekly review has stopped."),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "a closed project's review was not stopped");
+                    said.push(' ');
+                    said.push_str(theseus_protocol::projects::REVIEW_LEFT);
+                }
+            }
+        }
+        Ok(PlanActResult {
+            said,
+            changed: (out.changed.into_iter().map(|(_, t, _)| t))
+                .chain(out.there)
+                .collect(),
+            undo: out.undo,
+            ends: out.ends,
+        })
+    }
+
+    /// What a close of `name` would end: a read.
+    fn close_looked(&self, name: &str) -> Result<PlanActResult, RpcFailure> {
+        let tasks = graph::all(&self.store)?;
+        let p = super::project_items::project_by(&tasks, name)?;
+        let mut ends = acts::ends(&tasks, p);
+        // What is there to stop, and not what there once was.
+        use crate::project::remind::{due_id, overdue_id};
+        let of = |w: &str| {
+            (ends.milestones.iter()).any(|m| due_id(&m.id) == w || overdue_id(&m.id) == w)
+        };
+        ends.reminders = (self.kernel.pending_wakes()?.iter())
+            .filter(|(_, w)| of(&w.id))
+            .count() as u32;
+        let live = |id: &str| self.runner.tools.routines.find(&self.store, id).is_ok();
+        ends.review = p.review.as_deref().is_some_and(live);
+        Ok(PlanActResult {
+            ends: Some(ends),
+            // Whose it is, by its whole id: no record changed.
+            changed: vec![p.clone()],
+            ..Default::default()
+        })
+    }
+
+    /// A project that is closed already, whose review was not stopped because the close was cut off: stopped now.
+    async fn review_left(&self, name: &str, who: &Answerer) -> Result<Option<String>, RpcFailure> {
+        let tasks = graph::all(&self.store)?;
+        let Ok(p) = Self::project_named(&tasks, name) else {
+            return Ok(None);
+        };
+        if !p.state.is_closed() {
+            return Ok(None);
+        }
+        let p = p.clone();
+        Ok((self.review_stopped(&p, who).await?)
+            .map(|_| "The project was closed already; its weekly review has stopped now.".into()))
+    }
+
+    /// Whether `project` may end: nothing that goes on carries it, and no run of its weekly review is under way.
+    fn may_close(&self, project: &TaskRecord, tasks: &[TaskRecord]) -> Result<(), RpcFailure> {
+        use super::project_close::{carried_by, invalid};
+        if let Some(why) = carried_by(tasks, project, &|t| self.runs(t), &|c| self.holds(c)) {
+            return Err(invalid(why));
+        }
+        let running = (self.project_involved(tasks, project).into_iter())
+            .find(|t| !t.ended && t.how == crate::project::involved::REVIEW);
+        match running {
+            Some(t) => Err(invalid(format!(
+                "its weekly review runs right now (…{}): let it finish, or cancel it (`theseus cancel {}`)",
+                t.short, t.short
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// `project.changes`: what was changed by another hand than his: what he has still to be told, or all of it.
+    pub fn project_changes(&self, p: &ChangesParams) -> Result<ChangesResult, RpcFailure> {
+        let reached = |post: &str| crate::project::asked::reached(&self.kernel, post);
+        let mut changes = crate::project::kept::changes(&self.store, &reached)?;
+        changes.reverse();
+        changes.retain(|c| (p.all || c.news()) && (p.session.is_none() || p.session == c.session));
+        let tasks = graph::all(&self.store)?;
+        let by: std::collections::HashMap<&str, &TaskRecord> =
+            tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+        let get = |id: &str| by.get(id).copied();
+        for c in &mut changes {
+            let ids = c.lines.iter().flat_map(|l| &l.ids);
+            // A project is where it is.
+            for t in ids
+                .filter_map(|id| get(id))
+                .filter(|t| !crate::project::is_project(t))
+            {
+                let parent = t.parent.as_deref();
+                let place = theseus_protocol::plan::PlanPlace {
+                    id: (parent.filter(|p| get(p).is_some())).map_or(INBOX.into(), Into::into),
+                    words: theseus_protocol::plan::place(&get, parent),
+                };
+                if !c.places.contains(&place) {
+                    c.places.push(place);
+                }
+            }
+        }
+        Ok(ChangesResult { changes })
+    }
+}
+
+impl Core {
+    /// End the project's live weekly review by the routine's own delete; its id, or none when it has no live one.
+    pub(super) async fn review_stopped(
+        &self,
+        project: &TaskRecord,
+        who: &Answerer,
+    ) -> Result<Option<String>, RpcFailure> {
+        match project.review.as_deref() {
+            Some(id) => self.review_ended(id, who).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn review_ended(&self, id: &str, who: &Answerer) -> Result<Option<String>, RpcFailure> {
+        let Ok(spec) = self.runner.tools.routines.find(&self.store, id) else {
+            return Ok(None);
+        };
+        let id = spec.session_id.clone();
+        let p = RoutineNameParams {
+            id: id.clone(),
+            author: None,
+            discord: None,
+        };
+        self.routine_delete(&p, who.clone()).await?;
+        Ok(Some(id))
+    }
+}

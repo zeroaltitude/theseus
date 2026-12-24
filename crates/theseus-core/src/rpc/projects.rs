@@ -1,29 +1,29 @@
 //! The owner's verbs on projects (theseus-n5ui2): `project.create`,
-//! `project.list` and `project.show`; `project.attach` is `project_attach`'s.
-//! Making one is the owner's act, like a routine's (`judge_act(Act::Routine)`:
-//! it makes a routine, its weekly review). Each write is one frame. A
+//! `project.list` and `project.show`; `project.attach` is `project_attach`'s, and
+//! how anything planned changes is `plan`'s. Each write is one frame. A
 //! milestone's reminders are set in Home right after (`project::remind`).
 
 use std::sync::Arc;
 
 use anyhow::Result;
 use serde_json::{json, Value};
+use theseus_protocol::plan::{PlanAct, PlanActParams};
 use theseus_protocol::projects::{
     ProjectAttachParams, ProjectCloseParams, ProjectCreateParams, ProjectCreateResult, ProjectInfo,
     ProjectItemAddParams, ProjectItemCloseParams, ProjectListParams, ProjectListResult,
     ProjectShowParams, ProjectShowResult, ProjectTask, PROJECT_TASKS_LISTED,
 };
-use theseus_protocol::tasks::{TaskOrigin, TaskRecord};
+use theseus_protocol::tasks::TaskRecord;
 use theseus_protocol::{error_code, method};
 
-use super::confirms::Act;
 use super::server::{route, Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
-use crate::project::{self, create::NewProject, remind};
+use crate::project::acts::Asked;
+use crate::project::{self, remind};
 
 /// The projects' methods, routed by `rpc_prefixed`.
-pub(super) const OWN: [&str; 9] = [
+pub(super) const OWN: [&str; 11] = [
     method::PROJECT_CREATE,
     method::PROJECT_LIST,
     method::PROJECT_SHOW,
@@ -33,6 +33,8 @@ pub(super) const OWN: [&str; 9] = [
     method::PROJECT_ITEM_CLOSE,
     method::PROJECT_ITEM_LIST,
     method::PROJECT_CLOSE,
+    method::PROJECT_ACT,
+    method::PROJECT_CHANGES,
 ];
 
 fn invalid(e: impl std::fmt::Display) -> RpcFailure {
@@ -90,6 +92,12 @@ impl Core {
             }),
             method::PROJECT_ITEM_LIST => route(params, |p| self.project_item_list(&p)),
             method::PROJECT_ATTACHMENTS => route(params, |p| self.project_attachments(&p)),
+            method::PROJECT_CHANGES => route(params, |p| self.project_changes(&p)),
+            method::PROJECT_ACT => {
+                let p: PlanActParams = super::server::parse(params)?;
+                let who = conn.answerer(p.author.clone(), p.discord.clone());
+                super::server::reply(self.project_act(&p, who).await?)
+            }
             method::PROJECT_CLOSE => {
                 let p: ProjectCloseParams = super::server::parse(params)?;
                 let who = conn.answerer(p.author.clone(), p.discord.clone());
@@ -191,98 +199,60 @@ impl Core {
         })
     }
 
-    /// `project.create`: the project, its milestones, and (unless
-    /// `review: "none"`) its weekly review routine.
+    /// `project.create`: the project and its milestones, and its weekly review only where he asks for one, by its
+    /// schedule: the wake that spends and the project it serves are one frame, so neither is there without the other.
     pub fn project_create(
         &self,
         p: &ProjectCreateParams,
         who: impl Into<Answerer>,
     ) -> Result<ProjectCreateResult, RpcFailure> {
         let who = who.into();
-        let title = p.title.trim();
-        if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
-            return Err(invalid(
-                "a project's title is one line of at most 200 characters",
-            ));
-        }
-        self.judge_act(
-            &who,
-            Act::Routine {
-                method: method::PROJECT_CREATE,
-                what: &format!("the project {title}"),
-            },
-        )
-        .map_err(failure)?;
+        let what = format!("the project {}", p.title.trim());
+        let hand = self.plan_hand(&who, method::PROJECT_CREATE, &what)?;
         let cfg = &self.runner.tools.projects;
-        let due = project::create::dates(&self.kernel, &p.milestones, cfg.max_milestones)
-            .map_err(invalid)?;
-        let home = self.home().map_err(RpcFailure::from)?;
-        let id = project::create::project_id(&theseus_kernel::new_id("act"));
-        let mut review = None;
-        if p.review.as_deref().map(str::trim) != Some("none") {
-            let new =
-                project::review::request(cfg, (&id, title), p.review.as_deref(), p.review_usd);
-            let spec = project::review::make(
-                &self.kernel,
-                &self.store,
-                &self.runner.tools.routines,
-                &new,
-                (&who.label, None),
-            )
-            .map_err(invalid)?;
-            review = Some(spec.session_id);
-        }
-        let origin = TaskOrigin {
-            session: home.session_id.clone(),
-            principal: "operator".into(),
-            by_model: false,
-            ..Default::default()
+        let act = PlanAct::New {
+            title: p.title.clone(),
+            objective: p.objective.clone(),
+            acceptance: p.acceptance.clone(),
+            due: p.due.clone(),
+            milestones: p.milestones.clone(),
         };
-        let now = self.kernel.now_ms();
-        let records = project::create::records(
-            &NewProject {
-                id,
-                title,
-                objective: p.objective.as_deref(),
-                acceptance: &p.acceptance,
-                milestones: &p.milestones,
-                due_at_ms: None,
-                origin,
-                review,
-            },
-            &due,
-            now,
-        );
-        let rec = self.session_rec(&home.session_id);
-        let mut frame = Vec::new();
-        let mut changes = Vec::new();
-        for t in &records {
-            let c = crate::fact::task_graph::Change {
-                session_id: home.session_id.clone(),
-                task: t.clone(),
-                from: None,
-                detail: json!({"pieces": 0}),
-            };
-            frame.push(crate::task_graph::record(t)?);
-            frame.push(crate::fact::task_graph::row_of(&rec, "created", &c)?);
-            changes.push(c);
+        let mut ready = self.plan_ready(&act, &Asked::default(), None, (&hand, &who))?;
+        let review = (p.review.as_deref()).filter(|s| project::review::asked(s));
+        match (review, hand.his) {
+            (None, _) => {
+                self.store.append(&ready.records)?;
+            }
+            (Some(_), false) => return Err(invalid(project::review::HIS_ALONE)),
+            (Some(schedule), true) => {
+                let frame = std::mem::take(&mut ready.records);
+                if let Some((_, t, _)) = ready.out.changed.first_mut() {
+                    let new =
+                        project::review::request(cfg, (&t.id, &t.title), schedule, p.review_usd);
+                    let at = (&*self.kernel, &self.store, &self.runner.tools.routines);
+                    let spec = project::review::with_project(at, &new, &who.label, t, frame)
+                        .map_err(invalid)?;
+                    t.review = Some(spec.session_id);
+                }
+            }
         }
-        self.store.append(&frame)?;
-        for c in &changes {
-            crate::fact::task_graph::announce(&rec, "created", c);
-        }
-        self.sync_reminders(&records[0], &who.label);
+        let out = self.plan_written(ready, &who);
+        let undo = out.undo.clone();
+        let records: Vec<TaskRecord> = out.changed.into_iter().map(|(_, t, _)| t).collect();
+        let made = records
+            .first()
+            .ok_or_else(|| invalid("the project was not made"))?;
         let tasks = crate::task_graph::all(&self.store)?;
-        let project = self.project_info(&tasks, &records[0]);
-        Ok(ProjectCreateResult { project, records })
+        let project = self.project_info(&tasks, made);
+        Ok(ProjectCreateResult {
+            project,
+            records,
+            undo,
+        })
     }
 
-    /// Set, move or cancel the reminders of `changed`'s milestones, in Home.
-    pub(crate) fn sync_reminders(&self, changed: &TaskRecord, by: &str) {
-        self.sync_reminders_counted(changed, by);
-    }
-
-    /// The same, saying what it did: none when it could not run.
+    /// Set, move or cancel the reminders of `changed`'s milestones, in Home, and say what that did: none when it could
+    /// not run.
     pub(crate) fn sync_reminders_counted(
         &self,
         changed: &TaskRecord,
@@ -295,6 +265,8 @@ impl Core {
                 return None;
             }
         };
+        // From the records it reads to the wakes it writes, one at a time: an older reading never writes over a newer one's.
+        let _one = self.store.lock_task(remind::LOCK);
         let place = remind::Place {
             execution_id: home.execution_id,
             target: home.target,
@@ -331,6 +303,8 @@ impl Core {
 
     /// [`Core::projects_upto`] of the open projects, or with `all` of the closed ones too (`project list --all`).
     pub fn projects_upto_all(&self, limit: usize, all: bool) -> Result<ProjectsRead, RpcFailure> {
+        // Whose a title is is kept beside the record: both are read as one act left them.
+        let _plan = self.store.lock_task(project::acts::LOCK);
         let tasks = crate::task_graph::all(&self.store)?;
         let open: Vec<&TaskRecord> = tasks
             .iter()

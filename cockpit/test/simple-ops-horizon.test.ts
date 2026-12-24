@@ -1,14 +1,13 @@
 // A long-horizon task on both Operations pages (GitHub issue 17, "horizon task management"): its plan, its next steps and
-// what it waits on are read from the project's records, and the two changes are the daemon's own calls
-// (`project.item.add`, `project.item.close`, issue 13). React is not rendered here, so the reading and the calls are
-// tested as pure functions, and the two pages' sources are read as text to hold that both draw the one section, that
-// each change goes through the gate that is off under the time machine, and that nothing polls.
+// what it waits on are read from the project's records, and what changes it is `project.act`. React is not rendered here, so the reading and the calls are
+// tested as pure functions, and the two pages' sources are read as text to hold that both draw the one section and
+// that nothing polls.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { ProjectInfo, TaskRecord } from '../src/protocol.gen/index.ts'
-import { ACTS, enabled } from '../src/ops/keys.ts'
-import { addItemCall, closeItemCall, horizonOf, itemRefusal, ITEM_MAX, projectIdOf } from '../src/simple/ops/horizon.ts'
+import { actCall, addAct, TITLE_MAX } from '../src/lib/plans.ts'
+import { horizonOf, projectIdOf } from '../src/simple/ops/horizon.ts'
 import { HOUR, NOW, record } from './ops-fixtures.ts'
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
@@ -60,21 +59,13 @@ test('what it waits on: a person, another step, a change not answered, a date th
 })
 
 test('an item is one line: refused empty and past the daemon’s limit, with no call; the calls are the daemon’s', () => {
-  assert.equal(itemRefusal('   '), 'Write the step first.')
-  assert.equal(itemRefusal('x'.repeat(ITEM_MAX)), null)
-  assert.match(itemRefusal('x'.repeat(ITEM_MAX + 1))!, /at most 200 characters/)
-  assert.deepEqual(addItemCall('tsk_proj', '  Sound the channel '), { method: 'project.item.add', params: { project: 'tsk_proj', title: 'Sound the channel' } })
-  assert.deepEqual(closeItemCall('tsk_i2'), { method: 'project.item.close', params: { item: 'tsk_i2' } })
+  assert.equal(addAct('tsk_proj', '   '), null)
+  assert.deepEqual(addAct('tsk_proj', 'x'.repeat(TITLE_MAX)), { do: 'add', to: 'tsk_proj', title: 'x'.repeat(200) })
+  assert.equal(addAct('tsk_proj', 'x'.repeat(TITLE_MAX + 1)), null)
+  assert.deepEqual(addAct('tsk_proj', '  Sound the channel '), { do: 'add', to: 'tsk_proj', title: 'Sound the channel' })
+  assert.deepEqual(actCall({ do: 'done', ids: ['tsk_i2'] }, []), { act: { do: 'done', ids: ['tsk_i2'] } })
   assert.equal(projectIdOf({ record: { id: 'tsk_proj', kind: 'project' } }), 'tsk_proj')
   assert.equal(projectIdOf({ record: { id: 'tsk_i1', kind: undefined } }), null)
-})
-
-test('both changes are acts: off under the time machine, like every act on the Operations page', () => {
-  for (const v of ['project_item_add', 'project_item_close']) {
-    assert.ok(ACTS.has(v), v)
-    assert.equal(enabled(v as never, true), false, `${v} in the past`)
-    assert.equal(enabled(v as never, false), true, `${v} live`)
-  }
 })
 
 test('both pages draw the one section: it is the Inspector’s, which the Ship’s page and the simple page both draw', () => {
@@ -89,14 +80,15 @@ test('both pages draw the one section: it is the Inspector’s, which the Ship�
   assert.match(inspector, /bodyOf\(sel\.row\) === 'step'\) return <StepWhole/)
 })
 
-test('the section reads on pushes and acts through the gate: no timer, post through useOpsAct, the list read again', () => {
+test('the section reads on pushes and acts as Work does: no timer, one call for every act, one line to add', () => {
   const s = src('simple/ops/Horizon.tsx')
   const code = s.replace(/\/\/.*$/gm, '')
   assert.ok(!/setInterval|refetchInterval/.test(code), 'polls')
   assert.match(s, /useRpc<ProjectShowResult>\('project\.show', \{ id: project \}, 0\)/)
   assert.match(s, /\['task\.changed', 'work\.changed'\]\.includes\(last\.method\)/)
-  assert.match(s, /const \{ post, on \} = useOpsAct\(\)/)
-  assert.match(s, /await post\(verb, call\.method, call\.params\)/)
-  assert.ok(!/\bcall\(/.test(code), 'no direct call around the gate')
-  assert.match(s, /help="simple\.ops\.horizon"|<HelpButton id="simple\.ops\.horizon"/)
+  assert.match(s, /act\(\{ do: 'done', ids: \[s\.id\] \}, \[r\]\)/)
+  assert.match(s, /<AddLine to=\{h\.id\}/)
+  assert.match(s, /close=\{past \? undefined : close\}/, 'the past is only looked at')
+  assert.ok(!/\bcall\(/.test(code), 'no direct call')
+  assert.match(s, /<HelpButton id="simple\.ops\.horizon"/)
 })

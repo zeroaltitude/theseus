@@ -22,6 +22,8 @@ impl Shared {
             self.proposal_press(i, press, discord).await;
         } else if let Some(press) = super::capture_card::parse(custom_id) {
             self.standing_press(i, press, who, discord).await;
+        } else if let Some(press) = super::plans::parse(custom_id) {
+            self.plan_press(i, press, who, discord).await;
         } else if let Some(press) = super::card_question::parse(custom_id) {
             self.card_question_press(i, press, who, discord).await;
         } else if let Some(press) = super::remind::parse(custom_id) {

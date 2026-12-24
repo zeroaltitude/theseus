@@ -2,16 +2,21 @@
 // `task.list` (its task records and its tasks) and the board's views (`work.watch`). It only reads. What it cannot know
 // it says: who started a task is "not known" unless the daemon says or marks it, when it ended is told only where there
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
-import type { ProjectInfo, ProjectShowResult, ProjectTask, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import { isDrawer } from '../../lib/shelf.ts'
 import type { Kind } from '../../lib/kinds.ts'
+import { DROP, placeOf } from '../../lib/plans.ts'
 import { bucketOf } from '../../ops/state.ts'
+import { INBOX } from '../../lib/plans.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
 
 /** How a piece of work stands, and the shape and tone that say it (`parts.tsx`). */
-export type Stand = 'needs' | 'working' | 'paused' | 'waiting' | 'open' | 'blocked' | 'proposed' | 'done' | 'failed' | 'stopped'
+export type Stand = 'needs' | 'working' | 'paused' | 'waiting' | 'open' | 'blocked' | 'done' | 'failed' | 'stopped'
 export const STAND_WORDS: Readonly<Record<Stand, string>> = {
-  needs: 'Needs you', working: 'Working', paused: 'Paused', waiting: 'Waiting', open: 'Not started', blocked: 'Blocked', proposed: 'Proposed', done: 'Done', failed: 'Failed', stopped: 'Stopped',
+  needs: 'Needs you', working: 'Working', paused: 'Paused', waiting: 'Waiting', open: 'Not started', blocked: 'Blocked', done: 'Done', failed: 'Failed', stopped: 'Stopped',
 }
+/** A truer word for a task of his: it was dropped and not stopped. */
+export const wordOf = (e: Pick<Entry, 'stand' | 'task'>): string | undefined => (e.task ? undefined : e.stand === 'stopped' ? DROP.name : undefined)
 export const isOver = (s: Stand): boolean => s === 'done' || s === 'failed' || s === 'stopped'
 
 /** Who started it, as far as the daemon says. `unknown` is never read as "not Theseus": an old record carries no mark. */
@@ -55,6 +60,12 @@ export interface Entry {
   costUsd?: number
   /** When the owner reviewed it, where the daemon holds the mark. */
   reviewedMs?: number
+  /** Where Theseus lists it: now, or a drawer (issue 166). Absent for what is told inside something else. */
+  shelf?: Shelf
+  /** Where it is: its project and what is right over it, or the Inbox. None for a project, and for a run of no task. */
+  place?: PlanPlace
+  /** Where a task came from: `you wrote it`, `from Harbour notes`. */
+  from?: string
 }
 
 export interface Book {
@@ -71,7 +82,7 @@ export interface Book {
 
 const ENDED: Readonly<Record<string, Stand>> = { complete: 'done', done: 'done', failed: 'failed', blocked: 'failed', budget_exhausted: 'failed', expired: 'failed', cancelled: 'stopped' }
 const RECORD: Readonly<Record<string, Stand>> = {
-  proposed: 'proposed', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
+  proposed: 'open', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
 
 /** The endings a report calls by another name than done. */
@@ -119,11 +130,15 @@ export interface BookInput {
   projects?: readonly ProjectInfo[]
   /** The runs the chosen project lists: they carry an end time the board may no longer hold. */
   involved?: readonly ProjectTask[]
+  /** Where each planned record is listed, by its id: the daemon's one rule (issue 166). */
+  shelves?: Readonly<Record<string, Shelf | undefined>>
+  /** What the conversations are called, by their session. */
+  talksBy?: ReadonlyMap<string, string>
   now?: number
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], now = Date.now() }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, talksBy = new Map(), now = Date.now() }: BookInput): Book {
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
@@ -146,9 +161,9 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const r = recordOf.get(t.task_id)
     const stand = standOfTask(t, v)
     add({
-      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), line: lineOf(stand, t, v),
+      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
-      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
+      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
@@ -174,6 +189,12 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   }
   const atWork = (sid: string) => runs.get(sid)?.stand === 'working' || (talks.has(sid) && bucketOf(talks.get(sid)!, now) === 'working')
   const kept = new Set(apart)
+  const fromOf = (r: TaskRecord): string => {
+    if (!r.origin.by_model) return 'you wrote it'
+    const s = r.origin.session
+    const name = talksBy.get(s) ?? talks.get(s)?.title ?? runs.get(s)?.title
+    return name ? `from ${name}` : 'from a conversation'
+  }
   for (const r of records) {
     if (kept.has(r.id) || (r.session && told.has(r.session))) continue
     const holder = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
@@ -183,13 +204,13 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const waits = waitsOf(r)
     const line = waits ? (stand === 'blocked' ? undefined : waits) : left ? 'begun, and nobody works on it now' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
-      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), line, waits, starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
+      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), place: r.kind === 'milestone' ? placeOf(r.parent, records_) : undefined, line, waits, shelf: shelves[r.id], from: fromOf(r), starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
       byRecord.set(r.id, e)
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), line, waits, ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_), line, waits, shelf: shelves[r.id], from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -235,12 +256,37 @@ export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filt
  *  that run's work, and is not counted a second time. */
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !e.waits && !(e.by && b.byId.get(e.by)?.stand === 'working'))
 
-/** Work that is in no project, open first. The self loop's own items hang under a record kept apart: they are not loose. */
-export function looseOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = []): Entry[] {
+/** Now, by the daemon's rule (`theseus_protocol::work::shelf`), which every list on every surface asks. */
+export const isNow = (e: Entry): boolean => (e.shelf ? !isDrawer(e.shelf) : !isOver(e.stand))
+
+export interface InboxOf {
+  /** What is open, each part after what it is part of, the newest first; how deep each lies. */
+  rows: Array<{ e: Entry; depth: number; /** an act of this visit put it into a project: its line stays, and it is not counted */ away?: boolean }>
+  /** How many open tasks are in it. */
+  n: number
+  /** What ended, by how: the drawers. */
+  done: Entry[]
+  dropped: Entry[]
+}
+/** The Inbox: the tasks that are in no project. No run is in it (a run is told under its task, or in the lists of what
+ *  works and what is finished), no run's own step, and nothing of the self loop's own list. `stays` keeps a line that an
+ *  act of this visit would take away. */
+export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = [], stays: (id: string) => boolean = () => false): InboxOf {
   const kept = new Set(apart)
   const by = new Map(records.map((r) => [r.id, r]))
-  const under = (r: TaskRecord | undefined): boolean => { let at = r; for (let i = 0; at && i < 64; i++) { if (kept.has(at.id)) return true; at = at.parent ? by.get(at.parent) : undefined } return false }
-  return b.entries.filter((e) => !e.project && !under(e.record)).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs)
+  const outside = (r: TaskRecord): boolean => { for (let at: TaskRecord | undefined = r, i = 0; at && i < 64; i++) { if (at.session || kept.has(at.id)) return false; at = at.parent ? by.get(at.parent) : undefined } return true }
+  // By when they were written down, the newest first: an act on one moves no line.
+  // What has no place in any list is told by its run: a step it wrote for itself.
+  const inIt = (e: Entry): boolean => !!e.shelf && !e.project && outside(e.record!)
+  const all = b.entries.filter((e) => e.record && !e.task && (stays(e.id) || inIt(e))).sort((x, y) => (y.startedMs ?? 0) - (x.startedMs ?? 0) || (x.id < y.id ? -1 : 1))
+  const open = all.filter((e) => isNow(e) || stays(e.id))
+  const here = new Set(open.map((e) => e.id))
+  const rows: InboxOf['rows'] = []
+  const put = (e: Entry, depth: number) => { if (rows.some((r) => r.e === e)) return; rows.push(inIt(e) ? { e, depth } : { e, depth, away: true }); if (depth < 8) for (const c of open) if (c.record!.parent === e.id) put(c, depth + 1) }
+  for (const e of open) if (!e.record!.parent || e.record!.parent === INBOX || !here.has(e.record!.parent)) put(e, 0)
+  const over = all.filter((e) => !here.has(e.id))
+  const last = (l: Entry[]) => l.sort((x, y) => y.updatedMs - x.updatedMs)
+  return { rows, n: rows.filter((r) => !r.away && !isOver(r.e.stand)).length, done: last(over.filter((e) => e.shelf === 'done')), dropped: last(over.filter((e) => e.shelf === 'dropped')) }
 }
 
 /** The first moment of the last seven days: today and the six before it, by the clock on the wall. The number at the top of

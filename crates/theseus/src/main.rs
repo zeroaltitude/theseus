@@ -71,6 +71,7 @@ mod packs;
 mod pages;
 mod panel_cmd;
 mod persona_cmd;
+mod plan;
 mod policy_explain;
 mod postmortem;
 mod print;

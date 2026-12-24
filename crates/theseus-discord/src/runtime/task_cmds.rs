@@ -83,7 +83,7 @@ pub(super) fn tasks_command() -> Command {
                 ("Done, from the record", "done"),
                 ("Failed", "failed"),
                 ("Dismissed", "dismissed"),
-                ("Won't do", "dropped"),
+                (theseus_protocol::plan::DROP.name, "dropped"),
                 ("Agents: what no person takes part in", "agents"),
                 ("All, with done from the record", "all"),
             ]),

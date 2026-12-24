@@ -74,6 +74,9 @@ fn homed<'a>(records: &'a [TaskRecord], session: &str) -> Vec<&'a TaskRecord> {
         let mut at = t;
         for _ in 0..32 {
             let root = root_of(at);
+            if theseus_core::task_graph::nowhere(root) {
+                return "";
+            }
             match by_session.get(root.origin.session.as_str()) {
                 Some(&own) if own.id != root.id => at = own,
                 _ => return root.origin.session.as_str(),

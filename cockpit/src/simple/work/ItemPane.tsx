@@ -1,24 +1,25 @@
-// One piece of work, open: where it sits, how it stands, what came of it, then what it is for and what is on record. It
-// shows only. What can be done to it is on Ops, which its first button opens at this same work; every other address
+// One piece of work, open: where it sits, how it stands, what came of it, then what it is for and what is on record. A
+// task, a milestone and a project are acted on right here (`plan/Acts.tsx`); a run on Ops, which its first button opens; every other address
 // here is one of the page's own. All words from the records are drawn as plain text: no markup, no link, no picture.
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, ArrowUpRight, Check, FileText, MessagesSquare, Square, SquareCheckBig, X } from 'lucide-react'
-import type { ProjectInfo } from '@protocol'
+import type { ProjectInfo, TaskRecord } from '@protocol'
 import { ago, clock, cn, monthDay, short, usd } from '@/lib/format'
 import { lead, roundsTold, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
+import { TaskActs } from '@/plan/Acts'
 import { FullWidth } from '../frame/Columns'
-import { dayWords, isOver, nameOf, STAND_WORDS, starterFact, type Book, type Entry } from './model'
+import { CHANGE, dayWords, isOver, nameOf, STAND_WORDS, starterFact, wordOf, type Book, type Entry } from './model'
 import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
 import { Answers, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
 
 
-export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing }: {
-  id: 'item' | 'beside'; e: Entry | undefined; book: Book; projects: readonly ProjectInfo[]; now: number; onPick: (id: string) => void
+export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing, records }: {
+  records: readonly TaskRecord[]; id: 'item' | 'beside'; e: Entry | undefined; book: Book; projects: readonly ProjectInfo[]; now: number; onPick: (id: string) => void
   /** Open something next to this one; the same as `onPick` where there is no room for two. */
   onBeside: (id: string) => void; onProject: (id: string) => void; onClose?: () => void; onBack?: () => void; active?: boolean; missing?: boolean
 }) {
@@ -28,7 +29,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
   const kind = e.kind
   const crumbs = crumbsOf(e, book, project, panel)
   return (
-    <Panel help="simple.work.item" className="sf-fill wk-item" title={<Crumbs of={crumbs} onPick={onPick} onProject={onProject} />} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
+    <Panel help="simple.work.item" className="sf-fill wk-item" title={<Crumbs of={crumbs} none={e.kind === 'project' ? 'Project' : e.record && !e.task ? 'Inbox' : 'In no project'} onPick={onPick} onProject={onProject} />} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
       actions={<>
         {onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}
         <FullWidth id={id} />
@@ -38,15 +39,16 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
           <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{placeWords(crumbs, e)}</span></p>
           <h2>{nameOf(e)}</h2>
           <p className="wk-state">
-            <State stand={e.stand} />
+            <State stand={e.stand} word={wordOf(e)} />
             {!isOver(e.stand) && e.stand !== 'needs' && e.line && <span>{e.line}</span>}
             <span><When e={e} now={now} long /></span>
             <Money v={e.costUsd} />
           </p>
           <p className="wk-doors">
-            <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.stand === 'needs' ? 'Answer it on Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>
+            {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.stand === 'needs' ? 'Answer it on Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
             {e.task && <Link to={`/session/${e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
           </p>
+          {e.record && !e.task && <TaskActs key={e.id} r={e.record} projects={projects} records={records} />}
         </header>
         <Body e={e} book={book} panel={panel} now={now} onPick={onPick} onBeside={onBeside} />
       </article>
@@ -71,12 +73,12 @@ function crumbsOf(e: Entry, book: Book, project: ProjectInfo | undefined, panel:
 /** `, in the project A tide table anyone can read`: what holds it, in words. A role says its panel; the path above says the rest. */
 function placeWords(crumbs: readonly Crumb[], e: Entry): string {
   const at = crumbs.find((c) => c.kind === 'panel') ?? crumbs.find((c) => c.kind === 'project') ?? crumbs[crumbs.length - 1]
-  if (!at) return e.kind === 'project' ? '' : ', in no project'
+  if (!at) return e.kind === 'project' ? '' : e.record && !e.task ? ', in the Inbox' : ', in no project'
   return `, ${at.kind === 'project' || at.kind === 'panel' ? 'in' : 'under'} the ${KINDS[at.kind].word.toLowerCase()} ${at.name}`
 }
 
-function Crumbs({ of, onPick, onProject }: { of: readonly Crumb[]; onPick: (id: string) => void; onProject: (id: string) => void }) {
-  if (!of.length) return <span className="wk-crumbs">In no project</span>
+function Crumbs({ of, none, onPick, onProject }: { /** where it is when nothing holds it */ none: string; of: readonly Crumb[]; onPick: (id: string) => void; onProject: (id: string) => void }) {
+  if (!of.length) return <span className="wk-crumbs">{none}</span>
   return (
     <span className="wk-crumbs">
       {of.map((c, i) => {
@@ -97,14 +99,14 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
   return (
     <div className="wk-body">
       <div className="wk-body-a">
-        {e.stand === 'needs' && (
+        {e.stand === 'needs' && (e.task || e.waits === CHANGE) && (
           <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
             <p className="wk-ask">{q?.prompt ?? e.line ?? 'It waits for you.'}</p>
             {q?.detail && <Words text={q.detail} lines={6} />}
             <p className="wk-quiet !p-0">{q ? `Asked ${ago(q.asked_at_ms, now)}. ` : ''}It is answered on Ops.</p>
           </div>
         )}
-        {e.waits && e.stand !== 'needs' && (
+        {e.waits && e.stand !== 'needs' && e.task && (
           <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
             <p className="wk-ask !mb-0">{e.waits[0].toUpperCase() + e.waits.slice(1)}.</p>
             <p className="wk-quiet !p-0">Ops lists it under what needs you.</p>
@@ -132,9 +134,10 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
       <div className="wk-body-b">
         <Section name="Facts">
           <dl className="wk-facts">
-            {e.kind !== 'milestone' && e.kind !== 'project' && <Fact k="Who started it">{starterFact(e)}</Fact>}
+            {e.task && <Fact k="Who started it">{starterFact(e)}</Fact>}
             {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner}</Fact>}
             {e.startedMs ? <Fact k={e.task ? 'Started' : 'Written down'}>{stamp(e.startedMs)}</Fact> : null}
+            {!e.task && e.from && <Fact k="Where it came from">{e.from[0].toUpperCase() + e.from.slice(1)}</Fact>}
             {e.endedMs != null ? <Fact k="Ended">{stamp(e.endedMs)}</Fact> : <Fact k="Last update">{stamp(e.updatedMs)}</Fact>}
             {r?.due_at_ms != null && <Fact k="Due" tone={!isOver(e.stand) && r.due_at_ms < now ? 'wait' : undefined}>{monthDay(r.due_at_ms)}, {dayWords(r.due_at_ms, now)}</Fact>}
             {e.task && <Fact k="Its session cost"><span className="num">{usd(e.task.cost_usd, 2)}</span>{e.task.limit_usd > 0 && <span className="wk-quiet !p-0"> · limit <span className="num">{usd(e.task.limit_usd, 2)}</span></span>}</Fact>}

@@ -1,7 +1,9 @@
 // The Work page's few small pieces: a state's mark, a project's ring, a line of facts, the four answers of finished work.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
-import type { TaskCard } from '@protocol'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Circle, CircleAlert, CircleCheck, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
+import type { PlanPlace, TaskCard } from '@protocol'
+import { placeWords } from '@/lib/plans'
+import { usePlanSaid } from '@/plan/usePlan'
 import { ago, clock, cn, monthDay, usd } from '@/lib/format'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { isOver, overAt, STAND_WORDS, type Entry, type Stand } from './model'
@@ -10,7 +12,7 @@ import type { Panel } from './outline'
 /** Each state's shape and tone: the shape always goes with the colour. */
 const LOOK: Readonly<Record<Stand, { Icon: LucideIcon; tone: string }>> = {
   needs: { Icon: CircleAlert, tone: 'wait' }, working: { Icon: CircleDot, tone: 'live' }, paused: { Icon: CirclePause, tone: 'idle' }, waiting: { Icon: Clock, tone: 'think' },
-  open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' }, proposed: { Icon: CircleDashed, tone: 'idle' },
+  open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' },
   done: { Icon: CircleCheck, tone: 'ok' }, failed: { Icon: CircleX, tone: 'fault' }, stopped: { Icon: CircleMinus, tone: 'idle' },
 }
 export const toneOf = (s: Stand): string => `var(--color-${LOOK[s].tone})`
@@ -27,6 +29,24 @@ function useTurned(v: string): boolean {
     return () => clearTimeout(t)
   }, [v])
   return on
+}
+
+/** Where a place leads, on the page that draws it. */
+export const GoTo = createContext<((p: PlanPlace) => void) | null>(null)
+
+/** Where a task is, on its line; a press goes there. It is marked for a moment when an act has just put it there. (It is
+ *  no button: it lies in one. By keyboard the open task's own way up does the same.) */
+export function At({ place, of }: { place: PlanPlace; /** the task, by its record's id */ of?: string }) {
+  const go = useContext(GoTo)
+  const did = usePlanSaid((s) => (of ? s.touched[of] : undefined))
+  return <span key={did?.moved ? did.at : 0} className="wk-at" data-moved={did?.moved ? '' : undefined} title={go ? 'Go there' : undefined} onClick={go ? (e) => { e.stopPropagation(); go(place) } : undefined}>{placeWords(place)}</span>
+}
+
+/** A number that an act of his has just changed says so for a moment. */
+export function Count({ n, className }: { n: number | string; className?: string }) {
+  const acted = usePlanSaid((s) => (s.last?.ok ? s.last.at : 0))
+  const turned = useTurned(String(n)) && Date.now() - acted < 6000
+  return <span className={cn('num', className)} data-turned={turned ? '' : undefined}>{n}</span>
 }
 
 /** How it stands: its circle and its word, the state's own sign, apart from what kind of thing it is. */

@@ -60,6 +60,7 @@ mod find;
 mod history;
 mod horizon;
 mod owed;
+mod planned;
 mod project;
 mod reader;
 mod running;
@@ -107,6 +108,8 @@ const CARDS_MAX: usize = 10;
 /// The most questions listed, from this place and from the rest.
 const WAITING_HERE_MAX: usize = 10;
 const WAITING_ELSEWHERE_MAX: usize = 15;
+/// The most of the owner's own tasks listed.
+const PLANNED_MAX: usize = 40;
 /// The most projects, routines, and reminders and check-ins listed.
 const PROJECTS_MAX: usize = 12;
 const ROUTINES_MAX: usize = 12;
@@ -312,7 +315,8 @@ pub(super) fn schema() -> Value {
 #[cfg(test)]
 pub(crate) async fn found(core: &std::sync::Arc<Core>, session: &str, ask: &Value) -> String {
     let (ask, cuts) = (ask_of(ask).unwrap(), Cuts::none());
-    find::found(core, &reader::Reader::new(core, session, &cuts), &ask).await
+    let r = reader::Reader::new(core, session, &cuts);
+    find::found(core, &r, &ask, &Default::default()).await
 }
 
 /// The words for each part asked for: Theseus's whole work, this conversation's first, and its own
@@ -335,8 +339,21 @@ pub(super) async fn words(
                 part[..1].to_uppercase() + &part[1..]
             ),
             ("running", _) => running::running(core, &r, ask.here).await,
-            ("tasks", _) if ask.finds() => find::found(core, &r, ask).await,
-            ("tasks", _) => tasks::tasks(&r, ask.here),
+            ("tasks", here) => {
+                // His own first; they are tied to no conversation.
+                let (his, told) = match here {
+                    true => Default::default(),
+                    false => planned::planned(&r, ask, false),
+                };
+                let runs = match ask.finds() {
+                    true => find::found(core, &r, ask, &told).await,
+                    false => tasks::tasks(&r, here),
+                };
+                match his.is_empty() {
+                    true => runs,
+                    false => format!("{his}\n{runs}"),
+                }
+            }
             ("needs_you", _) => tasks::needs_you(&r, ask.here),
             ("projects", _) => project::projects(core, &r, ask).await,
             ("routines", _) => runs::routines(core, &r, ask).await,

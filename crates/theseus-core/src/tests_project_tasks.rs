@@ -185,7 +185,7 @@ async fn a_task_under_the_project_and_a_task_holding_a_step_are_listed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_review_run_is_listed_and_a_closed_project_keeps_its_list() {
     let r = rig();
-    let id = project(&r, json!({})).await;
+    let id = project(&r, json!({"review": "weekly"})).await;
     let review = r.task(&id).review.unwrap();
     rpc(&r.core, "routine.run_now", json!({"id": review}))
         .await
@@ -194,6 +194,14 @@ async fn a_review_run_is_listed_and_a_closed_project_keeps_its_list() {
     let got = hows(&s);
     assert_eq!(got.len(), 1, "{s}");
     assert_eq!(got[0].1, "weekly review");
+    // While a run of its review goes on the project is not closed: a close ends nobody's work in passing.
+    let e = rpc(&r.core, "project.close", json!({"project": id})).await;
+    let run = s["tasks"][0]["task_id"].as_str().unwrap().to_string();
+    match e {
+        Err(e) => assert!(e.contains("weekly review runs right now"), "{e}"),
+        Ok(_) => panic!("closed over a run of its review"),
+    }
+    let _ = rpc(&r.core, "task.cancel", json!({"task": run})).await;
     rpc(&r.core, "project.close", json!({"project": id}))
         .await
         .unwrap();

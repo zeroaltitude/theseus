@@ -21,13 +21,16 @@ pub const UNDER: &str = "under it";
 pub const HOLDS: &str = "holds a step";
 pub const REVIEW: &str = "weekly review";
 
-/// The project a conversation serves now, for the mark a task it starts carries.
+/// The open project a conversation serves now, for the mark a task it starts carries. One that has ended collects
+/// nothing more: what is started then is in no project.
 pub fn attached(store: &crate::store::Store, session: &str) -> Option<String> {
-    store
+    let p = store
         .get_session::<crate::session::SessionRecord>(session)
         .ok()
         .flatten()
-        .and_then(|r| r.project)
+        .and_then(|r| r.project)?;
+    let t = crate::task_graph::get(store, &p).ok().flatten()?;
+    (!t.state.is_closed()).then_some(p)
 }
 
 /// The sessions of the tasks the records tie to `project`, each with how, as of `now_ms` (a lapsed claim holds

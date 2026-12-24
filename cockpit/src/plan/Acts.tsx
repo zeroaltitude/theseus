@@ -1,0 +1,213 @@
+// What the owner can do to a task, a milestone or a project, in place (GitHub issue 157, step 2): the same on Work and in
+// Ops's details, at any width. An act is one press; what it came to stands under it in Theseus's own words, with Undo.
+// Only a drop that takes parts with it, and a close, show their list first.
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Ban, Check, ChevronDown, FolderInput, Inbox, Pencil, PencilLine, Plus, RotateCcw, Undo2, X } from 'lucide-react'
+import type { ChangesResult, PlanChange, ProjectInfo, TaskRecord } from '@protocol'
+import { cn } from '@/lib/format'
+import { call, useRpc } from '@/lib/rpc'
+import { KindTile } from '@/components/KindTile'
+import { addAct, changeSaid, DROP, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
+import { CloseProject } from './Close'
+import { usePlan, usePlanSaid } from './usePlan'
+import './plan.css'
+
+/** The sentence an act came to, with its Undo. `ids`: only where it is about one of these. */
+export function Said({ ids, except, className }: { ids?: readonly string[]; /** the open task, and whatever else says it itself */ except?: ReadonlyArray<string | null | undefined>; className?: string }) {
+  const last = usePlanSaid((s) => s.last)
+  const hush = usePlanSaid((s) => s.hush)
+  const { undo, busy, past } = usePlan()
+  if (!last || (ids && !last.ids.some((id) => ids.includes(id))) || except?.some((id) => id && last.ids.includes(id))) return null
+  return (
+    <div role="status" className={cn('pl-said', className)} data-ok={last.ok ? '' : undefined}>
+      <span>{last.words}</span>
+      {last.undo && !past && <button type="button" className="pl-link" disabled={busy} onClick={() => void undo(last.undo!)}><Undo2 size={12} aria-hidden /> Undo</button>}
+      <button type="button" className="pl-x" aria-label="Put this away" onClick={hush}><X size={12} aria-hidden /></button>
+    </div>
+  )
+}
+
+interface Near { projects: readonly Pick<ProjectInfo, 'id' | 'title' | 'state'>[]; records: readonly TaskRecord[] }
+
+export function TaskActs({ r, projects, records, className }: { r: TaskRecord; className?: string } & Near) {
+  const { act, busy, past } = usePlan()
+  const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | null>(null)
+  const offers = offersOf(r)
+  const parts = openParts(r.id, records)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => setOpen(null), [r.id])
+  if (past) return null
+  // A project that is closed has no act here: what closed it is said all the same.
+  if (!offers.length) return <Said ids={[r.id]} className={className} />
+  const has = (o: (typeof offers)[number]) => offers.includes(o)
+  const flip = (w: NonNullable<typeof open>) => setOpen(open === w ? null : w)
+  const shut = () => { setOpen(null); box.current?.querySelector<HTMLElement>('button')?.focus() }
+  const drop = () => (parts.length ? flip('drop') : void act({ do: 'drop', ids: [r.id] }, [r]))
+  return (
+    <div ref={box} className={cn('pl-acts', className)} data-testid="plan-acts" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); shut() } }}>
+      <div className="pl-row">
+        {has('done') && <button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={14} aria-hidden /> Done</button>}
+        {has('reopen') && <button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'reopen', ids: [r.id] }, [r])}><RotateCcw size={13} aria-hidden /> Reopen</button>}
+        {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy} onClick={() => flip('move')}><FolderInput size={14} aria-hidden /> Move to…</button>}
+        {has('edit') && <button type="button" className="pl-btn" aria-expanded={open === 'edit'} disabled={busy} onClick={() => flip('edit')}><Pencil size={13} aria-hidden /> Edit</button>}
+        {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
+        {has('drop') && <button type="button" className="pl-btn" data-far="" aria-expanded={parts.length ? open === 'drop' : undefined} disabled={busy} onClick={drop}><Ban size={13} aria-hidden /> {DROP.act}{parts.length > 0 && '…'}</button>}
+        {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
+      </div>
+      {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
+      {open === 'edit' && <Edit r={r} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
+      {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}
+      {open === 'drop' && (
+        <div className="pl-sheet">
+          <p>{parts.length === 1 ? 'One open part goes' : `${parts.length} open parts go`} with it:</p>
+          <Names list={parts} />
+          <div className="pl-row"><button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => { const all = withParts([r], records); setOpen(null); void act({ do: 'drop', ids: all.map((x) => x.id) }, all) }}>{DROP.act}: all {parts.length + 1}</button><button type="button" className="pl-btn" onClick={shut}>Leave it</button></div>
+        </div>
+      )}
+      {open === 'close' && <CloseProject id={r.id} onClose={shut} />}
+      <Said ids={[r.id]} />
+    </div>
+  )
+}
+
+const Names = ({ list }: { list: readonly TaskRecord[] }) => <ul className="pl-names">{list.map((t) => <li key={t.id}>{t.title}</li>)}</ul>
+
+/** Where to: the Inbox, the open projects and their milestones, found by typing. */
+export function Targets({ of, projects, records, busy, onPick }: { of: readonly TaskRecord[]; busy: boolean; onPick: (to: string) => void } & Near) {
+  const [q, setQ] = useState('')
+  const all = targetsOf(of, projects, records)
+  const words = q.trim().toLowerCase()
+  const list = words ? all.filter((t) => `${t.title} ${t.of ?? ''}`.toLowerCase().includes(words)) : all
+  const walk = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const b = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')]
+    const i = b.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)
+    b[Math.max(0, Math.min(b.length - 1, i))]?.focus()
+    e.preventDefault()
+  }
+  return (
+    <div className="pl-sheet pl-targets" role="group" aria-label="Move to" onKeyDown={walk}>
+      {all.length > 7 && <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a project" aria-label="Find a project" className="pl-field" />}
+      <div className="pl-list">
+        {list.map((t) => (
+          <button key={t.id} type="button" disabled={busy || t.here} data-kind-of={t.kind} onClick={() => onPick(t.id === INBOX ? 'inbox' : t.id)}>
+            {t.kind === 'inbox' ? <Inbox size={14} aria-hidden /> : <KindTile kind={t.kind} size="s" />}<span>{t.title}</span>{t.here && <em>it is here</em>}
+          </button>
+        ))}
+        {!list.length && <p className="pl-none">No open project has those words.</p>}
+      </div>
+    </div>
+  )
+}
+
+/** A task's words and its date, in place. What was left alone is not sent. */
+export function Edit({ r, busy, onSave, onClose }: { r: TaskRecord; busy: boolean; onSave: (p: NonNullable<ReturnType<typeof patchOf>>, was: TaskRecord) => void; onClose: () => void }) {
+  // As it was when he began to write: what he sends is told from that, and is refused where the task has changed since.
+  const [was] = useState(r)
+  const [d, setD] = useState<Draft>(() => draftOf(was))
+  const id = useId()
+  const patch = patchOf(was, d)
+  const moved = r.version !== was.version && patchOf(was, draftOf(r)) !== null
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value })
+  return (
+    <form className="pl-sheet pl-form" onSubmit={(e) => { e.preventDefault(); if (patch && d.title.trim()) onSave(patch, was) }}>
+      {moved && <p className="pl-hint" role="status">It was changed elsewhere while you wrote. Leave it to see how it is now.</p>}
+      {/* What is on its way is not written on: a later word would be lost with the answer. */}
+      <fieldset disabled={busy} className="contents">
+      <label htmlFor={`${id}t`}>Title</label><input id={`${id}t`} autoFocus className="pl-field" value={d.title} maxLength={200} onChange={set('title')} />
+      <label htmlFor={`${id}w`}>What it is for</label><textarea id={`${id}w`} className="pl-field" rows={3} value={d.objective} onChange={set('objective')} />
+      <label htmlFor={`${id}a`}>What done means <span>a line each</span></label><textarea id={`${id}a`} className="pl-field" rows={2} value={d.acceptance} onChange={set('acceptance')} />
+      <label htmlFor={`${id}d`}>Date</label>
+      <span className="pl-date"><input id={`${id}d`} type="date" className="pl-field" value={d.due} onChange={set('due')} />{d.due && <button type="button" className="pl-link" onClick={() => setD({ ...d, due: '' })}>No date</button>}</span>
+      <div className="pl-row"><button type="submit" className="pl-btn" data-lead="" disabled={busy || !patch || !d.title.trim()}>Save</button><button type="button" className="pl-btn" onClick={onClose}>Leave it</button></div>
+      </fieldset>
+    </form>
+  )
+}
+
+/** One line that becomes a task: Enter writes it, and the line is ready for the next. */
+export function AddLine({ to, label, milestone, onDone, auto, placeholder }: { /** a project, a milestone, a task or `inbox` */ to: string; label: string; milestone?: boolean; onDone?: () => void; auto?: boolean; placeholder?: string }) {
+  const { act, busy, past } = usePlan()
+  const [text, setText] = useState('')
+  // One press is one task, however often it is sent: the line's own id goes with it until it is written.
+  const key = useRef(crypto.randomUUID())
+  if (past) return null
+  const add = async () => {
+    const line = addAct(to, text, milestone)
+    if (!line || busy) return
+    // The line may have been written on while the answer came: only what was sent goes.
+    if (await act(line, [], key.current)) { key.current = crypto.randomUUID(); setText((now) => (now === text ? '' : now)) }
+  }
+  return (
+    <form className="pl-add" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <Plus size={15} aria-hidden />
+      <input autoFocus={auto} value={text} maxLength={TITLE_MAX} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && onDone) { e.stopPropagation(); onDone() } }} placeholder={placeholder ?? label} aria-label={label} />
+      {text.trim() && <button type="submit" className="pl-btn" data-lead="" disabled={busy}>Add</button>}
+    </form>
+  )
+}
+
+/** Several at once: what is chosen, by name, and the two acts for all of it. */
+export function Bulk({ chosen, projects, records, onClear }: { chosen: readonly TaskRecord[]; onClear: () => void } & Near) {
+  const { act, busy } = usePlan()
+  const [open, setOpen] = useState<'move' | 'drop' | null>(null)
+  if (!chosen.length) return null
+  const all = withParts(chosen, records)
+  const movable = chosen.filter((r) => (r.kind ?? 'item') === 'item')
+  const heads = tops(movable, records)
+  const extra = all.length - chosen.length
+  const done = (r: unknown) => { if (r) { setOpen(null); onClear() } }
+  return (
+    <div className="pl-bulk" role="group" aria-label="What is chosen" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (open) setOpen(null); else onClear() } }}>
+      <div className="pl-row">
+        <b className="num">{chosen.length}</b><span className="pl-bulk-n">{chosen.map((t) => t.title).join(' · ')}</span>
+        <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy || !heads.length} onClick={() => setOpen(open === 'move' ? null : 'move')}><FolderInput size={14} aria-hidden /> Move to…<ChevronDown size={12} aria-hidden /></button>
+        <button type="button" className="pl-btn" aria-expanded={open === 'drop'} disabled={busy} onClick={() => setOpen(open === 'drop' ? null : 'drop')}><Ban size={13} aria-hidden /> {DROP.act}…</button>
+        <button type="button" className="pl-x" aria-label="Choose none" onClick={onClear}><X size={14} aria-hidden /></button>
+      </div>
+      {open === 'move' && <Targets of={heads} projects={projects} records={records} busy={busy} onPick={(to) => void act({ do: 'move', ids: heads.map((r) => r.id), to }, heads).then(done)} />}
+      {open === 'drop' && <div className="pl-sheet"><p>{all.length === 1 ? 'This one' : `These ${all.length}`} {DROP.past}{extra > 0 && `, ${extra} of them parts of what you chose`}:</p><Names list={all} /><div className="pl-row"><button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'drop', ids: all.map((r) => r.id) }, all).then(done)}>{DROP.act}{all.length > 1 && `: all ${all.length}`}</button></div></div>}
+    </div>
+  )
+}
+
+/** Done, on a task's own line: under the pointer, or by keyboard. On a touch screen it is in what the line opens. */
+export function QuickDone({ r }: { r: TaskRecord | undefined }) {
+  const { act, busy, past } = usePlan()
+  if (!r || past || !offersOf(r).includes('done')) return null
+  return <button type="button" className="pl-quick pl-btn" aria-label={`Mark “${r.title}” done`} disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={13} aria-hidden /> Done</button>
+}
+
+/** What this conversation's last turn changed of the plan, said where he is speaking, with its Undo. Shown to him it is no
+ *  news on Work any more; what was done while nobody looked stays there. */
+export function Told({ session, since }: { session: string; /** when he last said something here */ since: number }) {
+  const { act, busy, past } = usePlan()
+  const { data } = useRpc<ChangesResult>('project.changes', { session, all: true }, 0)
+  const now = (data?.changes ?? []).filter((c) => c.at_ms >= since && !c.undone && c.lines.length > 0)
+  const news = now.filter((c) => !c.seen && !c.told)
+  const key = news.map((c) => `${c.id}:${c.acts}`).join(' ')
+  const box = useRef<HTMLDivElement>(null)
+  // What a press here came to, also where it was refused; it is this conversation's alone.
+  const [said, setSaid] = useState<{ session: string; words: string; at: number } | null>(null)
+  const back = async (c: PlanChange) => { await act(undoCall(c)); const l = usePlanSaid.getState().last; if (l) setSaid({ session, words: l.words, at: l.at }) }
+  useEffect(() => {
+    const at = box.current
+    if (!key || past || !at) return
+    // Seen is on the screen for a moment: not in a column that is put away, nor on a page that lies behind another.
+    let t = 0
+    let near = false
+    const look = () => { clearTimeout(t); if (near && document.visibilityState === 'visible') t = window.setTimeout(() => void call('project.act', { act: seenCall(news) }).catch(() => {}), 1500) }
+    const o = new IntersectionObserver((l) => { near = l[l.length - 1].isIntersecting; look() })
+    o.observe(at)
+    document.addEventListener('visibilitychange', look)
+    return () => { clearTimeout(t); o.disconnect(); document.removeEventListener('visibilitychange', look) }
+  }, [key, past]) // eslint-disable-line react-hooks/exhaustive-deps
+  const words = said?.session === session && said.at >= since ? said.words : null
+  if (past || (!now.length && !words)) return null
+  return (
+    <div ref={box} role="status" className="pl-told" data-testid="plan-told">
+      {now.map((c) => <p key={c.id}><PencilLine size={13} aria-hidden /><span>{changeSaid(c)}</span><button type="button" className="pl-link" disabled={busy} onClick={() => void back(c)}><Undo2 size={12} aria-hidden /> Undo</button></p>)}
+      {words && <p><Undo2 size={13} aria-hidden /><span>{words}</span></p>}
+    </div>
+  )
+}
