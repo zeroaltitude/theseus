@@ -134,6 +134,21 @@ fn settings(here: &Here, p: &super::Plan) -> String {
     )
 }
 
+/// The plan where another program stands in the place of the setup's own.
+pub fn of_another_program(here: &Here, a: &Args, all: &[Server]) -> Plan {
+    let at = &here.places.broker;
+    let mut steps = servers(here, all);
+    let (short, full) = (here.short(at), at.display().to_string());
+    steps.push(Step::yours(
+        "program",
+        format!("{short} is there already and is not this command's, and the service would run it"),
+        "There is a language-server program from before that you put there. Moved away, the setup puts this Theseus's own in its place; services of your own that name it then start with that one.",
+        &format!("mv {0} {0}.before", shell(&full)),
+        "theseus lsp setup --plan",
+    ));
+    plan(a.command(), steps, &looked(&[here.sums.look(at)]))
+}
+
 /// The plan of a setup.
 pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, theseus_runs: bool) -> Plan {
     let mut steps = servers(here, &p.servers);
@@ -253,7 +268,7 @@ fn files(here: &Here, p: &super::Plan) -> Vec<Step> {
         .map(|w| here.short(&w.path))
         .collect();
     if !own.is_empty() {
-        let does = format!("for the always-on servers of Theseus's own code, which are started again where they run: {}", own.join(", "));
+        let does = format!("for the always-on servers of Theseus's own code; those that run are started again, once the clone is brought to its main: {}", own.join(", "));
         steps.push(Step::new("theseus-code-files", does, State::ToDo));
     }
     let list = format!(

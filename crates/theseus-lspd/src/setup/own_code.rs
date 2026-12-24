@@ -204,7 +204,16 @@ pub fn lacks_toolchain(m: &Machine, checkout: &Path) -> Option<(String, String)>
             let n = n.to_string_lossy();
             n == channel.as_str() || n.starts_with(&format!("{channel}-"))
         });
-    let get = format!("rustup toolchain install {channel}");
+    // rustup reads there which one, and its parts.
+    let get = format!(
+        "cd {} && rustup toolchain install",
+        super::steps::shell(&checkout.display().to_string())
+    );
+    let channel = channel
+        .chars()
+        .filter(|c| c.is_ascii_graphic())
+        .take(40)
+        .collect();
     (!has).then_some((channel, get))
 }
 

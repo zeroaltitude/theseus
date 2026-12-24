@@ -275,6 +275,8 @@ struct Plan {
     lacks: Option<(String, String)>,
     /// The setup's units here as they were looked at, the hub's first.
     units: Vec<(Own, Unit)>,
+    /// Those of them that ran, as the setup made them.
+    run: Vec<String>,
     /// The files that make the hub's unit the person's: then it is neither started nor stopped.
     theirs: Vec<PathBuf>,
     wants: Vec<Want>,
@@ -322,6 +324,17 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
         .map(|o| Ok((o.clone(), manager.unit(&o.name)?)))
         .collect::<Result<_>>()?;
     plan.theirs = hub.theirs(&here.sums, &hub_unit(&here.places));
+    let ours = |(o, u): &&(Own, Unit)| u.active && u.theirs(&here.sums, o).is_empty();
+    plan.run = plan
+        .units
+        .iter()
+        .filter(ours)
+        .map(|(o, _)| o.name.clone())
+        .collect();
+    let broker = &here.places.broker;
+    if !hub.active && matches!(here.sums.whose(broker), Whose::Changed | Whose::Theirs) {
+        return another_program(here, a, who, &plan.servers);
+    }
     let restarts = manager.unit(THESEUS_UNIT)?.active;
     let shown = steps::of_setup(here, a, &plan, restarts);
     match who {
@@ -346,6 +359,7 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
                 off.join(" ")
             );
         }
+        say_toolchain(&plan);
         return Ok(0);
     }
     if who == Answers::Person {
@@ -371,6 +385,19 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     }
     theseus_next(here, &manager, &plan, who)?;
     Ok(0)
+}
+
+/// A program that is not the setup's stands where its services run theirs from: it would be what they start.
+fn another_program(here: &Here, a: &Args, who: Answers, servers: &[Server]) -> Result<i32> {
+    let shown = steps::of_another_program(here, a, servers);
+    if who == Answers::Plan {
+        steps::same(&shown, a.apply.as_deref())?;
+    }
+    steps::print(&shown, a.json)?;
+    if who == Answers::Person {
+        println!("Nothing was written.");
+    }
+    Ok(if a.plan { 0 } else { NOTHING })
 }
 
 /// There is no server to set up with, or no folder: what is the person's to do first.
@@ -540,6 +567,7 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) 
         offered: own.offered,
         lacks: own.lacks,
         units: Vec::new(),
+        run: Vec::new(),
         theirs: Vec::new(),
         wants: Vec::new(),
         looked: vec![here.sums.look(&p.sums())],
@@ -772,11 +800,16 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
         m.short(&p.sums())
     );
     say_changes(here, plan, before);
-    if let Some((channel, get)) = &plan.lacks {
-        println!("  Theseus's own Rust code can have a server of its own once its toolchain, {channel}, is here: {get}. Then run this again.");
-    }
+    say_toolchain(plan);
     for n in &plan.notes {
         println!("  {n}");
+    }
+}
+
+/// What Theseus's own Rust waits for.
+fn say_toolchain(plan: &Plan) {
+    if let Some((channel, get)) = &plan.lacks {
+        println!("  Theseus's own Rust code can have a server of its own once its toolchain, {channel}, is here. To get it: {get}");
     }
 }
 
@@ -873,8 +906,20 @@ async fn start(
         }
         Ok(())
     };
+    let written = |files: &[PathBuf]| {
+        match files.iter().find(|f| sums.whose(f) != Whose::Ours) {
+        Some(f) => bail!(
+            "{} is not as this command writes it, so nothing is started from it: move it away first",
+            here.short(f)
+        ),
+        None => Ok(()),
+    }
+    };
     let active = plan.units.first().is_some_and(|(_, u)| u.active);
     if plan.theirs.is_empty() {
+        if !active {
+            written(std::slice::from_ref(&p.broker))?;
+        }
         still_ours(&hub_unit(p))?;
         moves.call(&["enable"], HUB_UNIT)?;
     }
@@ -892,17 +937,9 @@ async fn start(
     }
     // One that runs is started again where its files changed; one the person stopped or changed stays as it is.
     let again = |key: &str| {
-        let own = own_code::unit(p, key);
-        let was = plan.units.iter().find(|(o, _)| Some(o) == own.as_ref());
-        let goes = was.is_some_and(|(o, u)| u.active && u.theirs(&here.sums, o).is_empty());
+        let goes = own_code::unit_of(key).is_some_and(|u| plan.run.contains(&u));
         let mut files = own_code::files_of(p, key).into_iter();
         goes && files.any(|f| plan.writes(&f).is_some())
-    };
-    let written = |files: &[PathBuf]| {
-        match files.iter().find(|f| sums.whose(f) != Whose::Ours) {
-        Some(f) => bail!("{} is not as this command writes it, so nothing is started from it: move it away first", here.short(f)),
-        None => Ok(()),
-    }
     };
     // rust-analyzer runs what is in the clone: it has to be main as it is, and the mover, which says no to anything else, has the word.
     if plan

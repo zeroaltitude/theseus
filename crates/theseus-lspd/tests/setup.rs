@@ -893,14 +893,69 @@ fn a_mover_of_the_persons_own_is_not_run() {
     let p = r.plan(&["setup"]);
     let all = p["steps"].as_array().unwrap();
     let of = |n: &str| all.iter().find(|s| s["name"] == n).unwrap().clone();
-    assert_eq!(
-        of("theseus-code-rust")["run"],
-        "rustup toolchain install 1.98.1"
+    let get = of("theseus-code-rust")["run"].as_str().unwrap().to_string();
+    assert!(
+        get.contains("projects/theseus && rustup toolchain install"),
+        "{get}"
     );
     assert!(!of("theseus-code")["does"]
         .as_str()
         .unwrap()
         .contains("for Rust"));
+}
+
+/// A program put by hand where the setup's goes, with no hub: it is not run, and what to do about it is said.
+#[test]
+fn a_program_from_before_is_not_started() {
+    let r = Rig::with_python();
+    r.program(
+        BROKER,
+        &format!("#!/bin/sh\ntouch {}\n", r.at("ran").display()),
+    );
+    let before = r.home();
+    let (code, said) = r.apply(&["setup"]);
+    assert_eq!(code, 3, "{said}");
+    assert!(
+        said.contains("is not this command's") && said.contains("theseus-lspd.before"),
+        "{said}"
+    );
+    let said = r.typed(&["setup"], "\n");
+    assert!(said.contains("Nothing was written"), "{said}");
+    assert!(before == r.home() && !r.at("ran").exists() && !r.runs(UNIT));
+    std::fs::rename(r.at(BROKER), r.at(&format!("{BROKER}.before"))).unwrap();
+    assert_eq!(r.apply(&["setup"]).0, 0);
+    assert!(r.runs(UNIT) && !r.at("ran").exists());
+}
+
+/// Theseus's settings moved to another folder, with a link where they were: the servers are not to see them there either, and what a
+/// unit may see is fixed at its start, so one that runs is started again, and one the person stopped is not.
+#[test]
+fn a_server_that_runs_is_started_again_where_more_is_hidden() {
+    let r = Rig::with_python();
+    with_theseus(&r);
+    let said = r.typed(&["setup"], "\ny\ny\n");
+    assert!(r.runs(OWN), "{said}");
+    let pid = || r.read(&format!("fake/{OWN}.pid"));
+    let was = pid();
+    let link = r.at("home/.theseus/theseus.toml");
+    r.file("home/dots/theseus.toml", "[tools]\n");
+    std::os::unix::fs::symlink(r.at("home/dots/theseus.toml"), &link).unwrap();
+    let (code, said) = r.apply(&["setup"]);
+    assert_eq!(code, 0, "{said}");
+    let limit = r.read(&format!("home/.config/systemd/user/{OWN}.d/memory.conf"));
+    assert!(limit.contains("dots/theseus.toml"), "{limit}");
+    assert!(r.runs(OWN) && pid() != was, "started again: {said}");
+    assert!(r.read(HUB).contains("never = [\"~/dots/theseus.toml\"]"));
+    r.run_as(
+        &r.at("bin/systemctl"),
+        &["--user", "disable", "--now", OWN],
+        &[],
+    );
+    std::fs::rename(r.at("home/dots"), r.at("home/dots2")).unwrap();
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(r.at("home/dots2/theseus.toml"), &link).unwrap();
+    assert_eq!(r.apply(&["setup"]).0, 0);
+    assert!(!r.runs(OWN), "one that was stopped stays so");
 }
 
 /// The clone stays when the servers go. With an edit in it, it is not what the yes was for: nothing is started on it, and it is left.
