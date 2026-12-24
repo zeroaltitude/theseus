@@ -126,4 +126,21 @@ fn the_served_checkout_moves_forward_and_never_over_an_edit() {
     let mine = git(&served, &["rev-parse", "HEAD"]);
     assert!(!run().status.success());
     assert_eq!(git(&served, &["rev-parse", "HEAD"]), mine);
+
+    // On a branch of its own, or behind a link, it is used for something else: not even fetched for.
+    let four = commit("four");
+    git(&served, &["checkout", "-q", "-B", "work", &two]);
+    let fetched = || git(&served, &["rev-parse", "refs/remotes/origin/main"]);
+    assert!(!run().status.success());
+    assert_eq!(git(&served, &["branch", "--show-current"]), "work");
+    git(&served, &["checkout", "-q", "--detach"]);
+    let kept = d.path().join("kept");
+    std::fs::rename(&served, &kept).unwrap();
+    std::os::unix::fs::symlink(&kept, &served).unwrap();
+    assert!(!run().status.success());
+    assert_ne!(fetched(), four);
+    std::fs::remove_file(&served).unwrap();
+    std::fs::rename(&kept, &served).unwrap();
+    assert!(run().status.success());
+    assert_eq!(fetched(), four);
 }

@@ -35,6 +35,7 @@ show)
   [ -f "$(file "$unit")" ] && echo "FragmentPath=$(file "$unit")" || echo FragmentPath=
   echo "DropInPaths=$(ls "$units/$unit.d"/*.conf 2>/dev/null | tr '\n' ' ')" ;;
 list-units) for p in "$FAKE"/*.pid; do n=$(basename "$p" .pid); [[ $n == $unit ]] && echo "$n loaded active running"; done; true ;;
+list-unit-files) exit 1 ;;
 enable) : > "$FAKE/$unit.enabled"; case "$*" in *--now*) start "$unit" ;; esac ;;
 disable) rm -f "$FAKE/$unit.enabled"; case "$*" in *--now*) stop "$unit" ;; esac ;;
 start) start "$unit" ;;
@@ -716,6 +717,14 @@ fn the_servers_for_theseuss_own_code_are_the_persons_yes_alone() {
     let stop = ["--user", "disable", "--now", OWN];
     r.run_as(&r.at("bin/systemctl"), &stop, &[]);
     assert!(!r.runs(OWN));
+    let p = r.plan(&["setup"]);
+    let off = |s: &&serde_json::Value| s["name"] == "not-running";
+    let run = p["steps"].as_array().unwrap().iter().find(off).unwrap()["run"].clone();
+    assert_eq!(
+        run,
+        format!("systemctl --user enable --now {OWN}"),
+        "starting it is theirs"
+    );
     r.program(
         "home/.rustup/toolchains/stable-x/bin/rust-analyzer",
         "#!/bin/sh\n",
@@ -725,6 +734,8 @@ fn the_servers_for_theseuss_own_code_are_the_persons_yes_alone() {
     assert_eq!(code, 0, "{said}");
     assert!(!r.runs(OWN) && !r.at("home/.config/theseus-lsp/rust-theseus.toml").exists());
     assert!(r.read(HUB).contains("[languages.rust]"));
+
+    a_copy_of_the_state_takes_nothing(&r);
 
     // One made by hand from the same template: what it runs from stays.
     r.file("home/.config/theseus-lsp/mine.toml", "# mine\n");
@@ -751,6 +762,40 @@ fn the_servers_for_theseuss_own_code_are_the_persons_yes_alone() {
     ] {
         assert_eq!(r.at(p).exists(), stays, "{p}");
     }
+}
+
+/// A copy of the state folder has the same list, and nothing here is its own to take.
+fn a_copy_of_the_state_takes_nothing(r: &Rig) {
+    let other = r.at("home/other");
+    let mut cp = Command::new("cp");
+    let copied = cp.arg("-r").arg(r.at("home/.theseus")).arg(&other).status();
+    assert!(copied.unwrap().success());
+    let copy = [("THESEUS_STATE_DIR", other.to_str().unwrap())];
+    for what in [&["setup", "--remove"][..], &["setup"], &["update"]] {
+        let (code, said) = r.run_as(Path::new(LSPD), what, &copy);
+        assert!(code == 1 && said.contains("is a copy"), "{what:?}: {said}");
+    }
+    assert!(r.runs(UNIT));
+}
+
+/// A person's own drop-in is there before the always-on server is: that is said, nothing is started, and all is as it was.
+#[test]
+fn a_drop_in_that_was_there_before_stops_the_yes() {
+    let r = Rig::with_python();
+    assert_eq!(r.apply(&["setup"]).0, 0);
+    with_theseus(&r);
+    let mine = format!("home/.config/systemd/user/{OWN}.d/mine.conf");
+    r.file(&mine, "[Service]\nNice=5\n");
+    let before = r.home();
+    let said = r.typed(&["setup"], "y\ny\n");
+    assert!(
+        said.contains("mine.conf") && said.contains("everything is as it was before"),
+        "{said}"
+    );
+    assert!(
+        before == r.home() && !r.runs(OWN) && !r.runs(MOVER) && r.runs(UNIT),
+        "{said}"
+    );
 }
 
 /// A server that does not start takes back what was started before it, and nothing that ran is stopped for it.
