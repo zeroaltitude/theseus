@@ -27,6 +27,6 @@ run?: string,
  */
 without?: string, 
 /**
- * The first buttons.
+ * The first buttons; none where no press of his would hold.
  */
-offers?: Array<StageOffer>, };
+offers: Array<StageOffer>, };
