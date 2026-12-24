@@ -460,10 +460,8 @@ fn a_first_run_writes_the_config_a_second_changes_nothing_and_the_check_follows_
     // With every key in a file, no token is needed: the run goes to its end, and the service runs.
     let edited = operators_edit(&r, &text);
     r.systemd();
-    r.told();
     let (code, out) = r.run(&[]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(r.told(), ["systemctl --user enable --now theseusd.service"]);
     for want in [
         "it exists: left as it is. Where it differs from the template (keys only; values are never shown):",
         "another value:         [secrets] anthropic_api_key",
@@ -490,9 +488,10 @@ fn an_update_starts_a_service_that_runs_again_and_a_key_of_its_own_environment_s
     let cfg = r.config();
     let edited = operators_edit(&r, &std::fs::read_to_string(&cfg).unwrap());
     r.systemd();
+    r.told();
     let (code, out) = r.run(&[]);
     assert_eq!(code, 0, "{out}");
-    r.told();
+    assert_eq!(r.told(), ["systemctl --user enable --now theseusd.service"]);
 
     // The unit is another one by now (a shell's PATH is in it), and the service runs: it is started again.
     let unit = r.at("home/.config/systemd/user/theseusd.service");
