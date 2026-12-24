@@ -125,9 +125,9 @@ impl ContributeConfig {
             );
         }
         // Nor does anything else in the settings read it: an attached server, a provider, the GitHub tools.
-        use crate::config_change::vault_use::{readers, CONTRIBUTE};
+        use crate::config_change::vault_use::{certain_readers, CONTRIBUTE};
         for name in secrets.keys().filter(|n| same(n)) {
-            if let Some(who) = readers(cfg, name).iter().find(|w| *w != CONTRIBUTE) {
+            if let Some(who) = certain_readers(cfg, name).iter().find(|w| *w != CONTRIBUTE) {
                 bail!(
                     "{who} reads {name}, the GitHub key Theseus contributes with, which is Theseus's own to use: give \
                      [contribute] key another name, with a key of its own"
@@ -322,6 +322,10 @@ mod tests {
                 "{refused}"
             );
         }
+        // A setting that only says the same word reads nothing.
+        let word =
+            "key = \"ask\"\n[secrets]\nanthropic_api_key = \"env:MODEL\"\nask = \"op://a/b/c\"\n";
+        assert!(Config::parse(&format!("{f}{word}")).is_ok());
         // The board is told the name, and which others may read the same value.
         let (c, _) = Config::parse(&format!(
             "{f}[secrets]\nanthropic_api_key = \"env:MODEL\"\nother = \"op://A/B/d\"\n\

@@ -544,11 +544,15 @@ async fn a_commit_of_no_branch_and_an_ignored_file_are_work() {
     y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
         .await;
     let clone = y.state().join("self/source");
-    // What a build leaves behind is nobody's work.
+    // What the proof's tests leave behind is nobody's work; anything else is, in `target` too.
     std::fs::write(clone.join(".git/info/exclude"), "notes.txt\n/target\n").unwrap();
-    std::fs::create_dir_all(clone.join("target/debug")).unwrap();
-    std::fs::write(clone.join("target/debug/made"), "by a build").unwrap();
+    let report = clone.join("target/nextest/default");
+    std::fs::create_dir_all(&report).unwrap();
+    std::fs::write(report.join("junit.xml"), "<testsuites/>").unwrap();
     assert!(unsent(&clone).is_empty());
+    std::fs::write(clone.join("target/fix.patch"), "mine").unwrap();
+    assert!(!unsent(&clone).is_empty());
+    std::fs::remove_file(clone.join("target/fix.patch")).unwrap();
     std::fs::write(clone.join("notes.txt"), "mine").unwrap();
     git(&clone, &["checkout", "-q", "--detach"]);
     git(&clone, &["commit", "-q", "--allow-empty", "-m", "a try"]);

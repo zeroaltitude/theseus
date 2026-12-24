@@ -105,7 +105,7 @@ impl Scrubber {
             .map(|(v, n)| (v.as_str(), n.as_str()))
             .collect();
         for (name, s) in states.iter().flat_map(|m| m.iter()) {
-            if let SecretState::Ready(v) = s {
+            if let Some(v) = s.value() {
                 if protectable(v.expose()) {
                     values.push((v.expose().trim(), name));
                 }

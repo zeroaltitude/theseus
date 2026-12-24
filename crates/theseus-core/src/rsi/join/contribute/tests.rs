@@ -63,6 +63,7 @@ async fn port(edit: impl FnOnce(&mut Config)) -> Port {
             let names = ["github_contribute", "planted"].map(str::to_string);
             let board = SecretBoard::new(names, std::time::Instant::now());
             board.hold("planted", Secret::new(PLANTED.into()));
+            board.keep_apart("github_contribute", Default::default());
             board.hold("github_contribute", Secret::new(KEY.into()));
             p.scrubber = Arc::new(crate::scrub::Scrubber::from_board(board.clone()));
             p.secrets = board;

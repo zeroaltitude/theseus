@@ -1141,9 +1141,17 @@ impl JudgeService {
                 ..spend::Today::default()
             },
         };
-        let key = match self.secrets.states().get(&self.cfg.key_secret) {
+        let state = self
+            .secrets
+            .states()
+            .get(&self.cfg.key_secret)
+            .map(|s| s.handed());
+        let key = match state {
             Some(crate::secrets::SecretState::Ready(_)) => "ready".to_string(),
-            Some(crate::secrets::SecretState::Resolving) => "resolving".to_string(),
+            Some(
+                crate::secrets::SecretState::Resolving
+                | crate::secrets::SecretState::Withheld { .. },
+            ) => "resolving".to_string(),
             Some(crate::secrets::SecretState::Failed(why)) => format!("failed: {why}"),
             None => "not configured".to_string(),
         };

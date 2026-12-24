@@ -521,10 +521,10 @@ impl Place {
             .subscribe()
             .borrow()
             .get(name)
-            .cloned();
+            .map(SecretState::handed);
         match state {
             Some(SecretState::Ready(key)) => Ok(key.expose().to_string()),
-            Some(SecretState::Resolving) => {
+            Some(SecretState::Resolving | SecretState::Withheld { .. }) => {
                 Err(format!("The voice key ({name}) is still resolving."))
             }
             Some(SecretState::Failed(why)) => {

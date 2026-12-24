@@ -419,6 +419,7 @@ fn settings(core: &Core, seen: Option<&[ItemName]>) -> String {
             Some(SecretState::Ready(_)) => "resolved",
             Some(SecretState::Resolving) => "still resolving",
             Some(SecretState::Failed(_)) => "not resolved",
+            Some(SecretState::Withheld { .. }) => "read, and kept from everything but its own use",
             None => "unknown",
         };
         out.push_str(&setting_line(name, reference, state, seen));

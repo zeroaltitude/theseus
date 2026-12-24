@@ -706,6 +706,35 @@ pub enum SecretState {
     Ready(Secret),
     /// Why it did not resolve; never a value.
     Failed(String),
+    /// Read, and handed to nothing (`apart`): why, or none while that is not known yet. What masks values masks it.
+    Withheld {
+        value: Secret,
+        why: Option<&'static str>,
+    },
+}
+
+impl SecretState {
+    /// The value, where it was read: for what masks values, not for what uses one.
+    pub fn value(&self) -> Option<&Secret> {
+        match self {
+            Self::Ready(value) | Self::Withheld { value, .. } => Some(value),
+            Self::Resolving | Self::Failed(_) => None,
+        }
+    }
+
+    /// The state as a reader that uses the value sees it: what is withheld did not resolve, for it.
+    pub fn handed(&self) -> Self {
+        match self {
+            Self::Withheld { why: Some(why), .. } => Self::Failed(why.to_string()),
+            Self::Withheld { why: None, .. } => Self::Resolving,
+            other => other.clone(),
+        }
+    }
+
+    /// Whether it may still come to be handed out by itself.
+    pub fn resolving(&self) -> bool {
+        matches!(self, Self::Resolving | Self::Withheld { why: None, .. })
+    }
 }
 
 /// What a bounded wait for one secret found.
@@ -778,19 +807,27 @@ impl SecretBoard {
         self.apart.get()?.refuses(&self.tx.borrow(), v)
     }
 
-    /// Every change of the board: made on the true states, then what is kept apart is held back, then `then` reads it.
+    /// The secret that is kept apart, for the one use it has: the wait is [`Self::wait`]'s.
+    pub async fn own_key(&self, max: Duration) -> Option<Secret> {
+        let name = self.apart.get()?.name.clone();
+        let _ = self.wait(&name, max).await;
+        self.own_key_now()
+    }
+
+    fn own_key_now(&self) -> Option<Secret> {
+        let name = &self.apart.get()?.name;
+        self.tx.borrow().get(name)?.value().cloned()
+    }
+
+    /// Every change of the board: `f` makes it, what is kept apart is withheld, and `then` reads the outcome.
     fn change(
         &self,
         f: impl FnOnce(&mut BTreeMap<String, SecretState>),
         then: impl FnOnce(&BTreeMap<String, SecretState>),
     ) {
         self.tx.send_modify(|m| {
-            let apart = self.apart.get();
-            if let Some(a) = apart {
-                a.restore(m);
-            }
             f(m);
-            if let Some(a) = apart {
+            if let Some(a) = self.apart.get() {
                 a.judge(m);
             }
             then(m);
@@ -868,13 +905,14 @@ impl SecretBoard {
     pub async fn settle(&self, name: &str) -> Waited {
         let mut rx = self.tx.subscribe();
         let settled = rx
-            .wait_for(|m| !matches!(m.get(name), Some(SecretState::Resolving)))
+            .wait_for(|m| !m.get(name).is_some_and(SecretState::resolving))
             .await;
         match settled {
             Ok(m) => match m.get(name) {
                 Some(SecretState::Ready(s)) => Waited::Ready(s.clone()),
                 Some(SecretState::Failed(e)) => Waited::Failed(e.clone()),
-                Some(SecretState::Resolving) => Waited::Resolving,
+                Some(SecretState::Withheld { why: Some(e), .. }) => Waited::Failed(e.to_string()),
+                Some(SecretState::Resolving | SecretState::Withheld { .. }) => Waited::Resolving,
                 None => Waited::Absent,
             },
             Err(_) => Waited::Resolving,
@@ -1063,7 +1101,19 @@ impl SecretBoard {
                         unprotected.push(name.clone());
                     }
                 }
-                SecretState::Resolving => resolving.push(name.clone()),
+                SecretState::Resolving | SecretState::Withheld { why: None, .. } => {
+                    resolving.push(name.clone());
+                }
+                // Its own name is not at fault: the key is there, for the one use it has.
+                SecretState::Withheld { .. }
+                    if self.apart.get().is_some_and(|a| a.name == *name) =>
+                {
+                    ready.push(name.clone());
+                }
+                SecretState::Withheld { why: Some(e), .. } => failed.push(SecretFailed {
+                    name: name.clone(),
+                    error: e.to_string(),
+                }),
                 SecretState::Failed(e) => failed.push(SecretFailed {
                     name: name.clone(),
                     error: e.clone(),

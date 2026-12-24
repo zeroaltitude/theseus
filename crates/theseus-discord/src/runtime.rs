@@ -315,7 +315,7 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
                     .end(phase, json!({"secret": name, "outcome": "unconfigured"}));
                 return None;
             }
-            Some(SecretState::Resolving) => board.state(
+            Some(SecretState::Resolving | SecretState::Withheld { .. }) => board.state(
                 "waiting",
                 Some(format!("waiting for the secret {name} to resolve")),
             ),

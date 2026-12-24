@@ -94,7 +94,7 @@ impl Exits {
     fn known(&self) -> Vec<Known> {
         let mut out: Vec<Known> = Vec::new();
         for (name, state) in self.board.states().iter() {
-            let SecretState::Ready(v) = state else {
+            let Some(v) = state.value() else {
                 continue;
             };
             let v = v.expose().trim();

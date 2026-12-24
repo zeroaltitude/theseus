@@ -275,6 +275,29 @@ pub(crate) fn given_to(cfg: &crate::Config, name: &str) -> Vec<String> {
     out
 }
 
+/// What reads the secret `name` for certain: the settings that hold a secret's name by what they are, each with its
+/// words. A setting that only happens to say the same word is none ([`readers`] shows a person those too).
+pub(crate) fn certain_readers(cfg: &crate::Config, name: &str) -> Vec<String> {
+    let mut leaves = std::collections::BTreeMap::new();
+    if let Ok(v) = serde_json::to_value(cfg) {
+        diff::flatten(&v, &mut Vec::new(), &mut leaves);
+    }
+    let names_one = |path: &[String]| {
+        let p: Vec<&str> = path.iter().map(String::as_str).collect();
+        matches!(
+            p.as_slice(),
+            ["broker", "programs", _, "env", _] | ["mcp", "servers", _, "env", _]
+        ) || p.last().is_some_and(|k| k.ends_with("_secret"))
+    };
+    let set = leaves
+        .iter()
+        .filter(|(p, v)| v.as_str() == Some(name) && names_one(p))
+        .map(|(p, _)| describe(cfg, p));
+    let by_default = default_readers(cfg).into_iter();
+    set.chain(by_default.filter(|(n, _)| n == name).map(|(_, w)| w))
+        .collect()
+}
+
 /// The settings of a change that have nothing to do with the secret: not its
 /// own entry, not a setting that reads it, and not a sibling of one (the
 /// provider's address beside its key). A card names them, so a friendly heading

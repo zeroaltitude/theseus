@@ -1,13 +1,16 @@
 //! The one secret that is handed to nothing: the key Theseus contributes with (issue 160). Everything that reads a
 //! secret reads the board, a program's grant, an attached server, a web tool and the daemon's own helpers alike, so it
-//! is kept apart here. A name, or a reference written another way, can read the same value: the values are compared.
+//! is kept apart there, under its own name too: only [`SecretBoard::own_key`] hands it out. A name, or a reference
+//! written another way, can read the same value: the values are compared. What is withheld is still masked everywhere.
+//!
+//! [`SecretBoard::own_key`]: super::SecretBoard::own_key
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
 
 use super::{Secret, SecretState};
 
-/// Why another name's value is not handed out.
+/// Why a value is not handed out.
+const OWN: &str = "it is the key Theseus contributes with, which is handed to nothing else";
 const IS_IT: &str = "it reads the key Theseus contributes with, which is handed to nothing else";
 const NOT_TOLD: &str =
     "it may read the key Theseus contributes with, which could not be read, so it is not handed \
@@ -15,11 +18,9 @@ const NOT_TOLD: &str =
 
 pub(super) struct Apart {
     /// The key's own name.
-    name: String,
+    pub(super) name: String,
     /// The names whose reference may read the same value: they wait until the key is read and compared.
     alike: BTreeSet<String>,
-    /// What is held back, by name. No reader of the board sees it.
-    back: Mutex<BTreeMap<String, Secret>>,
 }
 
 impl Apart {
@@ -27,38 +28,29 @@ impl Apart {
         Self {
             name: name.into(),
             alike,
-            back: Mutex::default(),
         }
     }
 
-    /// Put what is held back into `m` again, for a change of the board to be made on the true states.
-    pub(super) fn restore(&self, m: &mut BTreeMap<String, SecretState>) {
-        for (n, v) in std::mem::take(&mut *self.back.lock().unwrap()) {
-            m.insert(n, SecretState::Ready(v));
-        }
-    }
-
-    /// Hold back every value in `m` that is, holds or may be the key.
+    /// Withhold every value in `m` that is, holds or may be the key, and give back what is told apart from it.
     pub(super) fn judge(&self, m: &mut BTreeMap<String, SecretState>) {
         let Some(key) = m.get(&self.name).cloned() else {
             return;
         };
-        let mut back = self.back.lock().unwrap();
-        for (n, s) in m.iter_mut().filter(|(n, _)| **n != self.name) {
-            let SecretState::Ready(v) = &*s else {
+        for (n, s) in m.iter_mut() {
+            let Some(value) = s.value().cloned() else {
                 continue;
             };
-            let to = match &key {
-                SecretState::Ready(k) => holds(v, k).then(|| SecretState::Failed(IS_IT.into())),
-                SecretState::Resolving => self.alike.contains(n).then_some(SecretState::Resolving),
-                SecretState::Failed(_) => {
-                    (self.alike.contains(n)).then(|| SecretState::Failed(NOT_TOLD.into()))
-                }
+            let why = match (n == &self.name, key.value(), &key) {
+                (true, ..) => Some(Some(OWN)),
+                (_, Some(k), _) => holds(&value, k).then_some(Some(IS_IT)),
+                _ if !self.alike.contains(n) => None,
+                (.., SecretState::Failed(_)) => Some(Some(NOT_TOLD)),
+                _ => Some(None),
             };
-            if let Some(to) = to {
-                back.insert(n.clone(), v.clone());
-                *s = to;
-            }
+            *s = match why {
+                Some(why) => SecretState::Withheld { value, why },
+                None => SecretState::Ready(value),
+            };
         }
     }
 
@@ -69,11 +61,11 @@ impl Apart {
         m: &BTreeMap<String, SecretState>,
         v: &Secret,
     ) -> Option<&'static str> {
-        match m.get(&self.name)? {
-            SecretState::Ready(k) => holds(v, k).then_some(
+        match m.get(&self.name)?.value() {
+            Some(k) => holds(v, k).then_some(
                 "this item holds the key Theseus contributes with, which is handed to nothing else",
             ),
-            _ => Some(
+            None => Some(
                 "the key Theseus contributes with has not been read, so nobody can say whether this item holds it: \
                  ask again once it has (`theseus health` says how the secrets are)",
             ),
@@ -131,7 +123,10 @@ mod tests {
         match b.states().get(n) {
             Some(SecretState::Ready(v)) => v.expose().to_string(),
             Some(SecretState::Failed(e)) => e.clone(),
-            Some(SecretState::Resolving) => "resolving".into(),
+            Some(SecretState::Resolving | SecretState::Withheld { why: None, .. }) => {
+                "resolving".into()
+            }
+            Some(SecretState::Withheld { why: Some(e), .. }) => e.to_string(),
             None => "none".into(),
         }
     }
@@ -151,12 +146,19 @@ mod tests {
         );
         assert_eq!(
             (says(&b, "ours"), says(&b, "other")),
-            (KEY.into(), "another-2".into())
+            (OWN.into(), "another-2".into())
         );
         assert_eq!(
             (says(&b, "alias"), says(&b, "note")),
             (IS_IT.into(), IS_IT.into())
         );
+        // By its own name it is Theseus's to use, and no reader's.
+        assert_eq!(b.own_key_now().unwrap().expose(), KEY);
+        assert!(b.get("ours").is_none() && b.get("alias").is_none());
+        // Withheld is not forgotten: every value read is masked in what leaves.
+        let mask = crate::scrub::Scrubber::from_board(b.clone());
+        let (out, n) = mask.scrub(&format!("ours {KEY}, other another-2"));
+        assert!(n == 2 && !out.contains(KEY), "{out}");
         // A value held for one run is judged the same, and so is every later change.
         b.hold("vault-use:1", Secret::new(note));
         assert_eq!(says(&b, "vault-use:1"), IS_IT);
@@ -180,6 +182,8 @@ mod tests {
             &[("ours", Err("timed out")), ("note", Err("timed out"))],
         );
         assert_eq!(says(&b, "alias"), NOT_TOLD);
+        let mask = crate::scrub::Scrubber::from_board(b.clone());
+        assert_eq!(mask.scrub(KEY).1, 1, "a value that waits is masked too");
         assert!(b.apart_refuses(&Secret::new("x".into())).is_some());
         round(&b, &[("ours", Ok(KEY))]);
         assert_eq!(says(&b, "alias"), IS_IT);

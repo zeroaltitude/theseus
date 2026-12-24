@@ -34,7 +34,7 @@ use crate::config::self_improve::SelfInstall;
 use crate::fact::rsi_contribute::SelfContributed;
 use crate::rpc::Core;
 use crate::rsi::tree::{self, Verdict};
-use crate::secrets::{Secret, Waited};
+use crate::secrets::Secret;
 
 pub mod book;
 pub mod card;
@@ -120,9 +120,9 @@ impl Core {
     /// GitHub with the person's key, and the account it is; or why not, in words that hold nothing of the key.
     async fn contribute_key(&self) -> Result<Signed, String> {
         let c = &self.cfg.contribute;
-        let key = match self.secrets.wait(c.key(), KEY_WAIT).await {
-            Waited::Ready(k) => k,
-            _ => {
+        let key = match self.secrets.own_key(KEY_WAIT).await {
+            Some(k) => k,
+            None => {
                 return Err(format!(
                     "the GitHub key ([secrets] {}) is not there: run `theseus self setup`",
                     c.key()

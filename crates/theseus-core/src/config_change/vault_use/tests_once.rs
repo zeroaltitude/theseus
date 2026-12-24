@@ -707,11 +707,12 @@ async fn the_key_theseus_contributes_with_is_not_made_ready_for_a_run() {
         });
         let board = &o.r.core.secrets;
         board.keep_apart(crate::config::contribute::KEY, Default::default());
-        board.pending(crate::config::contribute::KEY);
-        if let Some(v) = held_as {
-            let v = crate::secrets::Secret::new(v.into());
-            board.hold(crate::config::contribute::KEY, v);
-        }
+        let v = held_as.map(|v| crate::secrets::Secret::new(v.into()));
+        let v = v.ok_or_else(|| "timed out".to_string());
+        board.publish(
+            [(crate::config::contribute::KEY.to_string(), v)].into(),
+            "test",
+        );
         let sid = o.r.session();
         o.r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
             .await;
