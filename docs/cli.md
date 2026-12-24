@@ -302,6 +302,10 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   Your own tasks: `project inbox` lists those in no project; `project task add "Buy salt"` writes one down there (`--to
   PROJECT`, `--due fri`); `project task done|wont-do|reopen|edit|move ID` and `project edit ID` change them. Each says what it
   did and prints `project undo ID`, which takes it back. `project changed` lists what Theseus changed since you looked.
+  Whose move it is: `project task do ID` has Theseus do it (`--budget 5`, `--say "the key is under the mat"`; it shows
+  first what the run is told), `project task mine ID` keeps it for you, and `pause` and `resume` hold it and let it go.
+  `project task add` takes `--mine` or `--theseus`; with neither you are asked whose it is. A date starts Theseus's and
+  reminds you of yours. `theseus tasks` says of each how it stands.
   `project new --review "mon 08:00"` adds a weekly review, which costs, so its price is asked first; without it there is
   none.
   `project item add PROJECT TITLE`, `project item close ITEM` and `project item list PROJECT [--all]` keep a project's

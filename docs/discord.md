@@ -85,6 +85,7 @@ These the core judges as the owner's, from a private place.
 | `/project show\|attach\|detach` | In your direct messages: which project this conversation (or another you pick) files its work under, and changing it. Future work only |
 | `/project inbox` | In your direct messages: your tasks that are in no project, a menu to mark several won't do, and what Theseus changed since you looked |
 | `/project task add\|done\|wont-do\|reopen\|edit\|move` | In your direct messages: your tasks, by a line, a pick or a form. Each answer says what it did, with an Undo button |
+| `/project task do\|mine\|pause\|resume` | In your direct messages: whose move it is. `do` has Theseus do it: a card shows what the run is told and its budget, and Start begins it. `mine` keeps it for you (with a date you are reminded). `pause` holds it until `resume` |
 | `/project new\|edit\|close` | In your direct messages: make a project (it costs nothing), change its words or date, end it. A close shows first what ends, and asks where the open tasks go |
 | `/project item add\|close\|list` | A project's own list of items: add one, close one, or list the open ones |
 | `/orders` | Your standing orders, preferences and facts, kept in every prompt of their scope, with Revoke |
