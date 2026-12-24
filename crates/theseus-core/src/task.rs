@@ -307,8 +307,8 @@ impl Tool for TaskCreate {
          piece really is the whole work.\n\n\
          Every task is a record in the task graph, which you see each turn. Without `brief`, \
          the call writes a task down (`title`, `owner`, `due`, `acceptance`, `parent`, `deps`; no \
-         arrangement): what the person has to do, or wants done apart. Never just say \"noted\". \
-         Edit with task_update, task_split, and task_close.\n\n\
+         arrangement): what the person has to do, or wants done apart. \
+         Edit with task_update, task_split, task_close.\n\n\
          To check a task's work independently, start a check: `check_of` names a task this \
          conversation started that has reported. The check reads its brief, that task's \
          objective and acceptance pieces, and its report as a claim, and nothing else of its \
