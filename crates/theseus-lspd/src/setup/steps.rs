@@ -108,9 +108,13 @@ pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, unit: &Unit, theseus_run
     let at = &here.places;
     let mut steps = servers(here, &p.servers);
     let folders: Vec<String> = p.folders.iter().map(|f| here.short(f)).collect();
+    let has: Vec<&str> = (p.servers.iter().filter(|s| s.at.is_some()))
+        .map(|s| s.language)
+        .collect();
     let settings = format!(
-        "{}: servers for the projects in {}, {} at most for all together",
+        "{}: servers for {} in the projects in {}, {} at most for all together",
         here.short(&at.hub_file()),
+        has.join(", "),
         folders.join(", "),
         gb(here.machine.memory().budget)
     );

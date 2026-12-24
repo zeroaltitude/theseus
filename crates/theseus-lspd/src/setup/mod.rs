@@ -299,6 +299,8 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
             println!("Nothing was written.");
             return Ok(0);
         }
+    } else {
+        say_changes(here, &plan, before.as_deref());
     }
     leave_out_old_node(here, &mut plan)?;
     write(here, &manager, &plan).await?;
@@ -627,12 +629,18 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
         "{lead}{:<52} what this wrote, so that it changes and removes only that",
         m.short(&p.sums())
     );
-    if let (Some(old), Some(new)) = (before, plan.writes(&p.hub_file())) {
-        println!("  Changed in {}:", m.short(&p.hub_file()));
-        print!("{}", changes(old, &String::from_utf8_lossy(&new.bytes)));
-    }
+    say_changes(here, plan, before);
     for n in &plan.notes {
         println!("  {n}");
+    }
+}
+
+/// What changes in the settings that are there already.
+fn say_changes(here: &Here, plan: &Plan, before: Option<&str>) {
+    let file = here.places.hub_file();
+    if let (Some(old), Some(new)) = (before, plan.writes(&file)) {
+        println!("  Changed in {}:", here.short(&file));
+        print!("{}", changes(old, &String::from_utf8_lossy(&new.bytes)));
     }
 }
 
