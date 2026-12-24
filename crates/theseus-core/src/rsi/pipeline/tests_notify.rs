@@ -500,6 +500,7 @@ async fn a_conflicted_head_is_in_no_queue_and_no_join_is_due() {
             reasons: vec![],
             cost_usd: 0.5,
             public: None,
+            tests: vec![],
         });
     r.core
         .rec(None)
@@ -538,6 +539,7 @@ async fn a_head_with_only_a_legacy_accept_waits_to_be_reviewed_again() {
         reasons: vec![],
         cost_usd: 0.5,
         public: None,
+        tests: vec![],
     };
     r.core.rec(None).record(&accept(""));
     let t = r.tick().await;

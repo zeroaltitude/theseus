@@ -85,7 +85,7 @@ async fn an_audit_labels_a_seeded_sample_once() {
         "{body}"
     );
     assert!(
-        body.contains("True when: The final message announces"),
+        body.contains("True when: The message says that the assistant itself"),
         "{body}"
     );
     let labels = rows(c, "judge:loop", LedgerKind::JudgeLabel);
