@@ -449,8 +449,8 @@ fn taken_out(branch: &str, merge: &str) -> String {
             crate::owner_note::change_called(branch)
         ),
         "You asked for it to be taken out",
-        "What runs now is the shared Theseus with the fixes you still use, tested and installed. If the project took this \
-         one, it is in there as theirs.",
+        "What runs now is the shared Theseus with the fixes you still use, tested and installed. The shared one may have this \
+         fix too, if the project took it.",
     );
     let build = format!(
         "no copy of branch {branch} in {}",
