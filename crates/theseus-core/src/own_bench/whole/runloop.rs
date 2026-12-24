@@ -310,11 +310,7 @@ impl Core {
                 self.call_model(provider, &request, target, Some(allowed), &mut one),
             )
             .await;
-            // This replay's own limit, not the day's: it stops alone, and says so (D18).
-            let its_own = left.is_none_or(|l| room < l.saturating_sub(total));
-            if let Some(cap) = cap_of(&called).filter(|_| its_own) {
-                self.replay_stopped(p, (usd_cap, total, cap.need));
-            }
+            self.replay_stopped(p, cap_of(&called), (usd_cap, total, left));
             let (resp, cost) = match called {
                 Err(_) => {
                     capped = Some("seconds".into());
@@ -333,11 +329,8 @@ impl Core {
             loops += 1;
             total += cost;
             let said = said_of_response(&resp, cost);
-            replay.model = said.model.clone();
-            replay.input_tokens += said.input_tokens;
-            replay.output_tokens += said.output_tokens;
-            replay.tool_calls.extend(said.tool_calls.clone());
-            final_text = said.text;
+            final_text = said.text.clone();
+            add(&mut replay, said);
             let uses: Vec<&Value> = resp
                 .content
                 .iter()
@@ -378,6 +371,14 @@ impl Core {
     }
 }
 
+/// One loop's answer added to the replay's: its model, its tokens and its calls.
+fn add(replay: &mut Said, one: Said) {
+    replay.model = one.model;
+    replay.input_tokens += one.input_tokens;
+    replay.output_tokens += one.output_tokens;
+    replay.tool_calls.extend(one.tool_calls);
+}
+
 /// The limit a call was not made under, if that is why it was not.
 fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
     match called {
@@ -387,8 +388,20 @@ fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
 }
 
 impl Core {
-    /// The owner is told that one replay stopped at what a replay may cost: `(limit, spent, needed)`, in micros.
-    fn replay_stopped(&self, p: &TurnReplayParams, (limit, spent, need): (u64, u64, u64)) {
+    /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone. The
+    /// day's stop is the sampler's to tell. `(limit, spent, left)` in micros, `left` what the day had when it began.
+    fn replay_stopped(
+        &self,
+        p: &TurnReplayParams,
+        cap: Option<CapReached>,
+        (limit, spent, left): (u64, u64, Option<u64>),
+    ) {
+        let its_own = |_: &CapReached| {
+            left.is_none_or(|l| limit.saturating_sub(spent) < l.saturating_sub(spent))
+        };
+        let Some(CapReached { need, .. }) = cap.filter(its_own) else {
+            return;
+        };
         let usd = theseus_kernel::micros_to_usd;
         let what = format!(
             "{} of its {} is spent; the next step {}.",
