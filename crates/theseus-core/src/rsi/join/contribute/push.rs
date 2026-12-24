@@ -226,7 +226,7 @@ fn read(c: Command) -> Result<(bool, String, String)> {
 const LIMIT: Duration = Duration::from_secs(180);
 
 /// `c` to its end, or, past [`LIMIT`], killed with every helper it started: a peer that stops answering holds no pass.
-fn within(mut c: Command) -> Result<std::process::Output> {
+pub(in crate::rsi::join) fn within(mut c: Command) -> Result<std::process::Output> {
     c.process_group(0);
     let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
         .context("git could not start")?;

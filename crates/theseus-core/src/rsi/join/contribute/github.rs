@@ -91,6 +91,8 @@ pub struct Pull {
     pub base: String,
     /// Where it comes from: `owner:branch`.
     pub from: String,
+    /// When it was closed, as GitHub tells it: each closing is another.
+    pub closed: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
 }
@@ -334,6 +336,7 @@ fn pull_of(v: &Value) -> Option<Pull> {
         head: text(&v["head"]["sha"])?,
         base: text(&v["base"]["ref"])?,
         from: text(&v["head"]["label"])?,
+        closed: text(&v["closed_at"]).unwrap_or_default(),
         merged: match merged {
             true => Some(text(&v["merge_commit_sha"])?),
             false => None,

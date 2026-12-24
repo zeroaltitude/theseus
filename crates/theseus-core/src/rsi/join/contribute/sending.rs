@@ -107,19 +107,27 @@ pub fn root_main(p: &Place, url: &str) -> Result<String> {
         .with_context(|| format!("the shared Theseus could not be read at {url}"))
 }
 
-/// It holds what cannot be read before it is sent.
-#[derive(Debug)]
-pub struct NotText;
+/// Why a change cannot be sent as it is, whenever it is looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    /// It holds what cannot be read before it is sent.
+    NotText,
+    /// What it changed it changed back.
+    Empty,
+}
 
-impl std::fmt::Display for NotText {
+impl std::fmt::Display for Unfit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(
-            "it holds a file that is not plain text, which cannot be read before it is sent",
-        )
+        f.write_str(match self {
+            Self::NotText => {
+                "it holds a file that is not plain text, which cannot be read before it is sent"
+            }
+            Self::Empty => "it changes no file: there is nothing to send",
+        })
     }
 }
 
-impl std::error::Error for NotText {}
+impl std::error::Error for Unfit {}
 
 /// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.
 fn exact(p: &Place, args: &[&str]) -> Result<String> {
@@ -127,7 +135,7 @@ fn exact(p: &Place, args: &[&str]) -> Result<String> {
     if !o.status.success() {
         bail!("git {} failed", args.first().unwrap_or(&""));
     }
-    String::from_utf8(o.stdout).map_err(|_| NotText.into())
+    String::from_utf8(o.stdout).map_err(|_| Unfit::NotText.into())
 }
 
 /// Who `s` is by and when, as anybody will read it.
@@ -172,7 +180,7 @@ pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
     )?;
     let files = names.lines().filter(|l| !l.trim().is_empty()).count();
     if files == 0 {
-        bail!("the change changes no file");
+        return Err(Unfit::Empty.into());
     }
     let stat = p.git_ok(
         &p.repo,
@@ -310,7 +318,7 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
         ],
     )?;
     if numstat.lines().any(|l| l.starts_with("-\t-\t")) {
-        return Err(NotText.into());
+        return Err(Unfit::NotText.into());
     }
     let paths = exact(
         p,

@@ -59,6 +59,8 @@ pub enum Done {
 enum Undo {
     /// Main holds it: the merge that was about to be pushed when Theseus stopped.
     There(Tried),
+    /// A hand merged its pull request, as this commit.
+    Hand(String),
     /// The commit that takes the merge back.
     Commit(Sending),
 }
@@ -138,7 +140,8 @@ impl Core {
             tracing::warn!(error = %format!("{e:#}"), "self-revert: the join lock was not released");
         }
         let done = done?;
-        if let Done::Reverted(r) = &done {
+        let due = |u: &Undoing| u.merge == j.merge && u.installs;
+        if let (Done::Reverted(r), true) = (&done, self.contribute_undoing()?.iter().any(due)) {
             self.undo_installed(seams, j, r, cause).await?;
         }
         Ok(done)
@@ -210,6 +213,13 @@ impl Core {
                     let secs = t.numbers["gate_secs"].as_u64().unwrap_or(0);
                     self.revert_recorded(j, cause, &t.commit, &secs.to_string())?;
                     return Ok(Done::Reverted(t.commit));
+                }
+                // Taken back all the same: nothing is said of a gate, and nothing is installed that none judged.
+                Ok(Undo::Hand(m)) => {
+                    put.c.here = Step::Done;
+                    Book::update(&self.store, |b| b.pass(&put.c))?;
+                    self.revert_recorded(j, cause, &m, "0")?;
+                    return Ok(Done::Reverted(m));
                 }
                 Ok(Undo::Commit(s)) => {
                     if let Some(done) = self.undo_up(place, j, &mut put, s).await? {
@@ -318,7 +328,8 @@ impl Core {
         Book::update(&self.store, |b| b.pass(&put.c))?;
         let known = put.c.pull.as_ref().map(|p| p.number);
         let what = (&put.s, put.s.text.as_str());
-        let up = offer::put_up(&put.l, &put.w, place, what, (known, put.c.again)).await?;
+        let up =
+            offer::put_up(&put.l, &put.w, place, what, (known, put.c.again.as_deref())).await?;
         let why = match up {
             Up::There(p) => {
                 let root = put.l.root.clone().unwrap_or_default();
@@ -727,6 +738,13 @@ fn undo_of(
             return Ok(Ok(Undo::There(t.clone())));
         }
     }
+    let up = put.c.agreed.as_ref().filter(|a| a.still(&put.l, &put.w.by));
+    if let Some(m) = put.c.by_hand().filter(|_| up.is_some()) {
+        return match git::known(p, &m)? && git::holds(p, &base, &m)? {
+            true => Ok(Ok(Undo::Hand(m))),
+            false => bail!("GitHub says it was merged as {m}, which main does not hold yet"),
+        };
+    }
     // A revert whose row was never written must not be made again: its message names the join it undoes.
     let undone = p.git_ok(
         &p.repo,
@@ -748,21 +766,10 @@ fn undo_of(
         )));
     }
     // The one that is up, where it is up: what it stands on is part of what is sent, so main holds that, or it is made anew.
-    let up = put.c.agreed.as_ref().filter(|a| a.still(&put.l, &put.w.by));
     let stands = |s: &Sending| -> Result<bool> {
         Ok(git::known(p, &s.base)? && git::holds(p, &base, &s.base)?)
     };
     if let Some(Ask::Send { sending: s, .. }) = up {
-        if let Some(m) = put.c.by_hand() {
-            if git::known(p, &m)? && git::holds(p, &base, &m)? {
-                return Ok(Ok(Undo::There(Tried {
-                    commit: m,
-                    gate: "not known here: it was merged by hand".into(),
-                    numbers: Value::Null,
-                })));
-            }
-            bail!("GitHub says it was merged as {m}, which main does not hold yet");
-        }
         if git::known(p, &s.commit)? && stands(s)? && git::dry_run(p, &base, &s.commit)?.is_ok() {
             return Ok(Ok(Undo::Commit(s.clone())));
         }

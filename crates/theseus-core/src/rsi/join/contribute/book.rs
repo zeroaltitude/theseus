@@ -49,6 +49,9 @@ pub struct Opened {
     pub number: u64,
     pub url: String,
     pub state: PullState,
+    /// Which closing `state` is of.
+    #[serde(default)]
+    pub closed: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,9 +99,9 @@ pub struct Change {
     /// It takes a merge back: whose word that was (`rsi::revert`).
     #[serde(default)]
     pub undo: Option<crate::rsi::revert::Cause>,
-    /// Its pull request was closed and is to be opened again.
+    /// The closing of its pull request that his retry was about: that one is opened again, and no later one.
     #[serde(default)]
-    pub again: bool,
+    pub again: Option<String>,
     /// Nothing of it is left on GitHub but its pull request: that was told how it ended, and its branch is gone.
     #[serde(default)]
     pub gone: bool,
@@ -133,11 +136,17 @@ impl Change {
         };
         // Closed, and that is written: only his own retry comes back to it, and then it is opened again, however often
         // that is cut off.
-        self.again |= self.gone && matches!(&self.pull, Some(p) if p.state == PullState::Declined);
+        let closed = self
+            .pull
+            .as_ref()
+            .filter(|p| p.state == PullState::Declined);
+        if let Some(p) = closed.filter(|_| self.gone) {
+            self.again = Some(p.closed.clone());
+        }
         if self.agreed.as_ref().and_then(is) != is(&ask) {
             self.pull = None;
             self.merge = None;
-            self.again = false;
+            self.again = None;
         }
         self.agreed = Some(ask);
         self.send = Step::Agreed;
@@ -149,7 +158,7 @@ impl Change {
         self.pull = p;
         self.send = Step::Done;
         self.waits = None;
-        self.again = false;
+        self.again = None;
     }
 
     /// The commit GitHub merged its pull request as, by a hand's press.

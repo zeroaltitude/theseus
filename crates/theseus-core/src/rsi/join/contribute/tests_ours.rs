@@ -585,6 +585,88 @@ async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
     );
 }
 
+/// GitHub opens it again at his retry, and the answer is lost; before Theseus asks again he closes it. That closing is
+/// another than the one he lifted, and stands.
+#[tokio::test]
+async fn a_lost_answer_does_not_open_what_he_closed_since() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    p.hub.st().pulls[0]["closed_at"] = json!("the first time");
+    p.pass().await;
+    retry(&p.r, &id, &owner(), None).unwrap();
+    p.hub.st().lose_patch = true;
+    assert_eq!(
+        p.pass().await.parked.len(),
+        1,
+        "it is not known how it went"
+    );
+    assert_eq!(p.pull()["state"], "open", "it was opened");
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    p.hub.st().pulls[0]["closed_at"] = json!("the second time");
+    let main = p.r.upstream_main();
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
+    assert_eq!(p.pull()["state"], "closed");
+}
+
+/// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.
+#[tokio::test]
+async fn a_change_of_nothing_goes_back_and_holds_no_other_up() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    // Two commits on its branch, the second taking the first back.
+    p.r.seed(&id, &[("README.md", "another word\n")], SONNET);
+    let repo = p.r.f.place.repo.clone();
+    let branch = format!("self/20261014-{id}");
+    let tree = git(&repo, &["rev-parse", "origin/main^{tree}"]);
+    let empty = git(
+        &repo,
+        &["commit-tree", &tree, "-p", &branch, "-m", "self: back"],
+    );
+    git(
+        &repo,
+        &["update-ref", &format!("refs/heads/{branch}"), &empty],
+    );
+    let last = p.r.rows("self.branch.built").pop().unwrap();
+    p.r.core
+        .rec(None)
+        .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            item: &id,
+            issue: "theseus-sail1",
+            branch: &branch,
+            head: Some(&empty),
+            gate: "green",
+            report: last["report"].as_str(),
+            cost_usd: 0.5,
+            stopped_at: None,
+            why: "Trim the sails before the wind.",
+            numbers: Value::Null,
+        });
+    p.r.seed(
+        "coil-the-ropes",
+        &[
+            ("coil.txt", "coiled\n"),
+            ("tests/coil.sh", "test -f coil.txt\n"),
+        ],
+        SONNET,
+    );
+    for _ in 0..3 {
+        p.pass().await;
+    }
+    let of_empty = |v: &Value| v["head"] == empty.as_str();
+    let verdicts = p.r.rows("self.review.verdict");
+    let said: Vec<&Value> = verdicts.iter().filter(|v| of_empty(v)).collect();
+    assert_eq!(said.len(), 1, "{verdicts:?}");
+    let reviewed = verdicts
+        .iter()
+        .any(|v| v["branch"] == "self/20261014-coil-the-ropes");
+    assert!(reviewed, "the next one is not held up: {verdicts:?}");
+}
+
 /// The clone's address names another repository after his yes, with a pull request of its own under the same number: that
 /// one is not touched, nothing goes there without a new yes, and he is told what was left where it was.
 #[tokio::test]
@@ -889,6 +971,68 @@ async fn a_revert_goes_the_same_road_and_waits_for_github() {
         .await
         .unwrap();
     assert!(!again.changed && again.revert == now);
+}
+
+/// He merges the undo's pull request himself while its gate runs, squashed: it is taken back, once. Nothing is claimed of a
+/// gate on it, and nothing is installed that none judged.
+#[tokio::test]
+async fn an_undo_merged_by_hand_is_done_and_claims_nothing() {
+    let p = own(|c| c.self_improve.install = SelfInstall::Auto).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let (hub, repo) = (p.hub.state.clone(), p.r.f.place.repo.clone());
+    let (up, once) = (
+        p.r.f.upstream.to_str().unwrap().to_string(),
+        AtomicBool::new(false),
+    );
+    let seams = crate::rsi::revert::Seams {
+        on_phase: Some(Arc::new(move |phase: &str| {
+            if phase != "push" || once.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let sha = hub.lock().unwrap().pulls[1]["head"]["sha"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let tree = git(&repo, &["rev-parse", &format!("{sha}^{{tree}}")]);
+            let squashed = git(
+                &repo,
+                &["commit-tree", &tree, "-p", "origin/main", "-m", "back"],
+            );
+            git(
+                &repo,
+                &["push", "-q", &up, &format!("{squashed}:refs/heads/main")],
+            );
+            let mut st = hub.lock().unwrap();
+            st.pulls[1]["state"] = json!("closed");
+            st.pulls[1]["merged"] = json!(true);
+            st.pulls[1]["merge_commit_sha"] = json!(squashed);
+        })),
+        ..undo_seams(&p)
+    };
+    let what = SelfRevertParams {
+        merge,
+        ..Default::default()
+    };
+    let _ = std::fs::remove_dir_all(p.r.f.place.targets());
+    let done = p.r.core.self_revert(&what, &owner(), &seams).await.unwrap();
+    assert_eq!(
+        done.revert,
+        p.r.upstream_main(),
+        "his commit, and no other after it"
+    );
+    assert!(!p.main_has("fix.txt"));
+    let built = std::fs::read_dir(p.r.f.place.targets()).map_or(0, |d| {
+        d.flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("install-"))
+            .count()
+    });
+    assert_eq!(built, 0, "nothing is installed");
+    let text = p.hub.st().pulls[1]["body"].as_str().unwrap().to_string();
+    assert!(!text.contains("gate accepted"), "{text}");
+    assert_eq!(p.heads(), "main");
 }
 
 /// An undo that was refused is his: its pull request is closed. His word again lifts that for good, opens the same one again,

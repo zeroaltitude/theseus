@@ -457,7 +457,14 @@ pub fn push_main(
         to,
         &spec,
     ];
-    let o = p.git(&t.dir, &args)?;
+    // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
+    // daemon's, never a watched run's (issue 99).
+    let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
+    let o = super::contribute::push::within(p.git_command(&t.dir, &args)?);
+    if let Some(own) = own {
+        own.done(o.as_ref().is_ok_and(|o| o.status.success()));
+    }
+    let o = o?;
     if o.status.success() {
         return Ok(Pushed::Done);
     }
@@ -477,6 +484,11 @@ pub fn push_main(
     }
     if now != base {
         return Ok(Pushed::Moved(now));
+    }
+    if o.status.code().is_none() {
+        return Ok(Pushed::Unknown(
+            "main did not take the merge in time, and is as it was".into(),
+        ));
     }
     bail!(
         "git refused the push of main: {}{}",

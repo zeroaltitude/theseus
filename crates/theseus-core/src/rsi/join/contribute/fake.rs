@@ -24,6 +24,8 @@ pub struct State {
     pub asked: Vec<String>,
     /// Repositories the key may write to beside its account's own.
     pub writes: Vec<String>,
+    /// The next change of a pull request is made, and its answer is lost.
+    pub lose_patch: bool,
     /// Pull requests may not be opened with this key.
     pub no_pulls: bool,
     /// It answers nothing: each connection is closed.
@@ -50,6 +52,7 @@ impl Fake {
             issues: vec![],
             asked: vec![],
             writes: vec![],
+            lose_patch: false,
             no_pulls: false,
             down: false,
         }));
@@ -66,7 +69,11 @@ impl Fake {
                         if st.down {
                             return;
                         }
-                        st.answer(&line, &auth, &body)
+                        let answer = st.answer(&line, &auth, &body);
+                        if line.starts_with("PATCH") && std::mem::take(&mut st.lose_patch) {
+                            return;
+                        }
+                        answer
                     };
                     let out = out.to_string();
                     let head = format!(
@@ -172,6 +179,9 @@ impl State {
         let opens = sent["state"] == "open" && p["state"] != "open";
         if opens && (p["merged"] == true || there.as_deref() != p["head"]["sha"].as_str()) {
             return (422, String::new(), json!({"message": "Validation Failed"}));
+        }
+        if sent["state"] == "closed" && p["state"] == "open" {
+            self.pulls[i]["closed_at"] = json!(format!("the {}th request", self.asked.len()));
         }
         for k in ["state", "body", "title"] {
             if sent[k].is_string() {
