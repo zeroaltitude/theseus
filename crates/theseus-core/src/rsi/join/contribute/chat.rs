@@ -144,6 +144,7 @@ impl Core {
             };
             let said = core.tools.scrubber.scrub(said.trim()).0;
             let cut = said.len().saturating_sub(TAIL);
+            // plain cut: the end of a text that is scrubbed already
             let from = (cut..=said.len())
                 .find(|i| said.is_char_boundary(*i))
                 .unwrap_or(0);

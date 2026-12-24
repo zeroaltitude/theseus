@@ -47,10 +47,12 @@ fn words(m: &Meta) -> (String, String) {
         cause = m.cause,
         source = m.source,
         n = m.count,
+        // plain cut: a date's day
         day = day.get(..10).unwrap_or(&day),
         person = yes(m.person),
         failed = yes(m.task_failed),
         version = crate::VERSION,
+        // plain cut: a commit's first digits
         at = commit.get(..8).map(|c| format!(" ({c})")).unwrap_or_default(),
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,

@@ -598,7 +598,7 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
     /// fewer has read less than it did. (19 until the cut removed compaction's
     /// `context.compacted` row, issue 44; 18 until the sealed holdout sets'
     /// `self.sealed.scored` went with them, issue 124.)
-    const FOUND: usize = 17;
+    const FOUND: usize = 18;
     const NOT_SPEND_KINDS: &[(&str, &str)] = &[
         ("provider.call", "its call is an action row, counted as action.succeeded"),
         ("provider.cut", "its call is an action row, counted as action.failed"),
@@ -611,6 +611,7 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
         ("turn.replayed", "a replay's own budget, [route_bench] replay_day_usd (undecided: not read to the ceiling)"),
         ("self.review.verdict", "a self session's model calls are its own action rows (undecided)"),
         ("self.joined", "a self session's model calls are its own action rows (undecided)"),
+        ("self.contributed", "a self session's model calls are its own action rows (undecided)"),
         ("self.branch.built", "a self session's model calls are its own action rows (undecided)"),
         ("self.exam.counted", "a self session's model calls are its own action rows (undecided)"),
     ];

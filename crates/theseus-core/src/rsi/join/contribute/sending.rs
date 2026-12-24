@@ -116,6 +116,7 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
         .split_once(", ")
         .map(|(_, s)| s.trim().to_string())
         .unwrap_or_default();
+    // plain cut: a commit's first digits
     let text = text_of(title, files, &size, base.get(..12).unwrap_or(&base));
     // The change's own time, in no zone: a clock would make each asking another commit.
     let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", head])?;
@@ -148,6 +149,7 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
         )
         .context("the commit made for sending")?;
     Ok(Sending {
+        // plain cut: a commit's first digits
         branch: format!("theseus/{}", commit.get(..8).unwrap_or(&commit)),
         commit,
         base,
