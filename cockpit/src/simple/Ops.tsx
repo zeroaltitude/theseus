@@ -219,8 +219,8 @@ export default function SimpleOps() {
     <Page fill title="Ops" sub="What Theseus is doing right now, what waits for you, and what comes next." level={asked ? 'open' : 'lists'}
       stats={<>
         <Stat n={lines.needs} label={lines.needs === 1 ? 'needs you' : 'need you'} tone={lines.needs > 0 ? 'wait' : undefined} onClick={() => jump('ops-needs')} title="what waits for an answer or a decision of yours, a line each" />
-        <Stat n={lines.flight} label="in flight" tone={lines.flight > 0 ? 'live' : undefined} onClick={() => jump('ops-flight')} title="what works now, a line each; a panel is one" />
-        <Stat n={lines.planned} label="planned" onClick={() => jump('ops-planned')} title="tasks not yet started, scheduled work, and paused work" />
+        <Stat n={lines.flight} label="working" tone={lines.flight > 0 ? 'live' : undefined} onClick={() => jump('ops-flight')} title="what works now, a line each; a panel is one" />
+        <Stat n={lines.planned} label="waiting" onClick={() => jump('ops-planned')} title="tasks that are yours to do, scheduled work, and what is blocked or paused" />
         <Stat n={unseen.n} label="finished" onClick={() => { show(unseen.drawers); jump('ops-drawers') }} title="what finished and you have not looked at yet; it opens the drawers they are in, these first" />
         <Stat n={usd(spend.usd, 2)} label="spent today" tone="money" title="what today's model calls cost, from the ledger" />
       </>}
@@ -242,7 +242,7 @@ export default function SimpleOps() {
             <Panel help="simple.ops.needs" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted('Needs you', lines.needs, lines.needs > 0)}>
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
                 {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} />)}
-                {waiting.map((r) => { const w = waitingFacts(r, now); return <RowButton key={r.id} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" />} title={w.title} sub={`${w.why} · ${w.age}`} /> })}
+                {waiting.map((r) => { const w = waitingFacts(r, now); return <RowButton key={r.id} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
                 {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
@@ -251,7 +251,7 @@ export default function SimpleOps() {
           <Drawers work={work.drawers} open={open} onNow={() => show([])} onFlip={flip} />
           {open.length > 0 ? open.map(drawer) : <>
             <div id="ops-flight" className="shrink-0 scroll-mt-2">
-              <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted('In flight', lines.flight)}>
+              <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted(SHELF_NAME.in_flight, lines.flight)}>
                 <Rows empty={ready ? 'Nothing is running.' : 'Reading the board…'}>
                   {live.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)}
                   {flight.length + work.loose.length > 0 && <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />} />}

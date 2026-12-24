@@ -83,7 +83,9 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))]
   // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
   const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
-  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job'), rows)
+  // A task of his whose run is at work is told by that run, once.
+  const ran = new Set(on('in_flight').filter((r) => r.kind === 'task').map((r) => i.records.find((x) => x.session === r.sessionId)?.parent))
+  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job' && !(r.kind === 'step' && ran.has(r.recordId))), rows)
   // A job of a turn that has ended has no card in flight to be inside, so it is listed on its own.
   const loose = on('in_flight').filter((r) => r.kind === 'job')
   // Planned and not yet started: those whose plan is in flight first (the nodes that come after the running ones in the

@@ -219,7 +219,8 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     // is there to be begun nobody has it, whatever the conversation that wrote it down does now. A run at work under it is.
     const known = plain && !r.proposal && (listed === 'in_flight' || ((listed === 'open' || listed === 'scheduled') && !r.claim))
     const holder = r.state === 'in_progress' && plain ? (known ? r.claim?.session : holderOf(r)) : undefined
-    const by = holder && atWork(holder) ? holder : r.state === 'in_progress' && plain ? under.get(r.id) ?? holder : undefined
+    // A run of Theseus's at work on it is what works, and is listed once.
+    const by = stage?.run && runs.get(stage.run)?.stand === 'working' ? stage.run : holder && atWork(holder) ? holder : r.state === 'in_progress' && plain ? under.get(r.id) ?? holder : undefined
     const left = !known && !!by && !r.proposal && !atWork(by)
     const free = (known ? listed !== 'in_flight' : stage?.unsaid) && !under.has(r.id) ? leftBy(r) : null
     const had = free ? { by: called(free.session) ?? 'a conversation', at: free.at } : undefined

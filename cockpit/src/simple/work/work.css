@@ -114,6 +114,9 @@ html.light .wk-today { color: #8a6407; }
 .wk-row-t > .wk-row-s { font-size: 12px; font-weight: 400; color: var(--color-ink-faint); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .wk-row[data-over] .wk-row-t { color: var(--color-ink-dim); font-weight: 450; }
 .wk-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; white-space: nowrap; }
+/* How a task of his stands is a sentence at times: on its line and its page it takes the lines it needs. */
+:is(.wk-line-f, .wk-state, .wk-row-s) .wk-st { white-space: normal; align-items: start; min-width: 0; }
+:is(.wk-line-f, .wk-state, .wk-row-s) .wk-st > .wk-mark { margin-top: 2px; flex: none; }
 .wk-st .wk-mark { height: auto; }
 .wk-st:is([data-stand="open"], [data-stand="blocked"], [data-stand="stopped"], [data-stand="paused"], [data-stand="done"]) { font-weight: 450; }
 .wk-st-in { margin-right: 8px; vertical-align: top; }
