@@ -699,14 +699,14 @@ pub async fn tools(conn: &mut Conn, json: bool, verbose: bool) -> Result<()> {
 /// apply of exactly that plan, bound to its digest.
 pub async fn aws(conn: &mut Conn, json: bool, cmd: AwsCmd) -> Result<()> {
     use std::io::IsTerminal;
-    let (account, alert_email, trail_key, apply, plan_only) = match cmd {
+    let (account, alert_email, trail_key, apply, plan) = match cmd {
         AwsCmd::Bootstrap {
             account,
             alert_email,
             trail_key,
             apply,
-            plan_only,
-        } => (account, alert_email, trail_key, apply, plan_only),
+            plan,
+        } => (account, alert_email, trail_key, apply, plan),
         AwsCmd::ConfirmAlerts { token, account } => {
             return confirm_alerts(conn, json, token, account).await
         }
@@ -718,17 +718,37 @@ pub async fn aws(conn: &mut Conn, json: bool, cmd: AwsCmd) -> Result<()> {
         apply,
     };
     let applying = apply.is_some();
-    let v = conn.request(method::AWS_BOOTSTRAP, params(apply)).await?;
-    let r: theseus_protocol::AwsBootstrapResult = if json {
+    let v = match conn.request(method::AWS_BOOTSTRAP, params(apply)).await {
+        Err(e) if plan && needs_account(&e) => {
+            print!(
+                "{}",
+                theseus_protocol::AwsBootstrapResult::no_account().shown(json)
+            );
+            return Ok(());
+        }
+        v => v?,
+    };
+    if json && !plan {
         println!("{}", serde_json::to_string(&v)?);
         return Ok(());
-    } else {
-        serde_json::from_value(v)?
-    };
+    }
+    let r: theseus_protocol::AwsBootstrapResult = serde_json::from_value(v)?;
+    if plan && json {
+        let given = [
+            ("--account", &account),
+            ("--alert-email", &alert_email),
+            ("--trail-key", &trail_key),
+        ];
+        let with: String = (given.iter())
+            .filter_map(|(k, v)| v.as_ref().map(|v| format!(" {k} {v}")))
+            .collect();
+        print!("{}", r.plan(&with).shown(true));
+        return Ok(());
+    }
     for line in render::bootstrap_lines(&r) {
         println!("{line}");
     }
-    if applying || plan_only || !r.changes || !io::stdin().is_terminal() {
+    if applying || plan || !r.changes || !io::stdin().is_terminal() {
         return Ok(());
     }
     print!(
@@ -754,6 +774,12 @@ pub async fn aws(conn: &mut Conn, json: bool, cmd: AwsCmd) -> Result<()> {
         println!("{line}");
     }
     Ok(())
+}
+
+/// Whether the bootstrap was refused for want of an account in the settings.
+fn needs_account(e: &anyhow::Error) -> bool {
+    (e.downcast_ref::<CallError>())
+        .is_some_and(|c| c.data["needs"] == theseus_protocol::NEEDS_ACCOUNT)
 }
 
 /// `theseus aws confirm-alerts` (theseus-9p40): the token from SNS's

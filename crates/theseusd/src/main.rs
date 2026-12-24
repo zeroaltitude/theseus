@@ -290,7 +290,7 @@ fn run() -> Result<()> {
     match &cli.cmd {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
-        Some(Cmd::Init(args)) => init::main(args),
+        Some(Cmd::Init(args)) => init::main(args, &cli.named()),
         Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
@@ -752,6 +752,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     }
     // An install of a joined change into the root-owned program directory (issue 22): this start is the build it
     // named, and confirms itself once healthy, or it is the build before and says the install went back.
+    core.bring_own_broker();
     core.root_install_after_serving(socket_path.clone());
     // The look at the vault's names is the daemon's: its own reader, its own token (issue 26).
     core.tools.look.set_vault(op.clone());
@@ -946,15 +947,18 @@ fn exit(core: &Core) -> Exit {
 }
 
 /// Where `theseus lsp setup` set the language servers up, their program is brought up to this build's (issue 161): `theseus-lspd
-/// update`, beside this program, which asks nothing, stops nothing, and replaces only what the setup wrote. An install that is no
-/// script's (a self install) has no other moment for it.
+/// update`, beside this program or in `~/.local/bin`, which asks nothing, stops nothing, and replaces only what the setup wrote.
+/// An install that is no script's (a self install) has no other moment for it.
 fn language_servers_program(state: &Path) {
     use theseus_core::lsp::own;
+    use theseus_core::rsi::join::install::BROKER;
     use theseus_kernel::children;
-    let Some(program) = std::env::current_exe()
-        .ok()
-        .map(|p| p.with_file_name("theseus-lspd"))
-        .filter(|p| p.is_file() && own::dir(state).join(own::SUMS).is_file())
+    let beside = std::env::current_exe().map(|p| p.with_file_name(BROKER));
+    let placed = theseus_core::config::expand_home("~/.local/bin").join(BROKER);
+    let mut programs = beside.into_iter().chain([placed]);
+    let Some(program) = programs
+        .find(|p| p.is_file())
+        .filter(|_| own::dir(state).join(own::SUMS).is_file())
     else {
         return;
     };

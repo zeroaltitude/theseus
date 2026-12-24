@@ -1435,6 +1435,32 @@ async fn the_budgets_line_reads_in_cents() {
 
 // ------------------------------------------------------------------ the bootstrap
 
+/// As every setup's plan (issue 168): the stacks are the person's own to make, by the command that applies this very plan.
+fn the_stacks_are_the_persons_own(r: &theseus_protocol::AwsBootstrapResult) {
+    let theirs = r.plan(" --alert-email alerts@example.com");
+    assert_eq!(theirs.id, r.digest);
+    assert!(
+        !theirs.has_to_do(),
+        "nothing of an account is an agent's to do"
+    );
+    assert_eq!(
+        theirs.steps[1].run.as_deref(),
+        Some(
+            format!(
+                "theseus aws bootstrap --apply {} --alert-email alerts@example.com",
+                r.digest
+            )
+            .as_str()
+        )
+    );
+    assert!(
+        theirs.steps[1]
+            .does
+            .starts_with("create theseus-foundation ("),
+        "{theirs:?}"
+    );
+}
+
 /// The bootstrap against a fake (§5, C2): the plan is read-only (no change
 /// set, nothing written) and makes three stacks, their resources as the
 /// templates make them; the apply makes them in order, the foundation's
@@ -1454,6 +1480,7 @@ async fn the_bootstrap_plans_read_only_applies_once_and_plans_no_diff_after() {
     let plan = bootstrap::plan(&account, &p).await.unwrap();
     let r = bootstrap::result(&account, &plan, false);
     assert!(r.changes && !r.applied);
+    the_stacks_are_the_persons_own(&r);
     let names: Vec<(&str, &str, &str)> = r
         .stacks
         .iter()

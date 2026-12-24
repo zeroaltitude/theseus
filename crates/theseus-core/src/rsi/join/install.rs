@@ -234,6 +234,49 @@ pub fn reap_target(p: &Place, merge: &str) -> bool {
     }
 }
 
+/// The version a `theseus-lspd` says it is; none for any other program, one that does not end included: a start waits for this.
+fn broker_version(program: &Path) -> Option<Vec<u32>> {
+    let mut c = std::process::Command::new("timeout");
+    c.args(["--kill-after=1", "5"])
+        .arg(program)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let out = theseus_kernel::children::spawn(
+        theseus_kernel::children::Kind::Owned,
+        || c.spawn(),
+        |c| Some(c.id()),
+    )
+    .and_then(std::process::Child::wait_with_output)
+    .ok()?;
+    let said = String::from_utf8(out.stdout).ok()?;
+    let version = said.trim().strip_prefix(BROKER)?.trim();
+    version.split('.').map(|n| n.parse().ok()).collect()
+}
+
+/// `built`, the broker of the build that runs, brought to `at` where none is there, or an older one of the person's own; whether
+/// it was. A link, somebody else's file and a program that does not say it is an older broker stay as they are.
+pub(super) fn bring_broker(built: &Path, at: &Path) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    let Some(new) = broker_version(built) else {
+        return Ok(false);
+    };
+    if let Ok(m) = std::fs::symlink_metadata(at) {
+        // SAFETY: geteuid reads this process's own id and cannot fail.
+        let mine = m.is_file() && m.uid() == unsafe { libc::geteuid() };
+        if !mine || broker_version(at).is_none_or(|old| old >= new) {
+            return Ok(false);
+        }
+    }
+    let dir = at.parent().context("the broker's folder")?;
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".{BROKER}.new"));
+    std::fs::copy(built, &tmp).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, at)?;
+    Ok(true)
+}
+
 /// The machine's own: the layout it reads, a tree at the merge, the script, and its unit.
 pub struct Systemd;
 
@@ -420,6 +463,34 @@ impl Core {
         Ok(Some(commit.into()))
     }
 
+    /// The broker this very build was made with, brought to `~/.local/bin`, where `theseus lsp` finds it (issue 161): the root
+    /// helper brings the four programs it knows, so a service that runs from its folder has none beside it. Before anything clears
+    /// the build's tree.
+    pub fn bring_own_broker(&self) {
+        let beside = std::env::current_exe().map(|p| p.with_file_name(BROKER));
+        let (Some(repo), Some(commit), Ok(beside)) =
+            (&self.cfg.self_improve.repo, crate::build().commit, beside)
+        else {
+            return;
+        };
+        let built = target_of(&self.tools.self_pr.place(repo), &commit)
+            .join("release")
+            .join(BROKER);
+        if beside.is_file() || !built.is_file() {
+            return;
+        }
+        let at = crate::config::expand_home("~/.local/bin").join(BROKER);
+        match bring_broker(&built, &at) {
+            Ok(true) => {
+                tracing::info!(at = %at.display(), "the language servers' program is this build's")
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the language servers' program was not brought")
+            }
+        }
+    }
+
     /// Reap the build tree of every install whose `self.installed` row is written: the new
     /// daemon wrote it after the unit copied the binaries in, so nothing reads that tree
     /// again. Run when the daemon serves and as each notice is written, so an install that
@@ -569,6 +640,39 @@ mod tests {
             .map(str::to_string)
             .collect();
         assert_eq!(listed, BINARIES);
+    }
+
+    /// Where the root helper brought its four programs, the build's broker goes where `theseus lsp` looks (issue 161): where
+    /// none is, and over an older one of the person's own. Any other file there stays.
+    #[test]
+    fn the_builds_broker_takes_the_place_of_an_older_one_and_of_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = |at: &str, says: &str| {
+            let at = dir.path().join(at);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, format!("#!/bin/sh\necho '{says}'\n")).unwrap();
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+            at
+        };
+        let built = program("target/release/theseus-lspd", "theseus-lspd 1.10.0");
+        let at = dir.path().join("home/.local/bin/theseus-lspd");
+        let same = |a: &Path| std::fs::read(a).unwrap() == std::fs::read(&built).unwrap();
+        assert!(bring_broker(&built, &at).unwrap() && same(&at));
+        assert!(!bring_broker(&built, &at).unwrap(), "it is there");
+        program("home/.local/bin/theseus-lspd", "theseus-lspd 1.9.2");
+        assert!(bring_broker(&built, &at).unwrap() && same(&at));
+        for other in ["theseus-lspd 2.0.0", "theseus-lspd mine", "something else"] {
+            program("home/.local/bin/theseus-lspd", other);
+            assert!(!bring_broker(&built, &at).unwrap() && !same(&at), "{other}");
+        }
+        let older = program("home/older", "theseus-lspd 1.0.0");
+        std::fs::remove_file(&at).unwrap();
+        std::os::unix::fs::symlink(&older, &at).unwrap();
+        assert!(!bring_broker(&built, &at).unwrap() && at.is_symlink());
+        // What the build made is a broker, or it goes nowhere.
+        let no_broker = program("target/release/other", "hello");
+        std::fs::remove_file(&at).unwrap();
+        assert!(!bring_broker(&no_broker, &at).unwrap() && !at.exists());
     }
 
     /// The unit outlives the daemon's restart: a transient user unit runs

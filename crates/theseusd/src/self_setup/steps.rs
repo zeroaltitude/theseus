@@ -176,7 +176,7 @@ pub(super) enum Reads {
 }
 
 /// What the installed `theseus`, beside this program, answers.
-fn theseus(cfg: &Config, args: &[&str]) -> Option<Value> {
+pub(crate) fn theseus(cfg: &Config, args: &[&str]) -> Option<Value> {
     let beside = std::env::current_exe().ok()?.with_file_name("theseus");
     let o = Command::new(beside)
         .arg("--socket")
@@ -222,7 +222,7 @@ pub(super) fn service_reads(cfg: &Config, config: &Path) -> Reads {
 
 /// When the running daemon started last, in Unix ms, by the row each start writes, a start in the same process included.
 /// Its uptime would not do: that clock stands still while a machine sleeps.
-fn started_ms(cfg: &Config) -> Option<u64> {
+pub(crate) fn started_ms(cfg: &Config) -> Option<u64> {
     let rows = theseus(cfg, &["ledger", "--kind", "server.started", "-n", "1"])?;
     rows["rows"][0]["at_unix_ms"].as_u64()
 }

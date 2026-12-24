@@ -39,9 +39,11 @@
   move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
 - **[self-improvement.md](self-improvement.md)**: fixes your Theseus makes to itself: the setup, what is asked for each fix,
   what is never sent, and the GitHub key.
-- **[setup.md](setup.md)**: one command from a checkout to a running daemon (`scripts/setup.sh`): what it needs,
-  what each step does, where the config lives and the order theseusd looks for it, a second daemon beside yours,
-  and the same steps by hand.
+- **[agent-setup.md](agent-setup.md)**: for the agent a person already has, asked to set Theseus up for them: two commands, what is
+  the person's own, and how to tell that it works.
+- **[setup.md](setup.md)**: from a checkout to a running daemon (`scripts/setup.sh`, then `theseus init`): what it needs,
+  what each step does, keys in a file or in 1Password, where the config lives and the order theseusd looks for it, a second
+  daemon beside yours, and the same steps by hand.
 - **[settings.md](settings.md)**: asking Theseus to change its own settings, for the person who owns the machine: pairing the
   authenticator app, the card, which settings need the code, the 24-hour window, history and undo, attaching an MCP
   server, the restart and its way back, the install setting, and what none of this protects against.

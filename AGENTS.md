@@ -3,6 +3,7 @@
 The guide for any agent that works on this repository: Theseus itself, Claude Code, Codex, or another. It holds the
 map and the rules, and links out for the depth. Read it whole before your first change. Then read the `AGENTS.md` of
 every directory you touch (listed under "The map"): each says what is there, its invariants, its tests, and its traps.
+Asked to set Theseus up for somebody, and not to change it? That is [`docs/agent-setup.md`](docs/agent-setup.md), and nothing here.
 
 ## How we work: `docs/working-agreement.md`
 

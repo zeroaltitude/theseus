@@ -7,7 +7,7 @@ Everything after it changes through change sets that the deployer role applies.
 
 ```bash
 theseus aws bootstrap --alert-email <the operator's address>     # the plan, then the question
-theseus aws bootstrap --plan-only                                # the plan alone
+theseus aws bootstrap --plan                                     # the plan alone
 theseus aws bootstrap --alert-email <address> --apply <digest>   # the plan whose digest that is, no question
 ```
 

@@ -1,14 +1,15 @@
 //! `scripts/setup.sh` in a scratch directory (theseus-00me): the real script and the real `theseusd`, with
 //! `systemctl`, `loginctl`, and `op` replaced by a stand-in that logs each call, and a scratch prefix, config, and
-//! target dir. Nothing here reaches the machine's systemd, its accounts, its `/etc`, or any daemon. Its service step
-//! (`user-service.sh install`, a real unit) is proved live on a scratch unit, never here: `--no-build` runs here stop
-//! before it, for want of a token file.
+//! target dir. Nothing here reaches the machine's systemd, its accounts, its `/etc`, or any daemon: its service step
+//! (`user-service.sh install`) writes a unit into the scratch home, and [`Rig::systemd`] stands for what starts it.
 //!
 //! The script refuses root, and a machine without cgroup v2: these tests are skipped there.
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use theseus_protocol::setup::{Plan, Setup, State};
 
 /// Every stand-in: it logs its call, says the user manager runs and linger is on, and changes nothing.
 const STANDIN: &str = r#"#!/bin/bash
@@ -132,6 +133,44 @@ impl Rig {
         (out.status.code().unwrap_or(-1), text)
     }
 
+    /// The script as an agent runs it (issue 168), on a `PATH` of the stand-ins and `path`; the plan it printed, where it did.
+    fn agent(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
+        let config = self.config();
+        let mut all = vec!["--config", config.to_str().unwrap()];
+        all.extend(more);
+        self.agent_of_a_new_person(&all, path)
+    }
+
+    /// The same with no config named.
+    fn agent_of_a_new_person(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
+        let out = Command::new("bash")
+            .arg(script())
+            .arg("--prefix")
+            .arg(self.at("prefix"))
+            .args(more)
+            .env_clear()
+            .env("PATH", format!("{}:{path}", self.at("bin").display()))
+            .env("HOME", self.at("home"))
+            .env("FAKE", self.at("fake"))
+            .env("CARGO_TARGET_DIR", self.at("target"))
+            .env("LANG", "C.UTF-8")
+            .current_dir(self.dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        let plan: Option<Plan> = serde_json::from_str(&said).ok();
+        if let Some(p) = &plan {
+            let of = Setup::of(&p.command).expect("a setup of the list");
+            for s in &p.steps {
+                assert!(of.has(&s.name, s.state), "SETUPS does not list {s:?}");
+                assert_eq!(s.say.is_some(), s.state == State::Yours, "{s:?}");
+            }
+        }
+        let text = said + &String::from_utf8_lossy(&out.stderr);
+        (out.status.code().unwrap_or(-1), text, plan)
+    }
+
     /// `run`, with the script's stdin a terminal (a pty) that types `answer` and a newline at the Jev key's
     /// question (theseus-is8t), and nothing at any other prompt. Returns the exit code and the whole output.
     fn run_on_a_terminal(&self, more: &[&str], answer: &str) -> (i32, String) {
@@ -210,6 +249,33 @@ sys.exit(os.waitstatus_to_exitcode(status))
         all
     }
 
+    /// A stand-in for systemd that knows one service, started or not, and a `theseus` that answers while it is started.
+    fn systemd(&self) {
+        write_exe(
+            &self.at("bin/systemctl"),
+            r#"#!/bin/bash
+echo "systemctl $*" >>"${FAKE:?}/calls.log"
+case "$*" in
+"--user is-system-running") echo running ;;
+"--user is-active "*) [ -e "$FAKE/up" ] || { echo inactive; exit 3; }; echo active ;;
+"--user enable --now "* | "--user restart "*) : >"$FAKE/up" ;;
+esac
+"#,
+        );
+        write_exe(
+            &self.at("target/release/theseus"),
+            "#!/bin/sh\ncase \"$*\" in *health*) [ -e \"$FAKE/up\" ] || exit 1 ;; esac\necho 'theseus, a stand-in'\n",
+        );
+    }
+
+    /// What the service was told to do since the last look.
+    fn told(&self) -> Vec<String> {
+        let all = self.calls();
+        std::fs::remove_file(self.at("fake/calls.log")).ok();
+        let told = |c: &&String| c.contains(" enable --now ") || c.contains(" restart ");
+        all.iter().filter(told).cloned().collect()
+    }
+
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.at("fake/calls.log"))
             .unwrap_or_default()
@@ -286,7 +352,9 @@ fn a_dry_run_prints_every_step_and_changes_nothing() {
     assert_ne!(before, before_token);
     for c in r.calls() {
         assert!(
-            c == "systemctl --user is-system-running" || c.starts_with("loginctl show-user "),
+            c == "systemctl --user is-system-running"
+                || c.starts_with("systemctl --user show ")
+                || c.starts_with("loginctl show-user "),
             "a dry run asked a stand-in to {c:?}"
         );
     }
@@ -389,16 +457,19 @@ fn a_first_run_writes_the_config_a_second_changes_nothing_and_the_check_follows_
         assert!(again.contains(want), "{want:?} missing from:\n{again}");
     }
 
+    // With every key in a file, no token is needed: the run goes to its end, and the service runs.
     let edited = operators_edit(&r, &text);
+    r.systemd();
     let (code, out) = r.run(&[]);
-    assert_eq!(code, 3, "{out}");
+    assert_eq!(code, 0, "{out}");
     for want in [
         "it exists: left as it is. Where it differs from the template (keys only; values are never shown):",
         "another value:         [secrets] anthropic_api_key",
         "only yours:            [discord] enabled",
         "only the template's:  [secrets] github_token",
         "ok    the config loads, and every secret resolves",
-        "Stopped before the service: the unit reads the vault with a token file it names",
+        "ok    unit: no stop hook, KillMode=process",
+        "Done: theseusd runs as the user service theseusd.service",
     ] {
         assert!(out.contains(want), "{want:?} missing from:\n{out}");
     }
@@ -407,6 +478,58 @@ fn a_first_run_writes_the_config_a_second_changes_nothing_and_the_check_follows_
         "a value was shown:\n{out}"
     );
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), edited);
+}
+
+/// An update of a Theseus that runs, with every key in a file or in the service's own environment.
+#[test]
+fn an_update_starts_a_service_that_runs_again_and_a_key_of_its_own_environment_stops_nothing() {
+    let r = rig!();
+    r.run(&[]);
+    let cfg = r.config();
+    let edited = operators_edit(&r, &std::fs::read_to_string(&cfg).unwrap());
+    r.systemd();
+    r.told();
+    let (code, out) = r.run(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(r.told(), ["systemctl --user enable --now theseusd.service"]);
+
+    // The unit is another one by now (a shell's PATH is in it), and the service runs: it is started again.
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    let written = std::fs::read_to_string(&unit).unwrap();
+    std::fs::write(&unit, format!("{written}# older\n")).unwrap();
+    let (code, out) = r.run(&[]);
+    assert_eq!(code, 0, "{out}");
+    let told = r.told();
+    assert_eq!(
+        told.last().unwrap(),
+        "systemctl --user restart theseusd.service",
+        "{told:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), written);
+    let (code, out) = r.run(&[]);
+    assert_eq!((code, r.told()), (0, vec![]), "{out}");
+    assert!(
+        out.contains("the unit matches the plan, is active"),
+        "{out}"
+    );
+
+    // A key in the service's own environment is no fault of the settings, and stops nothing.
+    let env = edited.replacen(
+        &format!(
+            "anthropic_api_key = \"file:{}\"",
+            r.at("home/key").display()
+        ),
+        "anthropic_api_key = \"env:MADE_UP_KEY\"",
+        1,
+    );
+    assert_ne!(env, edited);
+    std::fs::write(&cfg, env).unwrap();
+    let (code, out) = r.run(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("MADE_UP_KEY is not set in this shell"),
+        "{out}"
+    );
 }
 
 /// The operator's edit of the config the script wrote (`text`): a stand-in key from a private file in every
@@ -559,4 +682,197 @@ fn on_a_terminal_the_jev_key_is_asked_once_and_skipping_leaves_the_judge_off() {
     let cfg = std::fs::read_to_string(r.config()).unwrap();
     assert!(!cfg.contains(key), "the typed key reached the config");
     assert_eq!(secret_line(&r.config(), "jev_api_key"), None, "{out}");
+}
+
+/// The one step called `name`.
+fn step<'p>(p: &'p Plan, name: &str) -> &'p theseus_protocol::setup::Step {
+    (p.steps.iter().find(|s| s.name == name)).unwrap_or_else(|| panic!("no step {name}: {p:?}"))
+}
+
+/// For the agent a person already has (issue 168): the plan is the shared type, looking changes nothing, another plan's id does
+/// nothing, the plan's own does what it said and no more, and what is left is the person's, with the one command they run.
+#[test]
+fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
+    let r = rig!();
+    let system = "/usr/bin:/bin";
+    let before = r.tree();
+    let (code, out, plan) = r.agent(&["--no-build", "--plan", "--json"], system);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(step(&plan, "programs").state, State::ToDo);
+    let (_, text, _) = r.agent(&["--no-build", "--plan"], system);
+    // The command it ends with repeats the options the id is made from.
+    assert!(
+        text.contains(" --no-build --apply ") && text.contains(&plan.id),
+        "{text}"
+    );
+    let (code, out, _) = r.agent(&["--no-build", "--apply", "0123456789ab"], system);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("nothing was done") && out.contains(" --no-build --plan"),
+        "{out}"
+    );
+    // Another prefix is another plan.
+    let elsewhere = r.at("elsewhere");
+    let other = [
+        "--no-build",
+        "--prefix",
+        elsewhere.to_str().unwrap(),
+        "--apply",
+        &plan.id,
+    ];
+    assert_eq!(r.agent(&other, system).0, 2);
+    for both in [["--plan", "--dry-run"], ["--json", "--dry-run"]] {
+        assert_eq!(r.agent(&both, system).0, 2, "{both:?}");
+    }
+    assert_eq!(r.tree(), before, "looking, or a refusal, changed something");
+
+    let (code, out, _) = r.agent(&["--no-build", "--apply", &plan.id], system);
+    assert_eq!(code, 3, "the settings are the person's: {out}");
+    assert!(
+        r.at("prefix/theseusd").is_file() && !r.config().exists(),
+        "{out}"
+    );
+    let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
+    let after = after.unwrap();
+    assert_eq!(step(&after, "programs").state, State::Done);
+    let settings = step(&after, "settings");
+    assert_eq!(settings.state, State::Yours);
+    // A config that an option names is written by the script; `theseus init` is for the person's own.
+    let run = settings.run.as_ref().unwrap();
+    assert!(
+        run.starts_with("scripts/setup.sh ")
+            && run.contains(" --config ")
+            && !run.contains("--plan"),
+        "{settings:?}"
+    );
+    if !Path::new("/etc/theseus/theseus.toml").exists() {
+        let (_, out, plan) = r.agent_of_a_new_person(&["--no-build", "--plan", "--json"], system);
+        let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+        let run = step(&plan, "settings").run.clone().unwrap();
+        assert!(run.ends_with("/prefix/theseus init --keys"), "{run}");
+    }
+    let tree = r.tree();
+    let (code, out, _) = r.agent(&["--no-build", "--apply", &after.id], system);
+    assert_eq!(code, 3, "what is left is the person's: {out}");
+    assert!(
+        out.contains("Nothing else to do here") && out.contains("Yours: "),
+        "{out}"
+    );
+    assert_eq!(r.tree(), tree);
+}
+
+/// A machine with no compiler: that is one line with sudo, the person's own, and comes before anything is fetched or built.
+#[test]
+fn what_needs_root_is_asked_for_once_and_before_anything_else() {
+    let r = rig!();
+    let tools = r.at("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    for t in [
+        "bash",
+        "awk",
+        "cat",
+        "cmp",
+        "cut",
+        "df",
+        "dirname",
+        "env",
+        "git",
+        "grep",
+        "head",
+        "id",
+        "mktemp",
+        "nproc",
+        "paste",
+        "python3",
+        "readlink",
+        "realpath",
+        "rm",
+        "sed",
+        "sha256sum",
+        "sort",
+        "stat",
+        "tail",
+        "timeout",
+        "tr",
+        "uname",
+        "wc",
+        "xargs",
+    ] {
+        let from = ["/usr/bin", "/bin"].map(|d| Path::new(d).join(t));
+        if let Some(from) = from.iter().find(|f| f.exists()) {
+            std::os::unix::fs::symlink(from, tools.join(t)).unwrap();
+        }
+    }
+    write_exe(&tools.join("apt-get"), STANDIN);
+    let path = tools.display().to_string();
+    let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    let system = step(&plan, "system");
+    assert_eq!(system.state, State::Yours, "{plan:?}");
+    let run = system.run.as_ref().unwrap();
+    assert!(
+        run.starts_with("sudo apt-get update") && run.contains("build-essential cmake curl"),
+        "{run}"
+    );
+    assert!(
+        system.does.ends_with("cc c++ make cmake curl"),
+        "{system:?}"
+    );
+    assert_eq!(run.lines().count(), 1, "one line to copy: {run}");
+    write_exe(&tools.join("curl"), STANDIN);
+    let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    assert!(!step(&plan, "system").does.ends_with("curl"), "{plan:?}");
+    for later in ["rust", "node", "build", "programs"] {
+        assert_eq!(step(&plan, later).state, State::ToDo, "{later}");
+    }
+    std::fs::remove_file(r.at("fake/calls.log")).ok();
+    let before = r.tree();
+    let (code, out, _) = r.agent(&["--apply", &plan.id], &path);
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        out.contains(run.as_str()) && out.contains("nothing was done"),
+        "{out}"
+    );
+    assert_eq!(r.tree(), before);
+    let fetched = r
+        .calls()
+        .iter()
+        .any(|c| c.starts_with("curl") || c.starts_with("apt-get"));
+    assert!(!fetched, "{:?}", r.calls());
+}
+
+/// The service that is installed is read first: one whose program only an administrator can replace stays as it is, and so does one
+/// whose settings are a note in 1Password; the programs of the person's own are put in place all the same.
+#[test]
+fn an_installed_service_of_another_kind_stays_as_it_is() {
+    let r = rig!();
+    // `/usr/bin/env` stands for a program in a folder of the administrator's.
+    let kinds = [
+        ("/usr/bin/env", "/x.toml", "only an administrator can write"),
+        (
+            "/none/theseusd",
+            "op://Work/Theseus/note",
+            "a note in 1Password",
+        ),
+    ];
+    for (program, config, why) in kinds {
+        write_exe(
+            &r.at("bin/systemctl"),
+            &STANDIN.replace(
+                "systemctl) ",
+                &format!(
+                    "systemctl) [[ $* == *ExecStart* ]] && echo '{{ path={program} ; argv[]={program} --config {config} ; }}'; "
+                ),
+            ),
+        );
+        let (_, out, plan) =
+            r.agent_of_a_new_person(&["--no-build", "--plan", "--json"], "/usr/bin:/bin");
+        let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+        let service = step(&plan, "service");
+        assert_eq!(service.state, State::Done, "{plan:?}");
+        assert!(service.does.contains(why), "{service:?}");
+        assert_eq!(step(&plan, "programs").state, State::ToDo);
+    }
 }

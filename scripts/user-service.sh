@@ -189,22 +189,7 @@ detect_unit() {
   esac
 }
 
-# exec_flag TEXT FLAG: the word after FLAG in TEXT, the installed unit's command line as systemd
-# reads it back. A path with a space in it is not read back.
-exec_flag() {
-  local text=$1 word take=0 words
-  text=${text#*argv\[\]=}
-  text=${text%% ; *}
-  read -r -a words <<<"$text"
-  for word in ${words[@]+"${words[@]}"}; do
-    if [ $take = 1 ]; then
-      printf '%s\n' "$word"
-      return 0
-    fi
-    [ "$word" = "$2" ] && take=1
-  done
-  return 1
-}
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/exec-flag.sh"
 
 # The socket, the token file, and the config: what the options and variables say, else what the unit names.
 # UNIT_CONFIG is set only for `check` (install checks the config the unit would get), when the shell has no THESEUS_CONFIG and the installed unit names one (theseus-a7gx).
@@ -317,9 +302,20 @@ check_binaries() {
   exe=$(probe command -v op)
   if [ -n "$exe" ]; then
     ok "op: $exe (the unit's PATH is this shell's, so the daemon finds it)"
+  elif ! needs_vault; then
+    info "op: not on PATH, and not needed: the config names nothing in 1Password"
   else
     fail "op: the 1Password CLI is not on PATH: the daemon cannot read the vault without it"
   fi
+}
+
+# Whether the daemon needs 1Password: theseusd's own plan with no token file named says so (issue 168). Not known is a yes.
+needs_vault() {
+  local plan ref
+  plan=$(env -u THESEUS_OP_TOKEN_FILE ${UNIT_CONFIG:+"THESEUS_CONFIG=$UNIT_CONFIG"} timeout 20 theseusd install --user ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} 2>/dev/null)
+  ref=$(plan_config "$plan") || return 0
+  case $ref in op://*) return 0 ;; esac
+  [[ $plan == *"names no token file"* ]]
 }
 
 # The token file, by `stat` alone: a regular file, yours, mode 0600 or stricter, and not empty. The
@@ -327,13 +323,17 @@ check_binaries() {
 check_token() {
   local f=${TOKEN_FILE:-FILE} fields type owner mode size bits p problems=()
   if [ -z "$TOKEN_FILE" ] && ! dry; then
+    needs_vault || {
+      ok "token file: none, and none is needed: the config names nothing in 1Password"
+      return
+    }
     fail "token file: none named. The daemon in the unit reads the 1Password service-account token from a file."
     hint "make one only you can read, for example (the token never appears on a command line):"
     hint "  install -d -m 700 ~/.config/theseus && (umask 077; printf %s \"\$OP_SERVICE_ACCOUNT_TOKEN\" > ~/.config/theseus/op-token)"
     hint "then add: --op-token-file ~/.config/theseus/op-token (or export THESEUS_OP_TOKEN_FILE=…)"
     return
   fi
-  fields=$(probe stat -c '%F|%u|%a|%s' -- "$f")
+  fields=$(LC_ALL=C probe stat -c '%F|%u|%a|%s' -- "$f")
   case $? in
   99) return ;;
   0) ;;
@@ -629,7 +629,7 @@ cmd_install() {
     say "== linger"
     dry && note "only if linger is off"
     if ask "Turn on linger for $ME, so the service keeps running when you log out?"; then
-      run loginctl enable-linger "$ME" || return 1
+      run loginctl enable-linger "$ME" || warn "linger did not turn on; it may take root: sudo loginctl enable-linger $ME"
     else
       say "Left off: the service stops when your last session ends."
     fi

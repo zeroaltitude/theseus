@@ -4,8 +4,8 @@
 #   1. preflight  Linux, not root; your systemd user manager (and linger); cgroup v2; the pinned toolchain
 #                 (rust-toolchain.toml) and node 22+ with npm, to build; `op` when the config names op://
 #                 references; the token file, if one is named. A FAIL stops the run before anything changes.
-#   2. build      the cockpit (npm ci, npm run build: the web UI the daemon embeds), then the six binaries (four are installed)
-#                 (scripts/build.sh --profile release, the install profile: the host's glibc).
+#   2. build      scripts/build.sh --profile release: the cockpit (the web UI the daemon embeds), then the six binaries. A build
+#                 of this very tree that is there already is not made again.
 #   3. install    each binary into the prefix (default ~/.local/bin) by copy-then-rename, so a running daemon
 #                 keeps its image until it restarts. A binary that matches the build is left alone. In a git
 #                 checkout, also the main-tree guard (scripts/main-tree-guard.sh), which keeps the main working
@@ -27,12 +27,23 @@
 #
 # Run it again at any time: a step whose work is done says so and changes nothing. The how-to is docs/setup.md.
 #
+# Where there is no config, and neither --config nor a token file is named, it ends after step 3: `theseus init` makes one, and
+# needs no 1Password. An installed service's own config, state dir, socket and token file are gone on with. A service whose program
+# only an administrator can replace, or whose config is a note in 1Password, is left as it is (KEPT).
+#
+# For the agent a person already has (issue 168, docs/agent-setup.md): `--plan` says each step as done, to do, or yours, and changes
+# nothing; `--plan --json` is the same for a program; `--apply ID` does that plan, asks nothing, and gets Rust and Node by itself,
+# for this user alone (scripts/setup-plan.sh).
+#
 # Options:
+#   --plan [--json]        show the plan, and change nothing
+#   --apply ID             do the plan that was shown, without a question; refused when it is another one by now
 #   --dry-run              print every step and its commands, and change nothing (the preflight's reads run)
 #   --op-token-file FILE   the 1Password service-account token's file, mode 0600 (default $THESEUS_OP_TOKEN_FILE):
 #                          the check resolves the config's op:// references with it, and the unit names it
 #   --prefix DIR           where the binaries go (default ~/.local/bin)
-#   --config PATH          the config file (default /etc/theseus/theseus.toml, which theseusd finds by itself)
+#   --config PATH          the config file (default: the installed service's, else /etc/theseus/theseus.toml, else
+#                          ~/.theseus/theseus.toml)
 #   --unit NAME            the user unit (default theseusd). Another name is a second daemon beside yours, and
 #   --state-dir DIR          then these two are required, so it never shares your daemon's store
 #   --socket PATH            or socket
@@ -43,8 +54,8 @@
 #   --help, -h
 #
 # It never prints a secret, never stores sudo's password (sudo asks for it itself), and never touches a config
-# or a unit it did not make. Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error; 3 stopped
-# before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
+# or a unit it did not make. Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a
+# plan that is another one by now; 3 stopped before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
 set -u
 set -o pipefail
 exec 3>&1 # "+ command" lines reach the terminal from inside a $(...)
@@ -67,8 +78,12 @@ DRY=0
 BUILD=1
 YES=0
 JEV_KEY=""
+PLAN=0
+JSON=0
+APPLY=""
 PREFIX=$HOME/.local/bin
 CONFIG=$DEFAULT_CONFIG_FILE
+CONFIG_NAMED=0
 TOKEN=${THESEUS_OP_TOKEN_FILE:-}
 UNIT_NAME=theseusd
 STATE_DIR=""
@@ -148,8 +163,17 @@ need_value() { [ $# -ge 2 ] && [ -n "$2" ] || {
   echo "$SELF: $1 needs a value (--help lists the options)" >&2
   exit 2
 }; }
+# The options as given, but for --plan, --json and --apply: the commands a plan prints repeat them.
+GIVEN="" skip=0
+for a in "$@"; do
+  if [ $skip = 1 ]; then skip=0; continue; fi
+  case $a in --plan | --json) ;; --apply) skip=1 ;; *) GIVEN+=" $(shq "$a")" ;; esac
+done
 while [ $# -gt 0 ]; do
   case $1 in
+  --plan) PLAN=1 ;;
+  --json) JSON=1 ;;
+  --apply) need_value "$@"; APPLY=$2; YES=1; shift ;;
   --dry-run) DRY=1 ;;
   --no-build) BUILD=0 ;;
   --yes | -y) YES=1 ;;
@@ -159,8 +183,8 @@ while [ $# -gt 0 ]; do
   --op-token-file=*) TOKEN=${1#*=} ;;
   --prefix) need_value "$@"; PREFIX=$2; shift ;;
   --prefix=*) PREFIX=${1#*=} ;;
-  --config) need_value "$@"; CONFIG=$2; shift ;;
-  --config=*) CONFIG=${1#*=} ;;
+  --config) need_value "$@"; CONFIG=$2; CONFIG_NAMED=1; shift ;;
+  --config=*) CONFIG=${1#*=}; CONFIG_NAMED=1 ;;
   --unit) need_value "$@"; UNIT_NAME=$2; shift ;;
   --unit=*) UNIT_NAME=${1#*=} ;;
   --state-dir) need_value "$@"; STATE_DIR=$2; shift ;;
@@ -184,6 +208,11 @@ if [ -n "$JEV_KEY" ] && [ "$JEV_KEY" != skip ] && ! jev_reference_ok "$JEV_KEY";
   exit 2
 fi
 
+if [ "$JSON" = 1 ] && [ "$PLAN" = 0 ] || [ $((PLAN + DRY)) = 2 ] || { [ -n "$APPLY" ] && [ $((PLAN + DRY)) != 0 ]; }; then
+  echo "$SELF: one of --plan (with --json for a program), --apply ID, and --dry-run" >&2
+  exit 2
+fi
+
 # Paths as a unit needs them: `~` expanded, and absolute.
 absolute() {
   local p=$1
@@ -192,7 +221,6 @@ absolute() {
   printf '%s' "$p"
 }
 PREFIX=$(absolute "$PREFIX")
-CONFIG=$(absolute "$CONFIG")
 [ -n "$TOKEN" ] && TOKEN=$(absolute "$TOKEN")
 [ -n "$STATE_DIR" ] && STATE_DIR=$(absolute "$STATE_DIR")
 [ -n "$SOCKET_OPT" ] && SOCKET_OPT=$(absolute "$SOCKET_OPT")
@@ -213,19 +241,7 @@ if [ "$UNIT_NAME" != theseusd ]; then
 fi
 UNIT=$UNIT_NAME.service
 UNIT_FILE=$CONFIG_HOME/systemd/user/$UNIT
-SOCKET=${SOCKET_OPT:-${THESEUS_SOCKET:-$HOME/.theseus/theseus.sock}}
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}/release
-TOKEN_ARGS=()
-[ -n "$TOKEN" ] && TOKEN_ARGS=(--op-token-file "$TOKEN")
-
-# What the service's daemon is given, as scripts/user-service.sh writes it into the unit: the config by its path
-# (so the unit reads it whatever else appears later), the state dir and socket when named, and a PATH that finds
-# the installed binaries first.
-export THESEUS_CONFIG=$CONFIG
-[ -n "$STATE_DIR" ] && export THESEUS_STATE_DIR=$STATE_DIR
-[ -n "$SOCKET_OPT" ] && export THESEUS_SOCKET=$SOCKET_OPT
-case ":$PATH:" in *":$PREFIX:"*) PREFIX_ON_PATH=1 ;; *) PREFIX_ON_PATH=0 ;; esac
-export PATH="$PREFIX:$PATH"
 
 # --- reading the config ---
 
@@ -266,6 +282,73 @@ differs() {
       for (k in a) if ((k in b) && a[k] != b[k]) printf "          another value:         %s\n", k
     }' <(flat "$1") <(flat "$2") | sort
 }
+
+# What the installed service starts with, as systemd reads it: an update goes on with whatever of it no option names.
+UNIT_STARTS=$(systemctl --user show --property=ExecStart --value "$UNIT" 2>/dev/null)
+UNIT_PROGRAM=$(printf '%s' "$UNIT_STARTS" | sed -n 's/^{ path=\([^;]*[^; ]\) ;.*/\1/p')
+. "$ROOT/scripts/exec-flag.sh"
+unit_flag() { exec_flag "$UNIT_STARTS" "$1"; } # unit_flag FLAG
+UNIT_CONFIG=$(unit_flag --config)
+[ -n "$TOKEN" ] || TOKEN=$(unit_flag --op-token-file)
+[ -n "$STATE_DIR${THESEUS_STATE_DIR:-}" ] || STATE_DIR=$(unit_flag --state-dir)
+[ -n "$SOCKET_OPT${THESEUS_SOCKET:-}" ] || SOCKET_OPT=$(unit_flag --socket)
+# The config: the one named, else the service's, else the machine's, else the one `theseus init` writes. A second daemon's is never the
+# one in ~/.theseus: that is the first's.
+if [ "$CONFIG_NAMED" = 0 ]; then
+  if [ -n "$UNIT_CONFIG" ] && [ -e "$UNIT_CONFIG" ]; then CONFIG=$UNIT_CONFIG
+  elif [ ! -e "$CONFIG" ] && [ "$UNIT_NAME" = theseusd ] && [ -e "$HOME/.theseus/theseus.toml" ]; then CONFIG=$HOME/.theseus/theseus.toml; fi
+fi
+CONFIG=$(absolute "$CONFIG")
+# The socket: an option's, the shell's, the service's, else the config's own.
+if [ -z "$SOCKET_OPT${THESEUS_SOCKET:-}" ] && [ -r "$CONFIG" ]; then
+  SOCKET_OPT=$(flat "$CONFIG" | sed -n 's/^\[server\] socket\t"\([^"]*\)".*/\1/p')
+  [ -z "$SOCKET_OPT" ] || SOCKET_OPT=$(absolute "$SOCKET_OPT")
+fi
+SOCKET=${SOCKET_OPT:-${THESEUS_SOCKET:-$HOME/.theseus/theseus.sock}}
+# A service that is left as it is, and why. RESTARTS: it runs these programs, so it starts again when they changed.
+KEPT="" RESTARTS=0
+if [ -e "$UNIT_PROGRAM" ] && ! [ "$UNIT_PROGRAM" -ef "$PREFIX/theseusd" ] && ! [ -w "$(dirname "$UNIT_PROGRAM")" ]; then
+  KEPT="its program, $UNIT_PROGRAM, is in a folder only an administrator can write: docs/setup.md, \"A root-owned install\", says how it is renewed"
+elif [ "$CONFIG_NAMED" = 0 ] && [ "${UNIT_CONFIG#op://}" != "$UNIT_CONFIG" ]; then
+  KEPT="its settings are a note in 1Password"
+  ! [ "$UNIT_PROGRAM" -ef "$PREFIX/theseusd" ] && [ "$UNIT_PROGRAM" != "$PREFIX/theseusd" ] || RESTARTS=1
+fi
+# Whether steps 4 to 7 are this run's: not for a service that is kept, and not on a machine with no settings, unless a config or a
+# token file is named: `theseus init` makes them there, and starts Theseus.
+SETTINGS=1
+if [ -n "$KEPT" ]; then SETTINGS=0
+elif [ ! -e "$CONFIG" ] && { [ -n "$APPLY" ] || { [ "$CONFIG_NAMED" = 0 ] && [ -z "$TOKEN" ]; }; }; then SETTINGS=0; fi
+TOKEN_ARGS=()
+[ -n "$TOKEN" ] && TOKEN_ARGS=(--op-token-file "$TOKEN")
+
+# What the service's daemon is given, as scripts/user-service.sh writes it into the unit: the config by its path
+# (so the unit reads it whatever else appears later), the state dir and socket when named, and a PATH that finds
+# the installed binaries first.
+export THESEUS_CONFIG=$CONFIG
+[ -n "$STATE_DIR" ] && export THESEUS_STATE_DIR=$STATE_DIR
+[ -n "$SOCKET_OPT" ] && export THESEUS_SOCKET=$SOCKET_OPT
+case ":$PATH:" in *":$PREFIX:"*) PREFIX_ON_PATH=1 ;; *) PREFIX_ON_PATH=0 ;; esac
+export PATH="$PREFIX:$PATH"
+
+. "$ROOT/scripts/setup-plan.sh"
+use_node
+if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
+  make_plan
+  if [ "$PLAN" = 1 ]; then
+    if [ "$JSON" = 1 ]; then plan_json; else plan_text; fi
+    exit 0
+  fi
+  [ "$APPLY" = "$PLAN_ID" ] || stop_here 2 "$APPLY is not the plan any more: something it was made from has changed, and nothing was done. Look at it again: $AGAIN"
+  if [ $BLOCKED = 1 ]; then
+    plan_left
+    stop_here 3 "That comes first, so nothing was done. Then: $AGAIN"
+  fi
+  case " ${STATES[*]} " in *" to_do "*) ;; *)
+    plan_left
+    case " ${STATES[*]} " in *" yours "*) stop_here 3 "Nothing else to do here." ;; esac
+    stop_here 0 "Nothing to do here." ;;
+  esac
+fi
 
 # ===================================================================================================
 say "Theseus setup: Linux only, by design. Every step says what it does; a step already done changes nothing."
@@ -316,27 +399,29 @@ else
   hint "boot with systemd.unified_cgroup_hierarchy=1 (every current distribution's default)"
 fi
 
-CHANNEL=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$ROOT/rust-toolchain.toml" | head -n 1)
 TOOLCHAIN_MISSING=0
 if [ "$BUILD" = 1 ]; then
-  if ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
+  lacks=$(build_lacks)
+  if [ -n "$lacks" ]; then
+    fail "packages: the build needs $NEEDS_PACKAGES, and this machine lacks: $lacks"
+    hint "$(packages_command)"
+  fi
+  if [ -n "$APPLY" ]; then
+    info "toolchain: Rust $CHANNEL and Node, as the plan says"
+  elif ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
     fail "toolchain: rustup and cargo are not on PATH (nor in ${CARGO_HOME:-$HOME/.cargo}/bin)"
     hint "install rustup (rustup.rs), then run this again: the build installs the pinned release itself"
-  elif rustup toolchain list 2>/dev/null | grep -q "^$CHANNEL-"; then
+    hint "or have this script get Rust and Node for you: $AGAIN"
+  elif rust_ok; then
     ok "toolchain: $CHANNEL, pinned by rust-toolchain.toml"
   else
     TOOLCHAIN_MISSING=1
     info "toolchain: $CHANNEL (rust-toolchain.toml) is not installed yet: the build installs it (rustup toolchain install)"
   fi
-  node_v=$(node --version 2>/dev/null)
-  node_major=${node_v#v}
-  node_major=${node_major%%.*}
-  if [ -z "$node_v" ] || ! command -v npm >/dev/null 2>&1; then
-    fail "node: node and npm are needed to build the cockpit, the web UI the daemon embeds (node 22 or later)"
-  elif [ "$node_major" -lt 22 ] 2>/dev/null; then
-    fail "node: $node_v is older than 22, which the cockpit's build needs"
-  else
-    ok "node: $node_v and npm $(npm --version 2>/dev/null) (the cockpit's build)"
+  if node_ok; then
+    ok "node: $(node --version) and npm $(npm --version 2>/dev/null) (the cockpit's build)"
+  elif [ -z "$APPLY" ]; then
+    fail "node: node 22 or later and npm are needed to build the cockpit, the web UI the daemon embeds (here: node $(node --version 2>/dev/null || echo none))"
   fi
 else
   info "build: skipped (--no-build): the binaries come from $TARGET"
@@ -344,73 +429,79 @@ fi
 
 # The config: is there one, and does it name vault references?
 CONFIG_STATE=missing
-if [ -e "$CONFIG" ]; then
-  if [ -f "$CONFIG" ] && [ -r "$CONFIG" ]; then
-    CONFIG_STATE=present
-    mode=$(stat -c %a "$CONFIG")
-    owner=$(stat -c %U "$CONFIG")
-    ok "config: $CONFIG exists ($owner, mode $mode): it is left as it is"
-    case $mode in *[2367]? | *?[1-7]) warn "config: mode $mode lets others read or write it: chmod 640 $CONFIG" ;; esac
-  else
-    fail "config: $CONFIG is there but is not a file you can read"
-  fi
-else
-  cdir=$(dirname "$CONFIG")
-  if [ -d "$cdir" ]; then
-    if [ -w "$cdir" ]; then
-      info "config: $CONFIG does not exist: it is written from the template into $cdir"
-    else
-      fail "config: $cdir is not yours to write: sudo chown $ME:$MY_GROUP $cdir && sudo chmod 750 $cdir, or name another --config"
-    fi
-  else
-    up=$cdir
-    while [ ! -d "$up" ]; do up=$(dirname "$up"); done
-    if [ -w "$up" ]; then
-      info "config: $CONFIG does not exist: $cdir is made (0750), and the template written into it"
-    elif command -v sudo >/dev/null 2>&1; then
-      info "config: $CONFIG does not exist, and $up is root's: $cdir is made once with sudo, owned by you"
-      hint "(sudo install -d -o $ME -g $MY_GROUP -m 0750 $cdir; sudo asks for your password itself, and nothing keeps it)"
-    else
-      fail "config: $cdir must be made as root, and there is no sudo: make it yourself, once:"
-      hint "install -d -o $ME -g $MY_GROUP -m 0750 $cdir   (as root), then run this again"
-    fi
-  fi
-fi
 REFS=0
-if [ "$CONFIG_STATE" = present ]; then
-  REFS=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^op:\/\// { n++ } END { print n + 0 }')
-fi
-if command -v op >/dev/null 2>&1; then
-  ok "op: $(command -v op) (the daemon reads the vault through it)"
-elif [ "$CONFIG_STATE" = present ] && [ "$REFS" -gt 0 ]; then
-  fail "op: the 1Password CLI is not on PATH, and the config names $REFS op:// reference(s): the daemon reads them through it"
-elif [ "$CONFIG_STATE" = present ]; then
-  info "op: not on PATH, and not needed: the config names no op:// reference"
+if [ $SETTINGS = 0 ]; then
+  if [ -n "$KEPT" ]; then info "service: $UNIT stays as it is: $KEPT"
+  else info "settings: none yet. \`theseus init\` makes them when the programs are there"; fi
 else
-  warn "op: the 1Password CLI is not on PATH: install it before you fill in the template's op:// references"
-fi
-
-# The token file, by `stat` alone, as the unit's installer checks it: never opened here.
-if [ -n "$TOKEN" ]; then
-  if fields=$(stat -c '%F|%u|%a|%s' -- "$TOKEN" 2>&1); then
-    IFS='|' read -r type owner mode size <<<"$fields"
-    bits=$((8#$mode))
-    if [ "$type" != "regular file" ]; then
-      fail "token file: $TOKEN is not a regular file ($type)"
-    elif [ "$owner" != "$(id -u)" ]; then
-      fail "token file: $TOKEN is owned by uid $owner, not by you"
-    elif [ $((bits & ~8#600)) != 0 ] || [ $((bits & 8#400)) = 0 ]; then
-      fail "token file: $TOKEN has mode $mode: it must be 0600 (chmod 600 $TOKEN)"
-    elif [ "$size" = 0 ]; then
-      fail "token file: $TOKEN is empty"
+  if [ -e "$CONFIG" ]; then
+    if [ -f "$CONFIG" ] && [ -r "$CONFIG" ]; then
+      CONFIG_STATE=present
+      mode=$(stat -c %a "$CONFIG")
+      owner=$(stat -c %U "$CONFIG")
+      ok "config: $CONFIG exists ($owner, mode $mode): it is left as it is"
+      case $mode in *[2367]? | *?[1-7]) warn "config: mode $mode lets others read or write it: chmod 640 $CONFIG" ;; esac
     else
-      ok "token file: $TOKEN (yours, mode $(printf '%04o' "$bits"), not empty)"
+      fail "config: $CONFIG is there but is not a file you can read"
     fi
   else
-    fail "token file: $TOKEN cannot be examined ($(printf '%s' "$fields" | head -n 1))"
+    cdir=$(dirname "$CONFIG")
+    if [ -d "$cdir" ]; then
+      if [ -w "$cdir" ]; then
+        info "config: $CONFIG does not exist: it is written from the template into $cdir"
+      else
+        fail "config: $cdir is not yours to write: sudo chown $ME:$MY_GROUP $cdir && sudo chmod 750 $cdir, or name another --config"
+      fi
+    else
+      up=$cdir
+      while [ ! -d "$up" ]; do up=$(dirname "$up"); done
+      if [ -w "$up" ]; then
+        info "config: $CONFIG does not exist: $cdir is made (0750), and the template written into it"
+      elif command -v sudo >/dev/null 2>&1; then
+        info "config: $CONFIG does not exist, and $up is root's: $cdir is made once with sudo, owned by you"
+        hint "(sudo install -d -o $ME -g $MY_GROUP -m 0750 $cdir; sudo asks for your password itself, and nothing keeps it)"
+      else
+        fail "config: $cdir must be made as root, and there is no sudo: make it yourself, once:"
+        hint "install -d -o $ME -g $MY_GROUP -m 0750 $cdir   (as root), then run this again"
+      fi
+    fi
   fi
-else
-  info "token file: none named (--op-token-file FILE): the run stops after the config, before the check and the service"
+  if [ "$CONFIG_STATE" = present ]; then
+    REFS=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^op:\/\// { n++ } END { print n + 0 }')
+  fi
+  if command -v op >/dev/null 2>&1; then
+    ok "op: $(command -v op) (the daemon reads the vault through it)"
+  elif [ "$CONFIG_STATE" = present ] && [ "$REFS" -gt 0 ]; then
+    fail "op: the 1Password CLI is not on PATH, and the config names $REFS op:// reference(s): the daemon reads them through it"
+  elif [ "$CONFIG_STATE" = present ]; then
+    info "op: not on PATH, and not needed: the config names no op:// reference"
+  else
+    warn "op: the 1Password CLI is not on PATH: install it before you fill in the template's op:// references"
+  fi
+
+  # The token file, by `stat` alone, as the unit's installer checks it: never opened here.
+  if [ -n "$TOKEN" ]; then
+    if fields=$(LC_ALL=C stat -c '%F|%u|%a|%s' -- "$TOKEN" 2>&1); then
+      IFS='|' read -r type owner mode size <<<"$fields"
+      bits=$((8#$mode))
+      if [ "$type" != "regular file" ]; then
+        fail "token file: $TOKEN is not a regular file ($type)"
+      elif [ "$owner" != "$(id -u)" ]; then
+        fail "token file: $TOKEN is owned by uid $owner, not by you"
+      elif [ $((bits & ~8#600)) != 0 ] || [ $((bits & 8#400)) = 0 ]; then
+        fail "token file: $TOKEN has mode $mode: it must be 0600 (chmod 600 $TOKEN)"
+      elif [ "$size" = 0 ]; then
+        fail "token file: $TOKEN is empty"
+      else
+        ok "token file: $TOKEN (yours, mode $(printf '%04o' "$bits"), not empty)"
+      fi
+    else
+      fail "token file: $TOKEN cannot be examined ($(printf '%s' "$fields" | head -n 1))"
+    fi
+  else
+    [ "$CONFIG_STATE" = present ] && [ "$REFS" = 0 ] ||
+      info "token file: none named (--op-token-file FILE): the run stops after the config, before the check and the service"
+  fi
 fi
 
 if [ "$PREFIX_ON_PATH" = 0 ]; then
@@ -429,39 +520,14 @@ fi
 step "2. build: the cockpit, then the six binaries (release)"
 if [ "$BUILD" = 0 ]; then
   info "skipped (--no-build)"
+elif is_built; then
+  ok "$TARGET holds the build of this checkout: nothing to build"
 else
   cd "$ROOT" || exit 1
-  if [ "$TOOLCHAIN_MISSING" = 1 ]; then
+  if [ -n "$APPLY" ]; then
+    get_tools || stop_here 1 "Not set up: Rust or Node did not install (above). $AGAIN shows what is left."
+  elif [ "$TOOLCHAIN_MISSING" = 1 ]; then
     run rustup toolchain install || stop_here 1 "Not set up: the pinned toolchain did not install (above)."
-  fi
-  # npm in cockpit/, quietly: its last 40 lines only when it fails, as the gate does.
-  npm_step() {
-    local log
-    show sh -c "cd cockpit && npm $*"
-    dry && return 0
-    log=$(mktemp)
-    if (cd cockpit && npm "$@") >"$log" 2>&1; then
-      rm -f "$log"
-      return 0
-    fi
-    tail -n 40 "$log" | sed 's/^/        /'
-    rm -f "$log"
-    return 1
-  }
-  dist=crates/theseusd/cockpit/dist/index.html
-  if [ -f cockpit/node_modules/.package-lock.json ] && [ cockpit/node_modules/.package-lock.json -nt cockpit/package-lock.json ]; then
-    ok "cockpit: its node_modules matches package-lock.json (npm ci not needed)"
-  else
-    npm_step ci --no-audit --no-fund || stop_here 1 "Not set up: npm ci failed in cockpit/ (above)."
-    dry || ok "cockpit: npm ci installed its packages"
-  fi
-  newer=""
-  [ -f "$dist" ] && newer=$(find cockpit -path cockpit/node_modules -prune -o -type f -newer "$dist" -print -quit)
-  if [ -f "$dist" ] && [ -z "$newer" ]; then
-    ok "cockpit: its build ($dist) is newer than every source (npm run build not needed)"
-  else
-    npm_step run -s build || stop_here 1 "Not set up: the cockpit's build failed (above)."
-    dry || ok "cockpit: built into $(dirname "$dist")"
   fi
   run scripts/build.sh --profile release || stop_here 1 "Not set up: the build failed (above)."
   dry && note "cargo builds what changed; a second run finds everything fresh"
@@ -504,7 +570,8 @@ fi
 THESEUSD=$PREFIX/theseusd
 # The main working tree stays on `main` (issue 15): installs build from it, and agents once checked it out onto a
 # builder's commit twice in an evening. A hook of someone else's in the way is said, never replaced.
-if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+# A plan's run leaves it out: a plan does not show it, and a checkout made to set Theseus up needs none.
+if [ -z "$APPLY" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   if dry; then
     show "$ROOT/scripts/main-tree-guard.sh" install
   elif guard=$("$ROOT/scripts/main-tree-guard.sh" install); then
@@ -512,6 +579,21 @@ if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   else
     warn "$guard"
   fi
+fi
+
+if [ -n "$KEPT" ]; then
+  if [ $RESTARTS = 1 ] && systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { dry || [ $CHANGED_BINS -gt 0 ] || runs_old; }; then
+    run "$ROOT/scripts/user-service.sh" ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} restart || stop_here 1 "Not set up: the restart failed (above)."
+  fi
+  info "$UNIT stays as it is: $KEPT"
+  # Its own setup's program is renewed all the same, as at the end of step 7.
+  dry || [ "$UNIT_NAME" != theseusd ] || "$PREFIX/$BROKER" update | sed 's/^/  /'
+  stop_here 0 "$(dry && echo "(dry run) Nothing was changed." || echo "Done: the programs are in $PREFIX.")"
+elif [ $SETTINGS = 0 ] && dry; then
+  stop_here 0 "(dry run) Nothing was changed. After a real run, \`theseus init\` makes the settings and starts Theseus."
+elif [ $SETTINGS = 0 ]; then
+  if second_config; then stop_here 3 "The programs are in $PREFIX. There are no settings at $CONFIG yet. This writes them from the template:" "  scripts/setup.sh$GIVEN"; fi
+  stop_here 3 "The programs are in $PREFIX. Theseus has no settings yet. Next:" "  $(shq "$PREFIX/theseus") init$([ -z "$APPLY" ] || echo " --plan")"
 fi
 
 # ===================================================================================================
@@ -675,21 +757,23 @@ else
   if [ -n "$refs" ] && [ -z "$TOKEN" ]; then
     info "the config names op:// references, which a token would resolve: ${refs% }"
     stop_here 3 "Stopped before the check and the service: name the 1Password service account's token file," \
-      "  $SELF --op-token-file FILE" \
+      "  scripts/setup.sh$GIVEN --op-token-file FILE" \
       "(a file only you can read, mode 0600; docs/user-service.md shows how to make one)."
   fi
-  show "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check
-  out=$(THESEUS_LOG=warn NO_COLOR=1 "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check 2>&1)
-  rc=$?
-  if [ $rc != 0 ]; then
-    printf '%s\n' "$out" | mask | tail -n 12 | sed 's/^/        /'
-    stop_here 1 "Not set up: the check failed (above). Fix $CONFIG, then run this again."
-  fi
-  printf '%s\n' "$out" | mask | sed 's/^/        /'
-  ok "the config loads, and every secret resolves"
-  if [ -z "$TOKEN" ]; then
-    stop_here 3 "Stopped before the service: the unit reads the vault with a token file it names, so name one:" \
-      "  $SELF --op-token-file FILE"
+  # A variable is the service's own (env:NAME): where this shell has it not, only the service's start can tell.
+  unset_here=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^env:/ { print substr($2, 5) }' | while read -r v; do [ -n "${!v:-}" ] || printf '%s ' "$v"; done)
+  if [ -n "$unset_here" ]; then
+    info "not checked here: ${unset_here% } is not set in this shell. Only the service can say whether it has it: see step 7"
+  else
+    show "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check
+    out=$(THESEUS_LOG=warn NO_COLOR=1 "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check 2>&1)
+    rc=$?
+    if [ $rc != 0 ]; then
+      printf '%s\n' "$out" | mask | tail -n 12 | sed 's/^/        /'
+      stop_here 1 "Not set up: the check failed (above). Fix $CONFIG, then run this again."
+    fi
+    printf '%s\n' "$out" | mask | sed 's/^/        /'
+    ok "the config loads, and every secret resolves"
   fi
 fi
 
@@ -702,27 +786,30 @@ if dry; then
   note "what it would do, from its own dry run:"
   "${us[@]}" --dry-run install 2>&1 | sed 's/^/    /'
 else
+  unit_matches() { "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} install --user ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} --check >/dev/null 2>&1; }
   matches=0
-  "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} install --user ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} --check >/dev/null 2>&1 && matches=1
+  unit_matches && matches=1
   state=$(systemctl --user is-active "$UNIT" 2>/dev/null)
   answers=0
   timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health >/dev/null 2>&1 && answers=1
-  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ]; then
+  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ] && ! runs_old; then
     ok "the unit matches the plan, is active, and its daemon answers on $SOCKET: nothing to do"
-  elif [ $matches = 1 ] && [ "$state" = active ] && [ $CHANGED_BINS -gt 0 ]; then
-    info "the unit matches the plan and is active, and $CHANGED_BINS binaries changed: a restart runs the new ones"
+  elif [ $matches = 1 ] && [ "$state" = active ]; then
+    info "the unit matches the plan and is active, and its programs changed or it does not answer: a restart runs the new ones"
     run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   else
-    run "${us[@]}" install --yes || stop_here 1 "Not set up: the service did not install (above)."
+    # A service that runs and hangs does not answer it: the restart below is what it needs, once its unit is written.
+    run "${us[@]}" install --yes || { [ "$state" = active ] && unit_matches; } || stop_here 1 "Not set up: the service did not install (above)."
+    # Its start does nothing to a service that runs already: that one goes on with the old programs and the old unit.
+    [ "$state" != active ] || run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   fi
-  # The unit's own checks: no delegated cgroup and no stop hook (theseus-gyin), and a stop that signals the
-  # daemon alone, so running jobs finish.
-  if grep -q -E '^(ExecStopPost|Delegate)=' "$UNIT_FILE"; then
-    fail "unit: $UNIT_FILE delegates a cgroup or has a stop hook: run ${us[*]} install --yes"
+  # The unit's own checks: no stop hook (theseus-gyin), and a stop that signals the daemon alone, so running jobs finish.
+  if grep -q '^ExecStopPost=' "$UNIT_FILE"; then
+    fail "unit: $UNIT_FILE has a stop hook: run ${us[*]} install --yes"
   elif ! grep -q '^KillMode=process' "$UNIT_FILE"; then
     fail "unit: $UNIT_FILE has no KillMode=process"
   else
-    ok "unit: no delegated cgroup, no stop hook, KillMode=process"
+    ok "unit: no stop hook, KillMode=process"
   fi
   [ $FAILS = 0 ] || stop_here 1 "Not set up: the unit is not as it should be (above)."
 fi

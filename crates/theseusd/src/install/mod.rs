@@ -312,6 +312,7 @@ pub(crate) fn run_with(
             && !args.remove
             && g.op_token_file.is_none()
             && !args.token_from_drop_in
+            && modes::reads_a_vault(env, g)
         {
             bail!(
                 "nothing was changed: the unit would name no token file, and the daemon will not \

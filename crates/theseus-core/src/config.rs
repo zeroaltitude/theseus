@@ -2303,6 +2303,11 @@ impl Config {
         }
     }
 
+    /// Whether any secret is read from 1Password.
+    pub fn names_a_vault(&self) -> bool {
+        self.secrets.values().any(|r| r.starts_with("op://"))
+    }
+
     pub fn state_dir(&self) -> PathBuf {
         expand(&self.server.state_dir)
     }

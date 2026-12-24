@@ -5,35 +5,47 @@
 //!    never overwritten without saying so: the setup stops and names it, unless the person says yes (`--force`, or
 //!    yes at the question), and then the old file is kept beside it as `<file>.bak-<ms>` first, and said. At the
 //!    default place, a config already at `/etc/theseus/theseus.toml` stops it too: a new one would be read instead.
-//! 2. **The bot's token**, as a reference the config names, never a value in it: `env:NAME`, `file:PATH` or an
-//!    `op://` reference (1Password is optional). A token pasted at the question is written to `<dir>/secrets/
-//!    discord-bot-token`, mode 600, and named by `file:`.
-//! 3. **Who you are, once**: the name Theseus calls you. Pairing gives your Discord id and DM; the name and the id fill
-//!    every place that names you (`[places] owner`, the DM's `[[dm]]` binding).
-//! 4. **Pairing** (`theseus_discord::pair`): the bot connects, the terminal shows a one-time code, and whoever sends the
-//!    bot that code in a direct message is bound as the owner. Nobody else can be.
-//! 5. **The model's key**, a reference as the token's (`env:ANTHROPIC_API_KEY` when none is given: the check then says
-//!    it is not set and how to set it).
-//! 6. **Written, then checked**: the config is loaded as a start loads it (`Config::parse`), the bindings file as the
+//! 2. **The person's own part** ([`mine`]): the model's key, tried once with its provider; the Discord bot's token, or none
+//!    for now; the name Theseus calls them; whether its tasks start by themselves. A key is a reference the config names, never a
+//!    value in it: `env:NAME`, `file:PATH` or an `op://` reference (1Password is optional). One pasted at the question is written
+//!    to a file in `<dir>/secrets/`, mode 600, and named by `file:`.
+//! 3. **Pairing** (`theseus_discord::pair`): the bot connects, the terminal shows a one-time code, and whoever sends the
+//!    bot that code in a direct message is bound as the owner. Nobody else can be. Their id and name fill every place that names
+//!    them (`[places] owner`, the DM's `[[dm]]` binding).
+//! 4. **The config** is the template for this machine (`theseusd example-config --for-this-host`), cut to the keys that are
+//!    there and to what differs from the defaults ([`config_text`]).
+//! 5. **Written, then checked**: the config is loaded as a start loads it (`Config::parse`), the bindings file as the
 //!    binding does, and every `env:` or `file:` secret is read; what is missing is said with how to fix it. Then the
-//!    user service is offered (`theseusd install --user --apply`, which writes the unit and starts nothing), installed
-//!    only on a yes (`--install`, or yes at the question). Before it, self-improvement is offered in one sentence
-//!    (issue 160): `theseus self setup` does the rest.
-//! 7. **Language servers** are offered in one sentence (issue 161): `theseus lsp setup` does the rest.
+//!    user service is offered, and set up and started only on a yes (`--install`, or yes at the question; [`service`]). Before
+//!    it, self-improvement is offered in one sentence (issue 160): `theseus self setup` does the rest.
+//! 6. **Language servers** are offered in one sentence (issue 161): `theseus lsp setup` does the rest.
+//!
+//! **For the agent a person already has** (issue 168): `--keys` is the person's part alone, at their own terminal;
+//! `--plan [--json]` says what is done, to do, or theirs, and `--apply ID` starts the service with no question ([`plan`]).
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, Context as _, Result};
+use theseus_core::Config;
+use theseus_protocol::setup;
+
+use crate::self_setup::Named;
+
+mod mine;
+mod plan;
+mod service;
 
 /// The secret names the written config uses.
 const TOKEN_SECRET: &str = "discord_bot_token";
 const MODEL_SECRET: &str = "anthropic_api_key";
-/// The system's config, which a config in `~/.theseus` would take the place of.
-const SYSTEM_CONFIG: &str = "/etc/theseus/theseus.toml";
 /// The model key's reference when none is given.
 const MODEL_DEFAULT: &str = "env:ANTHROPIC_API_KEY";
+/// The end of the person's part.
+const YOUR_PART: &str =
+    "That was your part. If an agent sets Theseus up for you, tell it that you are done; if not, `theseus init --plan` says \
+     what is left.";
 
 #[derive(clap::Args, Debug, Default, Clone)]
 pub struct InitArgs {
@@ -52,6 +64,19 @@ pub struct InitArgs {
     /// Replace an existing config or bindings file (each kept as <file>.bak-<ms> first).
     #[arg(long)]
     pub force: bool,
+    /// Only your own part: the keys, your name, the code you send the bot. The agent that sets Theseus up does the rest. Run
+    /// again, it changes what you answer and nothing else.
+    #[arg(long, conflicts_with_all = ["yes", "install", "force", "plan", "apply"])]
+    pub keys: bool,
+    /// Only look, and print the plan: every step as done, to do, or yours.
+    #[arg(long, conflicts_with_all = ["yes", "install", "force"])]
+    pub plan: bool,
+    /// With --plan: the plan as JSON, for the agent that sets Theseus up for you.
+    #[arg(long, requires = "plan")]
+    pub json: bool,
+    /// Do the plan of this id with no question. A plan that is another one by now is refused, and what is yours is left for you.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["plan", "yes", "install", "force"])]
+    pub apply: Option<String>,
     /// Ask nothing: every answer comes from the flags, and a missing one stops the setup.
     #[arg(long, short)]
     pub yes: bool,
@@ -66,6 +91,79 @@ pub struct InitArgs {
     pub gateway_proxy: Option<String>,
     #[arg(long, hide = true)]
     pub rest_proxy: Option<String>,
+    /// A local stand-in for the model's provider (tests).
+    #[arg(long, hide = true)]
+    pub model_base: Option<String>,
+}
+
+/// Where the settings are, or go.
+pub(crate) struct Place {
+    pub dir: PathBuf,
+    /// Whether `dir` is the daemon's own default, where it finds the config by itself.
+    pub default_dir: bool,
+    pub config: PathBuf,
+    pub bindings: PathBuf,
+}
+
+impl Place {
+    fn at(dir: PathBuf, default_dir: bool) -> Self {
+        Self {
+            config: dir.join("theseus.toml"),
+            bindings: dir.join("bindings.toml"),
+            dir,
+            default_dir,
+        }
+    }
+
+    /// `--dir`, else the settings that are named, else the service's, else those Theseus would start with now, else its default
+    /// place. Where there are settings, they say where the bindings are, and what else Theseus keeps.
+    fn of(args: &InitArgs, flags: &Named<'_>, unit: &service::Unit) -> Result<Self> {
+        let home = theseus_core::config::expand_home("~/.theseus");
+        let named = flags.config.or(unit.config.as_deref());
+        let config = match &args.dir {
+            Some(d) => std::env::current_dir()?.join(d).join("theseus.toml"),
+            None => match theseus_core::config::find_config(named).source() {
+                None => home.join("theseus.toml"),
+                Some(note) if note.starts_with("op://") => {
+                    bail!("these settings are a note in 1Password ({note}), which this setup neither reads nor changes")
+                }
+                Some(file) => std::path::absolute(theseus_core::config::expand(file))?,
+            },
+        };
+        let at = Self::at(
+            config.parent().unwrap_or(&home).to_path_buf(),
+            config == home.join("theseus.toml"),
+        );
+        let at = Self { config, ..at };
+        if !at.config.exists() {
+            return Ok(at);
+        }
+        let cfg = (unit.named(&at.named(), flags)).over(loaded(&at.config)?.1);
+        let dir = cfg.state_dir();
+        Ok(Self {
+            bindings: cfg.discord.bindings_path(&dir),
+            dir,
+            ..at
+        })
+    }
+
+    /// The settings' file, as a flag names it.
+    fn named(&self) -> String {
+        self.config.display().to_string()
+    }
+
+    /// Whether Theseus answers on Discord with these settings.
+    fn on_discord(&self, cfg: &Config) -> bool {
+        self.bindings.exists() && cfg.secrets.contains_key(&cfg.discord.token_secret)
+    }
+}
+
+/// The settings at `config`: the file's text, and what it says.
+fn loaded(config: &Path) -> Result<(String, Config)> {
+    let text =
+        std::fs::read_to_string(config).with_context(|| format!("reading {}", config.display()))?;
+    let (cfg, _) = Config::parse(&text).with_context(|| format!("loading {}", config.display()))?;
+    Ok((text, cfg))
 }
 
 /// Where the questions go: a terminal's, or none (every answer from a flag).
@@ -112,8 +210,8 @@ impl Ask for Terminal {
         // setup says to name the token by reference instead.
         if !stty("-echo") {
             eprintln!(
-                "The terminal's echo could not be turned off, so the token is not asked for here: give it as \
-                 --token env:NAME, file:PATH or op://<vault>/<item>/<field>."
+                "The terminal's echo could not be turned off, so a key is not asked for here: name where it is, with \
+                 --model-key or --token, as env:NAME, file:PATH or op://<vault>/<item>/<field>."
             );
             return Ok(None);
         }
@@ -135,36 +233,65 @@ pub struct Answers {
     pub dir: PathBuf,
     /// Whether `dir` is the daemon's own default, where it finds the config by itself.
     pub default_dir: bool,
-    pub token: String,
-    pub model_key: String,
+    /// The bot's token, their name and their Discord id: none of them without Discord.
+    pub token: Option<String>,
     pub name: String,
-    pub user: u64,
+    pub user: Option<u64>,
+    pub model_key: String,
+    /// Whether its tasks start by themselves, where that was asked.
+    pub auto: Option<bool>,
 }
 
-/// The config: only what differs from the defaults, every secret a reference.
-pub fn config_text(a: &Answers, written: &str) -> String {
-    let mut s = format!(
-        "# Theseus's settings, written by `theseus init` ({written}). Only what differs from the defaults is here:\n\
-         # `theseusd example-config` prints every setting with its default. Secrets are references, never values.\n\n"
-    );
+/// The config: `template` (the bundled one, as this machine can run it) with the keys that are there and no other, cut to what
+/// differs from the defaults. Every secret is a reference.
+pub fn config_text(a: &Answers, written: &str, template: &str) -> Result<String> {
+    let mut doc: toml::Table = template.parse().context("the bundled template")?;
+    let text = |s: &str| toml::Value::String(s.to_string());
+    let mut secrets = toml::Table::new();
+    secrets.insert(MODEL_SECRET.into(), text(&a.model_key));
+    if let Some(t) = &a.token {
+        secrets.insert(TOKEN_SECRET.into(), text(t));
+    }
+    doc.insert("secrets".into(), secrets.into());
+    // The template's other providers are for keys nobody gave, and their models with them.
+    let others = doc.remove("providers").unwrap_or(toml::Table::new().into());
+    if let Some(all) = doc.get_mut("profiles").and_then(|p| p.as_table_mut()) {
+        all.retain(|_, p| {
+            (p.get("provider").and_then(|n| n.as_str())).is_none_or(|n| others.get(n).is_none())
+        });
+    }
+    let mut set = |table: &str, key: &str, value: toml::Value| {
+        let t = doc
+            .entry(table.to_string())
+            .or_insert_with(|| toml::Table::new().into());
+        if let Some(t) = t.as_table_mut() {
+            t.insert(key.into(), value);
+        }
+    };
+    set("tools", "projects_dir", text("~/projects"));
+    if let Some(user) = a.user {
+        set("places", "owner", vec![format!("discord:{user}")].into());
+    }
+    if let Some(auto) = a.auto {
+        set("tasks", "start", text(if auto { "auto" } else { "ask" }));
+    }
     if !a.default_dir {
         let d = a.dir.display();
-        s.push_str(&format!(
-            "[server]\nstate_dir = \"{d}\"\nsocket = \"{d}/theseus.sock\"\n\n"
-        ));
+        set("server", "state_dir", text(&d.to_string()));
+        set("server", "socket", text(&format!("{d}/theseus.sock")));
     }
-    s.push_str(&format!(
-        "[secrets]\n{TOKEN_SECRET} = {}\n{MODEL_SECRET} = {}\n\n",
-        toml_str(&a.token),
-        toml_str(&a.model_key)
-    ));
-    s.push_str(&format!(
-        "[places]\nowner = [\"discord:{}\"]   # {}, paired by the one-time code\n",
-        a.user,
-        one_line(&a.name)
-    ));
-    s.push_str(SERVER_CHANNELS);
-    s
+    let note = theseus_core::config::sparse_note(&toml::to_string(&doc)?)?;
+    let body = note
+        .strip_prefix(theseus_core::config::SPARSE_HEADER)
+        .unwrap_or(&note);
+    let mut s = format!(
+        "# Theseus's settings, written by `theseus init` ({written}). Only what differs from the defaults is here:\n\
+         # `theseusd example-config` prints every setting with its default. Secrets are references, never values.\n\n{body}"
+    );
+    if a.user.is_some() {
+        s.push_str(SERVER_CHANNELS);
+    }
+    Ok(s)
 }
 
 /// The three channels Theseus makes by itself in a server the bindings trust (issue 122), named beside each
@@ -178,22 +305,18 @@ const SERVER_CHANNELS: &str = "\n\
 # notify_channel = \"theseus-notify\"   # the announcements: the morning note, the digests, notes that ask nothing\n";
 
 /// The bindings: the owner's direct messages with the bot.
-pub fn bindings_text(a: &Answers, written: &str) -> String {
+pub fn bindings_text(user: u64, name: &str, written: &str) -> String {
     format!(
         "# Where Theseus answers on Discord, written by `theseus init` ({written}): your direct messages with the bot.\n\
          # `theseusd example-bindings` prints every key, a server channel's included.\n\n\
-         [[dm]]\nuser = \"{}\"\nname = {}\n",
-        a.user,
-        toml_str(&a.name)
+         [[dm]]\nuser = \"{user}\"\nname = {}\n",
+        toml::Value::String(name.to_string())
     )
 }
 
-fn toml_str(s: &str) -> String {
-    toml::Value::String(s.to_string()).to_string()
-}
-
-fn one_line(s: &str) -> String {
-    s.lines().next().unwrap_or_default().to_string()
+/// A yes at a question.
+fn yes(a: &str) -> bool {
+    a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes")
 }
 
 /// Whether `s` is a reference the config can name (and not a value).
@@ -219,39 +342,6 @@ fn value_of(reference: &str) -> Result<String> {
         );
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-/// The token's reference: a flag's, an answer's, or a pasted value written to a file of the owner's alone.
-fn token_reference(args: &InitArgs, dir: &Path, ask: &mut dyn Ask) -> Result<String> {
-    let given = match &args.token {
-        Some(t) => t.trim().to_string(),
-        None => match ask.secret(
-            "Your Discord bot's token (from the Developer Portal's Bot page). Paste it, and it is kept in a file only \
-             you can read; or give env:NAME, file:PATH or op://<vault>/<item>/<field>:",
-        )? {
-            Some(t) if !t.is_empty() => t,
-            _ => bail!("no bot token: give --token env:NAME, file:PATH or op://<vault>/<item>/<field>"),
-        },
-    };
-    if is_reference(&given) {
-        if !given.starts_with("op://") {
-            theseus_core::secrets::check_local(&given)?;
-        }
-        return Ok(given);
-    }
-    if args.token.is_some() {
-        bail!("--token takes a reference (env:NAME, file:PATH, op://…), never the token itself");
-    }
-    let secrets = dir.join("secrets");
-    std::fs::create_dir_all(&secrets)?;
-    set_mode(&secrets, 0o700)?;
-    let path = secrets.join("discord-bot-token");
-    write_private(&path, &given)?;
-    ask.say(&format!(
-        "The token is in {} (mode 600); the config names it, never holds it.",
-        path.display()
-    ));
-    Ok(format!("file:{}", path.display()))
 }
 
 #[cfg(unix)]
@@ -297,7 +387,7 @@ fn may_replace(files: &[&Path], args: &InitArgs, ask: &mut dyn Ask) -> Result<bo
         if there.len() == 1 { "it" } else { "them" }
     );
     match ask.line(&q)? {
-        Some(a) if a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes") => Ok(true),
+        Some(a) if yes(&a) => Ok(true),
         Some(_) => Ok(false),
         None => {
             ask.say(&format!(
@@ -313,6 +403,12 @@ fn may_replace(files: &[&Path], args: &InitArgs, ask: &mut dyn Ask) -> Result<bo
 
 /// Keep an existing file beside itself, then write the new one: said, never silent.
 fn replace(path: &Path, text: &str, ms: u64, ask: &mut dyn Ask) -> Result<()> {
+    keep_old(path, ms, ask)?;
+    write_private(path, text)
+}
+
+/// Keep an existing file beside itself.
+fn keep_old(path: &Path, ms: u64, ask: &mut dyn Ask) -> Result<()> {
     if path.exists() {
         let kept = PathBuf::from(format!("{}.bak-{ms}", path.display()));
         std::fs::copy(path, &kept)?;
@@ -322,7 +418,7 @@ fn replace(path: &Path, text: &str, ms: u64, ask: &mut dyn Ask) -> Result<()> {
             kept.display()
         ));
     }
-    write_private(path, text)
+    Ok(())
 }
 
 /// What the check found: lines of what is set, and lines of what is missing with how to fix each.
@@ -333,10 +429,10 @@ pub struct Checked {
 }
 
 /// Load what was written as a start would, and read every local secret.
-pub fn check(config: &Path, bindings: &Path) -> Checked {
+pub fn check(config: &Path, bindings: Option<&Path>) -> Checked {
     let mut c = Checked::default();
     let text = std::fs::read_to_string(config).unwrap_or_default();
-    match theseus_core::Config::parse(&text) {
+    match Config::parse(&text) {
         Ok((cfg, _)) => {
             c.ok.push(format!("{} loads.", config.display()));
             for (name, reference) in &cfg.secrets {
@@ -372,6 +468,9 @@ pub fn check(config: &Path, bindings: &Path) -> Checked {
             .missing
             .push(format!("{} does not load: {e:#}", config.display())),
     }
+    let Some(bindings) = bindings else {
+        return c;
+    };
     match theseus_discord::bindings::Bindings::load(bindings) {
         Ok(b) => c.ok.push(format!(
             "{} binds {} direct message{}.",
@@ -416,12 +515,31 @@ fn pair_owner(args: &InitArgs, token: &str) -> Result<theseus_discord::pair::Pai
 
 /// `theseusd init` from the command line: the terminal asks unless `--yes` or no terminal; the exit status is the
 /// setup's.
-pub fn main(args: &InitArgs) -> ! {
+pub fn main(args: &InitArgs, named: &Named<'_>) -> ! {
     use std::io::IsTerminal as _;
+    // SAFETY: geteuid reads this process's own id and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("theseusd init: Theseus is set up as the person who uses it, never as root");
+        std::process::exit(1);
+    }
+    let looks = args.plan || args.apply.is_some();
     let mut ask = Terminal {
-        asks: !args.yes && std::io::stdin().is_terminal(),
+        asks: !args.yes && !looks && std::io::stdin().is_terminal(),
     };
-    match run(args, &mut ask) {
+    let done = match looks {
+        true => plan::run(args, named, &mut ask),
+        // The person's own part, and nobody here to give it: an agent's shell has no terminal.
+        false if !ask.asks && !args.yes => {
+            println!(
+                "{}\nIt asks for their keys, which you never see. What else there is to do: {} init --plan",
+                setup::theirs(&format!("{} init --keys", plan::program())),
+                plan::program()
+            );
+            Ok(3)
+        }
+        false => run(args, named, &mut ask),
+    };
+    match done {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("theseusd init: {e:#}");
@@ -430,68 +548,50 @@ pub fn main(args: &InitArgs) -> ! {
     }
 }
 
-/// Offer the service, and install it on a yes. `theseusd install --user --apply` names a 1Password token file when
-/// the config has an op:// secret; with none, the unit needs no token (review r1), and an `env:` secret's variable is
-/// the service's own to set (a drop-in). Returns false when an install was asked for and did not happen.
+/// How Theseus is run where no service was made.
+fn not_installed(at: &Place) -> String {
+    let start = format!("theseusd --config {}", at.named());
+    format!("Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`.")
+}
+
+/// Offer the service, and set it up and start it on a yes; the look at it is the plan's own. Returns false when a start was asked
+/// for and did not happen.
 fn offer_service(
     args: &InitArgs,
     ask: &mut dyn Ask,
-    config: &Path,
-    default_dir: bool,
+    at: &Place,
+    flags: &Named<'_>,
+    unit: &service::Unit,
 ) -> Result<bool> {
-    let start = match default_dir {
-        true => "theseusd".to_string(),
-        false => format!("theseusd --config {}", config.display()),
-    };
+    let config = at.named();
+    let named = unit.named(&config, flags);
+    let cfg = named.over(loaded(&at.config)?.1);
+    let daemon = plan::Daemon::asked(at, &cfg, unit);
+    let steps = plan::service_steps(args, at, &cfg, &named, unit, &daemon);
+    if let Some(stop) = steps.iter().find(|s| s.first) {
+        let words = stop.step.say.as_ref().unwrap_or(&stop.step.does);
+        let run = stop.step.run.as_ref().map(|r| format!("\n  {r}"));
+        ask.say(&format!(
+            "Theseus is not started now. {words}{}",
+            run.unwrap_or_default()
+        ));
+        return Ok(!args.install);
+    }
     let install = args.install
         || ask
-            .line("Install Theseus as your user service now (`theseusd install --user --apply`)? [y/N]")?
-            .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
+            .line("Start Theseus now, as a service of yours that goes on at every login? [y/N]")?
+            .is_some_and(|a| yes(&a));
     if !install {
-        ask.say(&format!(
-            "Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`."
-        ));
+        ask.say(&not_installed(at));
         return Ok(true);
     }
-    let text = std::fs::read_to_string(config).unwrap_or_default();
-    let vault = text.contains("\"op://");
-    let token_file = std::env::var("THESEUS_OP_TOKEN_FILE")
-        .ok()
-        .filter(|t| !t.is_empty());
-    let me = std::env::current_exe()?;
-    let mut cmd = std::process::Command::new(me);
-    if !default_dir {
-        cmd.arg("--config").arg(config);
-    }
-    cmd.args(["install", "--user", "--apply"]);
-    match (vault, token_file) {
-        (true, Some(t)) => {
-            cmd.arg("--op-token-file").arg(t);
-        }
-        (true, None) => {
-            ask.say(&format!(
-                "Not installed: the config names a 1Password secret, and the service needs the service account's \
-                 token file. Run `{start} install --user --apply --op-token-file <file>`."
-            ));
+    match service::write_unit(unit, &named).and_then(|()| service::start(&cfg)) {
+        Ok(()) => ask.say(&format!("Theseus runs. {}", plan::talk(&cfg))),
+        Err(e) => {
+            ask.say(&format!("The service does NOT run: {e:#}"));
             return Ok(false);
         }
-        // No vault: the unit names no token file. An env: secret's variable comes from a drop-in.
-        (false, _) => {
-            cmd.arg("--token-from-drop-in");
-        }
     }
-    let status = cmd.status()?;
-    if !status.success() {
-        ask.say(&format!(
-            "The service was NOT installed ({status}); its own lines above say why. Run `{start} install --user \
-             --apply` again once that is fixed."
-        ));
-        return Ok(false);
-    }
-    ask.say(
-        "Installed. An env: secret's variable is the service's to set: `systemctl --user edit theseusd`, then \
-         `Environment=NAME=…` under [Service]. Start it with `systemctl --user enable --now theseusd`.",
-    );
     Ok(true)
 }
 
@@ -502,7 +602,7 @@ fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
     let yes = program.is_file()
         && ask
             .line("Code questions are better with language servers. Set them up now (`theseus lsp setup`)? [y/N]")?
-            .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
+            .is_some_and(|a| yes(&a));
     if !yes {
         ask.say("Code questions are better with language servers: `theseus lsp setup` sets them up, whenever you like.");
         return Ok(());
@@ -518,86 +618,92 @@ fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The whole setup. Returns the exit status: 0 written and checked, 2 stopped before writing.
-pub fn run(args: &InitArgs, ask: &mut dyn Ask) -> Result<i32> {
-    let home = theseus_core::config::expand_home("~/.theseus");
-    let dir = args.dir.clone().unwrap_or_else(|| home.clone());
-    let dir = if dir.is_absolute() {
-        dir
-    } else {
-        std::env::current_dir()?.join(dir)
+/// The whole setup, or with `--keys` the person's part of it. Returns the exit status: 0 written and checked, 2 stopped before
+/// writing, 3 written and the service does not run.
+pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
+    // Settings can be made where no systemd answers; only a service can't, and that is said when it comes to it.
+    let (unit, unknown) = match service::Unit::installed() {
+        Ok(unit) => (unit, None),
+        Err(e) => (service::Unit::default(), Some(e)),
     };
-    let default_dir = dir == home;
-    std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
-    let (config, bindings) = (dir.join("theseus.toml"), dir.join("bindings.toml"));
-    if !may_replace(&[&config, &bindings], args, ask)? {
+    if args.keys {
+        let there = Place::of(args, flags, &unit)?;
+        if there.config.exists() {
+            return mine::again(args, &there, ask);
+        }
+    }
+    let home = theseus_core::config::expand_home("~/.theseus");
+    let at = match &args.dir {
+        Some(d) => {
+            let dir = std::env::current_dir()?.join(d);
+            let default_dir = dir == home;
+            Place::at(dir, default_dir)
+        }
+        None => Place::at(home, true),
+    };
+    std::fs::create_dir_all(&at.dir).with_context(|| format!("making {}", at.dir.display()))?;
+    if !may_replace(&[&at.config, &at.bindings], args, ask)? {
         return Ok(2);
     }
     // The daemon reads ~/.theseus/theseus.toml before /etc/theseus/theseus.toml: a new one would silently take the
     // place of a config already there.
-    let system = Path::new(SYSTEM_CONFIG);
-    if default_dir && system.exists() && !args.force {
+    let other = theseus_core::config::find_config(flags.config.or(unit.config.as_deref()));
+    let other = other
+        .source()
+        .filter(|s| theseus_core::config::expand(s) != at.config);
+    if let (true, Some(other), false) = (at.default_dir, other, args.force) {
         ask.say(&format!(
-            "A config is already at {SYSTEM_CONFIG}, and a new {} would be read in its place: nothing was written. \
+            "A config is already at {other}, and a new {} would be read in its place: nothing was written. \
              Use --dir for a setup of its own, or --force to write it anyway.",
-            config.display()
+            at.config.display()
         ));
         return Ok(2);
     }
-    let token = token_reference(args, &dir, ask)?;
-    let name = match &args.name {
-        Some(n) => n.trim().to_string(),
-        None => ask
-            .line("What should Theseus call you?")?
-            .filter(|n| !n.is_empty())
-            .or_else(|| std::env::var("USER").ok())
-            .unwrap_or_else(|| "owner".into()),
-    };
-    let model_key = match &args.model_key {
-        Some(k) => k.trim().to_string(),
-        None => ask
-            .line(&format!(
-                "Your Anthropic API key's reference (env:NAME, file:PATH or op://…; Enter for {MODEL_DEFAULT}):"
-            ))?
-            .filter(|k| !k.is_empty())
-            .unwrap_or_else(|| MODEL_DEFAULT.into()),
-    };
-    if !is_reference(&model_key) {
-        bail!("the model key is named by a reference (env:NAME, file:PATH, op://…), never given itself");
-    }
-    if !model_key.starts_with("op://") {
-        theseus_core::secrets::check_local(&model_key)?;
-    }
-    let paired = pair_owner(args, &token)?;
-    ask.say(&format!("Paired with {} ({}).", paired.name, paired.user));
-    let a = Answers {
-        dir: dir.clone(),
-        default_dir,
-        token,
-        model_key,
-        name,
-        user: paired.user,
-    };
+    let base = args
+        .model_base
+        .clone()
+        .unwrap_or_else(|| Config::example().model.api_base);
+    let a = mine::all(args, &at, &base, ask)?;
     let ms = theseus_protocol::now_unix_ms();
     let written = theseus_core::arrangement::utc(ms);
-    replace(&config, &config_text(&a, &written), ms, ask)?;
-    replace(&bindings, &bindings_text(&a, &written), ms, ask)?;
-    ask.say(&format!(
-        "Wrote {} and {}.",
-        config.display(),
-        bindings.display()
-    ));
-    let c = check(&config, &bindings);
+    let (template, sandbox) = theseus_core::sandbox::new_install::this_host();
+    ask.say(&sandbox);
+    replace(&at.config, &config_text(&a, &written, &template)?, ms, ask)?;
+    let mut wrote = at.config.display().to_string();
+    if let Some(user) = a.user {
+        replace(
+            &at.bindings,
+            &bindings_text(user, &a.name, &written),
+            ms,
+            ask,
+        )?;
+        wrote.push_str(&format!(" and {}", at.bindings.display()));
+    }
+    ask.say(&format!("Wrote {wrote}."));
+    let c = check(&at.config, a.user.map(|_| at.bindings.as_path()));
     for l in &c.ok {
         ask.say(&format!("  ok: {l}"));
     }
     for l in &c.missing {
         ask.say(&format!("  missing: {l}"));
     }
+    if args.keys {
+        ask.say(YOUR_PART);
+        return Ok(0);
+    }
     // Before the service, which is made for the settings as they end up (issue 160).
-    offer_self_improvement(ask, &config)?;
-    let installed = offer_service(args, ask, &config, default_dir)?;
-    offer_language_servers(ask, &dir)?;
+    offer_self_improvement(ask, &at.config)?;
+    let installed = match unknown {
+        Some(e) => {
+            ask.say(&format!(
+                "Theseus is not started now: {e:#}\n{}",
+                not_installed(&at)
+            ));
+            !args.install
+        }
+        None => offer_service(args, ask, &at, flags, &unit)?,
+    };
+    offer_language_servers(ask, &at.dir)?;
     Ok(if installed { 0 } else { 3 })
 }
 
@@ -609,7 +715,7 @@ fn offer_self_improvement(ask: &mut dyn Ask, config: &Path) -> Result<()> {
             "Theseus can fix faults in its own code and offer you each fix, to use and to share. Set that up now \
              (`theseus self setup`)? [y/N]",
         )?
-        .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
+        .is_some_and(|a| yes(&a));
     if !yes {
         ask.say("Self-improvement is off. `theseus self setup` sets it up, whenever you like.");
         return Ok(());

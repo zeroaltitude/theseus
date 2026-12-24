@@ -37,3 +37,5 @@ docs/*.pdf
 # tracked, and the keel suite rewrote them on every run, so a `git add -A scripts` committed binary churn.
 __pycache__/
 *.pyc
+# A setup's own log, written here by habit: a checkout with a file more is another tree to build.
+/*.log

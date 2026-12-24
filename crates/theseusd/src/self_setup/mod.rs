@@ -36,6 +36,7 @@ mod tests;
 
 use machine::{Machine, DISK_GB, MEMORY_GB};
 use reviewer::Reviewer;
+pub(crate) use steps::{started_ms, theseus};
 
 /// The Rust the shared Theseus is built with, as this build knows it.
 const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
@@ -174,7 +175,7 @@ pub struct Named<'a> {
 
 impl Named<'_> {
     /// The config as this daemon would hold it: the flags over the file.
-    fn over(&self, mut cfg: Config) -> Config {
+    pub(crate) fn over(&self, mut cfg: Config) -> Config {
         if let Some(d) = self.state_dir {
             cfg.server.state_dir = d.display().to_string();
         }
@@ -224,12 +225,12 @@ struct Found {
 
 /// A step, and what of it is this look's own.
 #[derive(Debug, Clone)]
-struct Seen {
-    step: Step,
+pub(crate) struct Seen {
+    pub step: Step,
     /// The person's own to settle before anything else can be done.
-    first: bool,
+    pub first: bool,
     /// It says what may be different a minute later (the free space), so it is no part of the plan's id.
-    passing: bool,
+    pub passing: bool,
 }
 
 impl From<Step> for Seen {
@@ -243,21 +244,18 @@ impl From<Step> for Seen {
 }
 
 /// The plan of `steps`: its id is of all of them but what was only seen in passing.
-fn plan_of(command: &str, steps: &[Seen]) -> Plan {
+pub(crate) fn plan_of(command: &str, steps: &[Seen]) -> Plan {
     let fixed: Vec<&Step> = (steps.iter())
         .filter(|s| !s.passing)
         .map(|s| &s.step)
         .collect();
     let text = serde_json::to_string(&fixed).unwrap_or_default();
-    Plan {
-        command: command.into(),
-        id: theseus_core::config_copy::sha256(&text)[..12].to_string(),
-        steps: steps.iter().map(|s| s.step.clone()).collect(),
-    }
+    let id = &theseus_core::config_copy::sha256(&text)[..12];
+    Plan::new(command, id, steps.iter().map(|s| s.step.clone()).collect())
 }
 
 /// Whether something of the person's own comes before anything can be done.
-fn blocked(steps: &[Seen]) -> bool {
+pub(crate) fn blocked(steps: &[Seen]) -> bool {
     steps.iter().any(|s| s.first)
 }
 
@@ -441,40 +439,28 @@ fn wrapped(text: &str, by: usize) -> String {
 }
 
 /// `--plan`: the plan, and nothing else done.
-fn shown(ask: &mut dyn Ask, plan: &Plan, as_json: bool) -> Result<i32> {
-    ask.say(
-        match as_json {
-            true => serde_json::to_string_pretty(plan)?,
-            false => plan.text(),
-        }
-        .trim_end(),
-    );
+pub(crate) fn shown(ask: &mut dyn Ask, plan: &Plan, as_json: bool) -> Result<i32> {
+    ask.say(plan.shown(as_json).trim_end());
     Ok(0)
 }
 
 /// Whether `plan` is still the one of `id`; where it is not, that is said.
-fn same(ask: &mut dyn Ask, plan: &Plan, id: &str) -> bool {
-    if plan.id == id.trim() {
-        return true;
+pub(crate) fn same(ask: &mut dyn Ask, plan: &Plan, id: &str) -> bool {
+    let why = plan.refuses(id);
+    if let Some(why) = &why {
+        ask.say(why);
     }
-    ask.say(&format!(
-        "The plan is another one now than {id}, so nothing was changed. Look at it again: {} --plan",
-        plan.command
-    ));
-    false
+    why.is_none()
 }
 
 /// What is the person's own of `plan`, with the words for them. The exit status: 0 with nothing left, else 3.
-fn left(ask: &mut dyn Ask, plan: &Plan) -> i32 {
-    let mut any = 0;
-    for s in plan.steps.iter().filter(|s| s.state == State::Yours) {
-        ask.say(&format!("\nYours: {}", s.say.as_deref().unwrap_or(&s.does)));
-        if let Some(run) = &s.run {
-            ask.say(&format!("  {run}"));
-        }
-        any = 3;
+pub(crate) fn left(ask: &mut dyn Ask, plan: &Plan) -> i32 {
+    let words = plan.left();
+    if words.is_empty() {
+        return 0;
     }
-    any
+    ask.say(words.trim_end());
+    3
 }
 
 /// A yes at the terminal; none where nobody can answer.
