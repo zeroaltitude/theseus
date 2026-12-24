@@ -22,8 +22,9 @@ before main is pushed and at both of the revert's ways to main (`rsi/revert.rs`)
 and set of steps) skips a card only when the review that accepted the change was given this very commit whole
 (`self.review.verdict`'s `public`). Else the card asks.
 
-**The origin is the root.** What the checkout calls `origin/main` decides the parent of what is sent and what counts as public, so
-nothing is sent from a checkout whose origin is not the root's address.
+**What is public is read from the root itself.** `sending::root_main` fetches the root's main from the root's own address into a ref of
+its own. That commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and what the private check
+holds for public. What is read before it is sent is read byte for byte, with no replacement object, filter or trimming.
 
 **What is never sent** is decided in `contribute_checked` and `private.rs`, before any card: a guarded part (`join/keel.rs`), `.github/`,
 a file that is not text, a secret, the project's own scrub, the person's own marks, and eight words in a row of what the fix was made
@@ -32,7 +33,8 @@ and the log are read in more places than the change.
 
 **The record.** `contribute/book.rs` holds each change by branch and head, written as each step ends, with one writer at a time and each
 writer its own fields. What was agreed is kept whole (`agreed`: the account, the places, the steps, the commit, the text), and a try
-after a cut one does exactly that or asks again. A build is `built` when it is made and `used` when this Theseus has run it. `self.contributed` rows say
+after a cut one does exactly that or asks again. A build is `built` when it is made, `Handed` while its installer or the helper's card has it, and `used` when this Theseus has run it;
+nothing else is built meanwhile, and one that nothing took is made again twice, then said. `self.contributed` rows say
 what happened: the one with a `merge` is written before the install that restarts the daemon, names every head in the build, and is what
 the install's check, its notice and a restart's adoption read beside `self.joined` (`join::BUILT`); `done` retires the change from the
 queues. The automatic revert reads neither.

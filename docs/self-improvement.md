@@ -78,7 +78,7 @@ A fine-grained key for your fork alone is narrower and works too, with `--key`: 
 Theseus gives you GitHub's own page, filled in, for the last press.
 
 End the key at <https://github.com/settings/tokens> when you no longer want it. `--remove` empties nothing in 1Password:
-it tells you which item to take out.
+it tells you which item to take out. What self-improvement built beside the clone it names and leaves too.
 
 ## By hand
 
