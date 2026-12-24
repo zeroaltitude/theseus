@@ -10,11 +10,11 @@ import type { PromiseWake } from "./PromiseWake";
  */
 export type TurnPromise = { 
 /**
- * The sentence that promised, as the reply wrote it (at most 200 characters).
+ * The end of the words that promised, as the reply wrote them (at most 200 characters).
  */
 said: string, 
 /**
- * What found it: `closing_words`, the reader of the reply's last words.
+ * What found it: the judgment of the turn's stop (`judge.get`); `closing_words` before build 290.
  */
 by: string, 
 /**

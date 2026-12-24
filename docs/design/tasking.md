@@ -1,7 +1,7 @@
 # Tasking: a promise is kept by something that runs (issue 73)
 
-*Phase 1, the promise rule, Phase 2, the pursuit, and Phase 3's re-ask check, as built (Phase 1b widened the reader).
-Jev's part of Phase 3 (an inbound yes, `loop.v2` acting at the last stop) is designed and not built.*
+*Phase 1, the promise rule, Phase 2, the pursuit, and Phase 3's re-ask check, as built. Since issue 174 the judge
+reads what a message says, and no list of phrases does.*
 
 ## Why
 
@@ -12,29 +12,15 @@ table had no "continue" in it, and the table only counted rows. Nothing ran for 
 ## The rule
 
 A turn in a private place that ends on a promise of undone work must end with something behind it. Code:
-`crates/theseus-core/src/turn/promise_step.rs`, the reader in `crates/theseus-core/src/initiative/promise.rs`.
+`crates/theseus-core/src/turn/promise_step.rs`; what the message says is the judge's answer, asked once at the stop
+(`turn/stop_step.rs`, "The judge reads the stop" below).
 
-- **What is read: the closing words.** The text the turn wrote after its last tool call and after the last harness
-  note it answered (`model_call.rs` marks where they begin). "I'll check X", said just before the call that checks
-  X, is work done, not a promise. The reader cuts sentences, drops fenced code, quoted lines, code spans and quoted
-  strings, skips questions, sentences that wait on the person ("tell me", "if you", "say the word", "your
-  yes", "up to you", "happy to", "with your") and sentences of conduct ("from now on", "I'll wait", "I'll
-  remember"), and finds a promise by a phrase of its table ("I'll continue", "I'll start", "I'll begin", "next,
-  I'll", "I'll tell you what", and the old follow-up phrases), by "I'll … next", or (Phase 1b) by the broad
-  forms: any "I'll"/"I will" and a word, "I'm going to", "let me" and a word but "know", "will do", "on it", a
-  sentence that begins "starting", "continuing" or "moving on to", and "I'm (now) starting, working on, about
-  to". The last promising sentence is the one quoted. It is free and deterministic, so the rule holds with Jev
-  down.
-- **Why the broad forms (Phase 1b).** Phase 0 labelled 725 closings since 10-18 (32 promises). The table alone
-  kept 8 of the 32 (precision 53%); the broad reader, pre-registered before any error analysis, keeps 26 (recall
-  81%, precision 30%; on the held-out half 85% and 26%). About 13 hits a week, two in three of them not promises:
-  each costs the guard's one more call, which the model answers with `none` (below).
 - **What is behind it:** a wake, a watch, a task or a routine the turn set, or a wake it moved
   (`Pending::scheduled`; a routine while it holds a wake that is not paused); a call or budget question of the
   turn waiting on the operator; a job of the turn still running, or one that ended while it ran (its result
   starts the next turn); in a task, a wake the task holds. **A plan item is behind nothing.** The stop nudge asks
   the same question before it asks Jev (issue 79): on 2026-12-05 a turn that had set its wake with `wake.at` was
-  nudged anyway and posted its reply twice. A backed stop is not nudged; Jev judges it after the turn, in shadow.
+  nudged anyway and posted its reply twice. A backed stop is not nudged.
 - **The guard**, once a turn, at a stop with no tool calls, after the stop nudge, the end note, the doubt note and
   the deliverable hint, under `may_continue`: one harness node (`harness:promise`, a constant text that quotes
   nothing of the model's) and its `promise.guarded` row in one frame, and one more model call. The model starts a
@@ -56,9 +42,9 @@ A turn in a private place that ends on a promise of undone work must end with so
 
 ## What it records and shows
 
-- `promise.guarded` (new): the sentence, its phrase, `by: closing_words`, the loop, and `loop.v2`'s live verdict on
-  the same stop when the stop nudge asked for one, marked `shadow`.
-- `promise.kept` / `promise.unkept`: as before, now with the sentence, `by`, `guarded`, and for unkept the outcome
+- `promise.guarded`: the closing message's last paragraph (at most 200 characters), the judgment's id and its
+  probability, and the loop.
+- `promise.kept` / `promise.unkept`: the same words and judgment, `guarded`, and for unkept the outcome
   (`wake`, `stopped`, `unbacked`), the harness's wake and why none was set. A declined guard writes neither: the
   turn's `promised` says `declined`, and its line is never shown (`TurnPromise::shown`, `promiseShown`).
 - The result's `promised` (`theseus_protocol::nudge::TurnPromise`), on `turn.ended` too, when the harness acted:
@@ -67,11 +53,33 @@ A turn in a private place that ends on a promise of undone work must end with so
 - `work.digest` counts the window's guarded and unkept promises (`🤝 promises: guarded 2 · unkept 1 (a wake set
   for 1)`), and `theseus status`'s header the unkept ones since the store's look. The morning note keeps its count.
 
-## Jev, in shadow
+## The judge reads the stop (issue 174)
 
-`loop.v2`'s `announced_unfinished` is the rule's second signal. Phase 1 acts only on the reader. The guard's row
-carries the stop's live verdict, and a guarded turn's last stop is judged after the turn in shadow, as a nudged
-turn's is (`Nudge::judged_last`), so Phase 0's replay can compare the two. Acting on it at the last stop is Phase 3.
+Until 2026-12-24 four lists of phrases read the closing message: one for a promise, one for a question he had said yes
+to, one for a doubt the model could settle, and one that named a failure, for the stuck turn. They are deleted. The
+judge is asked instead, from the first day, with nothing beside it: no list is kept to fall back on, and no setting
+brings one back.
+
+- **One question at a stop** (`turn/stop_step.rs`, `loop.v3`): does the message promise work not done; does it ask
+  again for what he already agreed to (asked only while a pursuit carries his yes); does it leave a doubt the
+  assistant could settle now; and how the work stands. The turn waits at most one second. What code can know stays
+  code: whether something is behind the promise, whether a pursuit goes on, how much time and money is left, that each
+  note is written once.
+- **One question at a stall** (`judge/stuck.rs`, `stuck.v1`): the sixth loop with nothing gained shows the judge the
+  last six rounds, what each did and what came back. The turn ends only on its yes; on a no the count starts again.
+- **No answer** (the judge is off, late or down, or the place is shared): the turn ends as it would have, nothing is
+  sent back, and a stalled turn goes on. The clock, the spending limit and the rounds still end a turn.
+- **Measured once, before it landed**, on 139 invented messages and stalls (`crates/theseus-judge/fixtures/eval/`,
+  written and split before the first run, by the same hand as the questions):
+
+  | question | the judge, right of all | the phrases, right of all | the judge missed | it said yes wrongly |
+  | --- | --- | --- | --- | --- |
+  | a promise not done | 109 of 112 | 98 of 112 | 0 of 23 | 3 of 89 |
+  | asks again for what he agreed to | 25 of 26 | 15 of 26 | 1 of 12 | 0 of 14 |
+  | a doubt it could settle | 108 of 112 | 94 of 112 | 0 of 16 | 4 of 96 |
+  | stuck | 27 of 27 | 19 of 27 | 0 of 14 | 0 of 13 |
+
+  A wrong yes costs one more model call; a miss leaves the turn as it stood. An answer took 67 ms in the middle.
 
 ## Thin guidance
 
@@ -82,12 +90,12 @@ reservation), so any sentence there moves those tests, and the rule, not a sente
 
 ## Tests
 
-`tests_promise_guard.rs` (the guard, the fallback wake and its turn, the task's park, the shared place, the sentences
-that wait, the rule off, the progress stop, one at a time, two in a row; issue 79's wake set before the promise,
-moved wake and routine; Phase 1b's decline), `tests_issue73.rs` (the afternoon replayed:
-the guard fires once; branch A keeps the promise with a wake, branch B gets the harness's wake, whose turn quotes
-it; the corpus's negatives fire nothing), the reader's table in `initiative/promise.rs`, and
-`crates/theseusd/tests/promise_guard.rs` (a socket daemon and a one-run ask).
+`tests_promise_guard.rs` (the guard, the fallback wake and its turn, the task's park, the shared place, a message the
+judge finds nothing in, the rule off, the progress stop, one at a time, two in a row; issue 79's wake set before the
+promise, moved wake and routine; the decline), `tests_issue73.rs` (the afternoon replayed: the guard fires once; branch
+A keeps the promise with a wake, branch B gets the harness's wake, whose turn quotes it), `tests_stop_nudge.rs` (the
+judge late, down or off: the turn ends as it stood), and `crates/theseusd/tests/promise_guard.rs` (a socket daemon and
+a one-run ask). They answer for the judge; whether its answers are right is the labelled set's to say.
 
 ## Phase 2: the pursuit (the owner's yes, pursued to its end)
 
@@ -155,8 +163,8 @@ open pursuit backs its conversation's promise), and the unit tests in `pursuit.r
 
 ## Phase 3: the re-ask check (once he said yes, no asking again)
 
-Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseus-core/src/initiative/reask.rs`,
-`pursuit::going_here`.
+Code: `crates/theseus-core/src/turn/reask_step.rs`, `pursuit::going_here`; whether the message asks again is the
+judge's answer (`asks_again`, "The judge reads the stop" above), which is shown what he agreed to.
 
 - **What the replay measured** (read only, the owner's Discord conversations from 10-18 to 12-06; private case files
   outside the repository, labels by two blind raters and a blind adjudicator, κ 0.92 on the closings):
@@ -172,12 +180,8 @@ Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseu
   that opened it; not while one of them waits on him, by its record, by his pause, or by a card or a budget question
   of its task), a reply whose stop message (the loop that just answered) puts a question or an offer to him is held
   once, at a stop with no tool calls, first among the stop's notes, under `may_continue`, with `[tasks] pursue` on,
-  outside a shared place and with the session's nudges not off. The reader takes every question or offer (the
-  sentences the promise reader skips as waiting on the person); the model, which reads the conversation, decides.
-  Measured on the labelled replies after that choice: it finds 23 of the 25 re-asks (17 are offers with no question
-  mark), and fires on 53 of 54 new questions and on 41 of 74 replies that asked nothing (a sentence of scope such as
-  "nothing ships without your yes"); each such hold is one more call, answered `new`. While a pursuit goes on, most of
-  its conversation's replies pay that call.
+  outside a shared place and with the session's nudges not off. The judge says whether the message asks for what he
+  already agreed to; it is shown his yes, the pursuit's scope and its lane.
 - **The hold.** One harness node (`harness:reask`, a constant text) and its `reask.held` row in one frame, and one
   more model call. The held words leave the turn's output and its post. The model writes its reply again without
   the question and goes on (in the pursuit's own turn, it takes the step), or answers the one word `new` when its
@@ -196,16 +200,15 @@ Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseu
   `cockpit/src/lib/nudge.ts`). The terminal UI adds the withdrawal as a line after the streamed words; the CLI's
   live text and `theseus history` show the nodes as they streamed and as stored.
 - **What it does not cover.** A yes the agent never turns into a pursuit: with no pursuit, his yes is on no record
-  the code can read, and the replay found no phrase rule that recovers it. Jev's inbound yes (designed above, shadow
-  first) is that remainder. An `owner_ask` card a pursuit raises is not read either: its header tells it to ask that
+  the code can read. An `owner_ask` card a pursuit raises is not read either: its header tells it to ask that
   way only about what the yes did not cover.
 
 Tests: `tests_reask.rs` (the design's acceptance line: "Should I start item 2 as a background task?" held, the
 rewrite the output and the post, the streamed copy withdrawn by a second `model.answered`, the row naming the
 pursuit; a merge question passed on with `new` and posted and retold as it was; a pass that an end note follows;
 nothing held with no yes on record, with the pursuit waiting on the owner or paused by him, or with the session's
-nudges off; in the pursuit's own turn the held question becomes the next step, counted as progress), the reader's
-table in `initiative/reask.rs`, `waits_on_owner`'s in `turn/reask_step.rs`, and `cockpit/test/nudge.test.ts`.
+nudges off; in the pursuit's own turn the held question becomes the next step, counted as progress),
+`waits_on_owner`'s in `turn/reask_step.rs`, and `cockpit/test/nudge.test.ts`.
 
 ## A task's budget (issue 90): what was asked, and changeable while it runs
 

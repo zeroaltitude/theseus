@@ -429,7 +429,7 @@ _As built (25c, 2026-10-04; Part III Item 129):_
 - _**The report** reads only the `judge:<pack>` scopes (and, for the system rules, the judged sessions' nodes, their calls' actions and the task list). Per-item questions (rerank.v1's) were not graded at 25c (32d grades them, Item 141). `learning.report` without a date runs it now and writes derived rows only, so it is not an operator's act. The digest to the learning channel (theseus-0j2.10), the canary part, nudge labels, the `control` label and an audit writer were not built._
 
 **Replay, backfill, and audit** (§8's replay harness):
-- `theseus judge replay loop.v2 --report <id>` runs a candidate over the holdout's recorded states (the blobs,
+- `theseus judge replay loop.v3 --report <id>` runs a candidate over the holdout's recorded states (the blobs,
   or states rebuilt from their inputs when the builder changed), and reports agreement with the labels and
   with the incumbent. These are real Jev calls, from the judge's budget (`purpose: replay`).
 - `theseus judge backfill <pack> --since <date>` builds states from the recorded history (inbound messages,

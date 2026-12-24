@@ -276,6 +276,10 @@ alias carries it to the new name, so rename it.
   `[judge] stop_nudge` lowers the wired loop pack by the judge's own constant (`config::STOP_PACK` is
   `judge::LOOP_PACK`). The work forecast's line names the loop pack by its id (`loop 0.91`), not a version.
   The loop state keeps `most_repeated_call`, which only `same_action_repeating` read; the builder is unchanged.
+- **`loop.v3`** is `loop.v2` with `announced_unfinished` asked in the words of its labelled set and two questions more:
+  `asks_again` (asked only while a pursuit carries his yes, `only_when = "agreed"`) and `open_doubt`. They took over
+  from the lists of phrases the turn read (issue 174, `tasking.md`). `[judge] stop_nudge = false` turns the nudge off,
+  and no longer lowers the pack. `work_state` is v2's, word for word.
 - **`undo.v2`** is `undo.v1` with its advice for overwriting a file corrected (finding 08-judge-13): the
   `write_then_rename` shape said to write beside the target and rename into place, which keeps no copy once the
   rename is done; undo.v2 says to keep the original under a kept name first, in that shape's sentence and in the

@@ -17,10 +17,18 @@ change goes by a branch and a pull request, and the card shows the one commit th
 - **Every protected thing the change touches, whole, in plain words** (`rsi/join/keel.rs`, `card_lines`): each class
   of paths by name (the sandbox, policy and approvals, the keel's own files and the gate, the self loop's door, the
   secrets and scrubber, the data rule, AWS, DEFCON, the judge packs, the sealed exam set), each finding of main's keel
-  guard as a line (a test removed or loosened, an assertion weakened, a budget, cap or ceiling raised, CI loosened, the
-  guard's own files), spend keys, config defaults, a store format bump, and each package. Never cut: the card carries
+  guard as a line (a budget, cap or ceiling raised, CI loosened, the guard's own files), each test the change removes
+  or changes with the reviewer's answer for it (below), spend keys, config defaults, a store format bump, and each package. Never cut: the card carries
   them as a `post` preview, which the DM draws whole and sends as messages before the card when they do not fit
   (`theseus-discord/src/render/post.rs`, as the GitHub acts' cards do). The guard's findings are no longer cut at 20.
+
+## A test removed or changed is answered for by name
+
+Main's guard goes by place: it names each test the change removes or changes, and each test file whose helpers changed
+(`test-removed`, `test-changed`, `test-helpers`), and stops nothing for them. Whether a test got weaker takes reading
+it, so the reviewer answers for each by name on its form: why the check is no longer needed, or what checks it now. A
+name left without an answer, or an answer that the test is weaker, is a no. The answers stand on the owner's card; the
+pull request names the tests and says that the reviewer answered for each, and not his reasons, which may be private.
 
 ## The press is the keel's acknowledgement, for that head
 

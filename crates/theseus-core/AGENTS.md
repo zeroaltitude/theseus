@@ -55,16 +55,17 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   cut one); the session's target stays. A `provider.fallback` row per switch and a `provider.routed_back` row per return, and
   the result's `fallback`, whose `line` every surface shows. Tests: `tests_fallback.rs`.
   **The stop nudge** (theseus-fh0u, the owner's D8; `turn/nudge_step.rs`, `judge/stop.rs`): a loop the baseline ends
-  with no tool calls asks `loop.v3` at the stop, live (it is wired live while `[judge] stop_nudge`, on by default, is
-  on; off, the switch holds it in shadow), and waits at most `judge::stop::WAIT` (1 s, the pack's own on-path bar).
+  with no tool calls asks `loop.v3` at the stop (`turn/stop_step.rs`; `[judge] stop_nudge = false` turns this one note
+  off, not the question), and waits at most `judge::stop::WAIT` (1 s, the pack's own on-path bar). The one answer
+  serves every note of the stop: the nudge, the re-ask, the doubt and the promise (`docs/design/tasking.md`).
   When `announced_unfinished` acts true, one harness node (`harness:stop_nudge`, the model reads it as the user's) and
   its `turn.nudged` row ride one frame, and the turn calls the model once more; at most once a turn, and the nudged
   turn's end lands `nudge_loop`'s event. Never in a shared place, with the session's own switch off
   (`session.nudge`, META `stop_nudge.<session>`), while a job of the turn runs, at a strict loop cap, or with Jev
-  unreachable. A stop judged live is marked with point `stop` and not judged again after the turn; every judgment
-  after a turn is recorded in shadow. The result's `nudged` (with `acted`) is on `turn.ended`'s row, which the prove
-  counts. Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests run loop.v3 in
-  shadow (`tests_judge::judge_config` turns the switch off).
+  unreachable. A stop judged live is marked with point `stop` and not judged again after the turn; a judgment after
+  the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row, which the prove
+  counts. Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests judge it
+  after the turn (`tests_judge::judge_config`).
   **A harness nudge's reply is not the owner's** (theseus-emqbm; `content::harness_nudge`,
   `content::HARNESS_NUDGE_AUTHORS`, `turn::Turn::relayed`, `turn/reply_step.rs::posted_loops`): a loop whose request
   ends with a harness nudge (`harness:progress`, `harness:stop_nudge`, `harness:helper`, the nudge subset of
@@ -547,7 +548,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   promise went unkept or notes were proposed, once a day by META `initiative.morning`).
   **The level**: `Initiative::lets` (theseus-protocol) is
   the one table; `Rules::initiative` feeds `notices::policy`, and the daemon's own proactive posts ask the same `lets`.
-  **Promises**: `initiative/promise.rs`'s table of looking-ahead phrases; at a turn's end a reply that matches writes `promise.kept`
+  **Promises**: at a turn's end a reply the judge finds a promise in (`loop.v3`, asked once at the stop) writes `promise.kept`
   when the turn scheduled something (`Pending::scheduled`, bumped by `wake.at`, `watch` and `task.create`) and `promise.unkept`
   when it did not; no row for a reply that promises nothing, so a plain turn writes nothing here. **Verdicts**: `initiative.rate`
   (`initiative/rate.rs`, `judge_act(Act::Session)`: the owner from a private place; the CLI refuses it in a job) writes
@@ -559,7 +560,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `discord.digest.<date>.<HHMM>` in the post's frame (or alone when nothing happened), so a restart posts none twice. `digest`
   is in `pacer::UNPROMPTED`: the slot waits, unclaimed, while the window is closed, within its local day (`due` is pure:
   the latest slot today that has come and is later than the last claimed). Tests: `tests_work_digest.rs`, `digest::tests`.
-  Tests: `tests_initiative.rs`, `initiative::promise::tests`,
+  Tests: `tests_initiative.rs`,
   `initiative::lines::tests`, the protocol's `tests_notices.rs`.
 - **Capture** (theseus-slvl.5; `capture/`, `rpc/capture.rs`, `fact/capture.rs`, `config/standing.rs`; pack `directive.v3`; no store
   format: new META key `standing.capture` and new ledger kinds): the owner's words become standing records without a
@@ -1416,7 +1417,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the reviewer: the branch's new and changed tests pass at its head, then fail with every non-test path put back as
   the merge-base has it) runs before any reviewer is paid; the reviewer is a check turn in a new `"self"` session
   (`join/review.rs`, the claim through `check::render`: the diff, the frozen report, the item's evidence, never the
-  builder's transcript), its verdict the reply's last `VERDICT:` line. One `self.review.verdict` row; a reject puts
+  builder's transcript), its answer the form it fills in (`verdict.give`, `verdict_form.rs`: a verdict, its reasons,
+  and an answer for each test main's guard says was removed or changed; no form, or one that leaves something out, is
+  a no). One `self.review.verdict` row; a reject puts
   the backlog item back to `proposed` with the reasons in its evidence, in the row's frame. An accepted head is
   classified (`join/keel.rs`: `CLASSES`, one test a class, plus main's keel guard, a `MANIFEST_FORMAT` line and a
   spend key) and a hit posts a `self_join` card to the owner's DM and holds the head (`numbers.held`). **The join is
@@ -3132,21 +3135,15 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   command (the seen keys are on `State`, bounded by `SEEN_MAX`; past the cap nothing is new, so a full set cannot reset the
   count on every read). The key is tool, path and pattern, and for `fs.read` the slice's first line (a bare read is
   `offset=1`, as it returns from line 1) and its pages: the narrow-read hint's slices of a long file are new ground at
-  each new start, and the same slice again is a re-read (theseus-tdkcn with theseus-ikr75). **A failing command whose
-  failure is new to the turn resets it too** (theseus-fez4q F1, the owner's ruling: a failing check is a progress attempt, and
-  a stall stops only on the same failure): `progress()` reads the failed commands' results from the turn's transcript and
-  keys them (`progress_step/failure_key.rs`: the lines that name a failure, `fail`, `error`, `panic`, `assert` or `exception`,
-  or the output's last 8 lines when none does, each cut to its words, as a sorted set; timings, positions, temp
-  directories, hex ids, thread ids, colour codes, order and repeats are not part of it, a different test, error or
-  assertion message is), and `State::moved` calls a key a move when it is not among the turn's `failures` (bounded by
-  `FAILURES_MAX`). The turn's first failure is the baseline, not a move, so the same red six times still stalls; a red it
-  has met (the same again, or a flip between two) is no move either; `since_check` is not touched, so the clock's stop
-  and backstop count as before. A stop (theseus-fez4q; spend never stops a turn:
+  each new start, and the same slice again is a re-read (theseus-tdkcn with theseus-ikr75). **A stall ends on the
+  judge's yes** (the owner's ruling: a failing check is a progress attempt; issue 174): at `STALL_LOOPS` (6) loops with
+  nothing gained, `judge_stuck` (`judge/stuck.rs`, `stuck.v1`) is shown the last six rounds, what each did and what came
+  back, and only its yes stops the turn; a no, or no answer, starts the count again. `since_check` is not touched, so
+  the clock's stop and backstop count as before. A stop (theseus-fez4q; spend never stops a turn:
   the owner's notify rule) is a note asking for a report with no tool calls, and the next loop is the last (stop reason
   `progress_stop`, which the nudge and the end note leave alone). It fires on progress, by one of three conditions, named
-  in the row's `condition`: `stalled` (`STALL_LOOPS`, 6, with no passing check, no new ground after the first edit and no
-  failure the turn had not met, the steer's count; no deadline needed, so a DM turn, which has none, can be stopped; with
-  one it fires at any share of it, on the same failure only), `clock` (`STOP_SHARE`, 0.85, with
+  in the row's `condition`: `stalled` (the judge's yes, above; no deadline needed, so a DM turn, which has none, can be
+  stopped), `clock` (`STOP_SHARE`, 0.85, with
   `since_check` 3 or more, unless the turn has edited and read new ground in its last 3 loops) and `clock_backstop`
   (`HARD_STOP_SHARE`, 0.95, whatever was read: the stop is the only thing that enforces a deadline, and the report needs a
   loop). **The stop counts apart from the steer for its clock** (`since_check`): one more for every loop that was not a
@@ -3175,17 +3172,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   task turn (`close_out_step::deliverable_here`), not an owner's DM, channel or CLI turn whose tier was not coding. A
   `deep_coding` turn that edits carries both tails, 724 bytes or about 242 estimated tokens a request after its first
   edit (`CODING_HINT` 396 plus the hint's 328); a non-coding chat turn that edits is 110 estimated tokens a request lighter
-  than it was. **The doubt** (rqu7j): at a would-end whose closing message `names_a_gap` (a phrase list over its lowercased
-  text, cut on 764 earlier closing messages: it matches 21% of the solved ones and 49% of the failed), in a turn that edited or ran a command, with under `CLOSE_OUT_SHARE` (0.4) of its time and of its spend used,
+  than it was. **The doubt** (rqu7j): at a would-end whose closing message, the judge says, leaves a doubt the
+  model could settle now (`loop.v3`'s `open_doubt`), in a turn that edited or ran a command, with under `CLOSE_OUT_SHARE` (0.4) of its time and of its spend used,
   once, outside a shared place and a strict loop cap, with no job of the turn running, one harness node
   (`DOUBT_TEXT`) and one more loop, after the stop nudge and the end note (it does not yield to them); a `turn.progress`
   row with decision `doubt`. It builds and installs nothing. **Where no share is measured** (an interactive turn: no
-  deadline, cents against a large spend line) the gate is the phrase list alone, by design: the guard bites on a bench
-  or `turn.submit` deadline or a spend limit, and costs an owner turn at most the one loop (theseus-6lpxx). **What the
-  list reads** is the model's own words (`own_words`): a fenced block, a block quote's lines, an inline code span and a
-  double-quoted string are cut first (a pasted log is not a doubt), an unmatched marker cuts nothing, and the entries
-  that fired on plain prose are the doubt itself (`never ran it`, `may land a little`), with the two task-specific
-  strings (`no torch`, `private test set`) gone. The doubt can follow the stop nudge and the end note, so a turn can go
+  deadline, cents against a large spend line) the judge's answer is the whole gate, and it costs an owner turn at most
+  the one loop (theseus-6lpxx). The doubt can follow the stop nudge and the end note, so a turn can go
   on three times past a natural end, each once. Tests: `tests_turn_progress.rs`, `tests_end_note.rs`,
   `turn::progress_step::tests`, `turn::close_out_step::tests`.
 - **Limits that notify** (theseus-usei; the owner, 2026-10-07: for tasks and tokens, notify, not restrict):

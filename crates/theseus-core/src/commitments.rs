@@ -46,7 +46,7 @@ pub struct Pending(
     Mutex<Vec<PendingWake>>,
     /// What this turn scheduled: wakes, watches, tasks and routines it set,
     /// and wakes it moved, which keep a promise to follow up
-    /// (`initiative::promise`), each by its id, so the promise rule can tell
+    /// (`turn::promise_step`), each by its id, so the promise rule can tell
     /// one still pending from one cancelled since (issue 73; issue 79 added
     /// routines and moved wakes).
     Mutex<Vec<Scheduled>>,

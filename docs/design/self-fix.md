@@ -28,7 +28,7 @@ commit is gated again by the same reading; on green the builder's profile reads 
 as any does. Anything else ends the attempt red, as before: one try, never two, with the words of the fix in the
 model's result, the item's evidence and the frozen report; the item's next attempt starts from before the fix.
 
-**At review.** The reviewer may answer `VERDICT: fix` (offered only while `[self_fix]` is on and the head was not fixed
+**At review.** The reviewer may answer `fix` on its form (`verdict.give`) (offered only while `[self_fix]` is on and the head was not fixed
 at review yet). The join pass reopens the item's tree on the branch at that head (`tree::reopen`), makes the fix, runs
 main's gate on it, has the builder's profile read it, pushes the branch and closes the tree. The accepted fix's
 `self.fix.verdict` row is the branch's new head: the next pass runs the planted revert and a fresh review on it, told
@@ -38,7 +38,7 @@ what was fixed; `fix` there is a reject. Anything else returns the item as a rej
 
 `fix::make::Job::make`: the fixer resolved, once a point (read from the ledger), a `"self"` session of its own whose
 root is the item's, so `own_tree` gives it exactly the builder's confinement: its tree to write, L1 for its commands,
-the item's build folder. It ends `FIX: done` and a sentence, or `FIX: none`. The git state is checked unchanged; the
+the item's build folder. It ends with its form (`verdict.give`): `done` and a sentence, or `none`; no form is `none`. The git state is checked unchanged; the
 CODE formats and commits what it left (`self: fix at the gate by <model> for <phase> (<item>)`). Then the bounds, each a
 refusal with its own bound's name:
 

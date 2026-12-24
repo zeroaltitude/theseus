@@ -99,7 +99,7 @@ says how many sessions the check is blind to.
 Any roles fit this shape; the list is not fixed. The panel runs in steps. Each call to `task.panel { panel }`
 opens the next wave of roles and waits for them in the turn, as `task.fan_out` waits for its helpers. A wave is
 the roles whose `after` roles have reported, and a check runs after the role it checks. After the last wave of a
-round, each check's verdict is read from its report's last `VERDICT:` line. If every check passes, or the rounds
+round, each check's verdict is the form it filled in (`verdict.give`; a check that filled in none did not pass). If every check passes, or the rounds
 run out, the panel ends, in the call that waited for that wave: a conversation that has every report makes no more
 calls, and a panel left for one more would stand as waiting on it (seen live, issue 156).
 
