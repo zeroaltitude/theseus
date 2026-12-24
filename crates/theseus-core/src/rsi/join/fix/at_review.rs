@@ -1,4 +1,4 @@
-//! The fix a review asked for (issue 36): the review's `VERDICT: fix` row is written, then the
+//! The fix a review asked for (issue 36): the review's `fix` row is written, then the
 //! pass reopens the item's tree on the branch at the reviewed head, makes the fix
 //! ([`super::make`]), runs main's gate on it, has the builder's profile read the fix's commit
 //! alone, and closes the tree; the fixed branch stays in `[self] repo` (issue 53). The accepted fix's `self.fix.verdict` row is the

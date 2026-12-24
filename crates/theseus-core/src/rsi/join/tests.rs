@@ -40,9 +40,8 @@ echo '[GNUPG:] SIG_CREATED D 1 8 00 1792000000 FIXTURE' >&2\n\
 cat >/dev/null\n\
 printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nZml4dHVyZQ==\\n-----END PGP SIGNATURE-----\\n'\n";
 
-/// The model's answer to every request, and every request it saw.
+/// A model that answers every question on the form, and every request it saw.
 struct Says {
-    text: String,
     requests: Mutex<Vec<ProviderRequest>>,
 }
 
@@ -56,9 +55,18 @@ impl Provider for Says {
         on_delta: DeltaSink<'a>,
     ) -> ProviderFuture<'a> {
         self.requests.lock().unwrap().push(req.clone());
-        let text = self.text.clone();
+        let last = req.messages.last().map(|m| m["content"].to_string());
+        let gave = last.is_some_and(|c| c.contains("tool_result"));
+        let says = match gave {
+            true => Scripted::text("The test fails without the fix and the diff is small."),
+            false => crate::test_support::gives(
+                "v1",
+                "accept",
+                &["its planted revert fails as it should"],
+            ),
+        };
         Box::pin(async move {
-            FakeProvider::scripted(vec![Scripted::text(&text)])
+            FakeProvider::scripted(vec![says])
                 .stream_message(req, on_delta)
                 .await
         })
@@ -115,6 +123,8 @@ impl Reviewer for Stand {
                 accept: true,
                 fix: false,
                 reasons: vec!["the stand-in accepts".into()],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.25,
                 session: None,
                 profile,
@@ -182,6 +192,8 @@ impl Reviewer for Slow {
                 accept: true,
                 fix: false,
                 reasons: vec!["the slow stand-in accepts".into()],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.25,
                 session: None,
                 profile,
@@ -243,7 +255,6 @@ pub(crate) fn rig_on(
     edit(&mut cfg);
     let store = Store::open(&f.place.state.join("store")).unwrap();
     let says = Arc::new(Says {
-        text: "The test fails without the fix and the diff is small.\nVERDICT: accept\n- its planted revert fails as it should".into(),
         requests: Mutex::default(),
     });
     let mut p = crate::rpc::Parts::for_tests(cfg, says.clone(), store);
@@ -1323,6 +1334,8 @@ impl Reviewer for Strays {
                 accept: true,
                 fix: false,
                 reasons: vec!["the stray accepts".into()],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.25,
                 session: None,
                 profile: "stray".into(),

@@ -168,10 +168,15 @@ fn rig(level: Initiative, tweak: impl FnOnce(&mut Config)) -> Rig {
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let model = Arc::new(Model::default());
+    let judged = cfg.judge.enabled;
     let mut p = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
-    p.secrets = crate::tests_judge::board();
+    if judged {
+        p.secrets = crate::tests_judge::board();
+    }
     let core = Core::build(p).unwrap();
-    crate::test_support::patient(&core);
+    if judged {
+        crate::test_support::patient(&core);
+    }
     core.bind_places(vec![BoundPlace {
         target: format!("discord:dm:{OWNER}"),
         name: "DM @wren".into(),

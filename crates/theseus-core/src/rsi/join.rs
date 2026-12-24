@@ -530,6 +530,8 @@ struct Said {
     planted: &'static str,
     /// How the reviewer checked a build-broke proof (`proof_check`), else none.
     checked: Option<&'static str>,
+    /// What it said of each test the change removes or changes.
+    tests: Vec<crate::fact::rsi_join::TestSaid>,
     reasons: Vec<String>,
     cost_usd: f64,
 }

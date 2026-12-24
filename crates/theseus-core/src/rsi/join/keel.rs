@@ -6,8 +6,9 @@
 //! of path patterns; beside them those that read the diff itself:
 //!
 //! - `keel-guard`: main's `scripts/keel-guard.py` (when main has one) finds
-//!   an erosion in the range: a test removed or loosened, a budget, cap or
-//!   ceiling raised;
+//!   a guarded file or limit changed in the range: a budget, cap or
+//!   ceiling raised. Whether a test got weaker is the reviewer's to say
+//!   (`tests_named`, `review`), and holds nothing here;
 //! - `store-format`: a line that adds or removes `MANIFEST_FORMAT` (a
 //!   one-way store format bump);
 //! - `spend-key`: a config line that adds, removes or changes a spend key
@@ -358,6 +359,75 @@ pub fn classify(paths: &[String], diff: &str) -> Vec<Hit> {
 /// on main while a branch built added four tests, and that branch, accepted
 /// by its review, stopped at the owner's card for removing them.
 pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> Result<Vec<Hit>> {
+    let ran = match run_guard(p, dir, main, base, head)? {
+        None => return Ok(Vec::new()),
+        Some(Ok(ran)) => ran,
+        Some(Err(why)) => {
+            return Ok(vec![Hit {
+                class: KEEL_GUARD.into(),
+                at: format!("main's keel guard could not run: {why}"),
+            }])
+        }
+    };
+    // Every finding, acknowledged or not, never the first twenty: the card names each (issue 111). A finding a
+    // signed `Keel:` trailer acknowledged is still a protected thing the change touches.
+    let mut hits = guard_hits(&String::from_utf8_lossy(&ran.stdout));
+    if !ran.status.success() && hits.is_empty() {
+        hits.push(Hit {
+            class: KEEL_GUARD.into(),
+            at: format!(
+                "main's keel guard failed (exit {:?}): {}",
+                ran.status.code(),
+                String::from_utf8_lossy(&ran.stderr).trim()
+            ),
+        });
+    }
+    Ok(hits)
+}
+
+/// The tests `base..head` removes or changes, as main's keel guard names them (issue 174): what the review answers for,
+/// each by its place and name. A guard that could not read the range is an error, never an empty list.
+pub fn tests_named(p: &Place, main: &str, base: &str, head: &str) -> Result<Vec<String>> {
+    let ran = match run_guard(p, &p.repo, main, base, head)? {
+        None => return Ok(Vec::new()),
+        Some(Ok(ran)) => ran,
+        Some(Err(why)) => anyhow::bail!("main's keel guard could not run: {why}"),
+    };
+    // 0 and 1 are its answers (nothing held, something held); any other end judged nothing.
+    if !matches!(ran.status.code(), Some(0 | 1)) {
+        anyhow::bail!(
+            "main's keel guard could not name the changed tests: {}",
+            String::from_utf8_lossy(&ran.stderr).trim()
+        );
+    }
+    Ok(tests_in(&String::from_utf8_lossy(&ran.stdout)))
+}
+
+/// The tests a guard's words name: its `keel: test: <path>:<line>: <what>: <name>` lines, in a person's order.
+fn tests_in(out: &str) -> Vec<String> {
+    (out.lines())
+        .filter_map(|l| l.trim().strip_prefix("keel: test: "))
+        .filter_map(|l| {
+            let (place, rest) = l.split_once(": ")?;
+            let (what, name) = rest.split_once(": ")?;
+            let (path, _) = place.rsplit_once(':')?;
+            Some(match what {
+                "test-removed" => format!("`{name}` in {path}, removed"),
+                "test-changed" => format!("`{name}` in {path}, changed"),
+                _ => format!("{path}, what it holds beside its tests, changed"),
+            })
+        })
+        .collect()
+}
+
+/// Main's guard over `base..head`, as it ended; none where main has no guard, and why where it could not be started.
+fn run_guard(
+    p: &Place,
+    dir: &Path,
+    main: &str,
+    base: &str,
+    head: &str,
+) -> Result<Option<std::io::Result<std::process::Output>>> {
     let Some(blob) = p
         .git_ok(
             &p.repo,
@@ -371,7 +441,7 @@ pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> 
         .ok()
         .filter(|b| !b.is_empty())
     else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
     let o = p.git(&p.repo, &["cat-file", "blob", &blob])?;
     std::fs::create_dir_all(p.gates())?;
@@ -401,33 +471,7 @@ pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> 
         |c| Some(c.id()),
     )
     .and_then(std::process::Child::wait_with_output);
-    let o = match run {
-        Ok(o) => o,
-        Err(e) => {
-            return Ok(vec![Hit {
-                class: KEEL_GUARD.into(),
-                at: format!("main's keel guard could not run: {e}"),
-            }])
-        }
-    };
-    let out = String::from_utf8_lossy(&o.stdout);
-    // Every finding, acknowledged or not, never the first twenty: the card names each (issue 111). A finding a
-    // signed `Keel:` trailer acknowledged is still a protected thing the change touches.
-    let mut hits = guard_hits(&out);
-    if o.status.success() {
-        return Ok(hits);
-    }
-    if hits.is_empty() {
-        hits.push(Hit {
-            class: KEEL_GUARD.into(),
-            at: format!(
-                "main's keel guard failed (exit {:?}): {}",
-                o.status.code(),
-                String::from_utf8_lossy(&o.stderr).trim()
-            ),
-        });
-    }
-    Ok(hits)
+    Ok(Some(run))
 }
 
 /// The findings main's guard printed (`--quiet`): each open one (`  <path>:<line>: <rule>: …`, under its heading)
@@ -519,7 +563,7 @@ pub fn card_lines(hits: &[Hit]) -> String {
                     true => at.iter().collect::<Vec<_>>(),
                     false => found,
                 };
-                out.push_str("Tests, budgets, caps and ceilings (main's keel guard):\n");
+                out.push_str("Guarded files, budgets, caps and ceilings (main's keel guard):\n");
                 for a in said {
                     out.push_str(&guard_line(a));
                 }

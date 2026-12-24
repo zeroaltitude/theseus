@@ -466,3 +466,9 @@ pub(crate) fn patient(core: &crate::rpc::Core) {
         .stop_wait
         .set(std::time::Duration::from_secs(25));
 }
+
+/// A model's answer on the form (`verdict_form`), as the call `id`.
+pub(crate) fn gives(id: &str, verdict: &str, reasons: &[&str]) -> crate::provider::Scripted {
+    let form = serde_json::json!({"verdict": verdict, "reasons": reasons});
+    crate::provider::Scripted::tools("My verdict.", &[(id, "verdict_give", form)])
+}

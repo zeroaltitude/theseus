@@ -124,9 +124,9 @@ impl Outcome {
                  yet, because a reviewer cannot build inside the sandbox. So you must NOT build or \
                  run this change's code in order to check this proof. Find, in the diff, at least \
                  one new or changed test whose assertion would fail if the fix's behaviour were \
-                 wrong, and name that test and that assertion in a line that begins `CHECKED BY \
-                 READING:`, as one of the reason lines after your `VERDICT:` line. If there is \
-                 none, reject, and say so. An accept without that line does not count.",
+                 wrong, name that test and that assertion among your reasons, and answer \
+                 `checked: reading` on your form. If there is \
+                 none, reject, and say so. An accept without `checked` does not count.",
                 tests.join(", ")
             )),
             Outcome::BuildBroke { tests } => Some(format!(
@@ -143,17 +143,16 @@ impl Outcome {
                  `{scratch}/target`, and see at \
                  least one of them FAIL on its assertion. The experiment is not the branch: it \
                  changes only files under `{scratch}`, is thrown away with it, and nothing is \
-                 committed, pushed or written anywhere else. After it, your reasons must say, as \
-                 reason lines after your `VERDICT:` line, one line each, `CHANGED:` what you changed, and `FAILED:` which test failed and on \
+                 committed, pushed or written anywhere else. After it, answer \
+                 `checked: running` on your form, and say among your reasons what you changed, and which test failed and on \
                  which assertion. If the named tests still pass with the behaviour broken, reject, \
                  and say: its tests do not check what the fix does. If you could not run the \
                  experiment (no way to break the behaviour without breaking the build, the build \
-                 could not be made, no time), say so, as one of the reason lines after your \
-                 `VERDICT:` line, in a line that begins `CHECKED BY READING ONLY:` with the reason, and then find, in the diff, at least one new or changed \
+                 could not be made, no time), answer `checked: reading`, say why among your reasons, \
+                 and then find, in the diff, at least one new or changed \
                  test whose assertion would fail if the fix's behaviour were wrong, and name that \
                  test and that assertion in your reasons. If there is none, reject, and say so. An \
-                 accept that gives neither the `CHANGED:` and `FAILED:` lines nor a `CHECKED BY \
-                 READING ONLY:` line does not count.",
+                 accept without `checked` does not count.",
                 tests.join(", ")
             )),
             _ => None,

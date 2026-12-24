@@ -150,7 +150,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
     assert_eq!(
         j["packs"],
         json!([
-            // Live at a turn's stop while `[judge] stop_nudge` is on (theseus-fh0u).
+            // Live at a turn's stop (theseus-fh0u; issue 174).
             "loop.v3: live",
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
@@ -184,7 +184,8 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
-            "call_kind.v1: live"
+            "call_kind.v1: live",
+            "stuck.v1: live",
         ])
     );
     assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");

@@ -96,8 +96,10 @@ fn refusal(e: &anyhow::Error) -> bool {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_config_lowers_the_ladders_mode_and_never_raises_it() {
     let dir = tempfile::tempdir().unwrap();
-    // The stop nudge's switch on (theseus-fh0u): off, it is a ceiling too.
-    let c = core_at(dir.path(), None, |cfg| cfg.judge.stop_nudge = true);
+    // The shared config holds loop.v3 in shadow; here the config says nothing of it.
+    let c = core_at(dir.path(), None, |cfg| {
+        cfg.judge.packs.remove("loop.v3");
+    });
     let j = &c.runner.judge;
     c.pack_promote(&promote("loop.v3", "live", None), "cli")
         .unwrap();
@@ -855,7 +857,7 @@ async fn a_canary_judgment_records_its_arm() {
     let dir = tempfile::tempdir().unwrap();
     // The canary's arm judges at the stop, live in its arm (theseus-fh0u).
     let c = core_at(dir.path(), Some(&jev), |cfg| {
-        cfg.judge.stop_nudge = true;
+        cfg.judge.packs.remove("loop.v3");
         for p in crate::judge::inbound::PACKS {
             cfg.judge.packs.insert(p.into(), crate::tests_judge::off());
         }

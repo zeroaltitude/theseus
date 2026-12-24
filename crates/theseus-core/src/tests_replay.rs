@@ -139,6 +139,11 @@ pub(crate) fn judgment(
     } else {
         "loop_end"
     };
+    // A loop.v3 judgment records whether a yes was being carried (issue 174); none was in these.
+    let mut context = context;
+    if pack.starts_with("loop") && context.is_object() {
+        context["dynamic"] = json!({"agreed": []});
+    }
     serde_json::from_value(json!({
         "id": id, "pack": pack, "version": 1, "pack_sha256": "00", "point": point,
         "mode": "shadow", "model": "jev-1.13.0", "answered_by": "jev-1.13.0",

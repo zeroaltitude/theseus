@@ -13,7 +13,8 @@
 //!   - a fixer: its tree's file and command tools (`fs`, `proc`, `git`, `job`), the code tools (`lsp`, `code`; issue 162:
 //!     it was offered none, and the largest repair of its first weeks was made with sed and grep), and the history tool
 //!     (`context.history`), which reads and acts on nothing;
-//!   - an approver: no tool (it is given the fix's diff; a tool would only reach beyond it);
+//!   - an approver: no tool but its form (it is given the fix's diff; a tool would only reach beyond it);
+//!   - each of the three: the form it answers with (`crate::verdict_form`);
 //!   - a reviewer: the read-only file and git tools, and `proc.run` with `job.*`, which its
 //!     instructions use for a checkout and a build under its own scratch.
 //! - **What the builder's verb does.** `self.propose_change` refuses the session of every role but a
@@ -59,10 +60,20 @@ const FIXER_TOOLS: &[&str] = &[
     "lsp",
     "code",
     crate::view::history::HISTORY_TOOL,
+    crate::verdict_form::TOOL,
 ];
 const REVIEWER_TOOLS: &[&str] = &[
-    "fs.read", "fs.list", "fs.glob", "fs.grep", "git.diff", "git.log", "proc.run", "job.wait",
-    "job.read", "job.stop",
+    "fs.read",
+    "fs.list",
+    "fs.glob",
+    "fs.grep",
+    "git.diff",
+    "git.log",
+    "proc.run",
+    "job.wait",
+    "job.read",
+    "job.stop",
+    crate::verdict_form::TOOL,
 ];
 
 fn ceiling(place: &str, tools: &[&str]) -> Ceiling {
@@ -76,7 +87,8 @@ fn ceiling(place: &str, tools: &[&str]) -> Ceiling {
 }
 
 static FIXER: LazyLock<Ceiling> = LazyLock::new(|| ceiling("a fixer's session", FIXER_TOOLS));
-static APPROVER: LazyLock<Ceiling> = LazyLock::new(|| ceiling("an approver's session", &[]));
+static APPROVER: LazyLock<Ceiling> =
+    LazyLock::new(|| ceiling("an approver's session", &[crate::verdict_form::TOOL]));
 static REVIEWER: LazyLock<Ceiling> =
     LazyLock::new(|| ceiling("a reviewer's session", REVIEWER_TOOLS));
 

@@ -10,10 +10,12 @@ use std::sync::{Arc, Mutex};
 use theseus_protocol::rsi::SelfMode;
 
 use super::planted::{Outcome, Ran, Tests};
+use super::proof_check::{falls_short, finding, how};
 use super::review::{self, Ask, Fut, Review, Reviewer};
 use super::tests::{rig, Rig, PROVED, SONNET};
 use super::Seams;
 use crate::rsi::tree::{Place, Tree};
+use crate::verdict_form::{Checked, TestAnswer};
 use crate::Core;
 
 /// Says what each run of the tests comes to, in turn.
@@ -26,50 +28,48 @@ impl Tests for Runs {
     }
 }
 
-/// Answers `accept` with `reasons`, and keeps every ask it was given.
-struct Keeps(Mutex<Vec<Ask>>, bool, Vec<String>);
-
-impl Keeps {
-    fn saying(accept: bool, reasons: &[&str]) -> Arc<Self> {
-        let reasons = reasons.iter().map(|r| r.to_string()).collect();
-        Arc::new(Keeps(Mutex::default(), accept, reasons))
-    }
-}
+/// Answers with one review, and keeps every ask it was given.
+struct Keeps(Mutex<Vec<Ask>>, Review);
 
 impl Reviewer for Keeps {
     fn review<'a>(&'a self, _core: &'a Arc<Core>, ask: &'a Ask) -> Fut<'a> {
         self.0.lock().unwrap().push(ask.clone());
         let (profile, model) = (ask.target.profile.clone(), ask.target.model.clone());
-        let (accept, reasons) = (self.1, self.2.clone());
+        let said = self.1.clone();
         Box::pin(async move {
             Ok(Review {
-                accept,
-                fix: false,
-                reasons,
-                cost_usd: 0.0,
-                session: None,
                 profile,
                 model,
+                ..said
             })
         })
+    }
+}
+
+/// A review that says how it checked, and one reason.
+fn saying(accept: bool, checked: Option<Checked>, reason: &str) -> Review {
+    Review {
+        accept,
+        checked,
+        reasons: vec![reason.into()],
+        ..Review::default()
     }
 }
 
 /// A proved branch through one join pass with the two runs `runs`: the pass, the asks the reviewer
 /// had, and the verdict rows.
 async fn joined(runs: &[Ran]) -> (super::Pass, Vec<Ask>, Vec<serde_json::Value>) {
-    joined_saying(runs, true, &["the stand-in accepts"]).await
+    joined_saying(runs, saying(true, None, "the stand-in accepts")).await
 }
 
 /// [`joined`], with the reviewer's answer.
 async fn joined_saying(
     runs: &[Ran],
-    accept: bool,
-    reasons: &[&str],
+    review: Review,
 ) -> (super::Pass, Vec<Ask>, Vec<serde_json::Value>) {
     let r = rig(SelfMode::Act);
     r.seed("trim-the-sails", PROVED, SONNET);
-    let keeps = Keeps::saying(accept, reasons);
+    let keeps = Arc::new(Keeps(Mutex::default(), review));
     let seams = Seams {
         reviewer: keeps.clone(),
         tests: Arc::new(Runs(Mutex::new(runs.iter().copied().collect()))),
@@ -96,30 +96,23 @@ async fn a_failing_test_reaches_the_reviewer_as_one_sentence() {
     );
     assert!(said.contains(&asks[0].proof), "{said}");
     assert!(!said.contains("no longer compile"), "{said}");
-    for not in ["CHANGED:", "CHECKED BY READING", "experiment"] {
+    for not in ["`checked:", "experiment"] {
         assert!(!said.contains(not), "{not}: {said}");
     }
     assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
 }
 
 /// What a reviewer says when it checked by reading: its test and its assertion.
-const READ_IT: &[&str] = &[
-    "CHECKED BY READING: the_fix_holds, whose assert_eq of the return value would fail if f were wrong",
-    "it names the new function and checks what it returns",
-];
-
-/// What a reviewer would say if it had run the experiment.
-const RAN_IT: &[&str] = &[
-    "CHANGED: made `f` return 1 in the scratch copy",
-    "FAILED: the_fix_holds, on its assert_eq of the return value",
-];
+const READ_IT: &str =
+    "the_fix_holds, whose assert_eq of the return value would fail if f were wrong";
 
 /// A build that only broke: the record says `build-broke`, and the reviewer's ask has the
 /// paragraph the daemon uses today: an experiment would be stronger but is not available, so it
 /// must not build or run the change's code, and must name a test and an assertion by reading.
 #[tokio::test]
 async fn a_broken_build_reaches_the_reviewer_as_a_paragraph_that_says_to_read_and_not_to_build() {
-    let (pass, asks, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], true, READ_IT).await;
+    let read = saying(true, Some(Checked::Reading), READ_IT);
+    let (pass, asks, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], read).await;
     assert_eq!(pass.reviewed.len(), 1, "{pass:?}");
     assert_eq!(rows[0]["planted_revert"], "build-broke");
     assert_eq!(rows[0]["verdict"], "accept");
@@ -133,18 +126,17 @@ async fn a_broken_build_reaches_the_reviewer_as_a_paragraph_that_says_to_read_an
         "you must NOT build or run this change's code in order to check this proof",
         "at least one new or changed test whose assertion would fail if the fix's behaviour were \
          wrong",
-        "name that test and that assertion in a line that begins `CHECKED BY READING:`, as one of \
-         the reason lines after your `VERDICT:` line",
+        "name that test and that assertion among your reasons, and answer `checked: reading` on \
+         your form",
         "If there is none, reject, and say so.",
-        "An accept without that line does not count",
+        "An accept without `checked` does not count",
     ] {
         assert!(said.contains(want), "{want}: {said}");
     }
     // The review's own general instructions name the scratch and its checkout; the proof block does not.
     let proof = &asks[0].proof;
     for not in [
-        "CHANGED:",
-        "FAILED:",
+        "checked: running",
         "sandbox: true",
         "check it by an experiment",
         "scratch checkout",
@@ -174,12 +166,10 @@ fn the_experiments_text_runs_every_command_with_the_sandbox_on() {
         "see at least one of them FAIL on its assertion",
         "The experiment is not the branch",
         "nothing is committed, pushed or written anywhere else",
-        "`CHANGED:` what you changed",
-        "`FAILED:` which test failed and on which assertion",
+        "answer `checked: running` on your form",
+        "say among your reasons what you changed, and which test failed and on which assertion",
         "its tests do not check what the fix does",
-        "`CHECKED BY READING ONLY:`",
-        "as one of the reason lines after your `VERDICT:` line",
-        "as reason lines after your `VERDICT:` line",
+        "answer `checked: reading`, say why among your reasons",
         "does not count",
     ] {
         assert!(text.contains(want), "{want}: {text}");
@@ -193,150 +183,86 @@ fn the_experiments_text_runs_every_command_with_the_sandbox_on() {
     assert_eq!(o.ask_text("/s"), today + "\n\n");
 }
 
-/// A reply that names its test and assertion in a `CHECKED BY READING:` line is recorded as
-/// `reading` and its accept stands; the earlier spelling `CHECKED BY READING ONLY:` is read too.
+/// An accept that says it checked by reading is recorded so and stands; a reject that says it records it too.
 #[tokio::test]
-async fn a_reply_that_checked_by_reading_is_recorded_as_reading() {
-    let (pass, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], true, READ_IT).await;
-    assert_eq!(pass.reviewed[0].1, "accept");
-    assert_eq!(rows[0]["proof_check"], "reading", "{:?}", rows[0]);
-    let earlier = [
-        "CHECKED BY READING ONLY: no way to break it",
-        "the_fix_holds asserts it",
-    ];
-    let (_, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], true, &earlier).await;
-    assert_eq!(
-        (&rows[0]["verdict"], &rows[0]["proof_check"]),
-        (&"accept".into(), &"reading".into())
-    );
+async fn a_review_that_checked_by_reading_is_recorded_as_reading() {
+    for (accept, want) in [(true, "accept"), (false, "reject")] {
+        let read = saying(accept, Some(Checked::Reading), READ_IT);
+        let (pass, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], read).await;
+        assert_eq!(pass.reviewed[0].1, want);
+        assert_eq!(rows[0]["proof_check"], "reading", "{:?}", rows[0]);
+    }
 }
 
-/// While a reviewer cannot run the experiment, `running` is never recorded: an accept that gives
-/// the experiment's lines and no reading line is a reject.
+/// While a reviewer cannot run the experiment, `running` is never recorded and its accept does not count; nor does
+/// one that says nothing of how: a reject that says why, with the review's own reasons after it.
 #[tokio::test]
-async fn running_is_never_recorded_while_the_experiment_is_off() {
-    let (pass, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], true, RAN_IT).await;
-    assert_eq!(pass.reviewed[0].1, "reject");
-    assert_eq!(rows[0]["verdict"], "reject");
-    assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
-    let first = rows[0]["reasons"][0].as_str().unwrap();
-    assert!(first.contains("no `CHECKED BY READING:` line"), "{first}");
+async fn a_build_broke_accept_that_does_not_say_it_read_is_a_reject() {
+    for checked in [Some(Checked::Running), None] {
+        let said = saying(true, checked, "it looks fine");
+        let (pass, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], said).await;
+        assert_eq!(pass.reviewed[0].1, "reject");
+        assert_eq!(rows[0]["verdict"], "reject");
+        assert_eq!(rows[0]["planted_revert"], "build-broke");
+        assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
+        let first = rows[0]["reasons"][0].as_str().unwrap();
+        assert!(
+            first.starts_with("the review did not say how it checked the proof"),
+            "{first}"
+        );
+        assert_eq!(rows[0]["reasons"][1], "it looks fine");
+    }
 }
 
-/// An accept of a build-broke proof that says nothing of how is not an accept: a reject that says
-/// why, with the reply's own reasons after it, and no `proof_check`.
-#[tokio::test]
-async fn a_build_broke_accept_that_says_how_it_checked_nothing_is_a_reject() {
-    let (pass, _, rows) =
-        joined_saying(&[Ran::Passed, Ran::BuildFailed], true, &["it looks fine"]).await;
-    assert_eq!(pass.reviewed[0].1, "reject");
-    assert_eq!(rows[0]["verdict"], "reject");
-    assert_eq!(rows[0]["planted_revert"], "build-broke");
-    assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
-    let first = rows[0]["reasons"][0].as_str().unwrap();
-    assert!(
-        first.starts_with("the review did not say how it checked the proof"),
-        "{first}"
-    );
-    assert_eq!(rows[0]["reasons"][1], "it looks fine");
-}
-
-/// A reject that says how it checked records it too; an accept of a proof that was a failing test
-/// needs no such words and records none.
+/// An accept of a proof that was a failing test needs no such word and records none; the experiment counts only
+/// where a reviewer can run one.
 #[tokio::test]
 async fn only_a_build_broke_proof_needs_and_records_how_it_was_checked() {
-    let (_, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], false, READ_IT).await;
-    assert_eq!(
-        (&rows[0]["verdict"], &rows[0]["proof_check"]),
-        (&"reject".into(), &"reading".into())
-    );
-    let (_, _, rows) = joined_saying(&[Ran::Passed, Ran::Failed], true, &["it looks fine"]).await;
+    let said = saying(true, None, "it looks fine");
+    let (_, _, rows) = joined_saying(&[Ran::Passed, Ran::Failed], said).await;
     assert_eq!(rows[0]["verdict"], "accept");
     assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
-}
-
-/// A real reply, as a reviewer writes it, through the verdict line's reading and then the proof's.
-fn judged(reply: &str, experiment: bool) -> (&'static str, Option<&'static str>) {
-    let (accept, reasons) = review::verdict_of(reply);
     let built = Outcome::BuildBroke { tests: vec![] };
-    let (v, _, c) = super::proof_check::judge_with(&built, accept, reasons, experiment);
-    (v, c)
+    let failed = Outcome::Failed { tests: vec![] };
+    let ran = saying(true, Some(Checked::Running), "it failed on its assertion");
+    assert_eq!(how(&built, &ran, false), None);
+    assert_eq!(how(&built, &ran, true), Some("running"));
+    assert_eq!(how(&failed, &ran, true), None);
 }
 
-/// The marker is read the way a reviewer writes it: in backticks as the prompt prints it, after a
-/// list number, a bullet or a quote mark, in emphasis with the colon inside or outside it, in any
-/// case. Each is `reading` and the accept stands.
+/// Issue 174: an accept counts only with an answer for each test the change removes or changes, and none that is not
+/// right. A reject needs no answer.
 #[test]
-fn the_marker_is_read_the_way_a_reviewer_writes_it() {
-    for line in [
-        "CHECKED BY READING: t asserts the return value",
-        "`CHECKED BY READING:` t asserts the return value",
-        "`CHECKED BY READING: t asserts the return value`",
-        "1. CHECKED BY READING: t asserts the return value",
-        "2) CHECKED BY READING: t asserts the return value",
-        "> CHECKED BY READING: t asserts the return value",
-        "**CHECKED BY READING**: t asserts the return value",
-        "**CHECKED BY READING:** t asserts the return value",
-        "- **CHECKED BY READING**: t asserts the return value",
-        "* `Checked by reading:` t asserts the return value",
-        "   checked by reading: t asserts the return value",
-        "- 1. > `**CHECKED BY READING ONLY:**` t asserts the return value",
-        "CHECKED BY READING:",
-    ] {
-        let reply = format!("It reads right.\nVERDICT: accept\n- the fix is small\n{line}\n");
-        assert_eq!(judged(&reply, false), ("accept", Some("reading")), "{line}");
-    }
-    // The experiment's lines too, when it is on.
-    let ran = "VERDICT: accept\n1. **CHANGED:** made f return 1\n> `FAILED:` t, on its assert_eq\n";
-    assert_eq!(judged(ran, true), ("accept", Some("running")));
-    assert_eq!(judged(ran, false), ("reject", None));
-}
-
-/// What is still not an accept: no marker at all, a marker that is not at the start of a line, and a
-/// marker above the verdict line (only the lines after it are the reasons, and the text says so).
-#[test]
-fn a_reply_that_does_not_say_how_it_checked_is_still_a_reject() {
-    for reply in [
-        "VERDICT: accept\n- it looks fine\n",
-        "VERDICT: accept\n- I did CHECKED BY READING: it, and it looks fine\n",
-        "CHECKED BY READING: t asserts the return value\nVERDICT: accept\n- it looks fine\n",
-        "VERDICT: accept\n",
-    ] {
-        assert_eq!(judged(reply, false), ("reject", None), "{reply}");
-    }
-}
-
-/// The markers, and the switch: the experiment's lines count as `running` only when it is on, in a
-/// case and with a space as the verdict line is read; reading wins when both are said.
-#[test]
-fn the_markers_are_read_by_the_switch() {
-    use super::proof_check::{how, judge_with};
-    let r = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-    let built = Outcome::BuildBroke { tests: vec![] };
-    assert_eq!(
-        how(&r(&["  checked by reading: x"]), false),
-        Some("reading")
+fn an_accept_answers_for_each_changed_test_by_name() {
+    let failed = Outcome::Failed { tests: vec![] };
+    let asked = [
+        "`tests::the_card_wraps` in crates/demo/src/card.rs, changed".to_string(),
+        "`tests::the_card_fits` in crates/demo/src/card.rs, removed".to_string(),
+    ];
+    let answer = |n: usize, right: bool| TestAnswer {
+        finding: finding(n),
+        right,
+        why: "the width it held is held by the new case".into(),
+    };
+    let with = |tests: Vec<TestAnswer>| Review {
+        tests,
+        ..saying(true, None, "fine")
+    };
+    assert_eq!(finding(0), "T1");
+    assert_eq!(falls_short(&failed, &[], &with(vec![])), None);
+    let why = falls_short(&failed, &asked, &with(vec![answer(0, true)])).expect("one is left out");
+    assert!(
+        why.contains("the_card_fits") && why.contains("gave no answer"),
+        "{why}"
     );
-    assert_eq!(
-        how(&r(&["checked by reading only: x"]), false),
-        Some("reading")
+    let both = with(vec![answer(1, false), answer(0, true)]);
+    let why = falls_short(&failed, &asked, &both).expect("one is not right");
+    assert!(
+        why.contains("the_card_fits") && why.contains("is not right"),
+        "{why}"
     );
-    assert_eq!(how(&r(&["changed: x", "failed: y"]), false), None);
-    assert_eq!(how(&r(&["changed: x", "failed: y"]), true), Some("running"));
-    assert_eq!(how(&r(&["changed: x"]), true), None);
-    assert_eq!(
-        how(
-            &r(&["changed: x", "failed: y", "checked by reading: z"]),
-            true
-        ),
-        Some("reading")
-    );
-    // The true branch, exercised though the daemon never uses it yet.
-    let (v, _, c) = judge_with(&built, true, r(&["CHANGED: a", "FAILED: b"]), true);
-    assert_eq!((v, c), ("accept", Some("running")));
-    let (v, why, c) = judge_with(&built, true, r(&["fine"]), true);
-    assert_eq!((v, c), ("reject", None));
-    assert!(why[0].contains("neither the experiment's"), "{why:?}");
+    let all = with(vec![answer(1, true), answer(0, true)]);
+    assert_eq!(falls_short(&failed, &asked, &all), None);
 }
 
 /// An end that is neither a failing test nor a failing build proves nothing and rejects nothing:

@@ -169,6 +169,7 @@ impl TurnRunner {
     /// tools at the ordinary ceiling.
     pub(super) fn defer_tools(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
         self.chat_acts_offered(t, spec);
+        self.form_offered(t, spec);
         self.flows_in_scope(t, spec);
         named_once(spec);
         // A narrowed set (issue 132) is offered whole: nothing of it is deferred.
@@ -256,6 +257,14 @@ impl TurnRunner {
             return;
         }
         spec.tools = with_offered(&spec.tools, more).into();
+    }
+
+    /// The form a session owes its verdict on (`verdict_form`): in no place's catalog, since it is true of one
+    /// session, and with the answers that one may give.
+    fn form_offered(&self, t: &Turn<'_>, spec: &mut RequestSpec) {
+        if let Some(o) = crate::verdict_form::owes(&self.tools, &t.tc) {
+            spec.tools = with_offered(&spec.tools, vec![crate::verdict_form::definition(o)]).into();
+        }
     }
 
     /// A loaded flow's tool stays in the request only where the flow is

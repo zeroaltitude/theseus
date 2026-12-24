@@ -1,4 +1,4 @@
-//! The repair in place's parts (issue 36): which red is the change's own, the fixer's `FIX:` line,
+//! The repair in place's parts (issue 36): which red is the change's own, the fixer's form,
 //! each bound on a commit, the fixer's confinement, the brief's sentence, and the stand-in fixer
 //! the loop's tests play a fix with ([`StandIn`]).
 
@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::bounds::{self, Change};
-use super::{fix_of, own_work, ApproveAsk, FixAsk, FixFut, Fixed, Fixer};
+use super::{answered, own_work, ApproveAsk, FixAsk, FixFut, Fixed, Fixer};
 use crate::rpc::Core;
 use crate::rsi::join::review::{Fut, Review};
 use crate::rsi::tree::{GateRun, Verdict};
@@ -93,6 +93,8 @@ impl Fixer for StandIn {
                     true => "it repairs the lint and nothing else".into(),
                     false => "it changes what the change is for".into(),
                 }],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.05,
                 session: None,
                 profile,
@@ -136,20 +138,27 @@ fn only_a_red_in_the_changes_own_work_is_a_fixers() {
 }
 
 #[test]
-fn the_fix_line_is_read_as_the_reviews_verdict_is() {
+fn the_fixers_form_says_whether_and_why_and_none_is_a_none() {
+    let form = |v: &str, why: &[&str]| {
+        Some(crate::verdict_form::Form {
+            verdict: v.into(),
+            reasons: why.iter().map(|w| (*w).to_string()).collect(),
+            checked: None,
+            tests: vec![],
+        })
+    };
     assert_eq!(
-        fix_of("I renamed it.\nFIX: done: the unused variable is gone"),
+        answered(form("done", &["the unused variable is gone"])),
         (true, "the unused variable is gone".to_string())
     );
     assert_eq!(
-        fix_of("`FIX: none`\n- the fault is the design, not a line"),
+        answered(form("none", &["the fault is the design, not a line"])),
         (false, "the fault is the design, not a line".to_string())
     );
-    let (done, why) = fix_of("All better.");
+    assert_eq!(answered(form("done", &[])).1, "it gave no reason");
+    let (done, why) = answered(None);
     assert!(!done);
-    assert_eq!(why, "the fixer gave no FIX line");
-    let (done, why) = fix_of("FIX: maybe");
-    assert!(!done && why.contains("neither done nor none"), "{why}");
+    assert_eq!(why, "the fixer gave no verdict");
 }
 
 fn change(files: &[(&str, u64, u64)]) -> Change {
@@ -240,7 +249,7 @@ fn the_fixer_is_given_an_open_problem_with_no_prohibition() {
         "accepts or rejects it, and the gate runs again",
         "independent review",
         "names every protected thing it touches",
-        "`FIX: done`",
+        "answer with `verdict_give`: `done`",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
@@ -350,19 +359,23 @@ fn the_review_offers_a_fix_only_when_one_may_be_made() {
         offer_fix: offer,
         fixed: fixed.map(str::to_string),
         proof: String::new(),
+        tests: vec![],
         public: None,
     };
     let off = prompt(&ask(None, None));
-    assert!(off.contains("`VERDICT: accept` or `VERDICT: reject`"));
-    assert!(!off.contains("VERDICT: fix"), "{off}");
+    assert!(
+        off.contains("`verdict_give`: accept or reject, and"),
+        "{off}"
+    );
+    assert!(!off.contains("reject or fix"), "{off}");
     let on = prompt(&ask(Some((60, 6)), None));
     assert!(
-        on.contains("`VERDICT: fix`") && on.contains("at most 60 lines"),
+        on.contains("accept, reject or fix") && on.contains("at most 60 lines"),
         "{on}"
     );
     let after = prompt(&ask(None, Some("commit abc by fable")));
     assert!(after.contains("commit abc by fable") && after.contains("not offered a second time"));
-    assert!(!after.contains("`VERDICT: fix`"), "{after}");
+    assert!(!after.contains("reject or fix"), "{after}");
 }
 
 /// A reviewer that answers the words it was given, in turn (`accept`, `reject` or `fix`), as the
@@ -395,6 +408,8 @@ impl crate::rsi::join::review::Reviewer for ScriptedReview {
                 reasons: vec![format!(
                     "the stand-in says {word}: name the note's file plainly"
                 )],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.25,
                 session: None,
                 profile,

@@ -1896,6 +1896,7 @@ impl ToolRuntime {
                 .task_create(tc, &call.input, correlation_id)
                 .map(|c| edit.take(c)),
             crate::project_tool::ATTACH => crate::project_tool::attach(tc, &call.input),
+            crate::verdict_form::TOOL => crate::verdict_form::take(self, tc, &call.input),
             crate::wake::AT => crate::wake::set(tc, &call.input, correlation_id),
             crate::wake_tools::CANCEL => crate::wake_tools::cancel(tc, &call.input),
             crate::wake_tools::MOVE => crate::wake_tools::move_to(tc, &call.input),
@@ -2261,6 +2262,7 @@ pub fn build_runtime(
         r.register(Arc::new(crate::watch_tool::WatchTool));
         r.register(Arc::new(crate::ask::OwnerAsk));
         r.register(Arc::new(crate::project_tool::ProjectAttach));
+        r.register(Arc::new(crate::verdict_form::GiveVerdict));
         crate::chat_acts::register(cfg, &mut r);
         crate::policy::modes::register(&mut r);
         r.register(Arc::new(crate::extend::Propose));

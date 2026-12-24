@@ -181,8 +181,23 @@ impl Board {
             .insert(session.to_string(), scratch.to_path_buf());
     }
 
-    /// The review has answered: its session has no scratch of its own any more.
+    /// The tests the review in `session` must answer for, by the names its form gives them.
+    pub(crate) fn review_owes(&self, session: &str, tests: Vec<String>) {
+        let mut owed = self.owed.lock().unwrap_or_else(PoisonError::into_inner);
+        owed.insert(session.to_string(), tests);
+    }
+
+    pub(crate) fn answers_owed(&self, session: &str) -> Vec<String> {
+        let owed = self.owed.lock().unwrap_or_else(PoisonError::into_inner);
+        owed.get(session).cloned().unwrap_or_default()
+    }
+
+    /// The review has answered: its session has no scratch of its own any more, and owes nothing.
     pub(crate) fn review_closed(&self, session: &str) {
+        self.owed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
         self.reviews
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

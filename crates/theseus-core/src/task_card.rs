@@ -2,6 +2,7 @@
 //! (its record's objective, its report, its calls, the files its own edits left changed) and kept in memory. No model is
 //! called, and nothing is written.
 
+use crate::verdict_form::{given, Owed};
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
@@ -88,8 +89,14 @@ impl Core {
         let rec: Option<crate::session::SessionRecord> =
             self.store.get_session(&e.session_id).ok().flatten();
         let check = rec.is_some_and(|r| r.task.is_some_and(|t| t.check.is_some()));
-        if check {
-            let (pass, line) = crate::task_panel::verdict_of(Some(report));
+        let part = crate::task_panel::part_of(&self.store, &e.session_id).filter(|_| check);
+        if let Some(part) = part {
+            let form = given(&self.store, &e.session_id, Owed::PanelCheck);
+            // One from before the form is told as its panel kept it.
+            let (pass, line) = match (form, part.passed, part.verdict) {
+                (None, Some(pass), Some(line)) => (pass, line),
+                (form, ..) => crate::task_panel::verdict_of(form.as_ref()),
+            };
             return verdict_words(pass, &line);
         }
         outcome_of(report)
@@ -184,7 +191,7 @@ fn verdict_words(pass: bool, line: &str) -> String {
         (true, _, None) => "Passed the review".into(),
         (false, true, Some(s)) => format!("Did not pass: {s}"),
         (false, true, None) => "Did not pass the review".into(),
-        (false, false, _) => "Reviewed, with no verdict line: counted as not passed".into(),
+        (false, false, _) => "Reviewed, and gave no verdict: counted as not passed".into(),
     }
 }
 
@@ -261,7 +268,7 @@ mod tests {
             "Did not pass the review"
         );
         assert!(
-            verdict_words(false, "no VERDICT line: counted as not passed")
+            verdict_words(false, "no verdict given: counted as not passed")
                 .contains("no verdict line")
         );
     }

@@ -16,11 +16,12 @@ use std::time::Duration;
 
 use theseus_protocol::{SessionOpenParams, TurnSubmitResult};
 
-use super::{fix_of, ApproveAsk, FixAsk, FixFut, Fixed, Fixer};
+use super::{answered, ApproveAsk, FixAsk, FixFut, Fixed, Fixer};
 use crate::rpc::Core;
-use crate::rsi::join::review::{self, word_of, Review};
+use crate::rsi::join::review::{self, said, Review};
 use crate::rsi::roles::Role;
 use crate::turn::{Target, TurnRequest};
+use crate::verdict_form::{given, Owed};
 
 /// The most of a diff the fixer is given, in characters.
 const DIFF_CHARS: usize = 40_000;
@@ -54,8 +55,9 @@ pub fn fix_prompt(a: &FixAsk) -> String {
          whole branch on another model, and the owner's one card before it is published names \
          every protected thing it touches (a keel file, a test removed or loosened, a raised \
          limit): you may change any of them when the fault needs it. {testimony}\n\n\
-         End your reply with one line: `FIX: done` and one sentence of why it repairs the fault, \
-         or `FIX: none` and why it cannot be repaired here.\n\n\
+         When you are finished, answer with `verdict_give`: `done` and one sentence of why it repairs \
+         the fault, or `none` and why it cannot be repaired here. Without it nothing of your change is \
+         kept.\n\n\
          ## What failed\n\n```text\n{failure}\n```\n\n## The item's evidence\n\n{evidence}\n\n\
          ## The branch's diff against main\n\n```diff\n{diff}\n```",
         branch = a.branch,
@@ -88,8 +90,8 @@ pub fn approve_prompt(a: &ApproveAsk) -> String {
          constant or a limit an assertion reads moved to fit)? Does it keep what the change is \
          for? A test changed to describe what is true is a repair; a test changed so a fault \
          cannot be seen is not.\n\n\
-         End your reply with one line, `VERDICT: accept` or `VERDICT: reject`, and after it one \
-         line per reason.\n\n## The fault it answered\n\n```text\n{failure}\n```\n\n\
+         Answer with `verdict_give`: accept or reject, and one reason each. Without it your answer \
+         counts as a reject.\n\n## The fault it answered\n\n```text\n{failure}\n```\n\n\
          ## The fixer's reason\n\n{reason}\n\n## The commit {head}, alone\n\n```diff\n{diff}\n```",
         branch = a.branch,
         item = a.item,
@@ -261,7 +263,7 @@ impl Fixer for Turns {
                 Some(&ask.slug),
             )
             .await?;
-            let (done, why) = fix_of(&r.output);
+            let (done, why) = answered(given(&core.store, &session, Owed::Fix));
             Ok(Fixed {
                 done,
                 why,
@@ -285,15 +287,16 @@ impl Fixer for Turns {
                 None,
             )
             .await?;
-            let (word, reasons) = word_of(&r.output);
+            let form = given(&core.store, &session, Owed::Approval);
+            let (word, form) = said(form, "reject", "the approver gave no verdict");
             Ok(Review {
                 accept: word == "accept",
-                fix: false,
-                reasons,
+                reasons: form.reasons,
                 cost_usd: r.cost_usd.unwrap_or(0.0),
                 session: Some(session),
                 profile: r.profile,
                 model: r.model,
+                ..Review::default()
             })
         })
     }

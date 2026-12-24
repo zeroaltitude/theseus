@@ -1969,6 +1969,7 @@ impl Config {
                 .chain(crate::wake::NAMES)
                 .chain(crate::routine_tool::NAMES)
                 .chain(crate::project_tool::NAMES)
+                .chain(crate::verdict_form::NAMES)
                 .chain(crate::glide::NAMES)
                 .chain(crate::extend::NAMES)
                 .chain(crate::config_change::NAMES)

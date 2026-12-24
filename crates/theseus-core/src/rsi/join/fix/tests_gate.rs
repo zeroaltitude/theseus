@@ -838,6 +838,7 @@ async fn a_reviewers_turn_is_offered_no_self_verb_and_builds_no_branch() {
         offer_fix: None,
         fixed: None,
         proof: String::new(),
+        tests: vec![],
         public: None,
     };
     r.queue_call(WIRE, input());
@@ -989,6 +990,8 @@ async fn an_approval_answered_by_the_fixers_model_is_refused() {
                     accept: true,
                     fix: false,
                     reasons: vec!["fine".into()],
+                    checked: None,
+                    tests: vec![],
                     cost_usd: 0.05,
                     session: None,
                     profile: "sonnet".into(),
@@ -1152,7 +1155,7 @@ async fn with_fix_off_the_builders_repair_is_kept() {
     repair_after(&r, stand_in(true, true, &[]), None).await;
 }
 
-/// A fixer that made nothing (`FIX: none`).
+/// A fixer that made nothing (`none`).
 #[tokio::test]
 async fn after_a_fix_that_made_nothing_the_builders_repair_is_kept() {
     let r = rig(|_| {});

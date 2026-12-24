@@ -57,6 +57,8 @@ const PROMISES: &[(&str, &str, f64)] = &[
     ("I'll check again at", "announced_unfinished", 0.95),
     ("I'll check the", "announced_unfinished", 0.95),
     ("I'll leave the branch", "announced_unfinished", 0.95),
+    // Rounds with no check passed go in circles here.
+    ("rounds_without_a_passing_check", "stuck", 0.95),
 ];
 
 /// How a stand-in model answers a request in a mode.

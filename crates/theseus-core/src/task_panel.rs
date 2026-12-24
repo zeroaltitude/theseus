@@ -7,8 +7,8 @@
 //!   `panel` opens the next wave and waits for it in the turn, as `task.fan_out` waits for its helpers
 //!   (`task_wait::wait_on_tasks`). A wave is the roles whose `after` roles have reported, and a check comes
 //!   after the role it checks. A wave whose tasks still run is waited on again, never opened twice.
-//! - **Rounds.** After a round's last wave, each check's verdict is read from its report's last `VERDICT:`
-//!   line. Every check passed, or the rounds ran out: the panel ends. Otherwise the next round opens again
+//! - **Rounds.** After a round's last wave, each check's verdict is read from the form it filled in
+//!   (`verdict_form`; issue 174). Every check passed, or the rounds ran out: the panel ends. Otherwise the next round opens again
 //!   only the roles a check failed and their checks. Each is a new task (an ended task takes no message) on
 //!   the same model, sent its previous report, the failed review, and its `after` roles' latest reports as
 //!   messages: outside text, never the parent's words.
@@ -30,6 +30,7 @@ use theseus_tools::{
 use crate::task_message::Sent;
 use crate::task_wait::{self, TurnRef, WaitAsk};
 use crate::toolrun::TurnCtx;
+use crate::verdict_form::{given, Form, Owed};
 use crate::Core;
 
 /// The most roles a panel takes.
@@ -42,7 +43,7 @@ pub const ROUNDS_DEFAULT: u32 = 2;
 pub const END_REPORT_CHARS: usize = 3_000;
 /// The most panels one look over all of them reads.
 const MOST: usize = 10_000;
-/// The line a check's report ends with.
+/// How a stored verdict's line begins: `VERDICT: pass`, `VERDICT: fail, why`. The code writes it, from the form.
 pub const VERDICT: &str = "VERDICT:";
 
 /// One role of a panel.
@@ -353,29 +354,17 @@ pub(crate) fn waves(roles: &[Role]) -> Result<Vec<Vec<String>>, String> {
     Ok(out)
 }
 
-/// The verdict of a check's report: its last `VERDICT:` line.
-pub fn verdict_of(report: Option<&str>) -> (bool, String) {
-    let Some(text) = report else {
-        return (false, "no report: the check did not finish".into());
-    };
-    let line = text
-        .lines()
-        .rev()
-        .map(str::trim)
-        .map(|l| l.trim_start_matches(['*', '`', '#', '-', ' ']))
-        .find(|l| l.to_ascii_uppercase().starts_with(VERDICT));
-    match line {
-        Some(l) => {
-            let rest = l[VERDICT.len()..]
-                .trim()
-                .trim_start_matches(['*', '`'])
-                .to_ascii_lowercase();
-            (
-                rest.starts_with("pass"),
-                l.trim_end_matches(['*', '`']).to_string(),
-            )
+/// The verdict of a check, as its line is kept, from the form it filled in.
+pub fn verdict_of(form: Option<&Form>) -> (bool, String) {
+    match form {
+        None => (false, "no verdict given: counted as not passed".into()),
+        Some(f) => {
+            let why = match f.reasons.is_empty() {
+                true => String::new(),
+                false => format!(", {}", f.reasons.join(" ")),
+            };
+            (f.verdict == "pass", format!("{VERDICT} {}{why}", f.verdict))
         }
-        None => (false, "no VERDICT line: counted as not passed".into()),
     }
 }
 
@@ -403,7 +392,7 @@ impl Tool for TaskPanel {
         "Set up a panel: named roles that run as tasks at once, each with its own brief, context \
          (`arrangement`), model (`profile`) and the roles it may message, in rounds. A role with \
          `check_of` is a blinded reviewer: it reads the other role's report alone and ends with \
-         `VERDICT: pass` or `VERDICT: fail`. A failed review goes back to that role, as a message, in \
+         pass or fail. A failed review goes back to that role, as a message, in \
          the next round. Each call runs one wave and waits for it; call again with `panel` until the \
          result says the panel ended, with each role's last report and every verdict."
     }
@@ -883,11 +872,7 @@ fn judge_wave(store: &crate::store::Store, kernel: &theseus_kernel::Kernel, p: &
         if role.check_of.is_none() {
             continue;
         }
-        let report = crate::task::load_report(store, kernel, &r.execution)
-            .ok()
-            .flatten()
-            .and_then(|r| r.text);
-        let (pass, line) = verdict_of(report.as_deref());
+        let (pass, line) = verdict_of(given(store, &r.session, Owed::PanelCheck).as_ref());
         p.verdicts.push(Verdict {
             role: r.role.clone(),
             round: r.round,
@@ -979,8 +964,8 @@ fn brief_for(p: &Panel, role: &Role) -> String {
     );
     let tail = match &role.check_of {
         Some(c) => format!(
-            "\n\nEnd your report with one line: `VERDICT: pass` if {c}'s claim holds as it stands, or \
-             `VERDICT: fail` followed by the findings {c} must address."
+            "\n\nWrite your report, and give your verdict with `verdict_give`: `pass` if {c}'s claim holds as it stands, \
+             or `fail` with the findings {c} must address, one reason each. Without it the review counts as not passed."
         ),
         // It runs again because of a review: its report says what that changed, and the panel's card shows the line.
         None if p.round > 1 => "\n\nYou reported before, and a review sent the work back. In your report, give one line \
@@ -1332,11 +1317,24 @@ mod tests {
     }
 
     #[test]
-    fn a_verdict_is_the_last_verdict_line() {
-        assert!(verdict_of(Some("findings\nVERDICT: pass")).0);
-        assert!(verdict_of(Some("**VERDICT: PASS**")).0);
-        assert!(!verdict_of(Some("VERDICT: pass\nlater\nVERDICT: fail, see 2")).0);
-        assert!(!verdict_of(Some("it looks fine")).0);
+    fn a_verdict_is_what_the_form_says_and_none_is_no_pass() {
+        let form = |v: &str, why: &[&str]| Form {
+            verdict: v.into(),
+            reasons: why.iter().map(|w| (*w).to_string()).collect(),
+            checked: None,
+            tests: vec![],
+        };
+        assert_eq!(
+            verdict_of(Some(&form("pass", &[]))),
+            (true, "VERDICT: pass".into())
+        );
+        let (pass, line) = verdict_of(Some(&form("fail", &["a crash loses the set"])));
+        assert_eq!(
+            (pass, line.as_str()),
+            (false, "VERDICT: fail, a crash loses the set")
+        );
+        assert_eq!(finding_of(&line).as_deref(), Some("a crash loses the set"));
+        assert_eq!(finding_of(&verdict_of(None).1), None);
         assert!(!verdict_of(None).0);
     }
 

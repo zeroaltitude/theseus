@@ -68,6 +68,8 @@ impl Reviewer for Litter {
                 accept: false,
                 fix: false,
                 reasons: vec!["its test passes without the fix".into()],
+                checked: None,
+                tests: vec![],
                 cost_usd: 0.1,
                 session: None,
                 profile,

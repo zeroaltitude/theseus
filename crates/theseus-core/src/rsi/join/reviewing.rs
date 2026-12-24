@@ -15,10 +15,11 @@ use theseus_store::NewRecord;
 use super::contribute::sending::Sending;
 use super::contribute::Kept;
 use super::planted::{self, Outcome};
+use super::proof_check;
 use super::review::Ask;
 use super::unreviewable::{self, HOLD_AFTER};
 use super::{blocking, git, remote_of, scratch, Run, Said};
-use crate::fact::rsi_join::SelfReviewVerdict;
+use crate::fact::rsi_join::{SelfReviewVerdict, TestSaid};
 use crate::job_model::How;
 use crate::turn::Target;
 
@@ -50,9 +51,25 @@ fn said_of(
         verdict,
         planted,
         checked: None,
+        tests: vec![],
         reasons,
         cost_usd,
     }
+}
+
+/// What `r` said of each of the tests it was `asked` about, by the test's own name.
+fn tests_said(asked: &[String], r: &super::review::Review) -> Vec<TestSaid> {
+    (asked.iter().enumerate())
+        .filter_map(|(n, test)| {
+            let name = proof_check::finding(n);
+            let a = r.tests.iter().find(|t| t.finding.trim() == name)?;
+            Some(TestSaid {
+                test: test.clone(),
+                right: a.right,
+                why: a.why.clone(),
+            })
+        })
+        .collect()
 }
 
 /// A pin is held where it names: the turn is the owner's choice, so routing never moves it
@@ -257,11 +274,12 @@ impl Run<'_> {
             })?;
             return Ok(Some("refused".into()));
         }
-        let (v, reasons, checked) = self.judged(&planted, &r);
+        let (v, reasons, checked) = self.judged(&planted, &ask.tests, &r);
         self.verdict(Said {
             verdict: v,
             reasons,
             checked,
+            tests: tests_said(&ask.tests, &r),
             ..ran
         })?;
         Ok(Some(v.into()))
@@ -313,17 +331,24 @@ impl Run<'_> {
         Ok(None)
     }
 
-    /// The verdict a reply comes to: the proof step's reading of it (`proof_check::judge`), which
-    /// may make an accept a reject, and of a reviewer's reject, whether it is the fix it may ask
-    /// for (`word`, issue 36).
+    /// The verdict a review comes to: an accept that leaves out what it owes is a reject that says so
+    /// (`proof_check::falls_short`: how a build-broke proof was checked, and an answer for each of the `tests` the
+    /// change removes or changes), and a reviewer's own no may be the fix it may ask for (`word`, issue 36).
     fn judged(
         &self,
         planted: &Outcome,
+        tests: &[String],
         r: &super::review::Review,
     ) -> (&'static str, Vec<String>, Option<&'static str>) {
-        let (v, reasons, checked) = super::proof_check::judge(planted, r.accept, r.reasons.clone());
+        let checked = proof_check::how(planted, r, planted::REVIEWER_CAN_RUN_THE_EXPERIMENT);
         if r.accept {
-            return (v, reasons, checked);
+            return match proof_check::falls_short(planted, tests, r) {
+                None => ("accept", r.reasons.clone(), checked),
+                Some(why) => {
+                    let reasons = [why].into_iter().chain(r.reasons.iter().cloned());
+                    ("reject", reasons.collect(), checked)
+                }
+            };
         }
         let (v, reasons) = self.word(r);
         (v, reasons, checked)
@@ -448,9 +473,11 @@ impl Run<'_> {
     /// What the reviewer is given: the diff, the report, the evidence.
     async fn ask(&self, remote: &str, target: Target, scratch: &std::path::Path) -> Result<Ask> {
         let (p, r, h) = (self.place.clone(), remote.to_string(), self.b.head.clone());
-        let diff = blocking(move || {
-            let base = git::main_of(&p, &r)?;
-            git::diff(&p, &base, &h, 3)
+        let (diff, tests) = blocking(move || {
+            let main = git::main_of(&p, &r)?;
+            let from = git::merge_base(&p, &main, &h)?;
+            let tests = super::keel::tests_named(&p, &main, &from, &h)?;
+            Ok((git::diff(&p, &main, &h, 3)?, tests))
         })
         .await?;
         let report = self
@@ -479,6 +506,7 @@ impl Run<'_> {
             report,
             evidence,
             proof: String::new(),
+            tests,
             target,
             built_ms: self.b.at_ms,
             scratch: scratch.display().to_string(),
@@ -529,6 +557,7 @@ impl Run<'_> {
             verdict: v.verdict.into(),
             planted_revert: v.planted.into(),
             proof_check: v.checked.map(Into::into),
+            tests: v.tests,
             reasons: v.reasons,
             cost_usd: v.cost_usd,
             public: self.public.clone(),

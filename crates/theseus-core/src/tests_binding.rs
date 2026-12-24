@@ -167,7 +167,8 @@ async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
         Binding::Refuse,
         vec![
             thinks_then_reads("toolu_a"),
-            Scripted::text("It does what it says.\nVERDICT: accept\n- the test fails without it"),
+            crate::test_support::gives("v1", "accept", &["the test fails without it"]),
+            Scripted::text("It does what it says."),
         ],
         |c| {
             let repo = std::path::Path::new(&c.server.state_dir).join("repo");
@@ -192,6 +193,7 @@ async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
         report: "a report".into(),
         evidence: "the evidence".into(),
         proof: String::new(),
+        tests: vec![],
         target,
         built_ms: 0,
         scratch: scratch.display().to_string(),

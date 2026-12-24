@@ -822,9 +822,8 @@ async fn a_reviewer_removes_the_checkout_it_made_in_its_scratch() {
                     "Cleaning up.",
                     &[("c1", "proc_run", rm_of(built_in_scratch)(t))],
                 ),
-                Scripted::text(
-                    "It does what it says.\nVERDICT: accept\n- the test fails without it",
-                ),
+                crate::test_support::gives("v1", "accept", &["the test fails without it"]),
+                Scripted::text("It does what it says."),
             ]
         },
         Some(Arc::new(Recorder)),
@@ -843,6 +842,7 @@ async fn a_reviewer_removes_the_checkout_it_made_in_its_scratch() {
         report: "a report".into(),
         evidence: "the evidence".into(),
         proof: String::new(),
+        tests: vec![],
         target,
         built_ms: 0,
         scratch: scratch(&r.target).display().to_string(),

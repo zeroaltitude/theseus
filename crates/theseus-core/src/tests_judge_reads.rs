@@ -123,7 +123,7 @@ async fn judge_list_pages_from_the_newest_and_answers_as_the_scan_did() {
         ("version", with(&|p| p.pack = Some("security.v3".into()))),
         (
             "a pack nothing has",
-            with(&|p| p.pack = Some("loop.v3".into())),
+            with(&|p| p.pack = Some("loop.v4".into())),
         ),
         ("a gone pack", with(&|p| p.pack = Some("gone".into()))),
         (

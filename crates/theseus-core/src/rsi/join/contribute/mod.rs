@@ -33,6 +33,7 @@ use super::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, Run}
 use crate::config::contribute::Choice;
 use crate::config::self_improve::SelfInstall;
 use crate::fact::rsi_contribute::SelfContributed;
+use crate::fact::rsi_join::TestSaid;
 use crate::rpc::Core;
 use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Verdict};
@@ -72,6 +73,12 @@ pub(in crate::rsi) fn undoing(m: &str) -> String {
 
 /// The most changed lines a card shows whole.
 const SHOWN_LINES: usize = 200;
+
+/// What a verdict's row says of the tests its change removes or changes.
+fn tests_of(row: Option<&Value>) -> Vec<TestSaid> {
+    row.and_then(|d| serde_json::from_value(d["tests"].clone()).ok())
+        .unwrap_or_default()
+}
 
 impl Core {
     /// What a pass does before it looks at any change: where nothing is built, a fault at a time is offered to the
@@ -601,6 +608,14 @@ impl Run<'_> {
             move || sending::by_of(&p, &s)
         })
         .await?;
+        let said = tests_of(self.core.accepted_row(&c.branch, &c.head)?.as_ref());
+        let tests: String = (said.iter())
+            .map(|t| format!("\n- {}: {}", t.test, t.why))
+            .collect();
+        let first = match tests.as_str() {
+            "" => first,
+            _ => format!("{first}\n\nTests it removes or changes, and why the review says each is right:{tests}"),
+        };
         let question = format!(
             "{first}\n\nWhat is sent is exactly this, and nothing else.\n\nTitle: {}\n\n{body}\n\n---\n\nAs: {by}\nBranch: {} \
              (commit {})\n{names}\n\n{shown}{last}",
@@ -1226,15 +1241,21 @@ impl Core {
         }))
     }
 
-    /// The review that accepted `head`, in a sentence that may be public: which model read `s`, and whether whole. What it
-    /// said stays here, since it was given what the fix was made from.
-    fn accepted_by(&self, branch: &str, head: &str, s: &Sending) -> Result<String> {
+    /// The row of the review that accepted `head`.
+    fn accepted_row(&self, branch: &str, head: &str) -> Result<Option<Value>> {
         let rows = super::rows_of(&self.store, &["self.review.verdict"])?.unwrap_or_default();
-        let accepted = rows
-            .iter()
-            .rev()
-            .map(|r| &r.data)
-            .find(|d| d["branch"] == branch && d["head"] == head && d["verdict"] == "accept");
+        let is = |d: &Value| d["branch"] == branch && d["head"] == head && d["verdict"] == "accept";
+        Ok(rows.into_iter().rev().map(|r| r.data).find(is))
+    }
+
+    /// The review that accepted `head`, in words that may be public: which model read `s`, whether whole, and, for each
+    /// test the change removes or changes, that it answered for it by name. Why it said so is on the card and stays
+    /// here, since it was given what the fix was made from.
+    fn accepted_by(&self, branch: &str, head: &str, s: &Sending) -> Result<String> {
+        let accepted = self.accepted_row(branch, head)?;
+        let accepted = accepted.as_ref();
+        let named = |t: &TestSaid| format!("\n- {}", t.test);
+        let tests: String = tests_of(accepted).iter().map(named).collect();
         // A model by the name everybody knows it by; one of the person's own may be called anything.
         let everybodys = crate::catalog::Catalog::builtin();
         let model = accepted
@@ -1245,7 +1266,16 @@ impl Core {
             true => "the whole change",
             false => "the change",
         };
-        Ok(format!("The review: {model} read {whole} and accepted it."))
+        let tests = match tests.as_str() {
+            "" => String::new(),
+            _ => format!(
+                "\n\nThis change removes or changes tests. The review answered for each: what it held is still held, or \
+                 need not be any more.{tests}"
+            ),
+        };
+        Ok(format!(
+            "The review: {model} read {whole} and accepted it.{tests}"
+        ))
     }
 
     /// How a contributor's open pull requests stand, asked at most once an hour. What ended is told, once.

@@ -8,10 +8,10 @@
 //! - **at the gate** (`rsi::pr`): a gate red in the change's own work ([`own_work`]: formatting,
 //!   lint, a build error, a failing test), never a keel stop, a red main, a machine fault, a check
 //!   that kept aborting, or a gate that named no phase;
-//! - **at review** ([`at_review`]): the reviewer answered `VERDICT: fix`.
+//! - **at review** ([`at_review`]): the reviewer answered fix.
 //!
 //! The fixer works in the item's own tree with exactly a builder's confinement (its session's
-//! root is the item's, `own_tree`), and ends `FIX: done` or `FIX: none`. The CODE makes its one
+//! root is the item's, `own_tree`), and answers `done` or `none` on its form (`verdict_form`). The CODE makes its one
 //! commit ([`make`]), the bounds judge that commit ([`bounds`]), the gate runs again, and only
 //! then is the commit read alone by the **builder's** profile, which must accept it ([`turns`]):
 //! nobody approves their own work. At review, the gate and the proof step then run again and a
@@ -43,6 +43,7 @@ use serde_json::Value;
 
 use crate::rpc::Core;
 use crate::turn::Target;
+use crate::verdict_form::Form;
 
 /// Where a fix is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +116,7 @@ pub struct FixAsk {
 /// What the fixer answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fixed {
-    /// `FIX: done`.
+    /// It answered `done`.
     pub done: bool,
     /// Its one sentence of why.
     pub why: String,
@@ -182,45 +183,19 @@ pub fn own_work(run: &crate::rsi::tree::GateRun) -> Result<String, String> {
     }
 }
 
-/// The fixer's answer: its last `FIX:` line, `done` or `none`, and its sentence of why (the rest
-/// of that line, else the next line). No such line is a `none`.
-pub fn fix_of(reply: &str) -> (bool, String) {
-    let lines: Vec<&str> = reply.lines().collect();
-    let Some(at) = lines.iter().rposition(|l| {
-        l.trim()
-            .trim_matches('`')
-            .to_ascii_lowercase()
-            .starts_with("fix:")
-    }) else {
-        return (false, "the fixer gave no FIX line".into());
+/// The fixer's answer: `done` or `none`, and why, from its form. No form is a `none`.
+pub fn answered(form: Option<Form>) -> (bool, String) {
+    let Some(f) = form else {
+        return (false, "the fixer gave no verdict".into());
     };
-    let rest = lines[at]
-        .trim()
-        .trim_matches('`')
-        .split_once(':')
-        .map(|(_, w)| w.trim().to_string())
-        .unwrap_or_default();
-    let low = rest.to_ascii_lowercase();
-    let done = low.starts_with("done");
-    let word = if done { "done" } else { "none" };
-    let mut why = rest
-        .get(word.len().min(rest.len())..)
-        .unwrap_or_default()
-        .trim_start_matches([' ', '.', ',', ':', '-', '—'])
-        .trim()
-        .to_string();
-    if why.is_empty() {
-        why = lines[at + 1..]
-            .iter()
-            .map(|l| l.trim().trim_start_matches(['-', '*', ' ']))
-            .find(|l| !l.is_empty())
-            .unwrap_or("it gave no reason")
-            .to_string();
-    }
-    if !done && !low.starts_with("none") {
-        why = format!("its FIX line said neither done nor none: {rest}");
-    }
-    (done, crate::scrub::safe::head(&why, 500).0.to_string())
+    let why = match f.reasons.is_empty() {
+        true => "it gave no reason".to_string(),
+        false => f.reasons.join(" "),
+    };
+    (
+        f.verdict == "done",
+        crate::scrub::safe::head(&why, 500).0.to_string(),
+    )
 }
 
 /// Whether a `self.fix.verdict` row is an accepted fix made at review: the branch's new head.

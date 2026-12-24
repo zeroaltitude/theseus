@@ -216,7 +216,7 @@ fn judged_rows() -> Vec<NewRecord> {
         // g: canary; a candidate version's judgment in the other arm says
         // nothing of this canary.
         j("jdg_g1", "loop.v3", "ses_g", "canary", "complete", 40),
-        j("jdg_g2", "loop.v3", "ses_g", "control", "complete", 40),
+        j("jdg_g2", "loop.v4", "ses_g", "control", "complete", 40),
         // h: judged outside a canary only.
         j("jdg_h1", "loop.v3", "ses_h", "all", "complete", 40),
         // i: both arms.

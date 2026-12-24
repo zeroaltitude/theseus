@@ -73,6 +73,8 @@ pub struct Board {
     pub(super) roots: Mutex<std::collections::HashMap<String, String>>,
     /// The scratch of each review that is running, by its session (`own_removals`).
     pub(super) reviews: Mutex<std::collections::HashMap<String, PathBuf>>,
+    /// The tests each running review must answer for, as its form names them (`verdict_form`).
+    pub(super) owed: Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// Added to every git call and the gate's (a test's hermetic git).
     env: Mutex<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
     /// A test's fixer and main (`fixing`); none in a daemon, which uses its own.

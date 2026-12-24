@@ -1240,7 +1240,7 @@ async fn a_stall_nobody_could_read_goes_on() {
             s.push(Scripted::text("Thirteen failures, all the same."));
             s
         },
-        |c| c.judge.api_base = jev.base(),
+        |c| judged_by(c, &jev),
     );
     let (sid, res) = r.turn(None).await;
     assert_eq!(r.requests().len(), 15, "every loop ran");
@@ -1255,7 +1255,7 @@ async fn a_stall_shows_the_judge_the_rounds_as_they_were() {
     let jev = jev_reads(READS);
     let r = rig_with(
         |root| edit_and_check(root, &["alpha", "alpha", "alpha", "alpha"]),
-        |c| c.judge.api_base = jev.base(),
+        |c| judged_by(c, &jev),
     );
     r.turn(Some((900, 90))).await;
     let asked = (jev.seen().into_iter())

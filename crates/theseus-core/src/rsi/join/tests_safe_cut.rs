@@ -52,6 +52,7 @@ fn a_judging_prompt_cut_at_its_diff_cap_holds_a_value_whole_or_not_at_all() {
         offer_fix: None,
         fixed: None,
         proof: String::new(),
+        tests: vec![],
         public: None,
     };
     let said = review::prompt(&ask);

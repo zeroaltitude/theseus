@@ -185,7 +185,7 @@ async fn judge_list_filters_by_pack_session_and_time() {
         };
         assert_eq!(by(p), ids, "{pack}");
     }
-    for pack in ["loop.v3", "security.v1"] {
+    for pack in ["loop.v4", "security.v1"] {
         let p = JudgeListParams {
             pack: Some(pack.into()),
             ..all.clone()

@@ -36,11 +36,23 @@ pub struct SelfReviewVerdict {
     /// behaviour in a copy and saw a test fail, which is recorded only once a reviewer can do that
     /// in the sandbox). Absent for any other proof, and for a reply that said neither.
     pub proof_check: Option<String>,
+    /// What the reviewer said of each test the change removes or changes (issue 174); left out when there was none.
+    pub tests: Vec<TestSaid>,
     pub reasons: Vec<String>,
     pub cost_usd: f64,
     /// The commit made for sending that the reviewer was given whole (issues 160 and 172). Absent where it could not be
     /// made ready, or its difference was too long to be given whole.
     pub public: Option<String>,
+}
+
+/// A reviewer's answer for one test (issue 174).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TestSaid {
+    /// The test, its file and what became of it: `` `a_name` in crates/x/src/y.rs, changed ``.
+    pub test: String,
+    /// What it held is still held, or need not be.
+    pub right: bool,
+    pub why: String,
 }
 
 impl Fact for SelfReviewVerdict {
@@ -56,6 +68,9 @@ impl Fact for SelfReviewVerdict {
                "why": self.reasons.first(),
                "numbers": {"cost_usd": self.cost_usd, "reasons": self.reasons.len()},
                "undo": null});
+        if !self.tests.is_empty() {
+            row["tests"] = json!(self.tests);
+        }
         if let Some(how) = &self.proof_check {
             row["proof_check"] = json!(how);
         }
