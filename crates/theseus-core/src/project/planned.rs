@@ -1,7 +1,16 @@
-//! Which task records are of what the owner plans (issue 157; `project/acts.rs` has the rule that asks it).
+//! Whose a task's record is ([`whose`]), and which of the owner's hang in his plan ([`planned`]).
+//!
+//! **[`whose`] is the one question** (issue 169): what a list of the owner's shows (`shelves.rs`, for every surface) and
+//! which way a change goes (`project/asked.rs`) both ask it, so nothing that stands in his Inbox can be changed without his
+//! being told. [`planned`] is narrower, and asks where a record hangs: what hangs in a project or in the Inbox is of his
+//! own words, and is in no place that others read. A task a conversation noted for itself (*loose*) is his and is not
+//! planned: it stands in his Inbox, and in that conversation's checklist too.
 
 use theseus_protocol::plan::INBOX;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskRecord};
+
+use crate::rsi::backlog::filed_by_loop;
+use crate::task_graph::{steps::own_step, AGENT};
 
 /// The entry in a task's history that says it was taken up from a conversation's own list.
 pub(super) const TAKEN_UP: &str = "taken up";
@@ -9,6 +18,46 @@ pub(super) const TAKEN_UP: &str = "taken up";
 pub(super) const TAKEN_NOTE: &str = "taken up from a conversation's own list";
 /// The same, of a part of a step: it had no number of its own in that list.
 pub(super) const TAKEN_PART: &str = "taken up, a part";
+
+/// Whose a task's record is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    /// The owner's, whoever wrote it down: it stands in his lists, an act on it is told him, and he can take that back.
+    His,
+    /// A run, or a step a run wrote for itself, which its card tells.
+    Runs,
+    /// No person's: what the self loop filed, and what an agent's conversation noted for itself.
+    Agents,
+}
+
+/// **Whose `t` is.** `get` reads the records above it; `agents` says whether a session is with Agents (`started::of`).
+pub fn whose<'a>(
+    t: &TaskRecord,
+    get: &dyn Fn(&str) -> Option<&'a TaskRecord>,
+    agents: &dyn Fn(&str) -> bool,
+) -> Whose {
+    if t.session.is_some() || own_step(t, get).is_some() {
+        return Whose::Runs;
+    }
+    let up = |t: &&TaskRecord| t.parent.as_deref().and_then(get);
+    let filed = || {
+        std::iter::successors(Some(t), up)
+            .take(64)
+            .any(filed_by_loop)
+    };
+    // One he took over is his to do, whoever wrote it.
+    let nobodys = t.owner == AGENT
+        && (filed() || (t.origin.by_model && !planned_of(t, get) && agents(&t.origin.session)));
+    match nobodys {
+        true => Whose::Agents,
+        false => Whose::His,
+    }
+}
+
+/// `whose`, by the records alone: whose an agent's own is, is not asked, and is taken for his.
+pub fn whose_by_record(all: &[TaskRecord], t: &TaskRecord) -> Whose {
+    whose(t, &|id| by_id(all, id), &|_| false)
+}
 
 pub(super) fn by_id<'a>(tasks: &'a [TaskRecord], id: &str) -> Option<&'a TaskRecord> {
     tasks.iter().find(|t| t.id == id)

@@ -21,10 +21,18 @@ const BY: &str = "run";
 
 /// The session of the run whose own step `t` is, if it is one. `all` holds the records above it.
 pub fn run_of<'a>(t: &'a TaskRecord, all: &HashMap<&str, &TaskRecord>) -> Option<&'a str> {
+    own_step(t, &|id| all.get(id).copied())
+}
+
+/// `run_of`, with the records read by `get`.
+pub fn own_step<'a, 'b>(
+    t: &'a TaskRecord,
+    get: &dyn Fn(&str) -> Option<&'b TaskRecord>,
+) -> Option<&'a str> {
     let session = t.origin.session.as_str();
     let run = of_session(session);
     // Only a task session's record makes it a run: a conversation's plan is the owner's to keep.
-    if all.get(run.as_str())?.session.as_deref() != Some(session) || !wrote_itself(t, session) {
+    if get(run.as_str())?.session.as_deref() != Some(session) || !wrote_itself(t, session) {
         return None;
     }
     let mut at = t.parent.as_deref();
@@ -33,7 +41,7 @@ pub fn run_of<'a>(t: &'a TaskRecord, all: &HashMap<&str, &TaskRecord>) -> Option
             None => return Some(session),
             Some(p) if p == run => return Some(session),
             Some(p) => {
-                let up = all.get(p).filter(|x| wrote_itself(x, session))?;
+                let up = get(p).filter(|x| wrote_itself(x, session))?;
                 at = up.parent.as_deref();
             }
         }

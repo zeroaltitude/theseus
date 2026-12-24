@@ -18,6 +18,7 @@ use theseus_protocol::modes::{checklist, plan_line, PlanItem, PlanState};
 
 use super::tools::{change, locked, Done};
 use super::{id_from, principal_of, NewTask, TaskEvidence, TaskOrigin, TaskRecord, TaskState};
+use crate::project::asked;
 use crate::project::planned::{planned, taken_up, was_a_step};
 use crate::store::Store;
 use crate::toolrun::TurnCtx;
@@ -118,6 +119,15 @@ pub fn create<'a>(
     Ok((done, plan))
 }
 
+/// The plan as it stands, after what was done to it.
+fn standing(plan: &[PlanItem]) -> String {
+    format!(
+        " {}\n{}",
+        plan_line(plan).unwrap_or_default(),
+        checklist(plan).join("\n")
+    )
+}
+
 /// Move the plan's `index`th item (1 is the first) to `state`: a write of its
 /// record, versioned as any edit, in the frame that settles the call.
 pub fn step<'a>(
@@ -138,9 +148,20 @@ pub fn step<'a>(
         ));
     };
     let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
-    if planned(&all, target) {
-        let mut done = crate::project::asked::of_step(tc, target, state, index, correlation_id)?;
+    // That a step has begun is no change of the plan, and what he took up has no such state.
+    let act = match state {
+        PlanState::Doing => planned(&all, target),
+        _ => asked::is_act(tc, &all, target),
+    };
+    if act {
+        let mut done = asked::of_step(tc, (&all, target), state, index, correlation_id)?;
         done.locks.push(plan_lock);
+        let now = |t: &TaskRecord| {
+            let new = done.changes.iter().find(|(_, c)| c.task.id == t.id);
+            item_of(new.map_or(t, |(_, c)| &c.task))
+        };
+        done.text
+            .push_str(&standing(&items.iter().map(now).collect::<Vec<_>>()));
         return Ok(done);
     }
     let mut done = Done::default();
@@ -189,17 +210,12 @@ pub fn step<'a>(
             }
         })
         .collect();
-    done.row(
-        tc,
-        verb,
-        change(tc, &rec, Some(from), json!({"added": added})),
-    )?;
-    done.text = format!(
-        "Step {index} is {}. {}\n{}",
-        state.name(),
-        plan_line(&plan).unwrap_or_default(),
-        checklist(&plan).join("\n")
-    );
+    let c = change(tc, &rec, Some(from), json!({"added": added}));
+    match state {
+        PlanState::Doing => done.work(tc, verb, c)?,
+        _ => done.row(tc, verb, c)?,
+    }
+    done.text = format!("Step {index} is {}.{}", state.name(), standing(&plan));
     done.meta = json!({"index": index, "state": state.name(), "task": rec.id});
     Ok(done)
 }

@@ -16,6 +16,7 @@ use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_store::{kinds, NewRecord};
 
 use crate::approval::{Answerer, Surface};
+use crate::bus::SessionBus;
 use crate::exchange::OwnerMark;
 use crate::session::SessionRecord;
 use crate::store::Store;
@@ -59,19 +60,47 @@ pub(crate) fn record(session: &str, started: &Started) -> anyhow::Result<NewReco
     NewRecord::json(kinds::META, Some(&key(session)), started)
 }
 
+/// What whose a conversation is is read from: a turn has these, and so has the core.
+#[derive(Clone, Copy)]
+pub(crate) struct Known<'a> {
+    pub store: &'a Store,
+    pub kernel: &'a Kernel,
+    /// Who has what open.
+    pub bus: &'a SessionBus,
+}
+
+impl<'a> From<&'a Core> for Known<'a> {
+    fn from(core: &'a Core) -> Self {
+        Self {
+            store: &core.store,
+            kernel: &core.kernel,
+            bus: &core.bus,
+        }
+    }
+}
+
+/// Whether `session` is with Agents.
+pub(crate) fn with_agents(k: Known<'_>, session: &str) -> bool {
+    let rec = k.store.get_session::<SessionRecord>(session);
+    let exec = rec.ok().flatten().and_then(|r| r.execution_id);
+    let e = exec.and_then(|id| k.kernel.execution(&id).ok().flatten());
+    e.and_then(|e| of(k, &e)).is_some_and(|s| s.others)
+}
+
 /// Who started `e`'s session, and whether it is with Agents (`others`): the one rule, which every surface reads.
-pub(crate) fn of(core: &Core, e: &Execution) -> Option<Started> {
-    let mine = own(&core.store, &core.kernel, e)?;
+pub(crate) fn of<'a>(known: impl Into<Known<'a>>, e: &Execution) -> Option<Started> {
+    let k = known.into();
+    let mine = own(k.store, k.kernel, e)?;
     let mut others = mine.others;
     let mut at = Some(e.clone());
     for _ in 0..16 {
         let Some(x) = at else { break };
         // A person's from here up, whoever opened it.
-        if a_persons(core, &x.session_id) {
+        if k.bus.opened(&x.session_id) || has_written(k.store, &x.session_id) {
             others = false;
             break;
         }
-        match own(&core.store, &core.kernel, &x) {
+        match own(k.store, k.kernel, &x) {
             // What he started himself is his, whatever it hangs under.
             Some(s) if s.by == StartedBy::Owner => {
                 others = false;
@@ -83,14 +112,9 @@ pub(crate) fn of(core: &Core, e: &Execution) -> Option<Started> {
             }
             _ => {}
         }
-        at = (x.parent.as_deref()).and_then(|id| core.kernel.execution(id).ok().flatten());
+        at = (x.parent.as_deref()).and_then(|id| k.kernel.execution(id).ok().flatten());
     }
     Some(Started { others, ..mine })
-}
-
-/// Whether a person has written in the session, or has it open now.
-fn a_persons(core: &Core, session: &str) -> bool {
-    core.bus.opened(session) || has_written(&core.store, session)
 }
 
 fn has_written(store: &Store, session: &str) -> bool {

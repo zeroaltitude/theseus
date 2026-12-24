@@ -1,6 +1,7 @@
-//! A task tool's call about something the owner plans, as an act (issue 157): asked first, in one place for each way a
-//! tool can come (an edit, a new item, a step ticked), under the `plan` lock its caller took. None: the call is about
-//! what a run or a conversation keeps for itself, and the tool's own code does it.
+//! A task tool's call about something that is the owner's, as an act (issues 157, 169): asked first, in one place for each
+//! way a tool can come (an edit, a new item, a step ticked), under the `plan` lock its caller took. [`is_act`] is that
+//! question. None: the call is about what no list of his shows (a run's own steps, an agent's own, what this very turn
+//! wrote down), and the tool's own code does it.
 //!
 //! It is Theseus's hand, never the owner's own: the act is done, and he is told (`acts::write`). In a turn his own message
 //! began that is said where he speaks, in his direct messages by one message for the turn with Undo on it; else it is in
@@ -13,7 +14,7 @@ use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord};
 
 use super::acts::{self, Asked, Hand, World};
-use super::planned::{planned, planned_under};
+use super::planned::{by_id, planned, planned_under, whose, Whose};
 use crate::node::{Body, Origin};
 use crate::places::PlaceClass;
 use crate::task_graph::tools::{self, Done};
@@ -27,7 +28,43 @@ const MILESTONES: usize = 32;
 /// Who a model's act is by, as the owner reads it.
 const THESEUS: &str = "Theseus";
 
-/// `task.update`, `split` and `close` on a planned task.
+/// **Whether a tool's change of `t` is an act**, which he is told of and can take back: `t` is his, by the question his lists
+/// ask too (`planned::whose`). But for what this very turn wrote down for its own use, which never stood there when the
+/// turn began: a turn that lists its work and ticks it off as it goes tells him nothing of that. What it leaves open stands
+/// in his Inbox, and is his from then on.
+pub fn is_act(tc: &TurnCtx<'_>, all: &[TaskRecord], t: &TaskRecord) -> bool {
+    let known = crate::started::Known {
+        store: tc.store,
+        kernel: tc.kernel,
+        bus: &tc.sink.bus,
+    };
+    let agents = |session: &str| crate::started::with_agents(known, session);
+    planned(all, t)
+        || (whose(t, &|id| by_id(all, id), &agents) == Whose::His
+            && !noted_now(tc, graph::root_of(all, t)))
+}
+
+/// Whether a call of this turn wrote `t` down: a task's id is made from its call's (`task_graph::id_from`).
+fn noted_now(tc: &TurnCtx<'_>, t: &TaskRecord) -> bool {
+    if t.origin.session != tc.session_id {
+        return false;
+    }
+    let Ok(nodes) = tc.store.transcript(tc.session_id) else {
+        return false;
+    };
+    let made = |n: &crate::stub::Stub| match &n.node().body {
+        Body::ToolCall {
+            correlation_id: Some(c),
+            ..
+        } => t.id.starts_with(&graph::id_from(c)),
+        _ => false,
+    };
+    nodes.iter().rev().any(|(_, n)| {
+        n.kind == crate::stub::Kind::ToolCall && n.turn_id.as_deref() == Some(tc.turn_id) && made(n)
+    })
+}
+
+/// `task.update`, `split` and `close` on a task of his.
 pub fn of_edit(
     tc: &TurnCtx<'_>,
     name: &str,
@@ -51,7 +88,7 @@ pub fn of_edit(
         && (input.pointer("/patch/parent").is_some() || input.pointer("/patch/reopen").is_some());
     let Some(t) = graph::resolve(&all, named)
         .ok()
-        .filter(|t| planned(&all, t) || (places && t.session.is_none()))
+        .filter(|t| is_act(tc, &all, t) || (places && t.session.is_none()))
     else {
         return Ok(None);
     };
@@ -157,7 +194,8 @@ fn closed(
     Ok((i.version, act, evidence))
 }
 
-/// `task.create` without a brief: a project, a milestone, or an item under something planned or in the Inbox.
+/// `task.create` without a brief: a project, a milestone, or an item under something of his or in the Inbox. One that a
+/// conversation notes in no place is none: it is no change of what stood there.
 pub fn of_create(
     tc: &TurnCtx<'_>,
     item: &tools::Item<'_>,
@@ -171,7 +209,9 @@ pub fn of_create(
         None => None,
     };
     let here = match item.kind {
-        TaskKind::Item => to.as_deref().is_some_and(|p| planned_under(&all, p)),
+        TaskKind::Item => to.as_deref().is_some_and(|p| {
+            planned_under(&all, p) || by_id(&all, p).is_some_and(|p| is_act(tc, &all, p))
+        }),
         _ => true,
     };
     if !here {
@@ -209,17 +249,17 @@ pub fn of_create(
     }))
 }
 
-/// `plan_step` on a step he took up.
+/// `plan_step` on a step that is his, but for its beginning.
 pub fn of_step<'a>(
     tc: &TurnCtx<'a>,
-    t: &TaskRecord,
+    (all, t): (&[TaskRecord], &TaskRecord),
     state: PlanState,
     index: usize,
     call: &str,
 ) -> Result<Done<'a>, String> {
     let ids = vec![t.id.clone()];
     let act = match state {
-        _ if tc.class == PlaceClass::Shared => None,
+        _ if tc.class == PlaceClass::Shared && planned(all, t) => None,
         PlanState::Done => Some(PlanAct::Done { ids, note: None }),
         PlanState::Skipped => Some(PlanAct::Drop {
             ids,
@@ -235,15 +275,28 @@ pub fn of_step<'a>(
     }
 }
 
+/// Whether `a` is about what hangs in his plan, or puts something there: what others read nothing of. The rest is about
+/// what a conversation noted for itself, which it goes on with wherever it is, and he is told of it all the same.
+fn in_the_plan(all: &[TaskRecord], a: &PlanAct) -> bool {
+    let hangs = |id: &String| planned_under(all, id);
+    match a {
+        PlanAct::Edit { id, .. } | PlanAct::Add { to: id, .. } => hangs(id),
+        PlanAct::Done { ids, .. } | PlanAct::Drop { ids, .. } => ids.iter().any(hangs),
+        _ => true,
+    }
+}
+
 /// Whose hand a tool call is: Theseus's, in this turn; and whether the owner's own message began it, in private, so that
 /// he is there to be asked and told. What he says into it later changes nothing of that; another person's word does.
-fn hand(tc: &TurnCtx<'_>) -> Result<Hand, String> {
-    if tc.class == PlaceClass::Shared {
+/// `planned`: it is about what hangs in his plan.
+fn hand(tc: &TurnCtx<'_>, planned: bool) -> Result<Hand, String> {
+    let others = tc.others_turn();
+    if planned && tc.class == PlaceClass::Shared {
         return Err(
             "Refused: what the owner plans is not spoken of or changed where others read.".into(),
         );
     }
-    if tc.others_turn() {
+    if planned && others {
         return Err(
             "Refused: this turn is another person's, and the plan is the owner's. Nothing changed."
                 .into(),
@@ -264,6 +317,7 @@ fn hand(tc: &TurnCtx<'_>) -> Result<Hand, String> {
         his: false,
         turn: Some((tc.session_id.into(), tc.turn_id.into())),
         there: tc.class == PlaceClass::Private
+            && !others
             && tc.task.is_none()
             && tc.sink.owner
             && tc.sink.agent.is_none()
@@ -305,17 +359,19 @@ pub fn act<'a>(
             ..Default::default()
         }),
     };
-    let hand = hand(tc)?;
     let all = tools::nameable(tc)?;
+    let hand = hand(tc, acts.iter().any(|a| in_the_plan(&all, a)))?;
     let mut out = acts::write(&w, all, acts, &hand, seen).map_err(|n| n.words().to_string())?;
     let mut done = Done::default();
     let mut how = "";
     if let Some(told) = out.told() {
         let nothing = told.lines.is_empty();
         if !nothing {
-            how = match hand.there {
-                true => " Say it in your answer, in a line: one Undo takes back all that this turn changed.",
-                false => " The owner finds it under \"changed since you looked\", with Undo.",
+            how = match (hand.there, tc.class) {
+                (true, _) => " Say it in your answer, in a line: one Undo takes back all that this turn changed.",
+                (false, PlaceClass::Private) => " The owner finds it under \"changed since you looked\", with Undo.",
+                // What he is told is his own: nothing of it is said where others read.
+                (false, PlaceClass::Shared) => "",
             };
         }
         let here = tc.outbox.target(tc.session_id);

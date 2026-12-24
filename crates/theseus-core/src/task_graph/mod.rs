@@ -464,7 +464,7 @@ pub fn line(t: &TaskRecord) -> String {
     line_in(&[], t)
 }
 
-/// `line`, of any task among `tasks`: what is planned has no such mark, for a change to it is made and told,
+/// `line`, of any task among `tasks`: what is his and no run has no such mark, for a change to it is made and told,
 /// and nothing of it waits (`project/acts.rs`).
 pub fn line_in(tasks: &[TaskRecord], t: &TaskRecord) -> String {
     let mut out = format!(
@@ -474,7 +474,7 @@ pub fn line_in(tasks: &[TaskRecord], t: &TaskRecord) -> String {
         t.state.as_str(),
         t.owner
     );
-    if t.is_owners() && !crate::project::planned::planned(tasks, t) {
+    if tools::waits_for_him(tasks, t) {
         out.push_str(&format!(", {OWNERS_MARK}"));
     }
     if !t.deps.is_empty() {

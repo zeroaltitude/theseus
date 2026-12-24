@@ -35,7 +35,8 @@ use super::{
     check, get, record, NewTask, TaskEvidence, TaskOrigin, TaskProposal, TaskRecord, TaskState,
 };
 use crate::fact::task_graph::{self as facts, Change};
-use crate::project::{acts, asked, planned::planned};
+use crate::project::planned::{planned, whose_by_record, Whose};
+use crate::project::{acts, asked};
 use crate::store::SessionLock;
 use crate::toolrun::TurnCtx;
 
@@ -378,7 +379,12 @@ fn owners_target(store: &crate::store::Store, name: &str, input: &Value) -> Opti
     let id = input.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
     let t = super::resolve(&all, id).ok()?;
-    (t.is_owners() && !planned(&all, t)).then(|| t.clone())
+    waits_for_him(&all, t).then(|| t.clone())
+}
+
+/// Whether what `t` is for is his to change first: a run of his. A task of his is changed at once, and he is told.
+pub(super) fn waits_for_him(all: &[TaskRecord], t: &TaskRecord) -> bool {
+    t.is_owners() && whose_by_record(all, t) != Whose::His
 }
 
 /// Whether a layer-1 call waits for the operator: it names one of the
@@ -391,7 +397,7 @@ fn waits(store: &crate::store::Store, name: &str, input: &Value) -> bool {
         return true;
     };
     match super::all(store) {
-        Ok(all) => super::resolve(&all, id).map_or(true, |t| t.is_owners() && !planned(&all, t)),
+        Ok(all) => super::resolve(&all, id).map_or(true, |t| waits_for_him(&all, t)),
         Err(_) => true,
     }
 }
@@ -703,7 +709,7 @@ impl<'a> Done<'a> {
         (d.text, d.meta)
     }
 
-    /// A changed record and its row. **Not a planned one's**, but for a claim: those are written by the one rule
+    /// A changed or a new record and its row. **Not one that is the owner's**: those are changed by the one rule
     /// (`project::acts::write`), and a tool that came here with one has gone round it.
     pub(crate) fn row(
         &mut self,
@@ -711,15 +717,23 @@ impl<'a> Done<'a> {
         verb: &'static str,
         c: Change,
     ) -> Result<(), String> {
-        if verb != "claimed" && (c.task.parent.is_some() || !c.task.kind.is_item()) {
-            let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
-            if planned(&all, &c.task) {
-                return Err(format!(
-                    "task {} is of what the owner plans, and is changed only by an act of the plan",
-                    c.task.id
-                ));
-            }
+        let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+        if planned(&all, &c.task) || (c.from.is_some() && asked::is_act(tc, &all, &c.task)) {
+            return Err(format!(
+                "task {} is the owner's, and is changed only by an act he is told of",
+                c.task.id
+            ));
         }
+        self.work(tc, verb, c)
+    }
+
+    /// `row`, for who works on a task, whosever it is: a claim, and that it has begun. Nothing of what is planned is in it.
+    pub(crate) fn work(
+        &mut self,
+        tc: &TurnCtx<'_>,
+        verb: &'static str,
+        c: Change,
+    ) -> Result<(), String> {
         self.records
             .push(record(&c.task).map_err(|e| format!("{e:#}"))?);
         self.records
@@ -1529,10 +1543,10 @@ pub fn lock_for_answer<'a>(
     let id = p.args.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
     let t = super::resolve(&all, id).ok()?;
-    // What is planned is written under the plan's lock, by everybody.
-    Some(store.lock_task(match planned(&all, t) {
-        true => acts::LOCK,
-        false => &t.id,
+    // What is his is written under the plan's lock, by everybody.
+    Some(store.lock_task(match whose_by_record(&all, t) {
+        Whose::His => acts::LOCK,
+        _ => &t.id,
     }))
 }
 

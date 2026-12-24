@@ -9,6 +9,7 @@ use theseus_protocol::work::shelf::{shelf, End, Facts, Shelf};
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{ExecutionView, Level, SessionKind, WaitingOn};
 
+use crate::project::planned::{self, Whose};
 use crate::rsi::backlog::filed_by_loop;
 
 /// What an execution's own view does not say of it.
@@ -99,17 +100,14 @@ impl Records<'_> {
         if t.session.is_some() {
             return None;
         }
-        let part = crate::task_graph::steps::run_of(t, self.all).is_some();
-        // What is planned is the owner's, whoever wrote it down (issue 157).
-        let his = crate::project::planned::planned_of(t, &|id| self.all.get(id).copied());
+        // The same question decides which way a change of it goes (issue 169).
+        let whose = planned::whose(t, &|id| self.all.get(id).copied(), self.agents);
+        let part = whose == Whose::Runs;
         shelf(&Facts {
             asks: self.waits(t) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
-            // One he took over is his to do, whoever wrote it.
-            agents: t.owner == crate::task_graph::AGENT
-                && (filed_by_loop(t)
-                    || (!his && t.origin.by_model && (self.agents)(&t.origin.session))),
+            agents: whose == Whose::Agents,
             ended: ended(t.state),
             // Somebody holds it and has begun: it is at work, as its holder is. One that was begun and that nobody holds is
             // planned still. A claim past its lease is no claim (`task_graph::shown`).

@@ -236,7 +236,7 @@ pub fn claim<'a>(tc: &TurnCtx<'a>, input: &Value, lease_ms: u64) -> Result<Done<
         (!renewed).then_some(from),
         json!({"until_ms": now + lease_ms, "renewed": renewed, "by": tc.execution_id}),
     );
-    done.row(tc, "claimed", c)?;
+    done.work(tc, "claimed", c)?;
     done.text = if renewed {
         format!(
             "Renewed your claim on task {} until {until} (still v{}).",
