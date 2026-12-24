@@ -269,7 +269,7 @@ mod tests {
         );
         assert!(
             verdict_words(false, "no verdict given: counted as not passed")
-                .contains("no verdict line")
+                .contains("gave no verdict")
         );
     }
 }

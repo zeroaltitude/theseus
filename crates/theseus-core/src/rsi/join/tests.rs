@@ -520,7 +520,7 @@ async fn a_green_branch_is_reviewed_joined_signed_and_noticed_once() {
     // The reviewer saw the claim (the report and the diff), on fable, in a
     // self session, and nothing of the builder's working.
     let reqs = r.says.requests.lock().unwrap().clone();
-    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs.len(), 2, "its form, and its last words");
     assert_eq!(reqs[0].model, "claude-fable-5-2");
     let sent = serde_json::to_string(&reqs[0].messages).unwrap();
     assert!(
@@ -1448,7 +1448,7 @@ async fn the_reviewer_profile_is_a_pin_the_router_does_not_move() {
     assert_eq!(pass.reviewed[0].1, "accept", "{pass:?}");
     let reqs = r.says.requests.lock().unwrap().clone();
     let models: Vec<&str> = reqs.iter().map(|q| q.model.as_str()).collect();
-    assert_eq!(models, ["claude-fable-5-2"], "every call of the review");
+    assert_eq!(models, ["claude-fable-5-2"; 2], "every call of the review");
     let v = &r.rows("self.review.verdict")[0];
     assert_eq!(v["model"], "claude-fable-5-2", "{v}");
     assert_eq!(v["asked"], "claude-fable-5-2", "{v}");

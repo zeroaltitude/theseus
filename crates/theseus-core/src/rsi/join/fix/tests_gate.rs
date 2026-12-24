@@ -715,7 +715,8 @@ async fn a_fixer_turn_that_calls_propose_change_builds_no_branch() {
         let family = n.split('_').next().unwrap_or(n);
         assert!(
             ["fs", "proc", "git", "job", "tools", "lsp", "code"].contains(&family)
-                || n == "context_history",
+                || n == "context_history"
+                || n == "verdict_give",
             "a fixer is offered {n}: {tools:?}"
         );
     }
@@ -797,8 +798,9 @@ async fn an_approvers_turn_is_offered_nothing_and_builds_no_branch() {
     );
     let tools = offered(&request_of(&r, "You built branch"));
     assert!(
-        tools.iter().all(|n| n.starts_with("tools")),
-        "an approver is offered no tool: {tools:?}"
+        tools.iter().any(|n| n == "verdict_give")
+            && (tools.iter()).all(|n| n.starts_with("tools") || n == "verdict_give"),
+        "an approver is offered its form and nothing else: {tools:?}"
     );
     assert!(green_builds(&r).is_empty());
     assert!(

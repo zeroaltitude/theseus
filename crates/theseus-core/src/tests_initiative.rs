@@ -219,6 +219,16 @@ async fn turn(core: &Arc<Core>, sid: &str, input: &str) {
         .unwrap();
 }
 
+/// A stand-in judge that finds the promise in what [`Model`] says to `PROMISE`.
+fn finds_the_promise() -> theseus_judge::fake::FakeJev {
+    crate::test_support::jev_reads(&[("I'll let you know when", "announced_unfinished", 0.95)])
+}
+
+fn asks(c: &mut Config, jev: &theseus_judge::fake::FakeJev) {
+    crate::test_support::judged_by(c, jev);
+    c.judge.stop_nudge = false;
+}
+
 async fn until(what: &str, mut f: impl FnMut() -> bool) {
     let t0 = Instant::now();
     while !f() {
@@ -503,7 +513,11 @@ async fn the_morning_note_obeys_the_level_and_goes_once_on_a_day_something_happe
     );
     assert!(!calm.core.post_morning_if_due(), "once a day");
 
-    let busy = rig(Initiative::Normal, hour);
+    let jev = finds_the_promise();
+    let busy = rig(Initiative::Normal, |c| {
+        hour(c);
+        asks(c, &jev);
+    });
     let sid = session(&busy.core);
     turn(&busy.core, &sid, "PROMISE").await;
     assert!(busy.core.post_morning_if_due());
@@ -615,9 +629,11 @@ async fn the_morning_note_reads_the_folded_record_exactly_once_by_count() {
 /// unprompted post was just written) and claims the day only once it opens.
 #[tokio::test]
 async fn the_morning_note_waits_for_the_pacers_window() {
+    let jev = finds_the_promise();
     let r = rig(Initiative::Normal, |c| {
         c.initiative.morning_hour = 0;
         c.notify.unprompted_pace_secs = 2;
+        asks(c, &jev);
     });
     let sid = session(&r.core);
     turn(&r.core, &sid, "PROMISE").await;
