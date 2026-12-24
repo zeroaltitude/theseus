@@ -120,7 +120,7 @@ fn a_new_config_is_the_template_with_the_keys_there_are() {
     let text = config_text(&a, "x", &sandboxed).unwrap();
     let (cfg, _) = theseus_core::Config::parse(&text).unwrap();
     assert_eq!(cfg.secrets.keys().collect::<Vec<_>>(), [MODEL_SECRET]);
-    assert_eq!(cfg.tools.projects_dir, "~/projects");
+    assert_eq!(cfg.tools.projects_dir.as_deref(), Some("~/projects"));
     assert_eq!(cfg.places.owner, None);
     let written: toml::Table = text.parse().unwrap();
     assert_eq!(written["tasks"]["start"].as_str(), Some("ask"));

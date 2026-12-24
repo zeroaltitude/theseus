@@ -1435,26 +1435,8 @@ async fn the_budgets_line_reads_in_cents() {
 
 // ------------------------------------------------------------------ the bootstrap
 
-/// The bootstrap against a fake (§5, C2): the plan is read-only (no change
-/// set, nothing written) and makes three stacks, their resources as the
-/// templates make them; the apply makes them in order, the foundation's
-/// change set signed with the key and the others in a floor session of the
-/// owner role through the deployer, each with its policy and termination
-/// protection; and a second plan finds every stack as planned. A stale
-/// digest applies nothing.
-#[tokio::test]
-async fn the_bootstrap_plans_read_only_applies_once_and_plans_no_diff_after() {
-    let (fake, c) = cloud(Cloud::default());
-    let aws = layer(&fake, false, Some(50));
-    let account = aws.account(None).unwrap().clone();
-    let p = AwsBootstrapParams {
-        alert_email: Some("alerts@example.com".into()),
-        ..Default::default()
-    };
-    let plan = bootstrap::plan(&account, &p).await.unwrap();
-    let r = bootstrap::result(&account, &plan, false);
-    assert!(r.changes && !r.applied);
-    // As every setup's plan (issue 168): the stacks are the person's own to make, by the command that applies this very plan.
+/// As every setup's plan (issue 168): the stacks are the person's own to make, by the command that applies this very plan.
+fn the_stacks_are_the_persons_own(r: &theseus_protocol::AwsBootstrapResult) {
     let theirs = r.plan(" --alert-email alerts@example.com");
     assert_eq!(theirs.id, r.digest);
     assert!(
@@ -1477,6 +1459,28 @@ async fn the_bootstrap_plans_read_only_applies_once_and_plans_no_diff_after() {
             .starts_with("create theseus-foundation ("),
         "{theirs:?}"
     );
+}
+
+/// The bootstrap against a fake (§5, C2): the plan is read-only (no change
+/// set, nothing written) and makes three stacks, their resources as the
+/// templates make them; the apply makes them in order, the foundation's
+/// change set signed with the key and the others in a floor session of the
+/// owner role through the deployer, each with its policy and termination
+/// protection; and a second plan finds every stack as planned. A stale
+/// digest applies nothing.
+#[tokio::test]
+async fn the_bootstrap_plans_read_only_applies_once_and_plans_no_diff_after() {
+    let (fake, c) = cloud(Cloud::default());
+    let aws = layer(&fake, false, Some(50));
+    let account = aws.account(None).unwrap().clone();
+    let p = AwsBootstrapParams {
+        alert_email: Some("alerts@example.com".into()),
+        ..Default::default()
+    };
+    let plan = bootstrap::plan(&account, &p).await.unwrap();
+    let r = bootstrap::result(&account, &plan, false);
+    assert!(r.changes && !r.applied);
+    the_stacks_are_the_persons_own(&r);
     let names: Vec<(&str, &str, &str)> = r
         .stacks
         .iter()
