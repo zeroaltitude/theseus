@@ -9,7 +9,7 @@
 use serde_json::{json, Value};
 use theseus_protocol::plan::{
     ends_lines, tasks_of, ChangesResult, OpenGoes, PlanAct, PlanActParams, PlanActResult,
-    PlanChange, PlanEnds, PlanPatch, Plans, DROP, INBOX_NAME,
+    PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{TaskStage, HIS, THESEUS};
@@ -332,7 +332,7 @@ fn inbox(plans: &Plans, news: &[PlanChange]) -> (String, Vec<Component>) {
     if !news.is_empty() {
         out.push_str("\n\n**Changed since you looked** · undo it on the Work page");
         for c in news.iter().take(5) {
-            let at: Vec<&str> = c.places.iter().take(2).map(|p| p.words.as_str()).collect();
+            let at: Vec<String> = c.places.iter().take(2).map(PlanPlace::said).collect();
             let (said, at) = (clip(&c.said(), 160), clip(&at.join(", "), 80));
             out.push_str(&format!("\n✏️ {}: {said} · {at}", c.by));
         }

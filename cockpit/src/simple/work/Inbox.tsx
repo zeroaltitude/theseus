@@ -1,7 +1,7 @@
 // The Inbox (GitHub issue 157, step 2): the tasks that are in no project. He looks at it and knows what it is: one
 // sentence, then what is open, each with its kind, its state in a word, where it came from and how old it is. What ended
 // lies in drawers with their counts, shut. A run is not a task and is not here.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, Inbox as InboxIcon } from 'lucide-react'
 import type { ProjectInfo, TaskRecord } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
@@ -26,8 +26,9 @@ export function Tick({ e, c }: { e: Entry; c: Choosing }) {
 /** The button that shows every box, and puts them away. */
 export const ChooseToggle = ({ c }: { c: Choosing }) => <button type="button" className="wk-toggle" aria-pressed={c.on} onClick={() => (c.on ? c.clear() : c.start())}>{c.on ? 'Choose none' : 'Choose several'}</button>
 
-export function Inbox({ of, projects, records, now, sel, onPick, onBack, c }: { of: InboxOf; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; c: Choosing }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, onBack, c }: { of: InboxOf; /** the drawer an address opens it with */ drawer?: string | null; /** how often a place was pressed: each press opens it, also one he has shut since */ asked: number; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; c: Choosing }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(drawer ? [drawer] : []))
+  useEffect(() => { if (drawer) setOpen((o) => new Set(o).add(drawer)) }, [drawer, asked])
   const flip = (d: string) => setOpen((o) => { const n = new Set(o); if (!n.delete(d)) n.add(d); return n })
   const n = of.n
   const chosen = records.filter((r) => c.chosen.has(r.id))

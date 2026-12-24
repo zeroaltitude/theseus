@@ -58,7 +58,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its five reads, and the frame's own. */
-const READS = new Set(['project.list', 'project.show', 'project.attachments', 'project.changes', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -733,4 +733,64 @@ test('six thousand pieces of work open in a few seconds, and a search answers at
     console.log(`opened in ${open} ms, found in ${found} ms`)
     assert.ok(open < 12_000 && found < 4_000, `opened in ${open} ms, found in ${found} ms`)
   } finally { await many.close() }
+})
+
+test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 240_000 }, async () => {
+  const w = made(Date.now())
+  const ask = w.views.find((v) => v.id === 'act_paper')!.question!.prompt!
+  const base = answersOf(w)
+  let commit = 'aaaaaaa'
+  const own = await standIn(DIST, (m, p) => (m === 'health' ? { ...(base(m, p) as object), build: { version: '1.0.6', commit } } : base(m, p)))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/work?view=finished`, '[data-col="main"]')
+    const heard = () => own.asked.filter((a) => a.method === 'health').length
+    const mark = async () => { await b.eval('window.__same = true'); const n = heard(); while (heard() < n + 1) await new Promise((r) => setTimeout(r, 50)) }
+    await mark()
+    commit = 'bbbbbbb'
+    await b.until('!window.__same && !!document.querySelector("[data-col=main]")', 30_000)
+    assert.equal(await b.eval('location.pathname + location.search'), '/work?view=finished')
+    assert.equal(await b.eval('!!document.querySelector("[data-new-build]")'), false)
+    await mark()
+    await b.eval(`document.querySelector('[data-col="rail"] input').focus()`)
+    await b.send('Input.insertText', { text: 'lamp' })
+    commit = 'ccccccc'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    assert.equal(await b.eval('window.__same'), true, 'what he typed is there still')
+    await b.eval('document.querySelector("[data-new-build]").click()')
+    await b.until('!window.__same && !!document.querySelector("[data-col=main]")', 30_000)
+    // An answer half written, with another item open, so that no box shows it: it is there still when he comes back.
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_paper`, '[data-col="open"] .op-pane')
+    await b.eval(`[...document.querySelectorAll('[data-col="open"] button')].find((x) => x.textContent.includes('Something else')).click()`)
+    await b.settle(40)
+    await b.send('Input.insertText', { text: 'matt, I think' })
+    await b.click('#ops-flight [data-kind]:not([aria-current])')
+    await b.until(`!document.querySelector('input[aria-label="note"]')`)
+    await mark()
+    commit = 'ddddddd'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await b.eval('window.__same'), true)
+    await b.eval(`[...document.querySelectorAll('#ops-needs .simple-row')].find((x) => x.textContent.includes(${JSON.stringify(ask)})).click()`)
+    await b.until(`document.querySelector('input[aria-label="note"]')?.value === 'matt, I think'`)
+    // An Undo that waits on a task, with another one open: it is there still.
+    await b.go(`http://127.0.0.1:${own.port}/?sel=tsk_compass`, '[data-testid="plan-acts"] .pl-btn')
+    await b.eval(`[...document.querySelectorAll('[data-testid="plan-acts"] button')].find((x) => x.textContent.trim().startsWith('Done')).click()`)
+    await b.until(`!!document.querySelector('.pl-said button')`)
+    await b.click('#ops-flight [data-kind]:not([aria-current])')
+    await b.until(`!document.querySelector('.pl-said button')`)
+    await mark()
+    commit = 'fffffff'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await b.eval('window.__same'), true)
+    // On a conversation's own page: a model picked for the next message, with no word written yet.
+    await b.go(`http://127.0.0.1:${own.port}/session/ses_talk1`, 'select[title="profile for this turn"]')
+    await b.eval(`(() => { const e = document.querySelector('select[title="profile for this turn"]'); e.focus(); const o = document.createElement('option'); o.value = 'other'; e.append(o); e.value = 'other'; e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await mark()
+    commit = 'eeeeeee'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await b.eval('window.__same'), true)
+  } finally { await own.close() }
 })

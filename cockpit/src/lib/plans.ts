@@ -2,7 +2,7 @@
 // says and what to send. One call does them all, `project.act`; the daemon judges it and says what came of it, in the
 // words every surface shows. What was not done by his own hand is told him (`project.changes`), with Undo.
 // Pure: test/plans.test.ts.
-import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
 
 /** The word for ending a task that is not done: the daemon's one line (`theseus_protocol::plan::DROP`). */
 import { DROP, OFFER_WORD } from '../protocol.gen/PlanWords.ts'
@@ -13,17 +13,24 @@ export const INBOX = 'tsk_inbox'
 
 /** **Where a task is**: its project and the milestone or the task right over it, else the Inbox, in the words every surface
  *  uses (`theseus_protocol::plan::place`, held to the same cases); and what a press on them opens. */
-export function placeOf(parent: string | null | undefined, by: ReadonlyMap<string, TaskRecord>): PlanPlace {
+export function placeOf(parent: string | null | undefined, by: ReadonlyMap<string, TaskRecord>, r?: { state: string }, shelf?: Shelf): PlanPlace {
   const over = parent ? by.get(parent) : undefined
   let top = over
   for (let i = 0; top && top.kind !== 'project' && i < 64; i++) top = top.parent ? by.get(top.parent) : undefined
   // One of his projects can be called that too.
   const name = top?.title.trim() === 'Inbox' ? 'Inbox (a project)' : top?.title
   const names = [name ?? 'Inbox', ...(over && over !== top ? [over.title] : [])]
-  return { id: over?.id ?? INBOX, words: names.join(' › ') }
+  // What has ended is in no list of its place any more: it lies in a drawer (`PlanPlace::of`).
+  const drawer = r && isEnded(r) && shelf && LIES_IN.has(shelf) ? shelf : undefined
+  return { id: over?.id ?? INBOX, words: names.join(' › '), ...(drawer ? { drawer } : {}) }
 }
-/** As a line says it: `in Harbour survey › Drawings`, `Inbox`. */
-export const placeWords = (p: Pick<PlanPlace, 'words'>): string => (/^Inbox( ›|$)/.test(p.words) ? p.words : `in ${p.words}`)
+/** The drawers of what has ended. */
+const LIES_IN: ReadonlySet<Shelf> = new Set<Shelf>(['done', 'failed', 'dismissed', 'dropped'])
+/** As a line says it: `in Harbour survey › Drawings`, `Inbox`; of what has ended, `from Harbour survey`, `from the Inbox`. */
+export const placeWords = (p: Pick<PlanPlace, 'words' | 'drawer'>): string => {
+  const inbox = /^Inbox( ›|$)/.test(p.words)
+  return p.drawer ? `from ${inbox ? 'the ' : ''}${p.words}` : inbox ? p.words : `in ${p.words}`
+}
 
 /** How a task that was begun and that nobody is on stands, in words (`TaskRecord::stands`). */
 export const LEFT = 'Started, nobody on it'

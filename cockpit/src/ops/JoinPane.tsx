@@ -14,7 +14,7 @@ import { useRpc, usePush } from '@/lib/rpc'
 import { turnRows, useLedger } from '@/lib/derive'
 import { useHistoryRows } from '@/lib/history'
 import { deckRows, wholeHistory } from '@/lib/sessionrows'
-import { BLANK, resume, useComposing } from '@/lib/composing'
+import { BLANK, reading, resume, useComposing } from '@/lib/composing'
 import { addDraft, admitted, dropDraft, failDraft, useDrafts } from '@/lib/drafts'
 import { cn, ago } from '@/lib/format'
 import { bytes } from '@/lib/figures'
@@ -75,9 +75,12 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
     const list = Array.from(chosen ?? [])
     if (list.length === 0) return
     const read: Attachment[] = []
-    for (const file of list) read.push(await readAttachment(file))
-    setError(attachRefusal(read))
-    setFiles((was) => [...was, ...read])
+    reading.files += list.length
+    try {
+      for (const file of list) read.push(await readAttachment(file))
+      setError(attachRefusal(read))
+      setFiles((was) => [...was, ...read])
+    } finally { reading.files -= list.length }
   }
 
   const send = (input: string, steer = false) => {

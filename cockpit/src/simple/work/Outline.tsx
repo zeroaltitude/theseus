@@ -24,11 +24,11 @@ import { At, Empty, GoTo, Money, State, When } from './parts'
 export interface Folds { turned: ReadonlySet<string>; over: ReadonlySet<string>; flip: (what: 'turned' | 'over', id: string) => void }
 export const opensAt = (g: { id: string; over: boolean }, f: Folds): boolean => g.over === f.turned.has(g.id)
 
-export function Outline({ show, book, projects, records, c, now, sel, beside, folds, onPick, onBack }: { projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; c: Choosing; show: ProjectShowResult; book: Book; now: number; sel: string | null; beside: string | null; folds: Folds; onPick: (id: string) => void; onBack: () => void }) {
+export function Outline({ led, show, book, projects, records, c, now, sel, beside, folds, onPick, onBack }: { /** ended tasks he was led to: they are told among the finished ones, not where they stood */ led: ReadonlySet<string>; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; c: Choosing; show: ProjectShowResult; book: Book; now: number; sel: string | null; beside: string | null; folds: Folds; onPick: (id: string) => void; onBack: () => void }) {
   const p = show.project
   const touched = usePlanSaid((s) => s.touched)
   const last = usePlanSaid((s) => s.last)
-  const groups = useMemo(() => outlineOf(show, book, now, (id) => id in touched), [show, book, now, touched])
+  const groups = useMemo(() => outlineOf(show, book, now, (id) => id in touched && !led.has(id)), [show, book, now, touched, led])
   // Where each line stood: one that an act of this visit has taken out of the project leaves word in its place.
   const stood = useRef(new Map<string, { g: string; i: number }>())
   const here = useMemo(() => new Map(groups.flatMap((g) => [...g.rows, ...g.finished].flatMap((r, i) => (r.kind === 'entry' ? [[r.entry.id, { g: g.id, i }] as const] : [])))), [groups])

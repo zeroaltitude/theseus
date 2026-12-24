@@ -9,6 +9,15 @@ import { composerStep, type ComposerEffect, type ComposerState } from '../ops/co
 export interface Composing { text: string; files: Attachment[]; cs: ComposerState }
 export const BLANK: Composing = { text: '', files: [], cs: { kind: 'idle' } }
 
+/** How many files are being read into a message now: they are in no book yet. */
+export const reading = { files: 0 }
+
+/** What a page keeps in a memory of its own though no box shows it (an answer half written, with another item open): each
+ *  says whether it holds words of his now. */
+const kept = new Set<() => boolean>()
+export const keepsWords = (has: () => boolean): (() => void) => { kept.add(has); return () => { kept.delete(has) } }
+export const wordsKept = (): boolean => [...kept].some((has) => has())
+
 type Book = Readonly<Record<string, Composing>>
 
 /** The book with `sid`'s entry changed; one with nothing in it is not kept. */

@@ -213,3 +213,57 @@ test('whose move it is, and the answers under his hand: one press for his own, a
   w.record('pole', 'Raise the pole', { parent: 'tsk_inbox', state: 'abandoned' })
   w.record('flag', 'Mend the flag', { parent: 'tsk_inbox', owner: 'theseus', deps: ['tsk_pole'] })
 }))
+
+test('a task that has ended says when, and where it came from, and a press there opens the drawer it lies in (issue 169)', { skip }, () => on('/work?view=inbox&sel=tsk_compass', `${ACTS} .pl-btn`, async () => {
+  assert.match(await text('.wk-kind'), /^Task, in the Inbox$/)
+  await press(ACTS, 'Done')
+  await b.until(`document.querySelector('.wk-kind')?.innerText.includes('from the Inbox')`)
+  assert.match(await text('.wk-kind'), /^Task, done today, from the Inbox$/)
+  // At once, in the list where it still keeps its line: the press takes it to its drawer, and the Undo stays.
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current') === 'true'`)
+  assert.equal(await b.eval(`document.querySelectorAll('[data-col="main"] [data-id="tsk_compass"]').length`), 1)
+  assert.equal(await b.eval(`!!document.querySelector('${ACTS} .pl-said button')`), true)
+  // From another list, so that the drawer is shut when he comes.
+  await b.eval(`[...document.querySelectorAll('[data-col="rail"] button')].find((x) => x.textContent.startsWith('Finished')).click()`)
+  await b.eval(`history.replaceState(null, '', '/work?view=finished&sel=tsk_compass')`)
+  await b.go(`http://127.0.0.1:${s.port}/work?view=finished&sel=tsk_compass`, '.wk-kind .wk-at')
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
+  assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
+  // He shuts it, and presses the place again.
+  await b.eval(`document.querySelector('.wk-drawer[aria-expanded="true"]').click()`)
+  await b.until(`!document.querySelector('.wk-drawer[aria-expanded="true"]')`)
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
+}))
+
+test('from what changed while he was away, a press on where a finished task came from opens its drawer, on it (issue 169)', { skip }, async () => {
+  const w = made(Date.now())
+  const done = w.records.find((r) => r.id === 'tsk_compass')!
+  done.state = 'done'
+  w.shelves!.tsk_compass = 'done'
+  w.changes = [{ id: 'und_1', by: 'Theseus', lines: [{ what: 'done', titles: [done.title], ids: [done.id] }], acts: 1, at_ms: Date.now() - 60_000, told: false }] as never
+  const own = await standIn(DIST, answersOf(w))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/work?view=changed`, '[data-change] .wk-at')
+    assert.equal(await text('[data-change] .wk-at'), 'from the Inbox')
+    await b.eval(`document.querySelector('[data-change] .wk-at').click()`)
+    await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
+    assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
+  } finally { await own.close() }
+})
+
+test('in a project too: a press on where a task just done came from shows it among the finished ones, with its Undo (issue 169)', { skip }, () => on('/work?p=tsk_birds&sel=tsk_bird8', `${ACTS} .pl-btn`, async () => {
+  // The open lines after it, in its group: it is among the finished ones when there are none.
+  const after = () => b.eval<number>(`(() => { const i = document.querySelector('[data-col="main"] [data-id="tsk_bird8"]'); const all = [...i.closest('.wk-group').querySelectorAll('.wk-rows [data-id]')]; return all.slice(all.indexOf(i) + 1).filter((x) => !x.hasAttribute('data-over')).length })()`)
+  await press(ACTS, 'Done')
+  await b.until(`document.querySelector('.wk-kind')?.innerText.includes('from Field guide')`)
+  assert.ok(await after() > 0, 'his line keeps its place while he stays')
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.settle(120)
+  assert.equal(await after(), 0)
+  assert.equal(await b.eval(`document.querySelectorAll('[data-col="main"] [data-id="tsk_bird8"]').length`), 1)
+  assert.equal(await b.eval(`!!document.querySelector('${ACTS} .pl-said button')`), true)
+}))

@@ -1716,7 +1716,8 @@ impl Desk<'_> {
         let mut lines = u.lines(&|p| self.place_words(p), &more);
         // Said again to one that is Theseus's already: its words are the same, and it may start all the same.
         for id in &self.again {
-            let said = lines.iter().any(|l| l.ids.contains(id));
+            let said = (lines.iter())
+                .any(|l| l.ids.contains(id) && l.what.contains(super::kept::THESEUS_DOES));
             if let (false, Some(t)) = (said, by_id(&self.now, id)) {
                 lines.push(wire::PlanLine {
                     what: format!("Theseus's to do, told again{}", more(id, false)),
