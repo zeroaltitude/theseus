@@ -204,7 +204,7 @@ pub(super) fn service_reads(cfg: &Config, config: &Path) -> Reads {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64);
-        return match started_after(&h, theseus_protocol::now_unix_ms(), since) {
+        return match started_ms(cfg).is_some_and(|at| at > since) {
             true => Reads::Yes,
             false => Reads::Before,
         };
@@ -220,10 +220,23 @@ pub(super) fn service_reads(cfg: &Config, config: &Path) -> Reads {
     }
 }
 
-/// Whether the daemon whose health is `h` started after `since`. It says whole seconds, so the last one is not counted.
-fn started_after(h: &Value, now: u64, since: u64) -> bool {
-    let up = h["uptime_secs"].as_u64().unwrap_or(u64::MAX);
-    now.saturating_sub(up.saturating_add(1).saturating_mul(1000)) >= since
+/// When the process at `cfg`'s socket started, in Unix ms, by the kernel's word: its own count of its uptime stands still
+/// while a machine sleeps.
+fn started_ms(cfg: &Config) -> Option<u64> {
+    let pid = at_the_socket(cfg)?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let up = std::fs::read_to_string("/proc/uptime").ok()?;
+    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    started_of(&stat, &up, wall.ok()?.as_millis() as u64)
+}
+
+/// [`started_ms`] of what `/proc/PID/stat` and `/proc/uptime` say at `now`.
+fn started_of(stat: &str, up: &str, now: u64) -> Option<u64> {
+    // The program's name, in brackets, may hold anything; the start is the twentieth word after it, in hundredths.
+    let after = stat.rsplit_once(')')?.1;
+    let start: u64 = after.split_whitespace().nth(19)?.parse().ok()?;
+    let up: f64 = up.split_whitespace().next()?.parse().ok()?;
+    Some(now.saturating_sub(((up * 1000.0) as u64).saturating_sub(start * 10)))
 }
 
 /// How the kill switch stands, as the running daemon says it.
@@ -248,16 +261,20 @@ pub(super) enum Serves {
     Nothing,
 }
 
-/// Ask the kernel, not the daemon: who is at the socket, and whether that process has a file of `state`'s store open.
-pub(super) fn serves(cfg: &Config, state: &Path) -> Serves {
-    let pid = std::os::unix::net::UnixStream::connect(cfg.socket_path())
+/// The process that listens at the config's socket.
+fn at_the_socket(cfg: &Config) -> Option<i32> {
+    std::os::unix::net::UnixStream::connect(cfg.socket_path())
         .and_then(|s| {
             s.set_nonblocking(true)?;
             tokio::net::UnixStream::from_std(s)?.peer_cred()
         })
-        .ok()
-        .and_then(|c| c.pid());
-    let Some(pid) = pid else {
+        .ok()?
+        .pid()
+}
+
+/// Ask the kernel, not the daemon: who is at the socket, and whether that process has a file of `state`'s store open.
+pub(super) fn serves(cfg: &Config, state: &Path) -> Serves {
+    let Some(pid) = at_the_socket(cfg) else {
         return Serves::Nothing;
     };
     let Ok(store) = std::fs::canonicalize(state.join("store")) else {
@@ -833,9 +850,10 @@ fn sections(wrote: &[super::Wrote]) -> Vec<Vec<String>> {
 /// Whether nothing but blank lines stands between `section`'s header and the next one.
 fn header_is_bare(text: &str, section: &[String]) -> bool {
     let header = format!("[{}]", section.join("."));
-    let mut under = text.lines().skip_while(|l| l.trim() != header).skip(1);
-    let next = under.find(|l| !l.trim().is_empty());
-    next.is_none_or(|l| l.trim_start().starts_with('['))
+    let mut lines = text.lines().skip_while(|l| l.trim() != header);
+    // A header written another way, with a word beside it, is not found, and stays.
+    lines.next().is_some()
+        && (lines.find(|l| !l.trim().is_empty())).is_none_or(|l| l.trim_start().starts_with('['))
 }
 
 /// The way back. Your fork, your pull requests and Rust stay.
@@ -989,20 +1007,26 @@ pub(super) fn unsent(clone: &Path) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// Settings count from the next start: a daemon that was up when they were written has not read them.
+    /// Settings count from the next start, and a machine that slept meanwhile does not make a start later than it was.
     #[test]
-    fn a_daemon_that_started_before_the_settings_has_not_read_them() {
-        let h = |up: u64| serde_json::json!({ "uptime_secs": up });
-        assert!(started_after(&h(5), 100_000, 90_000));
-        assert!(!started_after(&h(5), 100_000, 94_500) && !started_after(&h(50), 100_000, 90_000));
-        assert!(started_after(&h(50), 100_000, 0), "nothing was written");
-        assert!(!started_after(&Value::Null, 100_000, 1));
+    fn a_process_started_when_the_kernel_says() {
+        let stat = format!("77 (a (odd) name) S {} 360000 1 2", "0 ".repeat(18).trim());
+        // Up for two hours, of which the machine slept one; the process started one hour in.
+        assert_eq!(
+            started_of(&stat, "7200.00 9.0", 10_000_000),
+            Some(10_000_000 - 3_600_000)
+        );
+        assert_eq!(started_of("no", "1.0 1.0", 5), None);
+        let me = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let up = std::fs::read_to_string("/proc/uptime").unwrap();
+        assert!(started_of(&me, &up, u64::MAX / 2).unwrap() > u64::MAX / 2 - 86_400_000 * 30);
     }
 
     #[test]
     fn a_header_with_the_persons_words_under_it_is_not_bare() {
         let bare = |t: &str| header_is_bare(t, &["self".to_string()]);
         assert!(bare("a = 1\n[self]\n") && bare("[self]\n\n[web]\nx = 1\n"));
+        assert!(!bare("[self] # work laptop\n") && !bare("[ self ]\n") && !bare("a = 1\n"));
         assert!(!bare("[self]\n# off for now\n") && !bare("[self]\nmode = \"off\"\n"));
     }
 
