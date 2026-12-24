@@ -758,23 +758,9 @@ impl Board {
         v.shelf.or_else(by_work).or_else(by_info)
     }
 
-    /// Whether the list shows `v` with these drawers open: with none, what is now; what needs the owner always; and one the
-    /// daemon has not placed is never hidden.
-    fn shows(&self, v: &ExecutionView, open: &std::collections::BTreeSet<Shelf>) -> bool {
-        self.shelf(v).is_none_or(|s| {
-            s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && s.is_now())
-        })
-    }
-
-    /// Whether `v` keeps the rows above it in the list with it.
-    fn kept(&self, v: &ExecutionView, open: &std::collections::BTreeSet<Shelf>) -> bool {
-        let works = matches!(v.attention.level, Level::NeedsYou | Level::Working);
-        (works || self.paused(&v.session_id)) && self.shows(v, open)
-    }
-
     /// How many are in each drawer: a panel is one, wherever its runs are, as the list draws it.
     pub fn drawers(&self) -> Vec<(Shelf, usize)> {
-        let panels = self.panels();
+        let panels = self.panels_with(true);
         let member: HashSet<&str> = (panels.iter())
             .flat_map(|p| p.tasks.iter().map(|(s, _)| s.as_str()))
             .collect();
@@ -790,12 +776,31 @@ impl Board {
     }
 
     fn hidden_with(&self, open: &std::collections::BTreeSet<Shelf>) -> HashSet<&str> {
+        // A panel's run is where its panel is, which is one thing in one place.
+        let runs = self.panel_shelves();
+        let place = |v: &ExecutionView| {
+            let of_panel = runs.get(v.session_id.as_str()).copied();
+            of_panel.or_else(|| self.shelf(v))
+        };
+        // With no drawer open, what is now; what needs the owner always; and one the daemon has not placed is never hidden.
+        let shows = |v: &ExecutionView| {
+            place(v).is_none_or(|s| {
+                s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && s.is_now())
+            })
+        };
+        // What the list shows of a row is drawn under the rows above it, wherever they are listed themselves. A row he
+        // cleared keeps none, unless it needs him, works or is paused.
+        let keeps = |v: &ExecutionView| {
+            let works = matches!(v.attention.level, Level::NeedsYou | Level::Working);
+            let placed = place(v).is_some() && (v.cleared_at_ms.is_none() || !open.is_empty());
+            (works || placed || self.paused(&v.session_id)) && shows(v)
+        };
         fn up(v: &ExecutionView) -> Option<&str> {
             v.parent_session_id.as_deref()
         }
         let mut kept: HashSet<&str> = HashSet::new();
         for v in self.views.values() {
-            if self.kept(v, open) {
+            if keeps(v) {
                 kept.insert(v.session_id.as_str());
                 let mut at = up(v);
                 for _ in 0..MAX_DEPTH {
@@ -810,7 +815,7 @@ impl Board {
             if kept.contains(v.session_id.as_str()) {
                 continue;
             }
-            if !self.shows(v, open) {
+            if !shows(v) {
                 hidden.insert(v.session_id.as_str());
                 continue;
             }

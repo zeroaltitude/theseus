@@ -51,6 +51,8 @@ export interface WorkSet {
   groups: RowGroup[]
   /** Those that live, and those that ended and wait to be reviewed. */
   liveGroups: RowGroup[]
+  /** Those that ended with a failure that still asks him: drawn under it, and no line of its own. */
+  needsGroups: RowGroup[]
   /** Those that wait for nothing but to be let go on: with what is paused. */
   pausedGroups: RowGroup[]
   reviewGroups: RowGroup[]
@@ -103,7 +105,9 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const resting = talks.filter((x) => x.shelf === 'conversation' && !listed.has(x.session_id)).sort(byLast)
   const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && r.shelf !== 'agents')
   const place = (g: RowGroup) => shelfOfPanel(g, (t) => t.row.shelf)
-  const liveGroups = groups.filter((g) => !folds(g) && place(g) !== 'agents' && place(g) !== 'paused' && some(g, (r) => r.clearedMs == null))
+  // One that ended with a failure he has not dismissed is no work under way: it stands with its failure.
+  const needsGroups = groups.filter((g) => place(g) === 'needs_you' && !!g.ended && g.works.length === 0)
+  const liveGroups = groups.filter((g) => !folds(g) && (place(g) === 'in_flight' || place(g) === 'needs_you') && !needsGroups.includes(g) && some(g, (r) => r.clearedMs == null))
   const pausedGroups = groups.filter((g) => place(g) === 'paused')
   const planned = next.length + scheduled.length + pausedGroups.length + paused.length
   const reviewGroups = groups.filter((g) => folds(g) && some(g, (r) => review.includes(r)))
@@ -111,7 +115,7 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const fresh = new Set(review.filter(alone))
   const freshGroups = new Set(reviewGroups)
   const unseen = { n: fresh.size + freshGroups.size, drawers: DRAWERS.filter((d) => [...fresh].some((r) => r.shelf === d) || reviewGroups.some((g) => place(g) === d)), has: (r: OpsRow) => fresh.has(r), hasGroup: (g: RowGroup) => freshGroups.has(g) }
-  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, liveGroups, pausedGroups, reviewGroups, review, unseen }
+  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, needsGroups, liveGroups, pausedGroups, reviewGroups, review, unseen }
   return { ...w, order: orderOf(w, []) }
 }
 
@@ -125,7 +129,7 @@ function drawerOf(d: Shelf, of: { rows: OpsRow[]; talks: SessionInfo[]; groups: 
 
 /** What the page draws, top to bottom: what waits for him always, then what is shown now, or the drawers that are open. */
 export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[]): string[] {
-  const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id)]
+  const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...rolesOf(w.needsGroups).map((r) => r.id)]
   const ids = (rs: readonly OpsRow[]) => rs.map((r) => r.id)
   if (open.length) return [...needs, ...open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] })]
   return [...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.resting.map((s) => s.session_id)]

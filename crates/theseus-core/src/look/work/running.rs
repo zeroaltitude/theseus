@@ -98,3 +98,29 @@ fn money(core: &Core, execution: &str, spent: f64, limit: f64) -> String {
         None => format!("${spent:.2} spent of its limit of ${limit:.2}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::provider::Scripted;
+
+    /// A conversation's limit counts a window, and the words say which; a task's counts the whole.
+    #[tokio::test]
+    async fn the_money_line_says_the_window_its_limit_counts() {
+        let r = crate::tests_tasks::rig(|_| Scripted::text("ok"), |_| {});
+        let talk = crate::tests_tasks::parent_session(&r.core);
+        crate::test_support::turn(&r.core, &talk, "hello").await;
+        let rec = crate::tests_route::session(&r.core, &talk);
+        let said = super::money(&r.core, rec.execution_id.as_deref().unwrap(), 333.97, 100.0);
+        let window = theseus_protocol::window_words(r.core.cfg.kernel.spend_window_hours);
+        assert!(
+            said.contains(&format!("spent in the last {window}")),
+            "{said}"
+        );
+        assert!(
+            said.ends_with("$100.00 counts ($333.97 since it began)"),
+            "{said}"
+        );
+        let whole = super::money(&r.core, "exe_none", 1.5, 2.0);
+        assert_eq!(whole, "$1.50 spent of its limit of $2.00");
+    }
+}

@@ -242,6 +242,7 @@ export default function SimpleOps() {
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
                 {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} />)}
                 {waiting.map((r) => { const w = waitingFacts(r, now); return <RowButton key={r.id} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" />} title={w.title} sub={`${w.why} · ${w.age}`} /> })}
+                {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
           </div>

@@ -410,7 +410,7 @@ test('on Ops the keys act on what is looked at, words typed outlive the pane, an
 
 test('every number on Ops is the number of lines in the list it opens, by pointer and by keyboard', { skip }, async () => {
   // A list's lines: a row of work or an ask, and a panel once whatever it shows of its roles.
-  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
+  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.closest('[data-context]') && !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
   for (const [w, h] of [[1920, 1080], [390, 844]]) for (const by of ['pointer', 'keyboard']) {
     await b.size(w, h)
     await b.go(url('/'), '#ops-needs .simple-row')

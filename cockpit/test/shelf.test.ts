@@ -52,6 +52,15 @@ test('a panel of agents is in Agents, live or ended, with its number, until one 
   assert.deepEqual([asks.liveGroups.length, asks.drawers.agents?.n], [1, 0])
 })
 
+test('a panel that ended with a failure stands with its failure and is not in flight; dismissed, it is in its drawer', () => {
+  const role = (n: number, state: 'done' | 'failed', over = {}) => view(`exe_r${n}`, 'task', state, { session_id: `ses_r${n}`, title: `role ${n}`, ended_at_ms: NOW - 1000, panel: { id: 'pnl_1', title: 'Links', role: `role ${n}`, order: n, round: 1, at_round: 1, rounds: 1, ended: 'a role failed' }, ...over }, state === 'failed' && !('dismissed' in over) ? 'needs_you' : undefined)
+  const set = (over = {}) => workSetOf({ ...shelved({ views: [role(1, 'done'), role(2, 'failed', over)], tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })
+  const w = set()
+  assert.deepEqual([w.queue.length, w.liveGroups.length, w.flight.length, w.needsGroups.length], [1, 0, 0, 1])
+  const over = set({ dismissed: true })
+  assert.deepEqual([over.queue.length, over.liveGroups.length, over.needsGroups.length, over.drawers.dismissed?.n], [0, 0, 0, 1])
+})
+
 test('a panel he paused is with what is paused, once, and in its number', () => {
   const role = (n: number) => view(`exe_r${n}`, 'task', 'waiting', { session_id: `ses_r${n}`, title: `role ${n}`, paused: true, panel: { id: 'pnl_1', title: 'Links', role: `role ${n}`, order: n, round: 1, at_round: 1, rounds: 1 } })
   const w = workSetOf({ ...shelved({ views: [role(1), role(2)], tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })

@@ -338,6 +338,29 @@ async fn a_change_of_whose_it_is_reaches_a_board_that_is_open() {
     }
 }
 
+/// The conversations a project can be given to, which Discord and Work list, are his: an agent's is found by its name.
+#[tokio::test]
+async fn the_conversations_a_project_is_offered_to_are_his() {
+    let r = quiet_rig();
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "web#9", Surface::Web));
+    let theirs = opened_by(&mut a).await;
+    says(&mut a, &theirs, "count the boats").await;
+    let mine = opened_by(&mut me).await;
+    says(&mut me, &mine, "hello").await;
+    let ids = |v: Value| -> Vec<String> {
+        let l = v["conversations"].as_array().unwrap().clone();
+        l.iter()
+            .map(|c| c["session_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let all = me.call(method::PROJECT_ATTACHMENTS, json!({})).await;
+    assert_eq!(ids(all), [mine]);
+    let one = me
+        .call(method::PROJECT_ATTACHMENTS, json!({"session": theirs}))
+        .await;
+    assert_eq!(ids(one), [theirs]);
+}
+
 /// The numbers beside the list count every conversation, in the list or a drawer, and a page has none.
 #[tokio::test]
 async fn the_whole_list_counts_each_drawer() {
