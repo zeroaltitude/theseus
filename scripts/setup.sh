@@ -768,7 +768,7 @@ else
   # A variable is the service's own (env:NAME): where this shell has it not, only the service's start can tell.
   unset_here=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^env:/ { print substr($2, 5) }' | while read -r v; do [ -n "${!v:-}" ] || printf '%s ' "$v"; done)
   if [ -n "$unset_here" ]; then
-    info "not checked here: the service has ${unset_here% }in its environment, and this shell has not. Step 7 shows what it could read"
+    info "not checked here: ${unset_here% } is not set in this shell. Only the service can say whether it has it: see step 7"
   else
     show "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check
     out=$(THESEUS_LOG=warn NO_COLOR=1 "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check 2>&1)
@@ -795,8 +795,9 @@ if dry; then
   note "what it would do, from its own dry run:"
   "${us[@]}" --dry-run install 2>&1 | sed 's/^/    /'
 else
+  unit_matches() { "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} install --user ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} --check >/dev/null 2>&1; }
   matches=0
-  "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} install --user ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} --check >/dev/null 2>&1 && matches=1
+  unit_matches && matches=1
   state=$(systemctl --user is-active "$UNIT" 2>/dev/null)
   answers=0
   timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health >/dev/null 2>&1 && answers=1
@@ -806,7 +807,8 @@ else
     info "the unit matches the plan and is active, and its programs changed or it does not answer: a restart runs the new ones"
     run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   else
-    run "${us[@]}" install --yes || [ "$state" = active ] || stop_here 1 "Not set up: the service did not install (above)."
+    # A service that runs and hangs does not answer it: the restart below is what it needs, once its unit is written.
+    run "${us[@]}" install --yes || { [ "$state" = active ] && unit_matches; } || stop_here 1 "Not set up: the service did not install (above)."
     # Its start does nothing to a service that runs already: that one goes on with the old programs and the old unit.
     [ "$state" != active ] || run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   fi

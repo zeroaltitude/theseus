@@ -151,17 +151,26 @@ impl Unit {
     }
 }
 
+/// What systemd says of a property of the unit; nothing where there is none.
+fn property(name: &str) -> String {
+    let show = ["show", &format!("--property={name}"), "--value", UNIT];
+    let o = run(&mut systemctl(&show)).map(|o| o.stdout);
+    String::from_utf8_lossy(&o.unwrap_or_default()).into_owned()
+}
+
+/// Whether the service may read 1Password, though its command names no file for the token: by a variable, or by a drop-in, whose own
+/// matter that is.
+pub(super) fn has_a_token() -> bool {
+    // A distribution has drop-ins of its own, for every service.
+    property("DropInPaths").contains(&format!("/{UNIT}.d/")) || gives("OP_SERVICE_ACCOUNT_TOKEN")
+}
+
 /// Whether the unit, a drop-in of the person's included, gives the service the variable `name`. Its value is not looked at.
 pub(super) fn gives(name: &str) -> bool {
-    let show = ["show", "--property=Environment", "--value", UNIT];
-    run(&mut systemctl(&show)).is_ok_and(|o| {
-        let all = String::from_utf8_lossy(&o.stdout).into_owned();
-        all.split_whitespace().any(|v| {
-            v.trim_start_matches('"')
-                .split_once('=')
-                .is_some_and(|(n, _)| n == name)
-        })
-    })
+    let lead = format!("{name}=");
+    property("Environment")
+        .split_whitespace()
+        .any(|v| v.trim_start_matches('"').starts_with(&lead))
 }
 
 /// Whether the service runs.

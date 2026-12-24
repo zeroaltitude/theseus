@@ -618,8 +618,11 @@ fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
 /// The whole setup, or with `--keys` the person's part of it. Returns the exit status: 0 written and checked, 2 stopped before
 /// writing, 3 written and the service does not run.
 pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
-    // Settings can be made where no systemd answers; only a service can't.
-    let unit = service::Unit::installed().unwrap_or_default();
+    // Settings can be made where no systemd answers; only a service can't, and that is said when it comes to it.
+    let (unit, unknown) = match service::Unit::installed() {
+        Ok(unit) => (unit, None),
+        Err(e) => (service::Unit::default(), Some(e)),
+    };
     if args.keys {
         let there = Place::of(args, flags, &unit)?;
         if there.config.exists() {
@@ -687,7 +690,13 @@ pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     }
     // Before the service, which is made for the settings as they end up (issue 160).
     offer_self_improvement(ask, &at.config)?;
-    let installed = offer_service(args, ask, &at, flags, &unit)?;
+    let installed = match unknown {
+        Some(e) => {
+            ask.say(&format!("Theseus is not started now: {e:#}"));
+            !args.install
+        }
+        None => offer_service(args, ask, &at, flags, &unit)?,
+    };
     offer_language_servers(ask, &at.dir)?;
     Ok(if installed { 0 } else { 3 })
 }

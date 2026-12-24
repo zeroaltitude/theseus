@@ -31,6 +31,7 @@ case "${0##*/} $*" in
   eval "setsid ${line//%/%} </dev/null >>'$d/log' 2>&1 & echo \$! >'$d/pid'" ;;
 "systemctl --user show --property=Environment --value theseusd.service")
   sed -n 's/^Environment=//p' "$unit" 2>/dev/null | tr '\n' ' ' ;;
+"systemctl --user show --property=DropInPaths --value theseusd.service") cat "$d/dropins" 2>/dev/null ;;
 "loginctl show-user"*) cat "$d/linger" ;;
 "loginctl enable-linger"*) exit 1 ;;
 esac
@@ -280,6 +281,43 @@ fn a_key_in_the_services_environment_is_the_services_to_say() {
     let (_, said) = r.init(&["--apply", &p.id]);
     assert!(said.contains("it says: I am awake."), "{said}\n{}", log(&r));
     assert_eq!(std::fs::read_to_string(&unit).unwrap(), given);
+}
+
+/// Keys in 1Password need the token's file, also where the service runs already without one: that is said, and it is not started
+/// onto keys it can't read. A drop-in may be what gives it the token.
+#[test]
+fn keys_that_come_to_be_in_1password_need_the_tokens_file_first() {
+    if root() {
+        eprintln!("skipped: it is never set up as root");
+        return;
+    }
+    let r = Rig::new();
+    common::cli_bin();
+    r.settings("discord_bot_token = \"op://Work/Bot/token\"\n");
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    let (program, config) = (env!("CARGO_BIN_EXE_theseusd"), r.config());
+    let text = format!(
+        "[Service]\nExecStart=\"{program}\" --config \"{}\"",
+        config.display()
+    );
+    std::fs::write(&unit, format!("{text}\n")).unwrap();
+    let p = r.plan();
+    let service = step(&p, "service");
+    assert_eq!(service.state, State::Yours, "{p:?}");
+    assert!(
+        service.run.as_ref().unwrap().contains("--op-token-file"),
+        "{service:?}"
+    );
+    std::fs::write(&unit, format!("{text} --op-token-file \"/home/ana/op\"\n")).unwrap();
+    assert_eq!(step(&r.plan(), "service").state, State::ToDo);
+    std::fs::write(&unit, format!("{text}\n")).unwrap();
+    std::fs::write(
+        r.at("fake/dropins"),
+        "/home/ana/.config/systemd/user/theseusd.service.d/op.conf\n",
+    )
+    .unwrap();
+    assert_eq!(step(&r.plan(), "service").state, State::ToDo);
 }
 
 /// A second setup beside a service takes nothing over: `--dir` with other settings is said to be another Theseus's.

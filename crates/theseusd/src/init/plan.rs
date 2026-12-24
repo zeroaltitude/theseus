@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use theseus_core::provider::key::Takes;
 use theseus_core::Config;
 use theseus_protocol::setup::{Plan, State, Step};
@@ -93,6 +93,20 @@ fn look_at_key(args: &InitArgs, cfg: &Config, current: Option<&serde_json::Value
         return keys_step(args, "there is no key for the model yet".into());
     }
     if there.starts_with("op://") {
+        let failed = current.and_then(|h| h["secrets"]["failed"].as_array());
+        if failed.is_some_and(|all| all.iter().any(|f| f["name"] == *name)) {
+            return first(Step {
+                say: Some(format!(
+                    "Theseus runs, and 1Password does not give it the model's key, {there}. `theseus health` says why; look \
+                     whether the item is there and whether Theseus's service account may read it."
+                )),
+                ..Step::new(
+                    "keys",
+                    "the running Theseus can't read the model's key from 1Password",
+                    State::Yours,
+                )
+            });
+        }
         return done("the model's key is read from 1Password".into());
     }
     if there.starts_with("env:") {
@@ -202,6 +216,16 @@ pub(super) fn service_steps(
     if let Some(other) = another_service(at, unit) {
         return vec![other];
     }
+    if cfg.names_a_vault() && named.token_file.is_none() && !service::has_a_token() {
+        return vec![first(Step::yours(
+            "service",
+            format!("{} names keys in 1Password, and the service needs the file with its token", at.config.display()),
+            "Theseus reads its keys from 1Password with a service account's token, in a file only you can read. Start it once \
+             with that file's name, from Theseus's checkout.",
+            "scripts/setup.sh --op-token-file FILE",
+            "`theseus init --plan --json` has this step as done",
+        ))];
+    }
     let active = service::active();
     if active && current {
         let does = format!("Theseus runs, with {}", at.config.display());
@@ -225,18 +249,6 @@ pub(super) fn service_steps(
             "A Theseus that you started by hand is running. Stop it, and it can run as a service.",
             &format!("{} shutdown", cli(cfg)),
             "`theseus init --plan --json` has this step as to do",
-        ))];
-    }
-    // A unit that is there has what it needs, by a drop-in maybe: it is only started again.
-    let new = unit.program.is_none();
-    if new && cfg.names_a_vault() && named.token_file.is_none() {
-        return vec![first(Step::yours(
-            "service",
-            format!("{} names keys in 1Password, and the service needs the file with its token", at.config.display()),
-            "Theseus reads its keys from 1Password with a service account's token, in a file only you can read. Start it once \
-             with that file's name, from Theseus's checkout.",
-            "scripts/setup.sh --op-token-file FILE",
-            "`theseus init --plan --json` has this step as done",
         ))];
     }
     let mut does = match active {
