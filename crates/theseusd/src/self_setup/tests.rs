@@ -643,6 +643,28 @@ async fn a_second_model_is_seen_to_or_asked_for() {
     }
 }
 
+/// A config that said nothing of self-improvement says nothing of it again, byte for byte.
+#[tokio::test]
+async fn a_small_config_comes_back_as_it_was() {
+    let y = Yard::new().await;
+    let state = y.state();
+    let was = format!(
+        "# mine\n[server]\nstate_dir = \"{}\"\n[secrets]\nanthropic_api_key = \"env:MODEL\"\n",
+        state.display()
+    );
+    std::fs::write(&y.config, &was).unwrap();
+    let args = y.args();
+    y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+        .await;
+    assert!(y.text().contains("[self]") && y.text().contains("[contribute]"));
+    let back = SelfSetupArgs {
+        remove: true,
+        ..y.args()
+    };
+    y.run(&back, &["y", "y"]).await;
+    assert_eq!(y.text(), was);
+}
+
 /// A reviewer the person names is theirs, also where the setup had named another before.
 #[tokio::test]
 async fn the_persons_own_reviewer_is_left_alone() {

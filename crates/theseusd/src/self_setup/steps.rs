@@ -816,6 +816,28 @@ fn away(s: &Setup<'_>) -> Away {
     }
 }
 
+/// The sections `wrote` has settings in: one that a removal leaves with nothing in it goes too, since a bare header would
+/// say something, and was not there before.
+fn sections(wrote: &[super::Wrote]) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = vec![];
+    for w in wrote {
+        let mut p: Vec<String> = w.path.split('.').map(str::to_string).collect();
+        p.pop();
+        if !p.is_empty() && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Whether nothing but blank lines stands between `section`'s header and the next one.
+fn header_is_bare(text: &str, section: &[String]) -> bool {
+    let header = format!("[{}]", section.join("."));
+    let mut under = text.lines().skip_while(|l| l.trim() != header).skip(1);
+    let next = under.find(|l| !l.trim().is_empty());
+    next.is_none_or(|l| l.trim_start().starts_with('['))
+}
+
 /// The way back. Your fork, your pull requests and Rust stay.
 pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
     let a = away(s);
@@ -864,12 +886,14 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
             .collect::<Result<Vec<_>>>()?;
         let mut text = edit::apply(&s.text, &back).map_err(|e| anyhow!(e))?;
         // A section left with nothing in it goes with its last line: a bare header would say something.
-        for section in super::reviewer::sections(&a.settings) {
+        for section in sections(&a.settings) {
             let all: toml::Value = toml::from_str(&text)?;
             let empty = (section.iter().try_fold(&all, |v, k| v.get(k)))
                 .and_then(toml::Value::as_table)
                 .is_some_and(toml::Table::is_empty);
-            if empty {
+            // A word of the person's under the header keeps it, where a bare one may stand.
+            let must = section[0] == "contribute" || section[0] == "profiles";
+            if empty && (must || header_is_bare(&text, &section)) {
                 text =
                     edit::apply(&text, &[edit::Change::Remove(section)]).map_err(|e| anyhow!(e))?;
             }
@@ -973,6 +997,13 @@ mod tests {
         assert!(!started_after(&h(5), 100_000, 94_500) && !started_after(&h(50), 100_000, 90_000));
         assert!(started_after(&h(50), 100_000, 0), "nothing was written");
         assert!(!started_after(&Value::Null, 100_000, 1));
+    }
+
+    #[test]
+    fn a_header_with_the_persons_words_under_it_is_not_bare() {
+        let bare = |t: &str| header_is_bare(t, &["self".to_string()]);
+        assert!(bare("a = 1\n[self]\n") && bare("[self]\n\n[web]\nx = 1\n"));
+        assert!(!bare("[self]\n# off for now\n") && !bare("[self]\nmode = \"off\"\n"));
     }
 
     #[test]

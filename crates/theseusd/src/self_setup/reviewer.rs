@@ -7,7 +7,7 @@ use theseus_core::catalog::{same_model, Catalog};
 
 use theseus_protocol::setup::{State, Step};
 
-use super::{yours, Setup, Wrote, PLAN_AGAIN};
+use super::{yours, Setup, PLAN_AGAIN};
 
 /// The profile the setup adds when the settings name one model only.
 const READER: &str = "reviewer";
@@ -115,16 +115,4 @@ pub(super) fn settings(who: Reviewer) -> Vec<(String, serde_json::Value)> {
             pin(&name),
         ],
     }
-}
-
-/// The sections of `wrote` that a removal would leave with nothing in them: a bare header would say something.
-pub(super) fn sections(wrote: &[Wrote]) -> Vec<Vec<String>> {
-    let mut out = vec![vec!["contribute".to_string()]];
-    for w in wrote {
-        let p: Vec<String> = w.path.split('.').map(str::to_string).collect();
-        if p.len() == 3 && p[0] == "profiles" && !out.contains(&p[..2].to_vec()) {
-            out.push(p[..2].to_vec());
-        }
-    }
-    out
 }
