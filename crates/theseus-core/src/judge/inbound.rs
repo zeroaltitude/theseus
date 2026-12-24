@@ -753,7 +753,7 @@ impl JudgeService {
     /// its own profile again (theseus-9yyr).
     pub fn reachable(&self) -> bool {
         let key = matches!(
-            self.secrets.states().get(&self.cfg.key_secret),
+            self.secrets.state_of(&self.cfg.key_secret),
             Some(crate::secrets::SecretState::Ready(_) | crate::secrets::SecretState::Resolving)
         );
         key && !self.breaker_open()

@@ -828,6 +828,19 @@ impl SecretBoard {
         self.handed(&self.tx.borrow(), name)
     }
 
+    /// Where one secret stands for a person who asks: the key that is kept apart is there, and what reads the same is
+    /// not, with why.
+    pub fn shown(&self, name: &str) -> Option<SecretState> {
+        self.shown_in(&self.tx.borrow(), name)
+    }
+
+    fn shown_in(&self, m: &BTreeMap<String, SecretState>, name: &str) -> Option<SecretState> {
+        match self.apart.get().is_some_and(|a| a.is(name)) {
+            true => m.get(name).cloned(),
+            false => self.handed(m, name),
+        }
+    }
+
     fn handed(&self, m: &BTreeMap<String, SecretState>, name: &str) -> Option<SecretState> {
         let why = self.apart.get().and_then(|a| a.withholds(m, name));
         why.or_else(|| m.get(name).cloned())
@@ -906,7 +919,9 @@ impl SecretBoard {
 
     /// The names whose values are ready.
     pub fn ready_names(&self) -> Vec<String> {
-        self.names_in(|s| matches!(s, SecretState::Ready(_)))
+        let m = self.tx.borrow();
+        let there = |n: &&String| matches!(self.shown_in(&m, n), Some(SecretState::Ready(_)));
+        m.keys().filter(there).cloned().collect()
     }
 
     /// When resolution began, if it has.
@@ -1024,25 +1039,19 @@ impl SecretBoard {
         let (mut ready, mut resolving, mut failed) = (vec![], vec![], vec![]);
         let mut unprotected = Vec::new();
         let states = self.tx.borrow();
-        for (name, s) in states.iter() {
-            // One that is withheld is no secret its readers have: health says why. The key itself is there.
-            let own = self.apart.get().is_some_and(|a| a.is(name));
-            let seen = match own {
-                true => None,
-                false => self.handed(&states, name),
-            };
-            match seen.as_ref().unwrap_or(s) {
-                SecretState::Ready(value) => {
+        for name in states.keys() {
+            match self.shown_in(&states, name) {
+                Some(SecretState::Ready(value)) => {
                     ready.push(name.clone());
                     if !crate::scrub::protectable(value.expose()) {
                         unprotected.push(name.clone());
                     }
                 }
-                SecretState::Resolving => resolving.push(name.clone()),
-                SecretState::Failed(e) => failed.push(SecretFailed {
+                Some(SecretState::Failed(error)) => failed.push(SecretFailed {
                     name: name.clone(),
-                    error: e.clone(),
+                    error,
                 }),
+                _ => resolving.push(name.clone()),
             }
         }
         drop(states);

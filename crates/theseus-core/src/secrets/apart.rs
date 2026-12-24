@@ -178,6 +178,8 @@ mod tests {
         let mask = crate::scrub::Scrubber::from_board(b.clone());
         let (out, n) = mask.scrub(&format!("ours {KEY}, other another-2"));
         assert!(n == 2 && !out.contains(KEY), "{out}");
+        assert!(matches!(b.shown("ours"), Some(SecretState::Ready(_))));
+        assert_eq!(b.ready_names(), ["other", "ours"]);
         // Health says of the key that it is there, and of the others why they are not.
         let st = b.status();
         assert!(st.ready.contains(&"ours".into()) && st.failed.iter().any(|f| f.name == "alias"));

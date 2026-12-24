@@ -340,6 +340,8 @@ mod tests {
         let word =
             "key = \"ask\"\n[secrets]\nanthropic_api_key = \"env:MODEL\"\nask = \"op://a/b/c\"\n";
         assert!(Config::parse(&format!("{f}{word}")).is_ok());
+        let short = "[tools.shorts]\n\"mcp:desk/read_secret\" = \"ask\"\n";
+        assert!(Config::parse(&format!("{f}{word}{short}")).is_ok());
         // The board is told the name, and which others may read the same value.
         let (c, _) = Config::parse(&format!(
             "{f}[secrets]\nanthropic_api_key = \"env:MODEL\"\nother = \"op://A/B/d\"\n\

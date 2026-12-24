@@ -606,7 +606,6 @@ impl TurnRunner {
     /// (`routing::model::PER_MINUTE`, the soft fit). The floor falls back from a pick of either as from any profile
     /// that cannot run the turn. Nothing weighed fits anywhere.
     pub(super) fn route_profiles_for(&self, w: Weight) -> routing::Profiles {
-        let states = self.secrets.states();
         // A provider whose key names no item (the template's placeholder) has
         // no key, so a pick on it falls back at pick time.
         self.cfg
@@ -623,7 +622,7 @@ impl TurnRunner {
                     Some("provider")
                 } else if key.is_some_and(|k| {
                     !matches!(
-                        states.get(&k),
+                        self.secrets.state_of(&k),
                         None | Some(crate::secrets::SecretState::Ready(_))
                     )
                 }) || self.cfg.provider_without_key(&p.provider).is_some()

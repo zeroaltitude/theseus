@@ -1,69 +1,102 @@
 //! Who reads each fix before it counts. A fix is read by another model than the one that wrote it, so an install whose
-//! settings name one model only would build fixes that never get through: the setup sees to a second one.
+//! settings name one model only would build fixes that never get through: the setup sees to a second one, of the provider
+//! the person uses already, and names it in the settings whether Jev is on or not, since Jev may pick none.
 
-use theseus_core::config::PackMode;
+use serde_json::json;
+use theseus_core::catalog::{same_model, Catalog};
 
-use super::Setup;
+use super::{Setup, Wrote};
 
-/// The profile the setup adds when the settings name one model only, and the models it is given, the first that is not
-/// the person's own.
-pub(super) const READER: &str = "reviewer";
+/// The profile the setup adds when the settings name one model only.
+const READER: &str = "reviewer";
+/// The models it is given: the first that is not the one that builds.
 const READERS: [&str; 2] = ["claude-opus-5-6", "claude-sonnet-5-6"];
 
 /// Who reads a fix.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Reviewer {
-    /// The settings say so already, or Jev picks.
+    /// The settings say so already.
     There,
     /// A profile there is.
     Named(String),
-    /// A profile to add, on this model.
-    Made(String),
+    /// A profile to add: its name, its provider and its model.
+    Made([String; 3]),
     None,
 }
 
 impl Setup<'_> {
-    /// Who reads each fix before it counts: a second model, of the provider the person uses already.
     pub(super) fn reviewer(&self) -> Reviewer {
         let cfg = &self.cfg;
-        let own = cfg.self_improve.reviewer_profile.is_some();
-        // Jev picks one for each review, where it is on.
-        let jev = cfg.judge.enabled && cfg.judge.max_mode != PackMode::Off;
-        // What this setup named before stays what it wants, so that a second run finds nothing to do.
-        let (Ok(main), false) = (cfg.profile("default"), jev) else {
-            return Reviewer::There;
+        // What builds is what is live: the profile the settings start with.
+        let Ok(builds) = cfg.profile(&cfg.model.live) else {
+            return Reviewer::None;
         };
-        let named = |name: &str| self.made.settings.iter().any(|w| w.path == name);
-        if own && !named("self.reviewer_profile") {
-            return Reviewer::There;
+        let catalog = Catalog::builtin();
+        let other = |model: &str| !same_model(&builds.model, model) && catalog.get(model).is_some();
+        if let Some(pin) = &cfg.self_improve.reviewer_profile {
+            // The person's own choice is left alone, and so is this setup's while it still serves.
+            let ours = (self.made.settings.iter())
+                .any(|w| w.path == "self.reviewer_profile" && w.after == json!(pin));
+            let serves = cfg
+                .profile(pin)
+                .is_ok_and(|p| !same_model(&builds.model, &p.model));
+            return match (serves, ours) {
+                (true, _) => Reviewer::There,
+                (false, false) => Reviewer::None,
+                (false, true) => self.another(&other, &builds.provider),
+            };
         }
-        if named(&format!("profiles.{READER}.model")) {
-            return Reviewer::Made(match cfg.all_profiles().get(READER) {
-                Some(p) => p.model.clone(),
-                None => return Reviewer::None,
-            });
-        }
-        if let Some(p) = &cfg.self_improve.reviewer_profile {
-            return Reviewer::Named(p.clone());
-        }
-        let catalog = theseus_core::catalog::Catalog::builtin();
-        let other = |model: &str| {
-            !theseus_core::catalog::same_model(&main.model, model) && catalog.get(model).is_some()
-        };
-        let mut can: Vec<&String> = (cfg.all_profiles().iter())
-            .filter(|(_, p)| p.provider == main.provider && other(&p.model))
+        self.another(&other, &builds.provider)
+    }
+
+    fn another(&self, other: &dyn Fn(&str) -> bool, provider: &str) -> Reviewer {
+        let all = self.cfg.all_profiles();
+        let mut can: Vec<&String> = (all.iter())
+            .filter(|(_, p)| p.provider == provider && other(&p.model))
             .map(|(n, _)| n)
             .collect();
         // The shipped names, the more careful reader first; else the first there is.
-        can.sort_by_key(|n| !matches!(n.as_str(), "opus"));
+        can.sort_by_key(|n| n.as_str() != "opus");
         if let Some(n) = can.first() {
             return Reviewer::Named(n.to_string());
         }
-        let first_party = (cfg.all_providers().get(&main.provider))
+        let first_party = (self.cfg.all_providers().get(provider))
             .is_some_and(|p| p.api_base.trim_end_matches('/') == "https://api.anthropic.com");
-        match READERS.iter().find(|m| other(m)) {
-            Some(m) if first_party && main.provider == "anthropic" => Reviewer::Made(m.to_string()),
+        // A name nobody uses: a profile there is keeps its own provider and model.
+        let name = std::iter::once(READER.to_string())
+            .chain((2..10).map(|i| format!("{READER}-{i}")))
+            .find(|n| !all.contains_key(n));
+        match (READERS.iter().find(|m| other(m)), name) {
+            (Some(m), Some(name)) if first_party => {
+                Reviewer::Made([name, provider.to_string(), m.to_string()])
+            }
             _ => Reviewer::None,
         }
     }
+}
+
+/// The settings that say so.
+pub(super) fn settings(who: Reviewer) -> Vec<(String, serde_json::Value)> {
+    let pin = |n: &str| ("self.reviewer_profile".to_string(), json!(n));
+    match who {
+        Reviewer::There | Reviewer::None => vec![],
+        Reviewer::Named(n) => vec![pin(&n)],
+        Reviewer::Made([name, provider, model]) => vec![
+            (format!("profiles.{name}.provider"), json!(provider)),
+            (format!("profiles.{name}.model"), json!(model)),
+            pin(&name),
+        ],
+    }
+}
+
+/// The sections of `wrote` that a removal would leave with nothing in them: a bare header would say something.
+pub(super) fn sections(wrote: &[Wrote]) -> Vec<Vec<String>> {
+    let mut out = vec![vec!["contribute".to_string()]];
+    for w in wrote {
+        let p: Vec<String> = w.path.split('.').map(str::to_string).collect();
+        if p.len() == 3 && p[0] == "profiles" && !out.contains(&p[..2].to_vec()) {
+            out.push(p[..2].to_vec());
+        }
+    }
+    out
 }

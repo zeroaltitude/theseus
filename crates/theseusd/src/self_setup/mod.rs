@@ -35,7 +35,7 @@ mod steps;
 mod tests;
 
 use machine::{Machine, DISK_GB, MEMORY_GB};
-use reviewer::{Reviewer, READER};
+use reviewer::Reviewer;
 
 /// The Rust the shared Theseus is built with, as this build knows it.
 const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
@@ -696,9 +696,10 @@ impl<'a> Setup<'a> {
                 yours(
                     "reviewer",
                     "a second model, which reads each fix before it counts",
-                    "Every fix is read by another model than the one that wrote it, and your settings name one model \
-                     only. Until there is a second, no fix gets through. Add a profile with another model to your \
-                     settings, and name it as `[self] reviewer_profile`",
+                    "Every fix is read by another model than the one that wrote it, and your settings name no second one \
+                     that this setup may use: none of the provider you use, or the reviewer you named is the model that \
+                     builds. Until there is one, no fix gets through. Add a profile with another model to your settings, \
+                     and name it as `[self] reviewer_profile`",
                     None,
                     PLAN_AGAIN,
                 )
@@ -980,15 +981,8 @@ impl<'a> Setup<'a> {
                 }
             }
         }
-        match self.reviewer() {
-            Reviewer::Named(p) if !only_report => {
-                w.push(("self.reviewer_profile".into(), json!(p)));
-            }
-            Reviewer::Made(m) if !only_report => {
-                w.push((format!("profiles.{READER}.model"), json!(m)));
-                w.push(("self.reviewer_profile".into(), json!(READER)));
-            }
-            _ => {}
+        if !only_report {
+            w.extend(reviewer::settings(self.reviewer()));
         }
         for (k, v) in [
             ("endpoint", &self.args.endpoint),

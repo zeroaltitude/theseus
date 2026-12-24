@@ -593,6 +593,10 @@ async fn a_second_model_is_seen_to_or_asked_for() {
         ("[profiles.first]\nmodel = \"claude-sonnet-5-6\"\n[profiles.opus]\nmodel = \"claude-opus-5-6\"\n", Some(("opus", false))),
         ("[profiles.yard]\nprovider = \"yard\"\nmodel = \"claude-opus-5-6\"\n[providers.yard]\napi_base = \"https://yard.invalid\"\napi_key_secret = \"anthropic_api_key\"\n", Some(("reviewer", true))),
         ("[model]\napi_base = \"https://proxy.invalid\"\n", None),
+        // The profile that builds is the one that is live, whatever the default is.
+        ("[model]\nlive = \"opus\"\n[profiles.opus]\nmodel = \"claude-opus-5-6\"\n", Some(("default", false))),
+        // A name in use keeps its provider: the fix goes to no provider the person does not build with.
+        ("[profiles.reviewer]\nprovider = \"yard\"\nmodel = \"claude-opus-5-6\"\n[providers.yard]\napi_base = \"https://yard.invalid\"\napi_key_secret = \"anthropic_api_key\"\n", Some(("reviewer-2", true))),
     ];
     for (more, want) in cases {
         let y = Yard::new().await;
@@ -606,7 +610,8 @@ async fn a_second_model_is_seen_to_or_asked_for() {
         let named = cfg.self_improve.reviewer_profile.as_deref();
         assert_eq!(named, want.map(|w| w.0), "{more}");
         assert_eq!(
-            now.contains("[profiles.reviewer]"),
+            named.is_some_and(|n| now.contains(&format!("[profiles.{n}]"))
+                && !was.contains(&format!("[profiles.{n}]"))),
             want.is_some_and(|w| w.1),
             "{now}"
         );
@@ -634,4 +639,28 @@ async fn a_second_model_is_seen_to_or_asked_for() {
         y.run(&back, &["y", "y"]).await;
         assert_eq!(y.text(), was, "{more}");
     }
+}
+
+/// A reviewer the person names is theirs, also where the setup had named another before.
+#[tokio::test]
+async fn the_persons_own_reviewer_is_left_alone() {
+    let y = Yard::new().await;
+    let args = y.args();
+    y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+        .await;
+    let own = y.text().replace(
+        "reviewer_profile = \"reviewer\"",
+        "reviewer_profile = \"mine\"",
+    ) + "\n[profiles.mine]\nmodel = \"claude-fable-5-2\"\n";
+    std::fs::write(&y.config, &own).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
+    assert_eq!(s.reviewer(), reviewer::Reviewer::There);
+    // One that is the model which builds reads nothing: the setup says so and changes nothing.
+    std::fs::write(
+        &y.config,
+        own.replace("claude-fable-5-2", "claude-sonnet-5-6"),
+    )
+    .unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
+    assert_eq!(s.reviewer(), reviewer::Reviewer::None);
 }

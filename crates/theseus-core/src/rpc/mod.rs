@@ -619,7 +619,7 @@ impl Core {
             return theseus_protocol::TelemetryStatus::off();
         };
         let detail = match Self::telemetry_headers(&self.cfg) {
-            Some(name) => match self.secrets.states().get(&name) {
+            Some(name) => match self.secrets.state_of(&name) {
                 Some(SecretState::Failed(why)) => {
                     format!("its headers secret {name} did not resolve: {why}")
                 }
@@ -671,7 +671,8 @@ impl Core {
         // A failure is said once per reason, not on every change to the board.
         let mut said: Option<String> = None;
         loop {
-            let state = rx.borrow_and_update().get(&name).cloned();
+            drop(rx.borrow_and_update());
+            let state = self.secrets.state_of(&name);
             match state {
                 Some(SecretState::Ready(headers)) => {
                     let detail = match self.build_telemetry(Some(&headers)) {

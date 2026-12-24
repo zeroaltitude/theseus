@@ -818,14 +818,14 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
             .collect::<Result<Vec<_>>>()?;
         let mut text = edit::apply(&s.text, &back).map_err(|e| anyhow!(e))?;
         // A section left with nothing in it goes with its last line: a bare header would say something.
-        for section in [vec!["contribute"], vec!["profiles", super::READER]] {
+        for section in super::reviewer::sections(&a.settings) {
             let all: toml::Value = toml::from_str(&text)?;
             let empty = (section.iter().try_fold(&all, |v, k| v.get(k)))
                 .and_then(toml::Value::as_table)
                 .is_some_and(toml::Table::is_empty);
             if empty {
-                let gone = section.iter().map(|k| k.to_string()).collect();
-                text = edit::apply(&text, &[edit::Change::Remove(gone)]).map_err(|e| anyhow!(e))?;
+                text =
+                    edit::apply(&text, &[edit::Change::Remove(section)]).map_err(|e| anyhow!(e))?;
             }
         }
         // Nor does the blank line that stood before it stay at the end.

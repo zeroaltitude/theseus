@@ -286,8 +286,11 @@ pub(crate) fn certain_readers(cfg: &crate::Config, name: &str) -> Vec<String> {
         let p: Vec<&str> = path.iter().map(String::as_str).collect();
         matches!(
             p.as_slice(),
-            ["broker", "programs", _, "env", _] | ["mcp", "servers", _, "env", _]
-        ) || p.last().is_some_and(|k| k.ends_with("_secret"))
+            ["broker", "programs", _, "env", _]
+                | ["mcp", "servers", _, "env", _]
+                | ["mcp", "servers", _, "auth_secret"]
+                | ["providers", _, "api_key_secret"]
+        )
     };
     let set = leaves
         .iter()
