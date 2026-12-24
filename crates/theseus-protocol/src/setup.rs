@@ -137,7 +137,7 @@ pub const SETUPS: [Setup; 5] = [
         command: "theseus aws bootstrap",
         gives: "an AWS account it can work in",
         steps: &[],
-        yours: &["account", "stack-*"],
+        yours: &["account", "stacks"],
     },
     Setup {
         command: "theseus self setup",
@@ -195,6 +195,11 @@ pub fn table() -> String {
     out
 }
 
+/// Whether `words`, an error of Theseus's, refuse a command because an agent's process gave it, or a job of Theseus's own.
+pub fn refused_an_agent(words: &str) -> bool {
+    words.contains("agent's process") || words.contains("this shell is a Theseus job's")
+}
+
 /// What an agent is told where a command is its person's to run.
 pub fn theirs(command: &str) -> String {
     format!("This is your person's own to do. Ask them to run it in their own terminal: {command}")
@@ -241,7 +246,11 @@ impl Plan {
         let yours = self.steps.iter().filter(|s| s.state == State::Yours);
         let one = |s: &Step| {
             let run = s.run.as_ref().map(|r| format!("  {r}\n"));
-            format!("\nYours: {}\n{}", s.say.as_ref().unwrap_or(&s.does), run.unwrap_or_default())
+            format!(
+                "\nYours: {}\n{}",
+                s.say.as_ref().unwrap_or(&s.does),
+                run.unwrap_or_default()
+            )
         };
         yours.map(one).collect()
     }
@@ -318,5 +327,83 @@ mod tests {
             t.ends_with("To do it: theseus lsp setup --apply 3f2a\n"),
             "{t}"
         );
+    }
+    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word, and names how each is looked at and done.
+    #[test]
+    fn the_page_for_agents_has_the_list_the_plans_are_held_to() {
+        const PAGE: &str = "docs/agent-setup.md";
+        const FROM: &str =
+            "<!-- the list of crates/theseus-protocol/src/setup.rs: a test writes it -->\n";
+        const TO: &str = "<!-- its end -->\n";
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PAGE);
+        let page = std::fs::read_to_string(&at).unwrap();
+        let (before, rest) = page.split_once(FROM).expect("where the list begins");
+        let (_, after) = rest.split_once(TO).expect("where the list ends");
+        let want = format!("{before}{FROM}{}{TO}{after}", table());
+        if std::env::var_os("THESEUS_WRITE_DOCS").is_some() {
+            std::fs::write(&at, &want).unwrap();
+        }
+        assert!(
+            page == want || std::env::var_os("THESEUS_WRITE_DOCS").is_some(),
+            "{PAGE} does not have the list: run this test with THESEUS_WRITE_DOCS=1"
+        );
+        for s in &SETUPS {
+            for how in ["--plan", "--apply"] {
+                assert!(
+                    want.contains(&format!("{} {how}", s.command)),
+                    "{} {how}",
+                    s.command
+                );
+            }
+        }
+    }
+
+    /// A step is one its setup lists, by its whole name or by the start a `*` leaves open; what is the person's own is never to do.
+    #[test]
+    fn a_setup_has_the_steps_it_lists_and_no_other() {
+        let of = |c: &str| Setup::of(c).unwrap();
+        assert_eq!(of("theseus init").command, "theseus init");
+        assert_eq!(
+            of("scripts/setup.sh --prefix x").command,
+            "scripts/setup.sh"
+        );
+        assert!(Setup::of("theseus initiate").is_none());
+        let init = of("theseus init");
+        assert!(init.has("service", State::ToDo) && init.has("service", State::Yours));
+        assert!(init.has("keys", State::Yours) && init.has("keys", State::Done));
+        assert!(!init.has("keys", State::ToDo) && !init.has("build", State::Done));
+        assert!(of("theseus lsp setup").has("server-rust", State::ToDo));
+        assert!(!of("theseus aws bootstrap").has("stacks", State::ToDo));
+    }
+
+    #[test]
+    fn another_plan_is_refused_and_what_is_the_persons_own_is_said_with_its_command() {
+        let steps = vec![
+            Step::new("service", "start it", State::ToDo),
+            Step::yours(
+                "keys",
+                "no key",
+                "Run this.",
+                "theseus init --keys",
+                "look again",
+            ),
+        ];
+        let p = Plan::new("theseus init", "3f2a", steps);
+        assert_eq!(p.refuses(" 3f2a\n"), None);
+        let why = p.refuses("9b1c").unwrap();
+        assert!(
+            why.contains("nothing was done") && why.ends_with("theseus init --plan"),
+            "{why}"
+        );
+        assert_eq!(p.left(), "\nYours: Run this.\n  theseus init --keys\n");
+        assert!(
+            theirs("theseus init --keys").ends_with("in their own terminal: theseus init --keys")
+        );
+        assert!(refused_an_agent(
+            "it came from an agent's process (agent:x), and ..."
+        ));
+        assert!(!refused_an_agent("no such session (code -32002)"));
     }
 }

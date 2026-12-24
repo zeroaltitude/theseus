@@ -268,28 +268,33 @@ Theseus has one daily user so far, and we would like to hear from a second.
 
 ## Set it up
 
-One command, on Linux with systemd, from a checkout. You'll need rustup, Node.js 22 or later (for the cockpit, the
-web UI), an Anthropic API key (or a key for another provider that speaks the same API), and
-[1Password](https://1password.com/) with a service account, the recommended home for every secret.
+On Linux with systemd (WSL2 included), with an Anthropic API key.
+
+**You already have an agent?** Say this to it:
+
+> Set up Theseus on this machine for me: https://github.com/zeroaltitude/theseus
+
+It follows [docs/agent-setup.md](docs/agent-setup.md): it does the steps and asks you for two things in your own terminal,
+your password once, for a compiler, and your keys. It is told that a key works, never the key.
+
+**Yourself**, it is two commands from a checkout:
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
-scripts/setup.sh --dry-run                                     # what it would do; it changes nothing
-scripts/setup.sh --op-token-file ~/.config/theseus/op-token    # your service account's token, in a mode-600 file
+scripts/setup.sh --plan           # what this machine lacks, and what it would do; it changes nothing
+scripts/setup.sh --apply ID       # Rust and Node for you alone, the build (about 20 minutes on ten cores), the programs
+~/.local/bin/theseus init         # your key, Discord if you want it, and the start
 ```
 
-It checks the machine, builds the cockpit and the binaries, installs them into `~/.local/bin`, and writes
-`/etc/theseus/theseus.toml` with every secret as an `op://` reference, never a value. The first run stops once the
-config is written, for you to fill in your references; run it again and it finishes, starts the daemon as a systemd
-user service, and shows its health. It is safe to rerun, and after a `git pull` it installs what changed.
-[docs/setup.md](docs/setup.md) walks through each step.
+It is safe to run again, and after a `git pull` it installs what changed. Keys can also stay in
+[1Password](https://1password.com/). [docs/setup.md](docs/setup.md) walks through each step.
 
 Then talk to it: `theseus ask "Hello! What can you do?"`, `theseus tui`, or the cockpit at
 <http://127.0.0.1:7433/>.
 
 - **The service, day to day:** `scripts/user-service.sh status`, `logs` and `restart`
   ([docs/user-service.md](docs/user-service.md)).
-- **Connect Discord:** `theseusd example-bindings` prints the bindings file's format.
+- **Connect Discord:** `theseus init --keys` adds it later; `theseusd example-bindings` prints the bindings file's format.
 - **Learn the command line:** `theseus --help`. A good first look at a session is `theseus watch`.
 
 ## Documentation

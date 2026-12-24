@@ -39,6 +39,8 @@
   move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
 - **[self-improvement.md](self-improvement.md)**: fixes your Theseus makes to itself: the setup, what is asked for each fix,
   what is never sent, and the GitHub key.
+- **[agent-setup.md](agent-setup.md)**: for the agent a person already has, asked to set Theseus up for them: two commands, what is
+  the person's own, and how to tell that it works.
 - **[setup.md](setup.md)**: one command from a checkout to a running daemon (`scripts/setup.sh`): what it needs,
   what each step does, where the config lives and the order theseusd looks for it, a second daemon beside yours,
   and the same steps by hand.
