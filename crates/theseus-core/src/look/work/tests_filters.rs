@@ -33,10 +33,9 @@ fn digest_is_a_part_that_must_be_named() {
         .any(|p| p == "digest"));
 }
 
-/// Each filter is read for its part and refused without it, and a call that omits `what` takes the filters of
-/// none: a filter never silently narrows the default parts.
+/// Each filter is read for its part (`tests_infer.rs` has a filter given without it).
 #[test]
-fn a_filter_is_refused_without_its_part() {
+fn each_filter_is_read_for_its_part() {
     let some = ask_of(&json!({
         "what": ["tasks", "projects", "routines"],
         "words": " reef  ", "since": "2d", "ended": true, "all": true, "id": "tsk_abcd", "routine": "a1b2c3", "runs": 3
@@ -51,50 +50,16 @@ fn a_filter_is_refused_without_its_part() {
     assert_eq!(some.runs, 3);
     // Digest takes `since` alone.
     assert!(ask_of(&json!({"what": ["digest"], "since": "6h"})).is_ok());
-    for (what, filter) in [
-        (json!(["projects"]), json!({"words": "reef"})),
-        (json!(["projects"]), json!({"ended": false})),
-        (json!(["routines"]), json!({"since": "1d"})),
-        (json!(["tasks"]), json!({"all": true})),
-        (json!(["tasks"]), json!({"id": "tsk_abcd"})),
-        (json!(["tasks"]), json!({"routine": "a1b2c3"})),
-        (json!(["tasks"]), json!({"routine": "a1b2c3", "runs": 2})),
-        (json!(["routines"]), json!({"runs": 2})),
-    ] {
-        let mut input = json!({ "what": what });
-        input
-            .as_object_mut()
-            .unwrap()
-            .extend(filter.as_object().unwrap().clone());
-        let err = ask_of(&input).err().unwrap_or_else(|| panic!("{input}"));
-        assert!(
-            err.contains("name it in `what`") || err.contains("name it with `routine`"),
-            "{input}: {err}"
-        );
-    }
-    for filter in [
-        json!({"words": "reef"}),
-        json!({"since": "2d"}),
-        json!({"ended": true}),
-        json!({"all": true}),
-        json!({"id": "tsk_abcd"}),
-        json!({"routine": "a1b2c3"}),
-    ] {
-        let err = ask_of(&filter).err().unwrap_or_else(|| panic!("{filter}"));
-        assert!(err.contains("name it in `what`"), "{filter}: {err}");
-    }
 }
 
-/// Words, ids and spans are checked: empty, too long and unreadable ones are refused in words, and the number of
+/// Words, ids and spans are checked: too long and unreadable ones are refused in words, and the number of
 /// runs is bounded.
 #[test]
 fn the_filters_are_bounded_and_checked() {
     for bad in [
-        json!({"what": ["tasks"], "words": "   "}),
         json!({"what": ["tasks"], "words": "x".repeat(ASK_CHARS + 1)}),
         json!({"what": ["tasks"], "since": "yesterday-ish"}),
         json!({"what": ["digest"], "since": "0m"}),
-        json!({"what": ["projects"], "id": ""}),
         json!({"what": ["routines"], "routine": "y".repeat(ASK_CHARS + 1)}),
         json!({"what": ["tasks"], "ended": "yes"}),
         json!({"what": ["tasks"], "elsewhere": 1}),

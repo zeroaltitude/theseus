@@ -27,6 +27,12 @@
 //! (`Core::task_list`, `work_digest_for`, `project_detail`, `routine_runs`), and every word of another
 //! conversation's in them is marked and judged as the rest (`reader.rs`).
 //!
+//! **A filter names its part.** A call that gives a filter and does not name its part is not refused: the part
+//! is added to the ones named, and a call that names none gets the filters' parts alone (`since` alone is the
+//! digest's, and with `scope: here` the tasks': the digest is not tied to one conversation, and would answer
+//! only that). A blank string, `all: false` and `runs` with no `routine` ask for nothing, and are read as left
+//! out: a model fills the fields a schema offers.
+//!
 //! **The wall is the same for these, cost included.** A cost the new lines carry (a routine's month and a run's
 //! spend) is read behind the wall below, as a task's spend always was. The owner's 2026-12-08 ruling that spend
 //! reports are readable in every place (D5) is carried by the spend report of the ledger lane, which is its own
@@ -145,7 +151,7 @@ struct Input {
 }
 
 /// What was asked: the parts, in order, how many messages, and whether it is this conversation's alone; and the
-/// filters of the parts that take them (each is refused unless its part is named).
+/// filters of the parts that take them (each one's part is among them).
 pub(super) struct Ask {
     parts: Vec<&'static str>,
     messages: usize,
@@ -184,32 +190,25 @@ impl Ask {
 pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
     let mut parts = Vec::new();
-    let named = i.what.as_ref().is_some_and(|w| !w.is_empty());
-    match i.what.filter(|w| !w.is_empty()) {
-        None => parts.extend(PARTS),
-        Some(what) => {
-            for w in &what {
-                let part = PARTS
-                    .iter()
-                    .chain(OPT_IN.iter())
-                    .find(|p| **p == w.trim())
-                    .ok_or_else(|| {
-                        format!(
-                            "`{w}` is not a part of the look: choose from {}",
-                            PARTS
-                                .iter()
-                                .chain(OPT_IN.iter())
-                                .copied()
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    })?;
-                if !parts.contains(part) {
-                    parts.push(*part);
-                }
-            }
-            let order = |p: &&str| PARTS.iter().position(|x| x == p).unwrap_or(PARTS.len());
-            parts.sort_by_key(order);
+    for w in i.what.iter().flatten() {
+        let part = PARTS
+            .iter()
+            .chain(OPT_IN.iter())
+            .copied()
+            .find(|p| *p == w.trim())
+            .ok_or_else(|| {
+                format!(
+                    "`{w}` is not a part of the look: choose from {}",
+                    PARTS
+                        .iter()
+                        .chain(OPT_IN.iter())
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?;
+        if !parts.contains(&part) {
+            parts.push(part);
         }
     }
     let here = match i.scope.as_deref().map(str::trim) {
@@ -225,9 +224,7 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let text = |name: &str, v: Option<String>| -> Result<Option<String>, String> {
         match v.map(|t| t.trim().to_string()) {
             None => Ok(None),
-            Some(t) if t.is_empty() => {
-                Err(format!("`{name}` is empty: give it words or leave it out"))
-            }
+            Some(t) if t.is_empty() => Ok(None),
             Some(t) if t.chars().count() > ASK_CHARS => {
                 Err(format!("`{name}` is longer than {ASK_CHARS} characters"))
             }
@@ -243,33 +240,31 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     if let Some(t) = &since {
         crate::look::since_ms(t, theseus_protocol::now_unix_ms())?;
     }
-    // A filter belongs to a part, and is refused unless that part is named: a call that omits `what` gets the
-    // default parts, which a filter would silently narrow.
-    let has = |p: &str| named && parts.contains(&p);
-    let needs = |given: bool, filter: &str, parts_named: &[&str]| -> Result<(), String> {
-        if given && !parts_named.iter().any(|p| has(p)) {
-            let names = parts_named
-                .iter()
-                .map(|p| format!("`{p}`"))
-                .collect::<Vec<_>>()
-                .join(" or ");
-            return Err(format!(
-                "`{filter}` is for the {names} part: name it in `what`"
-            ));
-        }
-        Ok(())
+    let all = i.all.unwrap_or(false);
+    // A filter names its part. `since` is the last: the tasks' search takes it when something else asks for
+    // `tasks`, and on its own it is the digest's, or this conversation's tasks' when the scope is `here`, which
+    // leaves the digest out. `ended: false` is what `tasks` lists anyway, and asks for no part.
+    let since_of: &[&'static str] = match here {
+        true => &["digest", "tasks"],
+        false => &["tasks", "digest"],
     };
-    needs(words.is_some(), "words", &["tasks"])?;
-    needs(i.ended.is_some(), "ended", &["tasks"])?;
-    needs(since.is_some(), "since", &["tasks", "digest"])?;
-    needs(i.all.is_some(), "all", &["projects"])?;
-    needs(project.is_some(), "id", &["projects"])?;
-    needs(routine.is_some(), "routine", &["routines"])?;
-    needs(i.runs.is_some(), "runs", &["routines"])?;
-    if routine.is_none() && i.runs.is_some() {
-        return Err(
-            "`runs` is how many of one routine's runs to list: name it with `routine`".into(),
-        );
+    let filters: [(bool, &[&'static str]); 4] = [
+        (words.is_some() || i.ended == Some(true), &["tasks"]),
+        (all || project.is_some(), &["projects"]),
+        (routine.is_some(), &["routines"]),
+        (since.is_some(), since_of),
+    ];
+    for (given, of) in filters {
+        if given && !of.iter().any(|p| parts.contains(p)) {
+            parts.extend(of.last());
+        }
+    }
+    match parts.is_empty() {
+        true => parts.extend(PARTS),
+        false => {
+            let order = |p: &&str| PARTS.iter().position(|x| x == p).unwrap_or(PARTS.len());
+            parts.sort_by_key(order);
+        }
     }
     Ok(Ask {
         parts,
@@ -278,7 +273,7 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
         words,
         ended: i.ended,
         since,
-        all: i.all.unwrap_or(false),
+        all,
         project,
         routine,
         runs: i.runs.unwrap_or(RUNS).clamp(1, RUNS_MAX) as usize,
@@ -522,5 +517,7 @@ mod tests;
 mod tests_cut;
 #[cfg(test)]
 mod tests_filters;
+#[cfg(test)]
+mod tests_infer;
 #[cfg(test)]
 mod tests_parts;

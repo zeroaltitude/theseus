@@ -103,25 +103,23 @@ async fn a_search_lists_a_bounded_number_and_says_there_are_more() {
     );
 }
 
-/// A filter without its part, an unreadable `since` and an empty word are refused in the look's words, and read
-/// nothing.
+/// A filter given without its part reads that part (issue: each was refused as invalid input); an unreadable
+/// `since` is refused in the look's words, and reads nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_filter_without_its_part_is_refused_in_words() {
+async fn a_filter_without_its_part_reads_it() {
     let r = rig();
     let here = conversation(&r).await;
     task(&r, &here, "Chart the outer reef", None);
-    let text = refused(&r, &here, json!({"words": "reef"})).await;
-    assert!(text.contains("`words` is for the `tasks` part"), "{text}");
-    assert!(!text.contains("Chart the outer reef"), "{text}");
-    let text = refused(&r, &here, json!({"what": ["projects"], "since": "1d"})).await;
-    assert!(
-        text.contains("`since` is for the `tasks` or `digest` part"),
-        "{text}"
-    );
+    let text = said(&r, &here, json!({"words": "reef"})).await;
+    assert!(text.contains("Chart the outer reef"), "{text}");
+    let text = said(&r, &here, json!({"what": ["tasks"], "words": " "})).await;
+    assert!(text.contains("Chart the outer reef"), "{text}");
+    // `since` for this conversation alone is its tasks': the digest is tied to none, and would say only that.
+    let text = said(&r, &here, json!({"scope": "here", "since": "1d"})).await;
+    assert!(text.contains("Chart the outer reef"), "{text}");
+    assert!(!text.contains("not tied to one conversation"), "{text}");
     let text = refused(&r, &here, json!({"what": ["tasks"], "since": "whenever"})).await;
     assert!(text.contains("`since` is a duration"), "{text}");
-    let text = refused(&r, &here, json!({"what": ["tasks"], "words": " "})).await;
-    assert!(text.contains("`words` is empty"), "{text}");
 }
 
 /// A project: `all` lists the closed ones too, which the plain part does not, and `id` gives one with its
