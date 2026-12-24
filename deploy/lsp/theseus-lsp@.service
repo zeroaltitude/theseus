@@ -24,6 +24,7 @@ NoNewPrivileges=yes
 # never asked about. Theseus's mask is not over this process; these lines are.
 PrivateUsers=yes
 InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.aws -%h/.config/gh -%h/.config/op -%h/.theseus -/etc/theseus
+InaccessiblePaths=-%h/.docker -%h/.kube -%h/.netrc -%h/.git-credentials -%h/.npmrc -%h/.pypirc -%h/.cargo/credentials -%h/.cargo/credentials.toml
 
 [Install]
 WantedBy=default.target

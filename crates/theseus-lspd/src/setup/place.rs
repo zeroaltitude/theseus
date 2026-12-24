@@ -63,6 +63,11 @@ impl Places {
         self.own.join("lsp.toml")
     }
 
+    /// Held by the one run that changes anything here, whichever state folder it is for.
+    pub fn lock(&self) -> PathBuf {
+        self.runtime.join("theseus-lsp-setup.lock")
+    }
+
     pub fn sums(&self) -> PathBuf {
         self.own.join("setup.sums")
     }
@@ -107,8 +112,9 @@ impl Settings {
             None => toml::Table::new(),
             Some(Ok(t)) => t,
             Some(Err(e)) => bail!(
-                "Theseus's settings, {}, are not valid TOML: {e}",
-                file.unwrap_or_default().display()
+                "Theseus's settings, {}, are not valid TOML: {:#}",
+                file.unwrap_or_default().display(),
+                crate::config::not_toml(text.as_deref().unwrap_or(""), &e)
             ),
         };
         let string = |table: &str, key: &str| {
@@ -133,6 +139,19 @@ impl Settings {
             file,
             state,
         })
+    }
+
+    /// What of Theseus's own is not where a hub hides it by itself: its state folder and its settings file.
+    pub fn elsewhere(&self, home: &Path) -> Vec<PathBuf> {
+        let own = [home.join(".theseus"), "/etc/theseus".into()];
+        let all = std::iter::once(&self.state).chain(&self.file);
+        let mut out: Vec<PathBuf> = Vec::new();
+        for p in all.filter(|p| p.is_absolute() && !own.iter().any(|o| p.starts_with(o))) {
+            if !out.iter().any(|o| p.starts_with(o)) {
+                out.push(p.clone());
+            }
+        }
+        out
     }
 
     /// Whether `[lsp]` in the settings already has Theseus ask the hub at `socket`.

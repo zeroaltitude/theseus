@@ -445,8 +445,8 @@ fn failed(e: &Entry, why: &str, after: Duration) -> String {
 fn absent(e: &Entry, why: &str) -> String {
     if e.hub.is_some() {
         return format!(
-            "no language server for {}: {why}. Theseus does not ask the hub for it again until it restarts itself. \
-             Until then use fs_read and fs_grep.",
+            "no language server for {}: {why}. Theseus asks the hub for it again when the hub's settings have changed, or when \
+             Theseus restarts. Until then use fs_read and fs_grep.",
             e.root.display()
         );
     }

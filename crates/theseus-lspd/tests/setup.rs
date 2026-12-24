@@ -19,8 +19,8 @@ unit=${!#}; units=$XDG_CONFIG_HOME/systemd/user
 on() { [ -f "$FAKE/$1.pid" ] && kill -0 "$(cat "$FAKE/$1.pid")" 2>/dev/null; }
 start() {
   on "$1" && return 0
-  line=$(sed -n "s|^ExecStart=||p" "$units/$1" | sed "s|%h|$HOME|g")
-  $line < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
+  read -ra words <<< "$(sed -n "s|^ExecStart=||p" "$units/$1")"
+  "${words[@]//%h/$HOME}" < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
 }
 stop() { on "$1" && kill "$(cat "$FAKE/$1.pid")"; while on "$1"; do sleep 0.02; done; rm -f "$FAKE/$1.pid"; }
 case $verb in

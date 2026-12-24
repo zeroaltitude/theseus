@@ -186,7 +186,7 @@ impl Config {
 
     /// [`Config::load`] of `text`.
     pub fn parse(name: &str, text: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
-        let f: File = toml::from_str(text)?;
+        let f: File = toml::from_str(text).map_err(|e| not_toml(text, &e))?;
         let rest = Rest::read(f.rest)?;
         if name.is_empty() || name.contains('/') {
             bail!("the file's name gives the service its name, and {name:?} is none");
@@ -322,8 +322,32 @@ fn as_json(v: Option<toml::Value>) -> Result<Value> {
     Ok(v.map_or(Ok(Value::Null), serde_json::to_value)?)
 }
 
-/// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value; a name with no value is an
-/// error, never an empty path.
+/// What is wrong with `text`, which is no such TOML: the line and the kind of fault, never what the file says there, which may
+/// be a key.
+pub fn not_toml(text: &str, e: &toml::de::Error) -> anyhow::Error {
+    let line = e.span().map_or(0, |s| {
+        text.as_bytes()[..s.start.min(text.len())]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+            + 1
+    });
+    let kind = e.message().split([',', '`']).next().unwrap_or("").trim();
+    let kind = match kind.starts_with("invalid type") || kind.starts_with("invalid value") {
+        true => "a value of another kind belongs there",
+        false if kind == "unknown field" => e.message(),
+        false => kind,
+    };
+    anyhow::anyhow!("line {line}: {kind}")
+}
+
+/// `s` as [`expand`] gives it back unchanged: a `$` in a path is a character of it.
+pub fn plain(s: &str) -> String {
+    s.replace('$', "$$")
+}
+
+/// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value, and `$$` as a `$`; a name with no value is
+/// an error, never an empty path.
 pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<String> {
     let value = |name: &str| {
         var(name)
@@ -339,6 +363,11 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
     while let Some(at) = rest.find('$') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
+        if let Some(more) = after.strip_prefix('$') {
+            out.push('$');
+            rest = more;
+            continue;
+        }
         let (name, used) = match after.strip_prefix('{') {
             Some(b) => {
                 let end = b
@@ -427,6 +456,36 @@ mod tests {
         assert_eq!(by_default.keep_free_mib, total / 2);
         assert_eq!(rest("rest = false"), None);
         assert_eq!(rest("[rest]\nidle_secs = 5").unwrap().over_mib, 0);
+    }
+
+    #[test]
+    fn a_dollar_in_a_path_is_written_twice() {
+        for p in ["/p/code$2026", "/p/$", "/p/a$$b", "/p/${x}"] {
+            assert_eq!(expand(&plain(p), &vars).unwrap(), p);
+        }
+        assert_eq!(expand("$HOME/a$$b", &vars).unwrap(), "/home/someone/a$b");
+    }
+
+    /// What is wrong is said by its line, never by what the file has there.
+    #[test]
+    fn a_fault_is_said_without_what_the_file_says() {
+        #[derive(Debug, Deserialize)]
+        struct One {
+            on: bool,
+        }
+        assert!(toml::from_str::<One>("on = true").unwrap().on);
+        for text in [
+            "a = 1\non = \"sk-made-up\"",
+            "a = 1\nkey = sk-made-up",
+            "a = 1\nkey = \"sk-made-up",
+        ] {
+            let e = toml::from_str::<One>(text).unwrap_err();
+            let said = format!("{:#}", not_toml(text, &e));
+            assert!(
+                said.starts_with("line 2: ") && !said.contains("made-up"),
+                "{said}"
+            );
+        }
     }
 
     #[test]

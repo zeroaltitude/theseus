@@ -115,7 +115,6 @@ async fn a_new_program_takes_over_in_place_and_every_question_is_answered() {
     h.up().await;
     assert!(h.runs());
     h.replace(&std::fs::read(LSPD).unwrap());
-    assert!(!h.runs(), "the old one goes on until it looks");
     h.until("the new program", Hub::runs).await;
     assert!(h.child.try_wait().unwrap().is_none(), "the same process");
     // It is a hub like the first: it starts, refuses and says.
@@ -137,10 +136,20 @@ async fn a_new_program_that_is_no_use_is_said_once_and_not_taken() {
     h.replace(b"#!/bin/sh\nexit 3\n");
     h.until("its word on it", |h| h.log().contains("is not used"))
         .await;
-    let looks = h.log().matches("is not used").count();
-    h.asked(HUB_STATUS, Value::Null).await.unwrap().unwrap();
-    assert_eq!(looks, 1);
     assert!(!h.runs());
+    // Another that is no use, once it is said, was a later look: the first was not tried again.
+    h.replace(b"#!/bin/sh\nexit 4\n");
+    h.until("its word on the second", |h| {
+        h.log().contains("exit status: 4")
+    })
+    .await;
+    let said = h.log();
+    let of = |n: &str| {
+        said.matches(&format!("ended with exit status: {n}"))
+            .count()
+    };
+    assert_eq!((of("3"), of("4")), (1, 1), "{said}");
+    h.asked(HUB_STATUS, Value::Null).await.unwrap().unwrap();
     // A good one after it is taken.
     h.replace(&std::fs::read(LSPD).unwrap());
     h.until("the good program", Hub::runs).await;

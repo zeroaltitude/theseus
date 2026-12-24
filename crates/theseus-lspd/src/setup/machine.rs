@@ -1,6 +1,6 @@
 //! What is on this machine (issue 161): the language servers a person has, where their projects may be, and how much
-//! memory there is. Everything is looked for and nothing is run, but for one question after the person's yes: how old their
-//! Node is ([`old_node`]).
+//! memory there is. Everything is looked for and nothing is run, but for one question: where there is a TypeScript to run, how
+//! old the Node is that would ([`old_node`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,8 +40,10 @@ pub struct Server {
     pub at: Option<PathBuf>,
     /// The folders its `PATH` must begin with.
     pub path: Vec<PathBuf>,
-    /// The command that gets it, or gets the rest of it.
+    /// How to get it, or the rest of it, as a person reads it.
     pub get: String,
+    /// The one command that does, where one is enough as this machine is now.
+    pub run: Option<String>,
     /// What was found and is no use, or what is missing beside it.
     pub note: Option<String>,
 }
@@ -134,18 +136,25 @@ impl Machine {
         let source = found.is_some_and(|n| all.join(n).join("lib/rustlib/src/rust").is_dir());
         let other = self.all("rust-analyzer", &[]);
         let own = |p: &&PathBuf| !p.starts_with(&self.home);
-        let (get, note) = match found {
-            Some(_) if source => (String::new(), None),
-            Some(n) => (
-                format!("rustup component add rust-src --toolchain {n}"),
-                Some("without the standard library's source it knows less".into()),
-            ),
+        const ADD: &str = "rustup component add rust-analyzer rust-src";
+        let (get, run, note) = match found {
+            Some(_) if source => (String::new(), None, None),
+            Some(n) => {
+                let add = format!("rustup component add rust-src --toolchain {n}");
+                let note = "without the standard library's source it knows less";
+                (add.clone(), Some(add), Some(note.into()))
+            }
             None if names.is_empty() => (
-                "install Rust with rustup (https://rustup.rs), then: rustup component add rust-analyzer rust-src".into(),
-                (other.iter().find(own))
-                    .map(|p| format!("{} is no rustup toolchain's, and only one of those is used", p.display())),
+                format!("install Rust with rustup (https://rustup.rs), then: {ADD}"),
+                None,
+                (other.iter().find(own)).map(|p| {
+                    format!(
+                        "{} is no rustup toolchain's, and only one of those is used",
+                        p.display()
+                    )
+                }),
             ),
-            None => ("rustup component add rust-analyzer rust-src".into(), None),
+            None => (ADD.into(), Some(ADD.into()), None),
         };
         Server {
             key: "rust",
@@ -154,20 +163,27 @@ impl Machine {
             at: found.map(bin),
             path: vec![self.home.join(".cargo/bin")],
             get,
+            run,
             note,
         }
     }
 
     fn python(&self) -> Server {
         const PLACES: [&str; 2] = [".local/bin", ".cargo/bin"];
+        let has = |p: &str| !self.all(p, &PLACES).is_empty();
+        let run = match (has("uv"), has("pipx")) {
+            (false, true) => Some("pipx install ty"),
+            (true, _) => Some("uv tool install ty"),
+            _ => None,
+        };
         Server {
             key: "python",
             language: "Python",
             program: "ty",
-            get: match self.all("uv", &PLACES).is_empty() {
-                true => "pipx install ty   (or: uv tool install ty)".into(),
-                false => "uv tool install ty".into(),
-            },
+            get: run
+                .unwrap_or("uv tool install ty   (uv: https://docs.astral.sh/uv)")
+                .into(),
+            run: run.map(String::from),
             at: self.all("ty", &PLACES).into_iter().next(),
             path: Vec::new(),
             note: None,
@@ -192,19 +208,32 @@ impl Machine {
             }
         }
         let npm = "npm install --prefix ~/.local/share/theseus-lsp/typescript typescript@7";
-        let get = match node {
-            Some(_) => npm.into(),
-            None => format!("Node {NODE} or later (https://nodejs.org), then: {npm}"),
+        // Asked only where there is something for it to run.
+        let old = match (&at, &node) {
+            (Some(_), Some(n)) => old_node(n),
+            (Some(p), None) => Some(format!("{} needs a Node to run it", self.short(p))),
+            _ => None,
         };
-        if let (Some(p), None) = (&at, &node) {
-            note = Some(format!("{} needs a Node to run it", self.short(p)));
-            at = None;
+        let (get, run) = match (&node, &old) {
+            (Some(_), None) => (npm.to_string(), Some(npm.to_string())),
+            (_, Some(_)) => (
+                format!("Node {NODE} or later (https://nodejs.org), first on your PATH"),
+                None,
+            ),
+            _ => (
+                format!("Node {NODE} or later (https://nodejs.org), then: {npm}"),
+                None,
+            ),
+        };
+        if old.is_some() {
+            (at, note) = (None, old);
         }
         Server {
             key: "typescript",
             language: "TypeScript",
             program: "tsc",
             get,
+            run,
             note: note.filter(|_| at.is_none()),
             at,
             path: node.into_iter().collect(),
@@ -259,7 +288,7 @@ impl Memory {
         Self {
             budget,
             rust: one(6144, 2, 16384),
-            python: one(1024, 8, 4096),
+            python: 1024.min(budget),
             typescript: one(3072, 4, 8192),
         }
     }
@@ -320,30 +349,33 @@ fn package_version(p: &Path) -> Option<u32> {
 /// Why the Node in `dir` will not run TypeScript's server, asked of itself; none when it will.
 pub fn old_node(dir: &Path) -> Option<String> {
     let node = dir.join("node");
-    let mut child = Command::new(&node)
+    let none = || Some(format!("{} did not say its version", node.display()));
+    let child = Command::new(&node)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .spawn();
+    let Ok(mut child) = child else { return none() };
     let by = Instant::now() + VERSION_WITHIN;
-    while child.try_wait().ok()?.is_none() {
+    while child.try_wait().is_ok_and(|s| s.is_none()) {
         if Instant::now() > by {
             let _ = child.kill();
             let _ = child.wait();
-            return Some(format!("{} did not say its version", node.display()));
+            return none();
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    let out = child.wait_with_output().ok()?;
-    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    match major(&said) {
+    let Ok(out) = child.wait_with_output() else {
+        return none();
+    };
+    match major(String::from_utf8_lossy(&out.stdout).trim()) {
         Some(v) if v >= NODE => None,
-        _ => Some(format!(
-            "{} is {said}, and {NODE} is the oldest that runs it",
+        Some(v) => Some(format!(
+            "{} is Node {v}, and {NODE} is the oldest that runs it",
             node.display()
         )),
+        None => none(),
     }
 }
 
@@ -385,8 +417,12 @@ mod tests {
         assert_eq!(of(8), (3072, 3072, 1024, 3072));
         assert_eq!(of(16), (6144, 6144, 1024, 3072));
         assert_eq!(of(24), (9216, 6144, 1024, 3072));
-        assert_eq!(of(64), (25600, 12800, 3072, 6144));
-        assert_eq!(of(512), (204_800, 16_384, 4096, 8192));
+        assert_eq!(
+            of(64),
+            (25600, 12800, 1024, 6144),
+            "and the three fit together"
+        );
+        assert_eq!(of(512), (204_800, 16_384, 1024, 8192));
         assert_eq!(
             (gb(6144), gb(15_990), gb(512)),
             ("6 GB".into(), "15.6 GB".into(), "0.5 GB".into())
@@ -406,6 +442,10 @@ mod tests {
         assert!(
             get[1].contains("install ty") && get[2].contains("nodejs.org"),
             "{get:?}"
+        );
+        assert!(
+            all.iter().all(|s| s.run.is_none()),
+            "none is one command away"
         );
         assert!(machine(d.path()).usual_folders().is_empty());
     }
@@ -469,15 +509,25 @@ mod tests {
         let t = m.typescript();
         assert_eq!((t.at, t.path), (None, vec![h.join("bin")]));
         assert!(t.note.unwrap().contains("TypeScript 5"));
+        assert!(t.run.unwrap().starts_with("npm install"));
         program(&h.join(".nvm/versions/node/v9.0.0/bin/node"), "v9.0.0");
         program(&h.join(".nvm/versions/node/v24.18.0/bin/node"), "v24.18.0");
         let own = h.join(".local/share/theseus-lsp/typescript/node_modules");
         package(&own, "7.1.2");
+        let nvm = h.join(".nvm");
+        std::fs::rename(&nvm, h.join("away")).unwrap();
+        let t = m.typescript();
+        assert_eq!((t.at, t.run), (None, None));
+        assert!(t.note.unwrap().contains("is Node 12"), "too old to run it");
+        std::fs::rename(h.join("away"), &nvm).unwrap();
         let t = m.typescript();
         assert_eq!((t.at, t.note), (Some(own.join(".bin/tsc")), None));
         let node = h.join(".nvm/versions/node/v24.18.0/bin");
         assert_eq!(t.path, std::slice::from_ref(&node));
         assert_eq!(old_node(&node), None);
-        assert!(old_node(&h.join("bin")).unwrap().contains("v12.1.0"));
+        assert!(old_node(&h.join("bin")).unwrap().contains("is Node 12"));
+        assert!(old_node(&h.join("nowhere"))
+            .unwrap()
+            .contains("did not say"));
     }
 }

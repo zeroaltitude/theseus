@@ -19,7 +19,9 @@ use crate::rex::tools::Ran;
 /// The floor's paths (Theseus's own state, the vault's token, the prompt files) from `cfg`: what a tool that walks a
 /// directory of the owner's naming must never be in or over (`import::notes_tool`, issue 127).
 pub(crate) fn floor_paths(cfg: &crate::Config) -> Vec<PathBuf> {
-    guarded_paths(cfg).1
+    let mut floor = guarded_paths(cfg).1;
+    floor.extend(crate::lsp::own::floor(&super::state_dir_in_use(cfg)));
+    floor
 }
 
 impl ToolRuntime {

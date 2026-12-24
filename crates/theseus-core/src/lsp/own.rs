@@ -61,6 +61,12 @@ pub fn floor(state: &Path) -> Vec<PathBuf> {
 pub fn read(state: &Path) -> Result<Option<LspConfig>> {
     use std::os::unix::fs::MetadataExt;
     let at = dir(state).join(FILE);
+    if std::fs::symlink_metadata(dir(state)).is_ok_and(|m| !m.is_dir()) {
+        bail!(
+            "{} is a link or a file, and has to be a folder",
+            dir(state).display()
+        );
+    }
     let m = match std::fs::symlink_metadata(&at) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         m => m.with_context(|| at.display().to_string())?,

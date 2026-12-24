@@ -57,6 +57,9 @@ impl Known {
     }
 }
 
+/// The most of a hub's word on its languages that is read.
+const LARGEST: u64 = 256 * 1024;
+
 /// Where the hub at `socket` says which languages it has.
 pub fn file_beside(socket: &Path) -> PathBuf {
     socket.with_file_name("hub-languages.json")
@@ -69,7 +72,9 @@ pub fn language_of(path: &Path, socket: &Path) -> Option<Language> {
     if let Some(k) = KNOWN.into_iter().find(|k| k.extensions.contains(&ext)) {
         return Some(k.language());
     }
-    let text = std::fs::read(file_beside(socket)).ok()?;
+    let file = file_beside(socket);
+    let m = std::fs::metadata(&file).ok()?;
+    let text = (m.is_file() && m.len() <= LARGEST).then(|| std::fs::read(&file).ok())??;
     let all: Vec<Language> = serde_json::from_slice(&text).ok()?;
     all.into_iter()
         .find(|l| l.extensions.iter().any(|e| e == ext))

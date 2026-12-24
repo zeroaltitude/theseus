@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use super::machine::{Machine, Memory, Server};
+use crate::config::plain;
 
 /// The broker's place, in the file and in the unit.
 pub const BROKER: &str = ".local/lib/theseus-lsp/theseus-lspd";
@@ -15,28 +16,31 @@ fn quoted(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-/// `p` as the file names it: under `~/` where it is in the home.
-fn path(m: &Machine, p: &Path) -> String {
-    quoted(&m.short(p))
+/// `p` as the file names it: under `~/` where it is in the home, a `$` in it written twice.
+pub fn path(m: &Machine, p: &Path) -> String {
+    quoted(&plain(&m.short(p)))
+}
+
+/// `PATH` as a server's settings have it: `dirs` first, then the system's own.
+pub fn path_of(m: &Machine, dirs: &[PathBuf]) -> String {
+    let short = |d: &PathBuf| match m.short(d).strip_prefix("~/") {
+        Some(rest) => format!("$HOME/{}", plain(rest)),
+        None => plain(&m.short(d)),
+    };
+    let mut all: Vec<String> = dirs.iter().map(short).collect();
+    for d in ["/usr/local/bin", "/usr/bin", "/bin"] {
+        if !dirs.iter().any(|p| p == Path::new(d)) {
+            all.push(d.into());
+        }
+    }
+    quoted(&all.join(":"))
 }
 
 /// One language's tables.
 pub fn language(m: &Machine, s: &Server, memory: Memory) -> Option<String> {
     let at = path(m, s.at.as_ref()?);
     let max = memory.for_language(s.key);
-    let of: Vec<String> = s
-        .path
-        .iter()
-        .map(|d| m.short(d).replacen("~/", "$HOME/", 1))
-        .collect();
-    let mut dirs = of.join(":");
-    for d in ["/usr/local/bin", "/usr/bin", "/bin"] {
-        if !s.path.iter().any(|p| p == Path::new(d)) {
-            dirs.push(':');
-            dirs.push_str(d);
-        }
-    }
-    let env = quoted(dirs.trim_start_matches(':'));
+    let env = path_of(m, &s.path);
     Some(match s.key {
         "rust" => format!(
             "# rust-analyzer runs nothing of a project's own here: no build script, no macro, no check after a save. The hub\n\
@@ -75,15 +79,26 @@ pub fn language(m: &Machine, s: &Server, memory: Memory) -> Option<String> {
     })
 }
 
-/// The whole file, for the servers that were found.
-pub fn text(m: &Machine, folders: &[PathBuf], servers: &[Server]) -> String {
+/// The whole file, for the servers that were found. `never`: folders and files that no server may see or serve, beside those the hub
+/// hides by itself.
+pub fn text(m: &Machine, folders: &[PathBuf], never: &[PathBuf], servers: &[Server]) -> String {
     let memory = m.memory();
     let serves: Vec<String> = folders.iter().map(|f| path(m, f)).collect();
+    let hidden = match never
+        .iter()
+        .map(|f| path(m, f))
+        .collect::<Vec<_>>()
+        .join(", ")
+    {
+        n if n.is_empty() => n,
+        n => format!("never = [{n}]   # and not these: Theseus's own\n"),
+    };
     let mut out = format!(
         "# The language servers Theseus asks about your code, one for each project, started at the first question about it.\n\
          # Written by `theseus lsp setup`: run that again to add a language or a folder. Or change this file (docs/lsp-service.md\n\
          # has every key): the hub goes by a change within half a minute, and the file is then yours, never written again.\n\
          serves = [{}]   # the folders whose projects get one; never keys, Theseus's own state or system folders\n\
+         {hidden}\
          memory_budget_mib = {}   # all of them together; past it, the one idle longest is stopped\n\
          idle_secs = 1800   # one that nobody asks for this long is stopped\n\
          lspd = \"~/{BROKER}\"\n",
@@ -106,13 +121,16 @@ pub struct Said {
 }
 
 pub fn said(m: &Machine, text: &str) -> Result<Said> {
-    let t: toml::Table = text.parse().context("it is not valid TOML")?;
+    let t: toml::Table = text
+        .parse()
+        .map_err(|e| crate::config::not_toml(text, &e))
+        .context("it is not valid TOML")?;
     let at = |v: &toml::Value| {
         let s = v.as_str()?;
         let s = s.replacen("$HOME", "~", 1);
         Some(match s.strip_prefix('~') {
-            Some(rest) => m.home.join(rest.trim_start_matches('/')),
-            None => PathBuf::from(s),
+            Some(rest) => m.home.join(rest.trim_start_matches('/').replace("$$", "$")),
+            None => PathBuf::from(s.replace("$$", "$")),
         })
     };
     let languages = t.get("languages").and_then(|l| l.as_table());
@@ -151,6 +169,7 @@ mod tests {
             at: Some(at),
             path,
             get: String::new(),
+            run: None,
             note: None,
         };
         vec![
@@ -170,13 +189,15 @@ mod tests {
         let m = machine();
         let text = text(
             &m,
-            &[m.home.join("projects"), "/srv/code".into()],
+            &[m.home.join("projects"), "/srv/code$2026".into()],
+            &["/srv/theseus".into()],
             &servers(&m),
         );
         let vars = super::super::machine::variables(&m.home, Path::new("/run/user/1000"));
         let c = HubConfig::parse(&text, &|n| vars.get(n).cloned())
             .unwrap_or_else(|e| panic!("{e:#}\n{text}"));
-        assert_eq!(c.serves, [m.home.join("projects"), "/srv/code".into()]);
+        assert_eq!(c.serves, [m.home.join("projects"), "/srv/code$2026".into()]);
+        assert!(c.hidden_for("python").contains(&"/srv/theseus".into()));
         assert_eq!(c.socket, Path::new("/run/user/1000/theseus-lsp/hub.sock"));
         assert_eq!(c.lspd, m.home.join(BROKER));
         assert_eq!((c.memory_budget_mib, c.idle.as_secs()), (6144, 1800));

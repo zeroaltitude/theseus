@@ -18,21 +18,27 @@ const HUB_UP_WITHIN: Duration = Duration::from_secs(20);
 const READY_WITHIN: Duration = Duration::from_secs(120);
 const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 
+/// The most projects that are asked about.
+const PROJECTS: usize = 8;
+
 /// How much of the folders is looked at for a file to ask about.
 const FOLDERS: usize = 4000;
 const DEEP: usize = 7;
 /// The largest file that is asked about.
 const LARGEST: u64 = 400_000;
 
-/// A file to ask about, and its project.
+/// How many files of a project are asked about before one with a name to look for: a script of a few lines has none.
+const FILES: usize = 5;
+
+/// Files to ask about, and their project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub language: Language,
     pub root: PathBuf,
-    pub file: PathBuf,
+    pub files: Vec<PathBuf>,
 }
 
-/// The first few files of the languages `keys` in `folders`, one for each project, in order of name: something to ask about.
+/// The first few projects of the languages `keys` in `folders`, each with a few files in order of name: something to ask about.
 pub fn targets(home: &Path, folders: &[PathBuf], keys: &[String]) -> Vec<Target> {
     let languages: Vec<Language> = keys
         .iter()
@@ -46,7 +52,7 @@ pub fn targets(home: &Path, folders: &[PathBuf], keys: &[String]) -> Vec<Target>
     let mut looked = 0;
     while let Some((dir, deep)) = queue.pop_front() {
         looked += 1;
-        if looked > FOLDERS || out.len() >= 8 {
+        if looked > FOLDERS || out.len() > PROJECTS {
             break;
         }
         let mut entries: Vec<_> = std::fs::read_dir(&dir)
@@ -81,15 +87,18 @@ pub fn targets(home: &Path, folders: &[PathBuf], keys: &[String]) -> Vec<Target>
             let Some(root) = small.then(|| workspace_of(&p, l, Some(home))).flatten() else {
                 continue;
             };
-            if !out.iter().any(|t| t.root == root && t.language == *l) {
-                out.push(Target {
+            match out.iter_mut().find(|t| t.root == root && t.language == *l) {
+                Some(t) if t.files.len() < FILES => t.files.push(p),
+                Some(_) => {}
+                None => out.push(Target {
                     language: l.clone(),
                     root,
-                    file: p,
-                });
+                    files: vec![p],
+                }),
             }
         }
     }
+    out.truncate(PROJECTS);
     out
 }
 
@@ -147,29 +156,33 @@ async fn answer(socket: &Path, t: &Target) -> Result<String> {
     .options();
     o.request_timeout = ANSWER_WITHIN;
     let (c, _events) = Client::start(Server::pipes(r, w), o).await?;
-    let _ = c.wait_ready(READY_WITHIN).await;
-    let names = match c.document_symbols(&t.file).await? {
-        DocumentSymbols::Nested(all) => all,
-        DocumentSymbols::Flat(all) => {
-            let said = format!("{}.", named(all.len()));
-            c.notify("exit", serde_json::Value::Null);
-            return Ok(said);
-        }
-    };
-    let said = match first_named(&names) {
-        None => format!("{}.", named(count(&names))),
-        Some(s) => {
-            let at = c
-                .references(&t.file, s.selection_range.start, false)
-                .await?;
-            let times = match at.len() {
-                0 => "not used anywhere yet".to_string(),
-                1 => "used in one place".into(),
-                n => format!("used in {n} places"),
-            };
-            format!("{}; `{}` is {times}.", named(count(&names)), s.name)
-        }
-    };
+    let ready = c.wait_ready(READY_WITHIN).await.is_ok();
+    let mut said = String::new();
+    for f in &t.files {
+        let name = f.file_name().unwrap_or_default().to_string_lossy();
+        let names = match c.document_symbols(f).await? {
+            DocumentSymbols::Nested(all) => all,
+            DocumentSymbols::Flat(all) => {
+                said = format!("{name}: {}.", named(all.len()));
+                break;
+            }
+        };
+        said = format!("{name}: {}.", named(count(&names)));
+        let Some(s) = first_named(&names) else {
+            continue;
+        };
+        let at = c.references(f, s.selection_range.start, false).await?;
+        let times = match at.len() {
+            0 => "it knows no use of it".to_string(),
+            1 => "used in one place".into(),
+            n => format!("used in {n} places"),
+        };
+        said = format!("{name}: {}; `{}`: {times}.", named(count(&names)), s.name);
+        break;
+    }
+    if !ready {
+        said.push_str(" (It was still reading the project, so that may not be all.)");
+    }
     // The connection ends; the server stays, warm, for the next question.
     c.notify("exit", serde_json::Value::Null);
     Ok(said)
@@ -221,9 +234,14 @@ mod tests {
         let got = targets(&h, &[h.join("projects")], &all);
         let files: Vec<&Path> = got
             .iter()
-            .map(|t| t.file.strip_prefix(&h).unwrap())
+            .flat_map(|t| &t.files)
+            .map(|f| f.strip_prefix(&h).unwrap())
             .collect();
-        let want = ["projects/game/src/a.rs", "projects/web/src/w.ts"];
+        let want = [
+            "projects/game/src/a.rs",
+            "projects/game/src/b.rs",
+            "projects/web/src/w.ts",
+        ];
         assert_eq!(files, want.map(Path::new));
         assert_eq!(got[0].root, h.join("projects/game"));
         assert!(targets(&h, &[h.join("projects")], &["python".into()]).is_empty());

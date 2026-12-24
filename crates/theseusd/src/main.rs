@@ -608,7 +608,12 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
 
     private_dir(&state_dir)?;
     // There before any job is, so that none can be the one that makes it (`lsp::own`).
-    private_dir(&theseus_core::lsp::own::dir(&state_dir))?;
+    let servers = theseus_core::lsp::own::dir(&state_dir);
+    if std::fs::symlink_metadata(&servers).is_ok_and(|m| !m.is_dir()) {
+        tracing::warn!(dir = %servers.display(), "a link or a file, left as it is: `theseus lsp setup` needs a folder there");
+    } else {
+        private_dir(&servers)?;
+    }
     // A panic aborts the release build (`panic = "abort"`): its hook first
     // writes what panicked beside the store, which the next start reports
     // (Review 2's consideration 1). Each mode of a state dir has its own file.

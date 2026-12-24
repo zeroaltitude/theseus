@@ -3,7 +3,8 @@
 //!
 //! 1. **Refused** as root and inside a Theseus job, before anything is looked at. A hub that was **made by hand** is
 //!    recognised from its files alone, and nothing is offered.
-//! 2. **Looked for** ([`machine`]): the servers a person has, their project folders, the memory. Nothing is run.
+//! 2. **Looked for** ([`machine`]): the servers a person has, their project folders, the memory. Nothing is run but their Node, for
+//!    its version.
 //! 3. **Shown**: what will be written, and asked. Without a yes nothing is written ([`talk`]). For the agent a person already
 //!    has (issue 168) the same is a plan ([`steps`]): `--plan`, `--plan --json`, and `--apply ID`, which does exactly that plan or
 //!    says that it is another one now. What is the person's own to do is said, never done.
@@ -32,11 +33,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use files::{Change, Sums, Want, Whose};
+use files::{Change, Looked, Sums, Want, Whose};
 use machine::{gb, Machine, Server};
 use place::{Places, Settings, HUB_UNIT, THESEUS_UNIT};
 use talk::{changes, inset, is_yes, Answers};
-use units::Manager;
+use units::{Manager, Moves, Own, Unit};
 
 pub const USAGE: &str = "\
 Language servers for Theseus: it asks them who uses what, where a name comes from, and what an edit breaks.
@@ -122,7 +123,15 @@ pub async fn main(given: &[String]) -> i32 {
                 return 2;
             }
         },
-        Some("update") => update(),
+        Some("update") if rest.is_empty() => update(),
+        Some("update") if rest.iter().all(|a| a == "--help" || a == "-h") => {
+            print!("{USAGE}");
+            return 0;
+        }
+        Some("update") => {
+            eprintln!("theseus lsp: update takes no arguments");
+            return 2;
+        }
         None | Some("setup" | "help" | "--help" | "-h") => {
             print!("{USAGE}");
             return 0;
@@ -194,6 +203,15 @@ async fn run(a: Args) -> Result<i32> {
     setup(&here, &a, a.who()).await
 }
 
+/// The hub's unit, as the setup makes it.
+fn hub_unit(p: &Places) -> Own {
+    Own {
+        name: HUB_UNIT.into(),
+        file: p.hub_unit(),
+        drop_ins: Vec::new(),
+    }
+}
+
 /// A hub a person made: said, and left alone.
 fn by_hand(here: &Here, a: &Args) -> Result<i32> {
     let p = &here.places;
@@ -208,7 +226,10 @@ fn by_hand(here: &Here, a: &Args) -> Result<i32> {
     println!(
         "The language servers here were set up by hand, so this command changes nothing of them."
     );
-    let text = std::fs::read_to_string(p.hub_file()).unwrap_or_default();
+    let Ok(text) = std::fs::read_to_string(p.hub_file()) else {
+        println!("  {}: their service", here.short(&p.hub_unit()));
+        return Ok(0);
+    };
     let said = hub_file::said(&here.machine, &text)
         .with_context(|| format!("{}, which was made by hand", p.hub_file().display()))?;
     let folders: Vec<String> = said.folders.iter().map(|f| here.short(f)).collect();
@@ -221,10 +242,6 @@ fn by_hand(here: &Here, a: &Args) -> Result<i32> {
     );
     for (name, program) in said.languages.iter().filter(|(_, p)| !machine::runs(p)) {
         println!("  {name}: its server, {}, is not there", program.display());
-    }
-    if !here.settings.asks(&p.home, &p.hub_socket()) && here.settings.lsp.is_none() {
-        println!("Theseus's settings say nothing of them. These lines there have it use them:");
-        print!("{}", inset("    ", &lsp_text(p)));
     }
     Ok(0)
 }
@@ -240,13 +257,19 @@ struct Plan {
     folders: Vec<PathBuf>,
     /// The servers that go in the file.
     servers: Vec<Server>,
-    /// The always-on servers for Theseus's own code too.
-    own_code: bool,
-    /// A checkout of Theseus they could be for, where nobody could be asked.
-    offered: Option<PathBuf>,
+    /// The languages that have an always-on server for Theseus's own code, those that get one now last.
+    own_code: Vec<&'static str>,
+    /// Those that get one now, by the person's own yes.
+    new_code: Vec<&'static str>,
+    /// A checkout of Theseus, and the languages it could have one for, where nobody could be asked.
+    offered: Option<(PathBuf, Vec<&'static str>)>,
+    /// The setup's units here as they were looked at, the hub's first.
+    units: Vec<(Own, Unit)>,
+    /// The files that make the hub's unit the person's: then it is neither started nor stopped.
+    theirs: Vec<PathBuf>,
     wants: Vec<Want>,
     /// Each of the setup's places as it was looked at.
-    looked: Vec<(PathBuf, Whose)>,
+    looked: Vec<Looked>,
     /// What a person has to do, or to know.
     notes: Vec<String>,
 }
@@ -268,11 +291,23 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     let Some(folders) = folders else {
         return nothing_yet(here, a, who, &servers, none);
     };
-    let own = own_code(here, &folders, who)?;
+    let hub = manager.unit(HUB_UNIT)?;
+    if hub.file.is_some()
+        && here.sums.whose(&here.places.hub_unit()) == Whose::Nobody
+        && !hub.theirs(&here.sums, &hub_unit(&here.places)).is_empty()
+    {
+        bail!("there is a service {HUB_UNIT} already, from {}: it is not this command's, and one of that name would take its place", hub.file.unwrap_or_default().display());
+    }
+    let own = own_code(here, &folders, &servers, who);
     let mut plan = plan(here, folders, servers, own)?;
-    let unit = manager.unit(HUB_UNIT)?;
+    let all = std::iter::once(hub_unit(&here.places))
+        .chain(own_code::units(&here.places, &plan.own_code));
+    plan.units = all
+        .map(|o| Ok((o.clone(), manager.unit(&o.name)?)))
+        .collect::<Result<_>>()?;
+    plan.theirs = hub.theirs(&here.sums, &hub_unit(&here.places));
     let restarts = manager.unit(THESEUS_UNIT)?.active;
-    let shown = steps::of_setup(here, a, &plan, &unit, restarts);
+    let shown = steps::of_setup(here, a, &plan, restarts);
     match who {
         Answers::Nobody => {
             steps::print(&shown, a.json)?;
@@ -288,7 +323,7 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     if plan.wants.is_empty() {
         println!("\nEverything is set up as it would be now: nothing to change.");
         print!("{}", inset("  ", &plan.notes.join("\n")));
-        if !unit.active {
+        if !hub.active {
             println!("  The service does not run. To start it: systemctl --user start {HUB_UNIT}");
         }
         return Ok(0);
@@ -302,13 +337,18 @@ async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     } else {
         say_changes(here, &plan, before.as_deref());
     }
-    leave_out_old_node(here, &mut plan)?;
     write(here, &manager, &plan).await?;
-    println!(
-        "Written. The service {} runs.",
-        HUB_UNIT.trim_end_matches(".service")
-    );
-    prove(here, &plan).await;
+    if plan.theirs.is_empty() {
+        println!(
+            "Written. The service {} runs.",
+            HUB_UNIT.trim_end_matches(".service")
+        );
+    } else {
+        println!("Written. The service is as you changed it, and yours to start again: systemctl --user restart {HUB_UNIT}");
+    }
+    if plan.theirs.is_empty() || hub.active {
+        prove(here, &plan).await;
+    }
     theseus_next(here, &manager, &plan, who)?;
     Ok(0)
 }
@@ -366,13 +406,12 @@ fn folders(
         if !p.is_dir() {
             bail!("{} is not a folder", p.display());
         }
-        if m.home.starts_with(&p) {
-            bail!(
-                "{} is too much: name the folders in it that hold your projects",
-                p.display()
-            );
+        if let Some(why) = unfit(here, &p) {
+            bail!("{why}");
         }
-        Ok(p)
+        // As it was named, a link kept; but not by a way that leads up.
+        let up = p.components().any(|c| c == std::path::Component::ParentDir);
+        Ok(if up { p.canonicalize()? } else { p })
     };
     if !a.folders.is_empty() {
         return a
@@ -395,6 +434,7 @@ fn folders(
     if usual.is_empty() {
         usual = m.usual_folders();
     }
+    usual.retain(|p| unfit(here, p).is_none());
     let said = usual
         .iter()
         .map(|p| m.short(p))
@@ -412,35 +452,48 @@ fn folders(
     Ok(Some(named).filter(|n| !n.is_empty()))
 }
 
-/// The always-on servers for Theseus's own code: part of it, or not, or a checkout there that they could be for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum OwnCode {
-    Yes,
-    No,
-    /// The checkout: whether it gets them is the person's own to say, at their terminal.
-    Offered(PathBuf),
+/// Why no project in `folder` can have a server, or none ([`crate::hub::never_serves`]).
+fn unfit(here: &Here, folder: &Path) -> Option<String> {
+    let own = here.settings.elsewhere(&here.places.home);
+    crate::hub::never_serves(&here.places.home, &own, folder)
 }
 
-/// They are there from before; or a checkout of Theseus is in the folders, no service of the person's own serves one, and they
-/// say yes to what it costs. Nobody else says it for them.
-fn own_code(here: &Here, folders: &[PathBuf], who: Answers) -> Result<OwnCode> {
-    if own_code::is_set_up(&here.places, &here.sums) {
-        return Ok(OwnCode::Yes);
-    }
+/// The always-on servers for Theseus's own code, by language.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct OwnCode {
+    /// Those that are there from before.
+    has: Vec<&'static str>,
+    /// Those the person said yes to now.
+    new: Vec<&'static str>,
+    /// The checkout, and those it could have: whether it gets them is the person's own to say, at their terminal.
+    offered: Option<(PathBuf, Vec<&'static str>)>,
+}
+
+/// What is there from before stays. Where a checkout of Theseus is in the folders, no service of the person's own serves one, and a
+/// server for one of its languages has none yet, they are asked. Nobody else says it for them.
+fn own_code(here: &Here, folders: &[PathBuf], servers: &[Server], who: Answers) -> OwnCode {
+    let mut out = OwnCode {
+        has: own_code::listed(&here.places, &here.sums),
+        ..OwnCode::default()
+    };
+    let could = own_code::could(&here.places, &here.sums, servers);
     let named = here
         .settings
         .lsp
         .as_ref()
         .is_some_and(|l| l.contains_key("servers"));
-    let found = own_code::checkout(folders).filter(|_| !named && other_service(here).is_none());
-    Ok(match found {
-        None => OwnCode::No,
-        Some(c) if who != Answers::Person => OwnCode::Offered(c),
-        Some(c) => match who.yes(&own_code::question(&here.machine, &c)) {
-            true => OwnCode::Yes,
-            false => OwnCode::No,
-        },
-    })
+    if could.is_empty() || named || other_service(here).is_some() {
+        return out;
+    }
+    let Some(c) = own_code::checkout(folders) else {
+        return out;
+    };
+    if who != Answers::Person {
+        out.offered = Some((c, could));
+    } else if who.yes(&own_code::question(&here.machine, &c, &could)) {
+        out.new = could;
+    }
+    out
 }
 
 fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) -> Result<Plan> {
@@ -448,11 +501,11 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) 
     let mut plan = Plan {
         folders,
         servers,
-        own_code: own == OwnCode::Yes,
-        offered: match own {
-            OwnCode::Offered(c) => Some(c),
-            _ => None,
-        },
+        own_code: own.has.iter().chain(&own.new).copied().collect(),
+        new_code: own.new,
+        offered: own.offered,
+        units: Vec::new(),
+        theirs: Vec::new(),
         wants: Vec::new(),
         looked: Vec::new(),
         notes: Vec::new(),
@@ -470,13 +523,13 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) 
     }
     plan.want(here, p.hub_unit(), UNIT_TEXT.into(), 0o644, |_| false);
     let mut lines = lsp_text(p);
-    if plan.own_code {
-        let (files, servers) = own_code::wants(&here.machine, p, &plan.servers);
-        for w in files {
-            plan.want(here, w.path, w.bytes, w.mode, |_| false);
-        }
-        lines.push_str(&servers);
+    let hidden = here.settings.elsewhere(&p.home);
+    let (files, servers) =
+        own_code::wants(&here.machine, p, &plan.own_code, &plan.servers, &hidden);
+    for w in files {
+        plan.want(here, w.path, w.bytes, w.mode, |_| false);
     }
+    lines.push_str(&servers);
     match &here.settings.lsp {
         None => {
             let head = "# Where Theseus finds the language servers. Written by `theseus lsp setup`; read only while Theseus's own\n\
@@ -504,8 +557,9 @@ impl Plan {
         mode: u32,
         good: impl Fn(&[u8]) -> bool,
     ) {
-        let whose = here.sums.whose(&path);
-        self.looked.push((path.clone(), whose));
+        let looked = here.sums.look(&path);
+        let whose = looked.whose;
+        self.looked.push(looked);
         match whose {
             Whose::Nobody => {}
             Whose::Ours => {
@@ -531,7 +585,12 @@ impl Plan {
 
     /// The hub's settings, as the hub itself reads them.
     fn hub(&mut self, here: &Here) -> Result<()> {
-        let text = hub_file::text(&here.machine, &self.folders, &self.servers);
+        let text = hub_file::text(
+            &here.machine,
+            &self.folders,
+            &here.settings.elsewhere(&here.places.home),
+            &self.servers,
+        );
         let vars = machine::variables(&here.places.home, &here.places.runtime);
         crate::hub::HubConfig::parse(&text, &|n| vars.get(n).cloned())
             .context("the settings that would be written are not ones the hub takes")?;
@@ -542,7 +601,7 @@ impl Plan {
     /// The person changed the hub's settings: what was found since and is not in them is said, to put in.
     fn lacks(&mut self, here: &Here) -> Result<()> {
         let file = here.places.hub_file();
-        self.looked.push((file.clone(), Whose::Changed));
+        self.looked.push(here.sums.look(&file));
         let said = hub_file::said(&here.machine, &std::fs::read_to_string(&file)?)?;
         let memory = here.machine.memory();
         for s in &self.servers {
@@ -602,15 +661,21 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
     let folders: Vec<String> = plan.folders.iter().map(|f| m.short(f)).collect();
     println!("  Folders     {}", folders.join(", "));
     println!(
-        "  Memory      {} at most for all servers together (this machine has {}); one that nobody asks for 30 minutes stops",
+        "  Memory      {} at most for all of the projects' servers together (this machine has {}); one that nobody asks for 30 minutes stops",
         gb(m.memory().budget),
         gb(m.memory_mib)
     );
+    if !plan.own_code.is_empty() {
+        println!(
+            "              and for Theseus's own code, always on: up to {}",
+            own_code::costs(m, &plan.own_code)
+        );
+    }
     if m.memory_mib < 4000 {
         println!("              That is little: a Rust project of any size will not fit.");
     }
     println!("  Access      a server runs as you, not as root. It reads your projects and the packages they use; your keys");
-    println!("              (~/.ssh, ~/.gnupg, ~/.aws and the like) and Theseus's own files are hidden from it");
+    println!("              (~/.ssh, ~/.gnupg, ~/.aws and the like) and Theseus's own files ({}) are hidden from it", m.short(&here.settings.state));
     let what = [
         (p.hub_file(), "the settings: folders, memory, languages"),
         (p.hub_unit(), "the service"),
@@ -660,113 +725,111 @@ fn agreed(here: &Here, plan: &Plan, who: Answers) -> bool {
     }
 }
 
-/// Now that the person said yes, their Node says how old it is; one that will not run TypeScript's server leaves that out.
-fn leave_out_old_node(here: &Here, plan: &mut Plan) -> Result<()> {
-    let file = here.places.hub_file();
-    if plan.writes(&file).is_none() {
-        return Ok(());
-    }
-    let old = plan
-        .servers
-        .iter()
-        .filter(|s| s.key == "typescript" && s.at.is_some())
-        .find_map(|s| machine::old_node(s.path.first()?));
-    let Some(why) = old else { return Ok(()) };
-    println!(
-        "TypeScript is left out: {why}. Put a newer Node first on your PATH and run this again."
-    );
-    plan.servers.retain(|s| s.key != "typescript");
-    if plan.servers.iter().all(|s| s.at.is_none()) {
-        bail!("no server is left to set up: nothing was written");
-    }
-    plan.wants.retain(|w| w.path != file);
-    plan.looked.retain(|(p, _)| *p != file);
-    plan.hub(here)
-}
-
 /// Write it all and start the service, or put everything back.
 async fn write(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
-    let was = manager.unit(HUB_UNIT)?;
-    let mut change = Change::begin(&here.places.sums(), &plan.looked)?;
-    let mut cloned = false;
+    let mut change = Change::begin(&here.places.lock(), &here.places.sums(), &plan.looked)?;
+    for (own, unit) in &plan.units {
+        if manager.unit(&own.name)? != *unit {
+            bail!(
+                "{} was changed meanwhile: nothing was done. Run it again",
+                own.name
+            );
+        }
+    }
+    // First, since it takes longest and the services need it. It stays whatever comes after: the next run uses it.
+    if !plan.new_code.is_empty() && own_code::clone_it(&here.places)? {
+        println!(
+            "Cloned to {}.",
+            here.short(&own_code::clone_at(&here.places))
+        );
+    }
+    let mut moves = Moves::new(manager);
     let done = async {
         for w in &plan.wants {
             change.write(w)?;
         }
-        if plan.own_code {
-            if let Some(mark) = own_code::clone_it(&here.places, &here.sums)? {
-                cloned = true;
-                change.write(&mark)?;
-            }
-        }
         manager.call(&["daemon-reload"])?;
-        manager.call(&["enable", HUB_UNIT])?;
-        // A hub that runs reads its settings again and takes over its new program by itself; its unit is read at a start alone.
-        match (was.active, plan.writes(&here.places.hub_unit())) {
-            (true, None) => hub_has_read(here, plan).await?,
-            (on, _) => {
-                manager.call(&[if on { "restart" } else { "start" }, HUB_UNIT])?;
-                proof::hub_up(&here.places.hub_socket()).await?;
-            }
-        }
-        if plan.own_code && !plan.wants.is_empty() {
-            start_own_code(here, manager, plan)?;
-        }
-        anyhow::Ok(())
+        start(here, plan, &mut moves).await
     }
     .await;
     let Err(e) = done else { return Ok(()) };
-    let words = manager.last_words(HUB_UNIT);
-    if !was.active {
-        let _ = manager.call(&["stop", HUB_UNIT]);
-    }
-    if !was.enabled {
-        let _ = manager.call(&["disable", HUB_UNIT]);
-    }
-    if plan.own_code && cloned {
-        stop_own_code(here, manager);
-        // Made a moment ago, by this very run.
-        let _ = std::fs::remove_dir_all(own_code::clone_at(&here.places));
-    }
-    let left = change.undo();
-    let _ = manager.call(&["daemon-reload"]);
-    if was.active {
-        let _ = manager.call(&["restart", HUB_UNIT]);
-    }
-    for l in &left {
-        eprintln!("{l}");
-    }
-    let said = match words.is_empty() {
-        true => String::new(),
-        false => format!(" ({words})"),
+    let words = match moves.any() {
+        true => manager.last_words(HUB_UNIT),
+        false => String::new(),
     };
-    Err(e.context(format!(
-        "the service did not start{said}; everything is as it was before"
-    )))
+    let e = match words.is_empty() {
+        true => e,
+        false => e.context(format!("the service's last words: {words}")),
+    };
+    Err(put_back(e, manager, change, &moves, "it was not set up"))
 }
 
-/// The services for Theseus's own code, those whose files were written: started, or started again.
-fn start_own_code(here: &Here, manager: &Manager, plan: &Plan) -> Result<()> {
-    manager.call(&["enable", "--now", own_code::TIMER])?;
-    for (unit, limits) in own_code::units(&here.places)
-        .iter()
-        .filter(|(_, l)| !l.is_empty())
-    {
-        if limits.iter().any(|l| l.exists()) {
-            manager.call(&["enable", unit])?;
-            let changed = limits.iter().any(|l| plan.writes(l).is_some());
-            manager.call(&[if changed { "restart" } else { "start" }, unit])?;
+/// Start what is new, and start again what changed and has no other way to see it.
+async fn start(here: &Here, plan: &Plan, moves: &mut Moves<'_>) -> Result<()> {
+    let p = &here.places;
+    let active = plan.units.first().is_some_and(|(_, u)| u.active);
+    if plan.theirs.is_empty() {
+        moves.call(&["enable"], HUB_UNIT)?;
+    }
+    // A hub that runs reads its settings again and takes over its new program by itself; its unit is read at a start alone.
+    match (
+        plan.theirs.is_empty(),
+        active && plan.writes(&p.hub_unit()).is_none(),
+    ) {
+        (_, true) => hub_has_read(here, plan).await?,
+        (false, _) => {}
+        (true, false) => {
+            moves.call(&[if active { "restart" } else { "start" }], HUB_UNIT)?;
+            proof::hub_up(&p.hub_socket()).await?;
         }
     }
-    println!(
-        "The always-on servers for Theseus's own code are reading it: ready in a minute or two."
-    );
+    if !plan.new_code.is_empty() {
+        moves.call(&["enable", "--now"], own_code::TIMER)?;
+        println!("The always-on servers for Theseus's own code are reading it: ready in a minute or two.");
+    }
+    for key in &plan.own_code {
+        let Some(own) = own_code::unit(p, key) else {
+            continue;
+        };
+        let was = plan.units.iter().find(|(o, _)| *o == own).map(|(_, u)| u);
+        let ours = was.is_some_and(|u| u.theirs(&here.sums, &own).is_empty());
+        let changed = own_code::files_of(p, key)
+            .iter()
+            .any(|f| plan.writes(f).is_some());
+        if plan.new_code.contains(key) {
+            moves.call(&["enable"], &own.name)?;
+            moves.call(&["restart"], &own.name)?;
+        } else if changed && ours && was.is_some_and(|u| u.active) {
+            // One the person stopped stays stopped.
+            moves.call(&["restart"], &own.name)?;
+        }
+    }
     Ok(())
 }
 
-fn stop_own_code(here: &Here, manager: &Manager) {
-    for (unit, _) in own_code::units(&here.places) {
-        let _ = manager.call(&["disable", "--now", &unit]);
+/// Everything as it was before a run that failed with `e`: what it started is off, its files are as they were, and what ran runs.
+fn put_back(
+    e: anyhow::Error,
+    manager: &Manager,
+    change: Change,
+    moves: &Moves<'_>,
+    what: &str,
+) -> anyhow::Error {
+    let mut left = moves.stop_new();
+    left.extend(change.undo());
+    left.extend(
+        manager
+            .call(&["daemon-reload"])
+            .err()
+            .map(|e| format!("{e:#}")),
+    );
+    left.extend(moves.start_old());
+    match left.is_empty() {
+        true => e.context(format!("{what}, and everything is as it was before")),
+        false => e.context(format!(
+            "{what}, and not everything could be put back: {}",
+            left.join("; ")
+        )),
     }
 }
 
@@ -800,7 +863,7 @@ async fn prove(here: &Here, plan: &Plan) {
     for t in &targets {
         println!(
             "Asking about {} (the first answer may take a minute)...",
-            here.short(&t.file)
+            here.short(&t.root)
         );
         match proof::ask(&here.places.hub_socket(), t).await {
             Ok(said) => {
@@ -821,7 +884,7 @@ async fn prove(here: &Here, plan: &Plan) {
     }
     let names: Vec<&str> = keys.iter().filter_map(|k| Some(of(k)?.language)).collect();
     println!(
-        "Nothing to ask yet: no {} project it can serve is in the folders. The first one gets its server at its first question.",
+        "Nothing was asked: I found no {} project in the folders that it can serve. One gets its server at its first question.",
         names.join(" or ")
     );
 }
@@ -864,8 +927,16 @@ fn update() -> Result<i32> {
     allowed()?;
     let here = Here::look()?;
     let at = here.places.broker.clone();
+    let none =
+        "The language servers' program was not set up by `theseus lsp setup`: nothing to update.";
     if here.sums.whose(&at) != Whose::Ours {
-        println!("The language servers' program was not set up by `theseus lsp setup`: nothing to update.");
+        println!("{none}");
+        return Ok(0);
+    }
+    // Under the lock, so that of two Theseuses the older never comes last.
+    let mut change = Change::begin(&here.places.lock(), &here.places.sums(), &[])?;
+    if change.sums().whose(&at) != Whose::Ours {
+        println!("{none}");
         return Ok(0);
     }
     let has = version_of(&at).unwrap_or_default();
@@ -882,7 +953,6 @@ fn update() -> Result<i32> {
         bytes: std::fs::read(&me).with_context(|| me.display().to_string())?,
         mode: 0o755,
     };
-    let mut change = Change::begin(&here.places.sums(), &[(at, Whose::Ours)])?;
     if let Err(e) = change.write(&want) {
         for l in change.undo() {
             eprintln!("{l}");

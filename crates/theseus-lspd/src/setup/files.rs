@@ -29,10 +29,21 @@ pub enum Whose {
     Theirs,
 }
 
+/// A file as it was looked at: a plan is made from these, and done only while they are so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Looked {
+    pub path: PathBuf,
+    pub whose: Whose,
+    /// The sum of what is in it, where it is a plain file.
+    pub sum: Option<String>,
+}
+
 /// The list, and where it is.
 #[derive(Debug, Clone, Default)]
 pub struct Sums {
     at: PathBuf,
+    /// Its text as it was read or written last.
+    text: Option<Vec<u8>>,
     /// Each path with the sums it may have: more than one only while it is being written.
     of: BTreeMap<PathBuf, Vec<String>>,
 }
@@ -45,7 +56,7 @@ pub fn sum(bytes: &[u8]) -> String {
 }
 
 /// `p` with its folder as it resolves; `p` itself where that is not there.
-fn placed(p: &Path) -> PathBuf {
+pub fn placed(p: &Path) -> PathBuf {
     let at = p.parent().and_then(|d| d.canonicalize().ok());
     match (at, p.file_name()) {
         (Some(d), Some(n)) => d.join(n),
@@ -64,27 +75,43 @@ impl Sums {
     /// setup's own is then not known.
     pub fn read(at: &Path) -> Result<Self> {
         let mut of: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        let mut was = None;
         match std::fs::symlink_metadata(at) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             _ => {
                 let text = plain(at)
                     .and_then(|b| String::from_utf8(b).ok())
                     .with_context(|| format!("{} is no list of this command's", at.display()))?;
-                for line in text.lines().filter(|l| !l.is_empty()) {
+                for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.is_empty()) {
                     let (s, p) = line
                         .split_once("  ")
                         .filter(|(s, p)| s.len() == 64 && p.starts_with('/'))
                         .with_context(|| {
-                            format!("{}: {line:?} is no sha256sum line", at.display())
+                            format!("{}: line {} is no sha256sum line", at.display(), n + 1)
                         })?;
                     of.entry(p.into()).or_default().push(s.into());
                 }
+                was = Some(text.into_bytes());
             }
         }
         Ok(Self {
             at: at.to_path_buf(),
+            text: was,
             of,
         })
+    }
+
+    /// Whether `p` is on the list, as it was written or not.
+    pub fn has(&self, p: &Path) -> bool {
+        self.of.contains_key(&placed(p))
+    }
+
+    pub fn look(&self, p: &Path) -> Looked {
+        Looked {
+            path: p.to_path_buf(),
+            whose: self.whose(p),
+            sum: plain(p).map(|b| sum(&b)),
+        }
     }
 
     pub fn whose(&self, p: &Path) -> Whose {
@@ -98,43 +125,69 @@ impl Sums {
         }
     }
 
-    fn write(&self) -> Result<()> {
+    fn write(&mut self) -> Result<()> {
         let mut text = String::new();
         for (p, sums) in &self.of {
             for s in sums {
                 text.push_str(&format!("{s}  {}\n", p.display()));
             }
         }
-        put(&self.at, text.as_bytes(), 0o600)
+        put(&self.at, text.as_bytes(), 0o600, self.text.as_deref())?;
+        self.text = Some(text.into_bytes());
+        Ok(())
     }
 }
 
-/// `bytes` at `p`, whole or not at all.
-fn put(p: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+/// `bytes` at `p`, whole or not at all, where `was` is there now, or nothing.
+fn put(p: &Path, bytes: &[u8], mode: u32, was: Option<&[u8]>) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let dir = p.parent().context("a file in no folder")?;
     let name = p.file_name().context("a file with no name")?;
-    let made = dir.join(format!(
-        ".{}.{}.new",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&made);
-    let write = || -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&made)?;
+    let saying = || format!("writing {}", p.display());
+    // A name nobody has: what is there under another is not this run's to take away.
+    let (made, mut f) = (0..1000)
+        .find_map(|n| {
+            let made = dir.join(format!(
+                ".{}.{}-{n}.new",
+                name.to_string_lossy(),
+                std::process::id()
+            ));
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&made);
+            match f {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                f => Some(f.map(|f| (made, f))),
+            }
+        })
+        .context("no name is free beside it")
+        .and_then(|f| Ok(f?))
+        .with_context(saying)?;
+    let mut write = || -> Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&made, p)
+        if plain(p).as_deref() != was {
+            bail!("it was changed meanwhile");
+        }
+        if was.is_none() {
+            // One that came to be there in this very moment stays, where the disk can say so.
+            match std::fs::hard_link(&made, p) {
+                Ok(()) => return Ok(std::fs::remove_file(&made)?),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    bail!("it is there meanwhile")
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(std::fs::rename(&made, p)?)
     };
     write()
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&made);
         })
-        .with_context(|| format!("writing {}", p.display()))
+        .with_context(saying)
 }
 
 /// One file as it is to be.
@@ -145,7 +198,7 @@ pub struct Want {
     pub mode: u32,
 }
 
-/// One file before it was written: its bytes and mode, or none; and the sum of what was written over it.
+/// One file before it was changed: its bytes and mode, or none; and the sum of what was written over it, none where it was taken away.
 struct Was {
     path: PathBuf,
     was: Option<(Vec<u8>, u32)>,
@@ -161,32 +214,46 @@ pub struct Change {
     was: Vec<Was>,
     /// Folders that were made.
     made: Vec<PathBuf>,
-    /// No second run at the same time: the folder of the list, locked.
+    /// No second run at the same time, with whichever state folder.
     _one: std::fs::File,
 }
 
 impl Change {
-    /// Begin one, on the list at `at`, whose folder is made if it is not there. `looked` is what the plan was made from: a
-    /// machine that has changed since is not changed further.
-    pub fn begin(at: &Path, looked: &[(PathBuf, Whose)]) -> Result<Self> {
+    /// Begin one, on the list at `at`, whose folder is made if it is not there, under the lock `lock`. `looked` is what the plan was made
+    /// from: a machine that has changed since is not changed further.
+    pub fn begin(lock: &Path, at: &Path, looked: &[Looked]) -> Result<Self> {
         use std::os::fd::AsRawFd;
-        let mut made = Vec::new();
-        let dir = at.parent().context("the list is in no folder")?;
-        folders(dir, &mut made)?;
-        let one = std::fs::File::open(dir)?;
-        // SAFETY: a lock on this process's own open folder.
+        use std::os::unix::fs::OpenOptionsExt;
+        let one = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(lock)
+            .with_context(|| lock.display().to_string())?;
+        // SAFETY: a lock on this process's own open file.
         if unsafe { libc::flock(one.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             bail!("another `theseus lsp` is at work here");
         }
         let sums = Sums::read(at)?;
-        if let Some((p, _)) = looked.iter().find(|(p, w)| sums.whose(p) != *w) {
+        if let Some(l) = looked.iter().find(|l| sums.look(&l.path) != **l) {
             bail!(
-                "{} was changed meanwhile: nothing was written. Run it again",
-                p.display()
+                "{} was changed meanwhile: nothing was done. Run it again",
+                l.path.display()
             );
         }
+        let mut made = Vec::new();
+        let dir = at.parent().context("the list is in no folder")?;
+        if std::fs::symlink_metadata(dir).is_ok_and(|m| !m.is_dir()) {
+            bail!(
+                "{} is a link or a file, and has to be a folder",
+                dir.display()
+            );
+        }
+        folders(dir, &mut made)?;
         Ok(Self {
-            list: plain(at),
+            list: sums.text.clone(),
             sums,
             was: Vec::new(),
             made,
@@ -194,7 +261,6 @@ impl Change {
         })
     }
 
-    #[cfg(test)]
     pub fn sums(&self) -> &Sums {
         &self.sums
     }
@@ -222,20 +288,34 @@ impl Change {
             was,
             wrote: Some(new.clone()),
         });
-        put(&w.path, &w.bytes, w.mode)?;
+        let before = self.was.last().and_then(|w| w.was.as_ref());
+        put(&w.path, &w.bytes, w.mode, before.map(|(b, _)| b.as_slice()))?;
         self.sums.of.insert(at, vec![new]);
         self.sums.write()
     }
 
     /// Take `p` away where it is as the setup wrote it. Whose it was; any other stays, and is on the list no more.
     pub fn remove(&mut self, p: &Path) -> Result<Whose> {
+        use std::os::unix::fs::PermissionsExt;
         let whose = self.sums.whose(p);
         if whose == Whose::Ours {
+            let mode = std::fs::metadata(p)?.permissions().mode() & 0o7777;
+            self.was.push(Was {
+                path: p.to_path_buf(),
+                was: plain(p).map(|b| (b, mode)),
+                wrote: None,
+            });
             std::fs::remove_file(p).with_context(|| format!("removing {}", p.display()))?;
         }
         self.sums.of.remove(&placed(p));
         self.sums.write()?;
         Ok(whose)
+    }
+
+    /// `p` stays, and is on the list no more.
+    pub fn forget(&mut self, p: &Path) -> Result<()> {
+        self.sums.of.remove(&placed(p));
+        self.sums.write()
     }
 
     /// Put back every file as it was, and the list. What could not be put back is said.
@@ -247,7 +327,8 @@ impl Change {
             wrote,
         } in self.was.drain(..).rev()
         {
-            let now = plain(&p).map(|b| sum(&b));
+            let is = plain(&p);
+            let now = is.as_ref().map(|b| sum(b));
             let old = was.as_ref().map(|(b, _)| sum(b));
             if now == old {
                 continue;
@@ -260,7 +341,9 @@ impl Change {
                 continue;
             }
             let done = match &was {
-                Some((bytes, mode)) => put(&p, bytes, *mode).map_err(|e| format!("{e:#}")),
+                Some((bytes, mode)) => {
+                    put(&p, bytes, *mode, is.as_deref()).map_err(|e| format!("{e:#}"))
+                }
                 None => std::fs::remove_file(&p).map_err(|e| e.to_string()),
             };
             if let Err(e) = done {
@@ -268,7 +351,10 @@ impl Change {
             }
         }
         let list = match &self.list {
-            Some(b) => put(&self.sums.at, b, 0o600).map_err(|e| format!("{e:#}")),
+            Some(b) if self.sums.text.as_ref() == Some(b) => Ok(()),
+            Some(b) => put(&self.sums.at, b, 0o600, self.sums.text.as_deref())
+                .map_err(|e| format!("{e:#}")),
+            None if self.sums.text.is_none() => Ok(()),
             None => std::fs::remove_file(&self.sums.at).map_err(|e| e.to_string()),
         };
         if let Err(e) = list {
@@ -300,7 +386,7 @@ fn folders(dir: &Path, made: &mut Vec<PathBuf>) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     let missing: Vec<&Path> = dir.ancestors().take_while(|d| !d.is_dir()).collect();
     for d in missing.into_iter().rev() {
-        let own = d.ends_with("theseus-lsp");
+        let own = d.ends_with("theseus-lsp") || d.ends_with("lsp");
         std::fs::DirBuilder::new()
             .mode(if own { 0o700 } else { 0o755 })
             .create(d)
@@ -332,23 +418,29 @@ mod tests {
         let list = d.path().join("theseus-lsp/setup.sums");
         let (a, b) = (d.path().join("x/a.toml"), d.path().join("b.toml"));
         std::fs::write(&b, "by hand").unwrap();
-        let mut c = Change::begin(&list, &[(a.clone(), Whose::Nobody)]).unwrap();
+        let lock = d.path().join("lock");
+        let gone = Sums::default().look(&a);
+        let mut c = Change::begin(&lock, &list, &[gone]).unwrap();
         c.write(&want(a.clone(), "one")).unwrap();
         assert!(c.write(&want(b.clone(), "two")).is_err());
-        assert!(Change::begin(&list, &[]).is_err(), "one run at a time");
+        assert!(
+            Change::begin(&lock, &list, &[]).is_err(),
+            "one run at a time"
+        );
         drop(c);
         let s = Sums::read(&list).unwrap();
         assert_eq!((s.whose(&a), s.whose(&b)), (Whose::Ours, Whose::Theirs));
         assert_eq!(s.whose(&d.path().join("none")), Whose::Nobody);
         assert_eq!(read(&b), "by hand");
+        let looked = s.look(&a);
         // Changed by the person, it is theirs: neither written nor removed.
         std::fs::write(&a, "one, and mine").unwrap();
         assert_eq!(s.whose(&a), Whose::Changed);
         assert!(
-            Change::begin(&list, &[(a.clone(), Whose::Ours)]).is_err(),
+            Change::begin(&lock, &list, &[looked]).is_err(),
             "not as it was when it was looked at"
         );
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         assert!(c.write(&want(a.clone(), "two")).is_err());
         assert_eq!(c.remove(&a).unwrap(), Whose::Changed);
         assert_eq!(c.remove(&b).unwrap(), Whose::Theirs);
@@ -373,7 +465,7 @@ mod tests {
         std::fs::create_dir_all(&one).unwrap();
         std::fs::create_dir_all(&two).unwrap();
         std::os::unix::fs::symlink(&one, &link).unwrap();
-        let mut c = Change::begin(&at("setup.sums"), &[]).unwrap();
+        let mut c = Change::begin(&at("lock"), &at("setup.sums"), &[]).unwrap();
         c.write(&want(link.join("a"), "same")).unwrap();
         assert_eq!(c.sums().whose(&link.join("a")), Whose::Ours);
         std::fs::write(two.join("a"), "same").unwrap();
@@ -391,7 +483,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let list = d.path().join("setup.sums");
         let (a, other) = (d.path().join("a"), d.path().join("other"));
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         c.write(&want(a.clone(), "same")).unwrap();
         std::fs::write(&other, "same").unwrap();
         std::fs::remove_file(&a).unwrap();
@@ -414,17 +506,17 @@ mod tests {
             d.path().join("theseus-lsp/a"),
             d.path().join("lib/theseus-lsp/b"),
         );
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         c.write(&want(a.clone(), "one")).unwrap();
         drop(c);
         let before = read(&list);
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         c.write(&want(a.clone(), "two")).unwrap();
         c.write(&want(b, "new")).unwrap();
         assert!(c.undo().is_empty());
         assert_eq!((read(&a).as_str(), read(&list)), ("one", before.clone()));
         // What somebody saves meanwhile is not written over.
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         c.write(&want(a.clone(), "two")).unwrap();
         std::fs::write(&a, "mine").unwrap();
         assert!(c.undo()[0].contains("changed meanwhile"));
@@ -432,10 +524,35 @@ mod tests {
         assert!(!d.path().join("lib").exists(), "nor a folder it made");
         // The first run of all: nothing is left.
         let list = d.path().join("other/theseus-lsp/setup.sums");
-        let mut c = Change::begin(&list, &[]).unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
         c.write(&want(d.path().join("other/c"), "x")).unwrap();
         assert!(c.undo().is_empty());
         assert!(!d.path().join("other").exists());
+    }
+
+    /// A removal that fails puts back what it took, and what is beside a file under a name like the setup's own stays.
+    #[test]
+    fn a_removal_that_fails_gives_everything_back() {
+        let d = tempfile::tempdir().unwrap();
+        let list = d.path().join("setup.sums");
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        let beside = d.path().join(format!(".a.{}-0.new", std::process::id()));
+        std::fs::write(&beside, "mine").unwrap();
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
+        c.write(&want(a.clone(), "one")).unwrap();
+        c.write(&want(b.clone(), "two")).unwrap();
+        drop(c);
+        let before = read(&list);
+        let mut c = Change::begin(&d.path().join("lock"), &list, &[]).unwrap();
+        c.remove(&a).unwrap();
+        c.remove(&b).unwrap();
+        assert!(!a.exists() && !b.exists());
+        assert!(c.undo().is_empty());
+        assert_eq!(
+            (read(&a), read(&b), read(&list)),
+            ("one".into(), "two".into(), before)
+        );
+        assert_eq!(read(&beside), "mine");
     }
 
     /// Cut off between the list and the file: the next run knows both for its own.
