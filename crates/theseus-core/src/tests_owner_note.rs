@@ -135,6 +135,7 @@ fn spend_families() -> Vec<(&'static str, String)> {
         account: "111122223333".into(),
         line: crate::aws::hands::runaway::Line::Hour,
         micros: 30_000_000,
+        asked_micros: 0,
         line_micros: 2_000_000,
         factor: 10.0,
         since_ms: 0,

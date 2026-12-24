@@ -206,7 +206,7 @@ pub(crate) fn mismatch_notice(branch: &str, merge: &str, running: Option<&str>) 
         Kind::Alert,
         &format!("{} was installed, and {title}", called(branch)),
         &now,
-        "Something else decides which build the service starts: look there, or ask Theseus to.",
+        "Something else may decide which build the service starts: look there, or ask Theseus to.",
     );
     owner_note::detailed(
         &note,

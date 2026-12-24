@@ -63,7 +63,7 @@ pub fn risk(kind: &str) -> &'static str {
         "act_labels_paired" => "one session drew several security labels within the hour",
         "injection" => "text a session read may be steering it",
         "injection_then_host" => "a steered session may have run code on a work host",
-        "aws_runaway" => "AWS spending ran past its line",
+        "aws_runaway" => "AWS work came to far more than was set for it",
         "host_brake" => "jobs are starting on a work host faster than its brake allows",
         "surprises" => "jobs are ending in ways nobody can account for",
         "exception_burst" => "sandbox exceptions are being granted in a burst",

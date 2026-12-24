@@ -59,6 +59,13 @@ impl Core {
             tokio::spawn(self.clone().confirm_root_install(p, socket));
             return;
         }
+        // What is known: whether the new build ever served, and that it does not now. A restart that was cut off never started it.
+        let what_happened = match p.stage {
+            Stage::Started => "The new build started, and then the one from before was put back.",
+            _ => {
+                "The build from before is running again: the restart did not bring the new one up, or it did not come up well."
+            }
+        };
         let why = "the new build is not what is running".to_string();
         p.stage = Stage::RolledBack;
         p.why = Some(why.clone());
@@ -75,11 +82,7 @@ impl Core {
         );
         self.root_tell(super::not_in(
             &p.what,
-            &format!(
-                "The new build did not come up well within {} minutes, so the one from before is back. Theseus does not try again \
-                 by itself.",
-                super::CONFIRM_WITHIN_SECS / 60
-            ),
+            &format!("{what_happened} Theseus does not try again by itself."),
             &[
                 &hand_words(step.as_deref()),
                 &format!("commit {}", super::short(&p.merge)),

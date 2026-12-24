@@ -719,7 +719,7 @@ async fn the_start_after_confirms_or_says_it_went_back() {
     assert!(t.steps().contains(&"rolled_back".to_string()));
     let said = t.notices().join("\n");
     assert!(
-        said.contains("did not come up well within")
+        said.contains("the restart did not bring the new one up, or it did not come up well")
             && said.contains(OLD)
             && said.contains("not installed"),
         "{said}"

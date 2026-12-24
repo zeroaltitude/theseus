@@ -574,7 +574,7 @@ async fn the_notice_of_a_failed_install_and_the_pipeline_say_the_same() {
     let said = t.notices().join("\n");
     assert!(
         said.contains("is done, but not installed")
-            && said.contains("so the one from before is back")
+            && said.contains("The build from before is running again")
             && said.contains("To install it by hand"),
         "{said}"
     );
