@@ -107,5 +107,33 @@
      {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Continuing.", "detail": {}},
      {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u5"}},
      {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "The chart agrees.", "detail": {}}
+   ]},
+  {"name": "an answer the harness held is a draft: the one after it is the reply",
+   "planning": ["n4"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.edit", "tool_use_id": "u2"}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_result", "detail": {"tool_use_id": "u2"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "The chart is drawn.", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "user_message", "author": "harness:edit_errors", "text": "Two errors."},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "The chart is drawn, and its two errors mended.", "detail": {}}
+   ]},
+  {"name": "a held answer with nothing after it is the reply",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "The chart is drawn.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "user_message", "author": "harness:edit_errors", "text": "Two errors."},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.edit", "tool_use_id": "u4"}}
+   ]},
+  {"name": "a held answer to a message that joined the turn is a draft too",
+   "planning": ["n4"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.edit", "tool_use_id": "u2"}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "And the light?"},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "It is lit.", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "user_message", "author": "harness:edit_errors", "text": "Two errors."},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "It is lit, and the chart is drawn.", "detail": {}}
    ]}
 ]

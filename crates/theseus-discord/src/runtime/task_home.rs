@@ -580,10 +580,7 @@ impl Shared {
         let Some(home) = self.task_posts.home.channel() else {
             return;
         };
-        let line = format!(
-            "🧵 <#{post}> · {}",
-            super::threads::clip(&self.core.exits.text(title).0)
-        );
+        let line = super::threads::pointer(&self.core.exits.text(title).0, post);
         self.say_to(&target_of(home), line, session);
     }
 

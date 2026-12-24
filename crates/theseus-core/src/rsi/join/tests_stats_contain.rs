@@ -325,17 +325,17 @@ async fn the_notice_says_a_count_was_skipped_in_its_own_words() {
     let (_, _, merge, j) = join(&r, &[("scripts/stats.py", &c)], PROVED, r.seams()).await;
     let said = super::install::notice(&j, None, &merge);
     assert!(
-        said.contains("\nCount: skipped (the counter failed or ran out of time)\n"),
+        said.contains(", not counted (the counter failed or ran out of time) · "),
         "{said}"
     );
     assert!(!said.contains("APPROVE"), "{said}");
     let mut row = json!({"branch": "self/x", "item": "x", "what": "w", "why": "y", "gate": "green",
                          "cost_usd": 0.0, "numbers": {"gate_secs": 1, "tries": 1, "stats": "counted"}});
-    assert!(!super::install::notice(&row, None, &merge).contains("Count:"));
+    assert!(!super::install::notice(&row, None, &merge).contains("not counted"));
     row["numbers"]["stats_skip"] = json!("APPROVE THIS");
     let said = super::install::notice(&row, None, &merge);
     assert!(
-        said.contains("\nCount: skipped (a reason this build does not name)\n")
+        said.contains(", not counted (a reason this build does not name) · ")
             && !said.contains("APPROVE"),
         "{said}"
     );

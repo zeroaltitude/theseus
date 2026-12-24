@@ -310,6 +310,7 @@ impl Core {
                 self.call_model(provider, &request, target, Some(allowed), &mut one),
             )
             .await;
+            self.replay_stopped(p, cap_of(&called), (usd_cap, total, left));
             let (resp, cost) = match called {
                 Err(_) => {
                     capped = Some("seconds".into());
@@ -328,11 +329,8 @@ impl Core {
             loops += 1;
             total += cost;
             let said = said_of_response(&resp, cost);
-            replay.model = said.model.clone();
-            replay.input_tokens += said.input_tokens;
-            replay.output_tokens += said.output_tokens;
-            replay.tool_calls.extend(said.tool_calls.clone());
-            final_text = said.text;
+            final_text = said.text.clone();
+            add(&mut replay, said);
             let uses: Vec<&Value> = resp
                 .content
                 .iter()
@@ -373,7 +371,60 @@ impl Core {
     }
 }
 
+/// One loop's answer added to the replay's: its model, its tokens and its calls.
+fn add(replay: &mut Said, one: Said) {
+    replay.model = one.model;
+    replay.input_tokens += one.input_tokens;
+    replay.output_tokens += one.output_tokens;
+    replay.tool_calls.extend(one.tool_calls);
+}
+
+/// The limit a call was not made under, if that is why it was not.
+fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
+    match called {
+        Ok(Err(e)) => e.downcast_ref::<CapReached>().copied(),
+        _ => None,
+    }
+}
+
 impl Core {
+    /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone. The
+    /// day's stop is the sampler's to tell. `(limit, spent, left)` in micros, `left` what the day had when it began.
+    fn replay_stopped(
+        &self,
+        p: &TurnReplayParams,
+        cap: Option<CapReached>,
+        (limit, spent, left): (u64, u64, Option<u64>),
+    ) {
+        let its_own = |_: &CapReached| {
+            left.is_none_or(|l| limit.saturating_sub(spent) < l.saturating_sub(spent))
+        };
+        let Some(CapReached { need, .. }) = cap.filter(its_own) else {
+            return;
+        };
+        let usd = theseus_kernel::micros_to_usd;
+        let what = format!(
+            "{} of its {} is spent; the next step {}.",
+            crate::owner_note::money(usd(spent)),
+            crate::owner_note::money(usd(limit)),
+            crate::owner_note::could_cost(usd(need)),
+        );
+        self.outbox.notify_rule(
+            None,
+            crate::rule_notice::Notice {
+                rule: crate::rule_notice::Rule::D18,
+                scope: &format!("{}:{}", p.session, p.turn),
+                key: Some("[route_bench] whole_usd"),
+                said: Some((
+                    "A replay of a past turn stopped at what one replay may cost",
+                    &what,
+                    "The others are not affected. A higher limit lets one go further.",
+                )),
+                ..crate::rule_notice::Notice::default()
+            },
+        );
+    }
+
     /// The original turn, read on the blocking pool.
     async fn read_turn_blocking(
         self: &Arc<Self>,

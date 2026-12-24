@@ -519,10 +519,10 @@ fn status_of(e: &anyhow::Error) -> Option<u16> {
 /// A post's name: the task's short id and its title, within Discord's limit.
 pub(crate) fn post_name(task: &str, title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let head = format!("{} · ", board_v2::short(task));
-    let room = NAME_MAX.saturating_sub(head.chars().count());
+    let tail = format!(" · {}", board_v2::short(task));
+    let room = NAME_MAX.saturating_sub(tail.chars().count());
     let title: String = title.chars().take(room).collect();
-    format!("{head}{}", if title.is_empty() { "task" } else { &title })
+    format!("{}{tail}", if title.is_empty() { "task" } else { &title })
 }
 
 impl Shared {
@@ -2410,7 +2410,10 @@ mod tests {
             "exe_01J00000000000000000a1b2c3",
             &format!("Fix  {}", "x".repeat(200)),
         );
-        assert!(name.starts_with("a1b2c3 · Fix x"), "{name}");
+        assert!(
+            name.starts_with("Fix x") && name.ends_with(" · a1b2c3"),
+            "{name}"
+        );
         assert_eq!(name.chars().count(), 100);
     }
 

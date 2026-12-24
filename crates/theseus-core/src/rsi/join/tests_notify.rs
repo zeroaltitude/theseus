@@ -106,7 +106,8 @@ async fn a_conflict_with_main_returns_the_item_to_proposed_with_a_notice() {
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     assert!(
-        posts[0].contains("fresh branch from") && posts[0].contains("same.txt"),
+        posts[0].contains("It builds the change again on top of that.")
+            && posts[0].contains("same.txt"),
         "{}",
         posts[0]
     );

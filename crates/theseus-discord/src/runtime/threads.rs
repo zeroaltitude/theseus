@@ -180,19 +180,20 @@ impl Mark {
     }
 }
 
-/// A thread's name: `⚙️ a1b2c3 · Fix the flaky lifecycle test`, within
-/// Discord's limit, the mark first.
+/// A thread's name: `⚙️ Fix the flaky lifecycle test · a1b2c3`, within
+/// Discord's limit: the mark, the task's own name, and its id last, as on every
+/// surface (issues 156, 163).
 pub(crate) fn task_name(mark: Mark, task: &str, title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let head = format!("{} {} · ", mark.icon(), board_v2::short(task));
-    let room = NAME_MAX.saturating_sub(head.chars().count());
+    let (head, tail) = (mark.icon(), format!(" · {}", board_v2::short(task)));
+    let room = NAME_MAX.saturating_sub(head.chars().count() + 1 + tail.chars().count());
     let title: String = title.chars().take(room).collect();
     let title = if title.is_empty() {
         "task".into()
     } else {
         title
     };
-    format!("{head}{title}")
+    format!("{head} {title}{tail}")
 }
 
 /// What one sync does about one task.
@@ -718,17 +719,22 @@ impl Shared {
                     self.replies.tasks().expect(format!("note:{post}"), &v.id);
                 }
                 // One quiet line in the channel (or the DM), linking it.
-                let line = format!("🧵 <#{thread}> · {}", clip(&v.title));
+                let line = pointer(&v.title, thread);
                 let at = self.task_posts.home.instead_of(self, &p.target);
-                self.say_to(at.as_deref().unwrap_or(&p.target), line, &p.session);
+                // One the owner started to tell nobody has its row on the board, and no line (issue 163).
+                let quiet = (v.session_id.as_deref())
+                    .is_some_and(|s| theseus_core::task::is_board_only(&self.core.store, s));
+                if !quiet {
+                    self.say_to(at.as_deref().unwrap_or(&p.target), line, &p.session);
+                }
                 // The DM's pointer went to the home: the DM, where the task
                 // was asked for, says it started, in one quiet line
                 // (theseus-h68q6: a notified start is seen where it began).
-                if at.is_some() {
+                if at.is_some() && !quiet {
                     let started = format!(
-                        "🔔 started task `{}` · {} · <#{thread}>",
-                        board_v2::short(&v.id),
-                        clip(&v.title)
+                        "🔔 **{}** has started · <#{thread}> · `…{}`",
+                        clip(&v.title),
+                        board_v2::short(&v.id)
                     );
                     self.say_to(&p.target, started, &p.session);
                 }
@@ -847,6 +853,11 @@ impl Shared {
             let _ = tx.send(m);
         }
     }
+}
+
+/// The quiet line that points at a task's own place: its name, then the way there.
+pub(super) fn pointer(title: &str, place: impl std::fmt::Display) -> String {
+    format!("🧵 {} · <#{place}>", clip(title))
 }
 
 /// A title for a line of the channel: one line, short.

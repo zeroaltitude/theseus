@@ -774,18 +774,17 @@ pub(crate) fn card_text(
 ) -> String {
     let mut t = crate::owner_note::head(
         crate::owner_note::Kind::Decision,
-        "Re-run the tasks that used a retracted note?",
-        &format!("Retracted: \u{201c}{gist}\u{201d} was marked wrong ({why})."),
+        "Run again what used a note that was wrong?",
+        &format!("\u{201c}{gist}\u{201d} was marked wrong ({why})."),
     );
     t.push_str(&format!(
-        "\n{} task{} used it and may need a re-run:",
-        tasks.len(),
-        if tasks.len() == 1 { "" } else { "s" }
+        "\n{} used it, so what {} found may be wrong too:",
+        crate::narrative::count(tasks.len() as u64, "task", "tasks"),
+        if tasks.len() == 1 { "it" } else { "they" }
     ));
     for f in tasks {
         t.push_str(&format!("\n\u{2022} {}", f.e.place));
     }
-    t.push_str("\nRe-run?");
     if t.chars().count() > CARD_CHARS {
         return format!("{}…", cuts.head(&t, CARD_CHARS - 1).0);
     }

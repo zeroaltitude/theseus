@@ -449,6 +449,7 @@ async fn what_he_has_to_do_is_in_one_look() {
     let found = json!({"what": ["tasks"], "words": "capstan"});
     let found = said(&r, &here, found).await;
     assert_eq!(found.matches("Check the capstan").count(), 1, "{found}");
+    assert!(found.contains("under tsk_0000run1"), "{found}");
     let found = json!({"what": ["tasks"], "words": "ROPE"});
     let found = said(&r, &here, found).await;
     assert!(

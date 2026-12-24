@@ -421,11 +421,11 @@ impl Core {
                 None,
                 crate::rule_notice::Notice {
                     rule: crate::rule_notice::Rule::D16,
-                    outcome: crate::rule_notice::Outcome::Refused,
                     limit_usd: job.cfg.day_usd,
-                    figure_usd: job.cfg.day_usd - left + micros_to_usd(need),
+                    spent_usd: job.cfg.day_usd - left,
+                    next_usd: micros_to_usd(need),
                     scope: &job.today,
-                    detail: "The call's worst case would pass what is left, so it was not made.",
+                    ..crate::rule_notice::Notice::default()
                 },
             );
             return Err(format!(

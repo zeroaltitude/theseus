@@ -679,7 +679,7 @@ async fn a_helper_that_fails_leaves_everything_as_it_was() {
         "no marker: nothing started"
     );
     let told = t.notices().join("\n");
-    assert!(told.contains("Nothing it runs has changed"));
+    assert!(told.contains("Theseus runs as it did before."));
     // The helper's refusal is its own to give: no way around it is offered (issue 114).
     assert!(!told.contains("To install it by hand"), "{told}");
     assert!(told.contains("the one way a build goes in"), "{told}");
@@ -719,7 +719,7 @@ async fn the_start_after_confirms_or_says_it_went_back() {
     assert!(t.steps().contains(&"rolled_back".to_string()));
     let said = t.notices().join("\n");
     assert!(
-        said.contains("did not come up healthy")
+        said.contains("the restart did not bring the new one up, or it did not come up well")
             && said.contains(OLD)
             && said.contains("not installed"),
         "{said}"

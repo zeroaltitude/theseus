@@ -125,29 +125,52 @@ impl TurnRunner {
     /// planned or sent, and the turn ends failed, class `spend_hard_stop`,
     /// which is lasting, so the driver retries nothing; its failure's notice
     /// carries the words to the session's place.
+    ///
+    /// The owner is told once (issue 163): a task's report, or the failed turn's own notice where he reads it, says it; where
+    /// neither does, rule A4's notice is his (theseus-3i6d1).
     pub(super) fn hard_stopped(t: &mut Turn<'_>, h: &theseus_kernel::HardStop) -> Failure {
         t.record(&fact::turn::LoopCut {
             decision: HARD_STOP_CLASS,
         });
-        let who = match h.window_ms {
-            0 => Self::who(t),
-            _ => "This conversation".to_string(),
+        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        // The stop may be of what started this task, whose figures those are then (issue 90).
+        let own = h.of == t.tc.execution_id;
+        let small = own && h.window_ms == 0 && h.spent == 0 && h.held == 0;
+        let on = match t.target.profile.as_str() {
+            "" => t.target.model.clone(),
+            p => p.to_string(),
         };
-        let words = format!("{who}: {h}");
-        // The owner is told as well (theseus-3i6d1, rule A4): the limit is the
-        // hard stop's amount, the figure what the session had spent and held
-        // plus what this call needed. Once a session.
-        t.tc.outbox.notify_rule(
-            Some(t.tc.session_id),
-            crate::rule_notice::Notice {
-                rule: crate::rule_notice::Rule::A4,
-                outcome: crate::rule_notice::Outcome::Refused,
-                limit_usd: micros_to_usd(h.cap()),
-                figure_usd: micros_to_usd(h.spent.saturating_add(h.held).saturating_add(h.needed)),
-                scope: t.tc.session_id,
-                detail: &words,
-            },
-        );
+        let (what, then) = match (small, own) {
+            (true, _) => (
+                format!(
+                    "its budget of {} is too small for one call on {on}, which {}",
+                    crate::owner_note::money(micros_to_usd(h.limit)),
+                    crate::owner_note::could_cost(micros_to_usd(h.needed))
+                ),
+                "Nothing was spent.",
+            ),
+            (false, true) => (h.to_string(), ""),
+            (false, false) => (
+                format!("what started it is at the most it may spend: {h}"),
+                "",
+            ),
+        };
+        let words = format!("{what}. {then}").trim_end().to_string();
+        let task = t.tc.task.is_some();
+        let told = match task {
+            true => {
+                e.as_ref().is_some_and(|e| e.reports_to.is_some())
+                    || crate::task::is_board_only(t.tc.store, t.tc.session_id)
+            }
+            // A shared place is told in its own words, which are not his alone to read.
+            false => {
+                t.tc.class == crate::places::PlaceClass::Private
+                    && t.tc.outbox.target(t.tc.session_id).is_some()
+            }
+        };
+        if !told {
+            Self::tell_hard_stop(t, h, small, &words);
+        }
         Failure {
             class: HARD_STOP_CLASS.into(),
             transient: false,
@@ -155,6 +178,48 @@ impl TurnRunner {
             reason: HARD_STOP_CLASS.into(),
             source: anyhow::anyhow!("{words}"),
         }
+    }
+
+    /// Rule A4's notice, once a session.
+    fn tell_hard_stop(t: &Turn<'_>, h: &theseus_kernel::HardStop, small: bool, words: &str) {
+        let sid = t.tc.session_id;
+        let title = (t
+            .tc
+            .store
+            .get_session::<crate::session::SessionRecord>(sid)
+            .ok())
+        .flatten()
+        .and_then(|r| r.label.or(r.title));
+        let (kind, short) = match t.tc.task {
+            Some(_) => ("task", crate::task::short(sid)),
+            None => ("conversation", crate::narrative::short(sid)),
+        };
+        let name = title.unwrap_or_else(|| format!("A {kind}"));
+        let title = match small {
+            true => format!("{name} stopped before it started"),
+            false => format!("{name} stopped at the most it may spend"),
+        };
+        let then = match t.tc.task {
+            Some(_) => "Give it more to go on, or let it go.",
+            None => "",
+        };
+        let mut what = words.to_string();
+        if let Some(first) = what.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        t.tc.outbox.notify_rule(
+            Some(sid),
+            crate::rule_notice::Notice {
+                rule: crate::rule_notice::Rule::A4,
+                limit_usd: micros_to_usd(h.cap()),
+                spent_usd: micros_to_usd(h.spent),
+                next_usd: micros_to_usd(h.needed),
+                scope: sid,
+                said: Some((&title, &what, then)),
+                ids: &format!("{kind} {short}"),
+                ..crate::rule_notice::Notice::default()
+            },
+        );
     }
 
     /// After loop `i` ended and its turn goes on: at `max_loops` loops, and
@@ -168,16 +233,7 @@ impl TurnRunner {
         }
         let multiple = loops / max;
         let who = Self::who(t);
-        let text =
-            format!(
-            "{who} has run {loops} loops in this turn, {}its profile's cap of {max}, and goes on: \
-             the cap notifies (`[profiles.{}] on_max_loops = \"notify\"`). To stop the work: \
-             {}. The next notice comes at {} loops.",
-            if multiple == 1 { String::new() } else { format!("{multiple} times ") },
-            t.target.profile,
-            stop_how(t.tc.session_id),
-            loops + max,
-        );
+        let text = loops_notice(&who, loops, max, &t.target.profile, t.tc.session_id);
         let posted = self.notice(t, &text)?;
         t.record(&LoopsReached {
             loops,
@@ -189,10 +245,16 @@ impl TurnRunner {
         Ok(())
     }
 
-    fn who(t: &Turn<'_>) -> String {
+    /// The task by its name, or the conversation, as a notice's first words.
+    pub(super) fn who(t: &Turn<'_>) -> String {
         match t.tc.task {
-            Some(_) => format!("Task {}", crate::task::short(t.tc.session_id)),
-            None => "This session".to_string(),
+            Some(_) => (t.tc.store)
+                .get_session::<crate::session::SessionRecord>(t.tc.session_id)
+                .ok()
+                .flatten()
+                .and_then(|r| r.label.or(r.title))
+                .map_or_else(|| "This task".to_string(), |n| format!("*{n}*")),
+            None => "This conversation".to_string(),
         }
     }
 
@@ -240,47 +302,63 @@ pub(crate) struct Crossing {
     pub hard: u64,
 }
 
-/// A notice's words. A conversation's limit over a window says so, and that
-/// its spend leaves the count (issue 75); `who` is "This session" or a task's
-/// name without one, whose words are as before.
+/// A notice's words (issue 163): what was spent, that the work goes on, when it would stop, and how he stops it now; the
+/// settings last.
 pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
-    let d = narrative::dollars;
-    let (who, over, of) = match r.window_ms {
-        0 => (who.to_string(), String::new(), String::new()),
-        w => {
-            let w = theseus_kernel::window_words(w);
-            (
-                "This conversation".to_string(),
-                format!(" in the last {w}"),
-                format!(" for {w}"),
-            )
-        }
+    let d = |m: Micros| crate::owner_note::money(micros_to_usd(m));
+    let over = match r.window_ms {
+        0 => String::new(),
+        86_400_000 => " in the last day".to_string(),
+        w => format!(" in the last {}", theseus_kernel::window_words(w)),
+    };
+    let who = match r.window_ms {
+        0 => who,
+        _ => "This conversation",
     };
     let past = match r.multiple {
-        1 => format!("its {} limit{of}", d(r.limit)),
-        n => format!("{n} times its {} limit{of}", d(r.limit)),
+        1 => format!("past its {} limit", d(r.limit)),
+        n => format!("{n} times its {} limit", d(r.limit)),
     };
-    let next = d(r.limit.saturating_mul(r.multiple + 1));
-    let next = match r.window_ms {
-        0 => format!("The next notice comes at {next}."),
-        w => format!(
-            "The next notice comes if the spend of the last {} reaches {next}; spend older than \
-             that leaves the count (`[kernel] spend_window_hours`).",
-            theseus_kernel::window_words(w)
-        ),
-    };
+    let next = format!(
+        "You are told again at {}",
+        d(r.limit.saturating_mul(r.multiple + 1))
+    );
     let stop = match r.hard {
         0 => String::new(),
-        h => format!(
-            " At {h} times the limit, {}, its calls stop (`[kernel] spend_limit_hard_multiple`).",
-            d(r.limit.saturating_mul(h))
-        ),
+        h => format!("; it stops by itself at {}", d(r.limit.saturating_mul(h))),
     };
-    format!(
-        "{who} has spent {}{over}, past {past}, and goes on: the limit notifies \
-         (`[kernel] spend_limit_mode = \"notify\"`). To stop the work: {}. {next}{stop}",
+    let said = format!(
+        "💵 {who} has spent {}{over}, {past}, and goes on. {next}{stop}. To stop it now: `/stop`, or Stop in the web UI.",
         d(r.spent),
-        stop_how(session_id),
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("`theseus stop {session_id}`"),
+            "`[kernel] spend_limit_usd`, `spend_limit_mode`, `spend_limit_hard_multiple`, `spend_window_hours`",
+        ],
+    )
+}
+
+/// A long turn's words, as [`spend_notice`]'s: what happened, and how he stops it.
+pub(crate) fn loops_notice(
+    who: &str,
+    loops: u32,
+    max: u32,
+    profile: &str,
+    session_id: &str,
+) -> String {
+    let said = format!(
+        "⏳ {who} is still working on one message: {loops} steps so far, where {max} is usual. It goes on, and you are told \
+         again at {}. To stop it now: `/stop`, or Stop in the web UI.",
+        loops + max,
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("`theseus stop {session_id}`"),
+            &format!("`[profiles.{profile}] on_max_loops`"),
+        ],
     )
 }
 

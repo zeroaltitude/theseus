@@ -541,3 +541,95 @@ async fn under_a_limit_that_notifies_a_budget_over_what_the_parent_has_left_is_w
         Some(&task.budget.limit_micros)
     );
 }
+
+/// The owner's posts of the notices kind, as Discord would get them.
+fn told(core: &crate::Core) -> Vec<String> {
+    (core.outbox.open_for(crate::outbox::OPERATOR_TARGET).iter())
+        .filter(|a| crate::outbox::kind_of(a) == "notice")
+        .filter_map(|a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// A task the owner started to tell nobody says nothing when it is done, and is told of when it fails; so is its next try,
+/// which was started to tell nobody too (issue 163).
+#[tokio::test]
+async fn a_board_only_task_is_told_of_when_it_fails_and_so_is_its_retry() {
+    let r = rig(
+        |req| match first_user(req) {
+            t if t.contains("Count the boats") => Scripted::text("Counted 14 boats."),
+            t if t.contains("Chart the reef") => {
+                Scripted::Fail(crate::provider::ProviderError::InvalidRequest {
+                    status: 400,
+                    message: "the tool schema was refused".into(),
+                })
+            }
+            _ => Scripted::text("ok"),
+        },
+        |_| {},
+    );
+    let quiet = |brief: &str| {
+        let p = TaskStartParams {
+            report_to: Some(ReportTo::Board),
+            title: Some(brief.into()),
+            budget_usd: Some(1.0),
+            ..start(brief)
+        };
+        r.core.task_start(&p, cli()).unwrap()
+    };
+    let done = quiet("Count the boats");
+    until("it is done", || {
+        task_exec(&r.core, &done).state == ExecState::Complete
+    })
+    .await;
+    assert!(told(&r.core).is_empty(), "{:?}", told(&r.core));
+    let failed = quiet("Chart the reef");
+    let id = task_exec(&r.core, &failed).id;
+    until("it failed", || {
+        exec(&r.core, &id).state == ExecState::Failed
+    })
+    .await;
+    let said = told(&r.core);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("⚠️ Alert · Chart the reef did not finish\n")
+            && said[0].contains("the tool schema was refused"),
+        "{}",
+        said[0]
+    );
+    let again = r.core.retry_failed(&id, None, &cli()).unwrap();
+    until("the retry failed", || {
+        exec(&r.core, &again.execution_id).state == ExecState::Failed
+    })
+    .await;
+    assert_eq!(told(&r.core).len(), 2, "{:?}", told(&r.core));
+}
+
+/// A budget too small for one call of the model asked for is refused where it is typed, with what would do, and opens nothing;
+/// under a limit that asks, it is let in, and its first call asks (issue 163).
+#[tokio::test]
+async fn a_budget_too_small_for_one_call_opens_nothing() {
+    let r = counting();
+    let cent = |profile: &str| TaskStartParams {
+        budget_usd: Some(0.01),
+        profile: Some(profile.into()),
+        ..start("Count the boats")
+    };
+    let dear = {
+        let costs = crate::one_call::costs(&r.core.cfg, &r.core.catalog);
+        costs.into_iter().max_by_key(|(_, c)| *c).unwrap().0
+    };
+    let before = r.core.kernel.tasks(None).unwrap().len();
+    let e = r.core.task_start(&cent(&dear), cli()).unwrap_err().message;
+    assert!(
+        e.starts_with("Not started: a budget of $0.01 is too small for one call on")
+            && e.contains("Give it at least $"),
+        "{e}"
+    );
+    assert_eq!(r.core.kernel.tasks(None).unwrap().len(), before);
+    let asking = counting_asking();
+    asking.core.task_start(&cent(&dear), cli()).unwrap();
+}

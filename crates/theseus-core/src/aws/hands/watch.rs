@@ -61,25 +61,33 @@ impl Fact for HourAlert<'_> {
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
-        say.line(theseus_protocol::NarrativePart::Job, words(self));
+        say.line(
+            theseus_protocol::NarrativePart::Job,
+            crate::owner_note::on_a_terminal(&words(self)),
+        );
     }
 }
 
 /// The alert in words, as the notice and the narrative say it.
 pub(crate) fn words(a: &HourAlert<'_>) -> String {
     // An FYI: it refuses nothing, and it is timed (issue 100).
-    crate::owner_note::note(
+    let usd = |m| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
-            "AWS hands spent past this hour's line on account {}",
-            a.account
+            "AWS work this hour: {} spent or set aside, more than the {} you set",
+            usd(a.micros),
+            usd(a.line_micros)
         ),
-        &format!(
-            "{} reserved and spent by hands this hour, past its {} line (hourly_alert_usd)",
-            crate::narrative::dollars(a.micros),
-            crate::narrative::dollars(a.line_micros),
-        ),
-        "Only an alert: nothing was refused.",
+        "What is set aside is for work that still runs, and may cost less. Nothing was refused.",
+        "",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("account {}", a.account),
+            &format!("`[aws.accounts.{}] hourly_alert_usd`", a.account),
+        ],
     )
 }
 

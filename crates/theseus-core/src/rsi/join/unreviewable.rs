@@ -118,19 +118,24 @@ pub(super) fn waiting(earlier: &[Stop], now_ms: u64) -> bool {
 
 /// The owner's card for a change whose review failed the same way, again and again, for a reason
 /// that repeating does not clear.
-pub(super) fn card(branch: &str, item: &str, class: &str, repeats: usize, why: &str) -> String {
+pub(crate) fn card(branch: &str, item: &str, class: &str, repeats: usize, why: &str) -> String {
     let cmd = theseus_protocol::rsi::retry_command(item);
     let (said, _) = crate::scrub::safe::head(why, 400);
-    let body = format!(
-        "Theseus asked another model to review this change and the request failed the same way \
-         {repeats} times in a row ({class}), a failure that asking again does not clear. It has \
-         stopped asking, and nothing was joined. What it was told: {said}\nOnce the cause is dealt \
-         with, `{cmd}` has Theseus check the change again from the first check."
-    );
-    crate::owner_note::note(
+    let note = crate::owner_note::note(
         crate::owner_note::Kind::Decision,
-        &format!("Self branch {branch} could not be reviewed"),
-        &format!("its review failed the same way {repeats} times ({item})"),
-        &body,
+        &format!("Nobody could review Theseus's change {}", crate::owner_note::change_called(branch)),
+        &format!(
+            "It asked another model {repeats} times and the request failed the same way each time, so it stopped asking. \
+             Nothing was joined."
+        ),
+        &format!("What it was told: {said}\nOnce that is put right, have Theseus check the change again."),
+    );
+    crate::owner_note::detailed(
+        &note,
+        &[
+            class,
+            &format!("branch {branch}"),
+            &format!("to check it again: `{cmd}`"),
+        ],
     )
 }

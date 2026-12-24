@@ -44,8 +44,10 @@ pub struct Sweep {
     pub id: SweepId,
     /// Its row in the spending table.
     pub row: &'static str,
-    /// What the owner calls it.
+    /// What the rows call it.
     pub name: &'static str,
+    /// What it does, in the owner's words: "Theseus has stopped ... for today".
+    pub does: &'static str,
     /// The config key that is its day's cap.
     pub key: &'static str,
 }
@@ -59,36 +61,42 @@ pub const SWEEPS: [Sweep; 6] = [
         // this cap since the nightly synthesis writer was retired; the id,
         // its META key and `[memory] synth_limit_usd_per_day` stay.
         name: "dream guidance",
+        does: "tidying what it remembers",
         key: "[memory] synth_limit_usd_per_day",
     },
     Sweep {
         id: SweepId::People,
         row: "D8",
         name: "people",
+        does: "reading conversations for people",
         key: "[people] sweep_usd_per_day",
     },
     Sweep {
         id: SweepId::Ontology,
         row: "D9",
         name: "ontology",
+        does: "sorting conversations by topic",
         key: "[ontology] sweep_usd_per_day",
     },
     Sweep {
         id: SweepId::LearnWriter,
         row: "D10",
         name: "learn writer",
+        does: "improving its judgments",
         key: "[judge.learn] writer_limit_usd_per_day",
     },
     Sweep {
         id: SweepId::Card,
         row: "D16",
         name: "card",
+        does: "updating what it knows of you",
         key: "[card] day_usd",
     },
     Sweep {
         id: SweepId::RouteBench,
         row: "D18",
         name: "route-bench replay",
+        does: "trying cheaper models on past work",
         key: "[route_bench] replay_day_usd",
     },
 ];
@@ -144,38 +152,37 @@ pub fn mark_key(id: SweepId) -> String {
     format!("sweep.notice.{}", id.sweep().row.to_lowercase())
 }
 
-/// The owner's words for a stage.
+/// The owner's words for a stage (issue 163): what stops, that it goes on tomorrow, the figures; the setting last.
 pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) -> String {
-    use crate::narrative::dollars;
-    let (title, what) = match stage {
-        Stage::Near => (
-            format!("The {} sweep is going to stop for today", s.name),
-            format!(
-                "It has spent {} of its {} day budget, and its next call would reserve {}.",
-                dollars(spent),
-                dollars(cap),
-                dollars(need)
-            ),
-        ),
-        _ => (
-            format!("The {} sweep has stopped for today", s.name),
-            format!(
-                "Its next call would reserve {} on top of the {} spent, past its {} day budget.",
-                dollars(need),
-                dollars(spent),
-                dollars(cap)
-            ),
-        ),
+    use crate::owner_note::{could_cost, detailed, money, note, Kind};
+    let usd = |m: Micros| money(theseus_kernel::micros_to_usd(m));
+    let title = match stage {
+        Stage::Near => format!("Theseus is about to stop {} for today", s.does),
+        _ => format!("Theseus has stopped {} for today", s.does),
     };
-    crate::owner_note::note(
-        crate::owner_note::Kind::Fyi,
+    // Its rule's own urgency: what he may have asked for himself is an alert (`Rule::background`).
+    let its_rule = crate::rule_notice::RULES.iter().find(|r| r.id == s.row);
+    let kind = match stage {
+        Stage::Stopped if its_rule.is_some_and(|r| !r.rule.background()) => Kind::Alert,
+        _ => Kind::Fyi,
+    };
+    let said = note(
+        kind,
         &title,
-        &what,
         &format!(
-            "It starts again when the local day turns. `{}` is the budget; a higher one applies at \
-             the daemon's next start.",
-            s.key
+            "{} of its {} a day is spent; the next step {}.",
+            usd(spent),
+            usd(cap),
+            match stage {
+                Stage::Near => format!("could cost up to {}", usd(need)),
+                _ => could_cost(theseus_kernel::micros_to_usd(need)),
+            }
         ),
+        crate::rule_notice::TOMORROW,
+    );
+    detailed(
+        &said,
+        &[&format!("rule {}", s.row), &format!("`{}`", s.key)],
     )
 }
 
@@ -183,6 +190,13 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
 struct Mark {
     day: String,
     stage: u8,
+    /// Whether he was told, or only the ledger, with no direct message bound.
+    #[serde(default = "yes")]
+    posted: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl TurnRunner {
@@ -197,15 +211,28 @@ impl TurnRunner {
         let s = id.sweep();
         let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
         let key = mark_key(id);
+        // One stop, one notice (issue 163): this one, whose mark outlives a restart, and not its rule's as well.
+        let dm = self.place_rule.owner_dm_bound();
+        let its_rule = (crate::rule_notice::RULES.iter())
+            .find(|r| r.id == s.row)
+            .filter(|_| at == Stage::Stopped);
+        let the_rule_is_told = || {
+            if let Some(r) = its_rule {
+                self.outbox.rule_first(r.rule, &today);
+            }
+        };
+        let told_by_its_rule = || its_rule.is_some_and(|r| self.outbox.rule_told(r.rule, &today));
         let said: Mark = self.store.get_meta(&key).ok().flatten().unwrap_or_default();
-        if said.day == today && said.stage >= at as u8 {
+        if said.day == today && said.stage >= at as u8 && (said.posted || !dm) {
+            if said.posted {
+                the_rule_is_told();
+            }
             return at;
         }
         let text = words(s, at, cap, spent, need);
-        let dm = self.place_rule.owner_dm_bound();
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
-            let post = match dm {
+            let post = match dm && !told_by_its_rule() {
                 true => {
                     let body = json!({"kind": "notice", "text": text});
                     let (a, records) = self.outbox.stage_to_operator(None, body)?;
@@ -232,11 +259,14 @@ impl TurnRunner {
                 &Mark {
                     day: today.clone(),
                     stage: at as u8,
+                    posted: dm,
                 },
             )?);
             self.store.append(&frame)?;
+            // Only a notice that is written speaks for its rule: after a write that failed the rule's own still goes out.
             if let Some(a) = post {
                 self.outbox.posted(&a);
+                the_rule_is_told();
             }
             Ok(())
         })();

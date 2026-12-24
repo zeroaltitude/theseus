@@ -135,25 +135,27 @@ pub fn capped(t: &TaskRecord) -> bool {
 /// way back. Plain words; nothing waits for an answer.
 pub fn notice(item: &str, title: &str, tries: &[Try], cap: u32) -> String {
     use crate::owner_note::{note, Kind};
-    let mut body = format!(
-        "\"{title}\" did not work out after {} tries, so Theseus stopped building it. \
-         Nothing waits for you.\nWhat went wrong each time:\n",
-        tries.len().max(cap as usize)
-    );
+    let mut body = String::from("What went wrong each time:\n");
     let cuts = crate::scrub::Cuts::live();
     for (i, t) in tries.iter().enumerate() {
         let (why, _) = crate::scrub::safe::head_with(&cuts, &t.why, 300);
         body.push_str(&format!("- try {}: {why}\n", i + 1));
     }
-    body.push_str(&format!(
-        "To let it try again: `{}`",
-        theseus_protocol::rsi::retry_command(item)
-    ));
-    note(
+    let said = note(
         Kind::Fyi,
-        "Theseus stopped trying an item",
-        "its tries ran out",
+        &format!("Theseus gave up on a change of its own: {title}"),
+        &format!(
+            "It did not work out in {} tries. Nothing waits for you.",
+            tries.len().max(cap as usize)
+        ),
         &body,
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[&format!(
+            "to try it again: `{}`",
+            theseus_protocol::rsi::retry_command(item)
+        )],
     )
 }
 

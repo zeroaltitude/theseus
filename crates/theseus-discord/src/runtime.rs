@@ -84,6 +84,7 @@ pub(crate) mod bots;
 mod bound_before;
 pub(crate) mod default_forum;
 mod extensions;
+pub(crate) mod failed_task;
 pub(crate) mod fold;
 pub(crate) mod forum;
 mod guild_thread;

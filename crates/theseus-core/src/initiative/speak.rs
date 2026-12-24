@@ -211,11 +211,11 @@ impl Core {
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D6,
-                        outcome: crate::rule_notice::Outcome::Stopped,
                         limit_usd: self.cfg.initiative.day_usd,
-                        figure_usd: micros_to_usd(today.saturating_add(need)),
+                        spent_usd: micros_to_usd(today),
+                        next_usd: micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
-                        detail: "Initiative speaks from its template for the rest of the day.",
+                        ..crate::rule_notice::Notice::default()
                     },
                 );
                 break;
@@ -311,11 +311,8 @@ impl Core {
 /// persona's; the head says what kind of note it is and what brought it.
 pub fn headed(kind: &str, text: &str) -> String {
     let (title, trigger) = match kind {
-        "morning" => (
-            "Morning note",
-            "what happened in the last day, told once each morning",
-        ),
-        _ => ("A note from Theseus", "said on its own initiative"),
+        "morning" => ("Morning note", "What happened in the last day."),
+        _ => ("A note from Theseus", "You did not ask for this one."),
     };
     crate::owner_note::note(crate::owner_note::Kind::Fyi, title, trigger, text)
 }

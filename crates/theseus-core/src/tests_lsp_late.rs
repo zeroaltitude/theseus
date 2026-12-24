@@ -534,3 +534,29 @@ async fn an_edit_that_breaks_another_file_says_so() {
         "{said}"
     );
 }
+
+/// The answer a turn was held at is a draft: the person's reply is the whole answer the model gives after the note, once; one
+/// that is not held is the reply as it was (issue 162: both were shown).
+#[tokio::test]
+async fn a_held_turn_answers_once() {
+    let mut script = edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n");
+    script.push(Scripted::text("Done, but for two errors that stand."));
+    let r = rig(script, slow(300), quick);
+    let sid = session(&r.core, None);
+    let said = turn(&r.core, &sid, "edit").await;
+    assert_eq!(said.reply(), "Done, but for two errors that stand.");
+    assert!(said.output.contains("Done.\n"), "kept: {}", said.output);
+    let texts: Vec<String> = (r.core.store.session_nodes(&sid).unwrap().iter())
+        .filter_map(|(_, n)| crate::arrangement::text_of(n))
+        .collect();
+    let note = texts.iter().find(|t| t.starts_with("[The harness:"));
+    assert!(note.unwrap().contains("end with your whole answer"));
+
+    let calm = edit("e1", "calm.fake", "low", "high");
+    let r = rig(calm, slow(300), |cfg, w| {
+        quick(cfg, w);
+        std::fs::write(w.join("calm.fake"), "low water\n").unwrap();
+    });
+    let sid = session(&r.core, None);
+    assert_eq!(turn(&r.core, &sid, "edit").await.reply(), "Done.");
+}

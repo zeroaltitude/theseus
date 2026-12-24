@@ -125,6 +125,7 @@ pub async fn retry(conn: &mut Conn, json: bool, a: RetryArgs) -> Result<()> {
         .request(
             method::TASK_RETRY,
             TaskRetryParams {
+                limit_usd: None,
                 execution_id,
                 note: a.note,
                 discord: None,

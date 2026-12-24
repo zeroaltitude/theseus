@@ -268,12 +268,12 @@ impl Core {
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D8,
-                        outcome: crate::rule_notice::Outcome::Stopped,
                         limit_usd,
-                        figure_usd: limit_usd - micros_to_usd(cap)
-                            + micros_to_usd(out.spent.saturating_add(worst)),
+                        spent_usd: limit_usd - micros_to_usd(cap) + micros_to_usd(out.spent),
+                        next_usd: micros_to_usd(worst),
                         scope: &crate::rule_notice::today(),
-                        detail: &format!("{left} sessions wait for tomorrow's sweep."),
+                        more: &waiting(left),
+                        ..crate::rule_notice::Notice::default()
                     },
                 );
                 out.stopped = Some(format!(
@@ -402,4 +402,12 @@ impl Core {
         }
         Ok(plan)
     }
+}
+
+/// How many conversations wait for the next day's read.
+fn waiting(n: u64) -> String {
+    format!(
+        "{} for tomorrow.",
+        crate::narrative::count(n, "conversation waits", "conversations wait")
+    )
 }

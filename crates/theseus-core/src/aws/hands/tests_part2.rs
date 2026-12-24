@@ -516,7 +516,9 @@ async fn the_hours_alert_fires_once_an_hour() {
         .filter_map(|a| crate::outbox::body_of(a)["text"].as_str().map(String::from))
         .collect();
     assert!(
-        notices.iter().any(|n| n.contains("past its $0.01 line")),
+        notices
+            .iter()
+            .any(|n| n.contains("more than the $0.01 you set")),
         "{notices:?}"
     );
     // Another group in the same hour: the meter grows, the alert does not.
@@ -949,7 +951,11 @@ async fn runaway_mode_refuses_at_ten_times_the_hours_line() {
     assert_eq!(row[0]["factor"], 10.0);
     let n = notices(&r.core);
     assert_eq!(
-        n.iter().filter(|t| t.contains("runaway mode")).count(),
+        n.iter()
+            .filter(
+                |t| t.contains("New AWS work is refused: it comes to far more than you set for it")
+            )
+            .count(),
         1,
         "{n:?}"
     );
@@ -959,7 +965,9 @@ async fn runaway_mode_refuses_at_ten_times_the_hours_line() {
     assert_eq!(
         notices(&r.core)
             .iter()
-            .filter(|t| t.contains("runaway mode"))
+            .filter(
+                |t| t.contains("New AWS work is refused: it comes to far more than you set for it")
+            )
             .count(),
         1
     );
@@ -1011,6 +1019,20 @@ async fn ten_times_refuses_and_a_cancel_still_runs() {
     assert!(result_text(&r.core, &res).contains("Not run: AWS runaway mode"));
     assert_eq!(rows(&r.core, "aws.runaway").len(), 1);
     assert!(r.state.invoked().is_empty(), "nothing launched");
+    // Nothing was spent or set aside, and the notice says so: the sum is what the refused group could have cost.
+    let told = notices(&r.core);
+    let told: Vec<_> = told
+        .iter()
+        .filter(|t| t.contains("New AWS work is refused"))
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].contains(
+            "$0.00 is spent or set aside this hour, and what was just asked for could cost up to "
+        ) && told[0].contains("It was not started."),
+        "{}",
+        told[0]
+    );
 
     let r = runaway_rig(group, 9.9, 2);
     let res = turn(&r.core, "run two").await;

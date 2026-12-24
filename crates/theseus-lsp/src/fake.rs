@@ -185,6 +185,8 @@ struct State {
     held: Vec<Value>,
     /// Navigation requests answered "content modified" so far.
     modified: u32,
+    /// How often it rested (`fake/rest`).
+    rests: u64,
     /// Files said to be [`broker::GONE`].
     gone: std::collections::HashSet<String>,
 }
@@ -234,6 +236,7 @@ impl Fake {
                 checking: None,
                 held: Vec::new(),
                 modified: 0,
+                rests: 0,
                 gone: Default::default(),
             }),
             out,
@@ -307,7 +310,10 @@ impl Fake {
             }
             st.seen.requests.push(method.clone());
         }
-        let quick = matches!(method.as_str(), "initialize" | "shutdown" | "fake/seen");
+        let quick = matches!(
+            method.as_str(),
+            "initialize" | "shutdown" | "fake/seen" | "fake/rest"
+        );
         if self.cfg.stall && !quick {
             return Next::Go;
         }
@@ -390,6 +396,22 @@ impl Fake {
                 Ok(Value::Null)
             }
             "fake/seen" => Ok(serde_json::to_value(&self.lock().seen).unwrap_or(Value::Null)),
+            // As its broker would after a rest: it is another server from here on (issue 159).
+            "fake/rest" => {
+                let hello = {
+                    let mut st = self.lock();
+                    st.rests += 1;
+                    let (rests, root) = (st.rests, st.root.clone().unwrap_or_default());
+                    Hello {
+                        rests,
+                        started_at_ms: 1 + rests,
+                        resting_since_ms: Some(1 + rests),
+                        ..self.hello(Attach { root })
+                    }
+                };
+                self.send(jsonrpc::notification(broker::NOW, json!(hello)));
+                Ok(Value::Null)
+            }
             "textDocument/diagnostic" => Ok(self.pull(params)),
             "textDocument/definition" => Ok(at().map_or(Value::Null, |w| json!(self.definitions(&w)))),
             "textDocument/references" => Ok(at().map_or(json!([]), |w| json!(self.occurrences(&w)))),

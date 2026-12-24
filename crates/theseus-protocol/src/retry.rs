@@ -10,7 +10,8 @@
 //!   board's seed. The work view keeps its report and says `dismissed`.
 //! - `task.retry { execution_id, note? }`: a failed task's brief and quoted
 //!   pieces open as a new task under the same parent, carved from what the
-//!   parent has left and never more than the failed one had, with
+//!   parent has left and never more than the failed one had (unless the
+//!   owner gives it more, `limit_usd`), with
 //!   `retry_of` naming the failed one; the failed one is dismissed in the
 //!   same frame.
 
@@ -54,6 +55,11 @@ pub struct TaskRetryParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub note: Option<String>,
+    /// The budget the new task is given, in dollars, where the owner gives it another than the failed one's (issue 163): a
+    /// task whose budget was too small for one call fails the same way again without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub limit_usd: Option<f64>,
     /// Set by the Discord binding, as for `execution.dismiss`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

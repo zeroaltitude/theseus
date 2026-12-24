@@ -1657,6 +1657,7 @@ impl Lane {
             .or_else(|| body["text"].as_str().map(str::to_string));
         // A routine's run speaks as the routine (theseus-j90w2).
         let routine = self.shared.routine_report(body, said.as_deref());
+        let (of_routine, offer) = (routine.is_some(), crate::runtime::failed_task::offer(body));
         if routine.is_some() {
             self.shared.tasks_future_dirty();
         }
@@ -1671,8 +1672,13 @@ impl Lane {
             routine.unwrap_or_else(|| render::report(body, said.as_deref(), guests, place));
         let key = format!("report:{}", body["task"].as_str().unwrap_or(corr));
         let ping = self.pings(policy::of_report(body));
+        let mut post = lone(key, channel, content, ping);
+        // A routine's run is its routine's to run again.
+        if let Some((id, usd)) = offer.filter(|_| !of_routine) {
+            post.buttons = Buttons::FailedTask(id, usd);
+        }
         Ok(Plan {
-            writes: vec![lone(key, channel, content, ping)],
+            writes: vec![post],
             extra: json!({"task": body["task"]}),
         })
     }
@@ -2079,6 +2085,7 @@ impl Lane {
             Buttons::Horizon(wake, answers) => crate::runtime::horizon_buttons(wake, answers),
             Buttons::OntoUndo(write) => crate::runtime::onto_buttons(write),
             Buttons::Told(post) => crate::runtime::told_buttons(post),
+            Buttons::FailedTask(id, usd) => crate::runtime::failed_task::buttons(id, *usd),
             Buttons::PersonaSoul(key) => crate::runtime::persona_soul::buttons(key),
             Buttons::McpSignIn(server) => crate::runtime::mcp_sign_in::buttons(server),
             Buttons::Proposal(p) => crate::runtime::proposal_press::buttons(p),
@@ -2163,6 +2170,7 @@ impl Lane {
             Buttons::Horizon(wake, answers) => Some(crate::runtime::horizon_buttons(wake, answers)),
             Buttons::OntoUndo(write) => Some(crate::runtime::onto_buttons(write)),
             Buttons::Told(post) => Some(crate::runtime::told_buttons(post)),
+            Buttons::FailedTask(id, n) => Some(crate::runtime::failed_task::buttons(id, *n)),
             Buttons::PersonaSoul(key) => Some(crate::runtime::persona_soul::buttons(key)),
             Buttons::McpSignIn(server) => Some(crate::runtime::mcp_sign_in::buttons(server)),
             Buttons::Proposal(p) => Some(crate::runtime::proposal_press::buttons(p)),

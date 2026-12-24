@@ -475,32 +475,43 @@ impl Admission {
             .collect::<Vec<_>>()
             .join(", ");
         let who = if typed {
-            "A typed message".to_string()
+            "Your message".to_string()
         } else {
-            format!("A {} turn", class.as_str())
+            match class {
+                Class::Task => "A task".to_string(),
+                _ => "Something that was due".to_string(),
+            }
         };
         let ends = if typed {
             String::new()
         } else {
             format!(
-                " It ends only if the queue stays still for {} s ({CEILING_FACTOR} windows).",
-                self.stuck
-                    .as_secs()
-                    .saturating_mul(u64::from(CEILING_FACTOR))
+                " It gives up only after {} without a free place.",
+                crate::narrative::duration(
+                    self.stuck.saturating_mul(CEILING_FACTOR).as_millis() as u64
+                )
             )
         };
-        format!(
-            "{who} is waiting for a turn slot, and no turn has been admitted for {} s \
-             ({} of {} slots held, {} waiting). It keeps waiting.{ends} Holding: {}.",
-            self.stuck.as_secs(),
-            s.in_use,
-            self.ceiling,
-            s.waiting(),
-            if holders.is_empty() {
-                "no named turn"
-            } else {
-                &holders
-            },
+        let said = format!(
+            "⏳ {who} is waiting its turn: Theseus is busy with {} and none has ended for {}. It starts when one does.{ends} \
+             To make room, stop something that runs.",
+            crate::narrative::count(u64::from(s.in_use), "other thing", "other things"),
+            crate::narrative::duration(self.stuck.as_millis() as u64),
+        );
+        crate::owner_note::detailed(
+            &said,
+            &[
+                &format!(
+                    "{} of {} slots held, {} waiting",
+                    s.in_use,
+                    self.ceiling,
+                    s.waiting()
+                ),
+                &match holders.is_empty() {
+                    true => "no named turn holds one".to_string(),
+                    false => format!("held by {holders}"),
+                },
+            ],
         )
     }
 

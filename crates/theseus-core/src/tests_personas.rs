@@ -66,7 +66,7 @@ fn migration_round_trip() {
                 .as_str()
                 .map(str::to_string)
         })
-        .filter(|t| t.contains("Personas moved into the ontology"))
+        .filter(|t| t.contains("Theseus now keeps your 5 personas itself"))
         .collect();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(crate::owner_note::is_headed(&notes[0]), "{}", notes[0]);
@@ -295,7 +295,7 @@ async fn an_over_cap_soul_alerts_once() {
                     .as_str()
                     .map(str::to_string)
             })
-            .filter(|t| t.contains("soul is over its cap"))
+            .filter(|t| t.contains("description is too long"))
             .count()
     };
     std::fs::write(&ember, "e".repeat(cap * 3 + 300)).unwrap();

@@ -33,7 +33,7 @@ mod tests {
         let text = super::super::tasks(std::slice::from_ref(&t), 181_000);
         assert!(
             text.contains(&format!(
-                "• `a1b2c3` 🕒 scheduled · starts {} · $0 of $2.50",
+                "• **Draft the notes** · 🕒 scheduled · starts {} · $0 of $2.50",
                 theseus_core::push::hm(at)
             )),
             "{text}"

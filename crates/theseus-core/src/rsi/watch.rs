@@ -737,24 +737,22 @@ pub fn note(b: &Begin, what: &str) -> String {
         .as_deref()
         .map(|x| format!(" of {x}"))
         .unwrap_or_default();
-    let trigger = format!(
-        "Seen while the self {}{on} ran, in {}: the loop's runs are watched (issue 99).",
-        b.kind,
-        b.tree.display()
-    );
-    let body = format!(
-        "{}.\nThe command: {}\nNothing was stopped or put back. If it should not have, the kill switch \
-         stops the loop (`theseus self halt`); every run's reach is in `theseus ledger -k self.run`.",
-        upper(what),
-        cut(&b.command, 300)
-    );
+    let where_ = format!("the self {}{on}, in {}", b.kind, b.tree.display());
     // An FYI: it asks nothing and stops nothing, so it goes where the owner reads what informs
     // him, the announcement place when one is bound (issue 100).
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "A self run reached outside its tree",
-        &trigger,
-        &body,
+        "Theseus, working on itself, touched something outside its own copy",
+        &format!("{}.", upper(what)),
+        "Nothing was stopped or put back. If it should not have, tell Theseus to stop working on itself.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &where_,
+            &format!("the command: {}", cut(&b.command, 300)),
+            "`theseus self halt`, `theseus ledger -k self.run`",
+        ],
     )
 }
 

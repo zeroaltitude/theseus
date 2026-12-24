@@ -190,12 +190,11 @@ impl JudgeService {
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D9,
-                        outcome: crate::rule_notice::Outcome::Stopped,
                         limit_usd,
-                        figure_usd: limit_usd - theseus_kernel::micros_to_usd(left)
-                            + theseus_kernel::micros_to_usd(need),
+                        spent_usd: (limit_usd - theseus_kernel::micros_to_usd(left)).max(0.0),
+                        next_usd: theseus_kernel::micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
-                        detail: "The ontology sweep asks no more questions today.",
+                        ..crate::rule_notice::Notice::default()
                     },
                 );
             }

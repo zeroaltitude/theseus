@@ -8,6 +8,11 @@
 //! the turn has text. So a turn's last words are always its reply, whatever
 //! came after them, and a turn that called nothing has no planning.
 //!
+//! One loop that called nothing is a draft all the same: the answer the
+//! harness held at the turn's end over an edit's errors ([`HELD`], issue
+//! 162). The model is asked for its whole answer again, and that one is the
+//! reply; the person never sees the two.
+//!
 //! Two loops that called a tool keep their words in sight all the same:
 //! - the first words after a person's message that joined the turn while it
 //!   worked: they answer that person;
@@ -38,6 +43,10 @@ pub const NUDGES: [&str; 5] = [
     "harness:reask",
 ];
 
+/// The author of the harness's note that holds a turn at its end and asks for
+/// the whole answer again: the answer before it is a draft.
+pub const HELD: &str = "harness:edit_errors";
+
 /// The authors of a user-role node nobody typed: the harness's lines, a
 /// task's report, a wake's note, an MCP server's.
 const RELAYED: [&str; 4] = ["harness:", "task:", "wake:", "mcp"];
@@ -63,6 +72,8 @@ struct Loop {
     kept: bool,
     /// It answered a harness nudge: its words go to no place.
     quiet: bool,
+    /// The harness held the turn at it, and asked for the answer again.
+    held: bool,
 }
 
 /// The loops of one turn whose words are its planning, in order, from what
@@ -76,6 +87,10 @@ pub fn of_steps<'a>(steps: impl IntoIterator<Item = Step<'a>>) -> Vec<u32> {
             Step::Message { author } => {
                 if NUDGES.contains(&author) {
                     nudged = true;
+                } else if author == HELD {
+                    if let Some(mut l) = loops.last_entry() {
+                        l.get_mut().held = true;
+                    }
                 } else if began && !RELAYED.iter().any(|r| author.starts_with(r)) {
                     owed = true;
                 }
@@ -103,7 +118,8 @@ pub fn of_steps<'a>(steps: impl IntoIterator<Item = Step<'a>>) -> Vec<u32> {
     };
     loops
         .iter()
-        .filter(|(i, l)| **i < last && l.text && l.called && !l.kept && !l.quiet)
+        .filter(|(i, l)| **i < last && l.text && !l.quiet)
+        .filter(|(_, l)| l.held || (l.called && !l.kept))
         .map(|(i, _)| *i)
         .collect()
 }

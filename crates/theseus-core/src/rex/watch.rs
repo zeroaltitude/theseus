@@ -278,19 +278,22 @@ pub fn words(server: &str, say: &Say, named: Option<&Named>, msg: &str) -> Strin
     };
     let pane = match named {
         Some(n) => format!(
-            "the pane \u{201c}{}\u{201d} in session \u{201c}{}\u{201d} ({block})",
+            "the pane \u{201c}{}\u{201d} of \u{201c}{}\u{201d}",
             one_line(&n.pane, 60),
             one_line(&n.session, 60)
         ),
-        None => format!("the pane {block}"),
+        None => "a pane".to_string(),
     };
-    let mut line = format!("Rex ({server}): {pane} {what}");
+    let mut line = format!("{pane} in Rex {what}.");
+    if let Some(first) = line.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
     if matches!(say, Say::Blocked { .. }) {
         line.push_str(
-            ". rex_read shows its screen; rex_type or rex_key answers it, on your press.",
+            " Answer it there, or tell Theseus what to answer: it asks you before it types.",
         );
     }
-    line
+    crate::owner_note::detailed(&line, &[&format!("server {server}, pane {block}")])
 }
 
 impl crate::rpc::Core {

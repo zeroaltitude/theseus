@@ -105,6 +105,8 @@ pub enum Buttons {
     OntoUndo(String),
     /// A note of an act done unasked (issue 57): Undo, for this post.
     Told(String),
+    /// A failed task's report (issue 163): Try again, with these dollars (0: what it had), and Let it go, for this execution.
+    FailedTask(String, u64),
     /// A new persona's card (theseus-utfnl): Write its soul and Decline, for this persona.
     PersonaSoul(String),
     /// An MCP server's sign-in card (issue 59): Sign in and Sign out, for this server.
@@ -1104,22 +1106,21 @@ pub fn settled_note(content: &str, dm: Option<&str>) -> String {
 /// is `backoff` or `park`, and `turns` the failed turns in a row. A post
 /// written before theseus-ljr has neither.
 pub fn failed(class: &str, error: &str, then: Option<&str>, turns: u64) -> String {
-    let head = format!("⚠️ **Turn failed** ({class}): {}", clip(error, 600));
+    let head = format!("⚠️ **Turn failed**: {}", clip(error, 600));
+    let small = |s: &str| format!("{head}\n-# {class}\n-# {s}");
     match then {
         // Posted by no notice since theseus-36re, but a post written before.
         Some("backoff") if class == "stopping" => {
-            format!("{head}\n-# Not sent as the daemon stopped: its next start retries it.")
+            small("Not sent as the daemon stopped: its next start retries it.")
         }
-        Some("backoff") => format!(
-            "{head}\n-# Retrying with backoff while it lasts. No more notices for it: the reply \
-             comes when the provider answers."
+        Some("backoff") => small(
+            "Retrying with backoff while it lasts. No more notices for it: the reply comes when the provider answers.",
         ),
-        Some("park") if turns > 1 => format!(
-            "{head}\n-# Failed {turns} times in a row, so nothing retries it now: your next \
-             message does."
-        ),
-        Some("park") => format!("{head}\n-# Nothing retries it now: your next message does."),
-        _ => head,
+        Some("park") if turns > 1 => small(&format!(
+            "Failed {turns} times in a row, so nothing retries it now: your next message does."
+        )),
+        Some("park") => small("Nothing retries it now: your next message does."),
+        _ => format!("{head}\n-# {class}"),
     }
 }
 
@@ -1154,11 +1155,11 @@ pub fn tasks(tasks: &[theseus_protocol::TaskInfo], now_ms: u64) -> String {
             pieces.push_str(&format!(" · 🔍 `{}`", c.checked_short));
         }
         lines.push(format!(
-            "• `{}` {state}{asks}{pieces} · {} of {} · {age} · {}",
-            t.short,
+            "• **{}** · {state}{asks}{pieces} · {} of {} · {age} · `…{}`",
+            clip(t.title.as_deref().unwrap_or("untitled"), 80),
             dollars(t.spent_usd),
             dollars(t.limit_usd),
-            clip(t.title.as_deref().unwrap_or("untitled"), 80)
+            t.short,
         ));
     }
     if tasks.len() > 10 {
@@ -1175,15 +1176,17 @@ pub fn tasks(tasks: &[theseus_protocol::TaskInfo], now_ms: u64) -> String {
 /// title, how it ended, its last message (clipped to fit), and what it spent.
 pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64>) -> String {
     let short = body["short"].as_str().unwrap_or("?");
-    let title = body["title"]
-        .as_str()
-        .map(|t| format!(" · {}", clip(t, 80)))
-        .unwrap_or_default();
+    let title = clip(body["title"].as_str().unwrap_or("A task"), 80);
     let reason = body["reason"].as_str().unwrap_or("");
+    let (reason, class) = match body["outcome"].as_str() {
+        Some("complete" | "cancelled") => (reason, None),
+        _ => theseus_core::owner_note::plain_why(reason),
+    };
+    let class = class.map(|c| format!("{c} · ")).unwrap_or_default();
     let head = match body["outcome"].as_str() {
-        Some("complete") => format!("📋 **Task `{short}` finished**{title}"),
+        Some("complete") => format!("📋 **{title}** is done"),
         Some("cancelled") => format!(
-            "⏹️ **Task `{short}` stopped**{title}: {}",
+            "⏹️ **{title}** was stopped: {}",
             clip(
                 if reason.is_empty() {
                     "cancelled"
@@ -1194,7 +1197,7 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
             )
         ),
         _ => format!(
-            "⚠️ **Task `{short}` failed**{title}: {}",
+            "⚠️ **{title}** did not finish: {}",
             clip(
                 if reason.is_empty() {
                     "its turn failed"
@@ -1239,7 +1242,7 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
         _ => String::new(),
     };
     let facts = format!(
-        "-# {ran_on}{turns} turn{} · {} of {} · {took}{guest}",
+        "-# {class}{ran_on}{turns} turn{} · {} of {} · {took}{guest} · `…{short}`",
         if turns == 1 { "" } else { "s" },
         dollars(body["spent_usd"].as_f64().unwrap_or(0.0)),
         dollars(body["limit_usd"].as_f64().unwrap_or(0.0)),
@@ -1256,15 +1259,16 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
 
 /// The line after a restart onto the vault's changed config note (theseus-2fo).
 pub fn restarted(at_unix_ms: u64, tables: &[String]) -> String {
-    let title = format!(
-        "Restarted <t:{}:T> onto the vault's config note",
-        at_unix_ms / 1000
+    let said = theseus_core::owner_note::note(
+        theseus_core::owner_note::Kind::Fyi,
+        &format!(
+            "Theseus restarted at <t:{}:T> to take your new settings",
+            at_unix_ms / 1000
+        ),
+        "They had changed in your vault since it last started.",
+        "",
     );
-    let why = format!(
-        "the note had changed since my local copy: {}",
-        tables.join(", ")
-    );
-    theseus_core::owner_note::note(theseus_core::owner_note::Kind::Fyi, &title, &why, "")
+    theseus_core::owner_note::detailed(&said, &[&format!("changed: {}", tables.join(", "))])
 }
 
 /// A glide's post (38b): another session's words, in parts under Discord's

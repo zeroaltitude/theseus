@@ -59,6 +59,10 @@ const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How often an idle server is looked at, at most: a quarter of the time after which it rests.
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 
+/// How long a server that answered `shutdown` has to end by itself. It has then done what it wanted done; what is left is giving
+/// its memory back piece by piece, which takes rust-analyzer longer the more it holds, and which the system does at once.
+const LEAVE_WITHIN: Duration = Duration::from_secs(1);
+
 /// Starts the language server again, once it has rested.
 pub type Again = Box<dyn FnMut() -> Result<Server> + Send>;
 
@@ -218,13 +222,15 @@ impl Life {
         (life, to_server, server.pid)
     }
 
-    /// Its end, once it was asked to stop and nothing more will be sent to it: within `grace`, else it is killed. What others
-    /// say meanwhile is kept in `later`; its own last words are read, so its last writes do not block it.
+    /// Its end, once it was asked to stop (`asked`: its `shutdown`'s id) and nothing more will be sent to it: within `grace`, and
+    /// within [`LEAVE_WITHIN`] of its answer to that, else it is killed. What others say meanwhile is `mid`'s; its own last words
+    /// are read, so its last writes do not block it.
     async fn end(
         self,
+        asked: i64,
         grace: Duration,
         heard: &mut mpsc::Receiver<Heard>,
-        later: &mut VecDeque<Heard>,
+        mid: &mut impl FnMut(Heard),
     ) {
         let Self {
             n,
@@ -232,22 +238,38 @@ impl Life {
             writing,
             mut reading,
         } = self;
-        let ended = async {
-            let _ = writing.await;
-            loop {
-                tokio::select! {
-                    _ = &mut reading => return,
-                    h = heard.recv() => match h {
-                        Some(Heard::Server(m, _) | Heard::ServerEnded(m, _)) if m == n => {}
-                        Some(h) => later.push_back(h),
-                        None => return,
+        let start = tokio::time::Instant::now();
+        let last = start + grace;
+        let mut answered = false;
+        let mut by = last;
+        let ended = loop {
+            tokio::select! {
+                _ = &mut reading => break true,
+                () = tokio::time::sleep_until(by) => break false,
+                h = heard.recv() => match h {
+                    Some(Heard::Server(m, v)) if m == n => {
+                        if v["id"] == json!(asked) && v.get("method").is_none() {
+                            answered = true;
+                            by = last.min(tokio::time::Instant::now() + LEAVE_WITHIN);
+                        }
                     }
+                    Some(Heard::ServerEnded(m, _)) if m == n => {}
+                    Some(h) => mid(h),
+                    None => break true,
                 }
             }
         };
-        match tokio::time::timeout(grace, ended).await {
-            Ok(()) => kill.0 = None,
-            Err(_) => eprintln!("theseus-lspd: the server had not ended in its grace: killed"),
+        writing.abort();
+        match (ended, answered) {
+            (true, _) => kill.0 = None,
+            (false, true) => eprintln!(
+                "theseus-lspd: the server said it was done and had not ended {} s later: killed",
+                LEAVE_WITHIN.as_secs()
+            ),
+            (false, false) => eprintln!(
+                "theseus-lspd: the server did not answer its shutdown in {} s: killed",
+                start.elapsed().as_secs()
+            ),
         }
     }
 }
@@ -268,12 +290,12 @@ async fn serve_in(
         names,
         tx: tx.clone(),
     };
-    let mut later = VecDeque::new();
     let mut state = State::new(cfg.clone(), pid, to_server).seated(seat.view, seat.packages);
+    let mut clients = Clients::new(tx.clone());
     tokio::pin!(stop);
     let end = async {
         tokio::select! {
-            r = handshake(&cfg, &mut state, 0, &mut heard, &mut later) => r?,
+            r = handshake(&cfg, &mut state, 0, &mut heard, &mut clients) => r?,
             () = &mut stop => return Ok(()),
         }
         let socket = Socket::open(&cfg.socket)?;
@@ -286,7 +308,9 @@ async fn serve_in(
         );
         let _watch = watch::start(&cfg, state.viewed().as_deref(), state.folders(), tx.clone());
         tokio::select! {
-            r = serving(&cfg, &socket, &mut state, &mut heard, &mut lives) => r,
+            r = serving(&cfg, &mut state, &mut heard, &mut lives, &mut clients) => r,
+            // Beside the loop, not in it: a connection is taken while the server is started again too.
+            () = accepting(&socket, &tx) => Ok(()),
             () = &mut stop => Ok(()),
         }
     }
@@ -295,12 +319,91 @@ async fn serve_in(
     if let Some(conn) = state.attached() {
         state.gone(conn);
     }
-    state.stop();
+    let asked = state.stop();
     drop(state);
     if let Some(life) = lives.now.take() {
-        life.end(cfg.stop_grace, &mut heard, &mut later).await;
+        life.end(asked, cfg.stop_grace, &mut heard, &mut |_| {})
+            .await;
     }
     end
+}
+
+/// The connections: the one attached, and what was said while the server was started again.
+struct Clients {
+    tx: mpsc::Sender<Heard>,
+    conns: u64,
+    /// The attached client's reader and writer, ended when the broker lets the client go.
+    attached: Option<(u64, JoinHandle<()>, JoinHandle<()>)>,
+    /// What waits for the new server, in its order.
+    later: VecDeque<Heard>,
+}
+
+impl Clients {
+    fn new(tx: mpsc::Sender<Heard>) -> Self {
+        Self {
+            tx,
+            conns: 0,
+            attached: None,
+            later: VecDeque::new(),
+        }
+    }
+
+    /// A new connection and its first message.
+    fn door(&mut self, state: &mut State, stream: UnixStream, first: Value) {
+        self.conns += 1;
+        let conn = self.conns;
+        let (r, w) = stream.into_split();
+        let (out, rx, waiting) = Out::new();
+        let write = tokio::spawn(write_out(w, rx, waiting));
+        match state.first(conn, first, out) {
+            After::Keep => {
+                let read = tokio::spawn(read_client(r, conn, self.tx.clone()));
+                self.attached = Some((conn, read, write));
+            }
+            After::Close => let_go(write),
+        }
+    }
+
+    /// A client the state let go of (its `exit`, its end, a full queue): its connection ends too, and what still waits for it.
+    fn look(&mut self, state: &State) {
+        let gone = |c: &mut (u64, JoinHandle<()>, JoinHandle<()>)| state.attached() != Some(c.0);
+        if let Some((_, read, write)) = self.attached.take_if(gone) {
+            read.abort();
+            let_go(write);
+        }
+    }
+
+    /// What is said while the server is started again. A question for the server waits for the new one. What the broker answers
+    /// itself is answered now: how it is, and a new client, which takes the place of one that has gone. The new server is the
+    /// old one's program with the old one's settings, so what that one said it can do holds for it.
+    fn meanwhile(&mut self, state: &mut State, h: Heard) {
+        match h {
+            Heard::Door(stream, first) => self.door(state, stream, first),
+            Heard::ClientGone(conn) => {
+                state.gone(conn);
+                self.look(state);
+            }
+            Heard::Client(conn, v) if state::asks_status(&v) => {
+                state.client_says(conn, v);
+            }
+            h => self.later.push_back(h),
+        }
+    }
+}
+
+/// Each new connection, for its first message. It never ends.
+async fn accepting(socket: &Socket, tx: &mpsc::Sender<Heard>) {
+    loop {
+        match socket.listener.accept().await {
+            Ok((s, _)) => {
+                tokio::spawn(door(s, tx.clone()));
+            }
+            Err(e) => {
+                eprintln!("theseus-lspd: accepting a connection: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    }
 }
 
 /// The broker's server now, and what the next one is started with.
@@ -313,33 +416,84 @@ struct Lives {
 
 impl Lives {
     /// End the server and start it again (issue 159). The old one is gone before the new one starts: the two together would
-    /// pass the unit's memory limit. What the client or a new connection says meanwhile waits in `later`.
+    /// pass the unit's memory limit. What a client says meanwhile is [`Clients::meanwhile`]'s; its questions wait until the new
+    /// server has read the project, or its answers would be a part of it.
     async fn rest(
         &mut self,
         cfg: &Config,
         state: &mut State,
         heard: &mut mpsc::Receiver<Heard>,
-        later: &mut VecDeque<Heard>,
+        clients: &mut Clients,
     ) -> Result<()> {
         let (Some(old), Some(again)) = (self.now.take(), &mut self.again) else {
             bail!("there is no way to start the server again");
         };
+        let start = tokio::time::Instant::now();
         let n = old.n + 1;
-        state.stop();
+        let asked = state.stop();
         // Nothing more goes to it: its writer ends when what is queued is written.
-        state.unplug();
-        old.end(cfg.stop_grace, heard, later).await;
+        state.resting();
+        let mut mid = |h| clients.meanwhile(state, h);
+        old.end(asked, cfg.stop_grace, heard, &mut mid).await;
+        let ended = start.elapsed();
         let (life, out, pid) = Life::begin(n, again()?, self.names.clone(), &self.tx);
         self.now = Some(life);
         state.rested(out, pid);
-        handshake(cfg, state, n, heard, later).await?;
+        handshake(cfg, state, n, heard, clients).await?;
         state.reopened();
+        loaded(cfg, state, n, heard, clients).await?;
+        if !state.is_ready() {
+            state.not_read(format!(
+                "the server was started again and has not read the project after {} s: ask again later",
+                load_within(cfg).as_secs()
+            ));
+        }
+        eprintln!(
+            "theseus-lspd: {}: the old server gone after {:.1} s, the new one {} after {:.1} s",
+            cfg.name,
+            ended.as_secs_f64(),
+            if state.is_ready() {
+                "ready"
+            } else {
+                "still loading"
+            },
+            start.elapsed().as_secs_f64(),
+        );
         Ok(())
     }
 
     fn n(&self) -> u64 {
         self.now.as_ref().map_or(0, |l| l.n)
     }
+}
+
+/// How long what was asked during a rest is held for the new server to read its project: longer than anyone waits for an answer.
+fn load_within(cfg: &Config) -> Duration {
+    cfg.start_timeout * 5
+}
+
+/// Until server `n` has read its project, or [`load_within`] has gone by.
+async fn loaded(
+    cfg: &Config,
+    state: &mut State,
+    n: u64,
+    heard: &mut mpsc::Receiver<Heard>,
+    clients: &mut Clients,
+) -> Result<()> {
+    let by = tokio::time::Instant::now() + load_within(cfg);
+    while !state.is_ready() {
+        match tokio::time::timeout_at(by, heard.recv()).await {
+            Err(_) => break,
+            Ok(None) => bail!("the server's output is gone"),
+            Ok(Some(Heard::Server(m, v))) if m == n => state.server_says(v),
+            Ok(Some(Heard::ServerEnded(m, why))) if m == n => {
+                bail!("the language server ended: {why}")
+            }
+            Ok(Some(Heard::Server(..) | Heard::ServerEnded(..))) => {}
+            Ok(Some(h)) => clients.meanwhile(state, h),
+        }
+    }
+    Ok(())
 }
 
 /// What the machine has available, in MiB, as `/proc/meminfo` says it.
@@ -359,7 +513,7 @@ async fn handshake(
     state: &mut State,
     n: u64,
     heard: &mut mpsc::Receiver<Heard>,
-    later: &mut VecDeque<Heard>,
+    clients: &mut Clients,
 ) -> Result<()> {
     state.initialize();
     let answered = async {
@@ -377,7 +531,7 @@ async fn handshake(
                 }
                 Some(Heard::Server(..) | Heard::ServerEnded(..)) => {}
                 // A client, or a new connection, while the server is started again: after it.
-                Some(h) => later.push_back(h),
+                Some(h) => clients.meanwhile(state, h),
                 None => bail!("the server's output is gone"),
             }
         }
@@ -397,13 +551,11 @@ async fn handshake(
 /// The loop once the socket is open. It never waits on a peer: everything it sends is queued.
 async fn serving(
     cfg: &Config,
-    socket: &Socket,
     state: &mut State,
     heard: &mut mpsc::Receiver<Heard>,
     lives: &mut Lives,
+    clients: &mut Clients,
 ) -> Result<()> {
-    let tx = lives.tx.clone();
-    let mut later: VecDeque<Heard> = VecDeque::new();
     // Looked at only where the file has it rest: nothing here runs on a timer otherwise.
     let rest = cfg.rest.clone().filter(|_| lives.again.is_some());
     let every = rest.as_ref().map_or(LOOK_EVERY, |r| {
@@ -411,29 +563,16 @@ async fn serving(
     });
     let mut look = tokio::time::interval(every);
     look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut conns = 0u64;
-    // The attached client's reader and writer, ended when the broker lets the client go.
-    let mut attached: Option<(u64, JoinHandle<()>, JoinHandle<()>)> = None;
     loop {
         // What waited while the server was started again comes first, in its order.
-        let waited = later.pop_front();
+        let waited = clients.later.pop_front();
         let h = tokio::select! {
             biased;
             () = std::future::ready(()), if waited.is_some() => waited.context("checked above")?,
             h = heard.recv() => h.context("the server's output is gone")?,
             _ = look.tick(), if rest.is_some() => {
                 if let Some(r) = &rest {
-                    idle(cfg, r, state, heard, &mut later, lives).await?;
-                }
-                continue;
-            }
-            s = socket.listener.accept() => {
-                match s {
-                    Ok((s, _)) => { tokio::spawn(door(s, tx.clone())); }
-                    Err(e) => {
-                        eprintln!("theseus-lspd: accepting a connection: {e}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
+                    idle(cfg, r, state, heard, lives, clients).await?;
                 }
                 continue;
             }
@@ -445,19 +584,7 @@ async fn serving(
             }
             Heard::Server(..) | Heard::ServerEnded(..) => {}
             Heard::Files(changes) => state.files_changed(&changes),
-            Heard::Door(stream, first) => {
-                conns += 1;
-                let (r, w) = stream.into_split();
-                let (out, rx, waiting) = Out::new();
-                let write = tokio::spawn(write_out(w, rx, waiting));
-                match state.first(conns, first, out) {
-                    After::Keep => {
-                        let read = tokio::spawn(read_client(r, conns, tx.clone()));
-                        attached = Some((conns, read, write));
-                    }
-                    After::Close => let_go(write),
-                }
-            }
+            Heard::Door(stream, first) => clients.door(state, stream, first),
             Heard::Client(conn, v) => {
                 if state.client_says(conn, v) == After::Close {
                     state.gone(conn);
@@ -465,12 +592,7 @@ async fn serving(
             }
             Heard::ClientGone(conn) => state.gone(conn),
         }
-        // A client the state let go of (its `exit`, its end, a full queue): its connection ends too, and what still
-        // waits for it.
-        if let Some((_, read, write)) = attached.take_if(|(c, _, _)| state.attached() != Some(*c)) {
-            read.abort();
-            let_go(write);
-        }
+        clients.look(state);
         if state.server_stuck() {
             bail!(
                 "the language server reads nothing: {} MB wait for it",
@@ -486,8 +608,8 @@ async fn idle(
     rest: &config::Rest,
     state: &mut State,
     heard: &mut mpsc::Receiver<Heard>,
-    later: &mut VecDeque<Heard>,
     lives: &mut Lives,
+    clients: &mut Clients,
 ) -> Result<()> {
     let held = state.hello().memory_kib.unwrap_or(0) / 1024;
     let free = available_mib(&rest.meminfo);
@@ -501,7 +623,7 @@ async fn idle(
                 rest.idle_secs,
                 free.map_or_else(|| "?".into(), |f| f.to_string()),
             );
-            lives.rest(cfg, state, heard, later).await?;
+            lives.rest(cfg, state, heard, clients).await?;
         }
         state::Look::Warm => {
             eprintln!(

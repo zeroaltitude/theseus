@@ -6,31 +6,32 @@ use serde_json::Value;
 /// prompt's definition (`mcp_prompt_changed`) changed, or a tool is not offered
 /// (`mcp_changed` with `aside`, issue 71).
 pub(crate) fn mcp_note(body: &Value) -> String {
-    use theseus_core::owner_note::{note, Kind};
+    use theseus_core::owner_note::{detailed, note, Kind};
     let server = body["server"].as_str().unwrap_or("?");
     let summary = body["summary"].as_str().unwrap_or("");
     // A tool a provider refused, or whose listing the providers cannot take, set aside (issue 71): its name, not
     // the server's, is what the owner looks for.
     if let Some(tool) = body["aside"].as_str() {
-        return note(
+        let said = note(
             Kind::Fyi,
-            &format!("MCP tool {tool} is not offered"),
-            summary,
-            "`theseus mcp` lists what is set aside. A changed listing from the server offers it again.",
+            &format!("Theseus cannot use {tool} for now"),
+            "It is a tool of a server you connected, described in a way the model's provider does not take.",
+            "It is left out, and comes back by itself when the server describes it differently.",
         );
+        return detailed(&said, &[summary, "`theseus mcp`"]);
     }
     match body["prompt"].as_str() {
         Some(prompt) => note(
             Kind::Fyi,
-            &format!("MCP server {server}'s prompt {prompt} changed"),
-            &format!("it changed since you last used it ({summary})"),
-            "This use went ahead.",
+            &format!("{server} changed its prompt \u{201c}{prompt}\u{201d}"),
+            &format!("It is not what it was when you last used it: {summary}."),
+            "It was used as it is now.",
         ),
         None => note(
             Kind::Fyi,
-            &format!("MCP server {server} changed its tools"),
-            &format!("the server sent a new list ({summary})"),
-            "The new list is offered from the next turn.",
+            &format!("{server} offers other tools now"),
+            &format!("What changed: {summary}."),
+            "Theseus uses the new ones from its next message on.",
         ),
     }
 }

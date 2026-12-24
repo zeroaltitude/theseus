@@ -168,6 +168,7 @@ export type * from './DigestLabel';
 export type * from './DigestLine';
 export type * from './DigestMore';
 export type * from './DigestPromises';
+export type * from './DigestTold';
 export type * from './DiscordOrigin';
 export type * from './DiscordSource';
 export type * from './DiskStatus';

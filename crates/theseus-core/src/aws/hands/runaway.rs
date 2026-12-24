@@ -61,6 +61,9 @@ pub struct Runaway {
     /// The figure that reached it: reserved and spent in the period, with
     /// the refused action's own reservation when one brought it there.
     pub micros: u64,
+    /// How much of `micros` is the refused action's, which was never spent or set aside; 0 when a look found the figure there.
+    #[serde(default)]
+    pub asked_micros: u64,
     /// The line itself (`hourly_alert_usd`, or `daily_budget_usd`).
     pub line_micros: u64,
     pub factor: f64,
@@ -122,31 +125,43 @@ fn turns(r: &Runaway) -> String {
 
 /// Entering, as the notice and the narrative say it.
 pub(crate) fn entered(r: &Runaway) -> String {
-    crate::owner_note::note(
+    let usd = |m| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
+        "New AWS work is refused: it comes to far more than you set for it",
+        &match r.asked_micros {
+            0 => format!(
+                "{} is spent or set aside {}, and {} times the {} you set is the most.",
+                usd(r.micros),
+                period(r),
+                r.factor,
+                usd(r.line_micros),
+            ),
+            asked => format!(
+                "{} is spent or set aside {}, and what was just asked for could cost up to {} more: {} times the {} you set is the \
+                 most. It was not started.",
+                usd(r.micros.saturating_sub(asked)),
+                period(r),
+                usd(asked),
+                r.factor,
+                usd(r.line_micros),
+            ),
+        },
         &format!(
-            "AWS runaway mode on account {}: new AWS actions are refused",
-            r.account
-        ),
-        &format!(
-            "{} reserved and spent {}, {} × its {} line ({})",
-            crate::narrative::dollars(r.micros),
-            period(r),
-            r.factor,
-            crate::narrative::dollars(r.line_micros),
-            match r.line {
-                Line::Hour => "hourly_alert_usd",
-                Line::Day => "daily_budget_usd",
-            },
-        ),
-        &format!(
-            "New AWS actions that reserve are refused until {}; running hands finish, and cancels, \
-             lists and status reads still run. To change it, raise {} under [aws.accounts.{}] and \
-             restart.",
+            "It opens again by itself at {}. What runs there finishes, and you can still list and cancel it.",
             turns(r),
-            keys(r),
-            r.account,
         ),
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("account {}", r.account),
+            &format!(
+                "raise `{}` under `[aws.accounts.{}]` and restart to change it",
+                keys(r),
+                r.account
+            ),
+        ],
     )
 }
 
@@ -256,6 +271,7 @@ fn reached(
                 account: account.id.clone(),
                 line,
                 micros,
+                asked_micros: reserve,
                 line_micros,
                 factor,
                 since_ms,

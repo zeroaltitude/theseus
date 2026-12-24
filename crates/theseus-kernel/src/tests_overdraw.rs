@@ -156,6 +156,7 @@ fn a_big_carve_does_not_stop_the_parents_own_calls_and_the_hard_multiple_reads_t
         (parent.budget.limit_micros, 1_000_000, 150_000),
         "the figures of the session above it: {stop}"
     );
+    assert_eq!(stop.of, parent.id, "and whose limit it was, by its id");
 }
 
 fn hard_stopped(r: anyhow::Result<Action>) -> Option<crate::overdraw::HardStop> {
@@ -192,6 +193,7 @@ fn a_notifying_limit_stops_at_its_hard_multiple() {
     assert_eq!(
         stop,
         crate::overdraw::HardStop {
+            of: e.id.clone(),
             multiple: 10,
             limit: 1_000_000,
             spent: 8_500_000,

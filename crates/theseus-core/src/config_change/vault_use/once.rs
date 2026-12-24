@@ -405,19 +405,24 @@ pub(super) async fn run(
         value,
     );
     let short = crate::narrative::short(tc.session_id);
-    let note = crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "A key from the vault, for one run",
         &format!(
-            "In conversation {short}, Theseus made the vault item \"{}\" (field \"{}\", in the \
-             vault \"{}\") ready for one run of {program}, as {variable}.",
-            checked.item, checked.field, checked.vault
+            "Theseus made \"{}\" from your vault ready for one run of {program}",
+            checked.item
         ),
-        "The grant ends with that run or with the turn, and nothing was written to the settings. \
-         Theseus remembers which items it has used this way, by name only, and reads them again at \
-         each start so that it keeps masking their current values (a value an item held before it \
-         was changed in the vault is not known to it); the next use reads the vault again. To stop \
-         it being used at all, take the item out of what Theseus's vault account can see.",
+        "It ends with that run, or with this turn if it does not run. Nothing was written to the settings.",
+        "To stop it being used at all, take it out of what Theseus's vault account can see.",
+    );
+    let note = crate::owner_note::detailed(
+        &said,
+        &[
+            &format!(
+                "field \"{}\" in the vault \"{}\", given as {variable}",
+                checked.field, checked.vault
+            ),
+            &format!("conversation {short}"),
+        ],
     );
     crate::config_change::hold::tell_owner(tc, &note, USE);
     Ok((

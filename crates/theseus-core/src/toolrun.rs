@@ -63,7 +63,7 @@ mod job_path;
 pub mod jobcap;
 pub mod jobs_tools;
 mod kept;
-mod key_told;
+pub(crate) mod key_told;
 mod late;
 pub mod login_env;
 mod mcp_floor;

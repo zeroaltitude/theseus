@@ -83,8 +83,8 @@ pub(crate) fn label_notice(l: &Label, mode: InjectionMode) -> String {
              programs and sends are refused until you clear it."
         ),
         (Flag::Injection, InjectionMode::Notify) => format!(
-            "⚑ **injection** — {what} tried to steer me. Nothing is refused here \
-             (`[content_based_security] injection = \"notify\"`); you can clear the flag."
+            "⚑ **injection** — {what} tried to steer me. Nothing is refused here; you can clear the flag.\n-# Details: \
+             `[content_based_security] injection = \"notify\"`"
         ),
         (Flag::Secret, _) => format!("⚑ **secret** — {what} showed the value of a credential."),
         (Flag::Confidential, _) => {

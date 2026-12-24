@@ -132,14 +132,11 @@ pub(super) fn main_merged(b: &Brought, at_ms: u64) -> TaskEvidence {
 
 /// The owner's note for a branch that no longer merged and went back to its builder.
 pub(crate) fn moved_card(branch: &str, item: &str, why: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Self branch {branch} no longer merged with main"),
-        &format!("its join found a conflict ({item})"),
-        &format!(
-            "{why}. The change is back with its builder, with main merged into its working copy \
-             to resolve what clashes; it is checked again after that, and this is not counted as \
-             a failed try. Nothing waits for you."
-        ),
-    )
+        &format!("Theseus is reworking its change {}", crate::owner_note::change_called(branch)),
+        "Something else changed the same place meanwhile. It fits the two together and has them checked again.",
+        "Nothing waits for you.",
+    );
+    crate::owner_note::detailed(&said, &[why, &format!("branch {branch}, item {item}")])
 }

@@ -6,14 +6,17 @@
 //! One harness node of fixed words, file names and counts: the server's own words are not in it, since they come from the
 //! code and may say anything; they stand on the turn's next result, as they would have. One wait a turn, whatever it finds,
 //! and a stop ends it. Never in a shared place, or while a job of the turn runs (`may_continue`).
+//!
+//! **The person sees one answer.** The one the turn was held at is a draft: the note asks for the whole answer again, and that
+//! one takes its place on every surface, by the rule of what a turn wrote on its way (`theseus_protocol::planning`).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use super::*;
 
-/// The note's author on its node.
-pub const EDIT_ERRORS_AUTHOR: &str = "harness:edit_errors";
+/// The note's author on its node: the answer before it is a draft, and folded away (`theseus_protocol::planning`).
+pub const EDIT_ERRORS_AUTHOR: &str = theseus_protocol::planning::HELD;
 
 /// How long the wait goes on between two looks for a stop.
 const LOOK_EVERY: Duration = Duration::from_millis(200);
@@ -45,34 +48,58 @@ fn text(errors: &[(PathBuf, usize)]) -> String {
     format!(
         "[The harness: the language server's report on your last edits came after them, and this turn would end here: {}{more}. \
          Its words stand with your next tool result; lsp_diagnostics with a path lists a file's. Repair them, or say in \
-         your answer that they stand. {}]",
+         your answer that they stand. Your last message is put aside as a draft: end with your whole answer, as it is true \
+         then, not with what changed in it. {}]",
         named.join(", "),
         crate::content::not_for_the_person!(),
     )
 }
 
 impl TurnRunner {
-    /// After a loop the Advancer ended: true when the turn goes on once more, told of errors its edits made.
-    pub(super) async fn edit_errors(&self, t: &mut Turn<'_>) -> Result<bool> {
-        if t.stop_reason != "no_tool_calls" || t.edit_errors_told {
-            return Ok(false);
-        }
-        let Some(board) = &self.tools.lsp else {
-            return Ok(false);
+    /// How long a turn that would end now may wait for its edits' reports: none when it was held once, has none unsaid, or may
+    /// not go on.
+    fn end_wait(&self, t: &Turn<'_>) -> Result<Option<Duration>> {
+        let Some(board) = self.tools.lsp.as_ref().filter(|_| !t.edit_errors_told) else {
+            return Ok(None);
         };
         let sid = t.tc.session_id;
         // A server's first answer after a change of what it holds takes up to a quarter of a minute on a large workspace.
         let wait =
             Duration::from_millis(board.end_wait_ms.load(std::sync::atomic::Ordering::SeqCst));
         if wait.is_zero() || !board.unsaid(sid) || !self.may_continue(t)? {
-            return Ok(false);
+            return Ok(None);
         }
         // Never past the turn's own deadline: its last words are said by then, and there is no loop left to be told in.
-        let left_of_turn = || crate::turn::clock_step::left_in_force(sid);
-        let wait = left_of_turn().map_or(wait, |l| wait.min(l.saturating_sub(LAST_LOOP)));
-        if wait.is_zero() {
+        let left = crate::turn::clock_step::left_in_force(sid);
+        let wait = left.map_or(wait, |l| wait.min(l.saturating_sub(LAST_LOOP)));
+        Ok((!wait.is_zero()).then_some(wait))
+    }
+
+    /// Whether this answer, which calls nothing, may be held for its edits' reports: a surface that prints for good (a
+    /// terminal) then waits for the turn's end to print it as the reply.
+    pub(super) async fn may_hold(&self, t: &Turn<'_>, resp: &ModelResponse) -> Result<bool> {
+        let (true, Some(_), Some(board)) = (
+            resp.tool_uses().is_empty() && !resp.text.trim().is_empty(),
+            self.end_wait(t)?,
+            &self.tools.lsp,
+        ) else {
+            return Ok(false);
+        };
+        let sid = t.tc.session_id;
+        let known = board.errors_unsaid(sid, Duration::ZERO).await;
+        Ok(!known.is_empty() || board.awaited(sid))
+    }
+
+    /// After a loop the Advancer ended: true when the turn goes on once more, told of errors its edits made.
+    pub(super) async fn edit_errors(&self, t: &mut Turn<'_>) -> Result<bool> {
+        if t.stop_reason != "no_tool_calls" {
             return Ok(false);
         }
+        let (Some(wait), Some(board)) = (self.end_wait(t)?, &self.tools.lsp) else {
+            return Ok(false);
+        };
+        let sid = t.tc.session_id;
+        let left_of_turn = || crate::turn::clock_step::left_in_force(sid);
         // One wait a turn, whatever it finds.
         t.edit_errors_told = true;
         let until = tokio::time::Instant::now() + wait;

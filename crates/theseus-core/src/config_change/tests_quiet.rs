@@ -92,7 +92,7 @@ fn notes(r: &Rig) -> Vec<String> {
                 .as_str()
                 .map(str::to_string)
         })
-        .filter(|t| t.starts_with("ℹ️ FYI · Outside text did not hold a call"))
+        .filter(|t| t.starts_with("ℹ️ FYI · Outside text did not hold up"))
         .collect()
 }
 
@@ -226,7 +226,11 @@ async fn at_the_default_each_tool_runs_unasked_and_the_owner_is_told_once() {
         );
         let told = notes(&r);
         assert_eq!(told.len(), 1, "{tool}: one note for the span: {told:?}");
-        assert!(told[0].contains("flagged"), "{}", told[0]);
+        assert!(
+            told[0].contains("text that looked like it was trying to steer it"),
+            "{}",
+            told[0]
+        );
 
         let r = at(OutsideMode::default());
         r.answers_plain("hello");
@@ -328,11 +332,12 @@ fn the_note_names_safe_sources_and_the_conversation_by_its_id() {
         hold::call_words("look.theseus"),
     );
     assert!(crate::owner_note::is_headed(&n), "{n}");
-    assert!(n.contains("In conversation …abcdef"), "{n}");
+    assert!(n.contains("conversation …abcdef"), "{n}");
     assert!(!n.contains("PRIVATE"), "{n}");
     assert!(!n.contains("Trip planning"), "{n}");
     assert!(
-        n.contains("It added no hold to a look at what Theseus runs as; the call's other rules still apply."),
+        n.contains("Outside text did not hold up a look at what Theseus runs as")
+            && n.contains("Its other checks still apply"),
         "{n}"
     );
     assert!(!n.contains(" ran") && !n.contains("went on"), "{n}");
@@ -349,7 +354,7 @@ fn the_note_names_safe_sources_and_the_conversation_by_its_id() {
         "{f}"
     );
     assert!(
-        f.contains("flagged") && f.contains("until the flag is cleared"),
+        f.contains("trying to steer it") && f.contains("until the flag is cleared"),
         "{f}"
     );
 }
@@ -630,7 +635,7 @@ async fn a_flag_raised_between_the_check_and_the_removal_stays() {
                 .as_str()
                 .map(str::to_string)
         })
-        .filter(|t| t.starts_with("ℹ️ FYI · Approve and clear left a newer flag"))
+        .filter(|t| t.starts_with("ℹ️ FYI · Approved, but the conversation is still flagged"))
         .collect();
     assert_eq!(told.len(), 1, "{told:?}");
 }
