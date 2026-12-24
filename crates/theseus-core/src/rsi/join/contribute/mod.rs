@@ -749,9 +749,10 @@ impl Run<'_> {
     }
 
     async fn use_card(&self, c: &Change, protected: &str) -> Card {
-        let helper = match self.core.root_install_applies().await {
-            true => " The administrator's helper asks once more before it installs.",
-            false => "",
+        let asks = self.core.cfg.self_improve.install.asks();
+        let helper = match (self.core.root_install_applies().await, asks) {
+            (true, true) => " The administrator's helper asks once more before it installs.",
+            _ => " Nothing asks again before it restarts.",
         };
         let touches = match protected.is_empty() {
             true => String::new(),
@@ -1005,21 +1006,28 @@ impl Core {
             }
         }
         for s in sessions {
-            // The loop's own sessions hold the change itself: what they say is what is sent.
-            let rec = self
-                .store
-                .get_session::<crate::session::SessionRecord>(&s)?;
-            let of_the_loop = (rec.and_then(|r| r.execution_id)).is_some_and(|x| {
-                crate::task_graph::principal_of(&self.kernel, &x) == crate::rsi::SELF_PRINCIPAL
-            });
-            if of_the_loop {
-                continue;
-            }
-            for (_, n) in self.store.session_nodes_once(&s)? {
-                k.words.extend(self.said_in(&n)?);
-            }
+            k.words.extend(self.persons_words_in(&s)?);
         }
         Ok(k)
+    }
+
+    /// What was said in the conversation `s` that is a person's own. The loop's own conversations hold the change itself,
+    /// so of one of them only what somebody sent into it counts; a fork of one carries its principal, and is its maker's.
+    fn persons_words_in(&self, s: &str) -> Result<Vec<String>> {
+        let rec = (self.store).get_session::<crate::session::SessionRecord>(s)?;
+        let of_the_loop = rec.is_some_and(|r| {
+            r.forked_from.is_none()
+                && (r.execution_id).is_some_and(|x| {
+                    crate::task_graph::principal_of(&self.kernel, &x) == crate::rsi::SELF_PRINCIPAL
+                })
+        });
+        let mut words = vec![];
+        for (_, n) in self.store.session_nodes_once(s)? {
+            if !of_the_loop || crate::exchange::mark(&self.store, &n.id)?.is_some() {
+                words.extend(self.said_in(&n)?);
+            }
+        }
+        Ok(words)
     }
 
     /// Whether the administrator's helper has its card out for `commit`: the card itself, not what was written of it, since

@@ -14,6 +14,7 @@ use super::hand::hand_words;
 use super::{exec_program, is_commit, rooted, short, Presence, ACK, CONFIRM_WITHIN_SECS, LIB_DIR};
 use crate::config::self_improve::SelfInstall;
 use crate::config_change::proof_seam;
+use crate::fact::rsi_install::Way;
 use crate::ledger::LedgerRow;
 use crate::rpc::Core;
 use crate::rsi::join::{blocking, install};
@@ -278,7 +279,8 @@ impl Core {
         let old = Path::new(&go.old_program)
             .parent()
             .map_or_else(String::new, |d| d.display().to_string());
-        let question = question_text(go, &old);
+        let way = self.built_way(&go.merge)?;
+        let question = question_text(go, way, &old);
         let proposal = Proposal {
             tool: ACK.into(),
             args: json!({
@@ -330,11 +332,25 @@ impl Core {
 }
 
 /// The card's words, for someone who is not an expert: what is installed, where, and the way back.
-pub(super) fn question_text(go: &Go, old_dir: &str) -> String {
+pub(super) fn question_text(go: &Go, way: Way, old_dir: &str) -> String {
     let c8 = short(&go.merge);
+    let (ask, is) = match way {
+        Way::Main => (
+            "Install the change Theseus joined",
+            "already joined to main",
+        ),
+        Way::Here => (
+            "Install the fix Theseus built for itself",
+            "in no shared main: it is this Theseus's own",
+        ),
+        Way::Without => (
+            "Install the build with a fix taken out",
+            "in no shared main: it is this Theseus's own",
+        ),
+    };
     format!(
-        "Install the change Theseus joined: {what}, {c8}?\n\
-         It is already joined to main. Theseus will put its programs in {LIB_DIR}/{c8} with the administrator's \
+        "{ask}: {what}, {c8}?\n\
+         It is {is}. Theseus will put its programs in {LIB_DIR}/{c8} with the administrator's \
          helper, point the service at them, and restart. A turn that is running when it restarts is cut. If the new \
          build is not answering within {mins} minutes, Theseus goes back to the build before ({old_dir}) and tells \
          you. This needs your second proof.",

@@ -28,9 +28,21 @@ pub struct SelfContributed {
 }
 
 impl SelfContributed {
+    /// Whether its build is the one without it.
+    fn takes_out(&self) -> bool {
+        self.built["without"].is_string()
+    }
+
     fn what(&self) -> String {
         let at = |m: &str| m[..m.len().min(12)].to_string();
         match (&self.merge, &self.pull, &self.fork) {
+            (Some(m), _, _) if self.takes_out() => {
+                format!(
+                    "self branch {} taken out of the build, now {}",
+                    self.branch,
+                    at(m)
+                )
+            }
             (Some(m), _, _) => format!("self branch {} built in here, as {}", self.branch, at(m)),
             (None, Some(url), _) => format!("self branch {} proposed: {url}", self.branch),
             (None, None, Some(b)) => {
@@ -52,7 +64,7 @@ impl Fact for SelfContributed {
         json!({"item": self.item, "branch": self.branch, "head": self.head, "merge": self.merge,
                "pull": self.pull, "fork": self.fork, "done": self.done, "cost_usd": self.cost_usd,
                "gate": self.built["gate"], "what": self.what(), "why": self.why, "numbers": numbers,
-               "undo": self.merge.as_ref().map(|m| format!("theseus self revert {m}"))})
+               "undo": self.merge.as_ref().filter(|_| !self.takes_out()).map(|m| format!("theseus self revert {m}"))})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {

@@ -552,6 +552,17 @@ async fn used_here_is_the_root_with_every_change_in_use() {
             .await
             .unwrap();
     assert_eq!(back.revert, main, "the root's main alone");
+    // It runs, and is said as what it is: nothing new, and nothing to take back.
+    assert_eq!(p.runs_the_build(), main);
+    let row = p.r.rows("self.contributed").last().unwrap().clone();
+    assert!(row["undo"].is_null() && row["what"].as_str().unwrap().contains("taken out"));
+    p.told();
+    let said = p.r.posts().last().unwrap().clone();
+    assert!(said.contains("Theseus runs without"), "{said}");
+    assert!(
+        !said.contains("revert") && !said.contains("in use here"),
+        "{said}"
+    );
 }
 
 /// A build that nothing took is made again, twice at most, and then said.
@@ -987,6 +998,51 @@ async fn a_report_that_was_cut_is_not_sent_twice() {
         p.told()
     );
     assert!(p.book().reports[0].step.settled());
+}
+
+/// The loop's own conversations hold the change, so their words are what is sent; what somebody wrote into one is not, nor is
+/// anything in a fork the owner made of one, which carries the loop's principal all the same.
+#[tokio::test]
+async fn a_word_written_into_the_loops_conversation_is_the_persons_own() {
+    let p = port(|_| {}).await;
+    let core = &p.r.core;
+    let selfs = theseus_kernel::Authority {
+        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        ..Default::default()
+    };
+    let opened = core.open_session_as(Default::default(), selfs, None);
+    let s = opened.unwrap().session_id;
+    let says = |text: &str| crate::node::Node::user(&s, None, "somebody", text);
+    let (brief, his) = (says("the loop's brief"), says("the lamp my aunt sold"));
+    let mut records = vec![brief.record().unwrap(), his.record().unwrap()];
+    let mark = crate::exchange::OwnerMark {
+        node: his.id.clone(),
+        ..crate::view_gate::test_mark(&core.runner, &s, true)
+    };
+    records.push(crate::exchange::mark_record(&mark).unwrap());
+    core.store.append(&records).unwrap();
+    assert_eq!(
+        core.persons_words_in(&s).unwrap(),
+        ["the lamp my aunt sold"]
+    );
+    core.store
+        .with_session(&s, |mut rec| {
+            rec.forked_from = Some(Box::new(theseus_protocol::ForkOrigin {
+                session: "ses_builder".into(),
+                node: "nod_x".into(),
+                position: 1,
+                compilation: None,
+                at_ms: 1,
+            }));
+            let r = theseus_store::NewRecord::json(theseus_store::kinds::SESSION, Some(&s), &rec)?;
+            core.store.append(&[r]).map(|_| ())
+        })
+        .unwrap();
+    assert_eq!(
+        core.persons_words_in(&s).unwrap().len(),
+        2,
+        "a fork is its maker's"
+    );
 }
 
 /// What came with a message is the person's own as much as the message: its text is in what a change is held against.

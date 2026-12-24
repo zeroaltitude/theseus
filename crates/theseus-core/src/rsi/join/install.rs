@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use super::git;
 use super::layout::{self, Layout};
 use super::verify;
-use crate::fact::rsi_install::SelfInstallVerified;
+use crate::fact::rsi_install::{SelfInstallVerified, Way};
 use crate::fact::rsi_join::SelfInstalled;
 use crate::rpc::Core;
 use crate::rsi::launch::Job;
@@ -438,9 +438,32 @@ impl Core {
     }
 }
 
+/// The notice of a build that a fix was taken out of (issue 160): it is no change of its own, so it has no review, no cost
+/// and no way back.
+fn taken_out(branch: &str, merge: &str) -> String {
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Fyi,
+        &format!(
+            "Theseus runs without {}",
+            crate::owner_note::change_called(branch)
+        ),
+        "You asked for it to be taken out",
+        "What runs now was built without it, tested and installed.",
+    );
+    let build = format!(
+        "branch {branch} is out of {}",
+        &merge[..merge.len().min(12)]
+    );
+    crate::owner_note::detailed(&said, &[&build])
+}
+
 /// The notice: what changed, why, the numbers, the cost, and the revert.
 pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("?").to_string();
+    let way = Way::of(j);
+    if way == Way::Without {
+        return taken_out(&s(j, "branch"), merge);
+    }
     let reviewed = review.map_or_else(
         || "no review row found".to_string(),
         |r| {
@@ -473,9 +496,9 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
                 "tested (no review of it was found)"
             },
             // A line in use (issue 160) is this Theseus's own.
-            match j.get("done") {
-                Some(_) => "in use here",
-                None => "running",
+            match way {
+                Way::Main => "running",
+                _ => "in use here",
             },
             crate::owner_note::money(build_usd + review_usd)
         ),

@@ -10,6 +10,7 @@ use theseus_protocol::rsi::SelfMode;
 use super::answer::{restart_script, Go};
 use super::*;
 use crate::config::self_improve::SelfInstall;
+use crate::fact::rsi_install::Way;
 use crate::rsi::join::tests::{git, rig_with, Rig, PROVED, SONNET};
 use crate::rsi::join::{install, rows_of};
 
@@ -1027,7 +1028,7 @@ fn the_card_says_what_where_and_the_way_back() {
         approved_by: String::new(),
         via: String::new(),
     };
-    let q = offer::question_text(&go, "/usr/local/lib/theseus/aaaaaaaa");
+    let q = offer::question_text(&go, Way::Main, "/usr/local/lib/theseus/aaaaaaaa");
     assert!(
         q.starts_with(
             "Install the change Theseus joined: make the sails trim themselves, 01234567?"

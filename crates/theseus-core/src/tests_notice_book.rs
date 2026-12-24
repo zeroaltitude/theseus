@@ -121,11 +121,20 @@ fn own_work() -> Vec<(&'static str, String)> {
         ),
         (
             "done, not installed",
-            verify::not_installed_notice(b, "tsk_1", "4a1c9e0b77aa55", &not),
+            verify::not_installed_notice(
+                (b, "tsk_1", crate::fact::rsi_install::Way::Main),
+                "4a1c9e0b77aa55",
+                &not,
+            ),
         ),
         (
             "came back on another build",
-            verify::mismatch_notice(b, "4a1c9e0b77aa55", Some("99aa00bb11")),
+            verify::mismatch_notice(
+                b,
+                crate::fact::rsi_install::Way::Main,
+                "4a1c9e0b77aa55",
+                Some("99aa00bb11"),
+            ),
         ),
         (
             "done, not installed: the helper",
