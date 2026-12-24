@@ -35,9 +35,18 @@ pub struct ReadArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WaitArgs {
-    pub job: String,
+    #[serde(default)]
+    pub job: Option<String>,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
+}
+
+impl WaitArgs {
+    /// The job the call names; none for no `job` or a blank one, which
+    /// waits for the session's one running job.
+    pub fn named(&self) -> Option<&str> {
+        self.job.as_deref().map(str::trim).filter(|j| !j.is_empty())
+    }
 }
 
 #[derive(Deserialize)]
@@ -133,12 +142,12 @@ impl Tool for JobWait {
         "Wait for a background job to end and get its result, as proc_run gives a run that ends \
          in time; or, if it is still running when the wait ends, say so. It waits up to \
          timeout_secs (default: proc_run's own wait), and returns early when the job ends or a \
-         message arrives."
+         message arrives. With no job, it waits for this session's one running job."
     }
     fn input_schema(&self) -> Value {
-        json!({"type": "object", "required": ["job"], "additionalProperties": false,
+        json!({"type": "object", "additionalProperties": false,
         "properties": {
-            "job": {"type": "string", "description": "the job's id, as proc_run gave it (j1)"},
+            "job": {"type": "string", "description": "the job's id, as proc_run gave it (j1); omit it when only one job runs"},
             "timeout_secs": {"type": "integer", "minimum": 1}
         }})
     }
@@ -155,12 +164,15 @@ impl Tool for JobWait {
     fn deadline(&self) -> Option<std::time::Duration> {
         Some(std::time::Duration::from_secs(WAIT_SECS_MAX + 30))
     }
+    /// A `timeout_secs` of 0 is no error: the core holds every wait to at
+    /// least a second, as it cuts one that asks too long.
     fn plan(&self, input: &Value, ctx: &ToolCtx) -> Result<Plan, String> {
         let a: WaitArgs = parse(input)?;
-        if a.timeout_secs == Some(0) {
-            return Err("timeout_secs must be at least 1".into());
-        }
-        Ok(a_read(format!("wait for job {}", named(&a.job)?), ctx))
+        let summary = match a.named() {
+            Some(j) => format!("wait for job {j}"),
+            None => "wait for the running job".into(),
+        };
+        Ok(a_read(summary, ctx))
     }
     fn run_async(&self, _: &Value, _: &ToolCtx) -> AsyncRun {
         through_the_core()
@@ -236,10 +248,11 @@ mod tests {
         );
         assert!(read.plan(&json!({"job": "j1", "lines": 0}), &c).is_err());
         assert!(read.plan(&json!({"job": "j1", "lines": 401}), &c).is_err());
-        assert!(wait.plan(&json!({}), &c).is_err(), "a wait names its job");
-        assert!(wait
-            .plan(&json!({"job": "j1", "timeout_secs": 0}), &c)
-            .is_err());
+        for unnamed in [json!({}), json!({"job": " "}), json!({"timeout_secs": 0})] {
+            let p = wait.plan(&unnamed, &c).unwrap();
+            assert_eq!(p.summary, "wait for the running job", "{unnamed}");
+        }
+        assert!(wait.plan(&json!({"lines": 5}), &c).is_err());
         assert!(stop.plan(&json!({"job": " "}), &c).is_err());
         let p = stop.plan(&json!({"job": "j2"}), &c).unwrap();
         assert_eq!(p.summary, "stop job j2");

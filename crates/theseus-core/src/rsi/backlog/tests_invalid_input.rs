@@ -38,3 +38,15 @@ fn input_the_tool_rejected_still_files() {
     // A word that merely starts like a gate's is not the gate's.
     assert!(of_row(7, &row("undone input")).is_some());
 }
+
+/// The item's evidence says what was wrong with the input, not only that
+/// something was.
+#[test]
+fn the_note_says_what_was_wrong() {
+    let reason = "validation: invalid input: missing field `argv`";
+    let o = of_row(7, &row(reason)).unwrap();
+    assert_eq!(
+        o.note,
+        "proc.run: validation: invalid input: missing field `argv`"
+    );
+}
