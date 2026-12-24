@@ -12,6 +12,7 @@ use theseus_protocol::plan::{
     PlanChange, PlanEnds, PlanPatch, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
+use theseus_protocol::stage::{HIS, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::{method, DiscordOrigin, TaskListParams, TaskListResult};
 use twilight_model::application::command::CommandOption;
@@ -76,7 +77,7 @@ pub(super) fn options() -> Vec<CommandOption> {
             .build(),
         SubCommandGroupBuilder::new(
             "task",
-            format!("Your tasks: add, done, {}, reopen, edit, move", DROP.state),
+            "Your tasks: add, do, mine, done, pause, resume, reopen, edit, move",
         )
         .subcommands([
             SubCommandBuilder::new(
@@ -92,7 +93,18 @@ pub(super) fn options() -> Vec<CommandOption> {
                 .autocomplete(true),
             )
             .option(date())
-            .option(text("why", "What it is for")),
+            .option(text("why", "What it is for"))
+            .option(
+                text("whose", "Whose it is to do; left out, you are asked")
+                    .choices([("mine", HIS), ("Theseus's", THESEUS)]),
+            ),
+            SubCommandBuilder::new("do", "Have Theseus do a task; it shows the budget first")
+                .option(task())
+                .option(text("budget", "Its budget in dollars, for all its tries")),
+            SubCommandBuilder::new("mine", "You do a task yourself").option(task()),
+            SubCommandBuilder::new("pause", "Hold a task, with whatever works on it")
+                .option(task()),
+            SubCommandBuilder::new("resume", "Let a paused task go on").option(task()),
             SubCommandBuilder::new("done", "A task is done").option(task()),
             SubCommandBuilder::new("wont-do", format!("A task {}", DROP.past))
                 .option(task())
@@ -160,6 +172,14 @@ pub(crate) fn told(body: &Value) -> (String, String, crate::render::Buttons) {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Press {
     Act(PlanAct),
+    /// "Have Theseus do it", of the task as it was shown, with the budget its button says.
+    Start {
+        id: String,
+        version: u64,
+        cents: u32,
+    },
+    /// Nothing: what was asked is put away.
+    Leave,
     /// The menu of `/project inbox`: what was chosen is dropped.
     Menu,
 }
@@ -169,6 +189,15 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
     Some(Press::Act(match what {
         "undo" => PlanAct::Undo { id: rest.into() },
         "drop" => return Some(Press::Menu),
+        "leave" => return Some(Press::Leave),
+        "start" => {
+            let mut p = rest.splitn(3, ':');
+            return Some(Press::Start {
+                cents: p.next()?.parse().ok()?,
+                version: p.next()?.parse().ok()?,
+                id: p.next()?.into(),
+            });
+        }
         "close" => {
             let mut p = rest.splitn(4, ':');
             let (how, open, seen, id) = (p.next()?, p.next()?, p.next()?, p.next()?);
@@ -189,6 +218,29 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
         }
         _ => return None,
     }))
+}
+
+/// `/project task do`: what the run is told, what it may cost, and the button that says both.
+fn start_card(t: &TaskRecord, brief: &str, usd: f64) -> (String, Vec<Component>) {
+    let cents = (usd * 100.0).round().max(1.0) as u32;
+    let budget = format!("${}.{:02}", cents / 100, cents % 100);
+    let told = clip(brief, 1500).replace('`', "\'");
+    let text = format!(
+        "**{}**\n{} With a budget of {budget}, for all its tries; what spends, sends, publishes or deletes asks you \
+         first, as always. It is told:\n```\n{told}\n```",
+        clip(&t.title, 200),
+        "Theseus does it.",
+    );
+    let start = format!("{PREFIX}start:{cents}:{}:{}", t.version, t.id);
+    let buttons = row(vec![
+        button(start, &format!("Start, {budget}"), ButtonStyle::Primary),
+        button(
+            format!("{PREFIX}leave:it"),
+            "Leave it",
+            ButtonStyle::Secondary,
+        ),
+    ]);
+    (text, buttons)
 }
 
 /// The buttons a close is answered with: where its open tasks go is in the button, so the list and the press are one.
@@ -246,7 +298,13 @@ fn inbox(plans: &Plans, news: &[PlanChange]) -> (String, Vec<Component>) {
         n => format!("**Inbox** · {n} · tasks that are in no project yet"),
     };
     for t in open.iter().take(SHOWN) {
-        let due = (t.due_at_ms).map_or(String::new(), |d| format!(" · due <t:{}:d>", d / 1000));
+        // How it stands, whole; its date where that says nothing of it.
+        let stands = plans.stages.get(&t.id);
+        let due = match (stands, t.due_at_ms) {
+            (Some(s), _) => format!(" · {}", clip(&s.line, 120)),
+            (None, Some(d)) => format!(" · due <t:{}:d>", d / 1000),
+            (None, None) => String::new(),
+        };
         out.push_str(&format!(
             "\n• {}{} (`{}`) · <t:{}:R>{due}",
             clip(&t.title, 80),
@@ -533,6 +591,23 @@ impl Shared {
                 waits_for: vec![],
                 owner: get("whose"),
             },
+            "task do" => {
+                let budget = get("budget").map(|b| b.trim_start_matches('$').parse::<f64>());
+                let (text, buttons) = match budget {
+                    Some(Err(_)) => ("❌ The budget is a number of dollars: 2.50".into(), vec![]),
+                    b => {
+                        let b = b.and_then(Result::ok);
+                        self.plan_start_shown(&get("task").unwrap_or_default(), b)
+                            .await
+                            .unwrap_or_else(|e| (refused(&e), vec![]))
+                    }
+                };
+                self.plan_say(i, text, buttons, false).await;
+                return true;
+            }
+            "task mine" => PlanAct::Mine { ids: ids("task") },
+            "task pause" => PlanAct::Pause { ids: ids("task") },
+            "task resume" => PlanAct::Resume { ids: ids("task") },
             "task done" => PlanAct::Done {
                 ids: ids("task"),
                 note: None,
@@ -550,6 +625,31 @@ impl Shared {
         let (text, undo) = self.plan_do(PlanActParams::of(act), who, discord).await;
         self.plan_say(i, text, undo, false).await;
         true
+    }
+
+    /// What "Have Theseus do it" would come to for the task `name`: nothing starts by asking.
+    async fn plan_start_shown(
+        &self,
+        name: &str,
+        usd: Option<f64>,
+    ) -> Result<(String, Vec<Component>), CallError> {
+        let mut look = PlanActParams::of(PlanAct::Start {
+            ids: vec![name.to_string()],
+            budget_usd: None,
+            say: None,
+        });
+        look.look = true;
+        let r: PlanActResult = self.rpc.call(method::PROJECT_ACT, look).await?;
+        let usd = match usd {
+            Some(u) => Some(u),
+            None => self.plans().await?.start_usd,
+        };
+        let t = r.changed.first().cloned().unwrap_or_default();
+        Ok(start_card(
+            &t,
+            &r.brief.unwrap_or_default(),
+            usd.unwrap_or(1.0),
+        ))
     }
 
     /// One act as the presser: what is said of it, and its Undo.
@@ -587,6 +687,20 @@ impl Shared {
         }
         let p = match (press, &i.data) {
             (Press::Act(a), _) => PlanActParams::of(a),
+            (Press::Leave, _) => {
+                return self
+                    .plan_say(i, "Left as it is.".into(), vec![], true)
+                    .await
+            }
+            (Press::Start { id, version, cents }, _) => {
+                let mut p = PlanActParams::of(PlanAct::Start {
+                    ids: vec![id.clone()],
+                    budget_usd: Some(f64::from(cents) / 100.0),
+                    say: None,
+                });
+                p.versions = [(id, version)].into();
+                p
+            }
             (Press::Menu, Some(InteractionData::MessageComponent(c))) => dropped(&c.values),
             _ => return,
         };

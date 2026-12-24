@@ -21,4 +21,8 @@ undo?: string,
 /**
  * For a close: what it ends, or ended.
  */
-ends?: PlanEnds, };
+ends?: PlanEnds, 
+/**
+ * For a start that is only looked at (`look`): what the run will be told, whole.
+ */
+brief?: string, };

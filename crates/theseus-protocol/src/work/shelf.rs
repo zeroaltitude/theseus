@@ -82,8 +82,10 @@ impl Shelf {
     pub fn says(self) -> &'static str {
         match self {
             Shelf::NeedsYou => "it asks you something, or failed",
-            Shelf::InFlight => "it runs, or waits on its own work",
-            Shelf::Open => "no run works on it yet",
+            Shelf::InFlight => {
+                "it runs, waits on its own work, or starts as soon as a place is free"
+            }
+            Shelf::Open => "yours to do",
             Shelf::Scheduled => "it has a time",
             Shelf::Paused => "held, or blocked",
             Shelf::Conversation => "yours, with something in the last days",

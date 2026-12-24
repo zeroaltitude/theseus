@@ -7,7 +7,11 @@ import type { ProjectEnd } from "./ProjectEnd";
 /**
  * One act. A task or a project is named by its id or the end of it, and a project by its title too.
  */
-export type PlanAct = { "do": "new", title: string, objective?: string, acceptance?: Array<string>, due?: string, milestones?: Array<MilestoneSpec>, } | { "do": "add", to: string, title: string, objective?: string, acceptance?: Array<string>, due?: string, milestone?: boolean, waits_for?: Array<string>, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
+export type PlanAct = { "do": "new", title: string, objective?: string, acceptance?: Array<string>, due?: string, milestones?: Array<MilestoneSpec>, } | { "do": "add", to: string, title: string, objective?: string, acceptance?: Array<string>, due?: string, milestone?: boolean, waits_for?: Array<string>, 
+/**
+ * Whose it is to do: `owner` or `theseus`; left out, he is asked.
+ */
+owner?: string, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
 /**
  * What shows it, in a line.
  */
@@ -15,7 +19,15 @@ note?: string, } | { "do": "drop", ids: Array<string>,
 /**
  * With whatever is open under them now. Without it an open part refuses the act and is named.
  */
-with_parts?: boolean, } | { "do": "reopen", ids: Array<string>, } | { "do": "move", ids: Array<string>, 
+with_parts?: boolean, } | { "do": "reopen", ids: Array<string>, } | { "do": "mine", ids: Array<string>, } | { "do": "start", ids: Array<string>, 
+/**
+ * The budget of each, in dollars; none is what a run of it gets.
+ */
+budget_usd?: number, 
+/**
+ * A line of his to go with it: the answer to what it needed.
+ */
+say?: string, } | { "do": "pause", ids: Array<string>, } | { "do": "resume", ids: Array<string>, } | { "do": "move", ids: Array<string>, 
 /**
  * A project, a milestone, a task, or `inbox`.
  */

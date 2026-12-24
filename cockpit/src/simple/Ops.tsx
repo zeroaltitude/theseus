@@ -258,19 +258,19 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
-            <Planned key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
+            <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}
           </>}
         </div></Col>
         {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
-          <Detail item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
+          <Detail stages={tl?.stages} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
         </Col>
-        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
+        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
         {second && <Col id="beside" name="Kept beside it">
-          <Detail {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
+          <Detail stages={tl?.stages} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
         </Col>}
       </Columns>
       {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
@@ -353,8 +353,8 @@ function Rows({ empty, short, all: whole = false, children }: { empty: string; /
 /** Begun, and left: who had it last and since when nobody is on it, where the daemon lists it as open (issue 164). */
 const begun = (r: OpsRow) => (r.record && r.shelf === 'open' ? leftBy(r.record) : null)
 
-/** What is planned and has not started: the steps that come next, what is on the clock, and what is held. */
-function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; pausedPanels: readonly ReactNode[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
+/** What waits: what is his to do, what is on the clock, and what is blocked or held. */
+function Planned({ stages, all, next, scheduled, paused, pausedPanels, rows, now, sel, onPick, n }: { stages: TaskListResult['stages']; /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; pausedPanels: readonly ReactNode[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
   const [open, setOpen] = useState(all)
   const steps = open ? next : next.slice(0, SHORT)
   const by = useMemo(() => new Map(rows.flatMap((r) => (r.record ? [[r.record.id, r.record] as const] : []))), [rows])
@@ -370,14 +370,14 @@ function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, o
   return (
     <div id="ops-planned" className="shrink-0 scroll-mt-2">
       <Panel help="simple.ops.planned" icon={<ListTodo size={14} />} bodyClassName="p-1.5"
-        title={counted('Planned', n)}>
-        {n === 0 && <div className="px-3 py-4 text-[12.5px] text-ink-faint">Nothing is planned beyond what is running.</div>}
-        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">Next <span className="op-hint">{SHELF_SAYS.open}</span></div>}
-        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={begun(r) ? LEFT : undefined} />} title={r.title} sub={after(r)} />)}
+        title={counted('Waiting', n)}>
+        {n === 0 && <div className="px-3 py-4 text-[12.5px] text-ink-faint">Nothing waits beyond what is running.</div>}
+        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">{SHELF_NAME.open} <span className="op-hint">{SHELF_SAYS.open}</span></div>}
+        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={stages?.[r.record?.id ?? '']?.line ?? (begun(r) ? LEFT : undefined)} />} title={r.title} sub={after(r)} />)}
         {next.length > SHORT && <button type="button" onClick={() => setOpen(!open)} className="w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-live hover:underline">{open ? 'Show fewer' : `Show all ${next.length} tasks`}</button>}
         {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">{SHELF_SAYS.scheduled}</span></div>}
         {scheduled.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
-        {paused.length + pausedPanels.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">{SHELF_SAYS.paused}</span></div>}
+        {paused.length + pausedPanels.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">{SHELF_NAME.paused} <span className="op-hint">{SHELF_SAYS.paused}</span></div>}
         {pausedPanels}
         {paused.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
       </Panel>
@@ -422,8 +422,8 @@ function ItemRow({ i, kind, now, current, onPick }: { i: QueueItem; /** the kind
 }
 
 /** The selected piece of work, whole: an ask with its answers, or a session to talk to and its details. */
-function Detail({ item, row, session, rows, records, confirms, now, tab, onTab, note, onNote, onMenu, onPick, onBack, onKeep, onClose, onHere, marked }: {
-  item?: QueueItem; row?: OpsRow; session?: SessionInfo; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number
+function Detail({ stages, item, row, session, rows, records, confirms, now, tab, onTab, note, onNote, onMenu, onPick, onBack, onKeep, onClose, onHere, marked }: {
+  stages: TaskListResult['stages']; item?: QueueItem; row?: OpsRow; session?: SessionInfo; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number
   tab: PaneTab; /** absent where its details stand beside it, and there is nothing to choose */ onTab?: (t: PaneTab) => void; /** the words of its own ask's note */ note: string | null; onNote: (n: { key: string; text: string } | null) => void
   /** the pointer or the focus came into it: the keys are its own now */ onHere?: () => void; /** of two open things, the one the keys act on */ marked?: boolean
   onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onBack?: () => void
@@ -462,7 +462,7 @@ function Detail({ item, row, session, rows, records, confirms, now, tab, onTab, 
       )}
       {row && shown === 'details' && (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <Details row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={onPick} onTalk={() => onTab?.('talk')} />
+          <Details stages={stages} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={onPick} onTalk={() => onTab?.('talk')} />
         </div>
       )}
       {item && !sid && <div className="p-3 text-[12.5px] text-ink-faint">It belongs to no session: answering it is all there is to do.</div>}
@@ -472,6 +472,6 @@ function Detail({ item, row, session, rows, records, confirms, now, tab, onTab, 
 }
 
 /** A row's facts, its controls and its record: the Operations page's own inspector. */
-function Details({ row, rows, records, confirms, now, onMenu, onPick, onTalk, beside }: { row: OpsRow; /** its conversation stands beside this, so it is not drawn a second time */ beside?: boolean; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number; onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onTalk: () => void }) {
-  return <Inspector sel={{ kind: 'row', row }} confirms={confirms} past={null} now={now} cx={{ records, rows, onMenu, onParent: (id) => onPick(id), onJoin: onTalk, joined: beside ? row.sessionId ?? null : null }} />
+function Details({ stages, row, rows, records, confirms, now, onMenu, onPick, onTalk, beside }: { stages: TaskListResult['stages']; row: OpsRow; /** its conversation stands beside this, so it is not drawn a second time */ beside?: boolean; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number; onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onTalk: () => void }) {
+  return <Inspector sel={{ kind: 'row', row }} confirms={confirms} past={null} now={now} cx={{ records, stages, rows, onMenu, onParent: (id) => onPick(id), onJoin: onTalk, joined: beside ? row.sessionId ?? null : null }} />
 }

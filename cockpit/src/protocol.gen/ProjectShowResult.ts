@@ -2,12 +2,17 @@
 import type { ProjectInfo } from "./ProjectInfo";
 import type { ProjectTask } from "./ProjectTask";
 import type { TaskRecord } from "./TaskRecord";
+import type { TaskStage } from "./TaskStage";
 
 export type ProjectShowResult = { project: ProjectInfo, 
 /**
  * The project and everything under it, depth first.
  */
 records: Array<TaskRecord>, 
+/**
+ * How each of its tasks stands, by id (`stage`).
+ */
+stages?: { [key in string]: TaskStage }, 
 /**
  * The tasks involved in it, those still going first and then the newest first, at most
  * `PROJECT_TASKS_LISTED`; a closed project keeps its list.

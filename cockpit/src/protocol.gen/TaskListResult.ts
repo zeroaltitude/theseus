@@ -3,6 +3,7 @@ import type { Shelf } from "./Shelf";
 import type { TaskDetail } from "./TaskDetail";
 import type { TaskInfo } from "./TaskInfo";
 import type { TaskRecord } from "./TaskRecord";
+import type { TaskStage } from "./TaskStage";
 
 export type TaskListResult = { tasks: Array<TaskInfo>, 
 /**
@@ -25,4 +26,12 @@ apart?: Array<string>,
  * Where each planned record is listed (issue 166), by its id: absent for one a run works on, whose run is listed, and
  * for a run's own step, which its card tells.
  */
-shelves?: { [key in string]: Shelf }, };
+shelves?: { [key in string]: Shelf }, 
+/**
+ * How each of the same stands (issue 167), by its id: its stage, its line and its first answers.
+ */
+stages?: { [key in string]: TaskStage }, 
+/**
+ * The budget "Have Theseus do it" gives where he says nothing else, in dollars.
+ */
+start_usd?: number, };

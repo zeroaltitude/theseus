@@ -9,8 +9,8 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'abandoned'])
 
 /** A state in a person's words. */
 const STATE_WORDS: Readonly<Record<string, string>> = {
-  proposed: 'proposed', accepted: 'not started', in_progress: 'being worked', blocked: 'blocked', waiting_human: 'waiting for a person',
-  suspended: 'on hold', done: 'done', failed: 'failed', abandoned: DROP.state,
+  proposed: 'asks for your yes', accepted: 'open', in_progress: 'in progress', blocked: 'blocked', waiting_human: 'waits for a person',
+  suspended: 'paused', done: 'done', failed: 'failed', abandoned: DROP.state,
 }
 export const stateWord = (state: string): string => STATE_WORDS[state] ?? state
 

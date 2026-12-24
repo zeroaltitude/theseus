@@ -379,6 +379,8 @@ mod tests_disk_watch;
 #[cfg(test)]
 mod tests_dispatch;
 #[cfg(test)]
+mod tests_drive;
+#[cfg(test)]
 mod tests_effort_beta;
 #[cfg(test)]
 mod tests_effort_lapse;

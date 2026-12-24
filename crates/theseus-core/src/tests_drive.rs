@@ -1,0 +1,491 @@
+//! The engine that carries Theseus's tasks to an end (issue 167, `project/drive.rs`), on a whole daemon with a scripted model:
+//! what starts, what does not, how a run's end ends its task, and that no task is left that nothing moves.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use theseus_protocol::method;
+use theseus_protocol::plan::{PlanAct, PlanActParams, PlanActResult};
+use theseus_protocol::stage::{Stage, TaskStage};
+use theseus_protocol::tasks::{TaskRecord, TaskState};
+
+use crate::approval::{Answerer, Surface};
+use crate::project::doing::{self, Doing};
+use crate::provider::Scripted;
+use crate::task_graph as graph;
+use crate::tests_tasks::{answers_a_call, first_user, parent_session, rig, until, Rig};
+
+/// What the runs do: each closes its task so, or says nothing of it.
+type Says = Arc<Mutex<&'static str>>;
+
+/// The id in a run's brief.
+fn told_id(brief: &str) -> String {
+    let at = brief.find("it is tsk_").expect("the brief names its task") + 6;
+    brief[at..]
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// A daemon whose conversation makes the call in `asks` once, and whose runs say of their task what `says` holds.
+fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
+    rig(
+        move |req| {
+            let first = first_user(req);
+            if answers_a_call(req) {
+                return Scripted::text("Done with that.");
+            }
+            if !first.contains("Carry this task") {
+                return Scripted::tools("", &[("t_ask", "task_create", asks.clone())]);
+            }
+            let id = told_id(&first);
+            let close = |outcome: &str, note: &str| {
+                let shown = json!([{"identity": "seen", "note": note}]);
+                let close = json!({"id": id, "version": 1, "outcome": outcome, "evidence": shown});
+                Scripted::tools("", &[("t_close", "task_close", close)])
+            };
+            match *says.lock().unwrap() {
+                "done" => close("done", "all six lit"),
+                "failed" => close("failed", "the site did not answer"),
+                "needs" => {
+                    let patch = json!({"needs": "the key to the boathouse"});
+                    let it = json!({"id": id, "version": 1, "patch": patch});
+                    Scripted::tools("", &[("t_needs", "task_update", it)])
+                }
+                _ => Scripted::text("I looked at the buoys."),
+            }
+        },
+        move |c| {
+            if auto {
+                c.tasks.start = crate::config::Start::Auto;
+            }
+        },
+    )
+}
+
+fn says(what: &'static str) -> Says {
+    Arc::new(Mutex::new(what))
+}
+
+fn cli() -> Answerer {
+    Answerer {
+        label: "the CLI".into(),
+        surface: Surface::Cli,
+        discord: None,
+        agent: None,
+    }
+}
+
+async fn act(r: &Rig, act: Value) -> Result<PlanActResult, String> {
+    let act: PlanAct = serde_json::from_value(act).unwrap();
+    let done = r.core.project_act(&PlanActParams::of(act), cli()).await;
+    done.map_err(|e| e.message)
+}
+
+/// The owner's own hand.
+async fn his(r: &Rig, a: Value) -> PlanActResult {
+    act(r, a.clone())
+        .await
+        .unwrap_or_else(|e| panic!("{a}: {e}"))
+}
+
+/// A task he wrote down himself, whose it is left open.
+async fn written(r: &Rig, title: &str) -> TaskRecord {
+    let add = json!({"do": "add", "to": "inbox", "title": title, "acceptance": ["it is lit"]});
+    his(r, add).await.changed.remove(0)
+}
+
+fn task(r: &Rig, id: &str) -> TaskRecord {
+    graph::get(&r.core.store, id).unwrap().unwrap()
+}
+
+fn runs(r: &Rig, id: &str) -> usize {
+    let all = graph::all(&r.core.store).unwrap();
+    let under = |t: &&TaskRecord| t.session.is_some() && t.parent.as_deref() == Some(id);
+    all.iter().filter(under).count()
+}
+
+fn stands(r: &Rig, id: &str) -> TaskStage {
+    let l = r.core.task_list(Default::default()).unwrap();
+    l.stages
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{id} has no stage"))
+}
+
+fn news(r: &Rig) -> Vec<String> {
+    let c = r.core.project_changes(&Default::default()).unwrap().changes;
+    c.iter()
+        .map(theseus_protocol::plan::PlanChange::said)
+        .collect()
+}
+
+fn keep(r: &Rig, id: &str, how: impl FnOnce(&mut Doing)) {
+    let mut d = doing::get(&r.core.store, id).unwrap().unwrap_or_default();
+    how(&mut d);
+    let rec = doing::record(id, &d).unwrap();
+    r.core.store.append(&[rec]).unwrap();
+}
+
+fn put(r: &Rig, id: &str, how: impl FnOnce(&mut TaskRecord)) {
+    let mut t = task(r, id);
+    how(&mut t);
+    r.core.store.append(&[graph::record(&t).unwrap()]).unwrap();
+}
+
+/// He says it at his own desk, in a private conversation.
+async fn he_says(r: &Rig, session: &str, words: &str) {
+    let at_desk =
+        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
+    let p = json!({"session_id": session, "input": words});
+    crate::tests_m3::rpc_as(&r.core, at_desk, method::TURN_SUBMIT, p)
+        .await
+        .unwrap();
+}
+
+/// KEY: what he asks for in his own words is done with no press: written down, run, closed with what shows it, told with
+/// Undo; and an Undo opens it again and starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_he_asks_for_is_carried_to_its_end() {
+    let asks =
+        json!({"title": "Light the buoys", "owner": "theseus", "acceptance": ["all six are lit"]});
+    let r = carrying(true, asks, says("done"));
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "light the buoys, please").await;
+    let done = || {
+        let all = graph::all(&r.core.store).unwrap();
+        let t = all
+            .iter()
+            .find(|t| t.title == "Light the buoys" && t.session.is_none());
+        t.filter(|t| t.state == TaskState::Done)
+            .map(|t| t.id.clone())
+    };
+    until("the task is done", || done().is_some()).await;
+    let id = done().unwrap();
+    let t = task(&r, &id);
+    let shown = |t: &TaskRecord| {
+        t.evidence
+            .iter()
+            .any(|e| e.note.as_deref() == Some("all six lit"))
+    };
+    assert!(shown(&t), "{:?}", t.evidence);
+    assert_eq!((runs(&r, &id), stands(&r, &id).stage), (1, Stage::Done));
+    let all = r
+        .core
+        .project_changes(&theseus_protocol::plan::ChangesParams {
+            all: true,
+            session: None,
+        });
+    let told = all.unwrap().changes;
+    let end = told
+        .iter()
+        .find(|c| c.said().contains("is done"))
+        .expect("he is told of the end");
+    his(&r, json!({"do": "undo", "id": end.undo()})).await;
+    let v = stands(&r, &id);
+    assert_eq!((v.stage, v.asks), (Stage::Blocked, true), "{v:?}");
+    r.core.drive();
+    assert_eq!(runs(&r, &id), 1, "taking an end back starts nothing");
+}
+
+/// KEY: two tries out of one budget and no third; then the task has failed, says why, and asks once. His word tries again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {
+    let how = says("failed");
+    let r = carrying(true, json!({}), how.clone());
+    let id = written(&r, "Ask the harbour's site").await.id;
+    let started = his(&r, json!({"do": "start", "ids": [id], "budget_usd": 4.0})).await;
+    assert!(
+        started.said.contains("Theseus's to do now"),
+        "{}",
+        started.said
+    );
+    until("it has failed", || task(&r, &id).state == TaskState::Failed).await;
+    assert_eq!(runs(&r, &id), 2);
+    let v = stands(&r, &id);
+    assert_eq!(v.line, "Failed: the site did not answer");
+    assert!(v.asks && !v.offers.is_empty(), "{v:?}");
+    assert!(
+        news(&r).iter().any(|n| n.contains("failed")),
+        "{:?}",
+        news(&r)
+    );
+    let d = doing::get(&r.core.store, &id).unwrap().unwrap();
+    assert_eq!((d.tries, d.budget_micros), (2, 4_000_000));
+    // The second run was told what went wrong with the first.
+    let briefs: Vec<String> = (r.model.requests.lock().unwrap().iter())
+        .map(first_user)
+        .filter(|b| b.contains("An earlier try ended without it: the site did not answer"))
+        .collect();
+    assert!(!briefs.is_empty());
+    *how.lock().unwrap() = "done";
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    until("it is done", || task(&r, &id).state == TaskState::Done).await;
+}
+
+/// What only he can give is named and asked, and his answer goes into the next run; a run that says nothing of its task
+/// leaves the question to him.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_missing_is_asked_and_his_answer_goes_with_the_next_run() {
+    let how = says("needs");
+    let r = carrying(true, json!({}), how.clone());
+    let id = written(&r, "Open the boathouse").await.id;
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    let line = |l: &'static str| {
+        let (r, id) = (&r, &id);
+        move || stands(r, id).line == l
+    };
+    until(
+        "it is asked",
+        line("Blocked: it needs the key to the boathouse"),
+    )
+    .await;
+    *how.lock().unwrap() = "";
+    his(
+        &r,
+        json!({"do": "start", "ids": [id], "say": "It is under the mat."}),
+    )
+    .await;
+    until("it asks", line("Theseus is back: is it done?")).await;
+    let told = r
+        .model
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|q| first_user(q).contains("The owner says with it: It is under the mat."));
+    assert!(told, "his answer is in the brief");
+    assert_eq!(runs(&r, &id), 2);
+    his(&r, json!({"do": "done", "ids": [id]})).await;
+    assert_eq!(stands(&r, &id).stage, Stage::Done);
+}
+
+/// KEY: what must not start by itself, each with what he is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_starts_that_he_did_not_ask_for() {
+    let r = carrying(
+        true,
+        json!({"title": "Sweep the pier", "owner": "theseus"}),
+        says("done"),
+    );
+    let theseus = |t: &mut TaskRecord| t.owner = "theseus".into();
+    let now = r.core.kernel.now_ms();
+    const DAY: u64 = 86_400_000;
+    // Nobody said whose.
+    let unsaid = written(&r, "Paint").await.id;
+    // A name in the record, and nobody's word.
+    let named = written(&r, "Tar").await.id;
+    put(&r, &named, theseus);
+    // A word a week old and more; one that was changed since by another hand; one he paused.
+    let old = written(&r, "Caulk").await.id;
+    put(&r, &old, theseus);
+    keep(&r, &old, |d| (d.at_ms, d.settled) = (now - 8 * DAY, true));
+    let changed = written(&r, "Rig").await.id;
+    put(&r, &changed, theseus);
+    keep(&r, &changed, |d| {
+        (d.at_ms, d.settled, d.first) = (now, true, Some(doing::CHANGED.into()));
+    });
+    let paused = written(&r, "Sail").await.id;
+    put(&r, &paused, |t| {
+        t.owner = "theseus".into();
+        t.state = TaskState::Suspended;
+    });
+    keep(&r, &paused, |d| (d.at_ms, d.settled) = (now, true));
+    r.core.drive();
+    for (id, line) in [
+        (&unsaid, "Yours to do, or Theseus's?"),
+        (&named, doing::SHALL_IT),
+        (&changed, doing::CHANGED),
+    ] {
+        assert_eq!((runs(&r, id), stands(&r, id).line.as_str()), (0, line));
+        assert!(stands(&r, id).asks, "{line}");
+    }
+    assert!(stands(&r, &old)
+        .line
+        .ends_with("Shall Theseus still do it?"));
+    assert_eq!(stands(&r, &paused).stage, Stage::Paused);
+    assert_eq!((runs(&r, &old), runs(&r, &paused)), (0, 0));
+    // A turn that he did not begin asks.
+    let s = parent_session(&r.core);
+    crate::tests_tasks::turn(&r.core, &s, "a wake").await;
+    let all = graph::all(&r.core.store).unwrap();
+    let swept = all
+        .iter()
+        .find(|t| t.title == "Sweep the pier")
+        .unwrap()
+        .id
+        .clone();
+    r.core.drive();
+    assert_eq!(
+        (runs(&r, &swept), stands(&r, &swept).line.as_str()),
+        (0, doing::SHALL_IT)
+    );
+}
+
+/// Where Theseus asks before every start, what he asks for in words waits for his press, and the press is enough.
+#[tokio::test(flavor = "multi_thread")]
+async fn where_it_asks_each_time_a_press_starts_it_once() {
+    let r = carrying(
+        false,
+        json!({"title": "Sweep the pier", "owner": "theseus"}),
+        says("done"),
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "sweep the pier").await;
+    let all = graph::all(&r.core.store).unwrap();
+    let t = all
+        .iter()
+        .find(|t| t.title == "Sweep the pier")
+        .unwrap()
+        .clone();
+    r.core.drive();
+    assert_eq!(
+        (runs(&r, &t.id), stands(&r, &t.id).line.as_str()),
+        (0, doing::SHALL_IT)
+    );
+    *r.model.hold.lock().unwrap() = Some("Carry this task".into());
+    his(&r, json!({"do": "start", "ids": [t.id]})).await;
+    let again = act(&r, json!({"do": "start", "ids": [t.id]})).await;
+    assert!(again.unwrap_err().contains("works on"), "pressed twice");
+    assert_eq!(runs(&r, &t.id), 1);
+    // The other doors to the same work are shut.
+    let all = graph::all(&r.core.store).unwrap();
+    let it = all.iter().find(|x| x.id == t.id).unwrap();
+    assert!(crate::project::planned::takes_a_run(it).is_err());
+    r.model.gate.add_permits(100);
+}
+
+/// KEY: a date and another task are waited for, and then it is ready by itself; one that waits for what will not be done asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_it_waited_for_makes_it_ready() {
+    let r = carrying(true, json!({}), says("done"));
+    let (chart, buoy) = (written(&r, "Chart").await.id, written(&r, "Buoy").await.id);
+    for t in [&chart, &buoy] {
+        his(&r, json!({"do": "mine", "ids": [t]})).await;
+    }
+    let after = |id: &str| json!({"do": "edit", "id": id, "patch": {"waits_for": [chart]}});
+    let lamp = written(&r, "Lamp").await.id;
+    his(&r, after(&lamp)).await;
+    his(&r, json!({"do": "start", "ids": [lamp]})).await;
+    assert_eq!(
+        (runs(&r, &lamp), stands(&r, &lamp).line.as_str()),
+        (0, "Blocked by “Chart”")
+    );
+    his(&r, json!({"do": "done", "ids": [chart]})).await;
+    until("the lamp is lit", || {
+        task(&r, &lamp).state == TaskState::Done
+    })
+    .await;
+    // Dead: it is asked, and never waited for in vain.
+    let bell = written(&r, "Bell").await.id;
+    let bell_waits = json!({"do": "edit", "id": bell, "patch": {"waits_for": [buoy]}});
+    his(&r, bell_waits).await;
+    his(&r, json!({"do": "start", "ids": [bell]})).await;
+    his(&r, json!({"do": "drop", "ids": [buoy]})).await;
+    let v = stands(&r, &bell);
+    assert_eq!(v.line, "Blocked: “Buoy” won't be done. Go on without it?");
+    assert!(v.asks);
+    // A date: nothing before it, and a run once it has come, also where the daemon was down then.
+    let horn = written(&r, "Horn").await.id;
+    his(
+        &r,
+        json!({"do": "edit", "id": horn, "patch": {"due": "in 3d"}}),
+    )
+    .await;
+    his(&r, json!({"do": "start", "ids": [horn]})).await;
+    assert_eq!(
+        (runs(&r, &horn), stands(&r, &horn).stage),
+        (0, Stage::Scheduled)
+    );
+    put(&r, &horn, |t| t.due_at_ms = Some(t.created_at_ms));
+    r.core.plans_settled().await;
+    until("the horn", || task(&r, &horn).state == TaskState::Done).await;
+}
+
+/// He alone pauses; what its run comes to meanwhile is worked in when he resumes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_task_stands_until_he_resumes_it() {
+    let r = carrying(true, json!({}), says("done"));
+    let id = written(&r, "Moor").await.id;
+    *r.model.hold.lock().unwrap() = Some("Carry this task".into());
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    until("its run is at work", || {
+        stands(&r, &id).stage == Stage::InProgress
+    })
+    .await;
+    his(&r, json!({"do": "pause", "ids": [id]})).await;
+    let v = stands(&r, &id);
+    assert_eq!(v.stage, Stage::Paused);
+    assert!(v.line.starts_with("Paused since "), "{}", v.line);
+    r.model.gate.add_permits(100);
+    let run = doing::get(&r.core.store, &id)
+        .unwrap()
+        .unwrap()
+        .run
+        .unwrap();
+    assert!(r.core.runner.task_paused(&run), "its run is held with it");
+    r.core.drive();
+    assert_eq!(task(&r, &id).state, TaskState::Suspended);
+    his(&r, json!({"do": "resume", "ids": [id]})).await;
+    until("it goes on to its end", || {
+        task(&r, &id).state == TaskState::Done
+    })
+    .await;
+    assert_eq!(runs(&r, &id), 1);
+}
+
+/// A stop between: a run that ended and was not worked in, and one that is gone, are found by the next look.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_stop_cut_off_is_found_at_the_next_look() {
+    let r = carrying(true, json!({}), says("done"));
+    let id = written(&r, "Sound the depth").await.id;
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    until("it is done", || task(&r, &id).state == TaskState::Done).await;
+    // As if the stop came after the run's end and before the task's.
+    put(&r, &id, |t| t.state = TaskState::Accepted);
+    keep(&r, &id, |d| d.settled = false);
+    r.core.plans_settled().await;
+    until("it is found", || task(&r, &id).state == TaskState::Done).await;
+    assert_eq!(runs(&r, &id), 1);
+    let lost = written(&r, "Lost").await.id;
+    put(&r, &lost, |t| t.owner = "theseus".into());
+    keep(&r, &lost, |d| {
+        (d.at_ms, d.run, d.settled) = (r.core.kernel.now_ms(), Some("ses_gone".into()), false);
+    });
+    r.core.drive();
+    let v = stands(&r, &lost);
+    assert_eq!(v.line, "Its run was stopped. Go on with it?");
+    assert!(v.asks && runs(&r, &lost) == 0);
+}
+
+/// KEY: the date of a task that is his reminds him, once, in Home; it follows the task, and goes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dated_task_of_his_reminds_him() {
+    let r = carrying(true, json!({}), says("done"));
+    let id = written(&r, "Buy milk").await.id;
+    his(&r, json!({"do": "mine", "ids": [id]})).await;
+    his(
+        &r,
+        json!({"do": "edit", "id": id, "patch": {"due": "in 3d"}}),
+    )
+    .await;
+    let wake = |id: &str| {
+        let all = r.core.kernel.pending_wakes().unwrap();
+        let of = crate::project::remind::due_id(id);
+        all.into_iter().find(|(_, w)| w.id == of).map(|(_, w)| w)
+    };
+    let w = wake(&id).expect("a reminder is set");
+    assert_eq!(
+        (w.note.as_str(), Some(w.due_at_ms)),
+        ("⚑ Buy milk", task(&r, &id).due_at_ms)
+    );
+    assert_eq!(stands(&r, &id).stage, Stage::Scheduled);
+    let done = his(&r, json!({"do": "done", "ids": [id]})).await;
+    assert!(wake(&id).is_none(), "what is done reminds of nothing");
+    his(&r, json!({"do": "undo", "id": done.undo.unwrap()})).await;
+    assert!(wake(&id).is_some(), "taken back, it reminds again");
+    // Theseus's is when it starts, and reminds nobody.
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    assert!(wake(&id).is_none());
+}

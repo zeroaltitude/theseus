@@ -15,6 +15,6 @@ versions?: { [key in string]: number },
  */
 key?: string, 
 /**
- * Say what a close would end, and do nothing.
+ * Say what a close would end, or what a start would tell its run, and do nothing.
  */
 look?: boolean, author?: string, discord?: DiscordOrigin, };
