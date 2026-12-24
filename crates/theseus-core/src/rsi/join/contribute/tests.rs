@@ -555,10 +555,13 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     // It runs, and is said as what it is: nothing new, and nothing to take back.
     assert_eq!(p.runs_the_build(), main);
     let row = p.r.rows("self.contributed").last().unwrap().clone();
-    assert!(row["undo"].is_null() && row["what"].as_str().unwrap().contains("taken out"));
+    assert!(row["undo"].is_null() && row["what"].as_str().unwrap().contains("its own copy of"));
     p.told();
     let said = p.r.posts().last().unwrap().clone();
-    assert!(said.contains("Theseus runs without"), "{said}");
+    assert!(
+        said.contains("Theseus runs without your own copy of"),
+        "{said}"
+    );
     assert!(
         !said.contains("revert") && !said.contains("in use here"),
         "{said}"
@@ -569,7 +572,7 @@ async fn used_here_is_the_root_with_every_change_in_use() {
             && row["what"]
                 .as_str()
                 .unwrap()
-                .contains("without self branch")
+                .contains("without its copy of self branch")
     );
 }
 
@@ -669,26 +672,6 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
         [PullState::Accepted(taken.clone()), PullState::Declined]
     );
     assert!(p.told().contains("Your fix is in the shared Theseus"));
-    // Nothing takes out what the shared one holds: that is said, and not claimed.
-    let head = p.book().changes[0].head.clone();
-    Book::update(&core.store, |b| {
-        b.of(&head).unwrap().used = Some("abcdef0123456789".into());
-    })
-    .unwrap();
-    let what = SelfRevertParams {
-        merge: "abcdef0123456789".into(),
-        ..Default::default()
-    };
-    let seams = crate::rsi::revert::Seams {
-        installer: p.r.seams().installer,
-        ..Default::default()
-    };
-    let e = core
-        .self_revert(&what, &owner_in_dm(), &seams)
-        .await
-        .unwrap_err();
-    assert!(format!("{e:#}").contains("every build has it"), "{e:#}");
-    assert!(!p.book().changes[0].out);
     p.answer("keep", false);
     core.contribute_follow(later + 1).await.unwrap();
     assert!(p.book().changes[1].out);

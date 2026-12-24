@@ -1289,18 +1289,6 @@ impl Core {
         )
         .await?
         .map_err(anyhow::Error::msg)?;
-        let (p, r, one) = (place.clone(), super::remote_of(&self.cfg), c.clone());
-        if matches!(
-            blocking(move || line::root_holds(&p, &r, &one)).await,
-            Ok(true)
-        ) {
-            let _ = held.release("the root's main holds it");
-            anyhow::bail!(
-                "the shared Theseus holds \"{}\" by now, so every build has it: there is no copy of your own left to take \
-                 out, and nothing was changed",
-                c.title
-            );
-        }
         // His word stands from here, whatever the build then says: two that are in each other's way go one after the other.
         Book::update(&self.store, |b| {
             if let Some(o) = b.of(&c.head) {
@@ -1317,8 +1305,8 @@ impl Core {
         }
         let line = done.with_context(|| {
             format!(
-                "\"{}\" is out of every build from now on, and what runs is as it was, because no build without it could be \
-                 made yet",
+                "your own copy of \"{}\" is out of every build from now on, and what runs is as it was, because no build \
+                 without it could be made yet",
                 c.title
             )
         })?;
@@ -1337,7 +1325,10 @@ impl Core {
             built: json!({"base": line.base, "heads": line.heads, "without": c.head}),
             done: false,
         });
-        let what = (c.branch.clone(), format!("without {}", c.title));
+        let what = (
+            c.branch.clone(),
+            format!("without your own copy of \"{}\"", c.title),
+        );
         if !self
             .root_install_after_join(&place, &revert, &what.0, &what.1)
             .await

@@ -38,7 +38,7 @@ impl SelfContributed {
         match (&self.merge, &self.pull, &self.fork) {
             (Some(m), _, _) if self.takes_out() => {
                 format!(
-                    "self branch {} taken out of the build, now {}",
+                    "its own copy of self branch {} is out of the build, now {}",
                     self.branch,
                     at(m)
                 )

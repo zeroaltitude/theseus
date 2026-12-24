@@ -440,19 +440,20 @@ impl Core {
 }
 
 /// The notice of a build that a fix was taken out of (issue 160): it is no change of its own, so it has no review, no cost
-/// and no way back.
+/// and no way back. What went is this Theseus's own copy: the project may hold the fix by now, and the build with it.
 fn taken_out(branch: &str, merge: &str) -> String {
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
-            "Theseus runs without {}",
+            "Theseus runs without your own copy of {}",
             crate::owner_note::change_called(branch)
         ),
         "You asked for it to be taken out",
-        "What runs now was built without it, tested and installed.",
+        "What runs now is the shared Theseus with the fixes you still use, tested and installed. If the project took this \
+         one, it is in there as theirs.",
     );
     let build = format!(
-        "branch {branch} is out of {}",
+        "no copy of branch {branch} in {}",
         &merge[..merge.len().min(12)]
     );
     crate::owner_note::detailed(&said, &[&build])

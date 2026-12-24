@@ -160,7 +160,10 @@ fn change(branch: &str, item: &str, way: Way) -> String {
 fn called(branch: &str, way: Way) -> String {
     match (branch.is_empty(), way) {
         (true, _) => "Taking a change back".to_string(),
-        (_, Way::Without) => format!("Taking out {}", owner_note::change_called(branch)),
+        (_, Way::Without) => format!(
+            "Taking out your own copy of {}",
+            owner_note::change_called(branch)
+        ),
         _ => format!("Theseus's change {}", owner_note::change_called(branch)),
     }
 }
@@ -275,7 +278,7 @@ mod tests {
         // A line of this Theseus's own joined no main, and says so; one with a fix taken out offers no way back to it.
         for (way, says, back) in [
             (Way::Here, "is built for this Theseus alone, as", true),
-            (Way::Without, "is out of the build", false),
+            (Way::Without, "has no copy of its own in the build", false),
         ] {
             for said in [
                 not_installed_notice(("b", "i", way), merge, &n),

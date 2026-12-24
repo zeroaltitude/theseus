@@ -130,7 +130,7 @@ impl Fact for SelfInstalled {
 
     fn row(&self) -> Value {
         let out = self.way == Way::Without;
-        let of = if out { "without" } else { "from" };
+        let of = if out { "without its copy of" } else { "from" };
         json!({"merge": self.merge, "binaries": self.binaries, "version": self.version,
                "branch": self.branch,
                "what": format!("installed {} ({}), {of} self branch {}", short(&self.merge),

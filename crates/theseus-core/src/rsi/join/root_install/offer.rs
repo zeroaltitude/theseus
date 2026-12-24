@@ -344,8 +344,8 @@ pub(super) fn question_text(go: &Go, way: Way, old_dir: &str) -> String {
             "in no shared main: it is this Theseus's own",
         ),
         Way::Without => (
-            "Install the build with a fix taken out",
-            "what you asked for: this Theseus without that fix",
+            "Install the build you asked for",
+            "the shared Theseus with the fixes you still use",
         ),
     };
     format!(

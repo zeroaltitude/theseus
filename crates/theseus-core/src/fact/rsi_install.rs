@@ -38,7 +38,7 @@ impl Way {
         match self {
             Self::Main => "joined main as",
             Self::Here => "is built for this Theseus alone, as",
-            Self::Without => "is out of the build",
+            Self::Without => "has no copy of its own in the build",
         }
     }
 }
