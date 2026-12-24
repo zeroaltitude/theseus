@@ -216,6 +216,7 @@ async fn his_yes_lowers_a_budget() {
     let (rec, _) = the_task(&r);
     let mode = format!("update|{}|{}|4.5|", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, "half of that is plenty").await;
+    assert!(changes(&r).is_empty(), "nothing changed before his yes");
     let said = yes(&r, &res).await;
     assert!(said.contains("Lowered task"), "{said}");
     let (_, task) = the_task(&r);

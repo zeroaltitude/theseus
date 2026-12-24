@@ -148,6 +148,10 @@ async fn captured_kept_and_unlisted_names_do_not_reach_a_job() {
         .await;
     assert_eq!(got, names(&["HARBOR_TOKEN"]));
     let env = t.job_base_env();
+    for (k, v) in &env {
+        assert!(k != "LD_AUDIT" && k != "AWS_PROFILE" && k != "UNLISTED_THING");
+        assert!(!v.contains("example-"), "{k}");
+    }
     assert_eq!(env, [("HARBOR_TOKEN".to_string(), "listed".to_string())]);
 }
 

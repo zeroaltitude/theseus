@@ -3,7 +3,7 @@ use super::*;
 mod failed_detail;
 
 #[test]
-fn cap_keeps_head_and_tail() {
+fn cap_keeps_head_and_tail_and_kept_env_names() {
     let s = "a".repeat(100) + &"b".repeat(100);
     let (c, t) = cap(&s, 100, |_| String::new(), &Cuts::none());
     assert!(t);
@@ -13,6 +13,10 @@ fn cap_keeps_head_and_tail() {
         cap("short", 100, |_| unreachable!(), &Cuts::none()),
         ("short".to_string(), false)
     );
+    assert!(kept_env("THESEUS_CONFIG"));
+    assert!(kept_env("theseus_session"));
+    assert!(!kept_env("GITHUB_TOKEN"), "the call's own to set");
+    assert!(!kept_env("RUST_LOG"));
 }
 
 /// What steers the dynamic loader is never a call's to set (review r1's B1, 2026-12-05): it would
