@@ -32,7 +32,7 @@ const records: TaskRecord[] = [
 test('the plan is the milestones, soonest first and the closed last, an overdue one marked', () => {
   const h = horizonOf(project, records, NOW)
   assert.deepEqual(h.plan.map((m) => [m.id, m.overdue]), [['tsk_m2', true], ['tsk_m3', false], ['tsk_m1', false]])
-  assert.equal(h.plan[0].word, 'not started')
+  assert.equal(h.plan[0].word, 'open')
   assert.deepEqual([h.title, h.objective, h.acceptance], ['Chart the harbour', 'a chart every pilot can trust', ['every pier is on it']])
   assert.deepEqual([h.done, h.total], [1, 3], 'milestones done of total, the daemon’s own count, as its bar reads it')
 })

@@ -1,6 +1,8 @@
 //! A run that would report with steps of its own still open is told once (issue 164): it closes them, or its report says
 //! what was not done, which is the "left" of its card. Whatever is open after that ends with the run
 //! (`task_graph::steps`).
+//!
+//! The run of a task that is Theseus's (`project/drive.rs`) is told so too where it has not said how that task stands.
 
 use theseus_kernel::SessionKind;
 use theseus_store::{kinds, NewRecord};
@@ -36,6 +38,15 @@ fn text(open: &[&crate::task_graph::TaskRecord]) -> String {
     )
 }
 
+fn word(task: &str) -> String {
+    format!(
+        "[The harness: this run would end here, and it has not said how its task {task} stands. Say it with one call: \
+         task_close as `done` with what shows it, or as `failed` with why, or task_update with `needs` for what only the \
+         owner can give. Then give the report whole, as if this line had not come. {}]",
+        crate::content::not_for_the_person!(),
+    )
+}
+
 impl TurnRunner {
     /// After a loop the Advancer ended: true when the task goes on once more, told of its open steps.
     pub(super) fn open_steps(&self, t: &mut Turn<'_>) -> anyhow::Result<bool> {
@@ -53,11 +64,17 @@ impl TurnRunner {
         }
         let all = crate::task_graph::all(t.tc.store)?;
         let open = steps::open_of(&all, sid);
-        if open.is_empty() || !self.may_continue(t)? {
+        let owes = crate::project::drive::owes_word(&all, t.tc.store, sid);
+        if (open.is_empty() && owes.is_none()) || !self.may_continue(t)? {
             return Ok(false);
         }
         let turn = Some(t.tc.turn_id);
-        let node = Node::relayed(sid, turn, Origin::Harness, OPEN_STEPS_AUTHOR, &text(&open));
+        let said = match (&owes, open.is_empty()) {
+            (Some(task), true) => word(task),
+            (Some(task), false) => format!("{}\n\n{}", text(&open), word(task)),
+            (None, _) => text(&open),
+        };
+        let node = Node::relayed(sid, turn, Origin::Harness, OPEN_STEPS_AUTHOR, &said);
         let told = NewRecord::json(kinds::META, Some(&told_key(sid)), &true)?;
         t.tc.store.append(&[node.record()?, told])?;
         nudge_step::relayed(t, &node);

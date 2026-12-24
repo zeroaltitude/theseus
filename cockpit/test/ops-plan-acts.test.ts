@@ -62,7 +62,7 @@ test('the button is on an open project’s panel and not on a closed one, a plan
   assert.equal(closes(record('tsk_i', { kind: 'item', state: 'accepted' })), false)
   assert.equal(closes(record('tsk_i', { state: 'accepted' })), false)
   assert.equal(closes(record('tsk_m', { kind: 'milestone', state: 'accepted' })), false)
-  assert.match(src('ops/Inspector.tsx'), /<TaskActs r=\{mine\} projects=\{projects\} records=\{cx\.records\} \/>/)
+  assert.match(src('ops/Inspector.tsx'), /<TaskActs r=\{mine\} stage=\{cx\.stages\?\.\[mine\.id\]\} projects=\{projects\} records=\{cx\.records\} \/>/)
   assert.match(src('plan/Acts.tsx'), /Close…/)
 })
 

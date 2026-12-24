@@ -239,6 +239,17 @@ const NOT_WIRE: &[&str] = &[
     "setup.rs State", // a setup command's plan (issue 168): printed by the command, never on the wire
     "setup.rs Step",
     "setup.rs Plan",
+    // What the core reads of a task, its reason and the table of steps (issue 167): `TaskStage` is what goes over the wire.
+    "stage.rs Family",
+    "stage.rs ToDo",
+    "stage.rs RunAt",
+    "stage.rs Waits",
+    "stage.rs Left",
+    "stage.rs StageFacts",
+    "stage.rs Why",
+    "stage.rs Mover",
+    "stage.rs Who",
+    "stage.rs Step",
     "work/card.rs Changed", // what a task changed, counted by the core; its words are the wire's
 ];
 

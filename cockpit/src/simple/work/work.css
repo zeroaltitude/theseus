@@ -9,7 +9,7 @@
 .wk-views .simple-row { align-items: center; padding: 7px 11px; }
 .wk-view-name { flex: 1; font-size: 13.5px; font-weight: 500; color: var(--color-ink); }
 .wk-n { font-size: 11.5px; color: var(--color-ink-faint); }
-.wk-hot { padding: 1px 7px; border-radius: 99px; font-weight: 600; color: var(--color-wait); background: color-mix(in srgb, var(--color-wait) 13%, transparent); }
+.wk-hot { padding: 1px 7px; border-radius: 99px; font-weight: 600; color: var(--color-wait); background: color-mix(in srgb, var(--color-wait) 10%, transparent); }
 .wk-rail-h { display: flex; align-items: center; gap: 4px; padding: 8px 4px 0 11px; border-top: 1px solid var(--color-line); margin-top: 2px; }
 .wk-projects { display: flex; flex-direction: column; gap: 1px; }
 .wk-project { align-items: center; gap: 12px; padding: 9px 11px; }

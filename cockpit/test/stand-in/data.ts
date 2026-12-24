@@ -1,13 +1,14 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { PanelPart, PlanChange, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, TaskInfo, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { PanelPart, PlanChange, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import { stagesOf } from './plans.ts'
 import { shelved } from '../shelve.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -23,6 +24,8 @@ export class World {
   involved = new Map<string, Array<{ id: string; how: string }>>()
   apart: string[] = []
   changes: PlanChange[] = []
+  /** What the daemon would say of a task that this world's own rule does not know. */
+  says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
   readonly now: number
   constructor(now: number) { this.now = now }
 
@@ -30,7 +33,7 @@ export class World {
     const id = `tsk_${key}`
     const made = this.now - (s.old ?? 20 * DAY)
     this.records.push({
-      id, version: 1, title, objective: s.objective ?? '', acceptance: s.accept ?? [], state: s.state ?? 'accepted', parent: s.parent, deps: s.deps ?? [], owner: s.owner ?? 'agent', session: s.session,
+      id, version: 1, title, objective: s.objective ?? '', acceptance: s.accept ?? [], state: s.state ?? 'accepted', parent: s.parent, deps: s.deps ?? [], owner: s.owner ?? (s.from || s.session || s.self ? 'agent' : 'owner'), session: s.session,
       origin: { session: s.from ?? 'ses_talk1', principal: 'owner', ...(s.from ? { by_model: true } : {}), ...(s.self ? { self_started: true } : {}), ...(s.project ? { project: s.project } : {}) },
       evidence: (s.notes ?? []).map(([ago, note]) => ({ identity: 'note', note, by: 'agent', at_ms: this.now - ago })), ...(s.kind ? { kind: s.kind } : {}), ...(s.due != null ? { due_at_ms: s.due } : {}), ...(s.review ? { review: s.review } : {}),
       created_at_ms: made, updated_at_ms: this.now - (s.touched ?? s.notes?.[0]?.[0] ?? (s.old ?? 20 * DAY) / 2),
@@ -84,7 +87,7 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves } }
+    const out: Made = { ...this.read(), changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages } }
     return out
   }
 
@@ -111,8 +114,37 @@ export class World {
       shows[p.id] = { project: info, records: [p, ...under], tasks: list.slice(0, 50), tasks_more: Math.max(0, list.length - 50) }
     }
     const b = shelved({ records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, now: this.now })
-    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves: b.shelves }
+    const stages = stagesOf(this.records, this.tasks, this.apart, this.now, this.says)
+    const shelves = { ...b.shelves }
+    for (const [id, s] of Object.entries(stages)) {
+      const over: Partial<Record<Stage, Shelf>> = { done: 'done', failed: 'failed', wont_do: 'dropped', in_progress: 'in_flight', ready: 'in_flight', scheduled: 'scheduled', with_you: 'open', blocked: 'paused', paused: 'paused' }
+      if (shelves[id]) shelves[id] = s.asks ? 'needs_you' : over[s.stage]
+    }
+    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages }
   }
+}
+
+/** One task for each stage a task can have, beside the rest of the world: what the first look is of. */
+export function oneOfEach(w: World): void {
+  const box = 'tsk_inbox'
+  const at = (days: number, hour: number) => { const d = new Date(w.now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime() }
+  const run = (key: string, title: string, of: string, s: Partial<TaskSpec> & Pick<TaskSpec, 'state'>) => w.task(key, title, { cost: 0.84, ago: 9 * MIN, took: 14 * MIN, by: 'theseus', ...s, record: { parent: of, self: true } })
+  const buoys = w.record('buoys', 'Look into who may service the outer buoys', { parent: box, owner: 'theseus', from: 'ses_talk1', old: 40 * MIN, touched: 9 * MIN, accept: ['Three names, each with what they charge'] })
+  run('buoysrun', 'Look into who may service the outer buoys', buoys, { state: 'running', doing: 'reading the harbour office’s list' })
+  const lens = w.record('lens', 'Compare the two makers of the small lens', { parent: box, owner: 'theseus', old: 2 * DAY, touched: 3 * HOUR })
+  run('lensrun', 'Compare the two makers of the small lens', lens, { state: 'complete', ago: 3 * HOUR, card: { asked: 'Which of the two makers fits the lamp room?', outcome: 'Both fit; the northern one sends within a week.', left: 'Which of the two, and whether the brass ring is wanted.', changed: 'Nothing: an answer' } })
+  w.says[lens] = { stage: 'blocked', line: 'Theseus is back: is it done?', asks: true, run: 'ses_lensrun', offers: ['done', 'start', 'mine', 'pause', 'drop'] }
+  const boat = w.record('boathouse', 'Clear the boathouse before the storm', { parent: box, owner: 'theseus', old: 1 * DAY, touched: 5 * HOUR })
+  run('boatrun', 'Clear the boathouse before the storm', boat, { state: 'complete', ago: 5 * HOUR, card: { outcome: 'The door is locked, so nothing was moved.', left: 'The key to the boathouse.', changed: 'Nothing' } })
+  w.says[boat] = { stage: 'blocked', line: 'Blocked: it needs the key to the boathouse', asks: true, run: 'ses_boatrun', offers: ['start', 'mine', 'done', 'pause', 'drop'] }
+  const lanes = w.record('lanes', 'Take down the old channel marks that were approved', { from: 'ses_talk2', old: 22 * DAY, touched: 22 * DAY })
+  w.says[lanes] = { stage: 'blocked', line: 'You asked for this on Tue 1 Dec. Shall Theseus still do it?', asks: true, offers: ['start', 'mine', 'done', 'pause', 'drop'] }
+  const museum = w.record('museum', 'Ask the museum for the 1911 drawings', { parent: box, owner: 'theseus', state: 'failed', old: 4 * DAY, touched: 20 * HOUR })
+  run('museumrun', 'Ask the museum for the 1911 drawings', museum, { state: 'failed', ago: 20 * HOUR, card: { outcome: 'The museum’s site did not answer.', changed: 'Nothing' } })
+  w.record('milk', 'Buy milk', { parent: box, owner: 'owner', from: 'ses_talk1', old: 3 * HOUR, touched: 3 * HOUR })
+  w.record('dentist', 'Ring the dentist', { parent: box, owner: 'owner', old: 1 * DAY, due: at(1, 9) })
+  w.record('fuel', 'Order the winter fuel', { parent: box, owner: 'owner', state: 'suspended', old: 9 * DAY, touched: 5 * DAY })
+  w.record('paint', 'Paint the pier rail', { parent: box, owner: 'owner', old: 6 * DAY, deps: [lens] })
 }
 
 /** The world the pictures show; `more` adds to it before it is closed. */

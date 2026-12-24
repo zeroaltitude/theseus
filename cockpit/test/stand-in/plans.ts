@@ -1,10 +1,49 @@
 // The stand-in's `project.act` (GitHub issue 157): enough of the daemon's rule to press the page's buttons on the made-up
 // world and see what they do. The real one is `theseus_core::project::acts`, and is tested there.
-import type { PlanAct, PlanActParams, PlanActResult, TaskRecord } from '../../src/protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanActResult, Stage, StageOffer, TaskInfo, TaskRecord, TaskStage } from '../../src/protocol.gen/index.ts'
 import type { Made } from './data.ts'
 import { changeSaid, DROP, placeOf } from '../../src/lib/plans.ts'
 
 const ENDED = new Set(['done', 'failed', 'abandoned'])
+
+/** How each task of the made-up world stands: a part of the daemon's rule (`theseus_core::project::stage`, tested there), in
+ *  its words, so that the pages have something true to show. */
+export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInfo[], apart: readonly string[], now: number, says: Readonly<Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>>> = {}): Record<string, TaskStage> {
+  const by = new Map(records.map((r) => [r.id, r]))
+  const out: Record<string, TaskStage> = {}
+  const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
+  const say = (stage: Stage, line: string, offers: StageOffer[], more: Partial<TaskStage> = {}): TaskStage => ({ stage, line, offers, ...more })
+  const rest: StageOffer[] = ['start', 'mine', 'done', 'pause', 'drop']
+  for (const r of records) {
+    if (r.session || r.kind || r.origin.self_started || apart.includes(r.parent ?? '')) continue
+    // Until an act of his has changed it.
+    if (says[r.id] && r.version === 1) { out[r.id] = { stage: 'blocked', offers: rest, ...says[r.id] }; continue }
+    const runs = records.filter((x) => x.session && x.parent === r.id).map((x) => tasks.find((t) => t.task_id === x.session)).filter((t): t is TaskInfo => !!t)
+    const live = runs.find((t) => !['complete', 'failed', 'cancelled'].includes(t.state))
+    const dep = r.deps.map((d) => by.get(d)).find((d) => d && d.state !== 'done')
+    const left = !r.parent && r.origin.by_model
+    const when = r.due_at_ms != null ? `${day(r.due_at_ms)}, ${new Date(r.due_at_ms).toTimeString().slice(0, 5)}` : undefined
+    const talk = r.origin.session === 'ses_talk1' ? 'The tide table' : r.origin.session === 'ses_talk2' ? 'Which lens for the lamp room' : 'Winter reading'
+    out[r.id] = r.state === 'done' ? say('done', 'Done', []) : r.state === 'abandoned' ? say('wont_do', DROP.name, [])
+      : r.state === 'failed' ? say('failed', 'Failed: the museum’s site did not answer, twice', ['start', 'mine', 'drop'], { asks: true, run: runs.at(-1)?.task_id })
+      : r.state === 'suspended' ? say('paused', `Paused since ${day(r.updated_at_ms)}`, ['resume', 'done', 'drop'])
+      : live ? live.state === 'waiting' ? say('blocked', 'Blocked: it asks you something', ['pause'], { asks: true, run: live.task_id }) : say('in_progress', 'In progress', ['pause'], { run: live.task_id })
+      : dep ? dep.state === 'abandoned' ? say('blocked', `Blocked: “${dep.title}” ${DROP.past}. Go on without it?`, rest, { asks: true }) : say('blocked', `Blocked by “${dep.title}”`, rest)
+      : r.owner === 'theseus' ? say('ready', 'Ready, it starts as soon as a place is free', ['pause'])
+      : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `With you since ${day(r.due_at_ms!)}` : 'With you', ['done', 'start', 'pause', 'drop'])
+      : when && r.due_at_ms! > now ? say('scheduled', when, rest)
+      : left && now - r.updated_at_ms < 86_400_000 ? say('in_progress', `In progress, on the list of “${talk}”`, rest)
+      : say('blocked', 'Yours to do, or Theseus\'s?', rest, { asks: true, unsaid: true })
+  }
+  return out
+}
+
+const dated = (s: string) => new Date(s.length > 10 ? s.replace(' ', 'T') : `${s}T09:00:00`).getTime()
+const briefOf = (r: TaskRecord) => `Carry this task of the owner's to its end. In the task graph it is ${r.id}.
+
+# ${r.title}
+${r.objective && r.objective !== r.title ? `\nWhat it is for: ${r.objective}\n` : ''}
+It was written down ${r.origin.by_model ? 'by a conversation of yours, not by the owner' : 'by the owner'}. Look first at how things stand now: what was agreed then may not hold any more, and is no approval today. What spends, sends, publishes or deletes needs the owner's yes in the way it always does; where it is not given, leave that part.`
 
 export function planned(w: Made, now: number): (p: Record<string, unknown>) => PlanActResult {
   let n = 0
@@ -20,11 +59,20 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
     switch (a.do) {
       case 'done': case 'drop': { const l = a.ids.map(get); for (const r of l) change(r, { state: a.do === 'done' ? 'done' : 'abandoned' }); return { said: said(l, a.do === 'done' ? 'done' : DROP.past), changed: l } }
       case 'reopen': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'accepted' }); return { said: said(l, 'open again'), changed: l } }
+      case 'mine': { const l = a.ids.map(get); for (const r of l) change(r, { owner: 'owner', state: 'accepted', parent: r.parent ?? 'tsk_inbox' }); return { said: said(l, 'yours to do now'), changed: l } }
+      case 'start': {
+        const l = a.ids.map(get)
+        if (look) return { said: '', changed: l, brief: briefOf(l[0]) }
+        for (const r of l) change(r, { owner: 'theseus', state: 'accepted', parent: r.parent ?? 'tsk_inbox' })
+        return { said: said(l, "Theseus's to do now"), changed: l }
+      }
+      case 'pause': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'suspended' }); return { said: said(l, 'paused'), changed: l } }
+      case 'resume': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'accepted' }); return { said: said(l, 'not paused any more'), changed: l } }
       case 'move': { const l = a.ids.map(get); for (const r of l) change(r, { parent: place(a.to) }); return { said: l.length === 1 ? `${q(l)} is ${words(place(a.to))} now.` : `${q(l)} are ${words(place(a.to))} now: ${l.map((r) => `“${r.title}”`).join(', ')}.`, changed: l } }
-      case 'edit': { const r = get(a.id); const was = r.title; const { due, waits_for, ...rest } = a.patch; void waits_for; change(r, { ...rest, ...(due != null ? { due_at_ms: due === 'none' ? undefined : new Date(`${due}T12:00:00`).getTime() } : {}) }); return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] } }
+      case 'edit': { const r = get(a.id); const was = r.title; const { due, waits_for, ...rest } = a.patch; void waits_for; change(r, { ...rest, ...(due != null ? { due_at_ms: due === 'none' ? undefined : dated(due) } : {}) }); return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] } }
       case 'add': case 'new': {
         const id = `tsk_made${++n}`
-        const r: TaskRecord = { id, version: 1, title: a.title, objective: a.objective ?? a.title, acceptance: a.acceptance ?? [], state: 'accepted', deps: [], owner: 'agent', origin: { session: 'ses_talk1', principal: 'operator' }, evidence: [], created_at_ms: now, updated_at_ms: now, ...(a.do === 'new' ? { kind: 'project' as const } : { parent: place(a.to), ...(a.milestone ? { kind: 'milestone' as const } : {}) }), ...(a.due ? { due_at_ms: new Date(`${a.due}T12:00:00`).getTime() } : {}) } as TaskRecord
+        const r: TaskRecord = { id, version: 1, title: a.title, objective: a.objective ?? a.title, acceptance: a.acceptance ?? [], state: 'accepted', deps: [], owner: (a.do === 'add' && a.owner) || 'agent', origin: { session: 'ses_talk1', principal: 'operator' }, evidence: [], created_at_ms: now, updated_at_ms: now, ...(a.do === 'new' ? { kind: 'project' as const } : { parent: place(a.to), ...(a.milestone ? { kind: 'milestone' as const } : {}) }), ...(a.due ? { due_at_ms: dated(a.due) } : {}) } as TaskRecord
         w.records.push(r)
         return { said: a.do === 'new' ? `The project “${r.title}” is made.` : `“${r.title}” is ${words(r.parent!).replace(/^in /, 'added to ')}.`, changed: [r] }
       }

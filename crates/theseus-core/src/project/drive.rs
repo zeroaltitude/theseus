@@ -290,6 +290,14 @@ pub fn task_of(all: &[TaskRecord], store: &crate::store::Store, session: &str) -
     (d.at_work() == Some(session)).then_some(parent)
 }
 
+/// The task whose run `session` is, where that has not said how it stands.
+pub fn owes_word(all: &[TaskRecord], store: &crate::store::Store, session: &str) -> Option<String> {
+    let task = task_of(all, store, session)?;
+    let open = all.iter().any(|t| t.id == task && !t.state.is_closed());
+    let d = doing::get(store, &task).ok().flatten()?;
+    (open && d.said.is_none()).then_some(task)
+}
+
 /// What the run of `t` is told: the task's words, whose they are, and how it ends.
 pub fn brief(t: &TaskRecord, d: &Doing, now_ms: u64) -> String {
     let id = &t.id;

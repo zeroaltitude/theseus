@@ -6,7 +6,7 @@ import { connect } from 'node:net'
 import { STAGES } from '../../src/simple/frame/arrange.ts'
 import { answersOf } from './answers.ts'
 import { Browser } from './browser.ts'
-import { made } from './data.ts'
+import { made, oneOfEach } from './data.ts'
 import { PAGES, readyOf, TABS } from './pages.ts'
 import { refuse, standIn, type Answers } from './server.ts'
 
@@ -26,7 +26,7 @@ try { refuse() } catch (e) { refused = e }
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1] }
 const dist = arg('dist') ?? new URL('../../../crates/theseusd/cockpit/dist', import.meta.url).pathname
 const serve = arg('serve')
-const world = answersOf(made(Date.now()))
+const world = answersOf(made(Date.now(), oneOfEach))
 // `--daemon SOCKET`: a scratch daemon of your own (never the operator's) answers what the made-up world does not hold.
 const sock = arg('daemon')
 const MINE = /^(project|task|work|session|execution|executions|ledger|narrative|confirm|compilation)\./

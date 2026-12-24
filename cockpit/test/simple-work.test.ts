@@ -332,12 +332,12 @@ test('a task that was begun works while someone works on it, and is there to be 
   const w = new World(NOW)
   const p = w.record('p', 'Harbour lights', { kind: 'project', state: 'in_progress' })
   const a = w.record('a', 'Rig the lamp', { parent: p, state: 'in_progress' })
-  w.record('left', 'Oil the hinge', { parent: p, state: 'in_progress' })
+  w.record('left', 'Oil the hinge', { parent: p, state: 'in_progress', owner: 'agent' })
   w.task('t', 'Cut the wick', { state: 'running', cost: 0, ago: MIN, record: { parent: a } })
   const b = read(w.done())
-  assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'open', 'working'])
+  assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'needs', 'working'])
   assert.equal(b.byId.get('tsk_left')!.line, 'a conversation had it')
-  assert.equal(wordOf(b.byId.get('tsk_left')!), LEFT)
+  assert.equal(wordOf(b.byId.get('tsk_left')!), 'Yours to do, or Theseus\'s?')
   assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
 })
 
@@ -348,7 +348,7 @@ test('a task that was begun and that the daemon lists as there to be begun says 
   const m = w.done()
   const told = m.records.find((r) => r.id === 'tsk_told')!
   told.evidence = [{ identity: 'let go', by: 'ses_night', at_ms: NOW - DAY }] as never
-  const b = bookOf({ ...m, shelves: { tsk_left: 'open', tsk_told: 'open' }, talksBy: new Map([['ses_night', 'Night watch']]), now: NOW })
+  const b = bookOf({ ...m, shelves: { tsk_left: 'open', tsk_told: 'open' }, stages: {}, talksBy: new Map([['ses_night', 'Night watch']]), now: NOW })
   const [left, t] = ['tsk_left', 'tsk_told'].map((id) => b.byId.get(id)!)
   assert.deepEqual([left.stand, t.stand, wordOf(left), wordOf(t)], ['open', 'open', LEFT, LEFT])
   assert.deepEqual(t.had, { by: 'Night watch', at: NOW - DAY })
@@ -365,7 +365,7 @@ test('who holds a task is its conversation, whatever else of that conversation i
     const m = w.done()
     const both = [view('exe_talk1', 'conversation', talk), other]
     m.views = flip ? both.reverse() : both
-    assert.equal(read(m).byId.get('tsk_r')!.stand, stand, `${talk}, ${flip}`)
+    assert.equal(bookOf({ ...m, stages: {}, now: NOW }).byId.get('tsk_r')!.stand, stand, `${talk}, ${flip}`)
   }
 })
 

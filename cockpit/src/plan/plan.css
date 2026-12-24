@@ -62,7 +62,9 @@ textarea.pl-field { resize: vertical; }
 .pl-start .pl-hint { grid-column: 1 / -1; }
 /* Whose it is, asked of one line or of several: under its words, in sight, since it waits for him. */
 .pl-whose { padding: 4px 14px 10px; }
-.pl-whose[data-small] { padding: 0 14px 8px 48px; }
+.pl-whose[data-small] { padding: 0 10px 0 16px; }
+@container col (max-width: 719px) { .wk-task:has(> .pl-whose) { grid-template-columns: minmax(0, 1fr); } .pl-whose[data-small] { padding: 6px 10px 8px 44px; } }
+.pl-sheet input[type="datetime-local"] { flex: 0 1 220px; }
 .pl-whose .pl-sheet { margin-top: 8px; }
 
 /* One line that becomes a task. */
