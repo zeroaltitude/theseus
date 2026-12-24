@@ -262,7 +262,8 @@ fn what_is_planned_is_told_by_where_it_hangs() {
     }
     let open = super::super::planned::unplanned(r.tasks.clone());
     let left: Vec<&str> = open.iter().map(|t| t.title.as_str()).collect();
-    assert_eq!(left, ["loose", "run", "step"]);
+    // A run under a plan is told his words, and is named where others read no more than they are.
+    assert_eq!(left, ["loose"]);
     assert!(super::super::planned::under_a_plan(&r.tasks, r.get("run")));
     assert!(!super::super::planned::under_a_plan(
         &r.tasks,
@@ -1060,4 +1061,47 @@ fn a_goal_and_what_done_means_each_have_their_own_author() {
     assert!(matches!(hand(&r), (Words::Owner, Words::Owner)));
     r.act(undo(u), &his());
     assert!(matches!(hand(&r), (Words::Owner, Words::Model(_))));
+}
+
+/// Work that begins between two acts of a turn is neither's: the words go back, what was begun stays begun, and he is not
+/// told of it as something they did. A reopen among them still goes back to the end it had.
+#[test]
+fn an_undo_leaves_work_that_began_between_the_acts() {
+    let begin = |r: &mut Rig| {
+        let at = r.tasks.iter().position(|t| t.id == "tsk_loose").unwrap();
+        r.tasks[at].state = TaskState::InProgress;
+        r.tasks[at].version += 1;
+    };
+    let goal = || A::Edit {
+        id: "tsk_loose".into(),
+        patch: PlanPatch {
+            objective: Some("so that nobody slips".into()),
+            ..Default::default()
+        },
+    };
+    let mut r = rig();
+    r.act(retitle("loose", "Buy a rope"), &theseus());
+    begin(&mut r);
+    let u = r.act(goal(), &theseus());
+    let said = u.told().unwrap().said();
+    assert!(
+        said.contains("called “Buy a rope”") && !said.contains("begun"),
+        "{said}"
+    );
+    r.act(undo(u.undo), &his());
+    let t = r.get("loose");
+    assert_eq!(
+        (t.title.as_str(), t.objective.as_str(), t.state),
+        ("loose", "loose", TaskState::InProgress)
+    );
+    let mut r = rig();
+    r.act(done(&["loose"]), &his());
+    let open = A::Reopen {
+        ids: ids(&["loose"]),
+    };
+    r.act(open, &theseus());
+    begin(&mut r);
+    let u = r.act(goal(), &theseus());
+    r.act(undo(u.undo), &his());
+    assert_eq!(r.state("loose"), TaskState::Done);
 }

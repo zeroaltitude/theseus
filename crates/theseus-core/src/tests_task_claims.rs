@@ -118,7 +118,7 @@ async fn a_renewal_keeps_the_version_and_a_close_ends_the_claim() {
     // Another session's edit applies, and the claim stays the holder's.
     r.calls(&[(
         "task_update",
-        json!({"id": t.id, "version": 3, "patch": {"deps": []}}),
+        json!({"id": t.id, "version": 3, "patch": {"acceptance": ["the edge is on the chart"]}}),
     )]);
     turn(c, &b, "touch it").await;
     let (status, text) = results(c, &b, "task.update").pop().unwrap();

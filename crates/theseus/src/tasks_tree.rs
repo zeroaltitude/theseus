@@ -308,13 +308,21 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
     let mut now_only = snap.clone();
     now_only.views = shelf::drawn(&snap.views, &[]);
+    let away = snap
+        .views
+        .iter()
+        .filter(|v| v.parent.is_none() && !now_only.views.iter().any(|x| x.id == v.id));
+    let away = away.filter(|v| v.shelf == Some(Shelf::Agents)).count();
     let width = theseus_client::render::style::terminal_width();
     let mut lines = board::lines(&now_only, now, width);
-    // A board with nothing on it says what ended today, so a finished task is not lost.
+    // A board with nothing on it says what ended today, so a finished task is not lost, and what is in each drawer; one
+    // with something on it asks nothing more.
     if lines == ["no tasks"] {
         lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
+        lines.extend(every_task(conn).await.as_ref().and_then(drawers_line));
+    } else if away > 0 {
+        lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
-    lines.extend(every_task(conn).await.as_ref().and_then(drawers_line));
     for l in lines {
         println!("{l}");
     }
@@ -383,7 +391,7 @@ mod tests {
         assert_eq!(
             planned_lines(&r, &[Shelf::Done], 9 * day, false),
             [
-                "── 3 planned, with no run of its own",
+                "── 3 tasks with no run of their own",
                 "  Matt or gloss? · task · needs you · 8 days ago · dddddd",
                 "  Buy a chart · task · done · today · aaaaaa",
                 "  Paint the buoy · task · done · 2 days ago · bbbbbb",

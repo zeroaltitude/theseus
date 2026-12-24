@@ -378,8 +378,13 @@ fn run_all(args: &[&str], answers: Vec<(&'static str, Value)>) -> (String, Vec<(
     (String::from_utf8_lossy(&out.stdout).into_owned(), asked)
 }
 
+/// The one read of the tasks that it asks for by what it names; the whole list, which the drawers are counted from, names
+/// nothing.
 fn listed(asked: &[(String, Value)]) -> Value {
-    let calls: Vec<&(String, Value)> = asked.iter().filter(|(m, _)| m == "task.list").collect();
+    let whole = json!({});
+    let calls: Vec<&(String, Value)> = (asked.iter())
+        .filter(|(m, p)| m == "task.list" && *p != whole)
+        .collect();
     assert_eq!(calls.len(), 1, "{asked:?}");
     calls[0].1.clone()
 }

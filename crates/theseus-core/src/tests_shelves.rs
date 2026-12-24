@@ -302,7 +302,10 @@ async fn a_fork_is_with_who_made_it() {
 
     // What is planned and started in it is his too, though it carries the loop's principal; the same in the loop's own
     // conversation is with Agents. The work board, open already, says so as well.
-    for (sid, plan, theirs) in [(&mine, Shelf::Open, false), (&source, Shelf::Agents, true)] {
+    for (sid, plan, theirs) in [
+        (&mine, Shelf::InFlight, false),
+        (&source, Shelf::Agents, true),
+    ] {
         for words in ["PLAN", crate::tests_tasks::ASK] {
             let who = if theirs { &mut a } else { &mut me };
             says(who, sid, words).await;
@@ -438,9 +441,9 @@ async fn the_steps_a_conversation_planned_go_with_it() {
     let open = json!({"session_id": talk, "open": true});
     for (m, want) in [
         ("", Shelf::Agents),
-        (method::SESSION_WATCH, Shelf::Open),
+        (method::SESSION_WATCH, Shelf::NeedsYou),
         (method::SESSION_UNWATCH, Shelf::Agents),
-        (method::TURN_SUBMIT, Shelf::Open),
+        (method::TURN_SUBMIT, Shelf::NeedsYou),
     ] {
         match m {
             "" => {}
@@ -736,7 +739,8 @@ async fn what_stands_open_under_an_ended_run_is_closed_once_and_nothing_else() {
         "tsk_touched",
         "tsk_project",
     ] {
-        assert_eq!(shelves.get(id), Some(&Shelf::Open), "{id}");
+        // Nobody said whose they are, and nobody has touched them for long: he is asked.
+        assert_eq!(shelves.get(id), Some(&Shelf::NeedsYou), "{id}");
     }
     assert_eq!(shelves.get("tsk_stands"), None, "its run's card tells it");
 }
@@ -782,7 +786,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     assert_eq!(left.stands(Shelf::Open), "started, nobody on it");
     assert_eq!(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
-        "not started"
+        "open"
     );
     let mut filed = at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL);
     filed.origin.session = "self:backlog".into();
@@ -908,6 +912,12 @@ fn what_his_lists_show_and_what_is_told_him_are_one_set() {
                         }
                         .of(&t);
                         let whose = whose(&t, &|id| by.get(id).copied(), &agents);
+                        // What the loop's list asks him is answered on a card of the loop's own.
+                        let loops = whose == Whose::Agents && shelf == Some(Shelf::NeedsYou);
+                        if loops {
+                            assert_eq!(parent, Some("tsk_loop"), "{t:?}");
+                            continue;
+                        }
                         let listed = shelf.is_some_and(|s| s != Shelf::Agents);
                         assert_eq!(listed, whose == Whose::His, "{shelf:?} {whose:?}: {t:?}");
                         *seen.entry(format!("{whose:?}")).or_insert(0) += 1;

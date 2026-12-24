@@ -747,8 +747,10 @@ impl<'a> Done<'a> {
         c: Change,
     ) -> Result<(), String> {
         let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
-        let his = || !c.task.is_owners() && asked::is_act(tc, &all, &c.task);
-        if planned(&all, &c.task) || (c.from.is_some() && his()) {
+        // As it stood before this change: what the change itself puts in it says nothing of whose it was.
+        let was = (all.iter()).find(|t| c.from.is_some() && t.id == c.task.id);
+        let his = |t: &TaskRecord| !waits_for_him(&all, t) && asked::is_act(tc, &all, t);
+        if planned(&all, &c.task) || was.is_some_and(his) {
             return Err(format!(
                 "task {} is the owner's, and is changed only by an act he is told of",
                 c.task.id
@@ -1398,13 +1400,14 @@ pub fn create_item<'a>(
     Ok(done)
 }
 
-/// The lock a layer-1 call's proposal is written under, as its question is
-/// asked: the task's, before the execution's.
+/// The locks a layer-1 call's proposal is written under, as its question is
+/// asked: the plan's, which an act on the same task takes alone, then the
+/// task's, before the execution's.
 pub fn lock_for_call<'a>(tc: &TurnCtx<'a>, name: &str, input: &Value) -> Vec<SessionLock<'a>> {
     let Some(rec) = owners_target(tc.store, name, input) else {
         return Vec::new();
     };
-    let mut locks = vec![tc.store.lock_task(&rec.id)];
+    let mut locks = vec![tc.store.lock_task(acts::LOCK), tc.store.lock_task(&rec.id)];
     // The message a change names is held too, through the proposal's frame:
     // its shadow receipt is measured once (issue 44).
     if let Some(said) = input

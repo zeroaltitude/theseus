@@ -109,9 +109,8 @@ pub fn of_edit(
     // Its own run says how it stands, and the engine works that in when the run has ended.
     let its_run = super::drive::task_of(&all, tc.store, tc.session_id).as_ref() == Some(&id);
     if its_run {
+        // Whatever version it read: its task is not changed while it works, but by itself.
         if let Some(said) = verdict(tc, name, input, call)? {
-            let version = input["version"].as_u64().unwrap_or_default();
-            tools::cas(tc, t, version)?;
             seen.verdict = Some((id, said));
             return Ok(Some((vec![], seen)));
         }

@@ -13,7 +13,7 @@ use crate::approval::{Answerer, Surface};
 use crate::project::doing::{self, Doing};
 use crate::provider::Scripted;
 use crate::task_graph as graph;
-use crate::tests_tasks::{answers_a_call, first_user, parent_session, rig, until, Rig};
+use crate::tests_tasks::{answers_a_call, first_user, parent_session, rig, Rig};
 
 /// What the runs do: each closes its task so, or says nothing of it.
 type Says = Arc<Mutex<&'static str>>;
@@ -62,6 +62,27 @@ fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
             }
         },
     )
+}
+
+/// Waits for `is`; else says what the runs were told and what stands.
+async fn until(r: &Rig, what: &str, is: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if is() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let l = r.core.task_list(Default::default()).unwrap();
+    let mut said = String::new();
+    for t in &l.tasks {
+        for (_, n) in r.core.store.session_nodes(&t.task_id).unwrap() {
+            said.push_str(&format!("{:?}\n", n.body));
+        }
+    }
+    let kept: Vec<_> = (l.records.iter())
+        .filter_map(|t| doing::get(&r.core.store, &t.id).unwrap())
+        .collect();
+    panic!("not so in 10 s: {what}\n{:#?}\n{kept:#?}\n{said}", l.stages);
 }
 
 fn says(what: &'static str) -> Says {
@@ -161,7 +182,7 @@ async fn what_he_asks_for_is_carried_to_its_end() {
         t.filter(|t| t.state == TaskState::Done)
             .map(|t| t.id.clone())
     };
-    until("the task is done", || done().is_some()).await;
+    until(&r, "the task is done", || done().is_some()).await;
     let id = done().unwrap();
     let t = task(&r, &id);
     let shown = |t: &TaskRecord| {
@@ -201,7 +222,10 @@ async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {
         "{}",
         started.said
     );
-    until("it has failed", || task(&r, &id).state == TaskState::Failed).await;
+    until(&r, "it has failed", || {
+        task(&r, &id).state == TaskState::Failed
+    })
+    .await;
     assert_eq!(runs(&r, &id), 2);
     let v = stands(&r, &id);
     assert_eq!(v.line, "Failed: the site did not answer");
@@ -221,7 +245,7 @@ async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {
     assert!(!briefs.is_empty());
     *how.lock().unwrap() = "done";
     his(&r, json!({"do": "start", "ids": [id]})).await;
-    until("it is done", || task(&r, &id).state == TaskState::Done).await;
+    until(&r, "it is done", || task(&r, &id).state == TaskState::Done).await;
 }
 
 /// What only he can give is named and asked, and his answer goes into the next run; a run that says nothing of its task
@@ -237,6 +261,7 @@ async fn what_is_missing_is_asked_and_his_answer_goes_with_the_next_run() {
         move || stands(r, id).line == l
     };
     until(
+        &r,
         "it is asked",
         line("Blocked: it needs the key to the boathouse"),
     )
@@ -247,7 +272,7 @@ async fn what_is_missing_is_asked_and_his_answer_goes_with_the_next_run() {
         json!({"do": "start", "ids": [id], "say": "It is under the mat."}),
     )
     .await;
-    until("it asks", line("Theseus is back: is it done?")).await;
+    until(&r, "it asks", line("Theseus is back: is it done?")).await;
     let told = r
         .model
         .requests
@@ -373,7 +398,7 @@ async fn what_it_waited_for_makes_it_ready() {
         (0, "Blocked by “Chart”")
     );
     his(&r, json!({"do": "done", "ids": [chart]})).await;
-    until("the lamp is lit", || {
+    until(&r, "the lamp is lit", || {
         task(&r, &lamp).state == TaskState::Done
     })
     .await;
@@ -400,7 +425,7 @@ async fn what_it_waited_for_makes_it_ready() {
     );
     put(&r, &horn, |t| t.due_at_ms = Some(t.created_at_ms));
     r.core.plans_settled().await;
-    until("the horn", || task(&r, &horn).state == TaskState::Done).await;
+    until(&r, "the horn", || task(&r, &horn).state == TaskState::Done).await;
 }
 
 /// He alone pauses; what its run comes to meanwhile is worked in when he resumes it.
@@ -410,7 +435,7 @@ async fn a_paused_task_stands_until_he_resumes_it() {
     let id = written(&r, "Moor").await.id;
     *r.model.hold.lock().unwrap() = Some("Carry this task".into());
     his(&r, json!({"do": "start", "ids": [id]})).await;
-    until("its run is at work", || {
+    until(&r, "its run is at work", || {
         stands(&r, &id).stage == Stage::InProgress
     })
     .await;
@@ -428,7 +453,7 @@ async fn a_paused_task_stands_until_he_resumes_it() {
     r.core.drive();
     assert_eq!(task(&r, &id).state, TaskState::Suspended);
     his(&r, json!({"do": "resume", "ids": [id]})).await;
-    until("it goes on to its end", || {
+    until(&r, "it goes on to its end", || {
         task(&r, &id).state == TaskState::Done
     })
     .await;
@@ -441,12 +466,12 @@ async fn what_a_stop_cut_off_is_found_at_the_next_look() {
     let r = carrying(true, json!({}), says("done"));
     let id = written(&r, "Sound the depth").await.id;
     his(&r, json!({"do": "start", "ids": [id]})).await;
-    until("it is done", || task(&r, &id).state == TaskState::Done).await;
+    until(&r, "it is done", || task(&r, &id).state == TaskState::Done).await;
     // As if the stop came after the run's end and before the task's.
     put(&r, &id, |t| t.state = TaskState::Accepted);
     keep(&r, &id, |d| d.settled = false);
     r.core.plans_settled().await;
-    until("it is found", || task(&r, &id).state == TaskState::Done).await;
+    until(&r, "it is found", || task(&r, &id).state == TaskState::Done).await;
     assert_eq!(runs(&r, &id), 1);
     let lost = written(&r, "Lost").await.id;
     put(&r, &lost, |t| t.owner = "theseus".into());

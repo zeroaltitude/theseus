@@ -956,8 +956,7 @@ impl Core {
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }
-        let stages = self.record_stages(&records);
-        let shelves = self.record_shelves(&records, &tasks, &stages);
+        let (shelves, stages) = self.record_shelves(&records, &tasks);
         Ok(theseus_protocol::TaskListResult {
             stages,
             start_usd: self.start_usd(),
@@ -1003,8 +1002,11 @@ impl Core {
         &self,
         records: &[crate::task_graph::TaskRecord],
         tasks: &[theseus_protocol::TaskInfo],
-        stages: &std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage>,
-    ) -> std::collections::BTreeMap<String, theseus_protocol::work::shelf::Shelf> {
+    ) -> (
+        std::collections::BTreeMap<String, theseus_protocol::work::shelf::Shelf>,
+        std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage>,
+    ) {
+        let mut stages = self.record_stages(records);
         use std::collections::HashMap;
         let runs: HashMap<&str, _> = tasks
             .iter()
@@ -1019,10 +1021,18 @@ impl Core {
         let all = crate::shelves::Records {
             all: &crate::shelves::by_id(records),
             agents: &agents,
-            stages,
+            stages: &stages,
             run: &|session| runs.get(session).copied().flatten(),
         };
-        all.every()
+        let shelves = all.every();
+        // An agent's own is asked about by nobody.
+        let his = |id: &String| {
+            shelves
+                .get(id)
+                .is_some_and(|s| *s != theseus_protocol::work::shelf::Shelf::Agents)
+        };
+        stages.retain(|id, _| his(id));
+        (shelves, stages)
     }
 
     /// The task records (39a), each as it reads now: every one, or the ones

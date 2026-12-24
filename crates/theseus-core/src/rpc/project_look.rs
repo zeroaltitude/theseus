@@ -57,8 +57,7 @@ impl Core {
     ) -> Result<(Vec<PlannedRow>, usize), RpcFailure> {
         let _plan = self.store.lock_task(project::acts::LOCK);
         let records = crate::task_graph::all_shown(&self.store, &self.kernel)?;
-        let stages = self.record_stages(&records);
-        let shelves = self.record_shelves(&records, &[], &stages);
+        let (shelves, _) = self.record_shelves(&records, &[]);
         let scrubber = &self.tools.scrubber;
         let found: Option<HashSet<String>> = ask.map(|p| {
             let mask = |s: &str| scrubber.scrub(s).0;

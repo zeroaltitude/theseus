@@ -5,6 +5,7 @@ import { ArrowLeft, CircleCheck, Search, Undo2 } from 'lucide-react'
 import type { PlanChange, ProjectInfo } from '@protocol'
 import { clock, cn, monthDay, span } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
+import { Link } from 'react-router'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { Said, Whose } from '@/plan/Acts'
@@ -12,8 +13,9 @@ import { TaskLine } from './Inbox'
 import { usePlan } from '@/plan/usePlan'
 import { changeSaid, seenCall, undoCall } from '@/lib/plans'
 import { ago } from '@/lib/figures'
+import { SHELF_NAME } from '@/lib/shelf'
 import { FullWidth } from '../frame/Columns'
-import { byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, starterLine, type Book, type Entry } from './model'
+import { agentsWorking, byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, restingRuns, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS } from './Rail'
 import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
@@ -118,11 +120,17 @@ function useEnded(list: readonly Entry[], book: Book): Entry[] {
  *  by the role at work. What ended a moment ago stands below, under its own words: it is not in the number. */
 export function Working({ list, book, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
   const ended = useEnded(list, book)
+  const others = agentsWorking(book)
+  const rest = restingRuns(book)
+  // What is shown now and does not work, and what works with no person in it: each counted here, and listed on Ops.
+  const more = [rest.scheduled && `${rest.scheduled} ${SHELF_NAME.scheduled.toLowerCase()}`, rest.paused && `${rest.paused} ${SHELF_NAME.paused.toLowerCase()}`].filter(Boolean).join(', ')
   const line = (e: Entry) => <Line key={e.id} e={e} whole={isOver(e.stand) ? undefined : book.panelOf.get(e.id)} at={where(e, projects)} since now={now} current={holds(e, book, sel)} onPick={onPick} />
   return (
     <Shell onBack={onBack} icon={<VIEWS.working.Icon size={14} />} title="Working" n={list.length}>
       {list.length ? <div className="wk-lines">{list.map(line)}</div> : ended.length ? <p className="wk-quiet !px-[18px] !pt-3">Nothing is working right now.</p> : <Empty icon={VIEWS.working.Icon}>Nothing is working right now.</Empty>}
       <div aria-live="polite">{ended.length > 0 && <><h2 className="wk-when">Just ended</h2><div className="wk-lines" data-ended="">{ended.map(line)}</div></>}</div>
+      {more && <p className="wk-quiet !px-[18px] !pt-3"><Link to="/">{more}, on Ops</Link></p>}
+      {others > 0 && <p className="wk-quiet !px-[18px] !pt-3"><Link to="/?show=agents">{others} more that no person takes part in, in {SHELF_NAME.agents} on Ops</Link></p>}
     </Shell>
   )
 }

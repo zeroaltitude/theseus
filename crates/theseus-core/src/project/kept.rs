@@ -274,6 +274,14 @@ impl Undoing {
             }
         }
         for e in later.entries {
+            // Work that began or stopped between two acts is neither's: no undo takes it back.
+            if let Some(x) = self.entries.iter_mut().find(|x| x.id == e.id) {
+                let begun = e.before.as_ref().filter(|b| x.after.alike(b));
+                let mine = x.before.as_mut().filter(|b| b.state == x.after.state);
+                if let Some((was, now)) = mine.zip(begun) {
+                    was.state = now.state;
+                }
+            }
             match self.entries.iter_mut().find(|x| x.id == e.id) {
                 Some(x) if e.before.as_ref().is_some_and(|b| x.after.alike(b)) => x.after = e.after,
                 Some(x) => *x = e,

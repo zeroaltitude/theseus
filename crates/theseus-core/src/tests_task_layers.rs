@@ -11,7 +11,7 @@ use theseus_store::{kinds, NewRecord};
 use crate::node::ResultStatus;
 use crate::task_graph::{self as graph, TaskState};
 use crate::tests_layouts::TASK_BEFORE_MODEL_MARK;
-use crate::tests_task_graph::{results, rig, rows, session, turn};
+use crate::tests_task_graph::{results, rig, rows, session, turn, until};
 
 /// A plan item's acceptance change and its abandoning apply at once, with no
 /// question at the template's posture (notify), each a new version with its
@@ -164,4 +164,35 @@ async fn an_old_records_change_waits_and_its_expiry_clears_the_proposal() {
     assert!(results(c, &s, "task.update").is_empty());
     assert_eq!(c.confirm_list().unwrap().len(), 1, "still waiting");
     assert_eq!(r.tasks().len(), 1);
+}
+
+/// A proposal is written under the lock an act on the same task is made under: what the act changed while the question
+/// was on its way stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_proposal_never_writes_over_an_act() {
+    let r = rig();
+    let c = &r.core;
+    let s = session(c);
+    let id = "tsk_00000000000000000000000000000091";
+    let old = TASK_BEFORE_MODEL_MARK.as_bytes().to_vec();
+    let old = NewRecord::bytes(kinds::TASK, Some(id), old);
+    c.store.append(&[old]).unwrap();
+    r.calls(&[(
+        "task_update",
+        json!({"id": id, "version": 1, "patch": {"objective": "chart the pier too"}}),
+    )]);
+    let held = c.store.lock_task(crate::project::acts::LOCK);
+    let (core, sid) = (c.clone(), s.clone());
+    let asks = tokio::spawn(async move { turn(&core, &sid, "change what it is for").await });
+    until("the question waits for the act", || {
+        c.store.task_writers_waiting() > 0
+    })
+    .await;
+    let mut act = r.task(id);
+    (act.title, act.version) = ("Chart the pier".into(), 2);
+    c.store.append(&[graph::record(&act).unwrap()]).unwrap();
+    drop(held);
+    asks.await.unwrap();
+    let now = r.task(id);
+    assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
 }

@@ -24,7 +24,7 @@ in one evening with no word and no Undo. `tests_shelves` holds the two answers t
 - **His**: what is planned; what a conversation of his noted for itself; what an agent wrote and he took over.
 - **Runs**: a run, and the steps it wrote for itself. Its card tells them, and they end with it.
 - **Agents**: what an agent's conversation noted for itself, and everything on the self loop's list. It is in the drawer
-  Agents, and its own tools change it quietly. The moment a person has that conversation open, or writes in it, it is his.
+  Agents, and its own tools change it quietly; what the loop asks him stands under Needs you with a card of the loop's own. The moment a person has that conversation open, or writes in it, it is his.
 
 Three things a tool does to a task of his are no act:
 

@@ -479,13 +479,8 @@ impl Plans {
     /// What is open, in no project and shown now, the newest first.
     pub fn inbox(&self) -> Vec<&TaskRecord> {
         let now = |t: &TaskRecord| self.shelves.get(&t.id).is_some_and(|s| s.is_now());
-        // What a conversation is at, on a list of its own, is told there.
-        let its = |t: &TaskRecord| {
-            let s = self.stages.get(&t.id).map(|s| s.stage);
-            t.parent.is_none() && s == Some(crate::stage::Stage::InProgress)
-        };
         let mut v = self.open();
-        v.retain(|t| now(t) && !its(t) && !in_a_project(&self.records, t));
+        v.retain(|t| now(t) && !in_a_project(&self.records, t));
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at_ms));
         v
     }

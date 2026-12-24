@@ -236,10 +236,13 @@ async fn one_press_is_one_task() {
 
 /// He writes it, at his own terminal.
 async fn says(r: &Rig, session: &str, words: &str) {
+    says_as(r, session, words, crate::peer_proc::Behind::Owner).await;
+}
+
+async fn says_as(r: &Rig, session: &str, words: &str, who: crate::peer_proc::Behind) {
     let p = json!({"session_id": session, "input": words});
-    let at_desk =
-        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
-    crate::tests_m3::rpc_as(&r.core, at_desk, method::TURN_SUBMIT, p)
+    let from = crate::tests_m3::surface("sock#1", Surface::Cli).behind(who);
+    crate::tests_m3::rpc_as(&r.core, from, method::TURN_SUBMIT, p)
         .await
         .unwrap();
 }
@@ -392,6 +395,53 @@ async fn each_tool_tells_him_of_a_conversations_own_task_too() {
     assert_eq!(on(), Shelf::Open);
 }
 
+/// A run's own step that another conversation closes is the run's still: it is closed as before, what shows it is kept, and
+/// it is no news, since no list of his held it. What is his goes no other way than by the act.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runs_own_step_is_closed_from_elsewhere_as_before() {
+    let r = rig();
+    let s = session(&r.core);
+    let hold = |on| {
+        let held = &r.model.hold_tasks;
+        held.store(on, std::sync::atomic::Ordering::SeqCst);
+    };
+    hold(true);
+    let quote = crate::tests_task_graph::QUOTE;
+    let start = json!({"brief": "Chart every buoy of the outer harbour and report the depths.",
+                       "title": "Chart the harbour",
+                       "arrangement": {"pieces": [{"quote": quote, "role": "objective"}]}});
+    r.calls(&[("task_create", start)]);
+    turn(&r.core, &s, crate::tests_task_graph::ASK).await;
+    let run = r.by_title("Chart the harbour");
+    let step = crate::task_graph::NewTask {
+        id: "tsk_step01".into(),
+        title: "Sound the bar",
+        objective: String::new(),
+        acceptance: vec![],
+        parent: Some(run.id.clone()),
+        deps: vec![],
+        session: None,
+        origin: theseus_protocol::tasks::TaskOrigin {
+            session: run.session.clone().unwrap(),
+            principal: "operator".into(),
+            by_model: true,
+            ..Default::default()
+        },
+        state: TaskState::Accepted,
+    }
+    .build(1);
+    let step = crate::task_graph::record(&step).unwrap();
+    r.core.store.append(&[step]).unwrap();
+    r.calls(&[close(&r, "Sound the bar", "done")]);
+    turn(&r.core, &s, "a wake").await;
+    let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
+    let step = r.by_title("Sound the bar");
+    assert_eq!(step.state, TaskState::Done, "{text}");
+    assert_eq!(step.evidence.len(), 1);
+    assert!(news(&r).is_empty());
+    hold(false);
+}
+
 /// KEY: what no list of his shows goes its own quiet way: an agent's conversation's own checklist. The moment he has that
 /// conversation open its tasks stand in his lists, and he is told of what is done to them.
 #[tokio::test(flavor = "multi_thread")]
@@ -405,16 +455,24 @@ async fn an_agents_own_checklist_is_quiet_while_no_list_of_his_shows_it() {
     r.core.store.append(&[by]).unwrap();
     r.core.store.put_session(&s, &rec).unwrap();
     r.calls(&[noted("Lead"), noted("Line")]);
-    turn(&r.core, &s, "count the boats").await;
+    let claude = || crate::peer_proc::Behind::Agent("claude".into());
+    let done = |t: &'static str| {
+        let tasks = r.tasks();
+        let state = tasks.iter().find(|x| x.title == t).map(|x| x.state);
+        state == Some(TaskState::Done)
+    };
+    says_as(&r, &s, "count the boats", claude()).await;
+    until("both are noted", || r.tasks().len() == 2).await;
     assert!(inbox(&r.core).is_empty());
     r.calls(&[close(&r, "Lead", "done")]);
-    turn(&r.core, &s, "a wake").await;
-    assert_eq!(r.by_title("Lead").state, TaskState::Done);
+    says_as(&r, &s, "the lead is out", claude()).await;
+    until("the first is done", || done("Lead")).await;
     assert!(news(&r).is_empty() && messages(&r).is_empty());
     r.core.bus.open(&s, "his page");
     assert_eq!(inbox(&r.core), ["Line"]);
     r.calls(&[close(&r, "Line", "done")]);
-    turn(&r.core, &s, "a wake").await;
+    says_as(&r, &s, "and the line", claude()).await;
+    until("the second is done", || done("Line")).await;
     assert_eq!(news(&r), ["“Line” is done."]);
 }
 

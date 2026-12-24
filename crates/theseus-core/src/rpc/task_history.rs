@@ -113,8 +113,7 @@ impl Core {
             .map(str::to_lowercase)
             .collect();
         let wants_report = p.ended == Some(true) || !words.is_empty();
-        let mut stages = self.record_stages(&records);
-        let mut shelves = self.record_shelves(&records, &tasks, &stages);
+        let (mut shelves, mut stages) = self.record_shelves(&records, &tasks);
         let mut kept: Vec<TaskInfo> = Vec::new();
         let mut details: Vec<TaskDetail> = Vec::new();
         // `tasks` is newest first, so a limit takes the newest.
@@ -223,8 +222,7 @@ impl Core {
                 paused: self.runner.task_paused(&t.task_id),
             }
         });
-        let mut stages = self.record_stages(records);
-        let mut shelves = self.record_shelves(records, tasks, &stages);
+        let (mut shelves, mut stages) = self.record_shelves(records, tasks);
         shelves.retain(|id, _| kept.iter().any(|r| r.id == *id));
         stages.retain(|id, _| shelves.contains_key(id));
         Ok(TaskListResult {
