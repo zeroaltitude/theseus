@@ -159,6 +159,15 @@ pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, theseus_runs: bool) -> P
             "theseus lsp setup --plan",
         ));
     }
+    if let Some((channel, get)) = &p.lacks {
+        steps.push(Step::yours(
+            "theseus-code-rust",
+            format!("Theseus's own Rust code can have a server of its own once its toolchain, {channel}, is here"),
+            "This machine has a checkout of Theseus, and not the Rust toolchain it names. A language server for it needs that one.",
+            get,
+            "theseus lsp setup --plan",
+        ));
+    }
     if let Some((c, keys)) = &p.offered {
         steps.push(Step::yours(
             "theseus-code",

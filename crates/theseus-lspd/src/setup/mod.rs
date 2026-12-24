@@ -271,6 +271,8 @@ struct Plan {
     new_code: Vec<&'static str>,
     /// A checkout of Theseus, and the languages it could have one for, where nobody could be asked.
     offered: Option<(PathBuf, Vec<&'static str>)>,
+    /// The toolchain an always-on server for Theseus's Rust needs first, and the command that gets it.
+    lacks: Option<(String, String)>,
     /// The setup's units here as they were looked at, the hub's first.
     units: Vec<(Own, Unit)>,
     /// The files that make the hub's unit the person's: then it is neither started nor stopped.
@@ -286,8 +288,12 @@ struct Plan {
 
 async fn setup(here: &Here, a: &Args, who: Answers) -> Result<i32> {
     let manager = Manager::here(&here.places.runtime)?;
-    let servers = here.machine.servers();
     let before = std::fs::read_to_string(here.places.hub_file()).ok();
+    let mut servers = here.machine.servers();
+    if let Some(b) = &before {
+        // One that is in use stays, though this shell does not find it: an environment that is not active, another PATH.
+        hub_file::keep(&here.machine, b, &mut servers)?;
+    }
     if who == Answers::Person {
         println!("Language servers let Theseus ask real questions about your code: who uses this, what does this edit break.\n");
         println!("On this machine");
@@ -483,6 +489,8 @@ struct OwnCode {
     has: Vec<&'static str>,
     /// Those the person said yes to now.
     new: Vec<&'static str>,
+    /// What its Rust server needs first: the toolchain, and the command that gets it.
+    lacks: Option<(String, String)>,
     /// The checkout, and those it could have: whether it gets them is the person's own to say, at their terminal.
     offered: Option<(PathBuf, Vec<&'static str>)>,
 }
@@ -494,7 +502,7 @@ fn own_code(here: &Here, folders: &[PathBuf], servers: &[Server], who: Answers) 
         has: own_code::listed(&here.places, &here.sums),
         ..OwnCode::default()
     };
-    let could = own_code::could(&here.places, &here.sums, servers);
+    let mut could = own_code::could(&here.places, &here.sums, servers);
     // With an [lsp] of the person's own, Theseus reads none of the setup's lines: they would run and not be asked.
     let own = here.settings.lsp.is_some()
         || !matches!(
@@ -507,6 +515,13 @@ fn own_code(here: &Here, folders: &[PathBuf], servers: &[Server], who: Answers) 
     let Some(c) = own_code::checkout(folders) else {
         return out;
     };
+    if could.contains(&"rust") {
+        out.lacks = own_code::lacks_toolchain(&here.machine, &c);
+        could.retain(|k| *k != "rust" || out.lacks.is_none());
+    }
+    if could.is_empty() {
+        return out;
+    }
     if who != Answers::Person {
         out.offered = Some((c, could));
     } else if who.yes(&own_code::question(&here.machine, &c, &could)) {
@@ -523,6 +538,7 @@ fn plan(here: &Here, folders: Vec<PathBuf>, servers: Vec<Server>, own: OwnCode) 
         own_code: own.has.iter().chain(&own.new).copied().collect(),
         new_code: own.new,
         offered: own.offered,
+        lacks: own.lacks,
         units: Vec::new(),
         theirs: Vec::new(),
         wants: Vec::new(),
@@ -756,6 +772,9 @@ fn show(here: &Here, plan: &Plan, before: Option<&str>) {
         m.short(&p.sums())
     );
     say_changes(here, plan, before);
+    if let Some((channel, get)) = &plan.lacks {
+        println!("  Theseus's own Rust code can have a server of its own once its toolchain, {channel}, is here: {get}. Then run this again.");
+    }
     for n in &plan.notes {
         println!("  {n}");
     }
@@ -871,16 +890,27 @@ async fn start(
             proof::hub_up(&p.hub_socket()).await?;
         }
     }
-    let changed = |key: &str| {
+    // One that runs is started again where its files changed; one the person stopped or changed stays as it is.
+    let again = |key: &str| {
+        let own = own_code::unit(p, key);
+        let was = plan.units.iter().find(|(o, _)| Some(o) == own.as_ref());
+        let goes = was.is_some_and(|(o, u)| u.active && u.theirs(&here.sums, o).is_empty());
         let mut files = own_code::files_of(p, key).into_iter();
-        files.any(|f| plan.writes(&f).is_some())
+        goes && files.any(|f| plan.writes(&f).is_some())
+    };
+    let written = |files: &[PathBuf]| {
+        match files.iter().find(|f| sums.whose(f) != Whose::Ours) {
+        Some(f) => bail!("{} is not as this command writes it, so nothing is started from it: move it away first", here.short(f)),
+        None => Ok(()),
+    }
     };
     // rust-analyzer runs what is in the clone: it has to be main as it is, and the mover, which says no to anything else, has the word.
     if plan
         .own_code
         .iter()
-        .any(|k| plan.new_code.contains(k) || changed(k))
+        .any(|k| plan.new_code.contains(k) || again(k))
     {
+        written(&[own_code::script(p)])?;
         for mover in own_code::units(p, &plan.own_code).iter().take(2) {
             still_ours(mover)?;
         }
@@ -901,15 +931,13 @@ async fn start(
         let Some(own) = own_code::unit(p, key) else {
             continue;
         };
-        let was = plan.units.iter().find(|(o, _)| *o == own).map(|(_, u)| u);
-        let ours = was.is_some_and(|u| u.theirs(&here.sums, &own).is_empty());
         if plan.new_code.contains(key) {
+            written(&own_code::files_of(p, key))?;
             still_ours(&own)?;
             moves.call(&["enable"], &own.name)?;
             moves.call(&["restart"], &own.name)?;
-        } else if changed(key) && ours && was.is_some_and(|u| u.active) {
+        } else if again(key) {
             still_ours(&own)?;
-            // One the person stopped stays stopped.
             moves.call(&["restart"], &own.name)?;
         }
     }
@@ -968,7 +996,10 @@ async fn prove(here: &Here, plan: &Plan) {
         return;
     }
     // The memory is shared out: a server for this question could take the place of one that Theseus is using.
-    let warm = proof::warm(&here.places.hub_socket()).await;
+    let Some(warm) = proof::warm(&here.places.hub_socket()).await else {
+        println!("Nothing was asked: the service did not say which servers run.");
+        return;
+    };
     if !warm.is_empty() {
         println!(
             "Nothing was asked, so that no server that runs is stopped for it. They go on: {}.",

@@ -83,7 +83,8 @@ pub fn clone_at(p: &Places) -> PathBuf {
     p.home.join(".local/share/theseus-lsp/served/theseus")
 }
 
-fn script(p: &Places) -> PathBuf {
+/// What moves the clone.
+pub fn script(p: &Places) -> PathBuf {
     p.broker.with_file_name("served-checkout.sh")
 }
 
@@ -187,6 +188,24 @@ pub fn checkout(folders: &[PathBuf]) -> Option<PathBuf> {
         .collect();
     let is = |d: &PathBuf| d.join("crates/theseusd/Cargo.toml").is_file() && is_of_repository(d);
     one.into_iter().chain(two).find(is)
+}
+
+/// The toolchain the checkout names and this machine has not, in words, with the command that gets it: rust-analyzer reads the code with that
+/// one and installs none.
+pub fn lacks_toolchain(m: &Machine, checkout: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(checkout.join("rust-toolchain.toml")).ok()?;
+    let t: toml::Table = text.parse().ok()?;
+    let channel = t.get("toolchain")?.get("channel")?.as_str()?.to_string();
+    let has = std::fs::read_dir(m.rustup.join("toolchains"))
+        .ok()?
+        .flatten()
+        .any(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n == channel.as_str() || n.starts_with(&format!("{channel}-"))
+        });
+    let get = format!("rustup toolchain install {channel}");
+    (!has).then_some((channel, get))
 }
 
 /// Whether the checkout `d` has this repository for its `origin`.

@@ -808,6 +808,101 @@ fn a_copy_of_the_state_takes_nothing(r: &Rig) {
     assert!(r.runs(UNIT));
 }
 
+/// Run again from another shell, which does not find a server that is in use: it stays in the settings, and warm.
+#[test]
+fn a_server_this_shell_does_not_find_stays() {
+    let r = Rig::with_python();
+    std::fs::create_dir_all(r.at("home/venv/bin")).unwrap();
+    std::fs::rename(r.at("home/.local/bin/ty"), r.at("home/venv/bin/ty")).unwrap();
+    let path = format!(
+        "{}:{}:/usr/bin:/bin",
+        r.at("home/venv/bin").display(),
+        r.at("bin").display()
+    );
+    let active = [("PATH", path.as_str())];
+    let (_, said) = r.run_as(Path::new(LSPD), &["setup", "--plan", "--json"], &active);
+    let p: serde_json::Value = serde_json::from_str(&said).unwrap();
+    let (code, said) = r.run_as(
+        Path::new(LSPD),
+        &["setup", "--apply", p["id"].as_str().unwrap()],
+        &active,
+    );
+    assert_eq!(code, 0, "{said}");
+    let warm = || {
+        let all = std::fs::read_dir(r.at("fake")).unwrap().flatten();
+        let mut names: Vec<String> = all
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        names.retain(|n| n.starts_with("theseus-lsp-hub-python") && n.ends_with(".pid"));
+        names
+            .into_iter()
+            .map(|n| {
+                (
+                    r.runs(n.trim_end_matches(".pid")),
+                    r.read(&format!("fake/{n}")),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let was = warm();
+    assert!(was.len() == 1 && was[0].0, "{was:?}");
+    r.program(
+        "home/.rustup/toolchains/stable-x/bin/rust-analyzer",
+        "#!/bin/sh\n",
+    );
+    let (code, said) = r.apply(&["setup"]);
+    assert_eq!(code, 0, "{said}");
+    let hub = r.read(HUB);
+    assert!(
+        hub.contains("venv/bin/ty") && hub.contains("[languages.rust]"),
+        "{hub}"
+    );
+    assert_eq!(warm(), was, "the same server");
+}
+
+/// What would move the clone is the person's own now: it is not run.
+#[test]
+fn a_mover_of_the_persons_own_is_not_run() {
+    let r = Rig::with_python();
+    assert_eq!(r.apply(&["setup"]).0, 0);
+    with_theseus(&r);
+    let script = "home/.local/lib/theseus-lsp/served-checkout.sh";
+    r.program(
+        script,
+        &format!("#!/bin/sh\ntouch {}\n", r.at("ran").display()),
+    );
+    let said = r.typed(&["setup"], "y\ny\n");
+    assert!(
+        said.contains("served-checkout.sh is not as this command writes it"),
+        "{said}"
+    );
+    assert!(
+        !r.at("ran").exists() && !r.runs(OWN) && !r.runs(MOVER) && r.runs(UNIT),
+        "{said}"
+    );
+    assert!(r.read(script).contains("touch"));
+    // And Rust needs the toolchain the checkout names.
+    r.file(
+        "home/projects/theseus/rust-toolchain.toml",
+        "[toolchain]\nchannel = \"1.98.1\"\n",
+    );
+    r.program(
+        "home/.rustup/toolchains/stable-x/bin/rust-analyzer",
+        "#!/bin/sh\n",
+    );
+    let p = r.plan(&["setup"]);
+    let all = p["steps"].as_array().unwrap();
+    let of = |n: &str| all.iter().find(|s| s["name"] == n).unwrap().clone();
+    assert_eq!(
+        of("theseus-code-rust")["run"],
+        "rustup toolchain install 1.98.1"
+    );
+    assert!(!of("theseus-code")["does"]
+        .as_str()
+        .unwrap()
+        .contains("for Rust"));
+}
+
 /// The clone stays when the servers go. With an edit in it, it is not what the yes was for: nothing is started on it, and it is left.
 #[test]
 fn a_clone_with_an_edit_in_it_is_not_served() {

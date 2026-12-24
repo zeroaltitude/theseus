@@ -121,8 +121,8 @@ pub async fn hub_up(socket: &Path) -> Result<()> {
     }
 }
 
-/// The servers the hub at `socket` has now.
-pub async fn warm(socket: &Path) -> Vec<String> {
+/// The servers the hub at `socket` has now; none where it does not say.
+pub async fn warm(socket: &Path) -> Option<Vec<String>> {
     let ask = hub_request(
         socket,
         HUB_STATUS,
@@ -130,13 +130,11 @@ pub async fn warm(socket: &Path) -> Vec<String> {
         Duration::from_secs(5),
     )
     .await;
-    let status = ask.ok().and_then(Result::ok);
-    let status =
-        status.and_then(|v| serde_json::from_value::<theseus_lsp::broker::HubStatus>(v).ok());
-    let all = status.map(|s| s.brokers).unwrap_or_default();
-    all.iter()
-        .map(|b| format!("{} on {}", b.language, b.root.display()))
-        .collect()
+    let v = ask.ok()?.ok()?;
+    let status: theseus_lsp::broker::HubStatus = serde_json::from_value(v).ok()?;
+    let say =
+        |b: &theseus_lsp::broker::HubBroker| format!("{} on {}", b.language, b.root.display());
+    Some(status.brokers.iter().map(say).collect())
 }
 
 /// Why a question was not answered.

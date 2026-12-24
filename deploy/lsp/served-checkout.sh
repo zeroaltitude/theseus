@@ -18,7 +18,8 @@ if [ -L "$dir" ] || [ -n "$on" -a "$on" != "$branch" ]; then
   echo "served-checkout: $dir is a link, or on the branch $on: it is used for something else, and left as it is" >&2
   exit 1
 fi
-if [ -n "$(git status --porcelain)" ]; then
+edits=$(git status --porcelain --untracked-files=normal)
+if [ -n "$edits" ]; then
   echo "served-checkout: $dir holds edits: it is left as it is" >&2
   exit 1
 fi

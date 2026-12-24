@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use super::machine::{Machine, Memory, Server};
+use super::machine::{old_node, runs, Machine, Memory, Server};
 use crate::config::plain;
 
 /// The broker's place, in the file and in the unit.
@@ -155,6 +155,38 @@ pub fn said(m: &Machine, text: &str) -> Result<Said> {
             .filter_map(|(k, l)| Some((k.clone(), at(l.get("command")?.as_array()?.first()?)?)))
             .collect(),
     })
+}
+
+/// Give each of `servers` that was not found the program the file `text` has for its language, where that is there and runs.
+pub fn keep(m: &Machine, text: &str, servers: &mut [Server]) -> Result<()> {
+    let t: toml::Table = text
+        .parse()
+        .map_err(|e| crate::config::not_toml(text, &e))
+        .context("it is not valid TOML")?;
+    let has = said(m, text)?;
+    for s in servers.iter_mut().filter(|s| s.at.is_none()) {
+        let Some((_, program)) = has.languages.iter().find(|(n, p)| n == s.key && runs(p)) else {
+            continue;
+        };
+        if s.key == "typescript" {
+            // With the Node it was set up with: the first folder of its PATH.
+            let env = t
+                .get("languages")
+                .and_then(|l| l.get(s.key)?.get("env")?.get("PATH")?.as_str());
+            let first = env.and_then(|p| p.split(':').next()).unwrap_or_default();
+            let node = match first.strip_prefix("$HOME/") {
+                Some(rest) => m.home.join(rest.replace("$$", "$")),
+                None => PathBuf::from(first.replace("$$", "$")),
+            };
+            if old_node(&node).is_some() {
+                continue;
+            }
+            s.path = vec![node];
+        }
+        s.at = Some(program.clone());
+        (s.note, s.run) = (None, None);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
