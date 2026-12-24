@@ -195,9 +195,13 @@ impl Reads<'_> {
                 .map(|n| crate::scrub::safe::head(n.trim(), 160).0.replace('\n', " ")),
             _ => None,
         };
-        // Opened, and the frame of its run is a moment away; or a run that ended and is not worked in yet.
+        // Its run has ended a moment ago, and is worked in with the next look.
         let bound = doing.is_some_and(|d| d.at_work().is_some());
         let theseus = whose == ToDo::Theseus;
+        let run = match run.into_iter().next() {
+            None if bound && theseus => Some(RunAt::Works),
+            run => run,
+        };
         let first = doing.filter(|_| theseus && !bound).and_then(|d| {
             d.asks_first(self.now_ms, t.due_at_ms, self.auto, &|ms| {
                 day(ms, self.now_ms)
@@ -208,7 +212,7 @@ impl Reads<'_> {
             state: t.state,
             why: why.unwrap_or_default(),
             change_waits: t.proposal.is_some(),
-            run: run.into_iter().next(),
+            run,
             held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
             waits: self.waits(tree, t, theseus),
             left: doing.and_then(|d| d.left.clone()),

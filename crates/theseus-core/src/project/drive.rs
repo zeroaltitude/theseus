@@ -33,7 +33,7 @@ const LOOK_MS: u64 = 60_000;
 /// The most steps of one look: a bound for a fault, far over what a plan asks for.
 const STEPS: usize = 200;
 /// The most a run is given where nobody named a budget, in micros of a dollar.
-const BUDGET: Micros = 5_000_000;
+pub const BUDGET: Micros = 5_000_000;
 
 /// When the engine looks next: 0 is now.
 #[derive(Debug, Default)]
@@ -129,7 +129,11 @@ impl Core {
                     continue;
                 }
                 drop(plan);
-                self.plan_settle((&t.id, run), &how, spent)?;
+                // An end the plan does not allow (a part of it is open still) is his to settle.
+                if let Err(e) = self.plan_settle((&t.id, run), &how, spent) {
+                    tracing::info!(error = %format!("{e:#}"), task = %t.id, "a run's word on its task was not taken: he is asked");
+                    self.plan_settle((&t.id, run), &Settled::Left(Left::Unsaid), spent)?;
+                }
                 return Ok(Step::Took);
             }
             if t.state.is_closed() {

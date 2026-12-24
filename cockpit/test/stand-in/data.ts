@@ -223,16 +223,16 @@ export function made(now: number, more?: (w: World) => void): Made {
   w.record('salt', 'Rub salt in the hinges', { from: 'ses_talk1', old: 8 * MIN })
   w.changed('now', [{ what: 'added to the Inbox', titles: ['Rub salt in the hinges'], ids: ['tsk_salt'] }], 8 * MIN)
   w.changed('noon', [{ what: 'called “Find where to be silent” now', titles: ['Silence?'], ids: ['tsk_silence'] }], 40 * MIN)
-  w.record('gulls', 'A page on telling young gulls apart', { parent: b2, from: 'ses_talk3', old: 26 * HOUR })
+  w.record('gulls', 'A page on telling young gulls apart', { owner: 'owner', parent: b2, from: 'ses_talk3', old: 26 * HOUR })
 
   // ---- the Inbox: his own, and what conversations left behind
   w.record('oars', 'Varnish the oars before the frost', { parent: 'tsk_inbox', old: 1 * HOUR, touched: 1 * HOUR })
   const bell = w.record('bell', 'Find out who tunes the fog bell', { parent: 'tsk_inbox', old: 5 * DAY, due: on(6), objective: 'It has been a quarter tone flat since the summer. Someone in the village did it last time.' })
   w.record('bellask', 'Ask at the chandlery', { parent: bell, old: 5 * DAY })
   w.record('leftlist', 'List the lenses that would fit', { from: 'ses_talk2', old: 16 * DAY })
-  w.record('leftprice', 'Compare what they cost to ship', { from: 'ses_talk2', old: 16 * DAY })
+  w.record('leftprice', 'Compare what they cost to ship', { from: 'ses_talk2', owner: 'owner', old: 16 * DAY })
   w.record('leftwrite', 'Write to the two makers', { from: 'ses_talk2', old: 16 * DAY, state: 'in_progress' })
-  w.record('leftread', 'Pick five books for the long evenings', { from: 'ses_talk3', old: 41 * DAY })
+  w.record('leftread', 'Pick five books for the long evenings', { from: 'ses_talk3', owner: 'owner', old: 41 * DAY })
   for (const [i, t] of ['Measure the lamp room', 'Photograph the old wiring', 'Find the glazier’s number', 'Empty the rain gauge', 'Return the borrowed sextant', 'Label the spare fuses'].entries()) w.record(`was${i}`, t, { from: i % 2 ? 'ses_talk2' : 'ses_talk3', old: (30 + i) * DAY, touched: (12 + i) * DAY, state: i % 3 === 2 ? 'abandoned' : 'done' })
 
   // ---- in no project

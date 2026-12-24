@@ -991,10 +991,12 @@ impl Core {
         })
     }
 
-    /// The budget "Have Theseus do it" gives where he says nothing else, in dollars.
+    /// The budget "Have Theseus do it" gives where he says nothing else, in dollars: what the surfaces show and send. A list
+    /// makes no Home where there is none, so this is told from the setting.
     fn start_usd(&self) -> Option<f64> {
-        let home = self.home().ok()?;
-        Some(theseus_kernel::micros_to_usd(self.start_budget(&home)))
+        let quarter = self.kernel.config().spend_limit_micros / 4;
+        let most = crate::project::drive::BUDGET.min(quarter);
+        Some(theseus_kernel::micros_to_usd(most)).filter(|b| *b > 0.0)
     }
 
     /// Where each planned record is listed, by id (issue 166), and how it stands, for the same (`stages`); `tasks` says where the runs are.

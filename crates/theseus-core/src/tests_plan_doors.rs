@@ -392,7 +392,7 @@ async fn each_tool_tells_him_of_a_conversations_own_task_too() {
     r.core.free_expired_leases(held.until_ms);
     let pitch = r.task(&pitch.id);
     assert_eq!(pitch.left(), Some((s.as_str(), held.until_ms)));
-    assert_eq!(on(), Shelf::Open);
+    assert_eq!(on(), Shelf::InFlight);
 }
 
 /// A run's own step that another conversation closes is the run's still: it is closed as before, what shows it is kept, and

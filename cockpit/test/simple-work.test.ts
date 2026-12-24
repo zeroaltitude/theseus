@@ -14,7 +14,7 @@ import { big, made, World, type Made } from './stand-in/data.ts'
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
 const MIN = 60_000
 const DAY = 86_400_000
-const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, shelves: w.shelves, now: NOW })
+const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, shelves: w.shelves, stages: w.stages, now: NOW })
 const world = made(NOW)
 const book = read(world)
 const tide = world.shows.tsk_tide
@@ -234,7 +234,7 @@ test('a panel on the Work page says what each round came to, and what the review
 })
 
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
-  assert.deepEqual(waitingOf(book).map((e) => e.id), ['ses_paper'], 'what is blocked is paused (issue 166), and says so in its project')
+  assert.deepEqual(waitingOf(book).map((e) => e.id), ['tsk_leftlist', 'tsk_leftwrite', 'tsk_frameit', 'tsk_clockchange', 'ses_paper'], 'the runs that ask, and the tasks he is asked about')
   assert.ok(workingOf(book).length >= 2)
   const inbox = inboxOf(book, world.records, world.apart)
   const loose = [...inbox.rows.map((r) => r.e), ...inbox.done, ...inbox.dropped].map((e) => e.id)
@@ -295,7 +295,7 @@ test('a change proposed to a record whose run is at work waits for the owner too
 test('Work and Ops say the same waits and the same works: each case of a run and its task', () => {
   const both = (m: Made) => {
     const kept = new Set(m.apart)
-    const o = workSetOf(shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW }))
+    const o = workSetOf({ ...shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW }), shelves: m.shelves })
     const b = read(m)
     // Ops's lines by what they are about, and a conversation left out: this page lists none.
     const talk = new Set(m.views.filter((v) => v.kind === 'conversation').map((v) => v.session_id))

@@ -85,7 +85,38 @@ an act, so that a start finishes what a stop cut off and touches no other remind
 knows whether the plan is as it left it also where somebody changed it and changed it back, and whose words its goal and
 what done means are, apart.
 
+## How a task stands, whose it is, and the engine (issue 167)
+
+**The stages** are in [task-stages.md](task-stages.md), which is written from the one table of them
+(`theseus_protocol::stage`). `project/stage.rs` gathers what is read of a task, and every list, page, board, act and the
+engine ask it; `shelves.rs` places a task by the same answer. An act that would take a task through a step the table does
+not have is refused in `acts::write`.
+
+**Whose it is** (`TaskRecord::owner`) is `owner`'s, `theseus`'s, or `agent`, which every record had before and which means
+that nobody said. Of those he is asked, together. A step a conversation notes for itself is that conversation's work for a
+day after it was last touched, and is asked about then.
+
+**What is Theseus's is carried to an end** (`project/drive.rs`). What is kept of it is `plan.do:<task>` (`project/doing.rs`):
+the owner's word for it, its budget, its tries, its run, and what that run said. One look, under the `plan` lock, works the
+end of a run into its task and opens a run where nothing holds the task, one frame for each step. The run stands in the
+kernel's queue as any run does; there is no second queue and no second scheduler. It looks after an act, after a turn's end,
+at the start, when the next date has come, and once a minute while a run of its own is at work.
+
+- **A name is no word.** A record that says `theseus` with nothing kept of it is asked about, and starts nothing.
+- **`Doing::asks_first` is the one question whether it may start by itself**: his word in a turn he began himself, in
+  private, that read no outside text; no older than a week, or than its date; and not changed since by another hand, nor
+  opened again. `[tasks] start = "ask"`, the default, asks before every start.
+- **One budget for all its tries**, $5 or a quarter of Home's limit where nobody says another, and no call is made past it
+  (`turn/pursuit_step.rs`, at a loop's boundary). Two tries; then the task has failed, with why, and asks once.
+- **The run says how its task stands** with `task.close` (`done` with what shows it, or `failed` with why) or `task.update`
+  (`needs`). That is kept, and worked in when the run has truly ended. One that says nothing is told once before its report
+  (`turn/open_steps_step.rs`); then he is asked.
+- **No other door starts the same work**: a child task under it, "Run again" on its run and a claim on it are refused; a
+  task that a conversation holds is not Theseus's to take, and one whose run works is changed by that run alone.
+- **He alone pauses and resumes.** The record is `suspended`, its run is held with it, and what the run came to meanwhile is
+  worked in when he resumes.
+- **A date** is when Theseus's task starts, and when he is reminded of his own (`remind.rs`).
+
 ## Not here
 
-Order by hand, pausing, starting a task's run from the plan, reminders for a plain task's date, and a posture on a task
-(issue 167): the free place at the right of its line is for that.
+Order by hand, a yes for a whole project, "look into it" as an answer of its own, learning whose a kind of task is.

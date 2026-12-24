@@ -280,3 +280,50 @@ async fn what_theseus_changes_as_he_asks_is_one_message_with_one_undo() {
     }
     assert!(!stands(&post));
 }
+
+/// "Have Theseus do it": the words and the budget come first and nothing starts; the button starts it, once; and his other
+/// answers are one command each. In a channel, none of it.
+#[tokio::test]
+async fn have_theseus_do_it_shows_the_budget_first() {
+    let r = rig(Vec::<Scripted>::new(), |_| vec![], true).await;
+    task(&r, None, "add", &[("title", "Light the buoys")]).await;
+    let t = named(&r, "Light the buoys");
+    let (_, said) = project(&r, None, "inbox", &[]).await;
+    assert!(said.contains("Yours to do, or Theseus's?"), "{said}");
+    let (i, said) = task(&r, None, "do", &[("task", &t.id), ("budget", "2.50")]).await;
+    assert!(
+        said.contains("a budget of $2.50") && said.contains("Carry this task"),
+        "{said}"
+    );
+    assert_eq!(
+        named(&r, "Light the buoys").owner,
+        "agent",
+        "nothing starts by asking"
+    );
+    let i = r.fake.press_reply(&i, "Start, $2.50", ANA, "ana").unwrap();
+    let said = answered(&r, &i).await;
+    assert!(said.contains("Theseus's to do now"), "{said}");
+    let runs = |r: &Rig| {
+        let of = |x: &&TaskRecord| x.session.is_some() && x.parent.as_deref() == Some(&t.id);
+        tasks(r).iter().filter(of).count()
+    };
+    assert_eq!(runs(&r), 1);
+    let (_, said) = task(&r, Some(LAB), "mine", &[("task", &t.id)]).await;
+    assert!(said.contains("in your direct messages"), "{said}");
+    task(
+        &r,
+        None,
+        "add",
+        &[("title", "Buy milk"), ("whose", "owner")],
+    )
+    .await;
+    let milk = named(&r, "Buy milk");
+    assert_eq!(milk.owner, "owner");
+    for (sub, state) in [
+        ("pause", TaskState::Suspended),
+        ("resume", TaskState::Accepted),
+    ] {
+        task(&r, None, sub, &[("task", &milk.id)]).await;
+        assert_eq!(named(&r, "Buy milk").state, state, "{sub}");
+    }
+}

@@ -2762,7 +2762,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   with one undo for the turn (`plan.changes`, `plan.undo:<id>`, `plan.marks:<task>`); a tool comes by `project/asked.rs`, his surfaces by
   `rpc/plan.rs` (`project.act`). Whose a record is, is one question (`planned.rs::whose`, issue 169), which the lists ask too
   (`shelves.rs`), and `Done::row` refuses one of his any other way (`tests_plan_doors.rs` lists the files
-  that write a task's record). Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
+  that write a task's record). **How a task stands** (issue 167; `docs/design/task-stages.md`) is one reading (`project/stage.rs`)
+  over the protocol's table (`theseus_protocol::stage`); what is Theseus's to do is carried to an end by `project/drive.rs`, by
+  what `doing.rs` keeps of the owner's word (`tests_drive.rs`). Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
   test. `context.compiled.project` names the slice (`theseus why` prints it). Tests: `project/tests.rs` (pure, and the
   slice's bench), `tests_projects.rs` (the owner's create, a moved date and a close, a date firing, an overdue notice with no
   sound, the review's run in its log, a model's change and its undo, the model's card, and three compactions), `tests_layouts.rs`.

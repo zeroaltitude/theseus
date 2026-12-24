@@ -12,12 +12,12 @@ board works it out again: one that did would show another number. The first line
 |---|---|---|
 | it asks for the owner: a question, an approval, a failure he has not dismissed | **Needs you** | whoever started it |
 | it is part of something else: a run's own step, a job inside a turn, a wake that fired | nowhere | what it is part of tells it |
-| it is held, or blocked | **Paused** | |
+| it is held, or blocked | **Blocked or paused** | |
 | no person takes part in it | Agents | whether it runs or has ended |
 | it ended | Dismissed, Failed, Won't do, Done | |
-| it runs, or waits on its own calls | **In flight** | |
+| it runs, waits on its own calls, or is ready to start | **Working** | |
 | it has a time | **Scheduled** | |
-| it is planned, and no run works on it | **Open** | |
+| it is a task that is his to do | **With you** | |
 | a person's conversation in which something happened in the last days, or that has a wake | **Conversations** | |
 | a conversation, or a project with none of the above | Quiet | |
 
@@ -28,6 +28,8 @@ reported stays with it until it ends.
 A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
 Open, and reads "Started, nobody on it", with who had it and since when (`TaskRecord::left`): whoever begins a step holds it by a claim, and when that runs out the task's history says whose
 it was. A task he cancelled has ended: it is in Won't do, not among what is paused.
+
+Of a task of his the facts are how it stands (`project/stage.rs`, issue 167; [task-stages.md](task-stages.md)): one answer for the list, the line and the page.
 
 The facts are read in one place too, `theseus-core/src/shelves.rs`: for an execution (a conversation, a task), for a planned record, and for the work board's other views. The
 days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet by the clock alone, so the work board looks for the ones whose days are over with each frame.

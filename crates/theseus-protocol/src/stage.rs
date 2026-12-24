@@ -589,14 +589,8 @@ pub const STEPS: &[Step] = &[
     },
     Step {
         from: &[Stage::InProgress],
-        to: &[Stage::Done, Stage::Blocked],
-        by: "its run closes it with what shows it, or names what is missing",
-        who: THESEUS_ALONE,
-    },
-    Step {
-        from: &[Stage::InProgress, Stage::Ready, Stage::Blocked],
-        to: &[Stage::Ready, Stage::Blocked, Stage::Failed],
-        by: "its run ended without it: tried again, asked about, or failed when no try is left",
+        to: &[Stage::Done, Stage::Ready, Stage::Blocked, Stage::Failed],
+        by: "its run ended: done, with what shows it; tried again; asked about; or failed, when no try is left",
         who: ENGINE,
     },
     Step {

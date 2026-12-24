@@ -336,6 +336,7 @@ test('when all that finished is marked reviewed the page says that, and not that
   for (const t of w.tasks) if (['complete', 'failed', 'cancelled'].includes(t.state)) t.cleared_at_ms = Date.now()
   for (const v of w.views) if (['done', 'failed', 'cancelled'].includes(v.state)) v.cleared_at_ms = Date.now()
   for (const r of w.records) if (!r.session && ['done', 'failed', 'abandoned'].includes(r.state)) r.state = 'accepted'
+  w.again()
   const all = await standIn(DIST, answersOf(w))
   try {
     await b.size(2560, 1440)
