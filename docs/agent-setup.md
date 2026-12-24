@@ -26,7 +26,7 @@ git clone https://github.com/zeroaltitude/theseus && cd theseus
 
 # 1. The programs. Usually one thing is theirs first: a line with sudo, for a compiler and cmake.
 scripts/setup.sh --plan --json
-nohup scripts/setup.sh --apply ID > setup.log 2>&1 &      # 10 to 40 minutes; look at the end of setup.log
+nohup scripts/setup.sh --apply ID > ~/theseus-setup.log 2>&1 &   # 10 to 40 minutes; look at the end of that file
 
 # 2. The settings, and the start. Theirs: `theseus init --keys`, in their own terminal.
 ~/.local/bin/theseus init --plan --json
@@ -38,7 +38,7 @@ Discord bot's token if they want Discord (Enter goes on without). For Discord it
 bot. Tell them to have the key at hand, from console.anthropic.com; a bot is made at discord.com/developers, and can wait
 until another day.
 
-You need nothing else. Rust, Node and the web pages are seen to by step 1. 1Password is one place for keys, not a
+Write nothing into the checkout, the log neither: a changed checkout is another plan. You need nothing else. Rust, Node and the web pages are seen to by step 1. 1Password is one place for keys, not a
 requirement. Do not write the settings yourself, and do not write a service file.
 
 ## How you know that it works
