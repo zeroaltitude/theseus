@@ -190,8 +190,8 @@ fn theseus(cfg: &Config, args: &[&str]) -> Option<Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 
-/// `since`: when this setup wrote the settings, in Unix ms.
-pub(super) fn service_reads(cfg: &Config, since: u64) -> Reads {
+/// `config`: the settings' file, which counts as the daemon read it: from its next start after any change, whose ever.
+pub(super) fn service_reads(cfg: &Config, config: &Path) -> Reads {
     let name = cfg.contribute.key();
     let Some(h) = theseus(cfg, &["health"]) else {
         return Reads::NotAsked;
@@ -199,6 +199,11 @@ pub(super) fn service_reads(cfg: &Config, since: u64) -> Reads {
     let s = &h["secrets"];
     let of = |k: &str| s[k].as_array().cloned().unwrap_or_default();
     if of("ready").iter().any(|n| n == name) {
+        let since = std::fs::metadata(config)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64);
         return match started_after(&h, theseus_protocol::now_unix_ms(), since) {
             true => Reads::Yes,
             false => Reads::Before,
@@ -645,7 +650,6 @@ impl Setup<'_> {
                 None => self.made.settings.push(w),
             }
         }
-        self.made.settings_ms = theseus_protocol::now_unix_ms();
         (self.text, self.cfg) = (text, self.named.over(cfg));
         self.made.write(&self.state)
     }

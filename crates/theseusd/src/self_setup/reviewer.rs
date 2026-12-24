@@ -5,7 +5,9 @@
 use serde_json::json;
 use theseus_core::catalog::{same_model, Catalog};
 
-use super::{Setup, Wrote};
+use theseus_protocol::setup::{State, Step};
+
+use super::{yours, Setup, Wrote, PLAN_AGAIN};
 
 /// The profile the setup adds when the settings name one model only.
 const READER: &str = "reviewer";
@@ -74,6 +76,30 @@ impl Setup<'_> {
             }
             _ => Reviewer::None,
         }
+    }
+}
+
+/// What the plan says of it; nothing where there is nothing to say.
+pub(super) fn step(who: &Reviewer) -> Option<Step> {
+    match who {
+        Reviewer::Elsewhere([who, at]) => {
+            let does = format!(
+                "by these settings fixes are read by the profile {who}, at {at}, which is not the provider that builds \
+                 them: name another as `[self] reviewer_profile` if you do not want that"
+            );
+            Some(Step::new("reviewer", does, State::Done))
+        }
+        Reviewer::None => Some(yours(
+            "reviewer",
+            "a second model, which reads each fix before it counts",
+            "Every fix is read by another model than the one that wrote it, and your settings name no second one that \
+             this setup may use: none of the provider you use, or the reviewer you named is the model that builds. Until \
+             there is one, no fix gets through. Add a profile with another model to your settings, and name it as `[self] \
+             reviewer_profile`",
+            None,
+            PLAN_AGAIN,
+        )),
+        _ => None,
     }
 }
 

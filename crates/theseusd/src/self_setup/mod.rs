@@ -93,9 +93,6 @@ pub struct Made {
     pub clone: Option<PathBuf>,
     /// Each setting it wrote: its path, what stood there before, what it wrote.
     pub settings: Vec<Wrote>,
-    /// When it last wrote them, in Unix ms.
-    #[serde(default)]
-    pub settings_ms: u64,
     pub proof: Option<Proof>,
     /// Folders of a step under way: a run that was cut left them, and the next one takes them away.
     pub scratch: Vec<Scratch>,
@@ -702,31 +699,8 @@ impl<'a> Setup<'a> {
             true => Reviewer::There,
             false => self.reviewer(),
         };
-        if let Reviewer::Elsewhere([who, at]) = &reviewer {
-            f.done(
-                "reviewer",
-                format!(
-                    "fixes are read by the profile {who}, at {at}, which is not the provider that builds them: name \
-                     another as `[self] reviewer_profile` if you do not want that, and restart Theseus"
-                ),
-            );
-        }
         let unread = reviewer == Reviewer::None;
-        if unread {
-            f.steps.push(
-                yours(
-                    "reviewer",
-                    "a second model, which reads each fix before it counts",
-                    "Every fix is read by another model than the one that wrote it, and your settings name no second one \
-                     that this setup may use: none of the provider you use, or the reviewer you named is the model that \
-                     builds. Until there is one, no fix gets through. Add a profile with another model to your settings, \
-                     and name it as `[self] reviewer_profile`",
-                    None,
-                    PLAN_AGAIN,
-                )
-                .into(),
-            );
-        }
+        f.steps.extend(reviewer::step(&reviewer).map(Seen::from));
         f.steps.extend(self.service().map(Seen::from));
         let b = &self.cfg.self_improve.budget;
         if f.switch == steps::Switch::Released {
@@ -757,7 +731,7 @@ impl<'a> Setup<'a> {
     /// What the running service still needs before it can use the key; none when it can.
     fn service(&self) -> Option<Step> {
         let install = "theseusd install --user --apply --op-token-file FILE";
-        let (say, run) = match steps::service_reads(&self.cfg, self.made.settings_ms) {
+        let (say, run) = match steps::service_reads(&self.cfg, &self.config) {
             steps::Reads::Yes => return None,
             steps::Reads::No(why) => (
                 format!("The running Theseus can not read the key: {why}. Give its service the token file:"),
