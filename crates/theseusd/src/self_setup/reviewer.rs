@@ -37,13 +37,14 @@ impl Setup<'_> {
             // The person's own choice is left alone, and so is this setup's while it still serves.
             let ours = (self.made.settings.iter())
                 .any(|w| w.path == "self.reviewer_profile" && w.after == json!(pin));
-            let serves = cfg
-                .profile(pin)
-                .is_ok_and(|p| !same_model(&builds.model, &p.model));
-            return match (serves, ours) {
-                (true, _) => Reviewer::There,
-                (false, false) => Reviewer::None,
-                (false, true) => self.another(&other, &builds.provider),
+            let named = cfg.profile(pin).ok();
+            let reads = named.is_some_and(|p| !same_model(&builds.model, &p.model));
+            let home = named.is_some_and(|p| p.provider == builds.provider);
+            return match ours {
+                false if reads => Reviewer::There,
+                false => Reviewer::None,
+                true if reads && home => Reviewer::There,
+                true => self.another(&other, &builds.provider),
             };
         }
         self.another(&other, &builds.provider)

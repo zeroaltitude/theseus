@@ -631,6 +631,8 @@ async fn a_second_model_is_seen_to_or_asked_for() {
             State::Done,
             "a second look asks for nothing"
         );
+        // Nobody is asked to start what could let no fix through.
+        assert_eq!(plan.steps.iter().any(|s| s.name == "start"), want.is_some());
         // And it goes as it came.
         let back = SelfSetupArgs {
             remove: true,
@@ -663,4 +665,53 @@ async fn the_persons_own_reviewer_is_left_alone() {
     .unwrap();
     let s = Setup::open(&args, y.named()).unwrap();
     assert_eq!(s.reviewer(), reviewer::Reviewer::None);
+}
+
+/// What the setup named is looked at again, and a profile it added that the person has changed since stays whole.
+#[tokio::test]
+async fn a_reviewer_this_setup_made_stays_at_the_provider_that_builds() {
+    let yard = "[providers.yard]\napi_base = \"https://yard.invalid\"\napi_key_secret = \"anthropic_api_key\"\n";
+    let y = Yard::new().await;
+    let args = y.args();
+    let more = format!("[model]\nlive = \"opus\"\n[profiles.opus]\nprovider = \"anthropic\"\nmodel = \"claude-opus-5-6\"\n{yard}");
+    std::fs::write(&y.config, y.text() + &more).unwrap();
+    y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+        .await;
+    assert!(y.text().contains("reviewer_profile = \"default\""));
+    // The default profile moves to another provider: it reads no fix there.
+    let moved = y.text().replace(
+        "live = \"opus\"\n",
+        "live = \"opus\"\nprovider = \"yard\"\n",
+    );
+    std::fs::write(&y.config, moved).unwrap();
+    let s = Setup::open(&args, y.named()).unwrap();
+    let reviewer::Reviewer::Made([name, provider, _]) = s.reviewer() else {
+        panic!("{:?}", s.reviewer());
+    };
+    assert_eq!(
+        (name.as_str(), provider.as_str()),
+        ("reviewer", "anthropic")
+    );
+
+    let y = Yard::new().await;
+    let args = y.args();
+    y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+        .await;
+    let own = y.text().replace(
+        "model = \"claude-opus-5-6\"",
+        "model = \"claude-fable-5-2\"",
+    );
+    std::fs::write(&y.config, &own).unwrap();
+    let away = SelfSetupArgs {
+        remove: true,
+        ..y.args()
+    };
+    let (_, p) = y.run(&away, &["y", "y"]).await;
+    assert!(p.told.contains("profiles.reviewer"), "{}", p.told);
+    let now = y.text();
+    assert!(
+        now.contains("provider = \"anthropic\"") && now.contains("claude-fable-5-2"),
+        "{now}"
+    );
+    assert!(!now.contains("reviewer_profile"), "{now}");
 }

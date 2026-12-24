@@ -680,8 +680,25 @@ fn away(s: &Setup<'_>) -> Away {
         .and_then(|t| serde_json::to_value(t).ok())
         .unwrap_or_default();
     let now = |p: &str| p.split('.').try_fold(&doc, |v, k| v.get(k)).cloned();
+    // A profile it added goes whole or stays whole: without one line it would be another profile, at another provider.
+    let whole = |w: &super::Wrote| {
+        let Some((of, _)) = w
+            .path
+            .rsplit_once('.')
+            .filter(|(p, _)| p.starts_with("profiles."))
+        else {
+            return true;
+        };
+        let ours =
+            (s.made.settings.iter()).filter(|o| o.path.rsplit_once('.').is_some_and(|p| p.0 == of));
+        let lines = now(of).and_then(|t| t.as_object().map(serde_json::Map::len));
+        lines == Some(ours.clone().count())
+            && ours
+                .clone()
+                .all(|o| now(&o.path).as_ref() == Some(&o.after))
+    };
     let (settings, changed): (Vec<_>, Vec<_>) = (s.made.settings.clone().into_iter())
-        .partition(|w| now(&w.path).as_ref() == Some(&w.after));
+        .partition(|w| now(&w.path).as_ref() == Some(&w.after) && whole(w));
     let mut steps: Vec<Seen> = vec![];
     if !settings.is_empty() {
         let lines: Vec<String> = settings
@@ -696,7 +713,13 @@ fn away(s: &Setup<'_>) -> Away {
     }
     for w in changed.iter().filter(|w| now(&w.path).is_some()) {
         let id = format!("stays-{}", w.path);
-        let does = format!("{} was changed since, so it stays", w.path);
+        let does = match now(&w.path).as_ref() == Some(&w.after) {
+            true => format!(
+                "{} belongs to a profile you changed since, so it stays",
+                w.path
+            ),
+            false => format!("{} was changed since, so it stays", w.path),
+        };
         steps.push(Step::new(&id, does, State::Done).into());
     }
     let clone = s.made.clone.clone().filter(|c| s.is_the_clone(c));

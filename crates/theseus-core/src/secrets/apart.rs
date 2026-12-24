@@ -11,6 +11,14 @@ use super::{Secret, SecretBoard, SecretState};
 /// Why a value is not handed out.
 const OWN: &str = "it is the key Theseus contributes with, which is handed to nothing else";
 const IS_IT: &str = "it reads the key Theseus contributes with, which is handed to nothing else";
+
+/// What a reader says after a secret's reason `why`: `again`, or, where no later read changes it, what does.
+pub fn then(why: &str, again: &'static str) -> &'static str {
+    match why == OWN || why == IS_IT {
+        true => "its [secrets] entry must name a secret of its own",
+        false => again,
+    }
+}
 const NOT_TOLD: &str =
     "it may read the key Theseus contributes with, which could not be read, so it is not handed \
                         out until the two can be told apart";

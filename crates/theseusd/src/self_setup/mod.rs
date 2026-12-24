@@ -386,7 +386,10 @@ pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> 
         return Ok(3);
     }
     if found.todo.is_empty() {
-        ask.say("\nNothing to do: it is set up.");
+        ask.say(match plan.steps.iter().any(|s| s.name == "reviewer") {
+            true => "\nNothing to do here. It is not whole yet: what is left is yours.",
+            false => "\nNothing to do: it is set up.",
+        });
         return Ok(left(ask, &plan));
     }
     if !yes(ask, "\nGo on? [y/N]")? {
@@ -691,7 +694,8 @@ impl<'a> Setup<'a> {
             return;
         }
         f.done("settings", format!("the settings are in {config}"));
-        if !only_report && self.reviewer() == Reviewer::None {
+        let unread = !only_report && self.reviewer() == Reviewer::None;
+        if unread {
             f.steps.push(
                 yours(
                     "reviewer",
@@ -710,6 +714,10 @@ impl<'a> Setup<'a> {
         let b = &self.cfg.self_improve.budget;
         if f.switch == steps::Switch::Released {
             f.done("start", "self-improvement is on");
+            return;
+        }
+        // Not before a fix can get through.
+        if unread {
             return;
         }
         let say = format!(

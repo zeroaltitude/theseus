@@ -324,8 +324,11 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
                 board.state(
                     "failed",
                     Some(format!(
-                        "the secret {name} did not resolve ({why}); the binding connects when a \
-                         retry resolves it"
+                        "the secret {name} did not resolve ({why}); {}",
+                        theseus_core::secrets::apart::then(
+                            &why,
+                            "the binding connects when a retry resolves it"
+                        )
                     )),
                 );
                 core.startup_log.end(
