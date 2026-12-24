@@ -511,11 +511,10 @@ async fn another_sessions_job_is_refused_by_name() {
         )
     );
     let (status, text, _, _) = r.result(&b.session_id, "u2");
-    assert_eq!(status, ResultStatus::Error, "{text}");
-    assert!(
-        text.starts_with("Invalid input: this session has no job j1"),
-        "{text}"
-    );
+    // Another session's `j1` is no job of this one's: the wait says so, and
+    // waits for nothing.
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(text.starts_with("This session has no job j1"), "{text}");
 }
 
 /// The gate's classes: `job.read` is a read, open by the template;
