@@ -1,38 +1,44 @@
-// Work, the simple page (GitHub issue 157, step 1): every project and everything in it, what is finished, and all the
-// rest, searchable. One thing is changed here, by a press: which project a conversation files its work under
-// (`work/Filings.tsx`). Nothing else writes, marks anything reviewed or asks anyone but Theseus: its five reads are
-// `project.list`, `project.show` (the chosen project alone), `project.attachments`, `task.list` and the page's one
-// `work.watch`, read again when Theseus says something changed and after a reconnect. What can be done to a piece of
-// work is on Ops, and every open item leads there.
+// Work, the simple page (GitHub issue 157): every project and everything in it, the Inbox, what is finished, and all the
+// rest, searchable. What he plans is changed here by a press: a task, a milestone and a project by `project.act`
+// (`plan/Acts.tsx`), and which project a conversation files its work under (`work/Filings.tsx`). Opening, choosing and
+// searching write nothing, mark nothing reviewed and ask nobody but Theseus: the reads are `project.list`,
+// `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `task.list` and the page's one
+// `work.watch`, read again when Theseus says something changed and after a reconnect. A run is acted on on Ops, and
+// every run here leads there.
 //
 // The address holds only ids (`?p=` the project, `?view=` a list, `?sel=` what is open, `?beside=` a second one), so a
 // link reopens the place; the words of a search stay in the page. The columns are a path: projects, the project, a
 // piece of its work, and next to that another. `frame/arrange.ts` says how many of them a screen shows at once.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
-import type { ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
+import type { PlanPlace, ProjectAttachmentsResult, ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { usePref } from '@/lib/usePref'
 import { useTick } from '@/lib/hooks'
 import { useWorkBoard } from '@/lib/workwatch'
 import { clock } from '@/lib/format'
 import { Panel } from '@/components/ui'
+import { NewProject } from '@/plan/Close'
+import { Said } from '@/plan/Acts'
+import { usePlanSaid, useChanges } from '@/plan/usePlan'
 import { Page, Stat } from './kit'
 import { Col, Columns, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
-import { bookOf, finishedOf, isReviewed, lastWeek, looseOf, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
+import { bookOf, finishedOf, inboxOf, isReviewed, lastWeek, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
 import { opsHref } from './work/ops'
-import { Feed, Finished, Found, Listed, Working } from './work/Lists'
-import { Empty } from './work/parts'
+import { Inbox, type Choosing } from './work/Inbox'
+import { Changes, Feed, Finished, Found, Waiting, Working } from './work/Lists'
+import { Empty, GoTo } from './work/parts'
 import './work/work.css'
 
 const NONE: never[] = []
 const ALL = { all: true }
-type Place = Partial<Record<'p' | 'view' | 'week' | 'sel' | 'beside', string | null>>
+const EVERY = {}
+type Place = Partial<Record<'p' | 'view' | 'week' | 'sel' | 'beside' | 'new', string | null>>
 
 export default function SimpleWork() {
   const [params, setParams] = useSearchParams()
@@ -49,6 +55,10 @@ export default function SimpleWork() {
   const { board, ready, error } = useWorkBoard()
   const tl = useRpc<TaskListResult>('task.list', {}, 0)
   const pl = useRpc<ProjectListResult>('project.list', ALL, 0)
+  const changed = useChanges()
+  // What the conversations are called, for where a task came from: the list the first column reads anyway.
+  const at = useRpc<ProjectAttachmentsResult>('project.attachments', EVERY, 0)
+  const talksBy = useMemo(() => new Map((at.data?.conversations ?? []).map((a) => [a.session, a.title])), [at.data])
   const projects = pl.data?.projects ?? NONE
   const records = tl.data?.records ?? NONE
   const apart = tl.data?.apart
@@ -56,13 +66,14 @@ export default function SimpleWork() {
 
   // ---- where the page is
   const view = (params.get('view') ?? '') in VIEWS ? (params.get('view') as View) : null
+  const making = params.get('new') === '1'
   const asked = params.get('p')
-  const project = asked ?? (view || phone ? null : projects.find((p) => !isClosed(p))?.id ?? null)
+  const project = asked ?? (view || phone || making ? null : projects.find((p) => !isClosed(p))?.id ?? null)
   const chosen = useRpc<ProjectShowResult>('project.show', { id: project ?? '' }, 0, { enabled: linked && !!project && !view })
   // The last project's answer stands in while the next is read: never shown under the other's name.
   const show = project && chosen.data?.project.id === project ? chosen.data : undefined
 
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, now }), [tl.data, records, apart, views, projects, chosen.data, now])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, shelves: (tl.data as { shelves?: Record<string, string> } | undefined)?.shelves, talksBy, now }), [tl.data, records, apart, views, projects, chosen.data, talksBy, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -73,7 +84,9 @@ export default function SimpleWork() {
   const waiting = useMemo(() => waitingOf(book), [book])
   // A panel is one line, by its role at work: here, behind the number at the top, and across every project.
   const working = useMemo(() => panelsOnce(workingOf(book), book), [book])
-  const loose = useMemo(() => looseOf(book, records, apart), [book, records, apart])
+  const touched = usePlanSaid((s) => s.touched)
+  const leave = usePlanSaid((s) => s.leave)
+  const inbox = useMemo(() => inboxOf(book, records, apart, (id) => id in touched && view === 'inbox'), [book, records, apart, touched, view])
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
   const lately = useMemo(() => lastWeek(once, now).length, [once, now])
@@ -81,7 +94,7 @@ export default function SimpleWork() {
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
   const over = hide === 'yes' ? unmarked : once
   const week = params.get('week') === '1'
-  const list = searching ? found.entries : view === 'finished' ? (week ? once : over) : view === 'waiting' ? waiting : view === 'working' ? working : view === 'loose' ? loose : null
+  const list = searching ? found.entries : view === 'finished' ? (week ? once : over) : view === 'waiting' ? waiting : view === 'working' ? working : view === 'inbox' ? inbox.rows.map((r) => r.e) : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
   const picked = params.get('sel')
@@ -117,12 +130,29 @@ export default function SimpleWork() {
   const pick = useCallback((id: string) => { endSearch(); go({ sel: id }) }, [go, endSearch])
   const open = (id: string) => { reveal('item'); pick(id) }
   const beside = (sel: string, id: string) => { reveal('beside'); go({ sel, beside: id }) }
+  // Several chosen, for one act: they go with the list they were chosen in.
+  const [chosenIds, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const [choosing, setChoosing] = useState(false)
+  const c: Choosing = {
+    chosen: chosenIds, on: choosing || chosenIds.size > 0, start: () => setChoosing(true), clear: () => { setChosen(new Set()); setChoosing(false) },
+    flip: (id) => setChosen((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n }),
+  }
+  const spot = `${project ?? ''}|${view ?? ''}|${making}`
+  useEffect(() => { setChosen(new Set()); setChoosing(false); leave(project) }, [spot, leave, project])
   const onWords = (words: string) => { if (words) reveal(); setQ(words) }
-  const onProject = (id: string) => { reveal('main'); endSearch(); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null }) }
-  const onView = (v: View, week = false) => { reveal('main'); endSearch(); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null }) }
+  const onProject = (id: string) => { reveal('main'); endSearch(); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null, new: null }) }
+  const onNew = () => { reveal('main'); endSearch(); setQ(''); go({ new: '1', p: null, view: null, week: null, sel: null, beside: null }) }
+  const onView = (v: View, week = false) => { reveal('main'); endSearch(); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null, new: null }) }
+  // A place on a task's line leads there: the Inbox, a project, or what is right over the task in either.
+  const goTo = (p: PlanPlace) => {
+    const over = book.byRecord.get(p.id)
+    if (over?.kind === 'project') return onProject(p.id)
+    reveal('main', 'item'); endSearch(); setQ('')
+    go({ p: over?.project ?? null, view: over?.project ? null : 'inbox', week: null, sel: over ? over.id : null, beside: null, new: null })
+  }
   // On a phone the results stand under the box they are typed in (`found`), so the words can be changed.
-  const level = seeking ? (phone && !q ? 'rail' : 'found') : picked ? 'item' : q ? 'found' : view || asked ? 'main' : 'rail'
-  const home = () => { endSearch(); setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null }) }
+  const level = seeking ? (phone && !q ? 'rail' : 'found') : picked ? 'item' : q ? 'found' : view || asked || making ? 'main' : 'rail'
+  const home = () => { endSearch(); setQ(''); go({ p: null, view: null, week: null, sel: null, beside: null, new: null }) }
   const back = () => { if (picked) go({ sel: null, beside: null }); else home() }
 
   const cancel = () => { endSearch(); setQ('') }
@@ -167,7 +197,7 @@ export default function SimpleWork() {
   const old = !linked && (tl.data || pl.data)
   const feed = two && (more || !b)
   return (
-    <Page fill title="Work" sub="Every project, what hangs in it and what came of it. Acting on it is on Ops."
+    <Page fill title="Work" sub="What you plan, what goes on in it and what came of it."
       stats={<>
         <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
         <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} onClick={() => onView('working')} title="what works now, in any project; a panel counts once" />
@@ -177,24 +207,29 @@ export default function SimpleWork() {
       {old && <div role="status" className="sf-say">Not connected to Theseus. This is what was read at {clock(Math.max(tl.dataUpdatedAt, pl.dataUpdatedAt))}; the page reads again by itself when it is back.</div>}
       {linked && failed && <div role="status" className="sf-say">Part of this could not be read, so what is shown may be old or missing: {(failed as Error).message}</div>}
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
+      <GoTo.Provider value={goTo}>
       <Columns page="work" handle={grid} level={level} className={b && more ? 'has-beside' : undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, working: working.length, loose: loose.length }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} now={now} box={box} reading={reading} />
+          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
         </Col>
-        <Col id="main" name={searching ? 'What was found' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
+        <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />
+            : making ? <Panel help="simple.work.project" title="New project" className="sf-fill" bodyClassName="sf-scroll"><NewProject onMade={onProject} onClose={home} /><Said ids={['new']} className="wk-said" /></Panel>
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
-            : view ? <Listed view={view} list={view === 'waiting' ? waiting : loose} {...common} />
-            : show ? <Outline key={show.project.id} show={show} book={book} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
+            : view === 'inbox' ? <Inbox of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
+            : view === 'changed' ? <Changes list={changed} talks={talksBy} now={now} onPick={open} onBack={back} />
+            : view ? <Waiting list={waiting} {...common} />
+            : show ? <Outline key={show.project.id} show={show} book={book} projects={projects} records={records} c={c} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
         </Col>
         <Col id="item" name="What is open">
-          <ItemPane id="item" e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />
+          <ItemPane id="item" records={records} e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />
         </Col>
-        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => beside(b.id, id)} onClose={() => go({ beside: null })} /></Col>}
+        {b && <Col id="beside" name="Beside it"><ItemPane id="beside" records={records} e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => beside(b.id, id)} onClose={() => go({ beside: null })} /></Col>}
         {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}
       </Columns>
+      </GoTo.Provider>
     </Page>
   )
 }

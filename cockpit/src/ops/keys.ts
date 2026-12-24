@@ -133,10 +133,6 @@ export const BUTTON_ACTS = ['answer', 'mark',
   // ops-graph (theseus-jid7t.4): the bulk bar's verbs, and a drop on a home or a project.
   // p2f-ops-act (theseus-xzf71): a job's Stop, and a watch's Cancel from the palette.
   'job_stop', 'watch_cancel',
-  // issue 17: a project's own step list, added to and closed from the Inspector's Horizon section (both pages).
-  'project_item_add', 'project_item_close',
-  // issue 37: the owner's end of a project, from its panel's sheet.
-  'project_close',
   // issue 40: an ended task started again, and a task moved to a project, from its panel.
   'run_again', 'attach',
   'bulk_pause', 'bulk_stop', 'bulk_cancel', 'bulk_rehome', 'bulk_approve', 'bulk_decline', 'bulk_attach', 'drop'] as const

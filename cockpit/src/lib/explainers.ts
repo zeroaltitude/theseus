@@ -4,6 +4,8 @@
 // panel adds an entry here; `test/explainers.test.ts` fails a panel whose id has none, and an entry no panel uses.
 // Pure: no imports.
 
+import { DROP } from '../protocol.gen/PlanWords.ts'
+
 export interface Explainer { goal: string; read: string; why: string; /** the page draws kinds of work: their table is told under the words */ kinds?: true }
 
 export const PARTS = [['goal', 'Goal'], ['read', 'How to read it'], ['why', 'Why it matters']] as const
@@ -206,28 +208,32 @@ export const EXPLAINERS: Record<string, Explainer> = {
   'simple.work.projects': k(
     'Find any work Theseus holds, and choose the project to look at.',
     'The search looks through everything Theseus lists: titles, goals, what done means, evidence and reports. Under it are four lists across every project, each with how many it holds. A project is one row: the ring round its tile is how much of it is done, the number says the same, the line under its name is its next open date, amber when that has passed, and a dot with a number is how many of its runs are still going. Closed projects are behind their own line.',
-    'It is the way in. An amber date is a promise that has slipped: move the date or the work. This page changes nothing, so looking around is always safe.'),
+    'It is the way in. An amber date is a promise that has slipped: move the date or the work. Looking around changes nothing; what you press says at once what it did, and most of it has an Undo.'),
   'simple.work.project': k(
     'Show one project whole: what it is for, when its next date is, how far it has come and what hangs in it.',
     'The line down the left is the project\u2019s course: a station for each milestone by date, filled when done, gold when next, an amber diamond when late, and a mark for today. Under a station is its work. The tile that leads a row says what kind of thing it is (the table below); its state has its own circle and word. A part of a task hangs from it by a line. The cost counts only the runs listed, each session once, and says when some are left out: it is not a bill for the project.',
-    'It answers what is late, what is next and what is stuck in one look. A task that waits says what it comes after; one that needs you is answered on Ops.'),
+    'It answers what is late, what is next and what is stuck in one look. A task that waits says what it comes after; one that needs you has its answers on its line, or is answered on Ops when a run of Theseus asks. Hover a task for its Done; choose it to rename it, date it, move it or mark it ' + DROP.state + '.'),
   'simple.work.item': k(
-    'Open one piece of work and read it whole, without changing it.',
-    'First it says what kind of thing it is and what it belongs to, then how it stands and when it last changed: \u201cended\u201d only where Theseus has the end time, else \u201clast update\u201d. Finished work says what was asked, what came of it, what is left for you and what it changed. Below are the panel it belongs to, what it comes after, what done means, what it is for, and the evidence on its record. Who started it is said only when Theseus knows. On a very wide screen, something you open from here stands beside it.',
-    'It should be enough to judge the work without reading its conversation. To act on it, open it on Ops; to read every word, open its session.'),
+    'Open one piece of work, read it whole, and say what becomes of it.',
+    'First it says what it is and what it belongs to, then how it stands and when it last changed. A task has its acts here: Done, Move, Edit, ' + DROP.act + ', a part under it; an ended one has Reopen. Each is one press, says what it did and offers Undo. A run has none of these: its buttons are on Ops. Finished work says what was asked, what came of it and what is left for you; below are what done means and the evidence. On a very wide screen, something you open from here stands beside it.',
+    'It should be enough to judge the work without reading its conversation, and to settle it where you read it. Theseus changes your plan too, where you ask or it helps: it tells you, and you can take it back. To read every word of a run, open its session.'),
   'simple.work.list': k(
-    'Look across every project at once: what waits for you, what works, what is finished, what belongs to no project, or what a search found.',
-    'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest.',
+    'Look across every project at once: what waits for you, what works, what is finished, what Theseus changed since you looked, or what a search found.',
+    'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest. What Theseus changed while you were not there is a line for each time, with an Undo for all of it.',
     'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
+  'simple.work.inbox': k(
+    'Hold the tasks that have no project yet: yours, and what Theseus wrote down for you to look at.',
+    'Each line says what the task is, how it stands, where it came from and how long it has been here. Type a line at the top and press Enter to add one. Done ends it; choose it to move it to a project, rename it, date it or mark it ' + DROP.state + '. Choose several with the boxes to move them or mark them ' + DROP.state + ' together: the list is shown first, and Undo takes it all back. What has ended is under one line at the foot.',
+    'A task nobody files is a task nobody does. Emptying this list now and then is the whole of it. It never empties itself, and nothing in it runs by itself.'),
   'simple.work.feed': k(
     'Keep in sight what goes on in every project while you read one of them.',
     'The first list is the runs at work now. The next dates are the ones the projects themselves carry, the soonest first and amber when passed; they are dates, not a judgement of what is ready. Last is what finished most recently, with its report\u2019s first line.',
     'On a very wide screen there is room to see something finish without leaving what you are reading.'),
   // ---- the simple pages (src/simple): Ops, a long-horizon task (also drawn on the Ship's Operations page)
   'simple.ops.horizon': e(
-    'Show a long-horizon task whole: what Theseus plans for it, what comes next, and what it is waiting on, and let you change the list of steps.',
+    'Show a long-horizon task whole: what is planned for it, what comes next, and what it is waiting on, and let you change the list of steps.',
     'The count is steps or milestones done of the total. Plan holds the dated milestones. Doing now and Next steps are the steps under the project that are being worked and that no one has begun. Waiting on names each thing that is stopped and why: it waits for a person, another step, a change you have not answered, or a date that has passed.',
-    'Long work only moves if the next step is right and nothing is stuck. Add a step to say what should come next; press Done on one that is finished. Both are written to the ledger.'),
+    'Long work only moves if the next step is right and nothing is stuck. Add a task to say what should come next; press Done on one that is finished, and Undo if it was not. Both are written to the ledger.'),
 
   // ---- the Ship
   'ship.watch': e(

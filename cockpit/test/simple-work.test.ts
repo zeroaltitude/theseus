@@ -3,7 +3,7 @@
 // known" is never "not Theseus", and no end time is made up.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, isReviewed, lastWeek, looseOf, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
+import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { roundLine, roundsTold } from '../src/lib/panel.ts'
@@ -234,9 +234,34 @@ test('a panel on the Work page says what each round came to, and what the review
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
   assert.deepEqual(waitingOf(book).map((e) => e.id), ['tsk_frameit', 'ses_paper'])
   assert.ok(workingOf(book).length >= 2)
-  const loose = looseOf(book, world.records, world.apart).map((e) => e.id)
-  assert.ok(loose.includes('ses_rope') && loose.includes('tsk_compass'))
+  const inbox = inboxOf(book, world.records, world.apart)
+  const loose = [...inbox.rows.map((r) => r.e), ...inbox.done, ...inbox.dropped].map((e) => e.id)
+  assert.ok(loose.includes('tsk_compass') && !loose.includes('ses_rope'), 'its tasks; a run is told where runs are')
   assert.ok(!loose.includes('tsk_selfitem'))
+})
+
+test('the Inbox: open tasks of no project, a part under its whole, where each came from; what ended in drawers; no run, no step of one, nothing of the self loop’s', () => {
+  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
+  const i = inboxOf(b, world.records, world.apart)
+  assert.deepEqual(i.rows.map((r) => [r.e.id.slice(4), r.depth]), [['salt', 0], ['oars', 0], ['compass', 0], ['bell', 0], ['bellask', 1], ['leftlist', 0], ['leftprice', 0], ['leftwrite', 0], ['leftread', 0]])
+  assert.equal(b.byId.get('tsk_oars')!.from, 'you wrote it')
+  assert.equal(b.byId.get('tsk_leftlist')!.from, 'from Which lens for the lamp room')
+  assert.deepEqual([i.done.length, i.dropped.length], [4, 2])
+  // The daemon's word is the one that counts: a drawer it names takes a line away, however it stands.
+  const shelved = bookOf({ tasks: [], records: world.records, apart: world.apart, views: [], shelves: { tsk_oars: 'dropped', tsk_compass: 'scheduled' }, now: NOW })
+  const ids = inboxOf(shelved, world.records, world.apart).rows.map((r) => r.e.id)
+  assert.ok(!ids.includes('tsk_oars') && ids.includes('tsk_compass'))
+  // A line an act of this visit touched stays where it was.
+  const w = made(NOW)
+  w.records.find((r) => r.id === 'tsk_compass')!.state = 'done'
+  const after = bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, now: NOW })
+  assert.equal(inboxOf(after, w.records, w.apart, (id) => id === 'tsk_compass').rows[2].e.id, 'tsk_compass')
+  // A run's own step is told by its run.
+  const r = new World(NOW)
+  r.task('t', 'A run', { state: 'running', cost: 0, ago: MIN, record: {} })
+  r.record('step', 'Its step', { parent: 'tsk_t' })
+  const m = r.done()
+  assert.deepEqual(inboxOf(read(m), m.records).rows, [])
 })
 
 test('a panel is reviewed when every finished run of it is: one mark hides nothing', () => {

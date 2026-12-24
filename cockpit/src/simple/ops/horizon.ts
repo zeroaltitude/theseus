@@ -1,22 +1,16 @@
 // A long-horizon task's plan, its next steps and what it is waiting on (GitHub issue 17, "horizon task management"): one
 // reading of `project.show`'s records, drawn by both Operations pages (the Inspector holds it, and both pages draw the
-// Inspector), and the two calls that change it, `project.item.add` and `project.item.close` (issue 13's per-project
-// item list). A project is a task record of kind `project`; its milestones are dated records under it and its items are
+// Inspector); what changes it is `project.act`, as on Work (`../../plan`). A project is a task record of kind `project`; its milestones are dated records under it and its items are
 // records of kind `item` under it, so nothing here is a second list. Pure: `npm test` runs it (test/simple-ops-horizon.test.ts).
 import type { ProjectInfo, TaskRecord } from '../../protocol.gen/index.ts'
-
-/** What `project.item.add`, `.close` and `.list` answer (issue 13): the project, and the whole list as it now stands. */
-export interface ItemsResult { project: string; title: string; items: TaskRecord[]; changed?: TaskRecord }
-
-/** The longest an item's one line may be: the daemon's own limit. */
-export const ITEM_MAX = 200
+import { DROP } from '../../lib/plans.ts'
 
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'abandoned'])
 
 /** A state in a person's words. */
 const STATE_WORDS: Readonly<Record<string, string>> = {
   proposed: 'proposed', accepted: 'not started', in_progress: 'being worked', blocked: 'blocked', waiting_human: 'waiting for a person',
-  suspended: 'on hold', done: 'done', failed: 'failed', abandoned: 'dropped',
+  suspended: 'on hold', done: 'done', failed: 'failed', abandoned: DROP.state,
 }
 export const stateWord = (state: string): string => STATE_WORDS[state] ?? state
 
@@ -87,18 +81,6 @@ export function horizonOf(project: ProjectInfo, records: readonly TaskRecord[], 
     plan, next, doing, waiting,
   }
 }
-
-/** Why an item's line is refused before a call is made, or null when it can be added. */
-export function itemRefusal(title: string): string | null {
-  const t = title.trim()
-  if (!t) return 'Write the step first.'
-  if (t.length > ITEM_MAX) return `A step is one line of at most ${ITEM_MAX} characters; this one is ${t.length}.`
-  return null
-}
-
-/** The two changes, as the calls that make them. */
-export const addItemCall = (project: string, title: string) => ({ method: 'project.item.add', params: { project, title: title.trim() } })
-export const closeItemCall = (item: string) => ({ method: 'project.item.close', params: { item } })
 
 /** A project's record in a work set's rows, or in the records: the one a row stands for. */
 export const projectIdOf = (r: { record?: Pick<TaskRecord, 'id' | 'kind'>; recordId?: string }): string | null => (r.record?.kind === 'project' ? r.record.id : null)

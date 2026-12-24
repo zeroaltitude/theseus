@@ -40,6 +40,7 @@ import { CallInspector } from '@/components/CallInspector'
 import { ModelInspector } from '@/components/ModelInspector'
 import { SessionGraph } from '@/components/SessionGraph'
 import { Composer } from '@/components/Composer'
+import { Told } from '@/plan/Acts'
 import { Toast } from '@/ops/Toast'
 import { FilingOf } from '@/components/Filing'
 import { TaskHeader } from '@/components/TaskHeader'
@@ -210,6 +211,7 @@ function SessionDeck({ id }: { id: string }) {
                   <AnimatePresence initial={false}>{asks.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</AnimatePresence>
                 </div>
               )}
+              {asOf === null && <Told session={id} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? Infinity} />}
               {asOf === null && <Composer sessionId={id} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
             </div>
           </Panel>

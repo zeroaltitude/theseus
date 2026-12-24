@@ -1,15 +1,14 @@
 // Planned work can be managed (GitHub issue 37, line 6): the self loop's container is kept out of the lists of plans, a
-// project can be closed from its panel (one `project.close`, two answers, its counts said first), and every row under
+// project can be closed from its panel (`project.act`, what ends said first), and every row under
 // Planned and Paused says how old it is and when it last changed. React is not rendered here, so the rules are pure
 // functions and the page sources are read as text, as `simple-ops-horizon.test.ts` does.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import type { ProjectCloseResult, ProjectInfo } from '../src/protocol.gen/index.ts'
-import { ACTS, enabled } from '../src/ops/keys.ts'
 import { boardRows } from '../src/ops/board.ts'
-import { canCloseProject, lifeWords } from '../src/ops/facts.ts'
-import { closeCounts, closedWords, closeWords } from '../src/ops/projectClose.ts'
+import { lifeWords } from '../src/ops/facts.ts'
+import { actCall, ageWords, changeSaid, draftOf, INBOX, offersOf, openParts, patchOf, placeOf, placeWords, seenCall, targetsOf, tops, undoCall, withParts } from '../src/lib/plans.ts'
+import type { ProjectInfo, TaskRecord } from '../src/protocol.gen/index.ts'
 import { plannedRecords } from '../src/lib/taskboard.ts'
 import { HOUR, info, NOW, record } from './ops-fixtures.ts'
 
@@ -56,48 +55,86 @@ test('the daemon keeps the self loop’s container out of the plans: the lists r
 })
 
 test('the button is on an open project’s panel and not on a closed one, a plan or a step', () => {
-  assert.equal(canCloseProject(record('tsk_p', { kind: 'project', state: 'accepted' })), true)
-  assert.equal(canCloseProject(record('tsk_p', { kind: 'project', state: 'in_progress' })), true)
-  for (const state of ['done', 'failed', 'abandoned']) assert.equal(canCloseProject(record('tsk_p', { kind: 'project', state })), false, state)
-  assert.equal(canCloseProject(record('tsk_i', { kind: 'item', state: 'accepted' })), false)
-  assert.equal(canCloseProject(record('tsk_i', { state: 'accepted' })), false)
-  assert.equal(canCloseProject(undefined), false)
-  assert.match(src('ops/Inspector.tsx'), /\{proj && canCloseProject\(proj\) && /)
-  assert.match(src('ops/Inspector.tsx'), /Close project…/)
+  const closes = (rec: Parameters<typeof offersOf>[0]) => offersOf(rec).includes('close')
+  assert.equal(closes(record('tsk_p', { kind: 'project', state: 'accepted' })), true)
+  assert.equal(closes(record('tsk_p', { kind: 'project', state: 'in_progress' })), true)
+  for (const state of ['done', 'failed', 'abandoned']) assert.equal(closes(record('tsk_p', { kind: 'project', state })), false, state)
+  assert.equal(closes(record('tsk_i', { kind: 'item', state: 'accepted' })), false)
+  assert.equal(closes(record('tsk_i', { state: 'accepted' })), false)
+  assert.equal(closes(record('tsk_m', { kind: 'milestone', state: 'accepted' })), false)
+  assert.match(src('ops/Inspector.tsx'), /<TaskActs r=\{mine\} projects=\{projects\} records=\{cx\.records\} \/>/)
+  assert.match(src('plan/Acts.tsx'), /Close…/)
 })
 
-test('the sheet counts what will end and what will stop, as the terminal does', () => {
-  const recs = [
-    record('tsk_p', { kind: 'project', state: 'accepted' }),
-    record('tsk_m1', { kind: 'milestone', parent: 'tsk_p', state: 'accepted', due_at_ms: NOW + DAY }),
-    record('tsk_m2', { kind: 'milestone', parent: 'tsk_p', state: 'accepted' }),
-    record('tsk_m3', { kind: 'milestone', parent: 'tsk_p', state: 'done', due_at_ms: NOW - DAY }),
-    record('tsk_i1', { parent: 'tsk_p', state: 'accepted' }),
-    record('tsk_i2', { kind: 'item', parent: 'tsk_p', state: 'in_progress' }),
-    record('tsk_i3', { kind: 'item', parent: 'tsk_p', state: 'abandoned' }),
-  ]
-  assert.deepEqual(closeCounts(recs), { items: 2, milestones: 2, dated: 1 })
-  assert.equal(closeWords(closeCounts(recs), true), 'Ends 2 open items and 2 open milestones and stops its weekly review and the reminders of 1 dated milestone. It does not stop a task that carries part of the project.')
-  assert.equal(closeWords({ items: 1, milestones: 0, dated: 0 }, false), 'Ends 1 open item and 0 open milestones. It does not stop a task that carries part of the project.')
+test('closing reads what ends from Theseus, says it, and is off when the past is looked at', () => {
+  const s = src('plan/Close.tsx')
+  assert.match(s, /'project\.act', \{ act: \{ do: 'close', id, how: 'done' \}, look: true \}/)
+  assert.match(s, /seen: e\.seen/, 'what he saw is what is ended')
+  assert.match(src('plan/Acts.tsx'), /if \(past \|\|/)
 })
 
-test('the answer is said in counts and kinds, never the project’s words', () => {
-  const r = { project: { id: 'tsk_p' } as ProjectInfo, how: 'dropped', items_ended: 2, milestones_ended: 1, review_stopped: 'ses_rev', reminders_cancelled: 2 } as ProjectCloseResult
-  assert.equal(closedWords(r), 'Project dropped: 2 items and 1 milestone ended; its weekly review and 2 reminders stopped.')
-  assert.equal(closedWords({ ...r, how: 'done', review_stopped: undefined, reminders_cancelled: 0 }), 'Project marked done: 2 items and 1 milestone ended.')
+// ---- what a page offers for what the owner plans, and what it sends (GitHub issue 157; `lib/plans.ts`)
+
+const r = (id: string, more: Partial<TaskRecord> = {}): TaskRecord => ({ id, version: 3, title: id, objective: id, acceptance: [], state: 'accepted', deps: [], owner: 'agent', origin: { session: 's', principal: 'p' }, evidence: [], created_at_ms: 1, updated_at_ms: 1, ...more }) as TaskRecord
+const p = (id: string, state = 'accepted'): ProjectInfo => ({ id, title: id, objective: '', acceptance: [], state, progress: { steps_done: 0, steps_total: 0, milestones_done: 0, milestones_total: 0, overdue: 0 } }) as ProjectInfo
+
+test('each kind offers its own acts, a run none, and what ended only to be opened again', () => {
+  assert.deepEqual(offersOf(r('t')), ['done', 'move', 'edit', 'drop', 'add'])
+  assert.deepEqual(offersOf(r('m', { kind: 'milestone' })), ['done', 'add', 'edit', 'drop'])
+  assert.deepEqual(offersOf(r('p', { kind: 'project' })), ['edit', 'close'])
+  assert.deepEqual(offersOf(r('t', { state: 'done' })), ['reopen'])
+  assert.deepEqual(offersOf(r('p', { kind: 'project', state: 'done' })), [])
+  assert.deepEqual(offersOf(r('t', { session: 'ses_1' })), [])
 })
 
-test('closing is an act: off under the time machine, one project.close through the page’s plumbing, two answers', () => {
-  assert.ok(ACTS.has('project_close'))
-  assert.equal(enabled('project_close' as never, true), false)
-  assert.equal(enabled('project_close' as never, false), true)
-  const s = src('ops/CloseProjectSheet.tsx')
-  const code = s.replace(/\/\/.*$/gm, '')
-  assert.match(s, /post<ProjectCloseResult>\('project_close', 'project\.close', \{ project, how/)
-  assert.ok(!/\bcall\(/.test(code), 'no direct call around the gate')
-  assert.match(s, /submit="Mark done"/)
-  assert.match(s, />Drop<\/ActBtn>/)
-  assert.match(s, /void go\('done'\)/)
-  assert.match(s, /void go\('dropped'\)/)
-  assert.match(s, /result=\{refused \? \{ ok: false, text: refused \} : null\}/)
+test('an act names the versions the page shows, and nothing it was not told', () => {
+  assert.deepEqual(actCall({ do: 'drop', ids: ['a'] }, [r('a')]), { act: { do: 'drop', ids: ['a'] }, versions: { a: 3 } })
+  assert.deepEqual(actCall({ do: 'undo', id: 'u' }, []), { act: { do: 'undo', id: 'u' } })
+})
+
+test('what a drop takes along is every open part, and no run; a move takes the tops', () => {
+  const all = [r('a'), r('b', { parent: 'a' }), r('c', { parent: 'b' }), r('d', { parent: 'a', state: 'done' }), r('run', { parent: 'a', session: 'ses' }), r('e')]
+  assert.deepEqual(openParts('a', all).map((x) => x.id), ['b', 'c'])
+  assert.deepEqual(withParts([all[0], all[5], all[1]], all).map((x) => x.id), ['a', 'b', 'c', 'e'])
+  assert.deepEqual(tops([all[2], all[0], all[5]], all).map((x) => x.id), ['a', 'e'])
+})
+
+test('where it can go: the Inbox, the open projects and their open milestones by date; not where it is', () => {
+  const recs = [r('m2', { kind: 'milestone', parent: 'one', due_at_ms: 9 }), r('m1', { kind: 'milestone', parent: 'one', due_at_ms: 4 }), r('m0', { kind: 'milestone', parent: 'one', state: 'done' })]
+  const t = targetsOf([r('x', { parent: 'one' })], [p('one'), p('two', 'done')], recs)
+  assert.deepEqual(t.map((x) => [x.id, x.here]), [[INBOX, false], ['one', true], ['m1', false], ['m2', false]])
+})
+
+test('an edit sends only what changed; a date taken away is said', () => {
+  const at = new Date(2026, 5, 9, 12).getTime()
+  const x = r('Mend the net', { acceptance: ['No holes'], due_at_ms: at })
+  const d = draftOf(x)
+  assert.equal(d.objective, '', 'a goal that only repeats the title is no goal')
+  assert.equal(d.due, '2026-06-09')
+  assert.equal(patchOf(x, d), null)
+  assert.deepEqual(patchOf(x, { ...d, title: ' Mend both nets ', acceptance: 'No holes\n\n It floats ' }), { title: 'Mend both nets', acceptance: ['No holes', 'It floats'] })
+  assert.deepEqual(patchOf(x, { ...d, due: '' }), { due: 'none' })
+})
+
+test('what a turn changed is said in one line, as Theseus says it, and seen or taken back as it was shown', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const c = { id: 'und_1', acts: 3, by: 'Theseus', at_ms: 1, told: false, lines: [{ what: 'done', titles: ['Chart the bay'], ids: ['x'] }, { what: 'in the Inbox now', titles: names, ids: names }] }
+  assert.equal(changeSaid(c), '“Chart the bay” is done. 7 tasks are in the Inbox now: “a”, “b”, “c”, “d”, “e”, 2 more.')
+  assert.deepEqual(seenCall([c]), { do: 'seen', changes: { und_1: 3 } })
+  assert.deepEqual(undoCall(c), { do: 'undo', id: 'und_1:3' })
+})
+
+test('how old a task is', () => {
+  const D = 86_400_000
+  assert.deepEqual([0.5, 1, 13, 14, 45, 60, 400].map((d) => ageWords(0, d * D)), ['new today', '1 day old', '13 days old', '2 weeks old', '6 weeks old', '2 months old', '13 months old'])
+})
+
+test('where a task is: its project and what is right over it, or the Inbox; the daemon’s own cases', () => {
+  // `theseus_protocol::plan`'s test `a_place_is_the_project_and_what_is_right_over_it` holds the same list.
+  const by = new Map([r('Harbour', { kind: 'project' }), r('Drawings', { kind: 'milestone', parent: 'Harbour' }), r('Chart', { parent: 'Drawings' }), r('Bell', { parent: INBOX })].map((x) => [x.id, x]))
+  const at = (p?: string) => { const x = placeOf(p, by); return [x.words, x.id] }
+  assert.deepEqual([at('Harbour'), at('Drawings'), at('Chart'), at(INBOX), at('Bell'), at()], [
+    ['Harbour', 'Harbour'], ['Harbour › Drawings', 'Drawings'], ['Harbour › Chart', 'Chart'], ['Inbox', INBOX], ['Inbox › Bell', 'Bell'], ['Inbox', INBOX],
+  ])
+  assert.deepEqual([placeWords({ words: 'Harbour › Chart' }), placeWords({ words: 'Inbox › Bell' }), placeWords({ words: 'Inbox' }), placeWords({ words: 'Inboxes of old' })], ['in Harbour › Chart', 'Inbox › Bell', 'Inbox', 'in Inboxes of old'])
 })

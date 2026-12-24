@@ -1,14 +1,14 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { PanelPart, ProjectInfo, ProjectShowResult, SessionInfo, StartedBy, TaskCard, TaskInfo, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { PanelPart, PlanChange, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, StartedBy, TaskCard, TaskInfo, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[] }
+export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; /** what waits for his answer about tasks he kept */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
-interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; project?: string; review?: string; old?: number; touched?: number }
+interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
   state: string; cost: number; ago: number; took?: number; card?: TaskCard; by?: StartedBy; agent?: string; panel?: PanelPart; doing?: string; asks?: string; detail?: string; choices?: string[]; turns?: number; reviewed?: boolean; end?: boolean; ended?: string; paused?: boolean; under?: string; record?: Omit<RecordSpec, 'session'>
 }
@@ -21,6 +21,7 @@ export class World {
   sessions: SessionInfo[] = []
   involved = new Map<string, Array<{ id: string; how: string }>>()
   apart: string[] = []
+  changes: PlanChange[] = []
   readonly now: number
   constructor(now: number) { this.now = now }
 
@@ -29,7 +30,7 @@ export class World {
     const made = this.now - (s.old ?? 20 * DAY)
     this.records.push({
       id, version: 1, title, objective: s.objective ?? '', acceptance: s.accept ?? [], state: s.state ?? 'accepted', parent: s.parent, deps: s.deps ?? [], owner: s.owner ?? 'agent', session: s.session,
-      origin: { session: 'ses_talk1', principal: 'owner', ...(s.self ? { self_started: true } : {}), ...(s.project ? { project: s.project } : {}) },
+      origin: { session: s.from ?? 'ses_talk1', principal: 'owner', ...(s.from ? { by_model: true } : {}), ...(s.self ? { self_started: true } : {}), ...(s.project ? { project: s.project } : {}) },
       evidence: (s.notes ?? []).map(([ago, note]) => ({ identity: 'note', note, by: 'agent', at_ms: this.now - ago })), ...(s.kind ? { kind: s.kind } : {}), ...(s.due != null ? { due_at_ms: s.due } : {}), ...(s.review ? { review: s.review } : {}),
       created_at_ms: made, updated_at_ms: this.now - (s.touched ?? s.notes?.[0]?.[0] ?? (s.old ?? 20 * DAY) / 2),
     })
@@ -77,7 +78,16 @@ export class World {
 
   involve(project: string, id: string, how: string) { this.involved.set(project, [...(this.involved.get(project) ?? []), { id, how }]) }
 
+  /** What Theseus changed with nobody there: one turn's line. */
+  changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
+
   done(): Made {
+    const { projects, shows } = this.read()
+    const out: Made = { projects, shows, records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, apart: this.apart, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows } }
+    return out
+  }
+
+  private read(): Pick<Made, 'projects' | 'shows'> {
     const projects: ProjectInfo[] = []
     const shows: Record<string, ProjectShowResult> = {}
     for (const p of this.records.filter((r) => r.kind === 'project')) {
@@ -85,7 +95,7 @@ export class World {
       const walk = (id: string) => { for (const r of this.records) if (r.parent === id) { under.push(r); walk(r.id) } }
       walk(p.id)
       const stones = under.filter((r) => r.kind === 'milestone')
-      const steps = under.filter((r) => r.kind == null && r.state !== 'abandoned')
+      const steps = under.filter((r) => r.kind == null && !r.session && r.state !== 'abandoned')
       const open = stones.filter((r) => r.state !== 'done').sort((a, b) => (a.due_at_ms ?? Infinity) - (b.due_at_ms ?? Infinity))
       const list = [...new Map([...under.filter((r) => r.session).map((r) => ({ id: r.session!, how: 'under it' })), ...(this.involved.get(p.id) ?? [])].map((x) => [x.id, x])).values()].flatMap(({ id, how }) => {
         const t = this.tasks.find((x) => x.task_id === id)
@@ -99,7 +109,7 @@ export class World {
       projects.push(info)
       shows[p.id] = { project: info, records: [p, ...under], tasks: list.slice(0, 50), tasks_more: Math.max(0, list.length - 50) }
     }
-    return { projects, shows, records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, apart: this.apart }
+    return { projects, shows }
   }
 }
 
@@ -134,7 +144,7 @@ export function made(now: number, more?: (w: World) => void): Made {
   w.record('height', 'Hang it at the height of a child’s eyes', { parent: frameIt, old: 5 * DAY, owner: 'owner' })
   w.record('proof', 'Print one month and live with it', { parent: wall, old: 5 * DAY, deps: ['tsk_sheet', 'tsk_paper'] })
   w.record('nextmonth', 'Make next month’s page on the twentieth', { parent: renew, old: 5 * DAY, deps: ['tsk_proof'] })
-  w.record('clockchange', 'Say what happens when the clocks change', { parent: renew, state: 'proposed', old: 3 * DAY })
+  w.record('clockchange', 'Say what happens when the clocks change', { parent: renew, from: 'ses_talk1', old: 3 * DAY })
   for (const [k, t, d, c] of [['review3', 'Weekly review: a tide table anyone can read', 1.2, 0.21], ['review2', 'Weekly review: a tide table anyone can read', 8.2, 0.24]] as const) {
     w.task(k, t, { state: 'complete', cost: c, ago: d * DAY, took: 3 * MIN, by: 'theseus', under: 'ses_monday', reviewed: d > 2, record: { project: tide }, card: { outcome: d > 2 ? 'The numbers are settled; the drawing begins.' : 'The page has its shape. The paper waits for a choice.', changed: 'Nothing: it only read' } })
     w.involve(tide, `ses_${k}`, 'weekly review')
@@ -168,6 +178,23 @@ export function made(now: number, more?: (w: World) => void): Made {
   const log = w.record('winter', 'The first winter’s logbook', { kind: 'project', state: 'done', old: 200 * DAY, objective: 'The handwriting made readable.' })
   for (let i = 0; i < 4; i++) w.record(`log${i}`, ['November', 'December', 'January', 'February'][i], { parent: log, state: 'done', old: 180 * DAY, touched: 120 * DAY })
   w.record('kite', 'A kite that reads the wind', { kind: 'project', state: 'abandoned', old: 150 * DAY, objective: 'It flew once.' })
+
+  // ---- what waits for his Keep or No
+  w.changed('night', [{ what: 'done', titles: ['Draw the month as one sheet'], ids: ['tsk_sheet'] }, { what: 'added to “Field guide to the shore birds”', titles: ['A page on telling young gulls apart', 'The plover'], ids: ['tsk_gulls', 'tsk_bird8'] }], 5 * HOUR)
+  w.record('salt', 'Rub salt in the hinges', { from: 'ses_talk1', old: 8 * MIN })
+  w.changed('now', [{ what: 'added to the Inbox', titles: ['Rub salt in the hinges'], ids: ['tsk_salt'] }], 8 * MIN)
+  w.changed('noon', [{ what: 'called “Find where to be silent” now', titles: ['Silence?'], ids: ['tsk_silence'] }], 40 * MIN)
+  w.record('gulls', 'A page on telling young gulls apart', { parent: b2, from: 'ses_talk3', old: 26 * HOUR })
+
+  // ---- the Inbox: his own, and what conversations left behind
+  w.record('oars', 'Varnish the oars before the frost', { parent: 'tsk_inbox', old: 1 * HOUR, touched: 1 * HOUR })
+  const bell = w.record('bell', 'Find out who tunes the fog bell', { parent: 'tsk_inbox', old: 5 * DAY, due: on(6), objective: 'It has been a quarter tone flat since the summer. Someone in the village did it last time.' })
+  w.record('bellask', 'Ask at the chandlery', { parent: bell, old: 5 * DAY })
+  w.record('leftlist', 'List the lenses that would fit', { from: 'ses_talk2', old: 16 * DAY })
+  w.record('leftprice', 'Compare what they cost to ship', { from: 'ses_talk2', old: 16 * DAY })
+  w.record('leftwrite', 'Write to the two makers', { from: 'ses_talk2', old: 16 * DAY, state: 'in_progress' })
+  w.record('leftread', 'Pick five books for the long evenings', { from: 'ses_talk3', old: 41 * DAY })
+  for (const [i, t] of ['Measure the lamp room', 'Photograph the old wiring', 'Find the glazier’s number', 'Empty the rain gauge', 'Return the borrowed sextant', 'Label the spare fuses'].entries()) w.record(`was${i}`, t, { from: i % 2 ? 'ses_talk2' : 'ses_talk3', old: (30 + i) * DAY, touched: (12 + i) * DAY, state: i % 3 === 2 ? 'abandoned' : 'done' })
 
   // ---- in no project
   w.task('rope', 'Which rope for the dinghy', { state: 'complete', cost: 0.29, ago: 7 * HOUR, took: 6 * MIN, by: 'owner', card: { asked: 'Something that floats and does not mind the sun.', outcome: 'Eight-millimetre polypropylene, changed every second summer.', changed: 'Nothing: an answer' } })

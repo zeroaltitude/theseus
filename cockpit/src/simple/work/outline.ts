@@ -9,6 +9,8 @@ import { isOver, type Book, type Entry, type Stand } from './model.ts'
 export type Panel = PanelGroup<PanelTask & { entry: Entry }>
 export type Row =
   | { kind: 'entry'; key: string; depth: number; /** how the lines that tie it to what it is under run */ ties?: Tie[]; entry: Entry; /** what it waits on, open */ after: Entry[] }
+  /** The ended runs of the task above it: they are no tasks, and lie behind one line. */
+  | { kind: 'runs'; key: string; depth: number; ties?: Tie[]; of: string; runs: Entry[] }
   | { kind: 'panel'; key: string; depth: number; ties?: Tie[]; panel: Panel; /** its runs this project does not list: another project's, or older than the list goes */ outside: ReadonlySet<string> }
 
 /** One level of a row's indent: a line that passes on to a sibling below, the last corner, or nothing. */
@@ -37,7 +39,8 @@ export interface Group {
 
 const closed = (r: TaskRecord) => r.state === 'done' || r.state === 'failed' || r.state === 'abandoned'
 
-export function outlineOf(show: ProjectShowResult, book: Book, now: number): Group[] {
+/** `stays` keeps a line that an act of this visit would send behind "finished". */
+export function outlineOf(show: ProjectShowResult, book: Book, now: number, stays: (id: string) => boolean = () => false): Group[] {
   const records = show.records.filter((r) => r.id !== show.project.id)
   const known = new Map(show.records.map((r) => [r.id, r]))
   const kids = new Map<string, TaskRecord[]>()
@@ -57,7 +60,11 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number): Gro
     if (!e) return below()
     shown.add(e.id)
     const own = one(e, depth)
-    return [...own, ...below()]
+    const under = below()
+    // What its runs came to is told by the task: the ended ones step back behind one line.
+    const ran = e.task ? [] : under.filter((x) => x.depth === depth + 1 && x.kind === 'entry' && x.entry.task && isOver(x.entry.stand) && !under.some((y) => y.kind === 'entry' && y.entry.record?.parent === (x.entry as Entry).record?.id))
+    const runs: Row[] = ran.length ? [{ kind: 'runs', key: `runs:${r.id}`, depth: depth + 1, of: r.id, runs: ran.flatMap((x) => (x.kind === 'entry' ? [x.entry] : [])) }] : []
+    return [...own, ...under.filter((x) => !ran.includes(x)), ...runs]
   }
   /** An entry as a row, or the panel it is a role of, once. */
   const one = (e: Entry, depth: number): Row[] => {
@@ -72,12 +79,12 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number): Gro
     const after = (e.record?.deps ?? []).map((d) => book.byRecord.get(d)).filter((d): d is Entry => !!d && !isOver(d.stand))
     return [{ kind: 'entry', key: e.id, depth, entry: e, after }]
   }
-  const over = (row: Row) => (row.kind === 'entry' ? isOver(row.entry.stand) : row.panel.state === 'ended')
-  const at = (b: Row[]) => (b[0].kind === 'entry' ? b[0].entry.updatedMs : Math.max(...b[0].panel.roles.map((r) => r.newest.entry.updatedMs)))
+  const over = (row: Row) => (row.kind === 'entry' ? isOver(row.entry.stand) && !stays(row.entry.id) : row.kind === 'runs' || row.panel.state === 'ended')
+  const at = (b: Row[]) => (b[0].kind === 'entry' ? b[0].entry.updatedMs : b[0].kind === 'runs' ? 0 : Math.max(...b[0].panel.roles.map((r) => r.newest.entry.updatedMs)))
   const group = (g: Omit<Group, 'rows' | 'finished' | 'items' | 'itemsDone'>, branches: Row[][]): Group => {
     const live = branches.filter((b) => b.length && !b.every(over))
     const gone = branches.filter((b) => b.length && b.every(over)).sort((a, b) => at(b) - at(a))
-    const entries = branches.flat().filter((r): r is Extract<Row, { kind: 'entry' }> => r.kind === 'entry' && r.entry.stand !== 'stopped' && !!r.entry.record)
+    const entries = branches.flat().filter((r): r is Extract<Row, { kind: 'entry' }> => r.kind === 'entry' && r.entry.stand !== 'stopped' && !!r.entry.record && !r.entry.task)
     return { ...g, rows: tied(live.flat()), finished: tied(gone.flat()), items: entries.length, itemsDone: entries.filter((r) => r.entry.stand === 'done').length }
   }
   const seen = new Set<string>()
@@ -111,10 +118,10 @@ export function tied(rows: readonly Row[]): Row[] {
 /** What opens beside a project when nothing was chosen: what waits for the owner, else what works, else what is open,
  *  else what finished last. */
 export function firstOf(groups: readonly Group[]): Entry | undefined {
-  const all = groups.flatMap((g) => [...g.rows, ...g.finished]).flatMap((r) => (r.kind === 'entry' ? [r.entry] : r.panel.roles.map((x) => x.newest.entry)))
+  const all = groups.flatMap((g) => [...g.rows, ...g.finished]).flatMap((r) => (r.kind === 'entry' ? [r.entry] : r.kind === 'runs' ? [] : r.panel.roles.map((x) => x.newest.entry)))
   return all.find((e) => e.stand === 'needs') ?? all.find((e) => e.stand === 'working') ?? all.find((e) => !isOver(e.stand)) ?? all[0]
 }
 
 /** The order `j` and `k` walk: the outline as it is drawn, folded groups left out. */
 export const walkOf = (groups: readonly Group[], isOpen: (id: string) => boolean, showsOver: (id: string) => boolean): string[] =>
-  groups.filter((g) => isOpen(g.id)).flatMap((g) => [...g.rows, ...(showsOver(g.id) ? g.finished : [])]).flatMap((r) => (r.kind === 'entry' ? [r.entry.id] : r.panel.roles.map((x) => x.newest.id)))
+  groups.filter((g) => isOpen(g.id)).flatMap((g) => [...g.rows, ...(showsOver(g.id) ? g.finished : [])]).flatMap((r) => (r.kind === 'entry' ? [r.entry.id] : r.kind === 'runs' ? [] : r.panel.roles.map((x) => x.newest.id)))

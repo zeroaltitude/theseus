@@ -20,6 +20,7 @@ import { cn, ago } from '@/lib/format'
 import { bytes } from '@/lib/figures'
 import { Transcript } from '@/components/Transcript'
 import { Empty } from '@/components/ui'
+import { Told } from '@/plan/Acts'
 import { composerHint, composerStep, submitOf, type ComposerState } from './composer'
 import { attachRefusal, readAttachment, withoutSent } from './attach'
 import { liveOf } from './live'
@@ -149,6 +150,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
             : <Transcript nodes={nodes} planning={hist?.planning} turns={turns} live={live} drafts={drafts} tightened={tightened} deck={sid} />}
         {compact && live?.text && <div className="mt-1 whitespace-pre-wrap text-[12px] text-live">{live.text.slice(-300)}</div>}
       </div>
+      {!compact && sid && <Told session={sid} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? Infinity} />}
       {error && <div className="mx-2 mb-1 rounded-md bg-fault/10 px-2.5 py-1 text-[12px] text-fault ring-1 ring-fault/30">{error}</div>}
       {cs.kind === 'queued' && <div className="mx-2 mb-1 rounded-md bg-wait/10 px-2.5 py-1 text-[12px] text-wait ring-1 ring-wait/30">queued: {cs.text.slice(0, 80)}</div>}
       <div className="border-t border-line bg-hull/80 p-2">

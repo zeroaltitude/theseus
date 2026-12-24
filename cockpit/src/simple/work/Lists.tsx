@@ -1,30 +1,36 @@
 // The Work page's second column when it is not a project: the finished work as cards that answer without being opened,
-// what waits for the owner, the work in no project, and what a search found. And the last column of a very wide screen.
+// what waits for the owner, what works, and what a search found (the Inbox is `Inbox.tsx`). And the last column of a very wide screen.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, CircleCheck, Search } from 'lucide-react'
-import type { ProjectInfo } from '@protocol'
+import { ArrowLeft, CircleCheck, Search, Undo2 } from 'lucide-react'
+import type { PlanChange, ProjectInfo } from '@protocol'
 import { clock, cn, monthDay, span } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
+import { Said } from '@/plan/Acts'
+import { usePlan } from '@/plan/usePlan'
+import { changeSaid, seenCall, undoCall } from '@/lib/plans'
+import { ago } from '@/lib/figures'
 import { FullWidth } from '../frame/Columns'
 import { byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
-import { VIEWS, type View } from './Rail'
-import { Answers, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
+import { VIEWS } from './Rail'
+import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
-const where = (e: Entry, projects: readonly ProjectInfo[]) => projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : 'in no project')
+const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.place ? <At place={e.place} of={e.record?.id} /> : (projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : e.kind === 'project' ? undefined : 'in no project')))
 /** The chosen one is this, or a role of the panel this stands for. */
 const holds = (e: Entry, book: Book, sel: string | null) => sel != null && (e.id === sel || (book.panelOf.has(e.id) && book.panelOf.get(e.id) === book.panelOf.get(sel)))
 const panelName = (e: Entry) => named({ title: e.title, panel: e.view?.panel ?? e.task?.panel }).panel
 
-function Shell({ onBack, icon, title, n, extra, children }: { onBack: () => void; icon: ReactNode; title: string; n: number; extra?: ReactNode; children: ReactNode }) {
-  return (
-    <Panel help="simple.work.list" className="sf-fill" bodyClassName="sf-scroll wk-main" actions={<>{extra}<FullWidth id="main" /></>}
-      icon={<><button type="button" className="sf-back" onClick={onBack} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback">{icon}</span></>}
-      title={<span className="flex items-baseline gap-2">{title}<span className="num text-[11.5px] font-medium text-ink-faint">{n}</span></span>}>{children}</Panel>
-  )
+export function Shell({ inbox, onBack, icon, title, n, extra, foot, children }: { /** it is the Inbox, which has its own explanation */ inbox?: boolean; onBack: () => void; icon: ReactNode; title: string; n: number; extra?: ReactNode; /** what stays in sight at the foot of the list */ foot?: ReactNode; children: ReactNode }) {
+  const frame = {
+    className: 'sf-fill', bodyClassName: 'sf-scroll wk-main', actions: <>{extra}<FullWidth id="main" /></>,
+    icon: <><button type="button" className="sf-back" onClick={onBack} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback">{icon}</span></>,
+    title: <span className="flex items-baseline gap-2">{title}<span className="num text-[11.5px] font-medium text-ink-faint">{n}</span></span>,
+  }
+  if (inbox) return <Panel help="simple.work.inbox" {...frame}>{children}{foot}</Panel>
+  return <Panel help="simple.work.list" {...frame}>{children}{foot}</Panel>
 }
 
 /** Finished work, by the day it ended or was last touched. What the daemon has marked reviewed can be left out; of the
@@ -54,20 +60,20 @@ export function Finished({ all, hidden, week, onHide, book, projects, now, sel, 
 }
 
 /** A finished piece of work; a panel is one card, told by its newest finished role, with a bar for each round of each. */
-function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf | undefined; at: string; now: number; current: boolean; onPick: (id: string) => void }) {
+function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf | undefined; at: ReactNode; now: number; current: boolean; onPick: (id: string) => void }) {
   const card = cardOf(e)
   return (
     <button type="button" className="wk-card" data-id={e.id} data-stand={e.stand} {...kindOf(panel ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
       <span className="wk-card-t"><KindTile kind={panel ? 'panel' : e.kind} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
       {panel && <span className="wk-card-p" title={standing(panel)}>{panel.roles.map((r) => <span key={r.role}>{lead(r.role, 1)}<i aria-hidden><RoundBars r={r} /></i></span>)}</span>}
       {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'No run was kept for it.' : 'It left no report.')}</span>}
-      <span className="wk-card-f"><State stand={e.stand} /><span className="wk-card-w truncate" title={`${at}, ${starterLine(e)}`}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
+      <span className="wk-card-f"><State stand={e.stand} /><span className="wk-card-w truncate" title={starterLine(e)}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
     </button>
   )
 }
 
 /** One line a piece of work, for the lists that lead on. */
-export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; /** say when it began, not when it last changed */ since?: boolean; /** it stands for this panel, whole */ whole?: PanelOf; at?: string; now: number; current: boolean; onPick: (id: string) => void }) {
+export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; /** say when it began, not when it last changed */ since?: boolean; /** it stands for this panel, whole */ whole?: PanelOf; at?: ReactNode; now: number; current: boolean; onPick: (id: string) => void }) {
   const panel = panelName(e)
   return (
     <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(whole ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
@@ -76,7 +82,7 @@ export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; 
         <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
         {e.line && <span className="wk-line-s">{e.line}</span>}
         {e.waits && e.line !== e.waits && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="wk-line-s text-wait">{e.waits}</span>}
-        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}{at && `, ${at}`}</span></span>
+        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}</span>{at && <span>{at}</span>}</span>
       </span>
       <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />
     </button>
@@ -120,12 +126,39 @@ export function Working({ list, book, projects, now, sel, onPick, onBack }: Comm
   )
 }
 
-export function Listed({ view, list, projects, now, sel, onPick, onBack }: Common & { view: Exclude<View, 'finished' | 'working'>; list: readonly Entry[] }) {
-  const { label, Icon } = VIEWS[view]
+export function Waiting({ list, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
+  const { label, Icon } = VIEWS.waiting
   return (
     <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>
-      {!list.length ? <Empty icon={Icon}>{view === 'waiting' ? 'Nothing waits for you.' : 'No work stands outside a project. Theseus’s own list for improving itself is kept apart, and a search finds it.'}</Empty>
-        : <div className="wk-lines">{list.map((e) => <Line key={e.id} e={e} at={view === 'waiting' ? where(e, projects) : undefined} now={now} current={sel === e.id} onPick={onPick} />)}</div>}
+      {!list.length && <Empty icon={Icon}>Nothing waits for you.</Empty>}
+      <div className="wk-lines">{list.map((e) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />)}</div>
+    </Shell>
+  )
+}
+
+/** What Theseus changed with nobody there to tell: a line for each turn, with its Undo. It is not a queue: what he leaves
+ *  as it is stays, and one press puts the lines away. */
+export function Changes({ list, talks, now, onPick, onBack }: { list: readonly PlanChange[]; talks: ReadonlyMap<string, string>; now: number; onPick: (id: string) => void; onBack: () => void }) {
+  const { act, busy } = usePlan()
+  const { label, Icon } = VIEWS.changed
+  return (
+    <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length} extra={list.length > 0 && <button type="button" className="wk-toggle" disabled={busy} onClick={() => void act(seenCall(list))}>I have seen these</button>}>
+      {list.length > 0 && <p className="wk-lead">Done while you were not there. It stays as it is unless you take it back.</p>}
+      <Said className="wk-said" />
+      {!list.length && <Empty icon={Icon}>Nothing has changed since you looked.</Empty>}
+      <div className="wk-lines">
+        {list.map((c) => (
+          <div key={c.id} className="wk-task" data-change={c.id}>
+            <button type="button" className="simple-row wk-line" data-id={c.lines[0]?.ids[0]} onClick={() => c.lines[0]?.ids[0] && onPick(c.lines[0].ids[0])}>
+              <span className="min-w-0 flex-1">
+                <span className="block text-ink">{changeSaid(c)}</span>
+                <span className="simple-row-sub wk-line-f">{(c.places ?? []).slice(0, 3).map((p) => <At key={p.words} place={p} />)}<span>by {c.by}{c.session && talks.has(c.session) && <> in {talks.get(c.session)}</>}</span><time dateTime={new Date(c.at_ms).toISOString()}>{ago(c.at_ms, now)}</time></span>
+              </span>
+            </button>
+            <span className="pl-row" data-small=""><button type="button" className="pl-btn" disabled={busy} onClick={() => void act(undoCall(c))}><Undo2 size={13} aria-hidden /> Undo</button></span>
+          </div>
+        ))}
+      </div>
     </Shell>
   )
 }

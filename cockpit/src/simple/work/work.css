@@ -10,7 +10,7 @@
 .wk-view-name { flex: 1; font-size: 13.5px; font-weight: 500; color: var(--color-ink); }
 .wk-n { font-size: 11.5px; color: var(--color-ink-faint); }
 .wk-hot { padding: 1px 7px; border-radius: 99px; font-weight: 600; color: var(--color-wait); background: color-mix(in srgb, var(--color-wait) 13%, transparent); }
-.wk-rail-h { display: flex; align-items: center; padding: 8px 4px 0 11px; border-top: 1px solid var(--color-line); margin-top: 2px; }
+.wk-rail-h { display: flex; align-items: center; gap: 4px; padding: 8px 4px 0 11px; border-top: 1px solid var(--color-line); margin-top: 2px; }
 .wk-projects { display: flex; flex-direction: column; gap: 1px; }
 .wk-project { align-items: center; gap: 12px; padding: 9px 11px; }
 
@@ -38,6 +38,9 @@
 .wk-ring .wk-ring-f { stroke: var(--kind); stroke-linecap: round; transition: stroke-dasharray 500ms cubic-bezier(0.3, 0.7, 0.2, 1); }
 .wk-ring .kind-tile { background: none; }
 .wk-ring[data-over] .wk-ring-f { stroke: var(--color-ok); }
+
+.wk-new { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px 8px; border-radius: 7px; font-size: 12px; font-weight: 550; color: var(--color-ink-dim); }
+.wk-new:hover, .wk-new[aria-current="true"] { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
 
 /* ---- a project */
 .wk-head { padding: 18px 20px 16px; }
@@ -112,7 +115,7 @@ html.light .wk-today { color: #8a6407; }
 .wk-row[data-over] .wk-row-t { color: var(--color-ink-dim); font-weight: 450; }
 .wk-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; white-space: nowrap; }
 .wk-st .wk-mark { height: auto; }
-.wk-st:is([data-stand="open"], [data-stand="blocked"], [data-stand="proposed"], [data-stand="stopped"], [data-stand="paused"], [data-stand="done"]) { font-weight: 450; }
+.wk-st:is([data-stand="open"], [data-stand="blocked"], [data-stand="stopped"], [data-stand="paused"], [data-stand="done"]) { font-weight: 450; }
 .wk-st-in { margin-right: 8px; vertical-align: top; }
 .wk-row-w, .wk-row-d { display: none; font-size: 12px; line-height: 19px; color: var(--color-ink-faint); white-space: nowrap; }
 .wk-row-c { font-size: 12px; line-height: 19px; color: var(--color-ink-faint); text-align: right; white-space: nowrap; }
@@ -243,6 +246,32 @@ html.dark .wk-card { background: color-mix(in srgb, var(--color-ink) 2.5%, var(-
 .wk-empty { display: grid; place-items: center; place-content: center; gap: 10px; min-height: 180px; height: 100%; padding: 28px; text-align: center; font-size: 13.5px; color: var(--color-ink-faint); }
 .wk-empty p { max-width: 38ch; text-wrap: balance; }
 
+/* ---- a task on its line, chosen, answered, and done where it stands */
+.wk-lead { max-width: var(--measure); padding: 14px 20px 4px; font-size: 13.5px; line-height: 1.5; color: var(--color-ink-dim); text-wrap: pretty; }
+.wk-lead + .pl-add { margin: 0 8px; }
+.wk-said { margin: 6px 14px 4px; }
+.wk-head-acts { margin-top: 14px; }
+.wk-head + .pl-add, .wk-tools + .pl-add { border-top: 1px solid var(--color-line); padding-left: 20px; }
+@container col (min-width: 640px) { .wk-head + .pl-add, .wk-tools + .pl-add { padding-left: 25px; } }
+.wk-task { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-left: calc(var(--d, 0) * 26px); }
+.wk-task > .pl-row { padding-right: 10px; }
+@container col (max-width: 429px) { .wk-task:has(> .pl-row) { grid-template-columns: minmax(0, 1fr); } .wk-task > .pl-row { padding: 0 10px 8px 44px; } .wk-task[data-change] > .pl-row { padding-left: 12px; } }
+.wk-task[data-did] .wk-line { background: color-mix(in srgb, var(--color-ok) 6%, transparent); }
+.wk-line-f > span:not(:last-child)::after, .wk-line-f > time:not(:last-child)::after { content: none; }
+/* The box lies on the tile, and shows under the pointer, by keyboard, or for all of them. */
+.wk-tick { position: absolute; z-index: 1; left: calc(var(--d, 0) * 26px + 14px); top: 12px; width: 18px; height: 18px; margin: 0; opacity: 0; cursor: pointer; accent-color: var(--color-live); }
+.wk-tied > .wk-tick { left: calc(var(--d, 0) * 24px + 11px); top: 7px; }
+.wk-tick[data-on], .wk-tick:focus-visible, :is(.wk-task, .wk-tied):hover > .wk-tick { opacity: 1; }
+.wk-tick:is([data-on], :focus-visible) + button > .kind-tile:first-child, :is(.wk-task, .wk-tied):hover > .wk-tick + button > .kind-tile:first-child { opacity: 0; }
+@media (pointer: coarse) { .wk-tick:not([data-on]) { display: none; } .wk-tick { width: 22px; height: 22px; margin: -2px; } }
+:is(.wk-task, .wk-tied):has(> .wk-tick:checked) > button { background: color-mix(in srgb, var(--color-live) 9%, transparent); }
+.wk-runs { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 7px; font-size: 12px; color: var(--color-ink-faint); }
+.wk-runs:hover { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 4.5%, transparent); }
+.wk-drawers { margin-top: 8px; border-top: 1px solid var(--color-line); padding: 8px 0 14px; }
+.wk-drawer-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px; }
+.wk-drawer { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink-faint); }
+.wk-drawer:hover, .wk-drawer[aria-expanded="true"] { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
+
 /* ---- a kind's own colour: the tile, and a faint wash behind the head of a project, of an open thing and of a panel (the
    owner's choice, 2026-12-22, over whole rows in colour). What waits, what failed and what is chosen stay the strongest. */
 .wk-head { background: linear-gradient(color-mix(in srgb, var(--kind) 6%, transparent), transparent); }
@@ -257,5 +286,15 @@ html.simple:root :is(.wk-row, .wk-line, .wk-card)[aria-current="true"][data-stan
 
 @media (prefers-reduced-motion: reduce) { .wk-mark svg, .wk-open, .wk-ring-f, .wk-chev { animation: none !important; transition: none !important; } }
 /* A long list is drawn whole (its number says how many), and the browser lays out only what is near the screen. */
-.wk-lines > .wk-line { content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.wk-lines > :is(.wk-line, .wk-task:not(:hover, :focus-within)) { content-visibility: auto; contain-intrinsic-size: auto 62px; }
 .wk-cards > .wk-card { content-visibility: auto; contain-intrinsic-size: auto 170px; }
+/* Where a task is, on its line: it leads there, and is marked for a moment where an act has just put it. */
+.wk-at { cursor: pointer; border-radius: 5px; }
+.wk-at:hover { text-decoration: underline; text-underline-offset: 2px; color: var(--color-ink); }
+.wk-at[data-moved], .wk-tied[data-moved] > .wk-row { animation: wk-moved 2.4s ease-out both; }
+@keyframes wk-moved { 0%, 45% { background: color-mix(in srgb, var(--color-ok) 26%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-ok) 26%, transparent); color: var(--color-ink); } 100% { background: transparent; box-shadow: 0 0 0 4px transparent; } }
+.wk-rail .num[data-turned] { color: var(--color-ok); font-weight: 700; }
+.wk-rail .num { transition: color 0.4s; }
+.wk-gone { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px calc(var(--d, 0) * 24px + 12px); border-radius: 9px; font-size: 13px; color: var(--color-ink-dim); background: color-mix(in srgb, var(--color-ok) 7%, transparent); }
+.wk-gone > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .wk-at[data-moved], .wk-tied[data-moved] > .wk-row { animation: none; background: color-mix(in srgb, var(--color-ok) 20%, transparent); } }
