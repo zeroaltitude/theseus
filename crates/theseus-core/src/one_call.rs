@@ -15,17 +15,22 @@ use crate::catalog::Catalog;
 use crate::config::Config;
 use crate::owner_note::money;
 
-/// A task's first request is about this much input: its tools, its brief and what it is told of where it runs.
-const FIRST_REQUEST_TOKENS: u64 = 10_000;
+/// What a task's first request carries before its brief, on the high side: its tools and what it is told of where it runs.
+/// The reservation counts all of it, so a figure under it lets in a task that ends at its first call.
+const FIRST_REQUEST_TOKENS: u64 = 60_000;
+/// The brief's tokens, with the estimate's margin: two bytes each is on the high side.
+const BRIEF_BYTES_PER_TOKEN: u64 = 2;
 
 /// The most one call may cost, by profile: those whose model has a price.
 pub type Costs = BTreeMap<String, Micros>;
 
-pub fn costs(cfg: &Config, catalog: &Catalog) -> Costs {
+/// `brief_bytes` is the task's own brief, which its first request carries whole (0 where it is not at hand).
+pub fn costs(cfg: &Config, catalog: &Catalog, brief_bytes: usize) -> Costs {
+    let input = FIRST_REQUEST_TOKENS + (brief_bytes as u64).div_ceil(BRIEF_BYTES_PER_TOKEN);
     (cfg.all_profiles().iter())
         .filter_map(|(name, p)| {
             let price = catalog.get(&p.model)?;
-            let most = price.reserve_micros(p.effective_max_tokens(catalog), FIRST_REQUEST_TOKENS);
+            let most = price.reserve_micros(p.effective_max_tokens(catalog), input);
             Some((name.clone(), most))
         })
         .collect()
@@ -99,7 +104,7 @@ pub fn more_after(
         .store
         .get_session::<crate::session::SessionRecord>(&e.session_id);
     let profile = rec.ok().flatten()?.last_target?.profile;
-    let costs = costs(&runner.cfg, &runner.catalog);
+    let costs = costs(&runner.cfg, &runner.catalog, 0);
     let money = (e.budget.spent_micros, e.budget.limit_micros);
     more_for(kernel.config(), &costs, Some(&profile), money)
 }
@@ -165,7 +170,7 @@ mod tests {
     fn every_shipped_profile_can_start_on_a_dollar() {
         let cfg = Config::example();
         let catalog = Catalog::configured(&cfg.catalog, cfg.all_providers());
-        let costs = costs(&cfg, &catalog);
+        let costs = costs(&cfg, &catalog, 0);
         let (mut priced, mut all): (Vec<_>, Vec<_>) =
             (costs.keys().collect(), cfg.all_profiles().keys().collect());
         priced.sort();
