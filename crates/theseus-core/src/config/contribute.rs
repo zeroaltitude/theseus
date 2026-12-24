@@ -11,7 +11,7 @@
 //! A section of its own, beside `[self]`, for the reason `[self_issues]` gives: `[self]`'s type is a file the keel
 //! guard holds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -90,11 +90,8 @@ pub fn slug_of(url: &str) -> Option<String> {
 impl ContributeConfig {
     /// The key goes to the daemon alone: not in a variable, which every child inherits, and to no program the broker
     /// starts, by its name or by the reference it stands for.
-    fn validate_key(
-        &self,
-        secrets: &BTreeMap<String, String>,
-        broker: &super::BrokerConfig,
-    ) -> Result<()> {
+    fn validate_key(&self, cfg: &super::Config) -> Result<()> {
+        let (secrets, broker) = (&cfg.secrets, &cfg.broker);
         let key = self.key();
         let reference = secrets.get(key);
         if reference.is_some_and(|r| r.starts_with("env:")) {
@@ -127,6 +124,16 @@ impl ContributeConfig {
                  [contribute] key another name, with a key of its own"
             );
         }
+        // Nor does anything else in the settings read it: an attached server, a provider, the GitHub tools.
+        use crate::config_change::vault_use::{readers, CONTRIBUTE};
+        for name in secrets.keys().filter(|n| same(n)) {
+            if let Some(who) = readers(cfg, name).iter().find(|w| *w != CONTRIBUTE) {
+                bail!(
+                    "{who} reads {name}, the GitHub key Theseus contributes with, which is Theseus's own to use: give \
+                     [contribute] key another name, with a key of its own"
+                );
+            }
+        }
         Ok(())
     }
 
@@ -151,9 +158,22 @@ impl ContributeConfig {
         (!same).then_some(fork)
     }
 
-    /// The key's name where this install contributes with one, for the broker to hand out to nothing.
-    pub fn key_apart(&self) -> Option<&str> {
-        (!self.joins_the_root()).then(|| self.key())
+    /// The key's name where this install contributes with one, and the other names of `secrets` that may read the same
+    /// value: the board hands it out by the first alone (`secrets::apart`).
+    pub fn key_apart(
+        &self,
+        secrets: &BTreeMap<String, String>,
+    ) -> Option<(&str, BTreeSet<String>)> {
+        if self.joins_the_root() {
+            return None;
+        }
+        let key = self.key();
+        let own = secrets.get(key)?;
+        let alike = (secrets.iter())
+            .filter(|(n, r)| *n != key && crate::secrets::apart::may_read_one(own, r))
+            .map(|(n, _)| n.clone())
+            .collect();
+        Some((key, alike))
     }
 
     pub fn key(&self) -> &str {
@@ -173,12 +193,8 @@ impl ContributeConfig {
         }
     }
 
-    /// `secrets` and `broker` are the config's own: where the key is read from, and who else would be given it.
-    pub fn validate(
-        &self,
-        secrets: &BTreeMap<String, String>,
-        broker: &super::BrokerConfig,
-    ) -> Result<()> {
+    /// `cfg` is the config it is of: where the key is read from, and who else would be given it.
+    pub fn validate(&self, cfg: &super::Config) -> Result<()> {
         for (name, repo) in [("root", &self.root), ("fork", &self.fork)] {
             if let Some(r) = repo.as_deref().filter(|r| !super::github_acts::repo_ok(r)) {
                 bail!("contribute.{name} = {r:?} is not owner/name (letters, digits, '-', '_' and '.')");
@@ -188,7 +204,7 @@ impl ContributeConfig {
             bail!("contribute.fork is set and contribute.root is not: name the shared repository");
         }
         if !self.joins_the_root() {
-            self.validate_key(secrets, broker)?;
+            self.validate_key(cfg)?;
         }
         if self.keep == Choice::No && self.propose != Choice::No {
             bail!(

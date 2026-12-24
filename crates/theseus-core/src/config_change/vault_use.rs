@@ -228,6 +228,9 @@ fn default_readers(cfg: &crate::Config) -> Vec<(String, String)> {
             "Google (its refresh token)".into(),
         ),
     ];
+    if !cfg.contribute.joins_the_root() {
+        out.push((cfg.contribute.key().into(), CONTRIBUTE.into()));
+    }
     for (id, a) in &cfg.aws.accounts {
         out.push((
             a.credentials.access_key_id.clone(),
@@ -241,6 +244,7 @@ fn default_readers(cfg: &crate::Config) -> Vec<(String, String)> {
     out
 }
 
+pub(crate) const CONTRIBUTE: &str = "contributing to the shared Theseus (its GitHub key)";
 const GITHUB: &str = "GitHub (its token)";
 const DISCORD: &str = "the Discord binding (its bot token)";
 const WEB_SEARCH: &str = "the web search (its key)";
@@ -322,6 +326,7 @@ fn describe(cfg: &crate::Config, path: &[String]) -> String {
             sends_to(Some(cfg.model.api_base.as_str()))
         ),
         ["github", "token_secret"] => GITHUB.into(),
+        ["contribute", "key"] => CONTRIBUTE.into(),
         ["discord", "token_secret"] => DISCORD.into(),
         ["tools", "web", "search_key_secret"] => WEB_SEARCH.into(),
         ["judge", "key_secret"] => JUDGE.into(),

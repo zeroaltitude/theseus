@@ -1749,7 +1749,7 @@ impl Config {
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     pub fn validate(&self) -> Result<()> {
         self.tui.validate()?;
-        self.contribute.validate(&self.secrets, &self.broker)?;
+        self.contribute.validate(self)?;
         self.owner_proof.validate()?;
         for (name, r) in &self.secrets {
             if crate::secrets::is_local(r) {

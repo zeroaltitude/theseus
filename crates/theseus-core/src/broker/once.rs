@@ -288,11 +288,8 @@ impl Broker {
             } else {
                 match self.board.get(&o.handle) {
                     Some(v) => {
-                        let why = self.kept_apart("the item's field", &v);
-                        if why.is_none() {
-                            out.env.push((o.variable.clone(), v));
-                        }
-                        why
+                        out.env.push((o.variable.clone(), v));
+                        None
                     }
                     None => Some("its value is no longer held".to_string()),
                 }

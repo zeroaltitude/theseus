@@ -475,6 +475,9 @@ pub(super) fn runs_on(rt: &ToolRuntime, read: &Read) -> Result<bool, String> {
         .chain(written.as_ref())
         .flat_map(|c| c.secrets.keys())
         .collect();
+    if let Some(why) = core.secrets.apart_refuses(&read.value) {
+        return Err(why.into());
+    }
     let board = core.secrets.states();
     let by_value = board.iter().any(|(name, state)| {
         let crate::secrets::SecretState::Ready(v) = state else {

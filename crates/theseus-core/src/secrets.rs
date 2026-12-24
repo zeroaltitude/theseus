@@ -36,6 +36,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
+pub mod apart;
 pub mod look;
 pub mod pace;
 pub mod write;
@@ -748,12 +749,52 @@ pub struct SecretBoard {
     /// The daemon's vault reads, once `count_from` is given them: health's
     /// `vault_today`, and the day's ceiling the retries keep (issue 44).
     reads: OnceLock<Arc<VaultReads>>,
+    /// The one secret that is read by its own name alone (issue 160).
+    apart: OnceLock<apart::Apart>,
 }
 
 impl SecretBoard {
     /// Every named secret resolving, each counted as the vault's.
     pub fn new(names: impl IntoIterator<Item = String>, origin: Instant) -> Arc<Self> {
         Self::with_outside(names, Vec::new(), origin)
+    }
+
+    /// The board of a config's secrets, with the key Theseus contributes with kept apart (issue 160).
+    pub fn for_settings(cfg: &crate::Config, origin: Instant) -> Arc<Self> {
+        let board = Self::for_config(&cfg.secrets, origin);
+        if let Some((name, alike)) = cfg.contribute.key_apart(&cfg.secrets) {
+            board.keep_apart(name, alike);
+        }
+        board
+    }
+
+    /// Keep the secret `name` apart: no other name reads its value. `alike` are those whose reference may be the same.
+    pub fn keep_apart(&self, name: &str, alike: std::collections::BTreeSet<String>) {
+        let _ = self.apart.set(apart::Apart::new(name, alike));
+    }
+
+    /// Why `v`, read for one use, is not used: it is or holds the secret that is kept apart, or nobody can say.
+    pub fn apart_refuses(&self, v: &Secret) -> Option<&'static str> {
+        self.apart.get()?.refuses(&self.tx.borrow(), v)
+    }
+
+    /// Every change of the board: made on the true states, then what is kept apart is held back, then `then` reads it.
+    fn change(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, SecretState>),
+        then: impl FnOnce(&BTreeMap<String, SecretState>),
+    ) {
+        self.tx.send_modify(|m| {
+            let apart = self.apart.get();
+            if let Some(a) = apart {
+                a.restore(m);
+            }
+            f(m);
+            if let Some(a) = apart {
+                a.judge(m);
+            }
+            then(m);
+        });
     }
 
     /// The config's `[secrets]` (name → entry), every one resolving, with
@@ -782,6 +823,7 @@ impl SecretBoard {
             progress: Mutex::default(),
             outside,
             reads: OnceLock::new(),
+            apart: OnceLock::new(),
         });
         let mut live = LIVE.lock().unwrap_or_else(|p| p.into_inner());
         live.retain(|b| b.strong_count() > 0);
@@ -902,26 +944,28 @@ impl SecretBoard {
     /// a settled board without its method and time (theseus-5ihy): `status`
     /// reads the states, then the progress.
     pub fn publish(&self, results: BTreeMap<String, Result<Secret, String>>, method: &str) {
-        self.tx.send_modify(|m| {
-            for (name, r) in results {
-                m.insert(
-                    name.clone(),
-                    match r {
+        self.change(
+            |m| {
+                for (name, r) in results {
+                    let state = match r {
                         Ok(s) => {
                             warn_if_short(&name, &s);
                             SecretState::Ready(s)
                         }
                         Err(e) => SecretState::Failed(e),
-                    },
-                );
-            }
-            let mut p = self.progress.lock().unwrap();
-            p.rounds += 1;
-            p.method = Some(method.to_string());
-            if !m.values().any(|s| matches!(s, SecretState::Resolving)) {
-                p.settled.get_or_insert_with(Instant::now);
-            }
-        });
+                    };
+                    m.insert(name, state);
+                }
+            },
+            |m| {
+                let mut p = self.progress.lock().unwrap();
+                p.rounds += 1;
+                p.method = Some(method.to_string());
+                if !m.values().any(|s| matches!(s, SecretState::Resolving)) {
+                    p.settled.get_or_insert_with(Instant::now);
+                }
+            },
+        );
         #[cfg(test)]
         tests::published(self);
     }
@@ -933,34 +977,46 @@ impl SecretBoard {
     /// stay the vault's.
     pub fn hold(&self, name: &str, value: Secret) {
         warn_if_short(name, &value);
-        self.tx.send_modify(|m| {
-            m.insert(name.to_string(), SecretState::Ready(value));
-        });
+        self.change(
+            |m| {
+                m.insert(name.to_string(), SecretState::Ready(value));
+            },
+            |_| {},
+        );
     }
 
     /// A runtime secret that is being read (issue 64): `name` is resolving until it is held or
     /// forgotten, so a turn waits for it as it waits for the vault's own first round. A name the
     /// board has is left as it is.
     pub fn pending(&self, name: &str) {
-        self.tx.send_modify(|m| {
-            m.entry(name.to_string()).or_insert(SecretState::Resolving);
-        });
+        self.change(
+            |m| {
+                m.entry(name.to_string()).or_insert(SecretState::Resolving);
+            },
+            |_| {},
+        );
     }
 
     /// Take `name` off the board altogether: a runtime secret that could not be read, which is
     /// not one Theseus has, and not a failure of the vault's.
     pub fn forget(&self, name: &str) {
-        self.tx.send_modify(|m| {
-            m.remove(name);
-        });
+        self.change(
+            |m| {
+                m.remove(name);
+            },
+            |_| {},
+        );
     }
 
     /// Take a held value off the board: it is no longer a secret Theseus has
     /// (a revoked token), and says why. The scrubber forgets it with the rest.
     pub fn withdraw(&self, name: &str, why: &str) {
-        self.tx.send_modify(|m| {
-            m.insert(name.to_string(), SecretState::Failed(why.to_string()));
-        });
+        self.change(
+            |m| {
+                m.insert(name.to_string(), SecretState::Failed(why.to_string()));
+            },
+            |_| {},
+        );
     }
 
     fn retry_at(&self, at: Instant) {
