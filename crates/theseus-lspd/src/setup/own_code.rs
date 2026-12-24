@@ -419,7 +419,7 @@ mod tests {
         let of = format!("{REPOSITORY}.git");
         assert_eq!(has(remote("origin", &of)), Some(at.clone()));
         let fork = remote("origin", "https://github.com/someone/theseus.git");
-        assert_eq!(has(fork.clone() + &remote("upstream", &of)), None, "a fork");
+        assert_eq!(has(fork + &remote("upstream", &of)), None, "a fork");
         assert_eq!(
             has(remote(
                 "origin",

@@ -949,7 +949,7 @@ fn update() -> Result<i32> {
     }
     let me = std::env::current_exe().context("this program")?;
     let want = Want {
-        path: at.clone(),
+        path: at,
         bytes: std::fs::read(&me).with_context(|| me.display().to_string())?,
         mode: 0o755,
     };
