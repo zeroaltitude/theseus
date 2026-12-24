@@ -1248,9 +1248,9 @@ enum AwsCmd {
         /// Apply the plan whose digest this is, as a plan printed it, with no question.
         #[arg(long, value_name = "DIGEST")]
         apply: Option<String>,
-        /// Show the plan and stop: never ask.
-        #[arg(long, conflicts_with = "apply")]
-        plan_only: bool,
+        /// Show the plan and stop: never ask. With --json, as the agent that sets Theseus up for you reads every setup's.
+        #[arg(long, alias = "plan-only", conflicts_with = "apply")]
+        plan: bool,
     },
     /// Confirm the alerts topic's email subscription so that only the account can unsubscribe
     /// it. Do not open the link in SNS's confirmation email (an opened link lets any alert's
@@ -1562,11 +1562,31 @@ fn main() {
     let code = match result {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("theseus: {e:#}");
+            let words = format!("{e:#}");
+            eprintln!("theseus: {words}");
+            // One place for every such refusal: the agent is given the command to hand to its person (issue 168).
+            if theseus_protocol::setup::refused_an_agent(&words) {
+                eprintln!("{}", theseus_protocol::setup::theirs(&typed()));
+            }
             theseus_client::outcome::exit_code(&e)
         }
     };
     std::process::exit(code);
+}
+
+/// This command as it is typed again.
+fn typed() -> String {
+    let words = std::env::args().skip(1).map(|a| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=@,+%".contains(c);
+        match !a.is_empty() && a.chars().all(plain) {
+            true => a,
+            false => format!("'{}'", a.replace('\'', "'\\''")),
+        }
+    });
+    std::iter::once("theseus".to_string())
+        .chain(words)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `theseus wait`: a session's wait, or with none named, the first of any.
