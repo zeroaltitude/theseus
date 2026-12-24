@@ -532,7 +532,7 @@ impl Board {
                 .collect();
             flat.sort_by(|a, b| queue_order(a, done(a), b, done(b)));
             // A panel with a row that matches shows whole: a role that reported stays beside the one at work.
-            let mut d = self.drawn(done);
+            let mut d = self.drawn(done, only == Only::Done || !text.is_empty());
             let mut out = Vec::new();
             // Each find of a search says which drawer it is in, a panel as one.
             let find = |s: Option<Shelf>, row: &mut Row| {
@@ -551,7 +551,7 @@ impl Board {
                 if d.told.insert(n) {
                     let p = d.panels[n].clone();
                     let mut head = self.heading(&p, 0, true, &d);
-                    find(self.panel_shelves().get(&v.session_id).copied(), &mut head);
+                    find(p.shelf, &mut head);
                     out.push(head);
                     let lines = self.lines(&p, &text);
                     for (i, l) in lines.iter().enumerate() {
@@ -589,7 +589,7 @@ impl Board {
         });
         let mut out = Vec::new();
         let mut visited = HashSet::new();
-        let mut d = self.drawn(done);
+        let mut d = self.drawn(done, false);
         for root in roots {
             self.walk(root, 0, true, &children, &mut d, &mut visited, &mut out);
         }

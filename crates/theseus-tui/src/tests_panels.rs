@@ -324,14 +324,17 @@ fn a_panel_is_one_in_the_number_of_its_drawer() {
             assert_eq!(rows, want, "{key}, reviewed {reviewed}");
             app.key(KeyEvent::from(KeyCode::Char('0')));
         }
-        // A search finds a panel as one, and says which drawer that is.
-        for (sid, place) in [
-            ("ses_mate01", " · in Won't do"),
-            ("ses_arch01", " · in Done"),
+        // A search finds a panel as one, by any role and reviewed or not, and says which drawer that is.
+        for (sid, panel, place) in [
+            ("ses_mate01", "panel:pnl_2", " · in Won't do"),
+            ("ses_pilo01", "panel:pnl_2", " · in Won't do"),
+            ("ses_arch01", "panel:pnl_1", " · in Done"),
         ] {
             app.filter = sid.into();
-            let head = app.rows().remove(0).label;
-            assert!(head.ends_with(place), "{sid}: {head}");
+            let head = app.rows().remove(0);
+            assert_eq!(head.session_id, panel, "{sid}, reviewed {reviewed}");
+            assert!(head.label.ends_with(place), "{sid}: {}", head.label);
+            assert!(app.board.panel_of_row(panel).is_some(), "enter opens it");
         }
     }
 }

@@ -164,10 +164,10 @@ impl Board {
             .collect()
     }
 
-    /// The panel whose heading is `row`.
+    /// The panel whose heading is `row`, a reviewed one too: a search and a drawer show it.
     pub fn panel_of_row(&self, row: &str) -> Option<Panel> {
         let id = row.strip_prefix(HEAD)?;
-        self.panels().into_iter().find(|p| p.id == id)
+        self.panels_with(true).into_iter().find(|p| p.id == id)
     }
 
     /// The panel the session `sid` is a role of.
@@ -175,8 +175,13 @@ impl Board {
         (self.panels().into_iter()).find(|p| p.tasks.iter().any(|(s, _)| s == sid))
     }
 
-    pub(crate) fn drawn<'a>(&self, done: &'a dyn Fn(&ExecutionView) -> bool) -> Drawn<'a> {
-        let panels = self.panels();
+    /// The panels of the rows to be drawn; `all` for a list that holds reviewed ones too, as a search and a drawer do.
+    pub(crate) fn drawn<'a>(
+        &self,
+        done: &'a dyn Fn(&ExecutionView) -> bool,
+        all: bool,
+    ) -> Drawn<'a> {
+        let panels = self.panels_with(all || !self.open.is_empty());
         let mut of = HashMap::new();
         for (n, p) in panels.iter().enumerate() {
             of.extend(p.tasks.iter().map(|(s, _)| (s.clone(), n)));
