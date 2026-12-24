@@ -1669,6 +1669,19 @@ async fn what_finished_is_counted_though_its_line_is_in_a_drawer() {
         !r.screen()[0].contains("done since you looked")
     })
     .await;
+    // One under a conversation that he cleared goes with it.
+    tide.position += 1;
+    tide.cleared_at_ms = None;
+    rig.daemon().notify("execution.changed", changed(&tide));
+    rig.shows("✓ 1 done since you looked").await;
+    let mut dm = rig.runner.app.board.view("ses_dm0001").unwrap().clone();
+    dm.position = tide.position + 1;
+    dm.cleared_at_ms = Some(1);
+    rig.daemon().notify("execution.changed", changed(&dm));
+    rig.until("the count to go with its conversation", |r| {
+        !r.screen()[0].contains("done since you looked")
+    })
+    .await;
 }
 
 /// §3.2's live check for 10e, in a test: a background task finishes; its row

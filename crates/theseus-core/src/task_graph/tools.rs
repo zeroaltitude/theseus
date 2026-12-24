@@ -1147,9 +1147,8 @@ fn split<'a>(
     Ok(done)
 }
 
-/// What a close of a step that no list of the owner's shows says of him.
-const QUIET: &str =
-    " It was on your own working list: the owner is sent no message of it, and it has no Undo.";
+/// What a close of a step that is not the owner's says of him: a run's, an agent's, or this turn's own.
+const QUIET: &str = " It is no change of the owner's plan: he gets no message with Undo for it.";
 
 /// `task.close`: evidence appended, and the outcome; abandoning only with
 /// the operator's yes.

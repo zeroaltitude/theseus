@@ -727,7 +727,15 @@ impl Board {
         let mut t = Tally::default();
         let hidden = self.hidden();
         for v in self.views.values() {
-            let told = self.shelf(v) == Some(Shelf::Done) && v.cleared_at_ms.is_none() && done(v);
+            // One that he cleared, or that lies under one he cleared, is told no more.
+            let up = |x: &&ExecutionView| {
+                let p = x.parent_session_id.as_deref()?;
+                self.views.get(p)
+            };
+            let mut above = std::iter::successors(Some(v), up).take(MAX_DEPTH);
+            let told = self.shelf(v) == Some(Shelf::Done)
+                && done(v)
+                && above.all(|x| x.cleared_at_ms.is_none());
             if hidden.contains(v.session_id.as_str()) && !told {
                 continue;
             }
