@@ -15,7 +15,7 @@ use theseus_tools::{
 use super::{Acts, READ};
 
 /// The newest comments, reviews and threads one read gives.
-const QUERY: &str = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){issueOrPullRequest(number:$p){__typename ... on Issue{title url state body author{login} labels(first:20){nodes{name}} comments(last:50){totalCount nodes{id body createdAt author{login}}}} ... on PullRequest{title url state body author{login} labels(first:20){nodes{name}} comments(last:50){totalCount nodes{id body createdAt author{login}}} reviews(last:20){totalCount nodes{id state body createdAt author{login}}} reviewThreads(last:50){totalCount nodes{id isResolved path line comments(first:20){nodes{id body createdAt author{login}}}}}}}}}";
+const QUERY: &str = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){issueOrPullRequest(number:$p){__typename ... on Issue{title url state body author{login} labels(first:20){nodes{name}} comments(last:50){totalCount nodes{id body createdAt author{login}}}} ... on PullRequest{title url state body author{login} labels(first:20){nodes{name}} comments(last:50){totalCount nodes{id body createdAt author{login}}} reviews(last:20){totalCount nodes{id state body createdAt author{login}}} reviewThreads(last:50){totalCount nodes{id isResolved path line comments(last:20){totalCount nodes{id body createdAt author{login}}}}}}}}}";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,9 +24,18 @@ struct Input {
     number: u64,
 }
 
-impl Input {
-    fn of(input: &Value) -> Result<Self, String> {
+impl Read {
+    /// The call's input, checked, with nothing of a secret's value in it: its repository and number go to GitHub, and
+    /// into the plan and the mark.
+    fn input(&self, input: &Value) -> Result<Input, String> {
         let i: Input = theseus_tools::parse(input)?;
+        let at = format!("{} {}", i.repo, i.number);
+        if self.0.clean(&at) != at {
+            return Err(
+                "invalid input: it holds the value of one of Theseus's secrets; nothing was asked"
+                    .into(),
+            );
+        }
         if !crate::config::github_acts::repo_ok(&i.repo) {
             return Err(format!(
                 "invalid input: repo {:?} is not owner/name",
@@ -68,7 +77,7 @@ impl Tool for Read {
     }
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
-        let i = Input::of(input)?;
+        let i = self.input(input)?;
         Ok(Plan {
             summary: format!("read {}#{}", i.repo, i.number),
             ..Plan::default()
@@ -76,14 +85,9 @@ impl Tool for Read {
     }
 
     fn run_async(&self, input: &Value, _ctx: &ToolCtx) -> AsyncRun {
-        let (acts, input) = (self.0.clone(), input.clone());
+        let (acts, input) = (self.0.clone(), self.input(input));
         Box::pin(async move {
-            let i = Input::of(&input).map_err(ToolFailure::new)?;
-            if acts.clean(&i.repo) != i.repo {
-                return Err(ToolFailure::new(format!(
-                    "{READ}: the repository's name holds the value of one of Theseus's secrets; nothing was asked"
-                )));
-            }
+            let i = input.map_err(ToolFailure::new)?;
             let url = format!("github:{}#{}", i.repo.to_ascii_lowercase(), i.number);
             let (o, n) = i.repo.split_once('/').unwrap_or((&i.repo, ""));
             let vars = json!({"o": o, "n": n, "p": i.number});
@@ -163,8 +167,13 @@ fn page(at: &Value) -> String {
             s(t, "id"),
             s(t, "path")
         );
-        for c in list(&t["comments"]) {
-            let _ = writeln!(out, "{} ({}): {}", who(&c), s(&c, "id"), s(&c, "body"));
+        let said = list(&t["comments"]);
+        let total = t["comments"]["totalCount"].as_u64().unwrap_or(0);
+        if total > said.len() as u64 {
+            let _ = writeln!(out, "[the newest {} of {total} comments]", said.len());
+        }
+        for c in &said {
+            let _ = writeln!(out, "{} ({}): {}", who(c), s(c, "id"), s(c, "body"));
         }
     }
     out

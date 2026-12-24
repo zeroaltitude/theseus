@@ -44,7 +44,7 @@ fail-open rule).
 1,900 bytes of a call's own input. A program call with more is asked in pieces, side by side: each ask shows one piece,
 cut between lines (in a longer line, between words), beside what the call is and "part 3 of 5 of this one call's input". The
 strictest answer holds (`UndoVerdict::stricter`): one piece that is final raises the card, one to be reshaped holds the
-call, and a call whose every piece is reversible runs. Six pieces are asked side by side, each with the gate's 300 ms. A
+call, and a call whose every piece is reversible runs. Six pieces are waited for side by side, each for the gate's 300 ms. A
 piece with no answer in that time holds nothing by itself. A secret's value is put out of the whole before it is cut. Until then such a call was held for its length alone, and the model had to split
 it: 20 of the 40 holds of thirty days.
 

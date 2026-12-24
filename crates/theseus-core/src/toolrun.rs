@@ -1323,13 +1323,6 @@ impl ToolRuntime {
         let ctx = self.ctx_in(tc);
         let mut proposal = Self::proposal_for(tool, &call.input, &ctx);
         let planned = tool.plan(&call.input, &ctx);
-        if tool.name() == crate::task_graph::tools::UPDATE
-            && crate::task_graph::budget::is_budget(&call.input)
-        {
-            if let Some(core) = self.config_change.core() {
-                core.asked_on_a_card(tc);
-            }
-        }
         // Layer 1 guards only the owner's tasks (theseus-ext.10).
         let planned = planned.map(|p| {
             crate::task_graph::tools::authority_for(
@@ -1725,6 +1718,7 @@ impl ToolRuntime {
             req.plain = core.plain_of(&core.display_question(&req), &nodes);
         }
         tc.record(&fact::tool::CallAsked { request: &req });
+        crate::task_graph::budget::card_raised(self.self_pr.core(), tc, tool, &call.input);
         // It expires at its plan's time and the TTL, as `confirm.list` says
         // (theseus-830): the driver reads the questions by then.
         self.question_due.fetch_min(

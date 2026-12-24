@@ -228,23 +228,8 @@ pub(crate) fn update_in(input: &Value) -> Result<UpdateIn, String> {
                 .into(),
         );
     }
-    if i.patch.budget_usd.is_some()
-        && (i.patch.title.is_some()
-            || i.patch.deps.is_some()
-            || i.patch.owner.is_some()
-            || i.patch.due.is_some()
-            || i.patch.layer1().is_some())
-    {
-        return Err(
-            "a budget changes alone: `patch` holds only `budget_usd`; send the other edits as \
-             another call"
-                .into(),
-        );
-    }
-    if let Some(b) = i.patch.budget_usd {
-        if !(b.is_finite() && b > 0.0) {
-            return Err(format!("budget_usd must be more than $0, not {b}"));
-        }
+    if i.patch.budget_usd.is_some() {
+        super::budget::read_in(input)?;
     }
     if let Some(t) = &i.patch.title {
         title_ok(t)?;

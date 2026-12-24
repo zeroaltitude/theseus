@@ -26,6 +26,19 @@ pub fn is_budget(input: &Value) -> bool {
     input.pointer("/patch/budget_usd").is_some()
 }
 
+/// A call's card has been raised: for a budget change, the owner's words that asked for it are set aside
+/// ([`crate::rpc::Core::asked_on_a_card`]).
+pub fn card_raised(
+    core: Option<std::sync::Arc<crate::rpc::Core>>,
+    tc: &TurnCtx<'_>,
+    tool: &str,
+    input: &Value,
+) {
+    if let Some(core) = core.filter(|_| tool == super::tools::UPDATE && is_budget(input)) {
+        core.asked_on_a_card(tc);
+    }
+}
+
 /// The card's words for a budget change: before it, in the owner's terms.
 pub fn authority_of(input: &Value) -> Option<String> {
     let id = input.get("id")?.as_str()?;
@@ -38,7 +51,7 @@ pub fn authority_of(input: &Value) -> Option<String> {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct In {
+pub(super) struct In {
     id: String,
     version: u64,
     patch: Patch,
@@ -55,9 +68,9 @@ struct Patch {
     budget_usd: f64,
 }
 
-fn read_in(input: &Value) -> Result<(In, Micros), String> {
-    let i: In = parse(input).map_err(|e| {
-        format!("{e}: a budget changes alone, `patch` holding only `budget_usd`; send other edits as another call")
+pub(super) fn read_in(input: &Value) -> Result<(In, Micros), String> {
+    let i: In = parse(input).map_err(|_| {
+        "a budget changes alone: `patch` holds only `budget_usd`; send the other edits as another call"
     })?;
     let to = usd_to_micros(i.patch.budget_usd);
     if !i.patch.budget_usd.is_finite() || to == 0 {

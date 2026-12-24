@@ -62,6 +62,15 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     match mode.split('|').collect::<Vec<_>>().as_slice() {
         ["open", budget] => create(budget.parse().unwrap()),
         ["update", id, v, to, said] => update(id, v, to, said),
+        ["mixed", id, v, to] => Scripted::tools(
+            "Changing both.",
+            &[(
+                "u1",
+                "task_update",
+                json!({"id": id, "version": v.parse::<u64>().unwrap(),
+                       "patch": {"budget_usd": to.parse::<f64>().unwrap(), "parent": "inbox"}}),
+            )],
+        ),
         _ => Scripted::text("Noted."),
     }
 }
@@ -157,6 +166,17 @@ async fn under_a_limit_that_asks_a_task_is_still_capped() {
     );
 }
 
+/// The node of his message that asks for the budget.
+fn message(r: &Rig, sid: &str) -> String {
+    let nodes = r.core.store.session_nodes(sid).unwrap();
+    (nodes.into_iter())
+        .find(|(_, n)| {
+            matches!(&n.body, crate::node::Body::UserMessage { text, .. } if text.contains(QUOTE))
+        })
+        .map(|(_, n)| n.id)
+        .expect("his message")
+}
+
 /// His yes at the card of `res`, and what the turn then said.
 async fn yes(r: &Rig, res: &theseus_protocol::TurnSubmitResult) -> String {
     let corr = res.awaiting_confirm.clone().expect("the card");
@@ -195,17 +215,32 @@ async fn a_budget_waits_for_his_yes_at_the_card_whatever_his_words() {
     );
     assert_eq!(ch[0]["past_parent_limit"], true);
     assert!(ch[0]["by"].as_str().unwrap().starts_with("act_"), "{ch:?}");
-    let nodes = r.core.store.session_nodes(&sid).unwrap();
-    let node = (nodes.into_iter())
-        .find(|(_, n)| {
-            matches!(&n.body, crate::node::Body::UserMessage { text, .. } if text.contains(QUOTE))
-        })
-        .map(|(_, n)| n.id)
-        .expect("his message");
     assert!(
-        r.core.runner.standing.expected.acted_on(&sid, &node),
+        (r.core.runner.standing.expected).acted_on(&sid, &message(&r, &sid)),
         "capture was told"
     );
+}
+
+/// A call that is refused before any card sets none of his words aside.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_budget_call_sets_no_words_aside() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let mode = format!("mixed|{}|{}|18", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    assert!(
+        res.output.contains("a budget changes alone"),
+        "{}",
+        res.output
+    );
+    assert!(!r
+        .core
+        .runner
+        .standing
+        .expected
+        .acted_on(&sid, &message(&r, &sid)));
 }
 
 /// Down as well as up, by the same card.

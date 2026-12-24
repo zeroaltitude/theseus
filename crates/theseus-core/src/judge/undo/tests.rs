@@ -673,6 +673,13 @@ fn a_secret_across_a_cut_is_in_no_piece() {
             text.replace(&self.0, "[redacted]")
         }
     }
+    // A short command that grows past the share as its values are put out of it is shown to its end.
+    let cmd = format!("echo {}tail", "k7 ".repeat(300));
+    let parts = shown(program(json!({ "command": cmd })), &Knows("k7".into()));
+    assert!(
+        parts.len() > 1 && parts.concat().ends_with("[redacted] tail"),
+        "{parts:?}"
+    );
     let secret = "k7".repeat(20);
     for at in 1_540..1_600 {
         let cmd = format!("{}{secret}{}", "a".repeat(at), "b".repeat(2_000));

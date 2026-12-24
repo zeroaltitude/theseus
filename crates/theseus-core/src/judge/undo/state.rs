@@ -141,10 +141,11 @@ impl UndoCall {
     /// of each argument, its directory and targets) and which piece it shows.
     pub(crate) fn pieces(self, scrub: &dyn Scrub) -> Vec<Self> {
         let whole = match &self.other_args {
-            Some(v) if self.is_program && size(&v.to_string()) > PIECE => plain(v),
+            // Measured as the state writes it, a secret's value put out of it: what stands there instead may be longer.
+            Some(v) if self.is_program && size(&scrub.scrub(&v.to_string())) > PIECE => plain(v),
             _ => return vec![self],
         };
-        // A secret's value is put out of the whole before it is cut: two halves would each pass the state's own scrub.
+        // Put out of the whole before it is cut, too: two halves of a value would each pass the state's own scrub.
         let parts = split(&scrub.scrub(&whole));
         let of = parts.len();
         let piece = |(i, text): (usize, String)| Self {

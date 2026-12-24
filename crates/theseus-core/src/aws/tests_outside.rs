@@ -61,6 +61,17 @@ async fn each_data_plane_read_is_marked_and_a_file_is_not() {
     );
 }
 
+/// An `aws.call` is marked by its operation, and only when it brought words.
+#[test]
+fn a_call_that_brought_nothing_is_not_marked() {
+    use super::external::of_call;
+    let lines = json!({"events": [{"message": "hello"}]});
+    assert!(of_call("logs", "FilterLogEvents", &lines).is_some());
+    assert!(of_call("logs", "FilterLogEvents", &json!({"events": []})).is_none());
+    assert!(of_call("sqs", "ReceiveMessage", &json!({})).is_none());
+    assert!(of_call("logs", "DescribeLogGroups", &lines).is_none());
+}
+
 /// Through the whole core: an object read as text is marked outside text on
 /// its result (naming the object), and the next call that acts (a put) is
 /// not held for it: it runs at its own posture; a session that only wrote an

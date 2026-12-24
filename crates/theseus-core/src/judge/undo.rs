@@ -95,7 +95,7 @@ pub const FINAL: &str = "irreversible_final";
 /// rollback bar. A verdict later than this acts on nothing.
 pub const WAIT: Duration = Duration::from_millis(300);
 
-/// The most pieces of one long command that are asked side by side, each with its own [`WAIT`].
+/// The most pieces of one long command that are waited for side by side, each for its own [`WAIT`].
 const AT_ONCE: usize = 6;
 
 /// What a rig of the tests gave the wait instead of [`WAIT`], in milliseconds (0: nothing, the wait is [`WAIT`]).
