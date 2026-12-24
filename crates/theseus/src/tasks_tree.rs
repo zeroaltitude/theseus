@@ -110,11 +110,12 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         what = format!("tasks in {}", names.join(", "));
     }
     let width = theseus_client::render::style::terminal_width();
-    for l in task_history::lines(&r, now, width, &what) {
+    // A search looks in every drawer, and says which one each find is in; so do several drawers at once.
+    let find = a.show.len() > 1 || (a.show.is_empty() && !a.query.is_empty());
+    for l in task_history::lines(&r, now, width, &what, find) {
         println!("{l}");
     }
     // What was planned and that no run worked on, and the projects: the records.
-    // A search looks in every drawer, and says how each find stands.
     if !a.show.is_empty() || !a.query.is_empty() {
         let every = Shelf::ALL;
         let on = if a.show.is_empty() {
@@ -122,7 +123,7 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         } else {
             &a.show[..]
         };
-        for l in planned_lines(&r, on, now) {
+        for l in planned_lines(&r, on, now, find) {
             println!("{l}");
         }
     }
@@ -143,7 +144,7 @@ fn drawer_tasks(all: Vec<TaskInfo>, show: &[Shelf], most: usize) -> Vec<TaskInfo
 }
 
 /// The planned records on `show`, the newest first, a line each: its title, what it is, how it stands, its day and its id.
-fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64) -> Vec<String> {
+fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Vec<String> {
     use theseus_protocol::tasks::{TaskKind, TaskRecord};
     let mut on: Vec<(&TaskRecord, Shelf)> = (r.records.iter())
         .filter_map(|t| Some((t, *r.shelves.get(&t.id)?)))
@@ -166,8 +167,9 @@ fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64) -> Vec<String> {
             n => format!("{n} days ago"),
         };
         let stands = t.stands(s);
+        let place = task_history::in_drawer(find.then_some(s));
         format!(
-            "  {} · {kind} · {stands} · {since} · {}",
+            "  {} · {kind} · {stands}{place} · {since} · {}",
             t.title,
             t.short()
         )
@@ -352,13 +354,20 @@ mod tests {
             "shelves": {"tsk_aaaaaa": "done", "tsk_bbbbbb": "done", "tsk_cccccc": "open", "tsk_dddddd": "needs_you"}}))
         .unwrap();
         assert_eq!(
-            planned_lines(&r, &[Shelf::Done], 9 * day),
+            planned_lines(&r, &[Shelf::Done], 9 * day, false),
             [
                 "── 3 planned, with no run of its own",
                 "  Matt or gloss? · task · needs you · 8 days ago · dddddd",
                 "  Buy a chart · task · done · today · aaaaaa",
                 "  Paint the buoy · task · done · 2 days ago · bbbbbb",
             ]
+        );
+        let found = planned_lines(&r, &Shelf::ALL, 9 * day, true).join("\n");
+        assert!(found.contains("Buy a chart · task · done · in Done · today"));
+        assert_eq!(
+            found.matches(" · in ").count(),
+            2,
+            "one that is open is in none: {found}"
         );
     }
 

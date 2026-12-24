@@ -11,6 +11,7 @@
 use anyhow::{anyhow, bail, Result};
 use theseus_protocol::tasks::TaskRecord;
 use theseus_protocol::term::words::clip;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::LedgerEntry;
 use theseus_protocol::{usd, TaskDetail, TaskInfo, TaskListResult};
 
@@ -69,9 +70,15 @@ fn title(t: &TaskInfo) -> &str {
         .unwrap_or("(no title)")
 }
 
+/// ` · in Agents`: which drawer a find is in, by the daemon's word (issue 166); nothing for one that is shown now.
+pub fn in_drawer(s: Option<Shelf>) -> String {
+    s.filter(|s| !s.is_now())
+        .map_or(String::new(), |s| format!(" · in {}", s.name()))
+}
+
 /// The list: one line a task, in the order the daemon gave (newest first), or
-/// a sentence that says why there is none.
-pub fn lines(r: &TaskListResult, now_ms: u64, width: usize, what: &str) -> Vec<String> {
+/// a sentence that says why there is none. `find` says which drawer each is in.
+pub fn lines(r: &TaskListResult, now_ms: u64, width: usize, what: &str, find: bool) -> Vec<String> {
     if r.tasks.is_empty() {
         return vec![format!("no {what}")];
     }
@@ -85,7 +92,10 @@ pub fn lines(r: &TaskListResult, now_ms: u64, width: usize, what: &str) -> Vec<S
     let ends: Vec<String> = r
         .tasks
         .iter()
-        .map(|t| format!("{} {}", how(t), when(t, now_ms)))
+        .map(|t| {
+            let place = in_drawer(t.shelf.filter(|_| find));
+            format!("{} {}{place}", how(t), when(t, now_ms))
+        })
         .collect();
     let money: Vec<String> = r.tasks.iter().map(|t| usd(t.spent_usd)).collect();
     let ew = ends.iter().map(|e| e.chars().count()).max().unwrap_or(0);

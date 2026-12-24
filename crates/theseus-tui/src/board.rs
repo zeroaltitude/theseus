@@ -534,9 +534,9 @@ impl Board {
             // A panel with a row that matches shows whole: a role that reported stays beside the one at work.
             let mut d = self.drawn(done);
             let mut out = Vec::new();
-            // Each find of a search says which drawer it is in.
-            let find = |v: &ExecutionView, row: &mut Row| {
-                if let Some(s) = self.shelf(v).filter(|s| !text.is_empty() && !s.is_now()) {
+            // Each find of a search says which drawer it is in, a panel as one.
+            let find = |s: Option<Shelf>, row: &mut Row| {
+                if let Some(s) = s.filter(|s| !text.is_empty() && !s.is_now()) {
                     row.label = format!("{} · in {}", row.label, s.name());
                 }
             };
@@ -544,13 +544,15 @@ impl Board {
                 let at = d.of.get(&v.session_id).copied();
                 let Some(n) = at.filter(|_| only != Only::Cleared) else {
                     let mut row = self.row(v, 0, true, done(v), 0);
-                    find(v, &mut row);
+                    find(self.shelf(v), &mut row);
                     out.push(row);
                     continue;
                 };
                 if d.told.insert(n) {
                     let p = d.panels[n].clone();
-                    out.push(self.heading(&p, 0, true, &d));
+                    let mut head = self.heading(&p, 0, true, &d);
+                    find(self.panel_shelves().get(&v.session_id).copied(), &mut head);
+                    out.push(head);
                     let lines = self.lines(&p, &text);
                     for (i, l) in lines.iter().enumerate() {
                         let last = i + 1 == lines.len();
