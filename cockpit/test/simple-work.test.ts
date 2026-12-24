@@ -4,7 +4,7 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
 import { LEFT } from '../src/lib/plans.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
@@ -354,18 +354,33 @@ test('a task that was begun and that the daemon lists as there to be begun says 
   assert.equal(t.line, 'Night watch had it')
 })
 
-test('who holds a task is its conversation, whatever else of that conversation is on the board, in any order', () => {
+test('who holds a task is who has a claim on it, whatever its conversation does now and whatever else of it is on the board', () => {
   const view = (id: string, kind: string, state: string, more = {}) => ({ id, kind, state, session_id: 'ses_talk1', position: 1, at_ms: NOW, title: id, place: 'web', attention: { level: state === 'running' ? 'working' : 'ready', label: state, since_ms: NOW }, started_at_ms: NOW, state_since_ms: NOW, ...more }) as never
   const wake = view('wak_1', 'wake', 'queued', { next_at_ms: NOW + DAY })
   const job = view('job_1', 'job', 'running')
-  for (const [talk, other, stand] of [['running', wake, 'working'], ['ready', job, 'open']] as const) for (const flip of [false, true]) {
+  for (const [talk, other] of [['running', wake], ['ready', job]] as const) for (const flip of [false, true]) for (const claimed of [true, false]) {
     const w = new World(NOW)
     w.record('r', 'Oil the hinge', { state: 'in_progress' })
     const m = w.done()
+    if (claimed) m.records[0].claim = { by: 'exe_talk1', session: 'ses_talk1', until_ms: NOW + DAY } as never
+    m.shelves = { tsk_r: claimed ? 'in_flight' : 'open' }
     const both = [view('exe_talk1', 'conversation', talk), other]
     m.views = flip ? both.reverse() : both
-    assert.equal(read(m).byId.get('tsk_r')!.stand, stand, `${talk}, ${flip}`)
+    const e = read(m).byId.get('tsk_r')!
+    assert.deepEqual([e.stand, !!e.had], claimed ? ['working', false] : ['open', true], `${talk}, ${flip}, ${claimed}`)
   }
+})
+
+test('a run in no project that waits for its time or is held is counted beside what works', () => {
+  const w = new World(NOW)
+  w.task('later', 'Paint the buoy', { state: 'queued', cost: 0, ago: MIN })
+  w.task('held', 'Count the boats', { state: 'running', cost: 0, ago: MIN })
+  const m = w.done()
+  const at = (id: string) => (id === 'ses_held' ? 'paused' : 'scheduled')
+  for (const t of m.tasks) t.shelf = at(t.task_id)
+  for (const v of m.views) v.shelf = at(v.session_id!)
+  const b = read(m)
+  assert.deepEqual([workingOf(b).length, restingRuns(b)], [0, { scheduled: 1, paused: 1 }])
 })
 
 test('a milestone or a project that waits for the owner is told among what waits', () => {

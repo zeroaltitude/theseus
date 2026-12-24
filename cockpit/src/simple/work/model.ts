@@ -87,9 +87,6 @@ const RECORD: Readonly<Record<string, Stand>> = {
   proposed: 'open', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
 
-/** Listed by the daemon as what is there to be begun. */
-const isOpen = (s: Shelf | undefined): boolean => s === 'open' || s === 'scheduled'
-
 /** The endings a report calls by another name than done. */
 const BADLY: ReadonlySet<string> = new Set(['failed', 'blocked', 'budget_exhausted'])
 
@@ -202,11 +199,15 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   }
   for (const r of records) {
     if (kept.has(r.id) || (r.session && told.has(r.session))) continue
-    const holder = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
-    const by = holder && !atWork(holder) ? under.get(r.id) ?? holder : holder
-    const left = !!by && !r.proposal && !atWork(by)
-    // Nobody's by the daemon's word, and nobody at work under it: it is there to be taken up, and is not held.
-    const free = (left || !holder) && r.kind !== 'project' && r.kind !== 'milestone' && !r.proposal && isOpen(shelves[r.id]) ? leftBy(r) : null
+    const plain = r.kind !== 'project' && r.kind !== 'milestone'
+    const listed = shelves[r.id]
+    // By the daemon's word where it gives one: what somebody holds is at work, whether its holder rests or not; and of what
+    // is there to be begun nobody has it, whatever the conversation that wrote it down does now. A run at work under it is.
+    const known = plain && !r.proposal && (listed === 'in_flight' || ((listed === 'open' || listed === 'scheduled') && !r.claim))
+    const holder = r.state === 'in_progress' && plain ? (known ? r.claim?.session : holderOf(r)) : undefined
+    const by = holder && atWork(holder) ? holder : r.state === 'in_progress' && plain ? under.get(r.id) ?? holder : undefined
+    const left = !known && !!by && !r.proposal && !atWork(by)
+    const free = known && listed !== 'in_flight' && !under.has(r.id) ? leftBy(r) : null
     const had = free ? { by: called(free.session) ?? 'a conversation', at: free.at } : undefined
     const stand = r.proposal ? 'needs' : had ? 'open' : left ? 'paused' : RECORD[r.state] ?? 'open'
     const waits = waitsOf(r)
@@ -265,6 +266,11 @@ export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filt
 /** What works now. What waits for the owner is told there and not here, as on Ops; a task that a run listed here holds is
  *  that run's work, and is not counted a second time. */
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => (e.shelf ? e.shelf === 'in_flight' : e.stand === 'working') && !needsHim(e) && !(e.by && b.byId.get(e.by)?.stand === 'working'))
+/** The runs that are shown now and do not work: how many wait for their time, and how many are held. Ops lists them. */
+export const restingRuns = (b: Book): { scheduled: number; paused: number } => {
+  const n = (s: Shelf) => b.entries.filter((e) => e.task && e.shelf === s).length
+  return { scheduled: n('scheduled'), paused: n('paused') }
+}
 /** How many of what works no person takes part in: they are in their drawer, on Ops. */
 export const agentsWorking = (b: Book): number => b.entries.filter((e) => e.task && e.shelf === 'agents' && e.stand === 'working').length
 
