@@ -168,7 +168,10 @@ fn rig(level: Initiative, tweak: impl FnOnce(&mut Config)) -> Rig {
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let model = Arc::new(Model::default());
-    let core = Core::build(crate::rpc::Parts::for_tests(cfg, model.clone(), store)).unwrap();
+    let mut p = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
+    p.secrets = crate::tests_judge::board();
+    let core = Core::build(p).unwrap();
+    crate::test_support::patient(&core);
     core.bind_places(vec![BoundPlace {
         target: format!("discord:dm:{OWNER}"),
         name: "DM @wren".into(),
@@ -245,7 +248,14 @@ async fn say_a_note(core: &Arc<Core>) {
 /// nothing writes neither.
 #[tokio::test]
 async fn a_promise_with_a_wake_is_kept_and_one_without_is_counted_unkept() {
-    let r = rig(Initiative::Normal, |_| {});
+    let jev = crate::test_support::jev_reads(&[
+        ("I'll check back after CI", "announced_unfinished", 0.95),
+        ("I'll let you know when", "announced_unfinished", 0.95),
+    ]);
+    let r = rig(Initiative::Normal, |c| {
+        crate::test_support::judged_by(c, &jev);
+        c.judge.stop_nudge = false;
+    });
     let sid = session(&r.core);
     turn(&r.core, &sid, "WAKE 1h: check CI").await;
     turn(&r.core, &sid, "PROMISE").await;
@@ -254,9 +264,9 @@ async fn a_promise_with_a_wake_is_kept_and_one_without_is_counted_unkept() {
     let unkept = rows(&r.core, "promise.unkept");
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(kept[0]["scheduled"], 1);
-    assert_eq!(kept[0]["phrase"], "i'll check");
+    assert_eq!(kept[0]["said"], "Pushed. I'll check back after CI");
     assert_eq!(unkept.len(), 1, "{unkept:?}");
-    assert_eq!(unkept[0]["phrase"], "i'll let you know");
+    assert_eq!(unkept[0]["said"], "Pushed. I'll let you know when it lands");
     let week = r
         .core
         .initiative_week(&InitiativeWeekParams::default())

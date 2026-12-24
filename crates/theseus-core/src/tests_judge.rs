@@ -90,7 +90,8 @@ pub(crate) fn judge_config(state: &Path, jev: Option<&FakeJev>) -> Config {
     // (the sink, the budget, the ladder, the learning loop) is tested on it
     // here. Its live use at a turn's stop, the default, is
     // `tests_stop_nudge`'s (theseus-fh0u).
-    cfg.judge.stop_nudge = false;
+    let own = cfg.judge.packs.entry("loop.v3".into()).or_default();
+    own.mode = Some(PackMode::Shadow);
     // onto.v1 (theseus-xzxqv) rides the inbound batch and writes the
     // ontology: these tests count the batch's questions and frames, so it is
     // off here and `tests_onto` turns it on.

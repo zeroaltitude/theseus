@@ -1820,6 +1820,7 @@ pub(crate) mod tests {
                     loops: 9_999,
                     spend_usd: 99.123456,
                     minutes_since_ask: 99_999,
+                    agreed: Some(big.clone()),
                 }),
             ),
             ("security.v1", Input::Security(sec.clone())),

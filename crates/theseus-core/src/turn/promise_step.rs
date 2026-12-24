@@ -80,9 +80,9 @@ pub const MAX_RUN: u32 = 2;
 /// is in the row and the line, never in the node.
 pub const GUARD_TEXT: &str = concat!(
     "[The harness: your last message says you will do more, and nothing is set \
-     to do it, so it will not happen. If you can do it now, go on and do it. If \
-     it has to wait, start it as a task (`task_create` with a `brief`) or set a \
-     wake (`wake_at`). Or say plainly that you have stopped and why. If that message promised nothing (the work it \
+     to do it, so it will not happen. Before this turn ends, start it as a task \
+     (`task_create` with a `brief`), set a wake (`wake_at`), or say plainly that \
+     you have stopped and why. If that message promised nothing (the work it \
      names is done, or waits on the person), answer with the one word `none`. ",
     crate::content::not_for_the_person!(),
     "]"
@@ -223,7 +223,7 @@ impl TurnRunner {
     /// shared, on a daemon whose wakes fire (neither one run's nor `--stdio`'s,
     /// a task's turn there too: its place kind is the task's, so the daemon's
     /// own mark decides), and in a session that did not turn its nudges off.
-    pub(super) fn promise_rule_here(&self, t: &Turn<'_>) -> Result<bool> {
+    fn promise_rule_here(&self, t: &Turn<'_>) -> Result<bool> {
         if !self.cfg.initiative.promise_guard
             || t.tc.class == crate::places::PlaceClass::Shared
             || t.tc.outbox.one_shot.follow_ms().is_some()

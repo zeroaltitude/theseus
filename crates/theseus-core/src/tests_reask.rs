@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 use crate::approval::{Answerer, Surface};
 use crate::provider::{ProviderRequest, Scripted};
 use crate::pursuit::{self, Pursuit, State};
-use crate::test_support::{rows_100k as rows, until_within, ClockPin};
-use crate::tests_promise_guard::{answered, first_user, last_user, rig_parts, Rig};
+use crate::test_support::{jev_reads, rows_100k as rows, until_within, ClockPin};
+use crate::tests_promise_guard::{answered, first_user, last_user, rig_judged, Rig};
 use crate::turn::reask_step::{GUARD_AUTHOR, WITHDRAWN};
 
 /// The reply the owner says yes to, and his yes.
@@ -152,9 +152,17 @@ fn answered_events(
     out
 }
 
-/// A rig on the template, the driver running when `driven`.
+/// A rig on the template, the driver running when `driven`; its judge takes each question here for one his yes
+/// answered, the merge included (the model passes that one on).
 fn rig(driven: bool) -> Rig {
-    rig_parts(script, driven, |_| {}, |_| {})
+    let asks = [
+        "Should I start item 2",
+        "Want me to go on",
+        "Should I merge",
+        "Should I start on it",
+    ];
+    let rules: Vec<_> = asks.iter().map(|w| (*w, "asks_again", 0.95)).collect();
+    rig_judged(script, &jev_reads(&rules), driven, |_| {})
 }
 
 /// The owner's DM, the proposal made and his yes given: its session, and the
@@ -218,8 +226,8 @@ async fn a_question_his_yes_answered_is_held_and_never_reaches_him() {
     assert!(!res.output.contains(ASKED), "{}", res.output);
     let held = rows(&r.core, "reask.held");
     assert_eq!(held.len(), 1, "{held:?}");
-    assert_eq!(held[0]["said"], ASKED);
-    assert_eq!(held[0]["form"], "question");
+    assert_eq!(held[0]["said"], ASKS);
+    assert!(held[0]["judgment"].as_str().unwrap().starts_with("jdg_"));
     assert_eq!(held[0]["pursuit"], p.short().as_str());
     assert_eq!(held[0]["yes_at_ms"], p.yes.at_ms);
     assert!(rows(&r.core, "reask.passed").is_empty());
@@ -267,7 +275,7 @@ async fn a_question_his_yes_did_not_cover_still_reaches_him() {
     assert_eq!(rows(&r.core, "reask.held").len(), 1);
     let passed = rows(&r.core, "reask.passed");
     assert_eq!(passed.len(), 1, "{passed:?}");
-    assert_eq!(passed[0]["said"], "Should I merge it to main?");
+    assert_eq!(passed[0]["said"], MERGE);
     let body = reply_of(&r, &res.turn_id);
     assert!(body.get("withdrawn").is_none(), "nothing withdrawn: {body}");
     assert_eq!(
@@ -334,7 +342,7 @@ async fn a_question_after_an_end_note_is_held_alone() {
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(
         (held[0]["loop"].as_u64(), held[0]["said"].as_str()),
-        (Some(3), Some("Want me to go on with item 5?"))
+        (Some(3), Some(NOTE_ASKS))
     );
     let body = reply_of(&r, &res.turn_id);
     assert_eq!(body["withdrawn"], json!([3]));
@@ -400,7 +408,7 @@ async fn in_the_pursuits_own_turn_a_held_question_becomes_the_next_step() {
     until_within("the pursuit's first turn ends", 30, || read().turns >= 1).await;
     let held = rows(&r.core, "reask.held");
     assert_eq!(held.len(), 1, "{held:?}");
-    assert_eq!(held[0]["said"], "Should I start on it?");
+    assert_eq!(held[0]["said"], "Item one is next. Should I start on it?");
     assert_eq!(held[0]["pursuit"], p.short().as_str());
     assert_eq!(guards(&r, &p.session), 1);
     let now = read();

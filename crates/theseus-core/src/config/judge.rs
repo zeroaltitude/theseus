@@ -100,10 +100,11 @@ pub struct JudgeConfig {
     /// rewrite a pack's text.
     #[serde(default)]
     pub learn: LearnConfig,
-    /// The stop nudge (theseus-fh0u, the owner's D8): the loop pack live at a
-    /// turn's stop, so a private turn whose last message announced work still
-    /// to come goes on once more. `false` keeps the loop pack in shadow, judging
-    /// and acting on nothing; `theseus nudge off` lowers it for one session.
+    /// The stop nudge (theseus-fh0u, the owner's D8): a private turn whose last
+    /// message announced work still to come, as the loop pack read it at the
+    /// stop, goes on once more. `false` turns off this one note; the pack is
+    /// still asked, for the promise, the re-ask and the doubt (issue 174).
+    /// `theseus nudge off` lowers it for one session.
     #[serde(default = "yes")]
     pub stop_nudge: bool,
     /// The reversibility classifier (theseus-p5kln, row B6 `theseus-2yowd`):
@@ -227,11 +228,6 @@ pub const NOTICES_PACK: &str = crate::judge::gate::SECURITY_PACK;
 /// the newest line that sets it first ([`JudgeConfig::field`]); the config's
 /// check says once to move each such line ([`JudgeConfig::moved`]).
 pub const PREVIOUS_NOTICES_PACKS: &[&str] = crate::judge::gate::PREVIOUS;
-
-/// The pack `stop_nudge` switches: the wired loop pack, whose learned
-/// versions its line binds too (`JudgeService::capped_by_root`). The judge's
-/// own constant, so a new version cannot leave the switch on a retired one.
-pub const STOP_PACK: &str = crate::judge::LOOP_PACK;
 
 /// The pack `reversibility` switches: `undo.v3` (issue 97; `undo.v2` with a post
 /// the calling account can itself take back told apart from a send that arrives
@@ -449,23 +445,13 @@ impl JudgeConfig {
             Some(false) => PackMode::Shadow,
             _ => PackMode::Live,
         };
-        // The loop pack's one action is the stop nudge (theseus-fh0u): its switch.
-        let nudge = match (pack, self.stop_nudge) {
-            (STOP_PACK, false) => PackMode::Shadow,
-            _ => PackMode::Live,
-        };
         // The undo pack's actions are the hold and the raise (theseus-p5kln): its
         // switch, which leaves the judgment and takes only the acting.
         let undo = match (pack, self.reversibility) {
             (UNDO_PACK, false) => PackMode::Shadow,
             _ => PackMode::Live,
         };
-        given
-            .min(self.max_mode)
-            .min(own)
-            .min(notices)
-            .min(nudge)
-            .min(undo)
+        given.min(self.max_mode).min(own).min(notices).min(undo)
     }
 
     /// Whether the gate pack's notices are switched on: its line's
@@ -614,36 +600,22 @@ mod tests {
         assert_eq!(none.mode_of("loop.v3", shadow), PackMode::Off);
     }
 
-    /// `stop_nudge` (theseus-fh0u): on by default, so loop.v3 acts as the
-    /// ladder gives it; off, it is held in shadow, its learned versions with
-    /// it, and every other pack is as it was.
+    /// `stop_nudge` (theseus-fh0u): on by default. Off, one note is off, not the pack: a stop is asked for the
+    /// promise, the re-ask and the doubt all the same (issue 174), and the pack's own line still lowers it.
     #[test]
-    fn the_stop_nudges_switch_holds_loop_v1_in_shadow() {
+    fn the_stop_nudges_switch_leaves_the_loop_pack_as_it_is() {
         let on = |extra: &str| cfg(&format!("enabled = true\n{extra}")).unwrap();
         assert!(JudgeConfig::default().stop_nudge);
         let live = PackMode::Live;
-        assert_eq!(on("").mode_of(STOP_PACK, live), live);
+        let pack = crate::judge::LOOP_PACK;
+        assert_eq!(on("").mode_of(pack, live), live);
         let off = on("stop_nudge = false");
-        assert_eq!(off.mode_of(STOP_PACK, live), PackMode::Shadow);
-        assert_eq!(
-            off.mode_of("route.v3", live),
-            live,
-            "loop.v3's switch alone"
-        );
+        assert!(!off.stop_nudge);
+        assert_eq!(off.mode_of(pack, live), live);
+        assert_eq!(off.mode_of("route.v3", live), live);
         let quiet = on("stop_nudge = false\n[packs.\"loop.v3\"]\nrung = \"off\"");
-        assert_eq!(quiet.mode_of(STOP_PACK, live), PackMode::Off);
-    }
-
-    /// The switch lowers the loop pack the judge asks, whatever its version:
-    /// `STOP_PACK` is the wired loop pack, so a new version of it cannot leave
-    /// `stop_nudge = false` lowering a retired name while the new one acts
-    /// (issue 46).
-    #[test]
-    fn the_stop_nudge_switch_lowers_the_wired_loop_pack() {
-        let off = cfg("enabled = true\nstop_nudge = false").unwrap();
-        let loop_pack = crate::judge::LOOP_PACK;
-        assert_eq!(off.mode_of(loop_pack, PackMode::Live), PackMode::Shadow);
-        assert_eq!(crate::judge::wired_mode(loop_pack), PackMode::Live);
+        assert_eq!(quiet.mode_of(pack, live), PackMode::Off);
+        assert_eq!(crate::judge::wired_mode(pack), live);
     }
 
     /// `reversibility` (theseus-p5kln): on by default, the owner's own word,

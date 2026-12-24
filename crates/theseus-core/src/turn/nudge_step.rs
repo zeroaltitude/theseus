@@ -1,16 +1,14 @@
 //! The stop nudge (theseus-fh0u; the owner's D8): a turn the baseline ends
 //! with no tool calls is judged at its stop (`stop_step`). When its last
 //! message announced work still to come (`announced_unfinished` in its act
-//! band) and the promise rule does not act here (it is off, or this daemon's
-//! wakes do not fire), the turn goes on once: one line in the harness's own voice, a
+//! band), the turn goes on once: one line in the harness's own voice, a
 //! harness node the model reads as the user's (as a wake's), and its
 //! `turn.nudged` row, in one frame, then one more model call in the same
 //! turn. At most one nudge a turn: a nudged turn that stops again ends, and
 //! its end lands `loop.v1`'s `nudge_loop` event for its rollback rule.
 //!
 //! Never sent: in a shared place (no nudging where others read), with the
-//! switch off (`[judge] stop_nudge`, which also holds the loop pack in shadow, or
-//! the session's own, `session.nudge`), while a job of the turn still runs
+//! switch off (`[judge] stop_nudge`, or the session's own, `session.nudge`), while a job of the turn still runs
 //! (its end comes to the turn; the turn is waiting, not stopped), at a
 //! strict loop cap, and with no answer of the judge's. Nor when what the turn started already
 //! backs what it said (issue 79; the promise rule's `behind`): a wake, watch,
@@ -98,9 +96,7 @@ impl Nudge {
 
 impl TurnRunner {
     /// After a loop the Advancer ended: true when the turn goes on once more,
-    /// nudged. `i` is the loop's index. Where the promise rule acts, its own
-    /// hold says it (`promise_step`), and this says nothing: a promise gets
-    /// one note, not two.
+    /// nudged. `i` is the loop's index.
     pub(super) fn stop_nudge(&self, t: &mut Turn<'_>, i: u32) -> Result<bool> {
         if t.nudge.sent.is_some() {
             self.nudged_turn_ended(t);
@@ -109,7 +105,7 @@ impl TurnRunner {
         let Some(v) = t.nudge.seen_at(i).filter(|v| v.acts).cloned() else {
             return Ok(false);
         };
-        if t.stop_reason != "no_tool_calls" || self.promise_rule_here(t)? || !self.may_nudge(t)? {
+        if t.stop_reason != "no_tool_calls" || !self.may_nudge(t)? {
             return Ok(false);
         }
         let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);

@@ -13,9 +13,6 @@ use crate::config::PackMode;
 pub const PACK: &str = "stuck.v1";
 pub const STUCK: &str = "stuck";
 
-/// How long the call waits. The turn is blocked on it.
-const DEADLINE_MS: u64 = 2_000;
-
 impl JudgeService {
     /// Whether the rounds in `input` show turn `turn` of `session` stuck. `None` when nobody said: the pack off or
     /// not acting, Jev down or late, the day's budget spent.
@@ -57,7 +54,7 @@ impl JudgeService {
             .judge(DecisionPoint {
                 asks,
                 urgency: Urgency::Live {
-                    deadline_ms: DEADLINE_MS,
+                    deadline_ms: self.stop_wait().as_millis() as u64,
                 },
             })
             .await

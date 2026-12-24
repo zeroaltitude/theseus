@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use theseus_judge::fake::{FakeJev, Scripted as Jev};
+use theseus_judge::fake::FakeJev;
 use theseus_kernel::{ExecState, PendingWake};
 use theseus_protocol::nudge::{PromiseOutcome, SessionNudgeParams};
 use theseus_protocol::{SessionKind, TurnSubmitResult};
@@ -28,7 +28,9 @@ use crate::provider::{
 use crate::rpc::{Core, Parts};
 use crate::session::SessionRecord;
 use crate::store::Store;
-use crate::test_support::{rows_100k as rows, turn, until_within, ClockPin};
+use crate::test_support::{
+    jev_reads, judged_by, patient, rows_100k as rows, turn, until_within, ClockPin,
+};
 use crate::turn::promise_step::{FALLBACK_MS, GUARD_AUTHOR, GUARD_TEXT, MAX_RUN};
 use crate::Config;
 
@@ -40,10 +42,22 @@ const SOMEONE: u64 = 222_222_222_222_222_222;
 pub(crate) const GUARD: &str = "your last message says you will do more";
 /// The promise the work turns end on.
 pub(crate) const PROMISE: &str = "Item 1 of 4 is written. I'll continue with item 2 next.";
-/// The sentence of it the rows and the line quote.
-pub(crate) const SAID: &str = "I'll continue with item 2 next";
-/// A reply the broad reader takes for a promise and the model declines (Phase 1b).
+/// What the rows and the line quote of it.
+pub(crate) const SAID: &str = "Item 1 of 4 is written. I'll continue with item 2 next";
+/// A reply the judge here takes for a promise and the model declines (Phase 1b).
 const DECLINED: &str = "Item 2 is done. I'll leave the branch as it is.";
+
+/// What the stand-in judge reads as a promise of undone work, and what it does not.
+const PROMISES: &[(&str, &str, f64)] = &[
+    ("approved and I'll continue", "announced_unfinished", 0.05),
+    ("I'll continue with", "announced_unfinished", 0.95),
+    ("Next I'll run", "announced_unfinished", 0.95),
+    ("I'll write the docs next", "announced_unfinished", 0.95),
+    ("I'll report back", "announced_unfinished", 0.95),
+    ("I'll check again at", "announced_unfinished", 0.95),
+    ("I'll check the", "announced_unfinished", 0.95),
+    ("I'll leave the branch", "announced_unfinished", 0.95),
+];
 
 /// How a stand-in model answers a request in a mode.
 pub(crate) type Script = fn(&ProviderRequest, &str) -> Scripted;
@@ -354,10 +368,34 @@ fn config(root: &Path, state: &Path) -> Config {
     cfg
 }
 
-/// A core with the rule on (the default), the judge off, and `tweak` applied;
-/// the driver runs when `driven`.
+/// A core with the rule on (the default), the judge reading [`PROMISES`], and
+/// `tweak` applied; the driver runs when `driven`.
 pub(crate) fn rig(driven: bool, tweak: impl FnOnce(&mut Config)) -> Rig {
-    rig_parts(script, driven, tweak, |_| {})
+    rig_judged(script, &jev_reads(PROMISES), driven, |c| {
+        // The hold alone: the stop nudge, which comes before it, has its own tests.
+        c.judge.stop_nudge = false;
+        tweak(c);
+    })
+}
+
+/// A rig whose stops `jev` reads, and `tweak`.
+pub(crate) fn rig_judged(
+    script: Script,
+    jev: &FakeJev,
+    driven: bool,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
+    let r = rig_parts(
+        script,
+        driven,
+        |c| {
+            judged_by(c, jev);
+            tweak(c);
+        },
+        |p| p.secrets = crate::tests_judge::board(),
+    );
+    patient(&r.core);
+    r
 }
 
 pub(crate) fn rig_parts(
@@ -386,26 +424,20 @@ pub(crate) fn rig_parts(
     }
 }
 
-/// A rig whose judge is the fake `jev`, `loop.v3` alone judging, as the stop
-/// nudge's tests have it; the driver runs when `driven`.
+/// A rig whose judge is the fake `jev`, the packs of a stop judging alone; the driver runs when `driven`.
 pub(crate) fn rig_with_jev(script: Script, jev: &FakeJev, driven: bool) -> Rig {
-    let base = jev.base();
-    let r = rig_parts(
-        script,
-        driven,
-        |c| {
-            c.judge.enabled = true;
-            c.judge.api_base = base;
-            c.judge.connect_secs = 1;
-            c.judge.total_secs = 3;
-            for p in crate::judge::inbound::PACKS {
-                c.judge.packs.insert(p.into(), crate::tests_judge::off());
-            }
-        },
-        |p| p.secrets = crate::tests_judge::board(),
-    );
-    crate::tests_judge::warm(&r.core);
-    r
+    rig_judged(script, jev, driven, |_| {})
+}
+
+/// A core on `cfg` and a scripted model, its stops read by the judge of [`PROMISES`].
+fn judged_core(mut cfg: Config, fake: Arc<FakeProvider>, store: Store) -> Arc<Core> {
+    judged_by(&mut cfg, &jev_reads(PROMISES));
+    cfg.judge.stop_nudge = false;
+    let mut p = Parts::for_tests(cfg, fake, store);
+    p.secrets = crate::tests_judge::board();
+    let core = Core::build(p).unwrap();
+    patient(&core);
+    core
 }
 
 impl Drop for Rig {
@@ -475,11 +507,11 @@ impl Rig {
     }
 }
 
-/// The rows' `said` and `phrase`.
-fn said(row: &Value) -> (&str, &str) {
+/// A row's `said`, and whether it names the judgment that read it.
+fn said(row: &Value) -> (&str, bool) {
     (
         row["said"].as_str().unwrap_or(""),
-        row["phrase"].as_str().unwrap_or(""),
+        (row["judgment"].as_str()).is_some_and(|j| j.starts_with("jdg_")),
     )
 }
 
@@ -498,8 +530,8 @@ async fn a_promise_held_once_and_backed_by_a_wake_is_kept() {
     assert_eq!(r.guards(&sid), 1, "the guard, once");
     let held = rows(&r.core, "promise.guarded");
     assert_eq!(held.len(), 1, "{held:?}");
-    assert_eq!(said(&held[0]), (SAID, "i'll continue"));
-    assert_eq!(held[0]["by"], "closing_words");
+    assert_eq!(said(&held[0]), (SAID, true));
+    assert_eq!(held[0]["p"], 0.95);
     let kept = rows(&r.core, "promise.kept");
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(
@@ -660,13 +692,10 @@ async fn a_promise_the_model_drops_when_held_is_counted_and_says_it_stopped() {
 }
 
 /// (d) A nudged turn is still held: one nudge and one guard, at most two
-/// calls past its natural end. The stop judged live does not judge the last
-/// stop; that one is judged after the turn, in shadow.
+/// calls past its natural end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_nudged_turn_is_still_held_at_most_two_calls_past_its_end() {
-    let jev = FakeJev::start().unwrap();
-    jev.script("announced_unfinished", Jev::Noul(0.97));
-    let r = rig_with_jev(script, &jev, false);
+    let r = rig_with_jev(script, &jev_reads(PROMISES), false);
     let sid = r.owners();
     let (res, calls) = r
         .turn(&sid, "nudged", "Check the reef module and run its tests.")
@@ -677,47 +706,49 @@ async fn a_nudged_turn_is_still_held_at_most_two_calls_past_its_end() {
     let p = res.promised.clone().expect("the line");
     assert_eq!(
         (p.outcome, p.said.as_str()),
-        (PromiseOutcome::Stopped, "I'll write the docs next")
+        (
+            PromiseOutcome::Stopped,
+            "Ran them: 41 passed. I'll write the docs next"
+        )
     );
     assert_eq!(res.harness_lines().len(), 2, "{:?}", res.harness_lines());
 }
 
-/// loop.v3 is shadow here: a stop it judged live below its act band nudges
-/// nothing, the guard holds the turn, the guard's row carries that verdict,
-/// and the turn's last stop, a different one, is judged after the turn.
+/// Each stop is judged once, live, at the stop: the one held, and the one after it. Nothing is judged again
+/// after the turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn loop_v2_at_the_last_stop_is_recorded_in_shadow() {
-    let jev = FakeJev::start().unwrap();
-    jev.script("announced_unfinished", Jev::Noul(0.2));
-    let r = rig_with_jev(script, &jev, false);
+async fn each_stop_is_judged_once_and_live() {
+    let r = rig(false, |_| {});
     let sid = r.owners();
-    let (res, calls) = r.turn(&sid, "stop", "PLEASE DO stop").await;
-    assert_eq!(calls, 3, "no nudge; the guard's one call");
-    assert!(res.nudged.is_none());
+    let (_, calls) = r.turn(&sid, "stop", "PLEASE DO stop").await;
+    assert_eq!(calls, 3);
     let held = rows(&r.core, "promise.guarded");
-    assert_eq!(held.len(), 1);
-    let jev_seen = &held[0]["jev"];
-    assert_eq!(
-        (jev_seen["acts"].as_bool(), jev_seen["mode"].as_str()),
-        (Some(false), Some("shadow"))
-    );
-    // The verdict names its judgment; below the act band no question decided, so it carries no p.
-    assert!(jev_seen["judgment"].is_string(), "{jev_seen}");
-    // Two judgments: the stop's, live; the last stop's, after the turn, in shadow.
     crate::tests_judge::until_judged(&r.core.store, 2).await;
     let js: Vec<Value> = crate::tests_judge::judged(&r.core.store)
         .into_iter()
         .map(|(_, j)| j.data)
         .collect();
     assert_eq!(js.len(), 2, "{js:#?}");
-    let after = js
-        .iter()
-        .find(|j| j["id"] != jev_seen["judgment"])
-        .expect("the last stop's");
-    assert_eq!(after["mode"], "shadow");
+    assert!(js.iter().all(|j| j["mode"] == "live"), "{js:#?}");
+    assert!(js.iter().any(|j| j["id"] == held[0]["judgment"]));
 }
 
-/// (e) A shared place: the promise is counted, and nothing else happens.
+/// The judge gives no answer: the turn ends on its words as it is, nothing held, nothing set, nothing counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_no_answer_the_turn_ends_as_it_is() {
+    let jev = jev_reads(PROMISES);
+    jev.set_mode(theseus_judge::fake::FakeMode::Status(500));
+    let r = rig_judged(script, &jev, false, |_| {});
+    let sid = r.owners();
+    let (res, calls) = r.turn(&sid, "repeat", "PLEASE DO repeat").await;
+    assert_eq!(calls, 2, "the work and its promise");
+    assert!(res.promised.is_none() && r.wakes(&sid).is_empty());
+    for kind in ["promise.guarded", "promise.kept", "promise.unkept"] {
+        assert!(rows(&r.core, kind).is_empty(), "{kind}");
+    }
+}
+
+/// (e) A shared place: nothing is held, set or counted, and its stop is never waited on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_place_is_never_held_and_gets_no_wake() {
     let r = rig(false, |_| {});
@@ -731,11 +762,7 @@ async fn a_shared_place_is_never_held_and_gets_no_wake() {
     assert!(res.promised.is_none() && res.harness_lines().is_empty());
     assert_eq!(r.guards(&sid), 0);
     assert!(r.wakes(&sid).is_empty());
-    let unkept = rows(&r.core, "promise.unkept");
-    assert_eq!(
-        (unkept.len(), unkept[0]["outcome"].as_str()),
-        (1, Some("unbacked"))
-    );
+    assert!(rows(&r.core, "promise.unkept").is_empty());
     assert!(rows(&r.core, "promise.guarded").is_empty());
 }
 
@@ -808,7 +835,7 @@ async fn a_progress_stop_that_promises_goes_straight_to_the_wake() {
         Scripted::text("An answer no turn asks for."),
     ]));
     let store = Store::open(&dir.path().join("store")).unwrap();
-    let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let core = judged_core(cfg, fake.clone(), store);
     let rec = SessionRecord::new(SessionKind::Conversation, None);
     core.store.put_session(&rec.session_id, &rec).unwrap();
     let sid = rec.session_id.clone();
@@ -838,7 +865,9 @@ async fn a_progress_stop_that_promises_goes_straight_to_the_wake() {
     assert_eq!(res.stop_reason, crate::turn::progress_step::PROGRESS_STOP);
     let p = res.promised.expect("the line");
     assert_eq!((p.outcome, p.guarded), (PromiseOutcome::Wake, false));
-    assert_eq!(p.said, "The check still fails; I'll continue with it next");
+    assert!(p
+        .said
+        .ends_with("The check still fails; I'll continue with it next"));
     assert!(rows(&core, "promise.guarded").is_empty());
     let rec: SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
     let e = core
@@ -1041,6 +1070,7 @@ async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
     let kept = rows(&r.core, "promise.kept");
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(kept[0]["said"], "Started; I'll report back");
+    assert!(said(&kept[0]).1, "{kept:?}");
     assert!(r.wakes(&sid).is_empty());
 }
 
@@ -1077,7 +1107,7 @@ async fn a_promise_after_an_answer_cut_at_the_window_is_still_held() {
         Scripted::text("An answer no turn asks for."),
     ]));
     let store = Store::open(&dir.path().join("store")).unwrap();
-    let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let core = judged_core(cfg, fake.clone(), store);
     let rec = SessionRecord::new(SessionKind::Conversation, None);
     core.store.put_session(&rec.session_id, &rec).unwrap();
     let sid = rec.session_id.clone();
@@ -1130,13 +1160,10 @@ async fn a_plain_turn_writes_nothing_of_the_rule() {
 
 /// Issue 79, line 1 (2026-12-05 23:54): the turn set its wake, then said "I'll check again at 01:54". loop.v3
 /// called that announced work (p 0.9, its act line) and the stop nudge sent the turn on, so the reply went out
-/// twice. A promise the turn already backs is neither nudged nor held, and counts as kept; Jev's view of the stop
-/// is still recorded, after the turn, in shadow.
+/// twice. A promise the turn already backs is neither nudged nor held, and counts as kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
-    let jev = FakeJev::start().unwrap();
-    jev.script("announced_unfinished", Jev::Noul(0.97));
-    let r = rig_with_jev(script, &jev, false);
+    let r = rig(false, |_| {});
     let sid = r.owners();
     let (res, calls) = r
         .turn(&sid, "wake_first", "Is the signing key unlocked yet?")
@@ -1150,7 +1177,8 @@ async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
     assert_eq!(r.guards(&sid), 0);
     let kept = rows(&r.core, "promise.kept");
     assert_eq!(kept.len(), 1, "{kept:?}");
-    assert_eq!(said(&kept[0]), ("I'll check again at 01:54", "i'll check"));
+    assert!(said(&kept[0]).0.ends_with("I'll check again at 01:54"));
+    assert!(said(&kept[0]).1, "{kept:?}");
     assert_eq!(kept[0]["scheduled"].as_u64(), Some(1));
     assert!(rows(&r.core, "promise.unkept").is_empty());
     assert!(
@@ -1161,11 +1189,6 @@ async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
         res.output.ends_with("I'll check again at 01:54."),
         "said once: {}",
         res.output
-    );
-    let js = crate::tests_judge::until_judged(&r.core.store, 1).await;
-    assert!(
-        js.iter().all(|(_, j)| j.data["mode"] == "shadow"),
-        "no live judgment of the stop: {js:#?}"
     );
 }
 
@@ -1186,7 +1209,8 @@ async fn a_promise_backed_by_a_wake_the_turn_moved_is_kept() {
     assert!(res.promised.is_none());
     let kept = rows(&r.core, "promise.kept");
     assert_eq!(kept.len(), 1, "{kept:?}");
-    assert_eq!(kept[0]["said"], "I'll check the cache at the new time");
+    let quoted = "Moved it. I'll check the cache at the new time";
+    assert_eq!(kept[0]["said"], quoted);
     assert!(rows(&r.core, "promise.unkept").is_empty());
     let now = r.wakes(&sid);
     assert_eq!(
@@ -1224,7 +1248,7 @@ async fn a_promise_backed_by_a_routine_the_turn_made_is_kept() {
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(
         kept[0]["said"],
-        "I'll check the tide table each weekday at 08:00"
+        "It is set up. I'll check the tide table each weekday at 08:00"
     );
     assert!(rows(&r.core, "promise.unkept").is_empty());
     assert!(r.wakes(&sid).is_empty(), "no wake of the harness's");
@@ -1239,7 +1263,7 @@ fn posted_loops(core: &Core) -> Vec<u64> {
         .collect()
 }
 
-/// Phase 1b: the broad reader takes "I'll leave the branch as it is" for a promise; held, the model answers
+/// Phase 1b: the judge takes "I'll leave the branch as it is" for a promise; held, the model answers
 /// `none`. That answer was the harness's: the post and the output hold the reply alone, no line shows, the turn
 /// records `declined`, and nothing counts as unkept or kept. Its row of the guard stays: it was held.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1256,15 +1280,12 @@ async fn a_guard_declined_with_none_posts_nothing_and_counts_nothing() {
         (
             PromiseOutcome::Declined,
             true,
-            "I'll leave the branch as it is"
+            "Item 2 is done. I'll leave the branch as it is"
         )
     );
     assert!(res.harness_lines().is_empty(), "{:?}", res.harness_lines());
     let held = rows(&r.core, "promise.guarded");
-    assert_eq!(
-        (held.len(), held[0]["phrase"].as_str()),
-        (1, Some(crate::initiative::promise::WILL))
-    );
+    assert_eq!((held.len(), said(&held[0]).1), (1, true));
     assert!(rows(&r.core, "promise.unkept").is_empty());
     assert!(rows(&r.core, "promise.kept").is_empty());
     assert!(r.wakes(&sid).is_empty());

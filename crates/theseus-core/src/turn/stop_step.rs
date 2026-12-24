@@ -7,9 +7,9 @@
 //!
 //! 1. a question he already answered, while a pursuit carries his yes (`reask_step`);
 //! 2. an edit's errors nobody has read, and a task's own open steps (`edit_errors_step`, `open_steps_step`);
-//! 3. the stop nudge, where the promise rule does not act (`nudge_step`);
+//! 3. the stop nudge, for a promise (`nudge_step`);
 //! 4. the end note, the doubt, the deliverable (`end_note_step`, `close_out_step`);
-//! 5. the promise rule: held once, then a wake (`promise_step`).
+//! 5. the promise rule: a promise still made is held once, then gets a wake (`promise_step`).
 //!
 //! **Asked:** at every stop in a place that is not shared, with words to read, one ask a stop. The turn waits for
 //! the answer at most `judge::stop::WAIT`. **No answer** (Jev down, late, switched off): nothing is held and the
@@ -17,7 +17,7 @@
 
 use super::progress_step::PROGRESS_STOP;
 use super::*;
-use crate::judge::stop::{StopVerdict, WAIT};
+use crate::judge::stop::StopVerdict;
 
 /// The most a row, a line and a wake quote of a message's last words, in characters.
 pub const SAID_CHARS: usize = 200;
@@ -29,11 +29,12 @@ pub(super) fn closing_of(output: &str, from: usize) -> &str {
     output[output.floor_char_boundary(from.min(output.len()))..].trim()
 }
 
-/// A message's last paragraph, its spaces collapsed, at most [`SAID_CHARS`] of its end: what a row and a line
+/// A message's last paragraph, its spaces collapsed and its last stop gone, at most [`SAID_CHARS`] of its end: what a row and a line
 /// quote of a message the judge read.
 pub(super) fn last_words(text: &str) -> String {
     let last = text.trim().rsplit("\n\n").next().unwrap_or_default();
     let last = last.split_whitespace().collect::<Vec<_>>().join(" ");
+    let last = last.trim_end_matches(['.', '!']).to_string();
     match crate::scrub::safe::tail(&last, SAID_CHARS - 1) {
         (_, false) => last,
         (end, true) => format!("…{}", end.trim_start()),
@@ -94,14 +95,15 @@ impl TurnRunner {
         d.mark(&mut t.trace, json!({"loop": i, "class": class}));
         t.nudge.asked(i);
         let t0 = t.trace.now_us();
-        let got = wait_for(rx).await;
+        let wait = self.judge.stop_wait();
+        let got = wait_for(rx, wait).await;
         t.trace.record(
             "judge",
             "wait",
             t0,
             t.trace.now_us(),
             json!({"pack": d.pack, "point": d.point, "judgment": d.id, "answered": got.is_some(),
-                   "acts": got.as_ref().is_some_and(|v| v.acts), "wait_ms": WAIT.as_millis() as u64}),
+                   "acts": got.as_ref().is_some_and(|v| v.acts), "wait_ms": wait.as_millis() as u64}),
         );
         t.nudge.seen(i, got);
         Ok(())
@@ -110,8 +112,11 @@ impl TurnRunner {
 
 /// The verdict, or none past the wait: one handed over before the wait
 /// ends is taken; after it, the judgment finds the turn gone.
-async fn wait_for(mut rx: tokio::sync::oneshot::Receiver<StopVerdict>) -> Option<StopVerdict> {
-    match tokio::time::timeout(WAIT, &mut rx).await {
+async fn wait_for(
+    mut rx: tokio::sync::oneshot::Receiver<StopVerdict>,
+    wait: Duration,
+) -> Option<StopVerdict> {
+    match tokio::time::timeout(wait, &mut rx).await {
         Ok(got) => got.ok(),
         Err(_) => {
             rx.close();
@@ -128,13 +133,13 @@ mod tests {
     fn the_last_paragraph_is_quoted_and_a_long_one_keeps_its_end() {
         assert_eq!(
             last_words("Item 1 is written.\n\nItem 2\nis next. "),
-            "Item 2 is next."
+            "Item 2 is next"
         );
         assert_eq!(last_words(""), "");
         let long = format!("{} and then the tide card.", "the reef parser ".repeat(30));
         let said = last_words(&long);
         assert!(said.chars().count() <= SAID_CHARS, "{said}");
-        assert!(said.starts_with('…') && said.ends_with("and then the tide card."));
+        assert!(said.starts_with('…') && said.ends_with("and then the tide card"));
     }
 
     #[test]

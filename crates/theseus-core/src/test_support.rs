@@ -432,3 +432,37 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
         self.clone()
     }
 }
+
+/// A judge that reads a turn's last message for a test (issue 174): the first of `rules` (words, a question, a
+/// probability) whose words the state holds answers that question; any other question leans nowhere.
+pub(crate) fn jev_reads(rules: &[(&str, &str, f64)]) -> theseus_judge::fake::FakeJev {
+    let jev = theseus_judge::fake::FakeJev::start().unwrap();
+    for (words, question, p) in rules {
+        let answer = theseus_judge::fake::Scripted::Noul(*p);
+        jev.script_when(words, None, question, answer);
+    }
+    jev
+}
+
+/// `c` with the judge on against `jev`, the packs a stop and a stall ask judging alone.
+pub(crate) fn judged_by(c: &mut crate::Config, jev: &theseus_judge::fake::FakeJev) {
+    c.judge.enabled = true;
+    c.judge.api_base = jev.base();
+    c.judge.connect_secs = 5;
+    c.judge.total_secs = 30;
+    for (p, _) in crate::judge::WIRED {
+        if ![crate::judge::LOOP_PACK, crate::judge::stuck::PACK].contains(p) {
+            c.judge.packs.insert((*p).into(), crate::tests_judge::off());
+        }
+    }
+}
+
+/// `core`'s ladder read, and its stops waiting for the stand-in judge however slow the host is.
+pub(crate) fn patient(core: &crate::rpc::Core) {
+    crate::tests_judge::warm(core);
+    let _ = core
+        .runner
+        .judge
+        .stop_wait
+        .set(std::time::Duration::from_secs(25));
+}

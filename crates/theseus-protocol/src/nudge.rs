@@ -53,9 +53,9 @@ impl TurnNudge {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TurnPromise {
-    /// The sentence that promised, as the reply wrote it (at most 200 characters).
+    /// The end of the words that promised, as the reply wrote them (at most 200 characters).
     pub said: String,
-    /// What found it: `closing_words`, the reader of the reply's last words.
+    /// What found it: the judgment of the turn's stop (`judge.get`); `closing_words` before build 290.
     pub by: String,
     /// The loop whose answer promised.
     #[serde(rename = "loop")]
@@ -92,8 +92,8 @@ pub enum PromiseOutcome {
     Stopped,
     /// Nothing keeps it, and no wake could be set (`why`).
     Unbacked,
-    /// Told once, the reply said its message promised nothing (Phase 1b: the
-    /// broad reader's false hit). Recorded, never shown: no line.
+    /// Told once, the reply said its message promised nothing (a false hit of
+    /// the judge's). Recorded, never shown: no line.
     Declined,
 }
 

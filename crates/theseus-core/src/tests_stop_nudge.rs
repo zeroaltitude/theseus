@@ -195,8 +195,8 @@ fn wait_span_ms(span: &theseus_protocol::Span) -> Option<u64> {
 
 /// An announced stop: one nudge, one more model call in the same turn, its
 /// line the harness's (a harness node, never the person's), its row naming
-/// the judgment, and a second stop that ends the turn. The stop judged live
-/// is not judged again after the turn; the second is, in shadow.
+/// the judgment, and a second stop that ends the turn. Each stop is judged
+/// once, live, at the stop.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_announced_stop_is_nudged_once_and_a_second_stop_ends_the_turn() {
     let jev = unfinished(0.97);
@@ -243,7 +243,7 @@ async fn an_announced_stop_is_nudged_once_and_a_second_stop_ends_the_turn() {
     // The turn's end row carries it, for the prove.
     let ended = r.rows("turn.ended");
     assert_eq!(ended.last().unwrap().data["nudged"]["judgment"], n.judgment);
-    // Two judgments: the stop's, live and taken; the second stop's after the turn, in shadow.
+    // Two judgments, one a stop, each live and taken.
     let js = settled_judgments(&r.core.store, 2).await;
     assert_eq!(js.len(), 2, "{js:#?}");
     let live = js
@@ -254,7 +254,7 @@ async fn an_announced_stop_is_nudged_once_and_a_second_stop_ends_the_turn() {
     assert_eq!(live["context"]["stop"]["taken"], true);
     assert_eq!(live["context"]["stop"]["acts"], true);
     let after = js.iter().find(|j| j["id"] != n.judgment).unwrap();
-    assert_eq!(after["mode"], "shadow");
+    assert_eq!(after["mode"], "live");
     // Every surface's line.
     assert_eq!(
         res.harness_lines(),
@@ -370,8 +370,9 @@ async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     assert!(res.nudged.is_some(), "the owner's DM is private");
 }
 
-/// The switch off: the daemon's (`[judge] stop_nudge = false`, which holds
-/// loop.v3 in shadow), or the session's own (`session.nudge`), and back on.
+/// The switch off: the daemon's (`[judge] stop_nudge = false`; the stop is
+/// still judged, live, for the other notes), or the session's own
+/// (`session.nudge`), and back on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_switch_off_nudges_nothing_the_daemons_or_the_sessions() {
     let jev = unfinished(0.97);
@@ -381,7 +382,7 @@ async fn the_switch_off_nudges_nothing_the_daemons_or_the_sessions() {
     assert_eq!((r.requests().len(), res.loops), (1, 1));
     assert!(res.nudged.is_none());
     let js = settled_judgments(&r.core.store, 1).await;
-    assert_eq!((js.len(), js[0]["mode"].as_str()), (1, Some("shadow")));
+    assert_eq!((js.len(), js[0]["mode"].as_str()), (1, Some("live")));
 
     let jev = unfinished(0.97);
     let mut s = script();

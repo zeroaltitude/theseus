@@ -15,6 +15,7 @@ use std::process::Command;
 use common::model::FakeModel;
 use common::Served;
 use serde_json::{json, Value};
+use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
 const KEY_VAR: &str = "THESEUS_PROMISE_TEST_KEY";
 
@@ -39,8 +40,25 @@ fn model() -> FakeModel {
     m
 }
 
-/// `t` on the stand-in model, every secret from `KEY_VAR`.
+/// `t` on the stand-in model and a stand-in judge that finds [`PROMISE`]'s promise, every secret from `KEY_VAR`; the
+/// stop nudge, which would come first, off.
 fn point(t: &mut toml::Table, model: &FakeModel) {
+    let jev = FakeJev::start().unwrap();
+    let found = Jev::Noul(0.95);
+    jev.script_when(
+        "I'll continue with item 2",
+        None,
+        "announced_unfinished",
+        found,
+    );
+    let j = table(t, "judge");
+    j.insert("enabled".into(), true.into());
+    j.insert("api_base".into(), jev.base().into());
+    j.insert("stop_nudge".into(), false.into());
+    let packs = table(j, "packs");
+    for p in ["classify.v6", "route.v24", "directive.v3"] {
+        table(packs, p).insert("rung".into(), "off".into());
+    }
     table(t, "model").insert("api_base".into(), model.base.clone().into());
     for (_, p) in table(t, "providers").iter_mut() {
         p.as_table_mut()
@@ -88,11 +106,9 @@ fn a_promise_with_nothing_behind_it_is_held_once_and_gets_the_harnesss_wake() {
     assert!(!reqs[0]["messages"].to_string().contains(GUARD));
     let p = &res["promised"];
     assert_eq!(p["outcome"], "wake", "{res}");
-    assert_eq!(p["said"], "I'll continue with item 2 next", "{res}");
-    assert_eq!(
-        (p["guarded"].as_bool(), p["by"].as_str()),
-        (Some(true), Some("closing_words"))
-    );
+    assert_eq!(p["said"], PROMISE.trim_end_matches('.'), "{res}");
+    assert_eq!(p["guarded"], true);
+    assert!(p["by"].as_str().unwrap().starts_with("jdg_"), "{res}");
     let wakes = s.call("wake.list", json!({"session_id": sid})).unwrap();
     let wakes = wakes["wakes"].as_array().unwrap();
     assert_eq!(wakes.len(), 1, "{wakes:?}");

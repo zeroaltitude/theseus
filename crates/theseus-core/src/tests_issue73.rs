@@ -32,7 +32,8 @@ use crate::tests_promise_guard::{answered, last_user, rig_with_jev, Rig, GUARD};
 const CLOSING: &str =
     "Item 1 of 4 is written and committed on the card lane. I'll continue with item 2 next.";
 /// Its promise, as the rows and the line quote it.
-const SAID: &str = "I'll continue with item 2 next";
+const SAID: &str =
+    "Item 1 of 4 is written and committed on the card lane. I'll continue with item 2 next";
 
 /// The four plan items: `task_create` with a title and no brief.
 fn plan_items() -> Vec<(&'static str, &'static str, Value)> {
@@ -134,7 +135,7 @@ fn afternoon(req: &ProviderRequest, mode: &str) -> Scripted {
     Scripted::text("Noted.")
 }
 
-/// Jev: unsure at every stop but the one that announced item 1.
+/// Jev: no promise at a stop but the ones that announce item 1 and item 2.
 fn jev() -> FakeJev {
     let jev = FakeJev::start().unwrap();
     jev.script("announced_unfinished", Jev::Noul(0.1));
@@ -143,6 +144,12 @@ fn jev() -> FakeJev {
         None,
         "announced_unfinished",
         Jev::Noul(0.91),
+    );
+    jev.script_when(
+        "I'll continue with item 2",
+        None,
+        "announced_unfinished",
+        Jev::Noul(0.95),
     );
     jev
 }

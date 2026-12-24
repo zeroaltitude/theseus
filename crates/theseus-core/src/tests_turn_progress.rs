@@ -1,5 +1,5 @@
 //! The progress check and the turn's clock (theseus-2uy56, theseus-yct32),
-//! through whole cores on the fake model with the judge off: a turn whose
+//! through whole cores on the fake model and a stand-in judge: a turn whose
 //! commands keep failing past half its deadline is told to replan, past 0.85
 //! of it is told to stop and report and ends after one more call; a turn
 //! whose commands pass past the same time is told nothing; the time line is
@@ -22,6 +22,7 @@ use crate::provider::{FakeProvider, ProviderRequest, Scripted};
 use crate::rpc::{Core, Parts};
 use crate::session::SessionRecord;
 use crate::store::Store;
+use crate::test_support::{jev_reads, judged_by, patient};
 use crate::tests_places::OWNER;
 use crate::turn::clock_step::set_deadline;
 use crate::turn::progress_step::PROGRESS_STOP;
@@ -38,6 +39,18 @@ fn rig(script: impl FnOnce(&Path) -> Vec<Scripted>) -> Rig {
     rig_with(script, |_| {})
 }
 
+/// What the stand-in judge reads: a doubt the message leaves, and rounds that go in circles (a turn whose checks
+/// name one test over and over, or none).
+const READS: &[(&str, &str, f64)] = &[
+    ("I never ran it", "open_doubt", 0.95),
+    ("Still not run", "open_doubt", 0.95),
+    ("haven't tested", "open_doubt", 0.95),
+    ("Still untested", "open_doubt", 0.95),
+    ("I did not check the date", "open_doubt", 0.95),
+    ("bravo", "stuck", 0.05),
+    ("rounds_without_a_passing_check", "stuck", 0.95),
+];
+
 fn rig_with(script: impl FnOnce(&Path) -> Vec<Scripted>, tune: impl FnOnce(&mut Config)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root: PathBuf = dir.path().join("work");
@@ -49,11 +62,14 @@ fn rig_with(script: impl FnOnce(&Path) -> Vec<Scripted>, tune: impl FnOnce(&mut 
     cfg.tools.roots = vec![];
     cfg.policy.enforcement = Posture::Notify;
     cfg.policy.tools.remove("proc.run");
-    cfg.judge.enabled = false;
+    judged_by(&mut cfg, &jev_reads(READS));
     tune(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(FakeProvider::scripted(script(&root)));
-    let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let mut p = Parts::for_tests(cfg, fake.clone(), store);
+    p.secrets = crate::tests_judge::board();
+    let core = Core::build(p).unwrap();
+    patient(&core);
     Rig {
         core,
         fake,
@@ -953,11 +969,11 @@ async fn a_doubt_the_closing_message_names_sends_an_early_turn_back_once() {
 }
 
 /// Where no share is measured (an interactive turn: no deadline, no spend
-/// limit) the gate is the phrase list alone, by design (theseus-6lpxx), and
+/// limit) the gate is the judge's answer alone, by design (theseus-6lpxx), and
 /// it is the same one loop: the turn goes on once and the second such message
 /// ends it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_turn_with_no_deadline_and_no_limit_is_held_by_the_phrase_alone() {
+async fn a_turn_with_no_deadline_and_no_limit_is_held_by_the_answer_alone() {
     let r = rig(|root| {
         vec![
             write(root, "w1"),
@@ -1212,31 +1228,55 @@ async fn a_turn_with_no_deadline_whose_failure_moves_is_not_stopped() {
     assert!(r.rows(&sid).is_empty(), "{:?}", r.rows(&sid));
 }
 
-/// A flip between two failures is not a move: the second time round each is
-/// one the turn has met, so the stall still stops it, six loops after the
-/// last failure that was new.
+/// The judge gives no answer at a stall: the turn goes on, and is asked about again six loops later.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failure_that_flips_between_two_is_still_a_stall() {
-    let r = rig(|root| {
-        let mut s = vec![write_to(root, "w1", "tide.py")];
-        s.extend(
-            [
-                "alpha", "bravo", "alpha", "bravo", "alpha", "bravo", "alpha", "bravo",
-            ]
-            .iter()
-            .enumerate()
-            .map(|(n, name)| red(root, &format!("c{n}"), name)),
-        );
-        s.push(Scripted::text("It flips between two."));
-        s
-    });
+async fn a_stall_nobody_could_read_goes_on() {
+    let jev = jev_reads(READS);
+    jev.set_mode(theseus_judge::fake::FakeMode::Status(500));
+    let r = rig_with(
+        |root| {
+            let mut s = vec![write_to(root, "w1", "tide.py")];
+            s.extend((0..13).map(|n| red(root, &format!("c{n}"), "alpha")));
+            s.push(Scripted::text("Thirteen failures, all the same."));
+            s
+        },
+        |c| c.judge.api_base = jev.base(),
+    );
     let (sid, res) = r.turn(None).await;
-    assert_eq!(r.requests().len(), 10, "the stop's request is the last");
-    assert_eq!((res.loops, res.stop_reason.as_str()), (10, PROGRESS_STOP));
-    let rows = r.rows(&sid);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["condition"], "stalled");
-    assert_eq!(rows[0]["loop"], 8);
+    assert_eq!(r.requests().len(), 15, "every loop ran");
+    assert_eq!((res.loops, res.stop_reason.as_str()), (15, "no_tool_calls"));
+    assert!(r.rows(&sid).is_empty(), "{:?}", r.rows(&sid));
+}
+
+/// What the judge is given at a stall: what the turn was asked, and its newest rounds, each with what it did
+/// and what its command answered, as written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stall_shows_the_judge_the_rounds_as_they_were() {
+    let jev = jev_reads(READS);
+    let r = rig_with(
+        |root| edit_and_check(root, &["alpha", "alpha", "alpha", "alpha"]),
+        |c| c.judge.api_base = jev.base(),
+    );
+    r.turn(Some((900, 90))).await;
+    let asked = (jev.seen().into_iter())
+        .find(|s| {
+            s.body
+                .to_string()
+                .contains("rounds_without_a_passing_check")
+        })
+        .expect("the stall was asked about");
+    let state = &asked.body["state"];
+    assert_eq!(
+        state["ask"],
+        "Build the tide tables and make the check pass."
+    );
+    assert!(state["round_1_did"]
+        .as_str()
+        .unwrap()
+        .starts_with("fs.write "));
+    let got = state["round_6_got"].as_str().unwrap();
+    assert!(got.contains("test tests::alpha ... FAILED"), "{got}");
+    assert_eq!(state["rounds_without_a_passing_check"], 6);
 }
 
 /// A loop with its own words and one passing command, for a turn that keeps
