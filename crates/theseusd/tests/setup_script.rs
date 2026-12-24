@@ -135,12 +135,19 @@ impl Rig {
 
     /// The script as an agent runs it (issue 168), on a `PATH` of the stand-ins and `path`; the plan it printed, where it did.
     fn agent(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
+        let config = self.config();
+        self.agent_of_a_new_person(
+            &[&["--config", config.to_str().unwrap()], more].concat(),
+            path,
+        )
+    }
+
+    /// The same with no config named.
+    fn agent_of_a_new_person(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
         let out = Command::new("bash")
             .arg(script())
             .arg("--prefix")
             .arg(self.at("prefix"))
-            .arg("--config")
-            .arg(self.config())
             .args(more)
             .env_clear()
             .env("PATH", format!("{}:{path}", self.at("bin").display()))
@@ -733,14 +740,18 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     assert_eq!(step(&after, "programs").state, State::Done);
     let settings = step(&after, "settings");
     assert_eq!(settings.state, State::Yours);
+    // A config that an option names is written by the script; `theseus init` is for the person's own.
+    let run = settings.run.as_ref().unwrap();
     assert!(
-        settings
-            .run
-            .as_ref()
-            .unwrap()
-            .ends_with("/prefix/theseus init --keys"),
+        run.starts_with("scripts/setup.sh --config ") && !run.contains("--plan"),
         "{settings:?}"
     );
+    if !Path::new("/etc/theseus/theseus.toml").exists() {
+        let (_, out, plan) = r.agent_of_a_new_person(&["--no-build", "--plan", "--json"], system);
+        let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+        let run = step(&plan, "settings").run.clone().unwrap();
+        assert!(run.ends_with("/prefix/theseus init --keys"), "{run}");
+    }
     let tree = r.tree();
     let (code, out, _) = r.agent(&["--no-build", "--apply", &after.id], system);
     assert_eq!(code, 3, "what is left is the person's: {out}");
@@ -856,21 +867,9 @@ fn an_installed_service_of_another_kind_stays_as_it_is() {
                 ),
             ),
         );
-        let out = Command::new("bash")
-            .arg(script())
-            .args(["--no-build", "--plan", "--json", "--prefix"])
-            .arg(r.at("prefix"))
-            .env_clear()
-            .env("PATH", format!("{}:/usr/bin:/bin", r.at("bin").display()))
-            .env("HOME", r.at("home"))
-            .env("FAKE", r.at("fake"))
-            .env("CARGO_TARGET_DIR", r.at("target"))
-            .current_dir(r.dir.path())
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stdout).into_owned();
-        let plan: Plan = serde_json::from_str(&said).unwrap_or_else(|e| panic!("{e}: {said}"));
+        let (_, out, plan) =
+            r.agent_of_a_new_person(&["--no-build", "--plan", "--json"], "/usr/bin:/bin");
+        let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
         let service = step(&plan, "service");
         assert_eq!(service.state, State::Done, "{plan:?}");
         assert!(service.does.contains(why), "{service:?}");
