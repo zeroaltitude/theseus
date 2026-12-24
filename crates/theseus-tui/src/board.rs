@@ -10,6 +10,7 @@ use crate::panels::Drawn;
 use crate::work::{Facts, Work};
 use theseus_client::names;
 use theseus_protocol::work::kinds::Kind;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{
     Attention, ConfirmRequest, ConfirmResolved, ExecutionView, ExecutionsWatchResult, Level,
     PendingConfirm, SessionInfo, SessionKind,
@@ -48,8 +49,8 @@ pub struct Board {
     pub work: Work,
     /// The ended panels whose roles show (`panels.rs`).
     pub(crate) open_panels: HashSet<String>,
-    /// Only the owner's own rows show (`O`).
-    pub own_only: bool,
+    /// The drawers that are open (`O`, issue 166): none, and the list shows what matters now.
+    pub open: std::collections::BTreeSet<Shelf>,
 }
 
 /// One row of the sidebar.
@@ -504,7 +505,12 @@ impl Board {
 
     fn rows_of(&self, only: Only, text: &str, done: &dyn Fn(&ExecutionView) -> bool) -> Vec<Row> {
         let text = text.trim().to_lowercase();
-        let hidden = self.hidden();
+        // `d` opens Done for as long as it is on; a search looks in every drawer.
+        let hidden = match only {
+            Only::Done => self.hidden_with(&[Shelf::Done, Shelf::Dismissed].into()),
+            _ if !text.is_empty() => HashSet::new(),
+            _ => self.hidden(),
+        };
         if only != Only::All || !text.is_empty() {
             let mut flat: Vec<&ExecutionView> = self
                 .views
@@ -517,7 +523,8 @@ impl Board {
                         Only::NeedsYou => shown && v.attention.level == Level::NeedsYou,
                         Only::Working => shown && !d && v.attention.level == Level::Working,
                         Only::Ready => shown && !d && v.attention.level == Level::Ready,
-                        Only::Done => shown && d,
+                        // A drawer, as `O` opens them: what waits for him stands above it.
+                        Only::Done => shown && (d || v.attention.level == Level::NeedsYou),
                         Only::Cleared => v.cleared_at_ms.is_some(),
                     };
                     level_ok && (text.is_empty() || self.matches(v, &text))
@@ -525,17 +532,27 @@ impl Board {
                 .collect();
             flat.sort_by(|a, b| queue_order(a, done(a), b, done(b)));
             // A panel with a row that matches shows whole: a role that reported stays beside the one at work.
-            let mut d = self.drawn(done);
+            let mut d = self.drawn(done, only == Only::Done || !text.is_empty());
             let mut out = Vec::new();
+            // Each find of a search says which drawer it is in, a panel as one.
+            let find = |s: Option<Shelf>, row: &mut Row| {
+                if let Some(s) = s.filter(|s| !text.is_empty() && !s.is_now()) {
+                    row.label = format!("{} · in {}", row.label, s.name());
+                }
+            };
             for v in flat {
                 let at = d.of.get(&v.session_id).copied();
                 let Some(n) = at.filter(|_| only != Only::Cleared) else {
-                    out.push(self.row(v, 0, true, done(v), 0));
+                    let mut row = self.row(v, 0, true, done(v), 0);
+                    find(self.shelf(v), &mut row);
+                    out.push(row);
                     continue;
                 };
                 if d.told.insert(n) {
                     let p = d.panels[n].clone();
-                    out.push(self.heading(&p, 0, true, &d));
+                    let mut head = self.heading(&p, 0, true, &d);
+                    find(p.shelf, &mut head);
+                    out.push(head);
                     let lines = self.lines(&p, &text);
                     for (i, l) in lines.iter().enumerate() {
                         let last = i + 1 == lines.len();
@@ -572,7 +589,7 @@ impl Board {
         });
         let mut out = Vec::new();
         let mut visited = HashSet::new();
-        let mut d = self.drawn(done);
+        let mut d = self.drawn(done, false);
         for root in roots {
             self.walk(root, 0, true, &children, &mut d, &mut visited, &mut out);
         }
@@ -599,10 +616,12 @@ impl Board {
             .unwrap_or_default();
         // An idle task folds: nothing more will happen in it, and it was seen. A panel's is in its group.
         let in_panel = |k: &ExecutionView| d.of.contains_key(&k.session_id);
+        // What he opened a drawer for is drawn, not folded.
+        let asked = |k: &ExecutionView| self.shelf(k).is_some_and(|s| self.open.contains(&s));
         let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) = kids
             .iter()
             .copied()
-            .partition(|k| in_panel(k) || !self.rests(k, children, d, depth));
+            .partition(|k| in_panel(k) || asked(k) || !self.rests(k, children, d, depth));
         out.push(self.row(v, depth, last, (d.done)(v), folded.len()));
         let n = shown.len();
         for (i, k) in shown.into_iter().enumerate() {
@@ -732,15 +751,59 @@ impl Board {
     /// shows with the rows above it (a task under a cleared conversation that
     /// asks brings the conversation back into the tree).
     pub fn hidden(&self) -> HashSet<&str> {
+        self.hidden_with(&self.open)
+    }
+
+    /// Where `v` is listed, as the daemon says it.
+    pub fn shelf(&self, v: &ExecutionView) -> Option<Shelf> {
+        let by_work = || (self.work.of_session(&v.session_id)).and_then(|w| w.shelf);
+        let by_info = || self.info(&v.session_id).and_then(|i| i.shelf);
+        v.shelf.or_else(by_work).or_else(by_info)
+    }
+
+    /// How many are in each drawer: a panel is one, wherever its runs are, as the list draws it.
+    pub fn drawers(&self) -> Vec<(Shelf, usize)> {
+        let panels = self.panels_with(true);
+        let member: HashSet<&str> = (panels.iter())
+            .flat_map(|p| p.tasks.iter().map(|(s, _)| s.as_str()))
+            .collect();
+        let alone = self
+            .views
+            .values()
+            .filter(|v| !member.contains(v.session_id.as_str()));
+        let mut at: Vec<Option<Shelf>> = alone.map(|v| self.shelf(v)).collect();
+        at.extend(panels.iter().map(|p| p.shelf));
+        (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
+            .map(|d| (d, at.iter().filter(|s| **s == Some(d)).count()))
+            .collect()
+    }
+
+    fn hidden_with(&self, open: &std::collections::BTreeSet<Shelf>) -> HashSet<&str> {
+        // A panel's run is where its panel is, which is one thing in one place.
+        let runs = self.panel_shelves();
+        let place = |v: &ExecutionView| {
+            let of_panel = runs.get(v.session_id.as_str()).copied();
+            of_panel.or_else(|| self.shelf(v))
+        };
+        // With no drawer open, what is now; what needs the owner always; and one the daemon has not placed is never hidden.
+        let shows = |v: &ExecutionView| {
+            place(v).is_none_or(|s| {
+                s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && s.is_now())
+            })
+        };
+        // What the list shows of a row is drawn under the rows above it, wherever they are listed themselves. A row he
+        // cleared keeps none, unless it needs him, works or is paused.
+        let keeps = |v: &ExecutionView| {
+            let works = matches!(v.attention.level, Level::NeedsYou | Level::Working);
+            let placed = place(v).is_some() && (v.cleared_at_ms.is_none() || !open.is_empty());
+            (works || placed || self.paused(&v.session_id)) && shows(v)
+        };
         fn up(v: &ExecutionView) -> Option<&str> {
             v.parent_session_id.as_deref()
         }
         let mut kept: HashSet<&str> = HashSet::new();
         for v in self.views.values() {
-            if matches!(v.attention.level, Level::NeedsYou | Level::Working)
-                && !(self.own_only && self.others(v) && v.attention.level == Level::Working)
-                || self.paused(&v.session_id)
-            {
+            if keeps(v) {
                 kept.insert(v.session_id.as_str());
                 let mut at = up(v);
                 for _ in 0..MAX_DEPTH {
@@ -755,8 +818,12 @@ impl Board {
             if kept.contains(v.session_id.as_str()) {
                 continue;
             }
-            if self.own_only && self.others(v) {
+            if !shows(v) {
                 hidden.insert(v.session_id.as_str());
+                continue;
+            }
+            // An open drawer shows what is in it, reviewed or not.
+            if !open.is_empty() {
                 continue;
             }
             let mut at = Some(v);

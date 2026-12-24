@@ -24,7 +24,7 @@ export function NewTask({ home: initialHome = '', profile: initialProfile = '', 
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const { data: pl } = useRpc<ProfileListResult>('profile.list', undefined, 0)
-  const open = (sl?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired)
+  const open = (sl?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && (s.shelf !== 'agents' || s.session_id === initialHome))
   const mark = open.find((s) => s.session_id === f.home)?.data
   const { choices } = profileChoices(pl?.profiles ?? [], mark)
   const profile = f.profile

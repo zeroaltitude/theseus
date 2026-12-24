@@ -140,6 +140,7 @@ pub fn view(
         dismissed: e.dismissal().is_some(),
         retry_of: e.retry_of.clone(),
         cleared_at_ms: None,
+        shelf: None,
         attention: Attention {
             level: theseus_protocol::Level::Idle,
             label: String::new(),
@@ -428,9 +429,22 @@ impl Push {
             .ran(crate::resident::activity::Kind::Job, "push.apply");
         let (changed, position, work) = {
             let mut b = self.board.lock().unwrap();
-            let changed = b.apply(core, &f);
+            let mut changed = b.apply(core, &f);
             b.position = b.position.max(f.position);
-            let work = self.work.lock().unwrap().apply(core, &f, &mut b, &changed);
+            let mut w = self.work.lock().unwrap();
+            let work = w.apply(core, &f, &mut b, &changed);
+            // One that is listed elsewhere now, though its own record did not move, is told as changed too.
+            for id in w.take_moved() {
+                if changed.iter().any(|v| v.execution_id == id) {
+                    continue;
+                }
+                if let Some(mut v) = b.entries.get(&id).and_then(|e| e.view.clone()) {
+                    (v.position, v.at_ms) = (f.position, f.at_ms);
+                    changed.push(v);
+                }
+            }
+            w.stamp(&mut changed);
+            drop(w);
             (changed, b.position, work)
         };
         let n = changed.len() as u64;
@@ -587,6 +601,7 @@ impl Push {
         rest.sort_by_key(|v| std::cmp::Reverse(v.at_ms));
         rest.truncate(limit);
         active.extend(rest);
+        self.work.lock().unwrap().stamp(&mut active);
         (b.position, active, total)
     }
 
@@ -597,7 +612,11 @@ impl Push {
             let b = self.board.lock().unwrap();
             b.short.result(b.position)
         };
-        let (next, failed) = self.work.lock().unwrap().future_stats();
+        let w = self.work.lock().unwrap();
+        let (next, failed) = w.future_stats();
+        // What no person takes part in is in its drawer, and in no count of what works now (issue 166).
+        r.working = r.working.saturating_sub(w.agents_working());
+        drop(w);
         r.next_due_ms = next;
         r.routines_failed = failed;
         r
@@ -623,7 +642,12 @@ impl Push {
     pub fn view_of_session(&self, session_id: &str) -> Option<ExecutionView> {
         let b = self.board.lock().unwrap();
         let id = b.by_session.get(session_id)?;
-        b.entries.get(id)?.view.clone()
+        let mut v = b.entries.get(id)?.view.clone()?;
+        self.work
+            .lock()
+            .unwrap()
+            .stamp(std::slice::from_mut(&mut v));
+        Some(v)
     }
 
     /// The feed: the board's position, after each frame.

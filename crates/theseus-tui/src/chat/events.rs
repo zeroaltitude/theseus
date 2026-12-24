@@ -280,7 +280,7 @@ impl Chat {
         let mut out = vec![
             call(
                 method::SESSION_WATCH,
-                json!({ "session_id": sid }),
+                json!({ "session_id": sid, "open": true }),
                 Purpose::Watch,
             ),
             Self::watch_work(sid),

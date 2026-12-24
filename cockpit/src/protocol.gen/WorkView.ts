@@ -12,6 +12,7 @@ import type { Question } from "./Question";
 import type { Rollup } from "./Rollup";
 import type { RoutineView } from "./RoutineView";
 import type { Series } from "./Series";
+import type { Shelf } from "./Shelf";
 import type { Started } from "./Started";
 import type { TaskCard } from "./TaskCard";
 import type { WatchView } from "./WatchView";
@@ -177,6 +178,10 @@ watch?: WatchView,
  * A project's goal, tallies and next date.
  */
 project?: ProjectView, 
+/**
+ * Where it is listed: now, or which drawer (issue 166). None: it is told inside something else, or the daemon is older.
+ */
+shelf?: Shelf, 
 /**
  * What its data may reach, as the floor reads it (a conversation's or a task's).
  */

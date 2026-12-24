@@ -164,6 +164,7 @@ fn whole(id: &str, kind: WorkKind, state: WorkState, title: &str) -> WorkView {
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     };

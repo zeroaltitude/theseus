@@ -10,6 +10,7 @@
 // time machine folds (`timemachine.ts`), with the windows `session.list` names. Nothing is ever deleted: the filter
 // only chooses what the Ship draws, and a selected session always shows (a visitor), whatever the filter.
 import type { RetiredReason, SessionInfo, SessionLink, SessionRetired, SessionState } from '@protocol'
+import { isDrawer } from './shelf.ts'
 
 export type ShipFilter = SessionState | 'all'
 
@@ -127,6 +128,12 @@ export function linkWords(link: SessionLink | undefined, way: 'by' | 'replaces',
   const t = titleOf(link.session_id)
   const who = t ? `“${t}”` : link.session_id
   return way === 'by' ? `Replaced by ${who} on ${date(link.at_ms)}` : `Replaces ${who}`
+}
+
+/** What the palette lists: with nothing typed, what is shown now (issue 166); a search looks in the drawers too, and each
+ *  find says which one it is in. */
+export function paletteFinds<T extends Pick<SessionInfo, 'state' | 'shelf'>>(sessions: T[], typed: string): T[] {
+  return paletteOrder(typed.trim() ? sessions : sessions.filter((s) => !isDrawer(s.shelf)))
 }
 
 /** The palette's order: every session, the retired ones after the others, each group as given. */

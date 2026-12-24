@@ -311,9 +311,12 @@ async fn a_report_appears_under_its_row_and_is_new_until_seen() {
         .screen()
         .iter()
         .any(|l| l.contains("◆ Counted 41 boats")));
-    // Open it (only the done: the first row): seen.
+    // Open it (what is done, under the two that need him): seen.
     rig.press(&[
         crossterm::event::KeyCode::Char('d'),
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyCode::Down,
         crossterm::event::KeyCode::Enter,
     ])
     .await;

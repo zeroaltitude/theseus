@@ -334,12 +334,13 @@ impl Item {
                     json!({"when": "in 90m", "note": self.words(), "session_id": sid}),
                 )
                 .map(|_| ()),
-            Item::Task => r
-                .call(
-                    "task.start",
-                    json!({"brief": self.words(), "home": sid, "start_when": "in 90m"}),
-                )
-                .map(|_| ()),
+            // The owner's own: an agent's task is on no board (issue 165).
+            Item::Task => common::rpc::call_at_a_terminal(
+                &r.path("sock"),
+                "task.start",
+                json!({"brief": self.words(), "home": sid, "start_when": "in 90m"}),
+            )
+            .map(|_| ()),
         }
         .unwrap();
     }

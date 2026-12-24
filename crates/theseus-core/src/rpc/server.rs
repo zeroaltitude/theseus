@@ -266,6 +266,9 @@ impl Core {
         drop(tx);
         drop(resp_tx);
         drop(flush_tx);
+        for session in self.bus.opened_by(&client) {
+            self.shut(&session, &client);
+        }
         self.bus.drop_conn(&client);
         self.narrator.unwatch(&client);
         let _ = writer_task.await;

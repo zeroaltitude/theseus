@@ -11,6 +11,7 @@
 //!
 //! `cockpit/src/lib/panel.ts` mirrors it; `tests/fixtures/panel_groups.json` holds the cases both are tested on.
 
+use super::shelf::Shelf;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -275,6 +276,25 @@ impl<'a> Group<'a> {
     /// Every task of it, role by role, the newest round first.
     pub fn tasks(&self) -> impl Iterator<Item = &'a WorkView> + '_ {
         (self.roles.iter()).flat_map(|r| std::iter::once(r.newest).chain(r.earlier.iter().copied()))
+    }
+
+    /// Where the panel is listed, as one (issue 166), from where the daemon lists its tasks: with what waits for the owner
+    /// when anything in it does, with what is paused the same way, else with Agents when one of its tasks is, else in flight while it lives, and then in the
+    /// drawer of the task that ended worst. None: nothing says where its tasks are.
+    pub fn shelf(&self) -> Option<Shelf> {
+        const WORST: [Shelf; 4] = [Shelf::Failed, Shelf::Dismissed, Shelf::Dropped, Shelf::Done];
+        let has = |s: Shelf| self.tasks().any(|v| v.shelf == Some(s));
+        if !self.waits.is_empty() || has(Shelf::NeedsYou) {
+            Some(Shelf::NeedsYou)
+        } else if has(Shelf::Paused) {
+            Some(Shelf::Paused)
+        } else if has(Shelf::Agents) {
+            Some(Shelf::Agents)
+        } else if !self.folds() {
+            Some(Shelf::InFlight)
+        } else {
+            WORST.into_iter().find(|s| has(*s))
+        }
     }
 
     /// Each round in a line: the reviews' verdicts, and what a later round changed.

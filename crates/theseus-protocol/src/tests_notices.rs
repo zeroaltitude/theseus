@@ -74,6 +74,7 @@ fn root(state: WorkState, at: u64, since: u64) -> WorkView {
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }

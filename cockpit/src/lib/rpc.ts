@@ -147,12 +147,13 @@ client.onOpen(() => {
     .catch(() => usePush.setState({ narrativeOn: false }))
 })
 
-/** Watch one session's live events while mounted (model.delta, tool.*, turn.*, confirm.*). */
+/** Watch one session's live events while mounted (model.delta, tool.*, turn.*, confirm.*): the page he has it open in, so
+ *  it is with him for as long (issue 165). A list's pane only looks, and says nothing (`ops/watch.ts`). */
 export function useSessionWatch(sessionId: string | undefined) {
   const open = useConn((s) => s.status === 'open')
   useEffect(() => {
     if (!sessionId || !open) return
-    client.call('session.watch', { session_id: sessionId }).catch(() => {})
+    client.call('session.watch', { session_id: sessionId, open: true }).catch(() => {})
     return () => {
       client.call('session.unwatch', { session_id: sessionId }).catch(() => {})
     }

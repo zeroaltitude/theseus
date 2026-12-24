@@ -97,6 +97,7 @@ fn blank(v: &WorkView) -> WorkView {
         forum_url: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         attention: theseus_protocol::Attention {
             label: String::new(),

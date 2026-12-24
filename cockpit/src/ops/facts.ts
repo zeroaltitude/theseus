@@ -165,6 +165,8 @@ export function waitingFacts(r: OpsRow, now: number): WaitingFacts {
   const pending = r.task?.info?.pending_confirms ?? 0
   const why = rec === 'blocked' ? 'its record is blocked'
     : rec === 'waiting_human' ? 'its record waits on a person'
+    : rec === 'proposed' ? 'proposed: it waits for your yes'
+    : rec === 'failed' && !r.sessionId ? 'it failed'
     : pending > 0 ? `${pending} ${pending === 1 ? 'question' : 'questions'} pending, none in the list`
     : r.view?.attention.label ?? r.state ?? 'it waits for you'
   const since = r.view?.attention.since_ms || r.task?.info?.attention?.since_ms || r.activityMs

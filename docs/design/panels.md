@@ -167,7 +167,7 @@ came of it, what is left for the owner, and what it changed.
 
 **Who started it** (`started.rs`) is written as a session or a task opens, from the process behind the connection
 (`peer_proc.rs`). What was opened before that is told by what its records say, else not at all: an unknown is never called an
-agent's, so the "only mine" filter cannot hide it.
+agent's, so it is never in the drawer Agents (`now-and-drawers.md`).
 
 **Reviewed is cleared.** The one mark is `list.clear` (issue 139), the daemon's, the same in the terminal, the web UI and on
 Discord (whose Clear done now sends it too). The daemon refuses what still asks for him.

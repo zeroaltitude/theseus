@@ -204,7 +204,7 @@ impl Chat {
             ),
             call(
                 method::SESSION_WATCH,
-                json!({ "session_id": r.session_id }),
+                json!({ "session_id": r.session_id, "open": true }),
                 Purpose::Watch,
             ),
         ]

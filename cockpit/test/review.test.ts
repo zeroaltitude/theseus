@@ -2,17 +2,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PanelPart } from '@protocol'
-import { boardRows, byFamily, columnsOf, othersRow, ownersRow, rowGroups, toReview, unreviewed, type OpsRow } from '../src/ops/board.ts'
+import { boardRows, byFamily, columnsOf, othersRow, rowGroups, toReview, unreviewed, type OpsRow } from '../src/ops/board.ts'
 import { cardFacts, itemNames, startedWords } from '../src/ops/facts.ts'
 import { answerOf, queueOf } from '../src/ops/queue.ts'
 import { nextReview, reviewOf } from '../src/ops/review.ts'
 import { dismissOf, runAgainOf } from '../src/ops/sections.ts'
-import { workSetOf } from '../src/simple/ops/workset.ts'
+import { orderOf, workSetOf } from '../src/simple/ops/workset.ts'
 import { folds, standing, tasksOf } from '../src/lib/panel.ts'
+import { shelved } from './shelve.ts'
 import { HOUR, info, NOW, record, session, view } from './ops-fixtures.ts'
 
 const part = (role: string, order: number, over: Partial<PanelPart> = {}): PanelPart => ({ id: 'pnl_1', title: 'Cache design', role, order, round: 1, at_round: 1, rounds: 2, ...over })
-const set = (o: Partial<Parameters<typeof workSetOf>[0]>) => workSetOf({ views: [], tasks: [], sessions: [session('ses_home')], records: [], confirms: [], history: [], now: NOW, ...o })
+const set = (o: Partial<Parameters<typeof workSetOf>[0]>) => workSetOf(shelved({ views: [], tasks: [], sessions: [session('ses_home')], records: [], confirms: [], history: [], now: NOW, ...o }))
 const card = { outcome: 'The gulls are counted.', changed: 'changed nothing' }
 
 test('a task that failed days ago with no view on the board still waits for the owner, and Dismiss clears it', () => {
@@ -87,19 +88,23 @@ test('an ended panel is in exactly one place, whoever started it', () => {
   const end = { ended: 'every check passed in round 1' }
   const panel = (others: boolean, cleared?: number) => ['architect', 'writer'].map((role, n) => view(`exe_${role}`, 'task', 'done', {
     session_id: `ses_${role}`, panel: part(role, n, end), card, ended_at_ms: NOW - HOUR, cleared_at_ms: cleared, started: { by: others ? 'agent' : 'owner', others } }))
-  const at = (w: ReturnType<typeof set>) => [w.liveGroups.length, w.reviewGroups.length, w.restGroups.length]
+  const at = (w: ReturnType<typeof set>) => [w.liveGroups.length, w.drawers.done!.groups.length, w.drawers.agents!.groups.length]
   assert.deepEqual(at(set({ views: panel(false) })), [0, 1, 0])
+  assert.equal(set({ views: panel(false) }).reviewGroups.length, 1, 'and it is told as finished since he looked')
   const agents = set({ views: panel(true) })
   assert.deepEqual(at(agents), [0, 0, 1], 'an agent’s is not his to review, and does not vanish')
-  for (const id of ['ses_architect', 'ses_writer']) assert.equal(agents.order.filter((x) => x === id).length, 1)
-  assert.deepEqual(at(set({ views: panel(false, NOW) })), [0, 0, 0], 'reviewed: in none')
+  assert.equal(agents.reviewGroups.length, 0)
+  for (const id of ['ses_architect', 'ses_writer']) assert.equal(orderOf(agents, ['agents']).filter((x) => x === id).length, 1)
+  const reviewed = set({ views: panel(false, NOW) })
+  assert.deepEqual([...at(reviewed), reviewed.reviewGroups.length], [0, 1, 0, 0], 'reviewed: still in Done, and no longer news')
 })
 
 test('only mine keeps what an agent started when the owner paused it or it asks him', () => {
   const by = { started: { by: 'agent', name: 'claude', others: true } } as const
   const t = (id: string, state: 'waiting' | 'running' | 'failed', over = {}) => view(`exe_${id}`, 'task', state, { session_id: `ses_${id}`, ...by, ...over }, state === 'failed' ? 'needs_you' : undefined)
   const w = set({ views: [t('held', 'waiting', { paused: true }), t('runs', 'running'), t('fell', 'failed')] })
-  assert.deepEqual(w.rows.filter(ownersRow).map((r) => r.id).filter((id) => id.startsWith('ses_')).sort(), ['ses_fell', 'ses_held'])
+  assert.deepEqual([w.paused.map((r) => r.id), w.queue.map((q) => q.sessionId)], [['ses_held'], ['ses_fell']])
+  assert.deepEqual([w.flight.length, w.drawers.agents?.rows.map((r) => r.id)], [0, ['ses_runs']], 'and what it runs on its own is in Agents')
 })
 
 test('the tasks one conversation started stand together, and every row stands once', () => {

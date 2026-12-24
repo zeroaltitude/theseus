@@ -53,13 +53,21 @@ impl Core {
         TaskCard {
             asked,
             outcome: self.outcome(e, report.as_deref()),
-            left: report.as_deref().and_then(left_of),
+            left: (report.as_deref().and_then(left_of))
+                .or_else(|| self.steps_left(e).map(|l| clean(&l))),
             changed: self.changed(e, &nodes).words(),
             after_review: report.as_deref().and_then(changed_of).filter(|_| {
                 let part = crate::task_panel::part_of(&self.store, &e.session_id);
                 part.is_some_and(|p| p.round > 1 && p.check_of.is_none())
             }),
         }
+    }
+
+    /// The steps the run listed for itself and left open (issue 164), when its report says nothing of what is left.
+    fn steps_left(&self, e: &Execution) -> Option<String> {
+        use crate::task_graph::steps::{left_of, LEFT_OPEN};
+        let named = left_of(&self.store, &e.session_id);
+        (!named.is_empty()).then(|| format!("{LEFT_OPEN}: {}", named.join("; ")))
     }
 
     fn outcome(&self, e: &Execution, report: Option<&str>) -> String {

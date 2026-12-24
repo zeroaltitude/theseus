@@ -287,6 +287,25 @@ impl TaskRecord {
         self.id.get(n.saturating_sub(6)..).unwrap_or(&self.id)
     }
 
+    /// How a planned record stands, in words, given where it is listed: begun and left is not the same as not begun, nor as
+    /// held (issue 164). A claim that lapsed leaves no word of who had it, so nobody is named.
+    pub fn stands(&self, shelf: crate::work::shelf::Shelf) -> String {
+        use crate::work::shelf::Shelf;
+        match (shelf, self.state) {
+            (Shelf::Open | Shelf::Scheduled, TaskState::InProgress) if self.claim.is_none() => {
+                "started, nobody on it".into()
+            }
+            (Shelf::InFlight, _) => match &self.claim {
+                Some(c) => format!("held by session {}", c.session_short()),
+                None => "in flight".into(),
+            },
+            (Shelf::Open, _) => "not started".into(),
+            (Shelf::Paused, TaskState::Blocked) => "blocked".into(),
+            (Shelf::NeedsYou, TaskState::Proposed) => "proposed to you".into(),
+            _ => shelf.name().to_lowercase(),
+        }
+    }
+
     /// Its claim, while it holds at `now_ms`.
     pub fn claim_at(&self, now_ms: u64) -> Option<&TaskClaim> {
         self.claim.as_ref().filter(|c| c.holds_at(now_ms))
@@ -401,6 +420,10 @@ pub struct TaskListResult {
     /// The record is still in `records`, so its items keep their parent; a list of plans leaves it out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apart: Vec<String>,
+    /// Where each planned record is listed (issue 166), by its id: absent for one a run works on, whose run is listed, and
+    /// for a run's own step, which its card tells.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).

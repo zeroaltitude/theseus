@@ -36,6 +36,9 @@ struct WorkWatcher {
 #[derive(Default)]
 pub struct SessionBus {
     subs: Mutex<HashMap<String, Vec<Watcher>>>,
+    /// The connections of a person's terminal or page that have a session open (`session.watch { open }`, issue 165), by
+    /// session. Taken alone.
+    open: Mutex<HashMap<String, HashSet<String>>>,
     /// The `executions.watch` subscribers (theseus-in3). The lock order is
     /// `subs`, then `all`.
     all: Mutex<Vec<Watcher>>,
@@ -217,6 +220,39 @@ impl SessionBus {
         let v = g.entry(session.to_string()).or_default();
         v.retain(|(c, _)| c != conn);
         v.push((conn.to_string(), tx));
+    }
+
+    /// A person's terminal or page has `session` open: true when it is the first.
+    pub fn open(&self, session: &str, conn: &str) -> bool {
+        let mut o = self.open.lock().unwrap();
+        let of = o.entry(session.to_string()).or_default();
+        of.insert(conn.to_string()) && of.len() == 1
+    }
+
+    /// `conn` has `session` open no more: true when it was the last.
+    pub fn shut(&self, session: &str, conn: &str) -> bool {
+        let mut o = self.open.lock().unwrap();
+        let last = o
+            .get_mut(session)
+            .is_some_and(|of| of.remove(conn) && of.is_empty());
+        if last {
+            o.remove(session);
+        }
+        last
+    }
+
+    /// Whether a person has `session` open now.
+    pub fn opened(&self, session: &str) -> bool {
+        self.open.lock().unwrap().contains_key(session)
+    }
+
+    /// The sessions `conn` has open.
+    pub fn opened_by(&self, conn: &str) -> Vec<String> {
+        let o = self.open.lock().unwrap();
+        o.iter()
+            .filter(|(_, of)| of.contains(conn))
+            .map(|(s, _)| s.clone())
+            .collect()
     }
 
     pub fn unwatch(&self, session: &str, conn: &str) {

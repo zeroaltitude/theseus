@@ -8,6 +8,7 @@
 //! The list is read once; a keystroke filters it in memory, with no request.
 //! No I/O here: `Chat` sends the reads and acts on the [`Outcome`].
 
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{SessionInfo, SessionKind, SessionState};
 
 use super::banner::ago;
@@ -73,6 +74,13 @@ pub struct Picker {
     pub failed: Option<String>,
 }
 
+impl Item {
+    /// The drawer it is in, when it is not shown now.
+    fn drawer(&self) -> Option<Shelf> {
+        self.info.shelf.filter(|s| !s.is_now())
+    }
+}
+
 /// A conversation worth picking: a person's, with a turn, not retired.
 fn pickable(s: &SessionInfo) -> bool {
     s.kind == SessionKind::Conversation && s.turns > 0 && s.state != Some(SessionState::Retired)
@@ -108,7 +116,9 @@ impl Picker {
     }
 
     /// The conversations the query matches, in the list's order: every word
-    /// of the query is somewhere in its text.
+    /// of the query is somewhere in its text. With nothing typed, those that
+    /// are shown now (issue 166); a search looks in the drawers too, and each
+    /// find says which it is in.
     pub fn visible(&self) -> Vec<&Item> {
         let words: Vec<String> = self
             .query
@@ -118,10 +128,20 @@ impl Picker {
         self.list()
             .map(|l| {
                 l.iter()
+                    .filter(|i| !words.is_empty() || i.drawer().is_none())
                     .filter(|i| words.iter().all(|w| i.hay.contains(w.as_str())))
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// How many a search would find and the list leaves out.
+    fn put_away(&self) -> usize {
+        let away = |l: &Vec<Item>| l.iter().filter(|i| i.drawer().is_some()).count();
+        match self.query.trim().is_empty() {
+            true => self.list().map_or(0, away),
+            false => 0,
+        }
     }
 
     pub fn key(&mut self, a: Action) -> Outcome {
@@ -229,7 +249,9 @@ fn row(i: &Item, chosen: bool, now_ms: u64, width: usize, wide: bool) -> Line {
         s.started_on
             .as_deref()
             .map_or(String::new(), |w| format!(" · {w}")),
-    );
+    ) + &i
+        .drawer()
+        .map_or(String::new(), |d| format!(" · in {}", d.name()));
     let mut title = s
         .title
         .clone()
@@ -331,6 +353,13 @@ pub fn dock(chat: &Chat, p: &Picker, ctx: &DockCtx) -> Dock {
         if let Some(text) = shown {
             rows.push(one(Sty::Dim, format!("    “{}”", text.trim())));
         }
+    }
+    if let n @ 1.. = p.put_away() {
+        let what = "quiet, ended or only an agent's";
+        rows.push(one(
+            Sty::Dim,
+            format!("  {n} more ({what}): type to search them"),
+        ));
     }
     rows.push(super::dock::status_line(chat, width));
     Dock {
