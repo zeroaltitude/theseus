@@ -58,13 +58,10 @@ pub fn whose<'a>(
             .take(64)
             .any(filed_by_loop)
     };
-    // One he took over is his to do, whoever wrote it.
+    // One he took over is his to do, whoever wrote it, and what asks him something is his to answer.
     let nobodys = t.owner == AGENT
-        && (filed()
-            || (t.origin.by_model
-                && !planned_of(t, get)
-                && agents(&t.origin.session)
-                && !waits(t, agents)));
+        && !waits(t, agents)
+        && (filed() || (t.origin.by_model && !planned_of(t, get) && agents(&t.origin.session)));
     match nobodys {
         true => Whose::Agents,
         false => Whose::His,

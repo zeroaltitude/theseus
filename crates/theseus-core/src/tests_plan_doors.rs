@@ -236,10 +236,13 @@ async fn one_press_is_one_task() {
 
 /// He writes it, at his own terminal.
 async fn says(r: &Rig, session: &str, words: &str) {
+    says_as(r, session, words, crate::peer_proc::Behind::Owner).await;
+}
+
+async fn says_as(r: &Rig, session: &str, words: &str, who: crate::peer_proc::Behind) {
     let p = json!({"session_id": session, "input": words});
-    let at_desk =
-        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
-    crate::tests_m3::rpc_as(&r.core, at_desk, method::TURN_SUBMIT, p)
+    let from = crate::tests_m3::surface("sock#1", Surface::Cli).behind(who);
+    crate::tests_m3::rpc_as(&r.core, from, method::TURN_SUBMIT, p)
         .await
         .unwrap();
 }
@@ -405,16 +408,24 @@ async fn an_agents_own_checklist_is_quiet_while_no_list_of_his_shows_it() {
     r.core.store.append(&[by]).unwrap();
     r.core.store.put_session(&s, &rec).unwrap();
     r.calls(&[noted("Lead"), noted("Line")]);
-    turn(&r.core, &s, "count the boats").await;
+    let claude = || crate::peer_proc::Behind::Agent("claude".into());
+    let done = |t: &'static str| {
+        let tasks = r.tasks();
+        let state = tasks.iter().find(|x| x.title == t).map(|x| x.state);
+        state == Some(TaskState::Done)
+    };
+    says_as(&r, &s, "count the boats", claude()).await;
+    until("both are noted", || r.tasks().len() == 2).await;
     assert!(inbox(&r.core).is_empty());
     r.calls(&[close(&r, "Lead", "done")]);
-    turn(&r.core, &s, "a wake").await;
-    assert_eq!(r.by_title("Lead").state, TaskState::Done);
+    says_as(&r, &s, "the lead is out", claude()).await;
+    until("the first is done", || done("Lead")).await;
     assert!(news(&r).is_empty() && messages(&r).is_empty());
     r.core.bus.open(&s, "his page");
     assert_eq!(inbox(&r.core), ["Line"]);
     r.calls(&[close(&r, "Line", "done")]);
-    turn(&r.core, &s, "a wake").await;
+    says_as(&r, &s, "and the line", claude()).await;
+    until("the second is done", || done("Line")).await;
     assert_eq!(news(&r), ["“Line” is done."]);
 }
 
