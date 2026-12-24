@@ -480,11 +480,11 @@ impl Core {
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D7,
-                        outcome: crate::rule_notice::Outcome::Stopped,
                         limit_usd: theseus_kernel::micros_to_usd(limit),
-                        figure_usd: theseus_kernel::micros_to_usd(spent.saturating_add(need)),
+                        spent_usd: theseus_kernel::micros_to_usd(spent),
+                        next_usd: theseus_kernel::micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
-                        detail: "The dream's guidance stops for the day.",
+                        ..crate::rule_notice::Notice::default()
                     },
                 );
                 out.stopped = Some(format!(

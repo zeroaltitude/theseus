@@ -62,19 +62,18 @@ pub(crate) fn words(rt: &ToolRuntime, session: &str, g: &Gated) -> Option<String
         return None;
     }
     let why = rt.policy.told_address(&g.plan)?;
-    Some(note(
+    let said = note(
         Kind::Fyi,
-        "Theseus is fetching an address on this machine or your network",
-        &format!(
-            "conversation `{}` asked for it, and you were not asked",
-            crate::task::short(session)
-        ),
-        &format!(
-            "{why}. A fetch only reads, so Theseus will have nothing to undo, but a service there \
-             that acts on a request may act on this one. A link-local address, such as a cloud's \
-             metadata service, still asks. To be asked first, set \
-             `[policy.tools] \"http.fetch\" = \"approve\"`."
-        ),
+        "Theseus is reading an address on this machine or your network",
+        &format!("{why}. You were not asked, since it only reads; but a service there may do something when it is read."),
+        "If you would rather be asked first, say so.",
+    );
+    Some(crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("conversation {}", crate::task::short(session)),
+            "`[policy.tools] \"http.fetch\" = \"approve\"`",
+        ],
     ))
 }
 

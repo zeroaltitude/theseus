@@ -303,16 +303,16 @@ impl Core {
     }
 
     /// The owner is told (theseus-3i6d1, D12).
-    fn told_audit_stopped(&self, id: &str, limit: Micros, figure: Micros) {
+    fn told_audit_stopped(&self, id: &str, limit: Micros, spent: Micros, need: Micros) {
         self.outbox.notify_rule(
             None,
             crate::rule_notice::Notice {
                 rule: crate::rule_notice::Rule::D12,
-                outcome: crate::rule_notice::Outcome::Stopped,
                 limit_usd: micros_to_usd(limit),
-                figure_usd: micros_to_usd(figure),
+                spent_usd: micros_to_usd(spent),
+                next_usd: micros_to_usd(need),
                 scope: id,
-                detail: "The audit stops before the request that would pass its limit.",
+                ..crate::rule_notice::Notice::default()
             },
         );
     }
@@ -374,7 +374,9 @@ impl Core {
                 request.max_tokens,
             );
             if spent.saturating_add(need) > limit {
-                self.told_audit_stopped(&id, limit, spent.saturating_add(need));
+                // A model with no price reserves everything there is: no figure to tell.
+                let could = Some(need).filter(|n| *n != u64::MAX).unwrap_or(0);
+                self.told_audit_stopped(&id, limit, spent, could);
                 r.stopped = Some(limit_words(need, limit, spent));
                 break;
             }

@@ -207,9 +207,9 @@ async fn a_run_use_is_one_step_with_no_card_and_no_code() {
         VAR,
         short.as_str(),
         "ready for one run of",
-        "nothing was written to the settings",
-        "by name only",
-        "reads the vault again",
+        "It ends with that run, or with this turn if it does not run.",
+        "Nothing was written to the settings",
+        "take it out of what Theseus's vault account can see",
     ] {
         assert!(told[0].contains(part), "{part} in {}", told[0]);
     }

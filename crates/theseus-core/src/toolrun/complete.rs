@@ -25,6 +25,7 @@ impl ToolRuntime {
         if !self.pursue && input["pursue"] == true {
             return Err(crate::pursuit::OFF.into());
         }
+        self.one_call_fits(tc, input)?;
         crate::task::create_call(
             tc,
             input,
@@ -32,6 +33,31 @@ impl ToolRuntime {
             (&self.profiles, (&self.routines, &self.projects)),
             &self.forecasts,
         )
+    }
+
+    /// A task whose budget could not pay for one call of its model is not opened (issue 163, `one_call`).
+    fn one_call_fits(
+        &self,
+        tc: &TurnCtx<'_>,
+        input: &serde_json::Value,
+    ) -> std::result::Result<(), String> {
+        // A plan item has no session, and spends nothing.
+        let (Some(core), Some(_)) = (self.jobs.core(), input["brief"].as_str()) else {
+            return Ok(());
+        };
+        let Ok(Some(parent)) = tc.kernel.execution(tc.execution_id) else {
+            return Ok(());
+        };
+        let limit = match input["budget_usd"].as_f64() {
+            Some(b) => theseus_kernel::usd_to_micros(b),
+            None => crate::task::default_carve(tc.kernel, &parent),
+        };
+        let costs = crate::one_call::costs(&core.cfg, &core.catalog);
+        let profile = input["profile"].as_str();
+        match crate::one_call::refused(tc.kernel, &parent, &costs, profile, limit) {
+            Some(why) => Err(format!("Not started: {why}. Nothing was opened.")),
+            None => Ok(()),
+        }
     }
 
     /// What follows a harness tool's changes to the task graph, once its frame is written and its locks let

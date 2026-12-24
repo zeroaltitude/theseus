@@ -279,6 +279,7 @@ impl Core {
             google: self.digest_google(since),
             promises: self.digest_promises(since, since_ms, !named.is_empty()),
             flagged: self.digest_flagged(since, since_ms, !named.is_empty()),
+            told: self.digest_told(!named.is_empty()),
             look: None,
         };
         Ok((res, sources))

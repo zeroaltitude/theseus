@@ -65,7 +65,7 @@ pub(super) struct Intent {
     /// The channel a thread is made in; the guild a channel is made in.
     pub parent: u64,
     /// What the place carries whatever else it takes: a thread's name holds
-    /// `<short> · `; a channel's topic ends with `…<short>`.
+    /// ` · <short>`; a channel's topic ends with `…<short>`.
     pub marker: String,
     /// A channel's name as it is made (a thread's changes only at its end).
     pub name: String,
@@ -74,7 +74,7 @@ pub(super) struct Intent {
 
 /// What a task's thread carries in its name, whatever mark it later takes.
 pub(super) fn thread_marker(task: &str) -> String {
-    format!("{} · ", short(task))
+    format!(" · {}", short(task))
 }
 
 /// What a task's channel carries at the end of its topic (`task_channels::topic`).
@@ -359,7 +359,7 @@ mod tests {
     fn a_marker_is_the_tasks_short_id_where_a_thread_and_a_channel_carry_it() {
         use super::super::{task_name, Mark};
         let id = "exe_01J0aaaaaaaaaaaaaaaaaaaaab12cd";
-        assert_eq!(thread_marker(id), "ab12cd · ");
+        assert_eq!(thread_marker(id), " · ab12cd");
         assert_eq!(channel_marker(id), "…ab12cd");
         // The names a thread has, whatever mark it takes, and the topic a channel has.
         for name in [
@@ -370,7 +370,7 @@ mod tests {
         }
         let topic = crate::runtime::task_channels::topic(id, "Tide check");
         assert!(topic.ends_with(&channel_marker(id)), "{topic}");
-        assert!(!"cd34ef · Tide check".contains(&thread_marker(id)));
+        assert!(!"Tide check · cd34ef".contains(&thread_marker(id)));
     }
 
     #[test]
@@ -544,7 +544,7 @@ mod tests {
         killed_making_the_thread(&r, HoldAt::BeforeApply).await;
         let theirs =
             r.fake
-                .member_thread(LAB, BEN, &format!("{}Chart the reef", thread_marker(TASK)));
+                .member_thread(LAB, BEN, &format!("Chart the reef{}", thread_marker(TASK)));
         let s = restarted(&r);
         let (made, _) = s.thread_once(LAB, TASK, &a_thread_name()).await.unwrap();
         assert_ne!(made, theirs, "the bot's own thread");

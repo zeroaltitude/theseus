@@ -156,7 +156,9 @@ fn a_run_that_changes_the_config_is_told_once_and_its_row_says_so() {
     let note = &kept.told[0];
     // Issue 100: an FYI (it asks nothing and stops nothing), so it goes to the announcement place.
     assert!(
-        note.starts_with("ℹ️ FYI · A self run reached outside its tree\n"),
+        note.starts_with(
+            "ℹ️ FYI · Theseus, working on itself, touched something outside its own copy\n"
+        ),
         "{note}"
     );
     assert!(note.contains("the self gate of self/t"), "{note}");
@@ -575,7 +577,7 @@ fn through_the_core_the_owner_is_told_in_his_dm_and_the_row_is_written() {
         .filter(|b| {
             b["text"]
                 .as_str()
-                .is_some_and(|t| t.contains("A self run reached"))
+                .is_some_and(|t| t.contains("touched something outside its own copy"))
         })
         .collect();
     assert_eq!(told.len(), 1, "{told:?}");
@@ -700,9 +702,9 @@ fn a_bare_run_through_the_boards_launcher_is_watched_end_to_end() {
         .into_iter()
         .filter(|a| crate::outbox::kind_of(a) == "notice")
         .filter(|a| {
-            crate::outbox::body_of(a)["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("A self run reached") && t.contains("self/t"))
+            crate::outbox::body_of(a)["text"].as_str().is_some_and(|t| {
+                t.contains("touched something outside its own copy") && t.contains("self/t")
+            })
         })
         .count();
     assert_eq!(told, 1);

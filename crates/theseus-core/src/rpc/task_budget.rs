@@ -22,7 +22,7 @@ use super::Core;
 use crate::approval::Answerer;
 
 /// The most a budget may be set to from a page: past it a typed figure is a slip.
-const MOST_USD: f64 = 10_000.0;
+pub(super) const MOST_USD: f64 = 10_000.0;
 
 impl Core {
     pub(super) fn rpc_task_budget(

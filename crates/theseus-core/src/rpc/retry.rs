@@ -86,7 +86,11 @@ impl Core {
         conn: Conn<'_>,
     ) -> Result<TaskRetryResult, RpcFailure> {
         let who = conn.answerer(None, p.discord.clone());
-        self.retry_failed(&p.execution_id, p.note.as_deref(), &who)
+        let more = p
+            .limit_usd
+            .map(|usd| self.money_given(usd, &who))
+            .transpose();
+        more.and_then(|more| self.retry_failed_with(&p.execution_id, p.note.as_deref(), more, &who))
             .map_err(failure)
     }
 
@@ -148,12 +152,48 @@ impl Core {
         }
     }
 
+    /// A budget the owner gives a retry: his own money, so his alone in person to give, as `task.budget`'s is.
+    fn money_given(&self, usd: f64, who: &Answerer) -> anyhow::Result<theseus_kernel::Micros> {
+        let why = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a task's budget is the owner's own money",
+            "a task's budget is given",
+        );
+        if let Err(why) = why {
+            return Err(Refusal {
+                who: who.who(),
+                via: who.via(),
+                why,
+            }
+            .into());
+        }
+        anyhow::ensure!(
+            usd.is_finite() && (0.01..=super::task_budget::MOST_USD).contains(&usd),
+            "a task's budget is from $0.01 to ${:.0}",
+            super::task_budget::MOST_USD
+        );
+        Ok(theseus_kernel::usd_to_micros(usd))
+    }
+
     /// The owner tries the failed task `failed_id` again, as a new task
     /// linked to it (see the module's note).
     pub fn retry_failed(
         &self,
         failed_id: &str,
         note: Option<&str>,
+        who: &Answerer,
+    ) -> anyhow::Result<TaskRetryResult> {
+        self.retry_failed_with(failed_id, note, None, who)
+    }
+
+    /// [`retry_failed`](Self::retry_failed) with the budget the owner gives it.
+    fn retry_failed_with(
+        &self,
+        failed_id: &str,
+        note: Option<&str>,
+        more: Option<theseus_kernel::Micros>,
         who: &Answerer,
     ) -> anyhow::Result<TaskRetryResult> {
         let what = format!("Retrying the failed task {failed_id}");
@@ -173,11 +213,11 @@ impl Core {
         let copy = self.copy_of(&failed)?;
         let correlation_id = crate::new_id("act");
         let target = copy.task_of.target.clone();
-        let opened = self
-            .kernel
-            .open_retry(failed_id, &correlation_id, |failed, task| {
-                copy.records(self, &correlation_id, failed, task, (note, by))
-            })?;
+        let opened =
+            self.kernel
+                .open_retry_with(failed_id, &correlation_id, more, |failed, task| {
+                    copy.records(self, &correlation_id, failed, task, (note, by))
+                })?;
         let (task, failed) = (&opened.task, &opened.failed);
         if let Some(t) = &target {
             self.outbox.task_bound(&task.session_id, t);
@@ -368,6 +408,10 @@ impl Copy {
         }
         if let Some(t) = &task_of.target {
             records.push(core.outbox.task_record(&task.session_id, t)?);
+        }
+        // One that told nobody tells nobody again, and is told of again if it fails (issue 163).
+        if crate::task::is_board_only(&core.store, &failed.session_id) {
+            records.push(crate::task::board_only_record(&task.session_id)?);
         }
         records.extend(self.graph_record(task)?);
         records.push(fact::row(

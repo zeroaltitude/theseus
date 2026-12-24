@@ -99,10 +99,11 @@ impl crate::Core {
 
 /// The lapse's post (theseus-x8b9k).
 pub(crate) fn lapse_text(account: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         "Sign in to Google again",
-        &format!("Google's refresh for {account} was refused: access lapsed"),
-        "Run `theseus google auth`.",
-    )
+        &format!("Google no longer lets Theseus in as {account}, so your calendar, mail and files are out of its reach."),
+        "Ask Theseus to connect Google, and press the button it sends.",
+    );
+    crate::owner_note::detailed(&said, &["`theseus google auth`"])
 }

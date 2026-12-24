@@ -140,15 +140,14 @@ async fn a_conversation_is_told_once_a_band_and_again_once_its_spend_has_aged_ou
     let notices = r.notices();
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert!(
-        notices[0].starts_with("This conversation has spent $")
-            && notices[0]
-                .contains(" in the last 7 days, past its $0.50 limit for 7 days, and goes on"),
+        notices[0].starts_with("💵 This conversation has spent $")
+            && notices[0].contains(" in the last 7 days, past its $0.50 limit, and goes on"),
         "{}",
         notices[0]
     );
     assert!(
-        notices[1].contains("past 2 times its $0.50 limit for 7 days")
-            && notices[1].contains("`[kernel] spend_window_hours`"),
+        notices[1].contains(" in the last 7 days, 2 times its $0.50 limit, and goes on")
+            && notices[1].contains("`spend_window_hours`"),
         "{}",
         notices[1]
     );
@@ -172,7 +171,7 @@ async fn a_conversation_is_told_once_a_band_and_again_once_its_spend_has_aged_ou
     let notices = r.notices();
     assert_eq!(notices.len(), 3, "past it again: told again; {notices:?}");
     assert!(
-        notices[2].contains("past its $0.50 limit for 7 days"),
+        notices[2].contains(" in the last 7 days, past its $0.50 limit, and goes on"),
         "{}",
         notices[2]
     );
@@ -199,7 +198,7 @@ async fn with_no_window_a_session_is_told_on_its_whole_spend_as_before() {
     let notices = r.notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
-        notices[0].starts_with("This session has spent $")
+        notices[0].starts_with("💵 This conversation has spent $")
             && notices[0].contains(", past its $0.50 limit, and goes on")
             && !notices[0].contains("in the last"),
         "{}",

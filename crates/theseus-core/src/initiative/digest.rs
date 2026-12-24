@@ -65,7 +65,7 @@ pub(crate) fn posted_text(digest: &str) -> String {
     crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         "What happened since your last digest",
-        "the scheduled digest ([discord] digest_at)",
+        "The digest you asked for at this time.",
         digest,
     )
 }

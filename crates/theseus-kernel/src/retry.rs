@@ -200,6 +200,17 @@ impl Kernel {
         correlation_id: &str,
         extra: impl FnOnce(&Execution, &Execution) -> Result<Vec<NewRecord>>,
     ) -> Result<RetryOpen> {
+        self.open_retry_with(failed_id, correlation_id, None, extra)
+    }
+
+    /// [`open_retry`](Self::open_retry) with the budget the owner gives the new task in place of the failed one's (issue 163).
+    pub fn open_retry_with(
+        &self,
+        failed_id: &str,
+        correlation_id: &str,
+        given: Option<Micros>,
+        extra: impl FnOnce(&Execution, &Execution) -> Result<Vec<NewRecord>>,
+    ) -> Result<RetryOpen> {
         self.require_accepting()?;
         let (task_id, session_id) = task_ids(correlation_id);
         let parent_id = self
@@ -238,10 +249,10 @@ impl Kernel {
         if let Some(e) = self.depth_refusal(&parent)? {
             return Err(e.into());
         }
-        // Never more than the failed one had, and no more than the parent has
+        // Never more than the failed one had, unless the owner gives it more, and no more than the parent has
         // left; under a limit that notifies, what the failed one had (issue
         // 90: its budget may have been past the parent's limit).
-        let want = failed.budget.limit_micros;
+        let want = given.unwrap_or(failed.budget.limit_micros);
         let limit = match self.overdraws(&parent) {
             true => want,
             false => want.min(available_before),

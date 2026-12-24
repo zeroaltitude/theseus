@@ -455,7 +455,7 @@ pub(crate) fn notice_text(v: &ProbeVerdict, title: &str, text: &str) -> String {
     note(
         kind,
         &format!("{what}: {title}"),
-        "a watch set for you, checked on its own",
+        "You asked Theseus to watch for this.",
         text,
     )
 }

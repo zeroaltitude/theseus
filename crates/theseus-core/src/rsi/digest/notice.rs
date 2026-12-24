@@ -217,6 +217,29 @@ fn set_aside(r: &LedgerRow) -> String {
     )
 }
 
+/// How often the loop was stopped in the night; nothing for never.
+fn stopped_words(halts: usize) -> String {
+    match halts {
+        0 => String::new(),
+        n => format!(
+            ", and was stopped {}",
+            crate::narrative::count(n as u64, "time", "times")
+        ),
+    }
+}
+
+/// A tool of Theseus's own that joined as Rust.
+fn made_in_rust(d: &Value) -> String {
+    let why = d["why"].as_str().filter(|w| !w.is_empty());
+    format!(
+        "• rust {}: {}\n  joined {}\n  undo: {}",
+        s(d, "branch"),
+        sentence(why.unwrap_or(s(d, "branch"))),
+        short(s(d, "merge")),
+        s(d, "undo")
+    )
+}
+
 /// The notice, from the night's rows (oldest first) and what is waiting; none
 /// when there is nothing to say.
 pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
@@ -227,21 +250,7 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
         .partition(|r| n.mint_items.contains(s(&r.data, "item")));
     let fixed_lines: Vec<String> = fixes.iter().map(|r| fixed(r, rows)).collect();
     let mut made_lines: Vec<String> = of("self.mint.deployed").map(made).collect();
-    made_lines.extend(rust.iter().map(|r| {
-        let d = &r.data;
-        format!(
-            "• rust {}: {}\n  joined {}\n  undo: {}",
-            s(d, "branch"),
-            sentence(
-                d["why"]
-                    .as_str()
-                    .filter(|w| !w.is_empty())
-                    .unwrap_or(s(d, "branch"))
-            ),
-            short(s(d, "merge")),
-            s(d, "undo")
-        )
-    }));
+    made_lines.extend(rust.iter().map(|r| made_in_rust(&r.data)));
     let retired_lines: Vec<String> = of("self.mint.retired").map(retired).collect();
     let aside_lines: Vec<String> = of("self.pipeline.cleared")
         .filter(|r| s(&r.data, "reason") == crate::rsi::pipeline::REASON_SET_ASIDE)
@@ -273,14 +282,15 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
     let halts = of("self.halted").count();
     let window = match last {
         0 => String::new(),
-        _ => format!("{}–{} · ", clock(first), clock(last)),
+        _ => format!(", {} to {}", clock(first), clock(last)),
     };
     let trigger = format!(
-        "the night of {} {} ({window}${:.2} of ${:.0} · {halts} halts)",
+        "The night of {} {}{window}. It spent ${:.2} of the ${:.0} a day it may{}.",
         months[(l.month.clamp(1, 12) - 1) as usize],
         l.day,
         n.spent_usd,
-        n.day_usd
+        n.day_usd,
+        stopped_words(halts)
     );
     let sections = [
         ("Fixed", fixed_lines),
@@ -300,7 +310,10 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
     } else {
         crate::owner_note::Kind::Action
     };
-    let title = format!("Self-improvement last night: {}", counts.join(", "));
+    let title = format!(
+        "What Theseus did to itself last night: {}",
+        counts.join(", ")
+    );
     let mut out = crate::owner_note::head(kind, &title, &trigger) + "\n";
     for (title, lines) in sections {
         if !lines.is_empty() {

@@ -387,8 +387,8 @@ impl Core {
         self.tell(
             p,
             format!(
-                "Theseus went back to the settings it had before the change ({}): {why}. It is \
-                 running on the old settings, and will not try the change again by itself.{windows}",
+                "↩️ Your settings change did not hold, so Theseus is back on the settings from before it: {why}. It will not \
+                 try again by itself.{windows}\n-# Details: {}",
                 p.paths.join(", ")
             ),
         );

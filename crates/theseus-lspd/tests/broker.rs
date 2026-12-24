@@ -11,7 +11,7 @@ use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
 use theseus_lsp::client::Server;
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
 use theseus_lsp::{framing, jsonrpc, Client, Freshness, Options};
-use theseus_lspd::config::Config;
+use theseus_lspd::config::{Config, Ready};
 use tokio::io::BufReader;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
@@ -128,11 +128,23 @@ impl Rig {
         rest: &str,
         grace: u64,
         first: Server,
+        next: impl FnMut() -> Server + Send + 'static,
+    ) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        Self::resting_as(rest, first, next, |c| {
+            c.stop_grace = Duration::from_secs(grace)
+        })
+    }
+
+    /// [`Rig::resting_with`], its times as `set` says.
+    fn resting_as(
+        rest: &str,
+        first: Server,
         mut next: impl FnMut() -> Server + Send + 'static,
+        set: impl FnOnce(&mut Config),
     ) -> (Self, PathBuf, Arc<AtomicUsize>) {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = config(dir.path(), &format!("[rest]\n{rest}"));
-        cfg.stop_grace = Duration::from_secs(grace);
+        set(&mut cfg);
         let free = dir.path().join("meminfo");
         cfg.rest.as_mut().unwrap().meminfo = free.clone();
         available(&free, 1000);
@@ -1085,6 +1097,52 @@ async fn a_question_during_the_change_is_answered() {
         "{answers:?}"
     );
     assert_eq!(refused.await.unwrap()["error"]["code"], BUSY);
+}
+
+/// A new server that does not get through its project gets no question it would answer from half of it: what waited is told so,
+/// once, and the status is answered all the while.
+#[tokio::test]
+async fn a_new_server_that_never_gets_ready_answers_nothing_from_half_a_project() {
+    let loads = |ms| FakeConfig {
+        diagnostics: Diagnostics::PullAndCheck,
+        load_ms: ms,
+        ..FakeConfig::default()
+    };
+    let (r, _, started) = Rig::resting_as(
+        "idle_secs = 1\n",
+        pipes(loads(1)),
+        move || pipes(loads(600_000)),
+        |c| {
+            c.start_timeout = Duration::from_secs(1);
+            c.ready = Ready::Status;
+        },
+    );
+    let f = r.write("a.fake", "def total\nuse total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    // The one that waited, the same asked again as it says, and a new client's: none goes to the server.
+    for (id, anew) in [(10, false), (11, false), (12, true)] {
+        if anew {
+            drop(raw);
+            raw = r.attached_once_free().await;
+        }
+        let hover =
+            json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+        raw.send(jsonrpc::request(id, "textDocument/hover", hover))
+            .await;
+        let answer = loop {
+            let v = raw.next().await.expect("the client is kept");
+            if v["id"] == id {
+                break v;
+            }
+        };
+        let e = &answer["error"];
+        assert_eq!(e["code"], jsonrpc::code::REQUEST_FAILED, "{answer}");
+        let why = e["message"].as_str().unwrap();
+        assert!(why.contains("has not read the project after 5 s"), "{why}");
+    }
+    assert!(!r.status().await.ready);
 }
 
 /// A broker told to stop while its old server has its grace leaves no server behind: that one is killed.

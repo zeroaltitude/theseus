@@ -266,10 +266,18 @@ pub async fn run(
 /// The owner's one note for this item and host in this span.
 fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber) {
     let short = crate::narrative::short(tc.session_id);
-    let body = format!(
-        "In conversation {short}, Theseus sent the vault item \"{}\" (field \"{}\", in the vault \
-         \"{}\") as {} in a {} to {}{}.",
-        checked.item,
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Fyi,
+        &format!(
+            "Theseus sent \"{}\" from your vault to {}",
+            checked.item,
+            c.host()
+        ),
+        "It went in one request, and nothing was written to the settings.",
+        "To stop it being used at all, take it out of what Theseus's vault account can see.",
+    );
+    let how = format!(
+        "field \"{}\" in the vault \"{}\", as {} in a {} to {}{}",
         checked.field,
         checked.vault,
         c.input.key.place.said(),
@@ -277,15 +285,7 @@ fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber
         c.host(),
         c.path()
     );
-    let note = crate::owner_note::note(
-        crate::owner_note::Kind::Fyi,
-        "A key from the vault, sent in a request",
-        &mask.scrub(&body).0,
-        "Nothing was written to the settings. Theseus remembers which items it has used this way, \
-         by name only, and reads them again at each start so that it keeps masking their current \
-         values (a value an item held before it was changed in the vault is not known to it); the \
-         next use reads the vault again. To stop it being used at all, take the item out of \
-         what Theseus's vault account can see.",
-    );
+    let note = crate::owner_note::detailed(&said, &[&how, &format!("conversation {short}")]);
+    let note = mask.scrub(&note).0;
     crate::config_change::hold::tell_owner(tc, &note, REQUEST);
 }

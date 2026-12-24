@@ -597,7 +597,11 @@ async fn a_task_waiter_is_not_failed_at_the_window_and_is_told_once() {
     assert_eq!(adm.load(), (1, 1), "the waiter is still queued");
     let notes = notes.lock().unwrap();
     assert_eq!(notes.len(), 1, "one notice an episode: {notes:?}");
-    assert!(notes[0].contains("task turn"), "{}", notes[0]);
+    assert!(
+        notes[0].starts_with("⏳ A task is waiting its turn"),
+        "{}",
+        notes[0]
+    );
     assert!(notes[0].contains("exe_held for 601 s"), "{}", notes[0]);
     drop(notes);
     waiter.abort();

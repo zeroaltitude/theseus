@@ -120,12 +120,17 @@ impl Core {
             ),
             _ => "Theseus will remind you once an hour from here.".to_string(),
         };
-        format!(
-            "⏳ A change Theseus is building for itself (\u{201c}{title}\u{201d}) is waiting on you: it \
-             wants to {what}. It has waited {}. It is held, not cancelled: it runs or is declined \
-             when you answer (`theseus answer {}`). {pace}",
+        let said = format!(
+            "⏳ *{title}*, a change Theseus is building for itself, waits for you: it wants to {what}. It has waited {}, and \
+             goes on when you answer its card. {pace}",
             crate::rpc::waited_words(waited_ms),
-            crate::task::short(&a.correlation_id),
+        );
+        crate::owner_note::detailed(
+            &said,
+            &[&format!(
+                "`theseus answer {}`",
+                crate::task::short(&a.correlation_id)
+            )],
         )
     }
 

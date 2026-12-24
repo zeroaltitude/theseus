@@ -59,7 +59,7 @@ async fn the_modals_text_becomes_the_soul_and_the_persona_goes_live() {
         .unwrap();
     assert!(
         card.content
-            .starts_with("✋ Action · New persona: Pilot\nyou added it from the CLI"),
+            .starts_with("✋ Action · Pilot is new and waits for you to say who it is\nYou added it from the CLI"),
         "{}",
         card.content
     );

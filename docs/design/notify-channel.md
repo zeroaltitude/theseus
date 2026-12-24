@@ -13,6 +13,29 @@ sometimes things come in that are relevant to the conversation, so as much as po
   both async and urgent goes to the DM.
 - With no announcement place bound, everything goes to the DM, as it always did.
 
+## What a note says (issue 163)
+
+The owner pasted seven notices and asked "Can you explain these?" A notice that needs explaining has failed at its one job. The
+shape is one module's, `crates/theseus-core/src/owner_note.rs`, and every producer uses it:
+
+1. **What happened**, on the first line, by the thing's own name: "Chart the reef stopped before it started".
+2. **What it means and what he can do**, if anything. Money that was never spent is said as what a call could have cost
+   (`could_cost`), never as a sum "against a limit".
+3. **What only a reader of the settings or the log wants**, last and small, on one line (`detailed`): the rule's number, the
+   setting, an id, a command that names one.
+
+`owner_note::jargon` finds a rule's number, a setting or an id in the wrong place, and `tests_notice_book` asks it of every
+notice there is; `THESEUS_NOTICE_BOOK=<file>` has that test write them all out.
+
+**One event, one notice.** A task that hits its limit is told by its report, a failed turn by its own notice, and rule A4 speaks
+only where neither reaches him. A background job that stops for the day says so itself, once, and its rule does not as well
+(`sweep_notice`). A routine whose month is spent says it where it reports, or its rule does. A task started to tell nobody
+(`--report-to board`) says nothing at its start and its end, and is told of if it fails (`task::failed_unheard`).
+
+**A failed task's report has two buttons**: Try again (with more money, where its budget is what stopped it: `one_call::more_for`)
+and Let it go. A budget too small for one call of the model is refused where it is typed (`one_call`), with the least that would
+do. How many of each kind reached him in the last day is a line of the digest (`rpc/digest_told.rs`).
+
 ## Which place gets them (issue 122)
 
 One place gets the announcements, chosen in this order (`Shared::announcement_place`,

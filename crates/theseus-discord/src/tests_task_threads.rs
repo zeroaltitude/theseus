@@ -343,13 +343,13 @@ fn a_threads_name_is_the_mark_the_short_id_and_the_title_within_a_hundred() {
     let id = "exe_01J00000000000000000a1b2c3";
     assert_eq!(
         task_name(Mark::Running, id, "Fix the flaky   lifecycle test"),
-        "⚙️ a1b2c3 · Fix the flaky lifecycle test"
+        "⚙️ Fix the flaky lifecycle test · a1b2c3"
     );
-    assert!(task_name(Mark::Done, id, "x").starts_with("✅ a1b2c3 · "));
-    assert!(task_name(Mark::Failed, id, "x").starts_with("❌ a1b2c3 · "));
+    assert!(task_name(Mark::Done, id, "x").eq("✅ x · a1b2c3"));
+    assert!(task_name(Mark::Failed, id, "x").eq("❌ x · a1b2c3"));
     let long = task_name(Mark::Running, id, &"y".repeat(300));
     assert_eq!(long.chars().count(), 100, "{long}");
-    assert_eq!(task_name(Mark::Running, id, "  "), "⚙️ a1b2c3 · task");
+    assert_eq!(task_name(Mark::Running, id, "  "), "⚙️ task · a1b2c3");
 }
 
 #[tokio::test]
@@ -409,7 +409,7 @@ async fn a_task_in_a_guild_channel_gets_a_thread_where_its_stream_lands_and_one_
     .await;
     until(&r, "the task's report in the channel", || {
         r.posted(LAB).iter().any(|m| {
-            m.content.contains("finished") && m.content.contains("Reef charted, all of it.")
+            m.content.contains("is done") && m.content.contains("Reef charted, all of it.")
         })
     })
     .await;
@@ -418,7 +418,7 @@ async fn a_task_in_a_guild_channel_gets_a_thread_where_its_stream_lands_and_one_
     let report = r
         .posted(LAB)
         .into_iter()
-        .find(|m| m.content.contains("finished") && m.content.contains("Reef charted"))
+        .find(|m| m.content.contains("is done") && m.content.contains("Reef charted"))
         .unwrap();
     let first = report.content.lines().next().unwrap_or_default();
     assert!(first.contains(&format!("<#{}>", t.id)), "{first}");

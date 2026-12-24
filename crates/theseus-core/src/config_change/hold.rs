@@ -225,7 +225,7 @@ pub(crate) fn call_words(name: &str) -> &'static str {
         n if n == crate::look::NAMES[0] => "a look at what Theseus runs as",
         n if n == crate::look::NAMES[1] => "a look at the vault's names",
         n if n == crate::look::NAMES[2] => "a look at the work board",
-        n if n == crate::look::NAMES[3] => "a look at, or a change to, Jev's classifications",
+        n if n == crate::look::NAMES[3] => "a look at, or a change to, how it judged a message",
         n if n == crate::look::machine::PROC_LIST => "a look at the processes on this machine",
         n if n == crate::look::machine::HOST_INFO => "a look at this machine's facts",
         n if n == crate::profile_tool::NAMES[0] => "a question to another profile",
@@ -241,12 +241,10 @@ pub(crate) fn call_words(name: &str) -> &'static str {
 /// call, that outside text added no hold to it, and the setting that asks. True when it is
 /// written, before the call's other rules decide whether it runs.
 pub(crate) fn note_text(session_id: &str, cause: &Cause, what: &str) -> String {
-    let here = format!("In conversation {}", crate::narrative::short(session_id));
     let (trigger, until) = match cause {
         Cause::Flag(source) => (
             format!(
-                "{here}, Theseus's check flagged text this conversation read as steering it (from \
-                 {}).",
+                "This conversation had read text that looked like it was trying to steer it (from {}).",
                 source_words(source)
             ),
             "until the flag is cleared",
@@ -261,22 +259,26 @@ pub(crate) fn note_text(session_id: &str, cause: &Cause, what: &str) -> String {
                 false => named.join(", "),
             };
             (
-                format!(
-                    "{here}, Theseus read text from outside since your last message (from {from})."
-                ),
+                format!("This conversation had read text from outside since your last message (from {from})."),
                 "until your next message",
             )
         }
     };
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "Outside text did not hold a call",
+        &format!("Outside text did not hold up {what}"),
         &trigger,
         &format!(
-            "It added no hold to {what}; the call's other rules still apply. Later calls of this \
-             kind in this conversation are not told again {until}.\nTo be asked first instead: \
-             `[content_based_security] outside = \"ask\"`."
+            "Its other checks still apply, so it may still ask, or be refused. You are not told of the next one here {until}. If \
+             outside text should always make it ask, say so."
         ),
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("conversation {}", crate::narrative::short(session_id)),
+            "`[content_based_security] outside = \"ask\"`",
+        ],
     )
 }
 

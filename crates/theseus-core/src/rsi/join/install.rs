@@ -451,37 +451,54 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         .and_then(|r| r["numbers"]["cost_usd"].as_f64())
         .unwrap_or(0.0);
     let build_usd = j["cost_usd"].as_f64().unwrap_or(0.0);
-    let trigger = format!(
-        "self branch {} ({}) joined main as {} and is installed and running",
-        s(j, "branch"),
-        s(j, "item"),
-        &merge[..merge.len().min(12)]
-    );
-    let head = crate::owner_note::head(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "Theseus changed itself",
-        &trigger,
+        &format!("Theseus changed itself: {}", s(j, "what")),
+        &format!("Why: {}", s(j, "why")),
+        &format!(
+            "It is {}, installed and running. It cost {}.",
+            if review.is_some() {
+                "tested, reviewed"
+            } else {
+                "tested (no review of it was found)"
+            },
+            crate::owner_note::money(build_usd + review_usd)
+        ),
     );
-    format!(
-        "{head}\nWhat: {what}\nWhy: {why}\nReview: {reviewed}\nNumbers: main's gate \
-         on the merge {gate}, {secs} s; {tries} try(s){lines}{skipped}\nCost: ${cost:.4} (build ${build_usd:.4}, \
-         review ${review_usd:.4})\nRevert: `theseus self revert {merge}`",
-        what = s(j, "what"),
-        why = s(j, "why"),
+    let numbers = format!(
+        "tests {gate} in {secs} s, {tries}{lines}{skipped}",
         gate = s(j, "gate"),
         secs = j["numbers"]["gate_secs"].as_u64().unwrap_or(0),
-        tries = j["numbers"]["tries"].as_u64().unwrap_or(1),
+        tries =
+            crate::narrative::count(j["numbers"]["tries"].as_u64().unwrap_or(1), "try", "tries"),
         // The change in lines, from the counter STATS.md uses (issue 45), when the join had it.
         lines = j["numbers"]["lines"]
             .as_str()
-            .map(|l| format!("\nLines: {l}"))
+            .map(|l| format!(", lines {l}"))
             .unwrap_or_default(),
         // A count that was skipped says so, with one of the code's own reasons, never the counter's words.
         skipped = j["numbers"]["stats_skip"]
             .as_str()
-            .map(|k| format!("\nCount: skipped ({})", super::stats::Skip::said_for(k)))
+            .map(|k| format!(", not counted ({})", super::stats::Skip::said_for(k)))
             .unwrap_or_default(),
-        cost = build_usd + review_usd,
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("review: {reviewed}"),
+            &numbers,
+            &format!(
+                "build {}, review {}",
+                crate::owner_note::money(build_usd),
+                crate::owner_note::money(review_usd)
+            ),
+            &format!(
+                "branch {} as {}",
+                s(j, "branch"),
+                &merge[..merge.len().min(12)]
+            ),
+            &format!("to take it back: `theseus self revert {merge}`"),
+        ],
     )
 }
 

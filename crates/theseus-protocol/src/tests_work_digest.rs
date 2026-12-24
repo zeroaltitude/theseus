@@ -165,6 +165,7 @@ fn the_ledger_note_says_where_the_read_stopped() {
         google: None,
         promises: None,
         flagged: None,
+        told: None,
         look: None,
     };
     assert_eq!(digest_more(&res, &hm), None);
@@ -350,6 +351,7 @@ fn the_flagged_line_counts_calls_and_each_label() {
         google: None,
         promises: None,
         flagged: Some(f),
+        told: None,
         look: None,
     };
     assert!(

@@ -105,8 +105,8 @@ fn the_notice_of_a_night_golden() {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     let golden = format!(
-        "✋ Action · Self-improvement last night: 1 fixed, 1 made, 1 retired, 1 waits for you\n\
-         the night of {} {} ({}–{} · $4.12 of $30 · 0 halts)\n\
+        "✋ Action · What Theseus did to itself last night: 1 fixed, 1 made, 1 retired, 1 waits for you\n\
+         The night of {} {}, {} to {}. It spent $4.12 of the $30 a day it may.\n\
          \n\
          Fixed\n\
          • self/2026-10-18-lsp-timeout: an LSP call past its 20 s budget now fails fast with a reason.\n  \
@@ -184,7 +184,7 @@ fn a_rust_mint_is_made_a_bench_born_tool_says_so_and_halts_are_counted() {
     n.mint_items.insert("tsk_fix".into());
     let text = notice_text(&rows, &n).unwrap();
     assert!(text.contains("• bench-born flow cargo_quiet"), "{text}");
-    assert!(text.contains("1 halts"), "{text}");
+    assert!(text.contains(", and was stopped 1 time."), "{text}");
     let (fixed, made) = (
         text.split("\nFixed\n")
             .nth(1)

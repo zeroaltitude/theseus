@@ -119,6 +119,32 @@ impl Core {
         })
     }
 
+    /// A question's reminder (issue 163): whose it is and what it wants, by the words of its card.
+    fn question_wait_words(&self, a: &Action, waited_ms: u64) -> String {
+        let who = (self
+            .store
+            .get_session::<crate::session::SessionRecord>(&a.session_id)
+            .ok())
+        .flatten()
+        .and_then(|r| r.label.or(r.title))
+        .map_or_else(|| "Theseus".to_string(), |t| format!("*{t}*"));
+        let what = self
+            .what_of(a)
+            .unwrap_or_else(|| format!("use `{}`", a.tool));
+        let said = format!(
+            "⏳ {who} has waited {} for your answer: it wants to {what}. It goes on when you answer its card, and nothing is \
+             lost meanwhile.",
+            waited_words(waited_ms),
+        );
+        crate::owner_note::detailed(
+            &said,
+            &[
+                &format!("`{}`", a.tool),
+                &format!("`theseus answer {}`", crate::task::short(&a.correlation_id)),
+            ],
+        )
+    }
+
     /// `a`, a question past its life, told once for the life it is in. Returns
     /// when the next life ends: where the driver reads the questions again.
     pub(crate) fn question_waits(&self, a: &Action, ttl_ms: u64, now: u64) -> Result<u64> {
@@ -150,13 +176,7 @@ impl Core {
         if self.runner.place_rule.owner_dm_bound() {
             let text = match &build {
                 Some(title) => self.build_wait_words(a, title, waited, lives, life),
-                None => format!(
-                    "⏳ `{}` has waited {} for your answer. It is held, not cancelled: it runs or \
-                     is declined when you answer (`theseus answer {}`).",
-                    a.tool,
-                    waited_words(waited),
-                    crate::task::short(&a.correlation_id),
-                ),
+                None => self.question_wait_words(a, waited),
             };
             let body = json!({
                 "kind": "notice", "text": text, "quiet": true,

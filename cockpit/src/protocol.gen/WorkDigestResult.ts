@@ -4,6 +4,7 @@ import type { DigestGoogle } from "./DigestGoogle";
 import type { DigestLine } from "./DigestLine";
 import type { DigestMore } from "./DigestMore";
 import type { DigestPromises } from "./DigestPromises";
+import type { DigestTold } from "./DigestTold";
 import type { Looked } from "./Looked";
 import type { Question } from "./Question";
 import type { Rollup } from "./Rollup";
@@ -58,6 +59,11 @@ promises?: DigestPromises,
  * its act band, and how many each label took. None when there were none, and for a digest of named roots.
  */
 flagged?: DigestFlagged, 
+/**
+ * What Theseus wrote to the owner unasked in the last day, by kind (issue 163), so the noisy ones are seen. None when it
+ * wrote nothing, and for a digest of named roots.
+ */
+told?: DigestTold, 
 /**
  * The store's look as this read found it, before any look the caller
  * sends after: what "since 18:14" is worded from. None before the first.

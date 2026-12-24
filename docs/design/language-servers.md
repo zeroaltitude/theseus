@@ -91,7 +91,7 @@ its changed files included:
 0.45 s. A change of what is laid over then costs one re-analysis of the changed crates and those that use them: 12.8 to
 13.4 s for 1, 5 or 20 files of theseus-core, 17 s for 100, 24.5 s for 300; put back, the same again. The same set asked
 again: 0.46 s. Definition, hover and diagnostics right after a change: 1.4, 0.9 and 0.35 s; the diagnostics of a file with
-a type error laid over: 2.7 s. So two sessions asking in turn from two checkouts pay about 13 s each, and one session pays it
+a type error laid over: 2.7 s. So two sessions asking in turn from two checkouts pay 4 to 17 s each (below), and one session pays it
 once per change of its files. Memory: 5.5 GB after the warm-up, 11.6 GB after 16 changes of set; the example 8G limit will
 restart the service under this use (docs/lsp-service.md).
 
@@ -303,14 +303,44 @@ daemon starts no server. In its place:
   mask gives every job an empty runtime directory, and hides each configured address besides.
 - **No call is judged as a program's start any more**, since none starts one: a code tool takes its own posture.
 
-## A first answer's bound (issue 145)
+## How long a question may wait (issues 145 and 159)
 
-The first request after a connection, and the first after what is laid over a server changed, may wait as a loading
-server is waited for (`LATE_WITHIN`), within its code tool's own deadline (three request timeouts and 30 s) less one
-request timeout, so the board's own words come before the tool's: 90 s with the defaults, not `request_timeout_secs`
-(30 s). The server is then reading what changed. The live test's first answers came at 31 s (cancelled; after the served
-checkout moved 22 commits) and 29.2 s (after a service restart). Only that one request has it, whatever it comes to; the
-rest are bounded as before. No budget, deadline or ceiling moved.
+One function says it, from the server's state: `lsp::Board::may_wait`. There is no list of waits elsewhere.
+
+- **A server that has worked nothing out yet is waited for as one that loads is** (`LATE_WITHIN`), within its code tool's own
+  deadline (three request timeouts and 30 s) less one request timeout: 90 s with the defaults. It has worked nothing out when it
+  has answered nothing since it was started, since it rested (its broker's word: another start), or since what is laid over it
+  changed.
+- **The first question about the whole project** (every use of a name, every caller, a rename) is waited for as long, whatever
+  small questions were answered before it: a hover reads one place, and says nothing of how long the other takes. After a start
+  or a rest it took 54 to 61 s on this repository with ten cores, 67 s on a cloud machine.
+- **Every other question has the request timeout** (30 s). So has the next one after a question that got no answer in the longer
+  time: a server that hangs costs that wait once.
+- **The bound is asked for again when it has passed.** A server that rested while a question was under way is another one, and the
+  question, which the broker hands to it, waits for that one's answer.
+
+An edit's report has a bound of its own (`call_within`), since a turn goes on without it.
+
+## What a change of checkout costs (issue 162)
+
+Measured on this repository by what changed between two askings of the same question (every use of `narrative::count`, 195 of
+them; rust-analyzer 1.98.1, 32 cores, warmed):
+
+| what changed | the next answer |
+|---|---|
+| nothing, or the same text sent again | 0.4 s |
+| a comment, or a line in a body, in any file | 4 to 5 s |
+| a new name in a small crate nothing depends on | 4 s |
+| a new name in `theseus-protocol` | 8 to 11 s |
+| a new name in `theseus-core`, or one taken out | 17 s |
+| a new name in each of twenty files of `theseus-core` at once | 17 s |
+
+So the time is the server's own, in two parts. After any change it goes over everything it knows to see what still holds (4 s);
+and where a name came or went it works out the names of that crate, and of what builds on it, again. `theseus-core` is one crate
+of over eight hundred thousand lines, its tests among them, on one thread. The number of files does not matter, nor does the compiler much (a fifth
+more with cargo on every core). What is ours is not to send a change that is none, which we do not: a set that stays laid over
+costs nothing, and a whole set is changed in one step. A smaller `theseus-core` would make it cheaper; nothing in the broker or
+the daemon can.
 
 ## Errors that come late
 

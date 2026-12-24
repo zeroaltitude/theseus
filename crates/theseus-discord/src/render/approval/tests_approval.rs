@@ -43,7 +43,7 @@ fn the_approval_card_reads_as_the_owner_approved_it() {
     let req = request(with_diff(json!({})));
     let c = card(&req, &Route::Here, "with `theseus answer`");
     let expected = "\
-✋ **Approve?** task `490f10` · *[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes)
+✋ **Approve?** *[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes) · `…490f10`
 risk: writes a file · why it asks: you set this kind of call to ask first
 ```diff
 b/out/harbour.md:1
@@ -56,7 +56,7 @@ b/out/harbour.md:1
     assert_eq!(c.content, expected);
     assert_eq!(
         c.line,
-        "task `490f10` · *[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes)"
+        "*[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes) · `…490f10`"
     );
 }
 
@@ -65,7 +65,7 @@ b/out/harbour.md:1
 fn a_posture_ask_has_no_trust_button_clause() {
     let c = card(&request(json!({})), &Route::Here, "");
     let expected = "\
-✋ **Approve?** task `490f10` · *[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes)
+✋ **Approve?** *[walkthrough] harbour summary* wants to **write** `~/projects/walkthrough/out/harbour.md` (new file, 227 bytes) · `…490f10`
 risk: writes a file · why it asks: you set this kind of call to ask first
 **Approve** runs this one call · **Decline** refuses it; the task is told and carries on
 -# held since <t:0:R> · still waiting";

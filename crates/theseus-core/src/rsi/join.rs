@@ -74,7 +74,7 @@ pub(crate) mod joining;
 pub mod keel;
 pub mod layout;
 pub mod lock;
-mod moved;
+pub(crate) mod moved;
 pub mod planted;
 mod proof_check;
 pub mod publish;
@@ -84,7 +84,7 @@ pub mod root_install;
 pub mod scratch;
 mod stats;
 mod stats_tree;
-mod stopped_planted;
+pub(crate) mod stopped_planted;
 mod tender;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -132,8 +132,8 @@ mod tests_stats;
 mod tests_stats_contain;
 #[cfg(test)]
 mod tests_unreviewable;
-mod unreviewable;
-mod verify;
+pub(crate) mod unreviewable;
+pub(crate) mod verify;
 pub mod words;
 
 use std::sync::Arc;

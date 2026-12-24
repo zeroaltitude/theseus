@@ -73,7 +73,7 @@ async fn reds_inside_a_night_are_one_post_and_the_cap_is_one_notice() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     let text = notices[0]["text"].as_str().unwrap();
     for want in [
-        "did not work out after 3 tries",
+        "It did not work out in 3 tries.",
         "- try 3:",
         "theseus self retry trim-the-sails",
     ] {

@@ -128,6 +128,8 @@ pub struct State {
     /// one that goes, may reach it (a server ends at a word before its `initialized`); a file changed on disk is said after.
     between: bool,
     held: Vec<Value>,
+    /// Why no question goes to the server ([`State::not_read`]).
+    unread: Option<String>,
     client: Option<Client>,
     /// The server's answer to the broker's `initialize`.
     initialized: Value,
@@ -202,6 +204,7 @@ impl State {
             server,
             between: false,
             held: Vec::new(),
+            unread: None,
             client: None,
             initialized: Value::Null,
             waiting: HashMap::new(),
@@ -405,6 +408,7 @@ impl State {
         let ready = !working && quiet;
         if ready != self.ready {
             self.ready = ready;
+            self.unread = None;
             self.since_ms = now_unix_ms();
         }
     }
@@ -583,6 +587,10 @@ impl State {
             }
             _ if self.waiting.len() >= MOST_WAITING => {
                 let why = format!("{MOST_WAITING} requests wait for the server already");
+                jsonrpc::error_response(id, code::REQUEST_FAILED, &why)
+            }
+            _ if self.unread.is_some() => {
+                let why = self.unread.clone().unwrap_or_default();
                 jsonrpc::error_response(id, code::REQUEST_FAILED, &why)
             }
             _ => {
@@ -857,6 +865,12 @@ impl State {
         self.ready
     }
 
+    /// The server that took a resting one's place does not get through its project: until it is ready every question is answered
+    /// with `why`, whoever asks. It would answer from half of it.
+    pub fn not_read(&mut self, why: String) {
+        self.unread = Some(why);
+    }
+
     /// The server is another one from here on, `server` the way to it: everything the last one said of itself is forgotten.
     /// The client, its documents and the view stay as they are.
     pub fn rested(&mut self, server: Out, pid: Option<u32>) {
@@ -869,6 +883,7 @@ impl State {
         self.pushed_bytes = 0;
         self.registered.clear();
         self.ready = false;
+        self.unread = None;
         self.since_ms = now;
         self.started_ms = now;
         self.requests = 0;

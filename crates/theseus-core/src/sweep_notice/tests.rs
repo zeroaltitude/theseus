@@ -36,7 +36,7 @@ fn the_d7_notice_is_named_for_the_dreams_guidance() {
     assert_eq!(super::mark_key(SweepId::Consolidation), "sweep.notice.d7");
     let said = super::words(s, Stage::Stopped, 1_000, 1_000, 10);
     assert!(
-        said.contains("The dream guidance sweep has stopped"),
+        said.contains("Theseus has stopped tidying what it remembers for today"),
         "{said}"
     );
     assert!(!said.contains("consolidation"), "{said}");
@@ -115,4 +115,57 @@ async fn a_sweep_says_it_is_going_to_stop_once_and_that_it_stopped_once() {
     // Another sweep keeps its own mark.
     run.sweep_heads_up(SweepId::Ontology, 1_000_000, 995_000, 10_000);
     assert_eq!(rows(&r, "stopped"), 2);
+}
+
+/// One stop is told once, by whichever of the two could be written (issue 163): the sweep's own notice silences its rule's, and a
+/// sweep's notice that could not be written silences nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_is_told_once_by_the_sweep_or_else_by_its_rule() {
+    for fails in [false, true] {
+        let jev = FakeJev::start().unwrap();
+        let r = rig_with(vec![], Some(&jev), |_| {});
+        crate::tests_day_ceiling::bind_dm(&r.core);
+        let told = || {
+            let posts = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+            let texts = posts
+                .iter()
+                .map(|a| crate::outbox::body_of(a)["text"].to_string());
+            texts.filter(|t| t.contains("rule D16")).count()
+        };
+        if fails {
+            r.core.store.fail_plain_frame(|_| true);
+        }
+        let stop = || {
+            r.core
+                .runner
+                .sweep_heads_up(SweepId::Card, 1_000_000, 995_000, 10_000)
+        };
+        stop();
+        assert_eq!(told(), usize::from(!fails), "the sweep's own");
+        // He may have asked for it himself: an alert, as its rule's own would be, and no word that nothing of his was touched.
+        for a in r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET) {
+            let text = crate::outbox::body_of(&a)["text"].to_string();
+            assert!(
+                text.contains("⚠️ Alert · Theseus has stopped updating what it knows of you"),
+                "{text}"
+            );
+            assert!(
+                text.contains("If you asked for it just now, ask again then."),
+                "{text}"
+            );
+        }
+        r.core.outbox.notify_rule(
+            None,
+            crate::rule_notice::Notice {
+                rule: crate::rule_notice::Rule::D16,
+                limit_usd: 1.0,
+                spent_usd: 0.995,
+                scope: &crate::rule_notice::today(),
+                ..crate::rule_notice::Notice::default()
+            },
+        );
+        assert_eq!(told(), 1, "fails: {fails}");
+        stop();
+        assert_eq!(told(), 1, "and no second time, fails: {fails}");
+    }
 }

@@ -367,7 +367,7 @@ async fn a_self_builds_reminders_come_twice_a_life_apart_and_then_once_an_hour()
     for i in 0..4 {
         let t = text(i);
         assert!(t.contains(&title), "{t}");
-        assert!(t.contains("is waiting on you"), "{t}");
+        assert!(t.contains(", waits for you: "), "{t}");
         assert!(t.contains("it wants to "), "{t}");
         assert!(t.contains("`true`"), "{t}");
         assert!(

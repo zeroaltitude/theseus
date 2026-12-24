@@ -302,8 +302,8 @@ async fn a_root_owned_layout_installs_nothing_restarts_nothing_and_tells_once() 
         "✋ Action",
         "joined main as",
         short(&merge),
-        "is not installed",
-        "copied nothing and restarted nothing",
+        "is done, but not installed",
+        "nothing was copied and nothing restarted",
         &format!("`{step}`"),
         &format!("theseus self revert {merge}"),
     ] {
@@ -467,7 +467,7 @@ async fn a_restart_that_comes_back_on_another_commit_is_a_mismatch_and_is_told()
         "⚠️ Alert",
         short(&merge),
         short(&before),
-        "is joined and is not what runs",
+        "was installed, and Theseus came back without it",
     ] {
         assert!(posts[0].contains(want), "{want}: {}", posts[0]);
     }
@@ -504,7 +504,7 @@ async fn a_build_with_no_commit_is_a_mismatch_and_an_ordinary_start_is_not() {
         .posts()
         .last()
         .unwrap()
-        .contains("does not name its commit"));
+        .contains("Theseus's build does not say which it is"));
 }
 
 /// A marker is the install's own word and a daemon with the mode off acts on none.

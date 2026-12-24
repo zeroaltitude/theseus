@@ -280,7 +280,7 @@ async fn a_planted_regression_after_a_self_join_is_reverted_and_noticed() {
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     assert!(
-        posts[0].contains("reverted its own change") && posts[0].contains("gate signal"),
+        posts[0].contains("Theseus took back its own change") && posts[0].contains("gate signal"),
         "{}",
         posts[0]
     );
@@ -447,7 +447,11 @@ async fn a_veto_reverts_at_once_and_a_second_changes_nothing() {
     assert_eq!(rows[0]["revert"], got.revert.as_str());
     assert!(rows[0]["by"].as_str().unwrap().contains("CLI"), "{rows:?}");
     assert!(rows[0]["place"].is_string());
-    assert!(r.posts()[0].contains("Your veto"), "{:?}", r.posts());
+    assert!(
+        r.posts()[0].contains("As you said, Theseus's change"),
+        "{:?}",
+        r.posts()
+    );
     let before = r.upstream_main();
     let again = r
         .core
@@ -606,7 +610,7 @@ async fn a_revert_that_trips_the_keel_goes_to_the_owners_card() {
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     assert!(
-        posts[0].contains("could not revert") && posts[0].contains("keel"),
+        posts[0].contains("Theseus could not take back its change") && posts[0].contains("keel"),
         "{}",
         posts[0]
     );

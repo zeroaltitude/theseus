@@ -439,7 +439,7 @@ async fn a_spent_month_skips_and_says_so_once_and_the_first_starts_it_again() {
     assert!(post.body["text"]
         .as_str()
         .unwrap()
-        .contains("this routine's own month budget of $1.00"));
+        .contains("$0.00 of its own $1.00 a month is left"));
     assert!(after.month_told);
     // 2: skipped again, and silent.
     let (p, _) = plan(&env(&r), &after, &due).unwrap();
@@ -498,8 +498,8 @@ async fn a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review() {
     }
     let mut seen: Vec<Arm> = Vec::new();
     for (title, rule, other) in [
-        ("Tidy the scratch notes", "Rule D14 skipped", "D15"),
-        ("Review: the harbour project", "Rule D15 skipped", "D14"),
+        ("Tidy the scratch notes", "rule D14", "D15"),
+        ("Review: the harbour project", "rule D15", "D14"),
     ] {
         let r = rig();
         made(&r.core, json!({"month_usd": 1.0})).await;
@@ -511,7 +511,18 @@ async fn a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review() {
         due.spent_micros = spec.month_micros;
         due.available_micros = 0;
         due.available_after_reset_micros = 0;
-        let (p, _) = plan(&env(&r), &Arc::new(spec), &due).unwrap();
+        // One that reports to his own messages says it there, once: no rule's notice beside it (issue 163).
+        let spec = Arc::new(spec);
+        let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+        assert!(
+            matches!(&p, RoutinePlan::Skip { post: Some(p), .. } if p.target == TARGET),
+            "{title}: told where it reports"
+        );
+        assert!(rule_posts(&r).is_empty(), "{title}: {:?}", rule_posts(&r));
+        // One that reports to a channel: he is told himself, with the rule's name.
+        let mut elsewhere = env(&r);
+        elsewhere.target = Some("discord:channel:42".into());
+        let (p, _) = plan(&elsewhere, &spec, &due).unwrap();
         seen.push(Arm {
             title,
             rule,
@@ -1020,9 +1031,9 @@ fn the_example_config_documents_both_routine_ceilings_with_their_defaults() {
 /// The words a spent month says: whose figure it is, not "the" limit (theseus-tclcj).
 #[test]
 fn a_spent_month_says_the_figure_is_the_routines_own() {
-    let text = crate::routine::month_spent_text("Digest", 1.0, "ab12");
+    let text = crate::routine::month_spent_text("Digest", 1.0, 0.2, 0.5, "ab12");
     assert!(
-        text.contains("this routine's own month budget of $1.00"),
+        text.contains("$0.20 of its own $1.00 a month is left, and a run may cost up to $0.50"),
         "{text}"
     );
     assert!(!text.contains("this month's $1.00 is spent"), "{text}");
