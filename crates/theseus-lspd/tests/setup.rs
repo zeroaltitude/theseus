@@ -24,7 +24,7 @@ start() {
   read -ra words <<< "$(sed -n "s|^ExecStart=||p" "$(file "$1")")"
   words=("${words[@]//%h/$HOME}"); words=("${words[@]//%i/${of%.*}}")
   [ -n "${words[0]}" ] || words=(sleep 600)
-  "${words[@]}" < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
+  setsid "${words[@]}" < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
 }
 stop() { on "$1" && kill "$(cat "$FAKE/$1.pid")"; while on "$1"; do sleep 0.02; done; rm -f "$FAKE/$1.pid"; }
 case $verb in
@@ -45,7 +45,7 @@ esac
 
 const SYSTEMD_RUN: &str = r#"#!/bin/bash
 while [ $# -gt 0 ]; do case $1 in --unit) unit=$2; shift 2 ;; -*) shift ;; *) break ;; esac; done
-"$@" < /dev/null > /dev/null 2>> "$FAKE/$unit.log" & echo $! > "$FAKE/$unit.service.pid"
+setsid "$@" < /dev/null > /dev/null 2>> "$FAKE/$unit.log" & echo $! > "$FAKE/$unit.service.pid"
 "#;
 
 struct Rig {

@@ -235,11 +235,14 @@ fn most(m: &Machine, s: &Service) -> u64 {
 
 /// The question for the languages `keys`, which says what it costs.
 pub fn question(m: &Machine, checkout: &Path, keys: &[&str]) -> String {
+    let runs = match keys.contains(&"rust") {
+        true => ",\nand that main's build scripts run in it",
+        false => "",
+    };
     format!(
         "\n{} is a checkout of Theseus itself, whose Rust code the servers above do not serve. It can have servers of its own that\n\
          are always on: up to {}. They read a clone of {REPOSITORY}\n\
-         (~/.local/share/theseus-lsp/served/theseus) that is moved to its main every five minutes, and that main's build scripts run\n\
-         in it. Set those up too? [y/N]",
+         (~/.local/share/theseus-lsp/served/theseus) that is moved to its main every five minutes{runs}. Set those up too? [y/N]",
         m.short(checkout),
         costs(m, keys),
     )
