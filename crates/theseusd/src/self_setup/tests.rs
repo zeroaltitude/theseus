@@ -372,7 +372,11 @@ async fn a_checkout_taken_out_of_the_settings_leaves_a_whole_setup_to_do() {
     };
     assert!(has(y.run(&look, &[]).await.1, "joined"));
     std::fs::write(&y.config, own.replace("repo = \"/yard\"\n", "")).unwrap();
-    assert!(has(y.run(&look, &[]).await.1, "fork"));
+    // Whatever this machine has room for: on a large one, a fork is what is planned.
+    assert!(!has(y.run(&look, &[]).await.1, "joined"));
+    let s = Setup::open(&look, y.named()).unwrap();
+    let plan = s.look(false, &LARGE).await.unwrap().plan();
+    assert!(plan.steps.iter().any(|s| s.name == "fork"));
 }
 
 /// The maintainer's install: told what the three questions are there, and nothing is asked or changed.
