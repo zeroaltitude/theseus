@@ -246,6 +246,9 @@ pub(super) struct Undoing {
     /// Every task these acts dropped, also one that was opened again since.
     #[serde(default)]
     pub(super) dropped: std::collections::BTreeSet<String>,
+    /// What was Theseus's already and was given it again: its words are as they were, and he is told all the same.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(super) again: std::collections::BTreeSet<String>,
     pub(super) done: bool,
 }
 
@@ -264,6 +267,7 @@ impl Undoing {
     /// another's change.
     pub(super) fn take(&mut self, later: Undoing) {
         self.acts += 1;
+        self.again.extend(later.again.iter().cloned());
         for e in &later.entries {
             let gone = |s: &Side| s.state == TaskState::Abandoned;
             // One the turn made itself, and nobody has touched since, is taken back by it, and is no loss.
@@ -370,18 +374,35 @@ pub(super) fn undoing(store: &Store, id: &str) -> Result<Option<Undoing>> {
 /// What `turn` left behind that comes by itself (issue 167): a task it gave Theseus, or one of his with a date, which reminds
 /// him. In the words of a promise that is kept.
 pub fn comes(store: &Store, turn: &str, now_ms: u64) -> Result<Option<String>> {
-    let id = super::acts::undo_of(turn);
-    for e in undoing(store, &id)?.map(|u| u.entries).unwrap_or_default() {
-        let t = crate::task_graph::get(store, &e.id)?.filter(|t| !t.state.is_closed());
-        let Some(t) = t else { continue };
-        let said = match ToDo::of(&t.owner) {
-            ToDo::Theseus => format!("“{}” is Theseus's to do", t.title),
+    // The turn's last undo: what he took back is not coming.
+    let base = super::acts::undo_of(turn);
+    let (mut id, mut n, mut last) = (base.clone(), 1, None);
+    while let Some(u) = undoing(store, &id)? {
+        n += 1;
+        id = format!("{base}_{n}");
+        last = Some(u);
+    }
+    let Some(u) = last.filter(|u| !u.done) else {
+        return Ok(None);
+    };
+    for id in u.entries.iter().map(|e| &e.id).chain(&u.again) {
+        let Some(t) = crate::task_graph::get(store, id)? else {
+            continue;
+        };
+        if t.state.is_closed() || t.state == TaskState::Suspended {
+            continue;
+        }
+        let given = || -> Result<bool> {
+            let d = super::doing::get(store, id)?;
+            Ok(d.is_some_and(|d| d.turn.as_deref() == Some(turn)))
+        };
+        return Ok(Some(match ToDo::of(&t.owner) {
+            ToDo::Theseus if given()? => format!("“{}” is Theseus's to do", t.title),
             ToDo::His if t.due_at_ms.is_some_and(|d| d > now_ms) => {
                 format!("“{}” has a reminder", t.title)
             }
             _ => continue,
-        };
-        return Ok(Some(said));
+        }));
     }
     Ok(None)
 }

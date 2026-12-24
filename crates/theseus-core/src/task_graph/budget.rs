@@ -461,6 +461,23 @@ pub fn names(his: &str, to: Micros, now: Micros) -> bool {
     }
 }
 
+/// Whether `his` says that a piece of work may cost `to`: one figure and no other, no refusal, and beside it a word that
+/// makes it a bound or a price. "The $40 charge" is a thing he talks about, and "twice" is a number of times.
+pub fn caps(his: &str, to: Micros) -> bool {
+    let low = his.to_lowercase();
+    let bound = low.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        matches!(
+            w,
+            "budget" | "spend" | "most" | "max" | "maximum" | "limit" | "cap"
+        )
+    });
+    let bound = bound
+        || ["for $", "up to $", "under $"]
+            .iter()
+            .any(|p| low.contains(p));
+    bound && figures(his).len() == 1 && names(his, to, to)
+}
+
 /// Whether a message refuses anything: a negation, a stop, a swap.
 fn negated(text: &str) -> bool {
     text.to_lowercase()

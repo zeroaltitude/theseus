@@ -1123,3 +1123,42 @@ fn an_undo_leaves_work_that_began_between_the_acts() {
     r.act(undo(u.undo), &his());
     assert_eq!(r.state("loose"), TaskState::Done);
 }
+
+/// KEY: what a task of Theseus's waits for in vain is struck out by his answer, and by no edit of another hand; and one that
+/// is given again keeps its budget, and is told, also when the same turn does something else after it.
+#[test]
+fn a_dead_wait_is_his_to_let_go_and_given_again_is_told() {
+    let start = |budget_usd| A::Start {
+        ids: ids(&["rope"]),
+        budget_usd,
+        say: None,
+        without: None,
+    };
+    let wait = |on: &[&str]| A::Edit {
+        id: "tsk_rope".into(),
+        patch: PlanPatch {
+            waits_for: Some(ids(on)),
+            ..Default::default()
+        },
+    };
+    let mut r = rig();
+    r.act(wait(&["paint"]), &his());
+    r.act(start(Some(1.0)), &his());
+    r.act(drop(&["paint"]), &his());
+    let said = r.no(wait(&[]), &theseus());
+    assert!(said.contains("the owner's answer"), "{said}");
+    let u = r.act(start(None), &theseus());
+    let told = u.told().unwrap().said();
+    assert_eq!(
+        told,
+        "“rope” is Theseus's to do, told again, with a budget of $1."
+    );
+    let u = r.act(add("inbox", "Sweep"), &theseus());
+    let told = u.told().unwrap().said();
+    assert!(
+        told.contains("told again") && told.contains("“Sweep”"),
+        "{told}"
+    );
+    r.act(wait(&[]), &his());
+    assert!(r.get("rope").deps.is_empty());
+}

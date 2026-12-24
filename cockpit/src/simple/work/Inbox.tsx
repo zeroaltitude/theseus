@@ -72,7 +72,7 @@ export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; 
           </span>
         </span>
       </button>
-      {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <QuickDone r={e.record} />}
+      {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <QuickDone r={e.record} stage={e.stage} />}
     </div>
   )
 }

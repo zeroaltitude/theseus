@@ -322,7 +322,7 @@ fn dearer(tc: &TurnCtx<'_>, budget_usd: Option<f64>) -> Result<(), String> {
         match &n.body {
             Body::UserMessage { text, .. } if his => {
                 let to = theseus_kernel::usd_to_micros(b);
-                crate::task_graph::budget::names(text, to, super::drive::budget(tc.kernel))
+                crate::task_graph::budget::caps(text, to)
             }
             _ => false,
         }

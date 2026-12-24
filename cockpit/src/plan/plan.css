@@ -60,6 +60,7 @@ textarea.pl-field { resize: vertical; }
 .pl-start summary { cursor: pointer; }
 .pl-told-brief { margin-top: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .pl-start .pl-hint { grid-column: 1 / -1; }
+.pl-asks { grid-column: 1 / -1; margin: 0; }
 /* Whose it is, asked of one line or of several: under its words, in sight, since it waits for him. */
 .pl-whose { padding: 4px 14px 10px; }
 .pl-whose[data-small] { padding: 0 10px 0 16px; }

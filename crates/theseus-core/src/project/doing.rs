@@ -48,6 +48,9 @@ pub struct Doing {
     /// The conversation it was asked for in, where it was no press: its end is told there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_in: Option<String>,
+    /// He pressed it in his direct messages: its end is told there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dm: bool,
     /// The turn whose words asked for it, where it was no press.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,

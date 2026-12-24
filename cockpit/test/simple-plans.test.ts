@@ -203,6 +203,7 @@ test('whose move it is, and the answers under his hand: one press for his own, a
   assert.match(await line(), /Go on without it\?/)
   await press(ACTS, 'Have Theseus do it')
   await b.until(`document.querySelector('${ACTS} .pl-start button[type=submit]:not(:disabled)')`)
+  assert.match(await text(`${ACTS} .pl-start`), /Go on without it\? Start says yes to that/)
   await press(`${ACTS} .pl-start`, 'Start')
   await b.until(`!document.querySelector('${ACTS} .pl-start')`)
   const [milk, flag] = sent() as Array<{ do: string; ids: string[]; budget_usd: number; say?: string; without?: string }>

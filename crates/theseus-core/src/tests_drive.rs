@@ -646,7 +646,11 @@ async fn a_larger_budget_is_his_to_name() {
         all.into_iter().find(|t| t.title == "Dredge")
     };
     let s = parent_session(&r.core);
-    for words in ["dredge the harbour", "dredge the harbour for $5, not $40"] {
+    for words in [
+        "dredge the harbour",
+        "dredge the harbour for $5, not $40",
+        "dredge the harbour, and look into the $40 charge",
+    ] {
         he_says(&r, &s, words).await;
         assert!(find().is_none(), "{words}: no task at that price");
     }

@@ -35,7 +35,7 @@ const OFFER_ICON: Readonly<Record<StageOffer, LucideIcon>> = { start: Sailboat, 
 
 /** "Have Theseus do it": what the run is told, whole; what it may cost, which he can write over; a line of his to go with
  *  it; and one button that says both. */
-function Start({ of, busy, onStart, onClose }: { of: readonly TaskRecord[]; busy: boolean; onStart: (budget: number, say: string, seen: readonly TaskRecord[]) => void; onClose: () => void }) {
+function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]; /** what Start answers beside, in the task's own line */ asks?: string; busy: boolean; onStart: (budget: number, say: string, seen: readonly TaskRecord[]) => void; onClose: () => void }) {
   // What is shown is what starts: these tasks, at the versions the words were read from. One that changes before he presses
   // is refused, and a list that grows meanwhile does not grow this.
   const [ids] = useState(() => of.map((r) => r.id))
@@ -51,6 +51,7 @@ function Start({ of, busy, onStart, onClose }: { of: readonly TaskRecord[]; busy
   const good = Number.isFinite(usd) && usd > 0
   return (
     <form className="pl-sheet pl-form pl-start" onSubmit={(e) => { e.preventDefault(); if (good && data) onStart(usd, say, data.changed) }}>
+      {asks && <p className="pl-asks">{asks} <strong>Start says yes to that.</strong></p>}
       <label htmlFor={`${id}s`}>Say something with it <span>if it needs an answer</span></label><input id={`${id}s`} autoFocus className="pl-field" value={say} onChange={(e) => setSay(e.target.value)} maxLength={400} />
       <label htmlFor={`${id}b`}>Budget <span>for all its tries</span></label><span className="pl-date"><span aria-hidden>$</span><input id={`${id}b`} inputMode="decimal" className="pl-field" value={shown} onChange={(e) => setBudget(e.target.value)} /></span>
       <details><summary>What Theseus is told</summary><p className="pl-told-brief">{data?.brief ?? bad ?? 'Reading…'}</p></details>
@@ -98,7 +99,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
   const offers = offersOf(r)
   const answers = answersOf(r, stage)
   // As it was asked when the sheet was opened.
-  const [without, setWithout] = useState<string | undefined>()
+  const [without, setWithout] = useState<{ id: string; line: string } | undefined>()
   const parts = openParts(r.id, records)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => setOpen(null), [r.id])
@@ -115,7 +116,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {answers.map((o, i) => {
           const Icon = OFFER_ICON[o]
           const more = o === 'start' || (o === 'drop' && parts.length > 0)
-          const press = () => (o === 'start' ? (setWithout(stage?.without), flip('start')) : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
+          const press = () => (o === 'start' ? (setWithout(stage?.without ? { id: stage.without, line: stage.line } : undefined), flip('start')) : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
           return <button key={o} type="button" className="pl-btn" data-answer={o} data-lead={i === 0 ? '' : undefined} aria-expanded={more ? open === (o === 'start' ? 'start' : 'drop') : undefined} disabled={busy} onClick={press}><Icon size={14} aria-hidden /> {OFFER_WORD[o]}{more && '…'}</button>
         })}
       </div>
@@ -127,7 +128,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
-      {open === 'start' && <Start of={[r]} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without), seen) }} />}
+      {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
       {open === 'remind' && <Remind r={r} busy={busy} onPick={(due) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { due } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
@@ -250,9 +251,9 @@ export function Bulk({ chosen, projects, records, onClear }: { chosen: readonly 
 }
 
 /** Done, on a task's own line: under the pointer, or by keyboard. On a touch screen it is in what the line opens. */
-export function QuickDone({ r }: { r: TaskRecord | undefined }) {
+export function QuickDone({ r, stage }: { r: TaskRecord | undefined; stage?: TaskStage }) {
   const { act, busy, past } = usePlan()
-  if (!r || past || !offersOf(r).includes('done')) return null
+  if (!r || past || !offersOf(r).includes('done') || !answersOf(r, stage).includes('done')) return null
   return <button type="button" className="pl-quick pl-btn" aria-label={`Mark “${r.title}” done`} disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={13} aria-hidden /> Done</button>
 }
 

@@ -172,7 +172,7 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
         <span className="wk-row-d"><When e={e} now={now} /></span>
         <span className="wk-row-c"><Money v={e.costUsd} /></span>
       </button>
-      {e.stand !== 'needs' && !e.waits && <QuickDone r={e.record} />}
+      {e.stand !== 'needs' && !e.waits && <QuickDone r={e.record} stage={e.stage} />}
     </div>
   )
 }

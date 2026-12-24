@@ -70,6 +70,8 @@ pub struct Hand {
     pub there: bool,
     /// That turn holds outside text: what it asks for may be another's wish.
     pub outside: bool,
+    /// He pressed it in his direct messages, and is told there.
+    pub dm: bool,
     /// Theseus's engine, which works in what a run left.
     pub engine: bool,
 }
@@ -805,6 +807,7 @@ impl Desk<'_> {
                 .or(had)
                 .or(Some(self.w.budget_micros)),
             asked_in: self.hand.turn.as_ref().map(|(s, _)| s.clone()),
+            dm: self.hand.dm,
             settled: true,
             ..Doing::default()
         })
@@ -892,6 +895,30 @@ impl Desk<'_> {
         d.first = Some(first.into());
         self.doing.insert(id.into(), d);
         Ok(())
+    }
+
+    /// What a task of Theseus's waits for in vain is no other hand's to strike out: "Go on without it?" is asked of him.
+    fn keeps_dead(&self, id: &str, p: &PlanPatch) -> Result<(), No> {
+        let t = self.get(id)?;
+        let asks = match ToDo::of(&t.owner) {
+            ToDo::Theseus => true,
+            ToDo::Unsaid => planned_under(&self.now, id),
+            ToDo::His => false,
+        };
+        let Some(deps) = p.waits_for.as_ref().filter(|_| asks && !self.hand.his) else {
+            return Ok(());
+        };
+        let gone = t
+            .deps
+            .iter()
+            .find(|d| !deps.contains(d) && self.dead_for(d, id));
+        let Some(gone) = gone else { return Ok(()) };
+        let what = by_id(&self.now, gone).map_or("a task it waited for".into(), named);
+        Err(No::NotHis(format!(
+            "{} waits for {what}, which comes no more. Whether it goes on without that is the owner's answer, by his own \
+             press: leave it in what it waits for, and tell him. Nothing changed.",
+            named(t)
+        )))
     }
 
     /// The one he was asked about is waited for no more, if it is waited for in vain.
@@ -989,6 +1016,9 @@ impl Desk<'_> {
         // Asked again, it keeps its budget, and the next run knows what went wrong.
         if again {
             self.again.push(id.into());
+            // Where he asked for it is where he hears of it, wherever he said yes.
+            d.asked_in = d.asked_in.or(had.asked_in);
+            d.dm |= had.dm;
             d.wrong = had.wrong;
             d.run = had.run;
         }
@@ -1112,6 +1142,7 @@ impl Desk<'_> {
         self.take_in_person(id)?;
         let words = self.hand.words();
         let due = p.due.as_deref().map(|d| self.date(Some(d))).transpose()?;
+        self.keeps_dead(id, p)?;
         let title = (p.title.as_deref())
             .map(|t| one_line(t, "a title"))
             .transpose()?;
@@ -1715,10 +1746,11 @@ impl Desk<'_> {
         };
         let mut lines = u.lines(&|p| self.place_words(p), &more);
         // Said again to one that is Theseus's already: its words are the same, and it may start all the same.
-        for id in &self.again {
+        for id in &u.again {
             let said = (lines.iter())
                 .any(|l| l.ids.contains(id) && l.what.contains(super::kept::THESEUS_DOES));
-            if let (false, Some(t)) = (said, by_id(&self.now, id)) {
+            let still = by_id(&self.now, id).filter(|t| ToDo::of(&t.owner) == ToDo::Theseus);
+            if let (false, Some(t)) = (said, still) {
                 lines.push(wire::PlanLine {
                     what: format!("Theseus's to do, told again{}", more(id, false)),
                     ids: vec![id.clone()],
@@ -1783,6 +1815,7 @@ impl Desk<'_> {
         for t in self.changed() {
             now.entries.push(self.sides(t).map_err(broken)?);
         }
+        now.again.extend(self.again.iter().cloned());
         let (id, had, dropped) = self.turns_undo().map_err(broken)?;
         // Words a turn puts back as they were before it are again whose they were.
         for e in &mut now.entries {

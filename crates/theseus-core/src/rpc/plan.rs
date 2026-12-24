@@ -72,6 +72,7 @@ impl Core {
                 _ => who.label.clone(),
             },
             his,
+            dm: his && who.surface == crate::approval::Surface::Discord,
             ..Hand::default()
         })
     }
@@ -268,7 +269,9 @@ impl Core {
         };
         let tasks = graph::all(&self.store)?;
         let from = tasks.iter().find(|t| t.id == what.0);
-        let from = (doing::get(&self.store, what.0)?.and_then(|d| d.asked_in))
+        let kept = doing::get(&self.store, what.0)?.unwrap_or_default();
+        let pressed = kept.dm;
+        let from = (kept.asked_in)
             .or_else(|| from.map(|t| t.origin.session.clone()))
             .unwrap_or_default();
         let mut out = self
@@ -276,7 +279,7 @@ impl Core {
             .map_err(|n| Refused(n.words().to_string()))?;
         // Asked for in his direct messages, its end is told there, with Undo, beside the run's own report.
         let dm = self.outbox.target(&from);
-        let dm = dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        let dm = pressed || dm.is_some_and(|t| t.starts_with("discord:dm:"));
         let told = out.told().filter(|c| dm && !c.lines.is_empty());
         let post = match told.map(crate::project::asked::undo_body) {
             Some(body) => Some(self.outbox.stage_to_operator(Some(&from), body)?),
