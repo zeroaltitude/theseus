@@ -69,7 +69,7 @@ use super::clock_step::Deadline;
 use super::*;
 use crate::content::NOT_FOR_THE_PERSON;
 use crate::fact::progress::TurnProgress;
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use theseus_judge::builders::{StuckInput, StuckRound, STUCK_ROUNDS};
 
 /// The notes' author on their nodes.
@@ -493,7 +493,8 @@ impl TurnRunner {
         let stuck = match t.tc.class {
             crate::places::PlaceClass::Shared => None,
             _ => {
-                let input = rounds(t, with(t, |s| s.rounds))?;
+                let n = with(t, |s| s.rounds);
+                let input = rounds(t, n)?;
                 let (session, turn) = (t.tc.session_id, t.tc.turn_id);
                 self.judge.judge_stuck(session, turn, input).await
             }

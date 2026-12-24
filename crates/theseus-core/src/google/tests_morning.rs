@@ -281,43 +281,17 @@ async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
 /// ends as it did.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_google_the_morning_note_is_what_it_was() {
-    let promise = Scripted::text("Pushed. I'll let you know when it lands.");
-    // The promise counted as before (issue 73's rule would hold the turn and spend the note's answer).
-    let m = rig(false, vec![promise, Scripted::text(SAID)], |c| {
-        c.initiative.promise_guard = false
-    })
-    .await;
-    let sid = {
-        let rec =
-            crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
-        m.core.store.put_session(&rec.session_id, &rec).unwrap();
-        rec.session_id
+    let m = rig(false, vec![Scripted::text(SAID)], |_| {}).await;
+    // A promise nobody kept: something happened that day.
+    let unkept = crate::fact::initiative::PromiseUnkept {
+        said: "I'll let you know when it lands",
+        judgment: "jdg_tide",
+        guarded: false,
+        outcome: "unbacked",
+        wake: None,
+        why: None,
     };
-    let (live, _) = m.core.live_profile();
-    let target = m
-        .core
-        .runner
-        .resolve_target(&live, None, None, None)
-        .unwrap();
-    let sink = crate::bus::EventSink::new(m.core.bus.clone(), &sid, None);
-    let rec = m.core.store.get_session(&sid).unwrap().unwrap();
-    m.core
-        .runner
-        .run(crate::turn::TurnRequest {
-            prompt: None,
-            surface: None,
-            session: rec,
-            input: Some("hello".into()),
-            target,
-            sink,
-            author: format!("discord:{OWNER}"),
-            attachments: vec![],
-            arrived: None,
-            reply_to: None,
-            answer_at: None,
-        })
-        .await
-        .unwrap();
+    m.core.rec(None).record(&unkept);
     let brief = note(&m, &m.model).await;
     assert!(
         brief.contains("Nothing is waiting on the owner."),

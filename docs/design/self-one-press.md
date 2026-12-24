@@ -24,11 +24,16 @@ change goes by a branch and a pull request, and the card shows the one commit th
 
 ## A test removed or changed is answered for by name
 
-Main's guard goes by place: it names each test the change removes or changes, and each test file whose helpers changed
-(`test-removed`, `test-changed`, `test-helpers`), and stops nothing for them. Whether a test got weaker takes reading
-it, so the reviewer answers for each by name on its form: why the check is no longer needed, or what checks it now. A
-name left without an answer, or an answer that the test is weaker, is a no. The answers stand on the owner's card; the
+Main's guard goes by place: it names each test the change removes, moves or changes, each file whose test code beside
+them changed, and each fixture, golden or script they read (`test-removed`, `test-moved`, `test-changed`,
+`test-helpers`, `test-input`), and stops nothing for them. Whether a test got weaker takes reading it, so the reviewer
+answers for each by name on its form: why the check is no longer needed, or what checks it now. A name left without an
+answer, two answers for one, or an answer that the test is weaker, is a no. The answers stand on the owner's card; the
 pull request names the tests and says that the reviewer answered for each, and not his reasons, which may be private.
+
+The answers are for the files as the reviewer read them. When main changed one of those files too, the two merge into
+something nobody has read, so the change goes back to its builder with main in it, as after a conflict
+(`join/keel.rs`, `fits`), and is reviewed again.
 
 ## The press is the keel's acknowledgement, for that head
 

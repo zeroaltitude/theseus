@@ -310,8 +310,8 @@ It reports each as `path:line: rule: old -> new`:
 
 **A changed test is named, and the reviewer answers for it** (issue 174; the owner, 2026-12-24: "whether a test got
 weaker goes to the reviewer, who must say so"). Whether a test was weakened is a question about what it means, so the
-guard no longer reads assertions for it. It prints every test the range removes or changes, and every test file whose
-code beside its tests changed, as `keel: test: path:line: test-changed: name`, and fails nothing for it. No `Keel:` line
+guard no longer reads assertions for it. It prints every test the range removes, moves or changes, the test code that
+changed beside them, and the fixtures, goldens and scripts they read, as `keel: test: path:line: test-changed: name`, and fails nothing for it. No `Keel:` line
 is written for a test any more; one in an older commit is passed over.
 
 - **On the self loop's branches** the join gives that list to the independent reviewer, whose form has an answer for each

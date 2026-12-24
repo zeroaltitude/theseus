@@ -49,7 +49,15 @@ fn rig(script: impl FnOnce(&Path) -> Vec<Scripted>, tweak: impl FnOnce(&mut Conf
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(FakeProvider::scripted(script(&root)));
-    let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let judged = cfg.judge.enabled;
+    let mut p = Parts::for_tests(cfg, fake.clone(), store);
+    if judged {
+        p.secrets = crate::tests_judge::board();
+    }
+    let core = Core::build(p).unwrap();
+    if judged {
+        crate::test_support::patient(&core);
+    }
     Rig {
         core,
         fake,
@@ -137,6 +145,7 @@ fn at(root: &Path, rel: &str) -> String {
 /// such message ends it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_the_end_note_continued_is_still_sent_back_once_for_a_doubt() {
+    let jev = crate::test_support::jev_reads(&[("never ran", "open_doubt", 0.95)]);
     let r = rig(
         |root| {
             vec![
@@ -148,7 +157,7 @@ async fn a_turn_the_end_note_continued_is_still_sent_back_once_for_a_doubt() {
                 Scripted::text("A sixth answer no turn asks for."),
             ]
         },
-        |_| {},
+        |c| crate::test_support::judged_by(c, &jev),
     );
     let sid = r.session(None);
     let res = r.turn(&sid, "Write src/main.rs.").await;

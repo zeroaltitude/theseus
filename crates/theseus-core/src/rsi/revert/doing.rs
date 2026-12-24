@@ -303,6 +303,7 @@ impl Core {
                 fork: put.l.home.clone(),
                 propose: put.l.proposes(),
                 body: s.text.clone(),
+                tests: Vec::new(),
                 sending: s.clone(),
                 joins: Some(Box::new(Joins {
                     address: put.w.by.1.clone(),

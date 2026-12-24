@@ -354,10 +354,12 @@ command gone or changed, `continue-on-error`, an `if:` that is false), `keel-fil
 gate phase gone), `locked-flow` and `owner-reach`.
 
 - **Tests are named, not judged** (issue 174). Every test the range removes or changes is printed as `keel: test:
-  path:line: test-removed: name` (or `test-changed`), and a test file whose code beside its tests changed as
-  `test-helpers`; none of them fails the gate and none takes a `Keel:` line. It reads Rust, Python and the cockpit's
-  TypeScript tests, by their place and name; a test that moved with its text as it was, a comment and spacing are no
-  change, and no assertion is read. The join's reviewer answers for each by name (`rsi/join/review.rs`); on any other
+  path:line: test-removed: name` (or `test-changed`, or `test-moved` with where its text stands now, since a test in a file
+  nobody compiles never runs). What stands beside the tests is named too: `test-helpers` for a test file's other code and
+  a source file's own `#[cfg(test)]` code (a `mod tests_x;` that went), `test-input` for a fixture, a golden or a script.
+  None of them fails the gate and none takes a `Keel:` line. It reads Rust, Python and the cockpit's TypeScript, by place
+  and name; a comment is no change, and no assertion is read. Its last word on it is `keel: tests named: <n>`, always: the
+  join takes no list without that. The join's reviewer answers for each by name (`rsi/join/review.rs`); on any other
   branch its reviewer does, in the branch's report.
 - **A guarded file or a guarded number (theseus-4vsrz).** `KEEL_FILES`, `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` name
   files whose edit needs an ack whatever it does; the other rules read a number or an item in a file they name. So "the file

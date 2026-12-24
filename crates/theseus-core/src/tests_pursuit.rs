@@ -574,7 +574,9 @@ async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars()
 async fn a_stop_while_the_turns_end_waits_on_the_adviser_wins() {
     let _clock = ClockPin;
     let jev = theseus_judge::fake::FakeJev::start().unwrap();
-    jev.hold_when("pursuit");
+    // The adviser's own state, and no turn's stop.
+    const ADVISER: &str = "plan items closed";
+    jev.hold_when(ADVISER);
     let r = crate::tests_promise_guard::rig_with_jev(script, &jev, true);
     said_yes(&r, "stall").await;
     let p = pursuits(&r).pop().unwrap();
@@ -588,7 +590,7 @@ async fn a_stop_while_the_turns_end_waits_on_the_adviser_wins() {
     let asked = || {
         jev.seen()
             .iter()
-            .any(|s| s.body.to_string().contains("pursuit"))
+            .any(|s| s.body.to_string().contains(ADVISER))
     };
     until_or_dump(&r, &p, "the adviser is asked", asked).await;
     r.core

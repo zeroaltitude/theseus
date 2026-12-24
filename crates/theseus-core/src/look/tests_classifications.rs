@@ -69,7 +69,7 @@ async fn the_stages_list_each_classification_at_its_moment_with_its_record() {
         "{after}"
     );
     assert!(
-        after.contains("loop.v3 (rb_loop_2; 2 stored versions)"),
+        after.contains("loop.v3 (rb_loop_3; 3 stored versions)"),
         "{after}"
     );
     // One classification, wherever it is.

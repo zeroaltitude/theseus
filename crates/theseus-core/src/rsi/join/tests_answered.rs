@@ -8,6 +8,7 @@ use theseus_protocol::rsi::SelfMode;
 
 use super::review::{Ask, CheckTurn, Fut, Review, Reviewer};
 use super::tests::{git, rig, Rig, PROVED, SONNET};
+use super::tests_publish::PassYes;
 use super::Seams;
 use crate::verdict_form::TestAnswer;
 use crate::Core;
