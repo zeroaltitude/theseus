@@ -229,3 +229,16 @@ test('from what changed while he was away, a press on where a finished task came
     assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
   } finally { await own.close() }
 })
+
+test('in a project too: a press on where a task just done came from shows it among the finished ones, with its Undo (issue 169)', { skip }, () => on('/work?p=tsk_birds&sel=tsk_bird8', `${ACTS} .pl-btn`, async () => {
+  // The open lines after it, in its group: it is among the finished ones when there are none.
+  const after = () => b.eval<number>(`(() => { const i = document.querySelector('[data-col="main"] [data-id="tsk_bird8"]'); const all = [...i.closest('.wk-group').querySelectorAll('.wk-rows [data-id]')]; return all.slice(all.indexOf(i) + 1).filter((x) => !x.hasAttribute('data-over')).length })()`)
+  await press(ACTS, 'Done')
+  await b.until(`document.querySelector('.wk-kind')?.innerText.includes('from Field guide')`)
+  assert.ok(await after() > 0, 'his line keeps its place while he stays')
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.settle(120)
+  assert.equal(await after(), 0)
+  assert.equal(await b.eval(`document.querySelectorAll('[data-col="main"] [data-id="tsk_bird8"]').length`), 1)
+  assert.equal(await b.eval(`!!document.querySelector('${ACTS} .pl-said button')`), true)
+}))
