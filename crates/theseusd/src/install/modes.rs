@@ -212,6 +212,20 @@ fn user_remove(command: &str, who: String, unit: PathBuf, owner: Owner, name: &s
     }
 }
 
+/// Whether the daemon of this config needs a 1Password token: the config is a note there, or a file with a secret there
+/// (issue 168). One that does not read, or does not load, is taken to. `scripts/user-service.sh` asks the plan.
+pub(super) fn reads_a_vault(env: &Env, g: &Globals) -> bool {
+    if g.config.starts_with("op://") {
+        return true;
+    }
+    let at = real(env.root(), &env.absolute(Path::new(&g.config)));
+    let secrets = std::fs::read_to_string(at)
+        .ok()
+        .and_then(|t| theseus_core::Config::parse(&t).ok())
+        .map(|(c, _)| c.secrets);
+    secrets.is_none_or(|all| all.values().any(|r| r.starts_with("op://")))
+}
+
 /// The token file the unit names, as an item the plan checks and `--apply`
 /// refuses on until it is right (theseus-w1nf); or, when none is named, the
 /// note that gives the exact command to run again with one.
@@ -223,6 +237,9 @@ fn token_file(
     notes: &mut Vec<String>,
 ) -> Option<Entry> {
     let Some(named) = &g.op_token_file else {
+        if !reads_a_vault(env, g) {
+            return None;
+        }
         notes.push(format!(
             "the unit names no token file, and the daemon will not start without its 1Password \
              token. Put the token in a file only you can read (mode 0600), then re-run: {}. A \
