@@ -1454,6 +1454,29 @@ async fn the_bootstrap_plans_read_only_applies_once_and_plans_no_diff_after() {
     let plan = bootstrap::plan(&account, &p).await.unwrap();
     let r = bootstrap::result(&account, &plan, false);
     assert!(r.changes && !r.applied);
+    // As every setup's plan (issue 168): the stacks are the person's own to make, by the command that applies this very plan.
+    let theirs = r.plan(" --alert-email alerts@example.com");
+    assert_eq!(theirs.id, r.digest);
+    assert!(
+        !theirs.has_to_do(),
+        "nothing of an account is an agent's to do"
+    );
+    assert_eq!(
+        theirs.steps[1].run.as_deref(),
+        Some(
+            format!(
+                "theseus aws bootstrap --apply {} --alert-email alerts@example.com",
+                r.digest
+            )
+            .as_str()
+        )
+    );
+    assert!(
+        theirs.steps[1]
+            .does
+            .starts_with("create theseus-foundation ("),
+        "{theirs:?}"
+    );
     let names: Vec<(&str, &str, &str)> = r
         .stacks
         .iter()

@@ -136,6 +136,68 @@ pub struct AwsBootstrapResult {
     pub next: Vec<String>,
 }
 
+/// What a refused `aws.bootstrap` needs first, in the error's `needs`: an account in the settings.
+pub const NEEDS_ACCOUNT: &str = "account";
+
+impl AwsBootstrapResult {
+    /// It as every setup's plan (issue 168), named by its digest. Nothing of it is an agent's to do: it is the person's account
+    /// and their money. `with` is what the command was given, as it is typed again.
+    pub fn plan(&self, with: &str) -> crate::setup::Plan {
+        use crate::setup::{Plan, State, Step};
+        let bound = format!(
+            "AWS account {} in {} is in the settings",
+            self.account, self.region
+        );
+        let mut steps = vec![Step::new("account", bound, State::Done)];
+        let what = |s: &AwsBootstrapStack| match s.action.as_str() {
+            "create" => format!(
+                "create {} ({} resources, {})",
+                s.stack,
+                s.resources.len(),
+                s.region
+            ),
+            "none" => format!("set what {} lacks: {}", s.stack, s.sets.join(", ")),
+            _ => format!("change {} ({})", s.stack, s.region),
+        };
+        let all: Vec<String> = (self.stacks.iter())
+            .filter(|s| s.action != "none" || !s.sets.is_empty())
+            .map(what)
+            .collect();
+        steps.push(match self.changes {
+            false => Step::new("stacks", "its stacks are as this build has them", State::Done),
+            true => Step::yours(
+                "stacks",
+                all.join("; "),
+                &format!(
+                    "This writes Theseus's own stacks into your AWS account {}: {}. They cost about ten cents a month while nothing \
+                     runs. `theseus aws bootstrap` shows every resource before it asks you.",
+                    self.account,
+                    all.join("; ")
+                ),
+                &format!("theseus aws bootstrap --apply {}{with}", self.digest),
+                "`theseus aws bootstrap --plan --json` has `stacks` as done",
+            ),
+        });
+        Plan::new("theseus aws bootstrap", &self.digest, steps)
+    }
+
+    /// The plan where the settings name no account: that comes first, and is the person's own.
+    pub fn no_account() -> crate::setup::Plan {
+        use crate::setup::{Plan, State, Step};
+        let step = Step {
+            say: Some(
+                "Theseus works only in an AWS account you put into its settings: the account's number and the names of its two \
+                 keys, never the keys themselves. `theseusd example-config` shows the lines, under [aws.accounts.<id>]. Then \
+                 Theseus has to be started again."
+                    .into(),
+            ),
+            check: Some("`theseus aws bootstrap --plan --json` has `account` as done".into()),
+            ..Step::new("account", "no AWS account is in Theseus's settings", State::Yours)
+        };
+        Plan::new("theseus aws bootstrap", "none", vec![step])
+    }
+}
+
 /// `aws.confirm_alerts`'s params (theseus-9p40): the token from SNS's
 /// confirmation email, which the core confirms with
 /// `AuthenticateOnUnsubscribe`. A secret: never printed, logged, or kept.

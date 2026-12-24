@@ -7,7 +7,7 @@
 
 use theseus_protocol::{
     error_code, AwsBootstrapParams, AwsBootstrapResult, AwsConfirmAlertsParams,
-    AwsConfirmAlertsResult,
+    AwsConfirmAlertsResult, NEEDS_ACCOUNT,
 };
 
 use super::server::{Conn, RpcFailure};
@@ -31,11 +31,10 @@ impl crate::Core {
                  theseus aws bootstrap",
             ));
         }
-        let aws = self.tools.aws.clone().ok_or_else(|| {
-            RpcFailure::new(
-                error_code::INVALID_PARAMS,
-                "no AWS account is bound: the config has no [aws.accounts.<id>] table",
-            )
+        let aws = self.tools.aws.clone().ok_or_else(|| RpcFailure {
+            code: error_code::INVALID_PARAMS,
+            message: "no AWS account is bound: the config has no [aws.accounts.<id>] table".into(),
+            data: serde_json::json!({"needs": NEEDS_ACCOUNT}),
         })?;
         let account = aws
             .account(p.account.as_deref())
