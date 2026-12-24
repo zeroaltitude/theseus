@@ -116,8 +116,9 @@ Each step prints one line per thing it checks or does, and the commands it runs 
    Recall (memory) needs no key and is on in a fresh install.
    The config is compared with this host's template, so one written before the sandbox default was chosen by the
    host lists `[sandbox] default` as a difference where the sandbox runs; nothing is written.
-5. **Check**: `theseusd check` with the installed binary, which resolves every secret and exits. A key that the service has in its
-   own environment (`env:NAME`), and this shell has not, can't be checked here: step 7 shows it. While a
+5. **Check**: `theseusd check` with the installed binary, which resolves every secret and exits. Where a key is
+   the service's own variable (`env:NAME`) and this shell has it not, only the service can say, so this step is left out and
+   step 7 shows what it could read. While a
    `[secrets]` entry is still a placeholder, or the config names `op://` references and no token file is named,
    the run stops here (exit status 3) and says what to do.
 6. **Service**: `scripts/user-service.sh install --yes`, which writes the user unit, turns on linger, and starts

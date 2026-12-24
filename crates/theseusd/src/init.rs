@@ -548,6 +548,12 @@ pub fn main(args: &InitArgs, named: &Named<'_>) -> ! {
     }
 }
 
+/// How Theseus is run where no service was made.
+fn not_installed(at: &Place) -> String {
+    let start = format!("theseusd --config {}", at.named());
+    format!("Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`.")
+}
+
 /// Offer the service, and set it up and start it on a yes; the look at it is the plan's own. Returns false when a start was asked
 /// for and did not happen.
 fn offer_service(
@@ -560,8 +566,8 @@ fn offer_service(
     let config = at.named();
     let named = unit.named(&config, flags);
     let cfg = named.over(loaded(&at.config)?.1);
-    let (health, current) = plan::answering(at, &cfg, unit);
-    let steps = plan::service_steps(at, &cfg, &named, unit, health.as_ref(), current);
+    let daemon = plan::Daemon::asked(at, &cfg, unit);
+    let steps = plan::service_steps(args, at, &cfg, &named, unit, &daemon);
     if let Some(stop) = steps.iter().find(|s| s.first) {
         let words = stop.step.say.as_ref().unwrap_or(&stop.step.does);
         let run = stop.step.run.as_ref().map(|r| format!("\n  {r}"));
@@ -576,10 +582,7 @@ fn offer_service(
             .line("Start Theseus now, as a service of yours that goes on at every login? [y/N]")?
             .is_some_and(|a| yes(&a));
     if !install {
-        let start = format!("theseusd --config {config}");
-        ask.say(&format!(
-            "Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`."
-        ));
+        ask.say(&not_installed(at));
         return Ok(true);
     }
     match service::write_unit(unit, &named).and_then(|()| service::start(&cfg)) {
@@ -692,7 +695,10 @@ pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     offer_self_improvement(ask, &at.config)?;
     let installed = match unknown {
         Some(e) => {
-            ask.say(&format!("Theseus is not started now: {e:#}"));
+            ask.say(&format!(
+                "Theseus is not started now: {e:#}\n{}",
+                not_installed(&at)
+            ));
             !args.install
         }
         None => offer_service(args, ask, &at, flags, &unit)?,

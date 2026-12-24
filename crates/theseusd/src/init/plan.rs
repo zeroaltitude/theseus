@@ -84,8 +84,57 @@ impl Found {
     }
 }
 
-/// The step of the model's key. `current`: what the daemon that answers says of itself, where it started after every change.
-fn look_at_key(args: &InitArgs, cfg: &Config, current: Option<&serde_json::Value>) -> Seen {
+/// What the daemon at the settings' socket says of itself.
+pub(super) struct Daemon {
+    health: Option<serde_json::Value>,
+    /// It started after every change of the settings: what it says is of these.
+    current: bool,
+}
+
+impl Daemon {
+    pub fn asked(at: &Place, cfg: &Config, unit: &Unit) -> Self {
+        let health = self_setup::theseus(cfg, &["health"]);
+        let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
+        let mut said = Self { health, current };
+        // A key its service is given since is a change too.
+        let key = &cfg.model.api_key_secret;
+        if let Some(var) = cfg.secrets[key].strip_prefix("env:") {
+            said.current = current && (said.has(key) || !service::gives(var));
+        }
+        said
+    }
+
+    fn secrets(&self, list: &str) -> &[serde_json::Value] {
+        let health = self.health.as_ref().filter(|_| self.current);
+        (health.and_then(|h| h["secrets"][list].as_array())).map_or(&[], Vec::as_slice)
+    }
+
+    /// It has the value of the secret `name`.
+    fn has(&self, name: &str) -> bool {
+        self.secrets("ready").iter().any(|n| n == name)
+    }
+
+    /// It could not read the secret `name`.
+    fn lacks(&self, name: &str) -> bool {
+        self.secrets("failed").iter().any(|f| f["name"] == name)
+    }
+}
+
+/// The person's, where the running Theseus can't read `what`, a secret in 1Password at `there`.
+fn unread(step: &str, what: &str, there: &str) -> Seen {
+    let does = format!("the running Theseus can't read {what} from 1Password");
+    first(Step {
+        say: Some(format!(
+            "Theseus runs, and 1Password does not give it {what}, {there}. `theseus health` says why. Look whether the item is \
+             there, and whether Theseus's service account may read it: that account sees only the vaults it was given."
+        )),
+        check: Some("`theseus health` no longer names it as failed; it is read again by itself, or at the next start".into()),
+        ..Step::new(step, does, State::Yours)
+    })
+}
+
+/// The step of the model's key.
+fn look_at_key(args: &InitArgs, cfg: &Config, daemon: &Daemon) -> Seen {
     let name = &cfg.model.api_key_secret;
     let there = cfg.secrets.get(name).cloned().unwrap_or_default();
     let done = |does: String| Step::new("keys", does, State::Done).into();
@@ -93,31 +142,20 @@ fn look_at_key(args: &InitArgs, cfg: &Config, current: Option<&serde_json::Value
         return keys_step(args, "there is no key for the model yet".into());
     }
     if there.starts_with("op://") {
-        let failed = current.and_then(|h| h["secrets"]["failed"].as_array());
-        if failed.is_some_and(|all| all.iter().any(|f| f["name"] == *name)) {
-            return first(Step {
-                say: Some(format!(
-                    "Theseus runs, and 1Password does not give it the model's key, {there}. `theseus health` says why; look \
-                     whether the item is there and whether Theseus's service account may read it."
-                )),
-                ..Step::new(
-                    "keys",
-                    "the running Theseus can't read the model's key from 1Password",
-                    State::Yours,
-                )
-            });
-        }
-        return done("the model's key is read from 1Password".into());
+        return match daemon.lacks(name) {
+            true => unread("keys", "the model's key", &there),
+            false => done("the model's key is read from 1Password".into()),
+        };
     }
     if there.starts_with("env:") {
         // A variable is the service's own: what this shell has says nothing of it.
-        return match env_key(cfg, current) {
-            Some(false) => keys_step(
+        return match (daemon.current, daemon.has(name)) {
+            (true, false) => keys_step(
                 args,
                 format!("the running Theseus has no key for the model: its service is not given {there}"),
             ),
-            Some(true) => done(format!("the running Theseus has the model's key ({there})")),
-            None => done(format!("the model's key is the service's {there}, which shows when it starts")),
+            (true, true) => done(format!("the running Theseus has the model's key ({there})")),
+            _ => done(format!("the model's key is the service's {there}, which shows when it starts")),
         };
     }
     let missing = theseus_core::secrets::local_value(&there).and_then(Result::err);
@@ -149,18 +187,6 @@ fn look_at_key(args: &InitArgs, cfg: &Config, current: Option<&serde_json::Value
     }
 }
 
-/// Whether the daemon that answers has the model's key, where that is a variable of its service. Not known where it started before a
-/// change, or where the service is given the variable since.
-fn env_key(cfg: &Config, current: Option<&serde_json::Value>) -> Option<bool> {
-    let name = &cfg.model.api_key_secret;
-    let var = cfg.secrets.get(name)?.strip_prefix("env:")?;
-    let ready = current?["secrets"]["ready"].as_array()?;
-    match ready.iter().any(|n| n == name) {
-        true => Some(true),
-        false => (!service::gives(var)).then_some(false),
-    }
-}
-
 /// Whether the daemon that answers was started after every change of its settings, and is this build, where the unit starts it.
 fn up_to_date(at: &Place, cfg: &Config, unit: &Unit, health: &serde_json::Value) -> bool {
     let changed = |f: &Path| {
@@ -171,7 +197,9 @@ fn up_to_date(at: &Place, cfg: &Config, unit: &Unit, health: &serde_json::Value)
     let keys = (cfg.secrets.values())
         .filter_map(|r| r.strip_prefix("file:"))
         .map(theseus_core::config::expand);
-    let last = (keys.chain([at.config.clone(), at.bindings.clone()]))
+    let token = unit.token_file.as_deref().map(theseus_core::config::expand);
+    let files = [at.config.clone(), at.bindings.clone()];
+    let last = (keys.chain(files).chain(token))
         .filter_map(|f| changed(&f))
         .max()
         .unwrap_or(0);
@@ -204,30 +232,43 @@ fn another_service(at: &Place, unit: &Unit) -> Option<Seen> {
 }
 
 /// How the service stands with these settings, and what a start would be: the one look at it, for a plan and for a person at a
-/// terminal. `health`: what the daemon at their socket says; `current`: whether it started after every change of them.
+/// terminal.
 pub(super) fn service_steps(
+    args: &InitArgs,
     at: &Place,
     cfg: &Config,
     named: &Named<'_>,
     unit: &Unit,
-    health: Option<&serde_json::Value>,
-    current: bool,
+    daemon: &Daemon,
 ) -> Vec<Seen> {
     if let Some(other) = another_service(at, unit) {
         return vec![other];
     }
-    if cfg.names_a_vault() && named.token_file.is_none() && !service::has_a_token() {
+    let look = format!("{} --plan --json", command(args, &program()));
+    let active = service::active();
+    if !active && daemon.health.is_some() {
+        return vec![first(Step::yours(
+            "service",
+            "a Theseus that was started by hand runs, and a service can't start beside it",
+            "A Theseus that you started by hand is running. Stop it, and it can run as a service.",
+            &format!("{} shutdown", cli(cfg)),
+            &format!("`{look}` has this step as to do"),
+        ))];
+    }
+    let reads = |(name, there): (&String, &String)| there.starts_with("op://") && daemon.has(name);
+    let token =
+        named.token_file.is_some() || service::has_a_token() || cfg.secrets.iter().any(reads);
+    if cfg.names_a_vault() && !token {
         return vec![first(Step::yours(
             "service",
             format!("{} names keys in 1Password, and the service needs the file with its token", at.config.display()),
-            "Theseus reads its keys from 1Password with a service account's token, in a file only you can read. Start it once \
-             with that file's name, from Theseus's checkout.",
-            "scripts/setup.sh --op-token-file FILE",
-            "`theseus init --plan --json` has this step as done",
+            "Theseus reads its keys from 1Password with a service account's token, in a file only you can read: docs/user-service.md, \
+             \"A token file\", shows how to make one. Start Theseus once with that file's name in the place of FILE, from its checkout.",
+            &format!("scripts/setup.sh --config '{}' --op-token-file FILE", at.config.display()),
+            &format!("`{look}` has this step as done"),
         ))];
     }
-    let active = service::active();
-    if active && current {
+    if active && daemon.current {
         let does = format!("Theseus runs, with {}", at.config.display());
         let mut steps = vec![Step::new("service", does, State::Done).into()];
         if !service::lingers() {
@@ -236,20 +277,11 @@ pub(super) fn service_steps(
                 "Theseus stops when its person logs out",
                 "Theseus runs, and stops when you log out. This lets it go on; it asks for your password.",
                 "sudo loginctl enable-linger \"$USER\"",
-                "`theseus init --plan --json` no longer has this step",
+                &format!("`{look}` no longer has this step"),
             );
             steps.push(linger.into());
         }
         return steps;
-    }
-    if !active && health.is_some() {
-        return vec![first(Step::yours(
-            "service",
-            "a Theseus that was started by hand runs, and a service can't start beside it",
-            "A Theseus that you started by hand is running. Stop it, and it can run as a service.",
-            &format!("{} shutdown", cli(cfg)),
-            "`theseus init --plan --json` has this step as to do",
-        ))];
     }
     let mut does = match active {
         true => {
@@ -268,21 +300,6 @@ pub(super) fn service_steps(
         Step::new("service", does, State::ToDo).into(),
         Step::new("question", asks, State::ToDo).into(),
     ]
-}
-
-/// What the daemon at these settings' socket says of itself, and whether it started after every change of them.
-pub(super) fn answering(
-    at: &Place,
-    cfg: &Config,
-    unit: &Unit,
-) -> (Option<serde_json::Value>, bool) {
-    let health = self_setup::theseus(cfg, &["health"]);
-    let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
-    // A key its service is given since is a change too.
-    let waits = current
-        && cfg.secrets[&cfg.model.api_key_secret].starts_with("env:")
-        && env_key(cfg, health.as_ref()).is_none();
-    (health, current && !waits)
 }
 
 fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<Found> {
@@ -305,24 +322,22 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
     }
     let (text, cfg) = super::loaded(&at.config)?;
     let cfg = named.over(cfg);
-    let (health, current) = answering(at, &cfg, unit);
-    let mut steps = vec![look_at_key(args, &cfg, health.as_ref().filter(|_| current))];
-    let does = match at.on_discord(&cfg) {
-        true => "it answers on Discord, where its bindings say".to_string(),
-        false => format!(
+    let daemon = Daemon::asked(at, &cfg, unit);
+    let mut steps = vec![look_at_key(args, &cfg, &daemon)];
+    let token = &cfg.discord.token_secret;
+    let discord = |does: String| Step::new("discord", does, State::Done).into();
+    steps.push(match (at.on_discord(&cfg), daemon.lacks(token)) {
+        (true, true) if cfg.secrets[token].starts_with("op://") => Seen {
+            first: false,
+            ..unread("discord", "its Discord bot's token", &cfg.secrets[token])
+        },
+        (true, _) => discord("it answers on Discord, where its bindings say".into()),
+        (false, _) => discord(format!(
             "not on Discord; the person adds it whenever they like, with `{} --keys`",
             self::command(args, &program())
-        ),
-    };
-    steps.push(Step::new("discord", does, State::Done).into());
-    steps.extend(service_steps(
-        at,
-        &cfg,
-        named,
-        unit,
-        health.as_ref(),
-        current,
-    ));
+        )),
+    });
+    steps.extend(service_steps(args, at, &cfg, named, unit, &daemon));
     let bound = std::fs::read_to_string(&at.bindings).unwrap_or_default();
     let build = theseus_core::build().commit.unwrap_or_default();
     Ok(Found {

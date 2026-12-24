@@ -18,7 +18,19 @@ fn init(
     url: &str,
     extra: &[&str],
 ) -> std::process::Child {
+    // A stand-in for a systemd that knows no service: this machine's own is not asked.
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let systemctl = bin.join("systemctl");
+    std::fs::write(
+        &systemctl,
+        "#!/bin/sh\ncase \"$*\" in *is-active*) exit 3 ;; esac\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o755)).unwrap();
     Command::new(env!("CARGO_BIN_EXE_theseusd"))
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("HOME", dir)
         .env_remove("THESEUS_CONFIG")
         .env_remove("THESEUS_SOCKET")

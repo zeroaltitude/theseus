@@ -80,7 +80,5 @@ The first two make a Theseus. Offer the others once, and set one up only on a ye
 | `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `stays-*` | `key`, `service`, `start`, `built`, `unsent` |
 <!-- its end -->
 
-In order: `scripts/setup.sh --plan` and `scripts/setup.sh --apply`; `theseus init --plan` and `theseus init --apply`;
-`theseus lsp setup --plan` and `theseus lsp setup --apply` ([lsp-service.md](lsp-service.md)); `theseus aws bootstrap --plan`
-and `theseus aws bootstrap --apply`, which is all your person's: their account, and their money; `theseus self setup --plan`
-and `theseus self setup --apply` ([self-improvement.md](self-improvement.md)).
+More on the last three: [lsp-service.md](lsp-service.md); [self-improvement.md](self-improvement.md); and `theseus aws
+bootstrap`, which is all your person's: their account, and their money.

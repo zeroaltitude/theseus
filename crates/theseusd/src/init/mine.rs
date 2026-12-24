@@ -235,12 +235,6 @@ fn key_again(dir: &Path, cfg: &Config, ask: &mut dyn Ask) -> Result<Option<Strin
     // Without one there is nothing to keep with Enter; one that could not be tried is kept.
     let gone = placeholder(&there)
         || there.starts_with("file:") && matches!(local_value(&there), Some(Err(_)));
-    if !gone && there.starts_with("op://") {
-        ask.say(&format!(
-            "The model's key is read from 1Password ({there}): change it there."
-        ));
-        return Ok(None);
-    }
     // Of another provider's key nothing is known here but where it is.
     if cfg.model.api_key_secret != MODEL_SECRET {
         ask.say(&match gone {
@@ -252,6 +246,12 @@ fn key_again(dir: &Path, cfg: &Config, ask: &mut dyn Ask) -> Result<Option<Strin
             false => format!("The model's key is at {there}: change it there."),
         });
         return Ok(None);
+    }
+    if !gone && there.starts_with("op://") {
+        ask.say(&format!(
+            "The model's key is read from 1Password ({there}). To change it there needs nothing here."
+        ));
+        return Ok(model_key(dir, base, true, ask)?.filter(|new| *new != there));
     }
     // A variable is the service's own, and what this terminal has under its name says nothing of it.
     let works = match there.strip_prefix("env:") {
@@ -269,10 +269,7 @@ fn key_again(dir: &Path, cfg: &Config, ask: &mut dyn Ask) -> Result<Option<Strin
 }
 
 /// Another token of the same bot, for one that was made anew: a reference for it, or none where it stays.
-fn token_again(dir: &Path, there: &str, ask: &mut dyn Ask) -> Result<Option<String>> {
-    if there.starts_with("op://") {
-        return Ok(None);
-    }
+fn token_again(dir: &Path, ask: &mut dyn Ask) -> Result<Option<String>> {
     let q = "Theseus is on Discord. Paste another token of its bot to put in the old one's place, or press Enter to keep it:";
     match ask.secret(q)?.filter(|t| !t.is_empty()) {
         Some(t) if is_reference(&t) => {
@@ -307,7 +304,7 @@ pub(super) fn again(args: &InitArgs, at: &Place, ask: &mut dyn Ask) -> Result<i3
     let mut dm = None;
     if at.on_discord(&cfg) {
         let there = cfg.secrets[&cfg.discord.token_secret].as_str();
-        if let Some(t) = token_again(&at.dir, there, ask)?.filter(|t| t != there) {
+        if let Some(t) = token_again(&at.dir, ask)?.filter(|t| t != there) {
             set.push((&token_path, json!(t)));
         }
     } else if let Some((t, name, user)) = discord(args, &at.dir, ask)? {

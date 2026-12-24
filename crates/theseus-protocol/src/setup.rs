@@ -328,7 +328,7 @@ mod tests {
             "{t}"
         );
     }
-    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word, and names how each is looked at and done.
+    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word.
     #[test]
     fn the_page_for_agents_has_the_list_the_plans_are_held_to() {
         const PAGE: &str = "docs/agent-setup.md";
@@ -349,15 +349,6 @@ mod tests {
             page == want || std::env::var_os("THESEUS_WRITE_DOCS").is_some(),
             "{PAGE} does not have the list: run this test with THESEUS_WRITE_DOCS=1"
         );
-        for s in &SETUPS {
-            for how in ["--plan", "--apply"] {
-                assert!(
-                    want.contains(&format!("{} {how}", s.command)),
-                    "{} {how}",
-                    s.command
-                );
-            }
-        }
     }
 
     /// A step is one its setup lists, by its whole name or by the start a `*` leaves open; what is the person's own is never to do.

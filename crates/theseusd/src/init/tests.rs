@@ -403,13 +403,13 @@ fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
         "{:?}",
         s.said
     );
-    // One in 1Password is changed there, and is neither read nor asked for here.
+    // One in 1Password is not read here, and Enter keeps it.
     let vault = "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n";
     std::fs::write(&at.config, vault).unwrap();
-    let mut s = script(&["", "n"]);
+    let mut s = script(&["", "", "n"]);
     assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
     assert!(
-        s.said.join("\n").contains("change it there"),
+        s.said.join("\n").contains("read from 1Password"),
         "{:?}",
         s.said
     );

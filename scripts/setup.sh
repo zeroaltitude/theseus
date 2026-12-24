@@ -286,13 +286,8 @@ differs() {
 # What the installed service starts with, as systemd reads it: an update goes on with whatever of it no option names.
 UNIT_STARTS=$(systemctl --user show --property=ExecStart --value "$UNIT" 2>/dev/null)
 UNIT_PROGRAM=$(printf '%s' "$UNIT_STARTS" | sed -n 's/^{ path=\([^;]*[^; ]\) ;.*/\1/p')
-unit_flag() { # unit_flag FLAG: what follows it there, a path with a space in it too; nothing where it is not named
-  local t=" ${UNIT_STARTS#*argv\[\]=}"
-  t="${t%% ; *} "
-  case $t in *" $1 "*) t=${t#*" $1 "} ;; *) return ;; esac
-  t=${t%% --*}
-  printf '%s' "${t%" "}"
-}
+. "$ROOT/scripts/exec-flag.sh"
+unit_flag() { exec_flag "$UNIT_STARTS" "$1"; } # unit_flag FLAG
 UNIT_CONFIG=$(unit_flag --config)
 [ -n "$TOKEN" ] || TOKEN=$(unit_flag --op-token-file)
 [ -n "$STATE_DIR${THESEUS_STATE_DIR:-}" ] || STATE_DIR=$(unit_flag --state-dir)
@@ -779,10 +774,6 @@ else
     fi
     printf '%s\n' "$out" | mask | sed 's/^/        /'
     ok "the config loads, and every secret resolves"
-  fi
-  if [ -z "$TOKEN" ] && [ -n "$refs" ]; then
-    stop_here 3 "Stopped before the service: the unit reads the vault with a token file it names, so name one:" \
-      "  $SELF --op-token-file FILE"
   fi
 fi
 

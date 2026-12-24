@@ -189,15 +189,7 @@ detect_unit() {
   esac
 }
 
-# exec_flag TEXT FLAG: what follows FLAG in TEXT, the installed unit's command line as systemd reads it back, up to the next flag (a
-# path may have a space in it).
-exec_flag() {
-  local t=" ${1#*argv\[\]=}"
-  t="${t%% ; *} "
-  case $t in *" $2 "*) t=${t#*" $2 "} ;; *) return 1 ;; esac
-  t=${t%% --*}
-  printf '%s\n' "${t%" "}"
-}
+. "$(dirname "${BASH_SOURCE[0]}")/exec-flag.sh"
 
 # The socket, the token file, and the config: what the options and variables say, else what the unit names.
 # UNIT_CONFIG is set only for `check` (install checks the config the unit would get), when the shell has no THESEUS_CONFIG and the installed unit names one (theseus-a7gx).

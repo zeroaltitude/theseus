@@ -152,14 +152,14 @@ make_plan() {
       plan_step settings yours "$CONFIG still has the template's placeholders: $lacks" \
         "The settings at $CONFIG still have placeholders where the names of your keys belong: $lacks. Put your own there, or take the line out for a service you don't use." "" "$AGAIN has this step no more"
       BLOCKED=1
+    elif by_hand "$running"; then
+      plan_step service yours "a Theseus that was started by hand runs, and the service can't start beside it" \
+        "A Theseus that you started by hand is running. Stop it, and it can run as a service." "$(shq "$CLI") --socket $(shq "$SOCKET") shutdown" "$AGAIN has this step as to do"
+      BLOCKED=1
     elif [ "$refs" != 0 ] && [ -z "$TOKEN" ]; then
       plan_step vault yours "$CONFIG names $refs things in 1Password, and no token file is named to read them with" \
         "Theseus reads its keys from 1Password with a service account's token. Put that token in a file only you can read (docs/user-service.md shows how), and tell me the file's name, not what is in it." \
         "" "scripts/setup.sh$GIVEN --op-token-file FILE --plan"
-      BLOCKED=1
-    elif by_hand "$running"; then
-      plan_step service yours "a Theseus that was started by hand runs, and the service can't start beside it" \
-        "A Theseus that you started by hand is running. Stop it, and it can run as a service." "$(shq "$CLI") --socket $(shq "$SOCKET") shutdown" "$AGAIN has this step as to do"
       BLOCKED=1
     elif [ $placed = 1 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
     else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and at every login, its unit written again where it differs$(linger_on || echo ", and goes on when you log out")"; fi

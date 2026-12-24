@@ -305,9 +305,10 @@ fn keys_that_come_to_be_in_1password_need_the_tokens_file_first() {
     let p = r.plan();
     let service = step(&p, "service");
     assert_eq!(service.state, State::Yours, "{p:?}");
+    let run = service.run.as_ref().unwrap();
     assert!(
-        service.run.as_ref().unwrap().contains("--op-token-file"),
-        "{service:?}"
+        run.contains("--op-token-file") && run.contains(&r.config().display().to_string()),
+        "of these settings, and no others: {run}"
     );
     std::fs::write(&unit, format!("{text} --op-token-file \"/home/ana/op\"\n")).unwrap();
     assert_eq!(step(&r.plan(), "service").state, State::ToDo);
