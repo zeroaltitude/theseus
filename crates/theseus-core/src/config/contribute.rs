@@ -141,10 +141,13 @@ impl ContributeConfig {
         self.key.as_deref().unwrap_or(KEY)
     }
 
-    /// A section that is there: one that names neither a fork nor `only_report` does not load, an empty one included.
+    /// A section that says something and names neither a fork nor `only_report` does not load. A bare header says
+    /// nothing, as one whose last line was taken out, and is no section.
     pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let c = Self::deserialize(d)?;
-        match c.fork.is_some() || c.only_report {
+        let said = toml::Table::deserialize(d)?;
+        let nothing = said.is_empty();
+        let c: Self = said.try_into().map_err(serde::de::Error::custom)?;
+        match nothing || c.fork.is_some() || c.only_report {
             true => Ok(c),
             false => Err(serde::de::Error::custom(
                 "[contribute] names no fork, so where a fix goes is not known: run `theseus self setup`, or take the \
@@ -239,9 +242,10 @@ mod tests {
         let f = "[contribute]\nfork = \"me/yard\"\n";
         assert!(e("[contribute]\nkeep = \"yes\"\n").contains("names no fork"));
         assert!(
-            e("[contribute]\n").contains("names no fork"),
-            "an empty one too"
+            e("[contribute]\npropose = \"ask\"\n").contains("names no fork"),
+            "a default said is said"
         );
+        assert!(parse("[contribute]\n").unwrap().0.contribute.is_default());
         assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));

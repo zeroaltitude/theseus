@@ -468,7 +468,8 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     // The new daemon, built of that commit, knows it for its own and says so once.
     let core = p.r.restarted();
     assert_eq!(core.self_installed_as(&used).unwrap(), Some(used.clone()));
-    assert!(p.told().contains("is in use here"), "{}", p.told());
+    let told = crate::tests_day_ceiling::posts(&core, "self_join");
+    assert!(format!("{told:?}").contains("is in use here"), "{told:?}");
     assert_eq!(p.book().changes[0].used.as_ref(), Some(&used));
 
     p.answer("send", false);
@@ -716,13 +717,13 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
     );
     assert_eq!(c.grant_offer.clone().unwrap().pattern, "sailor/yard");
     p.answer("send", true);
-    std::fs::rename(&p.fork, p.fork.with_extension("away")).unwrap();
-    std::os::unix::fs::symlink("/dev/null", &p.fork).unwrap();
-    p.pass().await;
-    // Whatever became of the push, the wider steps need a yes of their own.
-    Book::update(&p.r.core.store, |b| b.changes[0].send = Step::Agreed).unwrap();
-    std::fs::remove_file(&p.fork).unwrap();
-    std::fs::rename(p.fork.with_extension("away"), &p.fork).unwrap();
+    // Theseus stops between the yes and the push, as the book then stands.
+    let agreed = serde_json::from_value(c.input["what"].clone()).unwrap();
+    Book::update(&p.r.core.store, |b| {
+        b.changes[0].send = Step::Agreed;
+        b.changes[0].agreed = Some(agreed);
+    })
+    .unwrap();
     let mut cfg = (*p.r.core.cfg).clone();
     cfg.contribute.propose = Choice::Ask;
     let core =
