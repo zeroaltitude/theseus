@@ -93,6 +93,9 @@ pub struct Made {
     pub clone: Option<PathBuf>,
     /// Each setting it wrote: its path, what stood there before, what it wrote.
     pub settings: Vec<Wrote>,
+    /// When it last wrote them, in Unix ms.
+    #[serde(default)]
+    pub settings_ms: u64,
     pub proof: Option<Proof>,
     /// Folders of a step under way: a run that was cut left them, and the next one takes them away.
     pub scratch: Vec<Scratch>,
@@ -386,7 +389,8 @@ pub async fn run(args: &SelfSetupArgs, named: &Named<'_>, ask: &mut dyn Ask) -> 
         return Ok(3);
     }
     if found.todo.is_empty() {
-        ask.say(match plan.steps.iter().any(|s| s.name == "reviewer") {
+        let unread = |s: &Step| s.name == "reviewer" && s.state == State::Yours;
+        ask.say(match plan.steps.iter().any(unread) {
             true => "\nNothing to do here. It is not whole yet: what is left is yours.",
             false => "\nNothing to do: it is set up.",
         });
@@ -694,7 +698,20 @@ impl<'a> Setup<'a> {
             return;
         }
         f.done("settings", format!("the settings are in {config}"));
-        let unread = !only_report && self.reviewer() == Reviewer::None;
+        let reviewer = match only_report {
+            true => Reviewer::There,
+            false => self.reviewer(),
+        };
+        if let Reviewer::Elsewhere([who, at]) = &reviewer {
+            f.done(
+                "reviewer",
+                format!(
+                    "fixes are read by the profile {who}, at {at}, which is not the provider that builds them: name \
+                     another as `[self] reviewer_profile` if you do not want that, and restart Theseus"
+                ),
+            );
+        }
+        let unread = reviewer == Reviewer::None;
         if unread {
             f.steps.push(
                 yours(
@@ -740,7 +757,7 @@ impl<'a> Setup<'a> {
     /// What the running service still needs before it can use the key; none when it can.
     fn service(&self) -> Option<Step> {
         let install = "theseusd install --user --apply --op-token-file FILE";
-        let (say, run) = match steps::service_reads(&self.cfg) {
+        let (say, run) = match steps::service_reads(&self.cfg, self.made.settings_ms) {
             steps::Reads::Yes => return None,
             steps::Reads::No(why) => (
                 format!("The running Theseus can not read the key: {why}. Give its service the token file:"),
@@ -752,7 +769,7 @@ impl<'a> Setup<'a> {
                     .into(),
                 install,
             ),
-            steps::Reads::NotAsked => (
+            steps::Reads::NotAsked | steps::Reads::Before => (
                 "The settings count from Theseus's next start:".into(),
                 "systemctl --user restart theseusd",
             ),

@@ -667,9 +667,10 @@ async fn the_persons_own_reviewer_is_left_alone() {
     assert_eq!(s.reviewer(), reviewer::Reviewer::None);
 }
 
-/// What the setup named is looked at again, and a profile it added that the person has changed since stays whole.
+/// A reviewer at another provider is said, not changed; and a profile this setup added that the person has changed
+/// since stays whole when the rest goes.
 #[tokio::test]
-async fn a_reviewer_this_setup_made_stays_at_the_provider_that_builds() {
+async fn a_reviewer_that_moved_is_said_and_one_that_was_changed_stays_whole() {
     let yard = "[providers.yard]\napi_base = \"https://yard.invalid\"\napi_key_secret = \"anthropic_api_key\"\n";
     let y = Yard::new().await;
     let args = y.args();
@@ -678,20 +679,26 @@ async fn a_reviewer_this_setup_made_stays_at_the_provider_that_builds() {
     y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
         .await;
     assert!(y.text().contains("reviewer_profile = \"default\""));
-    // The default profile moves to another provider: it reads no fix there.
+    // The default profile moves to another provider: that is said, and it is the person's to change.
     let moved = y.text().replace(
         "live = \"opus\"\n",
         "live = \"opus\"\nprovider = \"yard\"\n",
     );
-    std::fs::write(&y.config, moved).unwrap();
+    std::fs::write(&y.config, &moved).unwrap();
     let s = Setup::open(&args, y.named()).unwrap();
-    let reviewer::Reviewer::Made([name, provider, _]) = s.reviewer() else {
-        panic!("{:?}", s.reviewer());
-    };
     assert_eq!(
-        (name.as_str(), provider.as_str()),
-        ("reviewer", "anthropic")
+        s.reviewer(),
+        reviewer::Reviewer::Elsewhere(["default".into(), "yard".into()])
     );
+    let look = SelfSetupArgs {
+        plan: true,
+        json: true,
+        ..y.args()
+    };
+    let (_, p) = y.run(&look, &[]).await;
+    let plan: Plan = serde_json::from_str(&p.told).unwrap();
+    assert!(step(&plan, "reviewer").does.contains("at yard"));
+    assert_eq!(y.text(), moved);
 
     let y = Yard::new().await;
     let args = y.args();

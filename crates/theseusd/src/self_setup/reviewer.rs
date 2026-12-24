@@ -17,6 +17,9 @@ const READERS: [&str; 2] = ["claude-opus-5-6", "claude-sonnet-5-6"];
 pub(super) enum Reviewer {
     /// The settings say so already.
     There,
+    /// The settings say so, and it is at another provider than the one that builds: the profile and the provider. The
+    /// person moved one of them, so it is said, and left.
+    Elsewhere([String; 2]),
     /// A profile there is.
     Named(String),
     /// A profile to add: its name, its provider and its model.
@@ -38,13 +41,11 @@ impl Setup<'_> {
             let ours = (self.made.settings.iter())
                 .any(|w| w.path == "self.reviewer_profile" && w.after == json!(pin));
             let named = cfg.profile(pin).ok();
-            let reads = named.is_some_and(|p| !same_model(&builds.model, &p.model));
-            let home = named.is_some_and(|p| p.provider == builds.provider);
-            return match ours {
-                false if reads => Reviewer::There,
-                false => Reviewer::None,
-                true if reads && home => Reviewer::There,
-                true => self.another(&other, &builds.provider),
+            return match named.filter(|p| !same_model(&builds.model, &p.model)) {
+                Some(p) if p.provider == builds.provider => Reviewer::There,
+                Some(p) => Reviewer::Elsewhere([pin.clone(), p.provider.clone()]),
+                None if ours => self.another(&other, &builds.provider),
+                None => Reviewer::None,
             };
         }
         self.another(&other, &builds.provider)
@@ -80,7 +81,7 @@ impl Setup<'_> {
 pub(super) fn settings(who: Reviewer) -> Vec<(String, serde_json::Value)> {
     let pin = |n: &str| ("self.reviewer_profile".to_string(), json!(n));
     match who {
-        Reviewer::There | Reviewer::None => vec![],
+        Reviewer::There | Reviewer::Elsewhere(_) | Reviewer::None => vec![],
         Reviewer::Named(n) => vec![pin(&n)],
         Reviewer::Made([name, provider, model]) => vec![
             (format!("profiles.{name}.provider"), json!(provider)),

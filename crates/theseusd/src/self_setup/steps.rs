@@ -168,6 +168,8 @@ async fn install_rustup() -> Result<()> {
 /// Whether the running daemon can read the key, as its own health says.
 pub(super) enum Reads {
     Yes,
+    /// It can, and it started before the settings were written: it goes by the old ones.
+    Before,
     No(String),
     /// No daemon answers, or it does not know this key's setting yet.
     NotAsked,
@@ -188,7 +190,8 @@ fn theseus(cfg: &Config, args: &[&str]) -> Option<Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 
-pub(super) fn service_reads(cfg: &Config) -> Reads {
+/// `since`: when this setup wrote the settings, in Unix ms.
+pub(super) fn service_reads(cfg: &Config, since: u64) -> Reads {
     let name = cfg.contribute.key();
     let Some(h) = theseus(cfg, &["health"]) else {
         return Reads::NotAsked;
@@ -196,7 +199,10 @@ pub(super) fn service_reads(cfg: &Config) -> Reads {
     let s = &h["secrets"];
     let of = |k: &str| s[k].as_array().cloned().unwrap_or_default();
     if of("ready").iter().any(|n| n == name) {
-        return Reads::Yes;
+        return match started_after(&h, theseus_protocol::now_unix_ms(), since) {
+            true => Reads::Yes,
+            false => Reads::Before,
+        };
     }
     match of("failed").iter().find(|f| f["name"] == name) {
         Some(f) => Reads::No(
@@ -207,6 +213,12 @@ pub(super) fn service_reads(cfg: &Config) -> Reads {
         ),
         None => Reads::NotAsked,
     }
+}
+
+/// Whether the daemon whose health is `h` started after `since`. It says whole seconds, so the last one is not counted.
+fn started_after(h: &Value, now: u64, since: u64) -> bool {
+    let up = h["uptime_secs"].as_u64().unwrap_or(u64::MAX);
+    now.saturating_sub(up.saturating_add(1).saturating_mul(1000)) >= since
 }
 
 /// How the kill switch stands, as the running daemon says it.
@@ -633,6 +645,7 @@ impl Setup<'_> {
                 None => self.made.settings.push(w),
             }
         }
+        self.made.settings_ms = theseus_protocol::now_unix_ms();
         (self.text, self.cfg) = (text, self.named.over(cfg));
         self.made.write(&self.state)
     }
@@ -673,8 +686,8 @@ struct Away {
     folders: Vec<PathBuf>,
 }
 
-/// Look at what is to be taken away.
-fn away(s: &Setup<'_>) -> Away {
+/// The settings that go: those that say what this setup wrote.
+fn settings_away(s: &Setup<'_>, steps: &mut Vec<Seen>) -> Vec<super::Wrote> {
     let doc: Value = toml::from_str::<toml::Value>(&s.text)
         .ok()
         .and_then(|t| serde_json::to_value(t).ok())
@@ -699,7 +712,6 @@ fn away(s: &Setup<'_>) -> Away {
     };
     let (settings, changed): (Vec<_>, Vec<_>) = (s.made.settings.clone().into_iter())
         .partition(|w| now(&w.path).as_ref() == Some(&w.after) && whole(w));
-    let mut steps: Vec<Seen> = vec![];
     if !settings.is_empty() {
         let lines: Vec<String> = settings
             .iter()
@@ -722,6 +734,13 @@ fn away(s: &Setup<'_>) -> Away {
         };
         steps.push(Step::new(&id, does, State::Done).into());
     }
+    settings
+}
+
+/// Look at what is to be taken away.
+fn away(s: &Setup<'_>) -> Away {
+    let mut steps: Vec<Seen> = vec![];
+    let settings = settings_away(s, &mut steps);
     let clone = s.made.clone.clone().filter(|c| s.is_the_clone(c));
     let mut folders = vec![];
     if let Some(c) = &clone {
@@ -941,6 +960,16 @@ pub(super) fn unsent(clone: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings count from the next start: a daemon that was up when they were written has not read them.
+    #[test]
+    fn a_daemon_that_started_before_the_settings_has_not_read_them() {
+        let h = |up: u64| serde_json::json!({ "uptime_secs": up });
+        assert!(started_after(&h(5), 100_000, 90_000));
+        assert!(!started_after(&h(5), 100_000, 94_500) && !started_after(&h(50), 100_000, 90_000));
+        assert!(started_after(&h(50), 100_000, 0), "nothing was written");
+        assert!(!started_after(&Value::Null, 100_000, 1));
+    }
 
     #[test]
     fn the_passed_tests_are_read_from_the_summary() {
