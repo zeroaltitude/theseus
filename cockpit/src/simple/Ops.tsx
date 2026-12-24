@@ -15,7 +15,7 @@ import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
 import { usePref } from '@/lib/usePref'
-import { DRAWERS, DRAWER_SAYS, SHELF_NAME, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
+import { DRAWERS, SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
 import { ago, cn, short, usd } from '@/lib/format'
@@ -47,7 +47,7 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { State } from './work/parts'
 import './work/work.css'
-import { INBOX, placeOf, placeWords } from '@/lib/plans'
+import { INBOX, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
 import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
@@ -293,7 +293,7 @@ function Drawers({ work, open, onNow, onFlip }: { work: Readonly<Partial<Record<
     <div id="ops-drawers" className="ops-drawers" role="group" aria-label="What to show" data-testid="ops-drawers">
       <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and your conversations of these days">Now</button>
       {DRAWERS.map((d) => { const x = work[d]; return (
-        <button key={d} type="button" aria-pressed={open.includes(d)} onClick={() => onFlip(d)} title={DRAWER_SAYS[d]} data-drawer={d}>
+        <button key={d} type="button" aria-pressed={open.includes(d)} onClick={() => onFlip(d)} title={SHELF_SAYS[d]} data-drawer={d}>
           {SHELF_NAME[d]} <span className="num">{x?.n ?? 0}</span>{!!x?.working && <em>{x.working} working</em>}
         </button>) })}
     </div>
@@ -314,7 +314,7 @@ function DrawerPanel({ d, of, pinned, onPin, unseen, group, row, talk }: { d: Sh
           {fresh < (of?.n ?? 0) && <div className="simple-eyebrow px-3 pb-1 pt-3">Before that</div>}
         </div>}
         {of?.groups.filter((g) => !unseen.hasGroup(g)).map(group)}
-        <Rows empty={of?.n ? '' : `Nothing is in it: ${DRAWER_SAYS[d]}.`} short>{[...(of?.rows ?? []).filter((r) => !unseen.has(r)).map(row), ...(of?.sessions ?? []).map(talk)]}</Rows>
+        <Rows empty={of?.n ? '' : `Nothing is in it: ${SHELF_SAYS[d]}.`} short>{[...(of?.rows ?? []).filter((r) => !unseen.has(r)).map(row), ...(of?.sessions ?? []).map(talk)]}</Rows>
       </Panel>
     </div>
   )
@@ -350,9 +350,8 @@ function Rows({ empty, short, all: whole = false, children }: { empty: string; /
   )
 }
 
-/** Begun, and left: its record says it is in progress, and the daemon lists it as open, for no run works on it and nobody
- *  holds it (issue 164). Who had it last is not recorded, so nobody is named. */
-const begun = (r: OpsRow): boolean => r.record?.state === 'in_progress' && r.shelf === 'open'
+/** Begun, and left: who had it last and since when nobody is on it, where the daemon lists it as open (issue 164). */
+const begun = (r: OpsRow) => (r.record && r.shelf === 'open' ? leftBy(r.record) : null)
 
 /** What is planned and has not started: the steps that come next, what is on the clock, and what is held. */
 function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, onPick, n }: { /** opened from its number: every line of it is drawn */ all: boolean; next: readonly OpsRow[]; scheduled: readonly OpsRow[]; paused: readonly OpsRow[]; pausedPanels: readonly ReactNode[]; rows: readonly OpsRow[]; now: number; sel: string | null; onPick: (id: string) => void; n: number }) {
@@ -363,7 +362,8 @@ function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, o
     // Where it is, as every list says it; and what it comes after, where that is at work.
     const who = r.carrier ? rowFor(rows, r.carrier) : undefined
     const place = r.record && (!r.record.parent || r.record.parent === INBOX || by.has(r.record.parent)) && placeWords(placeOf(r.record.parent, by))
-    if (begun(r)) return [place, `last changed ${ago(r.activityMs, now)}`].filter(Boolean).join(' · ')
+    const had = begun(r)
+    if (had) return [place, `${rows.find((x) => x.sessionId === had.session)?.title ?? 'a conversation'} had it, ${ago(had.at, now)}`].filter(Boolean).join(' · ')
     const line = [place, who?.bucket === 'working' && `after ${who.title}`].filter(Boolean).join(', ')
     return [line, lifeWords(r, now)].filter(Boolean).join(' · ')
   }
@@ -372,12 +372,12 @@ function Planned({ all, next, scheduled, paused, pausedPanels, rows, now, sel, o
       <Panel help="simple.ops.planned" icon={<ListTodo size={14} />} bodyClassName="p-1.5"
         title={counted('Planned', n)}>
         {n === 0 && <div className="px-3 py-4 text-[12.5px] text-ink-faint">Nothing is planned beyond what is running.</div>}
-        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">Next <span className="op-hint">no run works on it yet</span></div>}
-        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={begun(r) ? 'Started, nobody on it' : undefined} />} title={r.title} sub={after(r)} />)}
+        {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">Next <span className="op-hint">{SHELF_SAYS.open}</span></div>}
+        {steps.map((r) => <RowButton key={r.id} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={begun(r) ? LEFT : undefined} />} title={r.title} sub={after(r)} />)}
         {next.length > SHORT && <button type="button" onClick={() => setOpen(!open)} className="w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-live hover:underline">{open ? 'Show fewer' : `Show all ${next.length} tasks`}</button>}
-        {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">it has a time</span></div>}
+        {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">{SHELF_SAYS.scheduled}</span></div>}
         {scheduled.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
-        {paused.length + pausedPanels.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">held, or blocked</span></div>}
+        {paused.length + pausedPanels.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-3">Paused <span className="op-hint">{SHELF_SAYS.paused}</span></div>}
         {pausedPanels}
         {paused.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}
       </Panel>

@@ -61,7 +61,7 @@ impl Show {
 
     fn heading(self) -> String {
         match self {
-            Show::Drawer(d) => format!("Tasks here · {}", d.name()),
+            Show::Drawer(d) => format!("Tasks here · {}, {}", d.name(), d.says()),
             _ => "Tasks here".to_string(),
         }
     }
@@ -115,7 +115,26 @@ pub struct Parts<'a> {
     pub panels: &'a [WorkView],
     /// The finished tasks the store has, newest first, for `done` and `all`.
     pub history: &'a [Row],
+    /// What is in drawers, each with how many (issue 166): a button each.
+    pub drawers: &'a [(Shelf, usize)],
 }
+
+/// The row of drawers: each that is not the open one, with how many are in it. A press draws the message again in its place.
+fn drawer_row(show: Show, drawers: &[(Shelf, usize)]) -> Option<Value> {
+    // Two buttons of a message never have one id, and the open one's is the refresh's.
+    let shut = |s: Shelf| show.as_str() != s.as_str();
+    let all: Vec<Value> = (drawers.iter().filter(|(d, _)| shut(*d)))
+        .map(|(d, n)| {
+            let id = format!("{REFRESH}{}", d.as_str());
+            button(id, &format!("{} {n}", d.name()), Look::Secondary)
+        })
+        .take(ROW)
+        .collect();
+    (!all.is_empty()).then(|| row(all))
+}
+
+/// The most buttons a row has.
+const ROW: usize = 5;
 
 fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value> {
     let stored = show.stored();
@@ -192,11 +211,17 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
         inner.push(text(history::lines(p.history, cd).join("\n")));
     }
     inner.push(separator());
-    inner.push(row(vec![button(
+    let mut again = vec![button(
         format!("{REFRESH}{}", show.as_str()),
         "↻ Refresh",
         Look::Secondary,
-    )]));
+    )];
+    if show != Show::Open {
+        let back = format!("{REFRESH}{}", Show::Open.as_str());
+        again.push(button(back, "Back to now", Look::Secondary));
+    }
+    inner.push(row(again));
+    inner.extend(drawer_row(show, p.drawers));
     let options: Vec<(String, String)> = needs
         .iter()
         .take(cn)
@@ -407,6 +432,7 @@ mod tests {
             done: &[],
             panels: &[],
             history: &[],
+            drawers: &[],
         };
         let now = 1_790_000_100_000;
         let only = render(Show::Working, &p, now);
@@ -451,6 +477,39 @@ mod tests {
         assert_eq!(Show::parse("open"), Some(Show::Open));
         assert_eq!(Show::parse("needs_you"), Some(Show::NeedsYou));
         assert_eq!(Show::parse("nope"), None);
+    }
+
+    /// The drawers stand under the list, each with how many are in it and one press away, and one press goes back. No two
+    /// buttons have one id, which Discord refuses.
+    #[test]
+    fn each_drawer_is_a_press_away_with_its_number() {
+        let full: Vec<(Shelf, usize)> = (Shelf::ALL.into_iter())
+            .filter(|s| !s.is_now() && *s != Shelf::Quiet)
+            .zip(1..)
+            .collect();
+        let p = Parts {
+            needs: &[],
+            working: &[],
+            done: &[],
+            panels: &[],
+            history: &[],
+            drawers: &full,
+        };
+        for show in ["open", "done", "agents", "all"] {
+            let c = render(Show::parse(show).unwrap(), &p, 1_790_000_100_000);
+            assert_eq!(validate(&c), Ok(()));
+            let ids = custom_ids(&c);
+            let apart: std::collections::BTreeSet<&String> = ids.iter().collect();
+            assert_eq!(apart.len(), ids.len(), "{ids:?}");
+            for d in ["open", "done", "failed", "dismissed", "dropped", "agents"] {
+                assert!(ids.contains(&format!("{REFRESH}{d}")), "{show}: {ids:?}");
+            }
+            let raw = serde_json::to_string(&c).unwrap();
+            assert_eq!(raw.contains("\"Agents 5\""), show != "agents", "{raw}");
+        }
+        let none = Parts { drawers: &[], ..p };
+        let c = render(Show::Open, &none, 1_790_000_100_000);
+        assert_eq!(custom_ids(&c), [format!("{REFRESH}open")]);
     }
 
     /// What needs the owner stands first in every drawer, and the agents' own running tasks are in theirs alone.

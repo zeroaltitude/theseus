@@ -72,6 +72,7 @@ fn write_shelves(dir: &Path) {
         }
     };
     let named = |s: Shelf| format!("{}: {}", s.as_str(), quoted(s.name()));
+    let says = |s: Shelf| format!("{}: {}", s.as_str(), quoted(s.says()));
     let drawers: Vec<String> = (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
         .map(|s| format!("'{}'", s.as_str()))
         .collect();
@@ -80,9 +81,12 @@ fn write_shelves(dir: &Path) {
          import type {{ Shelf }} from './Shelf.ts'\n\n\
          // What each list is called, in the order the lists are drawn.\n\
          export const SHELF_NAME: Readonly<Record<Shelf, string>> = {{ {} }}\n\
+         // What is in each, in a few words beside its name.\n\
+         export const SHELF_SAYS: Readonly<Record<Shelf, string>> = {{ {} }}\n\
          // What is shown only when it is asked for.\n\
          export const DRAWERS: readonly Shelf[] = [{}]\n",
         Shelf::ALL.map(named).join(", "),
+        Shelf::ALL.map(says).join(", "),
         drawers.join(", ")
     );
     std::fs::write(dir.join("Shelves.ts"), text).unwrap();

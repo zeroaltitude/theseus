@@ -25,6 +25,18 @@ export function placeOf(parent: string | null | undefined, by: ReadonlyMap<strin
 /** As a line says it: `in Harbour survey › Drawings`, `Inbox`. */
 export const placeWords = (p: Pick<PlanPlace, 'words'>): string => (/^Inbox( ›|$)/.test(p.words) ? p.words : `in ${p.words}`)
 
+/** How a task that was begun and that nobody is on stands, in words (`TaskRecord::stands`). */
+export const LEFT = 'Started, nobody on it'
+/** Who had it last, by session, and since when nobody has: of a task that was begun and that nobody holds now; null for any
+ *  other (`TaskRecord::left`, held to the same cases). */
+export function leftBy(r: Pick<TaskRecord, 'state' | 'claim' | 'evidence' | 'origin' | 'updated_at_ms'>): { session: string; at: number } | null {
+  if (r.claim || (r.state !== 'in_progress' && r.state !== 'accepted')) return null
+  const says = (e: { identity: string } | undefined) => e?.identity === 'let go'
+  const last = r.state === 'accepted' ? r.evidence.slice(-1).find(says) : [...r.evidence].reverse().find(says)
+  if (last) return { session: last.by, at: last.at_ms }
+  return r.state === 'accepted' ? null : { session: r.origin.session, at: r.updated_at_ms }
+}
+
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'abandoned'])
 export const isEnded = (r: { state: string }): boolean => ENDED.has(r.state)
 

@@ -610,12 +610,13 @@ impl Tasks {
 
 /// The tasks that reported to `target` and have ended, newest first, from the
 /// store (`task.list`), each with its report's first line (read for the
-/// newest `history::SHOWN` alone) and the post or channel it worked in.
+/// newest `history::SHOWN` alone) and the post or channel it worked in; none
+/// where `show` lists none. And how many are in each drawer, whatever it shows.
 pub(super) async fn finished(
     shared: &Arc<Shared>,
     target: &str,
     show: crate::render::snapshot::Show,
-) -> Vec<crate::render::history::Row> {
+) -> (Vec<crate::render::history::Row>, Vec<(Shelf, usize)>) {
     use crate::render::history::{Ended, Row, SHOWN};
     let listed = shared
         .rpc
@@ -627,9 +628,13 @@ pub(super) async fn finished(
             },
         )
         .await;
-    let Ok(listed) = listed else {
-        return Vec::new();
+    let Ok(mut listed) = listed else {
+        return Default::default();
     };
+    let drawers = theseus_protocol::work::shelf::drawers(listed.tasks.iter().map(|t| t.shelf));
+    if !show.stored() {
+        listed.tasks.clear();
+    }
     let mut ended: Vec<_> = listed
         .tasks
         .into_iter()
@@ -670,9 +675,7 @@ pub(super) async fn finished(
     })
     .await
     .unwrap_or_default();
-    ended
-        .into_iter()
-        .enumerate()
+    let rows = (ended.into_iter().enumerate())
         .map(|(i, t)| {
             let why = t.ended_reason.clone();
             Row {
@@ -689,7 +692,8 @@ pub(super) async fn finished(
                 link: shared.place_of_task(&t.task_id, &t.execution_id),
             }
         })
-        .collect()
+        .collect();
+    (rows, drawers)
 }
 
 /// The executions at the top of the conversations the place whose session is

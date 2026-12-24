@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { ChevronRight, Inbox as InboxIcon } from 'lucide-react'
 import type { ProjectInfo, TaskRecord } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
+import { ago } from '@/lib/figures'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
 import { AddLine, Bulk, QuickDone, Said } from '@/plan/Acts'
@@ -64,7 +65,7 @@ export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; 
           <span className="simple-row-sub wk-line-f">
             <State stand={e.stand} word={wordOf(e)} />
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
-            {e.from && <span>{e.from}</span>}
+            {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && <span>{e.from}</span>}
             {isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}
             {due != null && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
           </span>

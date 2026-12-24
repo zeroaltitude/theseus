@@ -4,7 +4,8 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
+import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { LEFT } from '../src/lib/plans.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { roundLine, roundsTold } from '../src/lib/panel.ts'
@@ -337,6 +338,20 @@ test('a task that was begun works while someone works on it, and is paused when 
   assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'paused', 'working'])
   assert.equal(b.byId.get('tsk_left')!.line, 'begun, and nobody works on it now')
   assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
+})
+
+test('a task that was begun and that the daemon lists as there to be begun says who had it, and is not held', () => {
+  const w = new World(NOW)
+  w.record('left', 'Oil the hinge', { state: 'in_progress' })
+  w.record('told', 'Trim the wick', { state: 'accepted' })
+  const m = w.done()
+  const told = m.records.find((r) => r.id === 'tsk_told')!
+  told.evidence = [{ identity: 'let go', by: 'ses_night', at_ms: NOW - DAY }] as never
+  const b = bookOf({ ...m, shelves: { tsk_left: 'open', tsk_told: 'open' }, talksBy: new Map([['ses_night', 'Night watch']]), now: NOW })
+  const [left, t] = ['tsk_left', 'tsk_told'].map((id) => b.byId.get(id)!)
+  assert.deepEqual([left.stand, t.stand, wordOf(left), wordOf(t)], ['open', 'open', LEFT, LEFT])
+  assert.deepEqual(t.had, { by: 'Night watch', at: NOW - DAY })
+  assert.equal(t.line, 'Night watch had it')
 })
 
 test('who holds a task is its conversation, whatever else of that conversation is on the board, in any order', () => {

@@ -213,11 +213,13 @@ impl TaskClaim {
 
     /// How people name its session: the last six characters of its id.
     pub fn session_short(&self) -> &str {
-        let n = self.session.len();
-        self.session
-            .get(n.saturating_sub(6)..)
-            .unwrap_or(&self.session)
+        short_session(&self.session)
     }
+}
+
+/// How people name a session: the last six characters of its id.
+pub fn short_session(id: &str) -> &str {
+    id.get(id.len().saturating_sub(6)..).unwrap_or(id)
 }
 
 /// A task (§2.4).
@@ -274,6 +276,9 @@ pub struct TaskRecord {
     pub updated_at_ms: u64,
 }
 
+/// The entry in a task's history that says that who held it holds it no more: the hold ran out.
+pub const LET_GO: &str = "let go";
+
 impl TaskRecord {
     /// Whether its objective, acceptance, and abandoning are the owner's
     /// (layer 1, theseus-ext.10): a change waits for the operator's yes.
@@ -287,12 +292,30 @@ impl TaskRecord {
         self.id.get(n.saturating_sub(6)..).unwrap_or(&self.id)
     }
 
+    /// Who had it last, by session, and since when nobody has: of one that was begun and that nobody holds now (issue 164).
+    /// Its history says so ([`LET_GO`]); one from before that was begun by the conversation that wrote it down, and stands
+    /// since its last change.
+    pub fn left(&self) -> Option<(&str, u64)> {
+        let held = |e: &&TaskEvidence| e.identity == LET_GO;
+        let last = match self.state {
+            _ if self.claim.is_some() => return None,
+            TaskState::InProgress => self.evidence.iter().rev().find(held),
+            // Held, and let go, without having been marked as begun.
+            TaskState::Accepted => Some(self.evidence.last().filter(held)?),
+            _ => return None,
+        };
+        Some(match last {
+            Some(e) => (&e.by, e.at_ms),
+            None => (&self.origin.session, self.updated_at_ms),
+        })
+    }
+
     /// How a planned record stands, in words, given where it is listed: begun and left is not the same as not begun, nor as
-    /// held (issue 164). A claim that lapsed leaves no word of who had it, so nobody is named.
+    /// held (issue 164).
     pub fn stands(&self, shelf: crate::work::shelf::Shelf) -> String {
         use crate::work::shelf::Shelf;
         match (shelf, self.state) {
-            (Shelf::Open | Shelf::Scheduled, TaskState::InProgress) if self.claim.is_none() => {
+            (Shelf::Open | Shelf::Scheduled, _) if self.left().is_some() => {
                 "started, nobody on it".into()
             }
             (Shelf::InFlight, _) => match &self.claim {
@@ -491,6 +514,51 @@ fn is_zero(n: &u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One that was begun and that nobody is on says who had it and since when: by the hold that ran out, and one from before
+    /// those were kept by the conversation that wrote it down. One that is held, not begun, or over names nobody.
+    #[test]
+    fn a_task_that_was_begun_and_left_says_who_had_it() {
+        let mut t = TaskRecord {
+            state: TaskState::InProgress,
+            updated_at_ms: 40,
+            ..Default::default()
+        };
+        t.origin.session = "ses_wrote1".into();
+        assert_eq!(t.left(), Some(("ses_wrote1", 40)));
+        let entry = |identity: &str, by: &str, at_ms| TaskEvidence {
+            identity: identity.into(),
+            by: by.into(),
+            at_ms,
+            node: None,
+            note: None,
+        };
+        t.evidence = vec![
+            entry(LET_GO, "ses_first1", 10),
+            entry(LET_GO, "ses_last01", 20),
+        ];
+        t.evidence.push(entry("a photo", "ses_wrote1", 30));
+        assert_eq!(t.left(), Some(("ses_last01", 20)));
+        assert_eq!(
+            t.stands(crate::work::shelf::Shelf::Open),
+            "started, nobody on it"
+        );
+        // Not marked as begun: only what was said of it last counts.
+        t.state = TaskState::Accepted;
+        assert_eq!(t.left(), None);
+        t.evidence.pop();
+        assert_eq!(t.left(), Some(("ses_last01", 20)));
+        t.claim = Some(TaskClaim {
+            by: "exe_1".into(),
+            session: "ses_holds1".into(),
+            until_ms: 99,
+        });
+        assert_eq!(t.left(), None);
+        t.claim = None;
+        t.state = TaskState::Done;
+        assert_eq!(t.left(), None);
+        assert_eq!(short_session("ses_last01"), "last01");
+    }
 
     /// The card's words (39b): a field's change, before and after, and an
     /// abandon; an empty side reads `(none)`.

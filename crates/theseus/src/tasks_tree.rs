@@ -106,8 +106,13 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
     let mut what = if a.ended { "ended tasks" } else { "tasks" }.to_string();
     if !a.show.is_empty() {
         r.tasks = drawer_tasks(r.tasks, &a.show, a.limit.unwrap_or(HISTORY_LIMIT) as usize);
-        let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
-        what = format!("tasks in {}", names.join(", "));
+        what = match a.show[..] {
+            [one] => format!("tasks in {} ({})", one.name(), one.says()),
+            _ => {
+                let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
+                format!("tasks in {}", names.join(", "))
+            }
+        };
     }
     let width = theseus_client::render::style::terminal_width();
     // A search looks in every drawer, and says which one each find is in; so do several drawers at once.
@@ -160,13 +165,21 @@ fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Ve
             TaskKind::Item => "task",
             k => k.as_str(),
         };
-        let days = now.saturating_sub(t.updated_at_ms) / 86_400_000;
+        let left = t.left().filter(|_| s.is_now());
+        let days = now.saturating_sub(left.map_or(t.updated_at_ms, |(_, at)| at)) / 86_400_000;
         let since = match days {
             0 => "today".to_string(),
             1 => "yesterday".to_string(),
             n => format!("{n} days ago"),
         };
-        let stands = t.stands(s);
+        let stands = match left {
+            Some((session, _)) => format!(
+                "{} (session {} had it)",
+                t.stands(s),
+                theseus_protocol::tasks::short_session(session)
+            ),
+            None => t.stands(s),
+        };
         let place = task_history::in_drawer(find.then_some(s));
         format!(
             "  {} · {kind} · {stands}{place} · {since} · {}",
@@ -294,23 +307,38 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
     let mut now_only = snap.clone();
     now_only.views = shelf::drawn(&snap.views, &[]);
-    let away = snap
-        .views
-        .iter()
-        .filter(|v| v.parent.is_none() && !now_only.views.iter().any(|x| x.id == v.id));
-    let away = away.filter(|v| v.shelf == Some(Shelf::Agents)).count();
     let width = theseus_client::render::style::terminal_width();
     let mut lines = board::lines(&now_only, now, width);
     // A board with nothing on it says what ended today, so a finished task is not lost.
     if lines == ["no tasks"] {
         lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
     }
-    if away > 0 {
-        lines.push(format!("{away} in Agents: theseus tasks --show agents"));
-    }
+    lines.extend(drawers_line(&every_task(conn).await));
     for l in lines {
         println!("{l}");
     }
+}
+
+/// Every task and planned record, each with where it is listed.
+async fn every_task(conn: &mut Conn) -> TaskListResult {
+    let v = conn.request(method::TASK_LIST, TaskListParams::default());
+    (v.await.ok())
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// What is not shown, by drawer, each with how much is in it: `In drawers: Done 59 · Agents 12 (theseus tasks --show done)`.
+fn drawers_line(l: &TaskListResult) -> Option<String> {
+    let runs = l.tasks.iter().map(|t| t.shelf);
+    let all = shelf::drawers(runs.chain(l.shelves.values().copied().map(Some)));
+    let one = all.first()?.0.typed();
+    let names: Vec<String> = (all.iter())
+        .map(|(d, n)| format!("{} {n}", d.name()))
+        .collect();
+    Some(format!(
+        "In drawers: {} (theseus tasks --show {one})",
+        names.join(" · ")
+    ))
 }
 
 /// The tree as text; `total` is how many roots the board holds.

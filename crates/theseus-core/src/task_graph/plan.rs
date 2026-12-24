@@ -134,7 +134,7 @@ pub fn step<'a>(
     tc: &TurnCtx<'a>,
     index: usize,
     state: PlanState,
-    correlation_id: &str,
+    (correlation_id, lease_ms): (&str, u64),
 ) -> Result<Done<'a>, String> {
     let plan_lock = tc.store.lock_task(crate::project::acts::LOCK);
     let items = items_of(tc.store, tc.session_id).map_err(|e| format!("{e:#}"))?;
@@ -179,6 +179,15 @@ pub fn step<'a>(
     let (verb, added) = match state {
         PlanState::Doing => {
             rec.state = TaskState::InProgress;
+            // Whoever begins it has it, for as long as a claim holds: then lists say who works on it, and who had it.
+            let at = tc.kernel.now_ms();
+            if rec.claim_at(at).is_none_or(|c| c.by == tc.execution_id) {
+                rec.claim = Some(super::TaskClaim {
+                    by: tc.execution_id.into(),
+                    session: tc.session_id.into(),
+                    until_ms: at + lease_ms,
+                });
+            }
             ("updated", 0)
         }
         PlanState::Done | PlanState::Skipped => {
@@ -187,6 +196,7 @@ pub fn step<'a>(
                 _ => (TaskState::Abandoned, "skipped with plan_step"),
             };
             rec.state = to;
+            rec.claim = None;
             rec.evidence.push(TaskEvidence {
                 node: None,
                 identity: format!("plan_step:{index}"),

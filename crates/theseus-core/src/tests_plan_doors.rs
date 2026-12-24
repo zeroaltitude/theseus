@@ -378,8 +378,18 @@ async fn each_tool_tells_him_of_a_conversations_own_task_too() {
     let told = news(&r).len();
     r.calls(&[("plan_step", json!({"index": 5, "state": "doing"}))]);
     turn(&r.core, &s, "a wake").await;
-    assert_eq!(r.by_title("Pitch").state, TaskState::InProgress);
+    let pitch = r.by_title("Pitch");
+    assert_eq!(pitch.state, TaskState::InProgress);
     assert_eq!(news(&r).len(), told);
+    // Whoever began it has it; when the hold runs out, its history says who had it, and lists do (issue 164).
+    let on = || (r.core.task_list(Default::default()).unwrap().shelves)[&pitch.id];
+    use theseus_protocol::work::shelf::Shelf;
+    let held = pitch.claim.clone().unwrap();
+    assert_eq!((held.session.as_str(), on()), (s.as_str(), Shelf::InFlight));
+    r.core.free_expired_leases(held.until_ms);
+    let pitch = r.task(&pitch.id);
+    assert_eq!(pitch.left(), Some((s.as_str(), held.until_ms)));
+    assert_eq!(on(), Shelf::Open);
 }
 
 /// KEY: what no list of his shows goes its own quiet way: an agent's conversation's own checklist. The moment he has that

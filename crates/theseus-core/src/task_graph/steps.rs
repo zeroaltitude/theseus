@@ -58,7 +58,10 @@ pub(super) fn wrote_itself(t: &TaskRecord, session: &str) -> bool {
         && t.proposal.is_none()
         // Another session's claim is a takeover (39b): it works on it now.
         && t.claim.as_ref().is_none_or(|c| c.session == session)
-        && t.evidence.iter().all(|e| e.by == session || e.by == BY)
+        // That somebody held it for a while leaves it the run's.
+        && (t.evidence.iter()).all(|e| {
+            e.by == session || e.by == BY || e.identity == theseus_protocol::tasks::LET_GO
+        })
 }
 
 /// The steps of the run in `session` that are still open, the oldest first.
