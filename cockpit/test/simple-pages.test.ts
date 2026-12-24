@@ -734,7 +734,7 @@ test('six thousand pieces of work open in a few seconds, and a search answers at
   } finally { await many.close() }
 })
 
-test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 120_000 }, async () => {
+test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 150_000 }, async () => {
   const w = made(Date.now())
   const ask = w.views.find((v) => v.id === 'act_paper')!.question!.prompt!
   const base = answersOf(w)
@@ -772,5 +772,13 @@ test('a page older than Theseus loads itself anew in the same place, and with wo
     assert.equal(await b.eval('window.__same'), true)
     await b.eval(`[...document.querySelectorAll('#ops-needs .simple-row')].find((x) => x.textContent.includes(${JSON.stringify(ask)})).click()`)
     await b.until(`document.querySelector('input[aria-label="note"]')?.value === 'matt, I think'`)
+    // On a conversation's own page: a model picked for the next message, with no word written yet.
+    await b.go(`http://127.0.0.1:${own.port}/session/ses_talk1`, 'select[title="profile for this turn"]')
+    await b.eval(`(() => { const e = document.querySelector('select[title="profile for this turn"]'); e.focus(); const o = document.createElement('option'); o.value = 'other'; e.append(o); e.value = 'other'; e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await mark()
+    commit = 'eeeeeee'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await b.eval('window.__same'), true)
   } finally { await own.close() }
 })

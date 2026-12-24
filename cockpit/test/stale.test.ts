@@ -2,7 +2,7 @@
 // with its old code (issue 133's speed never showed in it), and the heartbeat bar offers a reload.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildKey, holdsUnsent, pageBuild, STILL_MS, staleStep } from '../src/lib/stale.ts'
+import { buildKey, Fields, holdsUnsent, pageBuild, STILL_MS, staleStep } from '../src/lib/stale.ts'
 
 const b258 = { version: '1.0.6', commit: '28821cbe96f660133b6ed3e0d8de109c71ed96ce' }
 const b260 = { version: '1.0.6', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' }
@@ -50,4 +50,25 @@ test('what only the page’s memory holds is not thrown away: for any conversati
   assert.equal(holdsUnsent({ ...none, drafts: 1 }), true, 'a send that failed, or is on its way')
   assert.equal(holdsUnsent({ ...none, reads: 1 }), true)
   assert.equal(holdsUnsent({ ...none, picked: { ses_other: 'opus' } }), true)
+})
+
+test('a field he changed counts against what it held when he came to it, drawn or not, until he goes to another page', () => {
+  const f = new Fields()
+  const box = { value: '' }, saved = { value: 'Speak of tides.' }, pick = { value: 'live', type: 'select-one' }, tick = { value: 'on', type: 'checkbox', checked: false }
+  for (const x of [box, saved, pick, tick]) f.met(x)
+  box.value = 'half a tho'; f.put(box)
+  assert.equal(f.any(), true)
+  box.value = ''
+  assert.equal(f.any(), false, 'sent, or taken back')
+  saved.value = ''; f.put(saved)
+  assert.equal(f.any(), true, 'emptied is changed')
+  saved.value = 'Speak of tides.'
+  pick.value = 'opus'; f.put(pick)
+  assert.equal(f.any(), true)
+  pick.value = 'live'; tick.checked = true; f.put(tick)
+  assert.equal(f.any(), true)
+  f.clear()
+  assert.equal(f.any(), false)
+  const unmet = { value: 'x' }; f.put(unmet)
+  assert.equal(f.any(), true, 'changed with nobody seen to come to it')
 })

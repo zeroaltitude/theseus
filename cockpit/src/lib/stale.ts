@@ -32,13 +32,25 @@ export function hearBuild(now: Build | null | undefined): boolean {
   return seen.stale
 }
 
-/** What a page that loads itself anew would take from him and that is on the page: words typed, a choice or a sheet that is
- *  open, an Undo. */
+/** What stands open on the page and a page that loads itself anew would take from him: a choice, a sheet, an Undo. */
 const OPEN = '[role="dialog"], dialog[open], [role="menu"], [role="listbox"], .pl-sheet, .wk-tick:checked, .pl-said button, .wk-said button'
-const TYPED = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="url"], input[type="password"]'
-export function wouldLose(root: Pick<ParentNode, 'querySelector' | 'querySelectorAll'>): boolean {
-  if (root.querySelector(OPEN)) return true
-  return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].some((e) => e.value.trim() !== '')
+export const standsOpen = (root: Pick<ParentNode, 'querySelector'>): boolean => !!root.querySelector(OPEN)
+
+/** A field he can change, as far as this asks of it. */
+export interface Field { value: string; type?: string; checked?: boolean }
+const holds = (f: Field): string => (f.type === 'checkbox' || f.type === 'radio' ? String(!!f.checked) : f.value)
+/** The fields he has changed on this page, each against what it held when he came to it. It asks no form what it keeps:
+ *  words that were sent leave their field as it was, a saved text that he empties is a change, and one whose field is
+ *  drawn no more (a picker he closed) counts with what it held last. Another page of the site begins anew. */
+export class Fields {
+  private was = new Map<Field, string>()
+  private changed = new Set<Field>()
+  /** He came to a field. */
+  met(f: Field) { if (!this.was.has(f)) this.was.set(f, holds(f)) }
+  /** He changed it: one that nobody saw him come to held something else. */
+  put(f: Field) { this.changed.add(f) }
+  clear() { this.was.clear(); this.changed.clear() }
+  any(): boolean { return [...this.changed].some((f) => holds(f) !== this.was.get(f)) }
 }
 /** The same of what only the page's memory holds, whichever conversation it is for and whether its box is drawn or not:
  *  words and files not sent, a message held for a turn's end, a file being read, a message that has not arrived or was

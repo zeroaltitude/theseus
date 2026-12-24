@@ -1,23 +1,44 @@
 // The simple pages know when Theseus runs a newer build than the one that served them (issue 169, `lib/stale.ts`). A page
 // where nothing would be lost loads itself anew and is in the same place, which its address holds; else it says so in the
 // bar, with a button.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { RefreshCw } from 'lucide-react'
 import type { Health } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { reading, useComposing, wordsKept } from '@/lib/composing'
 import { useDrafts } from '@/lib/drafts'
-import { buildKey, hearBuild, holdsUnsent, STALE_TITLE, staleStep, wouldLose } from '@/lib/stale'
+import { buildKey, Fields, hearBuild, holdsUnsent, STALE_TITLE, staleStep, standsOpen, type Field } from '@/lib/stale'
 import { useOpsUi } from '@/ops/ui'
 
 const TRIED = 'theseus.loaded.for'
 const load = (build: string) => { sessionStorage.setItem(TRIED, build); window.location.reload() }
+const fieldOf = (e: Event): Field | null => (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement ? e.target : null)
+
+/** What is his on the page and nowhere else: what he changed, what stands open, what he has not sent. */
+const loses = (fields: Fields): boolean => {
+  const ui = useOpsUi.getState()
+  return fields.any() || standsOpen(document) || wordsKept() || !!ui.toast
+    || holdsUnsent({ book: useComposing.getState().book, reads: reading.files, drafts: useDrafts.getState().drafts.length, picked: ui.turnProfile })
+}
 
 export function NewBuild() {
   const { data: h } = useRpc<Health>('health', undefined, 5000)
   const build = buildKey(h?.build)
   const stale = hearBuild(h?.build)
   const [say, setSay] = useState(false)
+  // From the page's first moment, whatever runs: what he did before the newer build came counts too.
+  const fields = useRef(new Fields())
+  useEffect(() => {
+    const f = fields.current
+    const met = (e: Event) => { const x = fieldOf(e); if (x) f.met(x) }
+    const put = (e: Event) => { const x = fieldOf(e); if (x) f.put(x) }
+    const on = [['focusin', met], ['pointerdown', met], ['keydown', met], ['input', put], ['change', put]] as const
+    for (const [e, run] of on) window.addEventListener(e, run, { capture: true, passive: true })
+    return () => { for (const [e, run] of on) window.removeEventListener(e, run, { capture: true }) }
+  }, [])
+  const { pathname } = useLocation()
+  useEffect(() => { fields.current.clear() }, [pathname])
   useEffect(() => {
     if (!stale || !build) return
     let last = Date.now()
@@ -25,8 +46,7 @@ export function NewBuild() {
     const on = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchmove'] as const
     for (const e of on) window.addEventListener(e, touched, { capture: true, passive: true })
     const step = () => {
-      const loses = wouldLose(document) || wordsKept() || !!useOpsUi.getState().toast || holdsUnsent({ book: useComposing.getState().book, reads: reading.files, drafts: useDrafts.getState().drafts.length, picked: useOpsUi.getState().turnProfile })
-      const s = staleStep({ stale, loses, stillMs: Date.now() - last, build, tried: sessionStorage.getItem(TRIED) })
+      const s = staleStep({ stale, loses: loses(fields.current), stillMs: Date.now() - last, build, tried: sessionStorage.getItem(TRIED) })
       // While he uses the page it says so too, and loads once he rests.
       setSay(s === 'say' || s === 'wait')
       if (s === 'load') load(build)
