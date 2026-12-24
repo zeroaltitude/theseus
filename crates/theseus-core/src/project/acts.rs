@@ -3,21 +3,22 @@
 //! **The act is done, whoever may do it at all; what was not done by the owner's own hand he is told, and can take back.**
 //! ([`write`])
 //!
-//! - *Planned* (`planned.rs`) is a project, a milestone, or a task with no run of its own whose way up reaches a project
-//!   or the Inbox and meets no run. A run, a run's own steps, what a conversation noted for itself (*loose*) and the self
-//!   loop's list are not.
+//! - What an act is about is *his* (`planned::whose`): what he plans (a project, a milestone, or a task whose way up reaches
+//!   a project or the Inbox), and what a conversation of his noted for itself (*loose*), which stands in his Inbox too. A
+//!   run, a run's own steps, what an agent noted for itself and the self loop's list are not.
 //! - An act ([`theseus_protocol::plan::PlanAct`]) is worked out on a copy of the records ([`Desk`]), and only the result
 //!   is judged ([`Desk::check`]), so no act needs rules of its own about circles, depth or parts left behind.
 //! - Every act leaves what gives it back ([`Undoing`]), and all the acts of one turn of a model's leave one: a press takes
 //!   the turn back. What another hand did is also a line of the list he is told from (`plan.changes`), in the same frame:
 //!   there is no way to write the change and not the line.
 //! - A turn he did not begin closes no project and drops no more than a few tasks: that is asked first ([`HELD`]).
-//! - A loose task that is edited, moved, reopened or gets a part is *taken up*: planned from then on, with an entry in
-//!   its history, which also keeps its place in its conversation's checklist (`task_graph::plan`).
+//! - A loose task that is moved or reopened, or that a person edits or gives a part, is *taken up*: planned from then on,
+//!   with an entry in its history, which also keeps its place in its conversation's checklist (`task_graph::plan`). One that
+//!   is only ended, or that a conversation's turn rewords, is not.
 //!
 //! Pure but for the store's reads: the caller holds the `plan` lock ([`LOCK`]) and writes the frame. `rpc/plan.rs` is
-//! the owner's surfaces' caller, `project/asked.rs` the model's tools'. No other code writes a planned record
-//! (`tests_plan_doors`), except a claim on one.
+//! the owner's surfaces' caller, `project/asked.rs` the model's tools'. No other code writes a record that is his
+//! (`tests_plan_doors`), except who works on it: a claim, and that it has begun.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -41,7 +42,7 @@ use super::planned::{
 };
 use crate::fact::task_graph::{self as facts, Change};
 use crate::store::Store;
-use crate::task_graph::{self as graph, NewTask};
+use crate::task_graph::{self as graph, steps, NewTask};
 
 /// The lock every change of what is planned is made under (`Store::lock_task`), before any task's own.
 pub const LOCK: &str = "plan";
@@ -490,7 +491,7 @@ impl Desk<'_> {
                 named(t)
             ));
         }
-        if of_a_run(&self.now, t) {
+        if steps::own_step(t, &|id| by_id(&self.now, id)).is_some() {
             return no(format!("{} is a run's own step: the run ends it", named(t)));
         }
         if let Some(apart) = &self.w.apart {
@@ -724,7 +725,7 @@ impl Desk<'_> {
         if *milestone && (to == INBOX || !super::is_project(self.get(to)?)) {
             return no("a milestone goes under a project");
         }
-        self.take_up(to)?;
+        self.take_in_person(to)?;
         let objective = match objective {
             Some(o) => text(o)?,
             None => title.clone(),
@@ -964,6 +965,15 @@ impl Desk<'_> {
         Ok(())
     }
 
+    /// `take_up`, where a person rewords a task or puts something under it. A turn of a conversation's that does leaves it
+    /// where it stands: in the list of the conversation that noted it, whoever holds it, and in his Inbox.
+    fn take_in_person(&mut self, id: &str) -> Result<(), No> {
+        match self.hand.turn {
+            Some(_) => Ok(()),
+            None => self.take_up(id),
+        }
+    }
+
     fn open(&self, id: &str) -> Result<(), No> {
         let t = self.get(id)?;
         if t.state.is_closed() {
@@ -982,7 +992,7 @@ impl Desk<'_> {
         if let Some(run) = self.at_work(self.get(id)?).filter(|_| theseus) {
             return no(works_on(run, self.get(id)?));
         }
-        self.take_up(id)?;
+        self.take_in_person(id)?;
         let words = self.hand.words();
         let due = p.due.as_deref().map(|d| self.date(Some(d))).transpose()?;
         let title = (p.title.as_deref())
@@ -1036,11 +1046,14 @@ impl Desk<'_> {
             let entry = self.note(ended(to), note);
             let shown = self.asked.evidence.clone();
             let t = self.at(id)?;
-            t.evidence.extend(shown);
             t.state = to;
             t.proposal = None;
             t.claim = None;
-            t.evidence.push(entry);
+            // What was shown for it says that it is done, and who said so.
+            match shown.is_empty() {
+                true => t.evidence.push(entry),
+                false => t.evidence.extend(shown),
+            }
         }
         Ok(())
     }
@@ -1453,7 +1466,8 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// A run that goes on under `t`, or holds it. A conversation that holds it stops nothing: its claim ends here.
+    /// A run that goes on under `t`, or holds it, but for the one that ends it itself. A conversation that holds it stops
+    /// nothing: its claim ends here.
     fn at_work(&self, t: &TaskRecord) -> Option<&TaskRecord> {
         // Its own run may say how it stands, and is no reason against that.
         let own = self.hand.turn.as_ref().map(|(s, _)| s.as_str());
@@ -1466,6 +1480,9 @@ impl Desk<'_> {
             return by_id(&self.now, &run.id);
         }
         let c = by_id(&self.was, &t.id)?.claim_at(self.w.now_ms)?;
+        if (self.hand.turn.as_ref()).is_some_and(|(session, _)| *session == c.session) {
+            return None;
+        }
         (self.now.iter()).find(|r| r.session.as_deref() == Some(&c.session) && alive(r))
     }
 
@@ -1480,7 +1497,9 @@ impl Desk<'_> {
                 named(t)
             ));
         }
-        if !planned(&self.now, t) {
+        // Of what hangs in no plan, only where it was put is judged.
+        let put = by_id(&self.was, &t.id).is_none_or(|w| w.parent != t.parent);
+        if !put && !planned(&self.now, t) {
             return Ok(());
         }
         if let Some(p) = t.parent.as_deref().filter(|p| *p != INBOX) {
@@ -1589,11 +1608,15 @@ impl Desk<'_> {
                 Some(w) if t.state.is_closed() && !w.state.is_closed() => "closed",
                 Some(_) => "updated",
             };
+            let fields = was.map_or(vec![], |w| fields(w, &t));
             let added =
                 t.evidence.len() - was.map_or(0, |w| w.evidence.len()).min(t.evidence.len());
             let mut more = json!({"added": added});
             if was.is_none() {
                 more["pieces"] = json!(self.asked.pieces);
+            }
+            if !fields.is_empty() {
+                more["fields"] = json!(fields.join(","));
             }
             out.more.insert(t.id.clone(), more);
             out.changed.push((verb, t, was.map(|w| w.version)));
@@ -1812,6 +1835,20 @@ impl Desk<'_> {
         out.changes = Some(all);
         Ok(())
     }
+}
+
+/// The fields of a task's words and dates that differ, for its row.
+fn fields(was: &TaskRecord, now: &TaskRecord) -> Vec<&'static str> {
+    [
+        ("title", was.title != now.title),
+        ("deps", was.deps != now.deps),
+        ("due", was.due_at_ms != now.due_at_ms),
+        ("objective", was.objective != now.objective),
+        ("acceptance", was.acceptance != now.acceptance),
+    ]
+    .into_iter()
+    .filter_map(|(f, changed)| changed.then_some(f))
+    .collect()
 }
 
 /// What an undo came to: what became of each task, by its name.

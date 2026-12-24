@@ -850,6 +850,73 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     }
 }
 
+/// KEY (issue 169): what stands in a list of his and what a change of is told him are one set, over every kind of record there
+/// is: who wrote it, where it hangs, who took it over, how it stands, and whether its conversation is with Agents. A run's
+/// own step and an agent's own are in neither.
+#[test]
+fn what_his_lists_show_and_what_is_told_him_are_one_set() {
+    use crate::project::planned::{whose, Whose};
+    let run = TaskRecord {
+        session: Some("ses_run".into()),
+        ..planned("tsk_run", "run", None, TaskOrigin::default())
+    };
+    let mut coast = planned("tsk_coast", "coast", None, TaskOrigin::default());
+    coast.kind = TaskKind::Project;
+    let filed = TaskOrigin {
+        session: "self:backlog".into(),
+        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        by_model: true,
+        ..Default::default()
+    };
+    let loops = planned("tsk_loop", "loop", None, filed.clone());
+    let talk = |id: &str| TaskOrigin {
+        session: id.into(),
+        principal: "operator".into(),
+        by_model: true,
+        ..Default::default()
+    };
+    let loose = planned("tsk_loose", "loose", None, talk("ses_talk"));
+    let mut seen = std::collections::BTreeMap::new();
+    for origin in [talk("ses_talk"), talk("ses_claude"), talk("ses_run"), filed] {
+        for by_model in [true, false] {
+            for owner in ["agent", "operator"] {
+                for state in [TaskState::Accepted, TaskState::Done, TaskState::Failed] {
+                    for parent in [
+                        None,
+                        Some(theseus_protocol::plan::INBOX),
+                        Some("tsk_run"),
+                        Some("tsk_coast"),
+                        Some("tsk_loop"),
+                        Some("tsk_loose"),
+                    ] {
+                        let origin = TaskOrigin {
+                            by_model,
+                            ..origin.clone()
+                        };
+                        let mut t = planned("tsk_it", "it", parent, origin);
+                        t.owner = owner.into();
+                        t.state = state;
+                        let all = [&run, &coast, &loops, &loose, &t];
+                        let by = all.iter().map(|t| (t.id.as_str(), *t)).collect();
+                        let agents = |s: &str| s == "ses_claude";
+                        let shelf = crate::shelves::Records {
+                            all: &by,
+                            agents: &agents,
+                            run: &|_| None,
+                        }
+                        .of(&t);
+                        let whose = whose(&t, &|id| by.get(id).copied(), &agents);
+                        let listed = shelf.is_some_and(|s| s != Shelf::Agents);
+                        assert_eq!(listed, whose == Whose::His, "{shelf:?} {whose:?}: {t:?}");
+                        *seen.entry(format!("{whose:?}")).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen.len() == 3 && seen.values().all(|n| *n > 5), "{seen:?}");
+}
+
 /// A search or a date keeps the planned records that match, each with where it is listed.
 #[tokio::test]
 async fn a_narrowed_read_keeps_the_planned_records_that_match() {

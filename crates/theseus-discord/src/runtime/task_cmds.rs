@@ -477,13 +477,14 @@ impl Place {
                 p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
                 p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
                 p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
-                let history = self.history(show).await;
+                let (history, drawers) = self.history(show).await;
                 let parts = Parts {
                     needs: &p.needs,
                     working: &p.working,
                     done: &p.done,
                     panels: &p.panels,
                     history: &history,
+                    drawers: &drawers,
                 };
                 let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
                 s.respond_v2(&i, 4, &comps, true).await;
@@ -506,12 +507,15 @@ impl Place {
     }
 
     /// The finished tasks the store has for this place, for the shows that
-    /// read them (`done`, `all`).
-    async fn history(&self, show: Show) -> Vec<crate::render::history::Row> {
-        let mut rows = match show {
-            s if s.stored() => super::tasks::finished(&self.shared, &self.target, s).await,
-            _ => Vec::new(),
-        };
+    /// read them (`done`, `all`), and how many are in each drawer.
+    async fn history(
+        &self,
+        show: Show,
+    ) -> (
+        Vec<crate::render::history::Row>,
+        Vec<(theseus_protocol::work::shelf::Shelf, usize)>,
+    ) {
+        let (mut rows, drawers) = super::tasks::finished(&self.shared, &self.target, show).await;
         let exits = &self.shared.core.exits;
         for row in &mut rows {
             row.title = exits.text(&row.title).0.into_owned();
@@ -522,7 +526,7 @@ impl Place {
                 *why = why.as_ref().map(|s| exits.text(s).0.into_owned());
             }
         }
-        rows
+        (rows, drawers)
     }
 
     /// `/task name:`: Details, or the new-task modal.
@@ -634,13 +638,14 @@ impl Place {
             pr.working = crate::render::leaving::copy(exits, &pr.working).unwrap_or_default();
             pr.done = crate::render::leaving::copy(exits, &pr.done).unwrap_or_default();
             pr.panels = crate::render::leaving::copy(exits, &pr.panels).unwrap_or_default();
-            let history = self.history(show).await;
+            let (history, drawers) = self.history(show).await;
             let parts = Parts {
                 needs: &pr.needs,
                 working: &pr.working,
                 done: &pr.done,
                 panels: &pr.panels,
                 history: &history,
+                drawers: &drawers,
             };
             let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
             s.respond_v2(&p.i, 7, &comps, true).await;

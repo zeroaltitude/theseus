@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { boardRows } from '../src/ops/board.ts'
 import { lifeWords } from '../src/ops/facts.ts'
-import { actCall, ageWords, changeSaid, draftOf, INBOX, offersOf, openParts, patchOf, placeOf, placeWords, seenCall, targetsOf, tops, undoCall, withParts } from '../src/lib/plans.ts'
+import { actCall, ageWords, changeSaid, draftOf, INBOX, leftBy, offersOf, openParts, patchOf, placeOf, placeWords, seenCall, targetsOf, tops, undoCall, withParts } from '../src/lib/plans.ts'
 import type { ProjectInfo, TaskRecord } from '../src/protocol.gen/index.ts'
 import { plannedRecords } from '../src/lib/taskboard.ts'
 import { HOUR, info, NOW, record } from './ops-fixtures.ts'
@@ -137,4 +137,17 @@ test('where a task is: its project and what is right over it, or the Inbox; the 
     ['Harbour', 'Harbour'], ['Harbour › Drawings', 'Drawings'], ['Harbour › Chart', 'Chart'], ['Inbox', INBOX], ['Inbox › Bell', 'Bell'], ['Inbox', INBOX],
   ])
   assert.deepEqual([placeWords({ words: 'Harbour › Chart' }), placeWords({ words: 'Inbox › Bell' }), placeWords({ words: 'Inbox' }), placeWords({ words: 'Inboxes of old' })], ['in Harbour › Chart', 'Inbox › Bell', 'Inbox', 'in Inboxes of old'])
+})
+
+test('who had a task that was begun and left, as the daemon says it (`TaskRecord::left`)', () => {
+  const let_go = (by: string, at_ms: number) => ({ identity: 'let go', by, at_ms })
+  const t = (over: object) => leftBy({ state: 'in_progress', evidence: [], origin: { session: 'ses_wrote1' }, updated_at_ms: 40, ...over } as never)
+  const two = [let_go('ses_first1', 10), let_go('ses_last01', 20)]
+  const photo = { identity: 'a photo', by: 'ses_wrote1', at_ms: 30 }
+  assert.deepEqual(t({}), { session: 'ses_wrote1', at: 40 })
+  assert.deepEqual(t({ evidence: [...two, photo] }), { session: 'ses_last01', at: 20 })
+  assert.equal(t({ state: 'accepted', evidence: [...two, photo] }), null)
+  assert.deepEqual(t({ state: 'accepted', evidence: two }), { session: 'ses_last01', at: 20 })
+  assert.equal(t({ claim: { by: 'exe_1', session: 'ses_holds1', until_ms: 99 } }), null)
+  assert.equal(t({ state: 'done' }), null)
 })

@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 pub enum Shelf {
     /// A question, an approval, a failure not dismissed: whoever started it.
     NeedsYou,
-    /// Running, or waiting on its own calls and helpers.
+    /// Running, or waiting on its own calls and helpers; a task that is ready, too.
     InFlight,
-    /// Planned, and not started: a task the owner has or kept.
+    /// A task that is his to do (`stage::Stage::WithYou`).
     Open,
     /// It has a time: a wake, a routine, a later start, a date.
     Scheduled,
@@ -63,10 +63,10 @@ impl Shelf {
     pub fn name(self) -> &'static str {
         match self {
             Shelf::NeedsYou => "Needs you",
-            Shelf::InFlight => "In flight",
-            Shelf::Open => "Open",
+            Shelf::InFlight => "Working",
+            Shelf::Open => "With you",
             Shelf::Scheduled => "Scheduled",
-            Shelf::Paused => "Paused",
+            Shelf::Paused => "Blocked or paused",
             Shelf::Conversation => "Conversations",
             Shelf::Done => "Done",
             Shelf::Failed => "Failed",
@@ -74,6 +74,25 @@ impl Shelf {
             Shelf::Dropped => crate::plan::DROP.name,
             Shelf::Agents => "Agents",
             Shelf::Quiet => "Quiet",
+        }
+    }
+
+    /// What is in it, in a few words beside its name, the same on every surface (issue 164: "what is the difference between
+    /// the two?").
+    pub fn says(self) -> &'static str {
+        match self {
+            Shelf::NeedsYou => "it asks you something, or failed",
+            Shelf::InFlight => "it runs, or waits on its own work",
+            Shelf::Open => "no run works on it yet",
+            Shelf::Scheduled => "it has a time",
+            Shelf::Paused => "held, or blocked",
+            Shelf::Conversation => "yours, with something in the last days",
+            Shelf::Done => "what ended well, the newest first",
+            Shelf::Failed => "what ended badly and asks nothing of you",
+            Shelf::Dismissed => "failures you dismissed",
+            Shelf::Dropped => "what was cancelled, or won\u{2019}t be done",
+            Shelf::Agents => "conversations and tasks no person takes part in",
+            Shelf::Quiet => "your conversations with nothing in the last days",
         }
     }
 
@@ -193,6 +212,15 @@ pub fn shelf(f: &Facts) -> Option<Shelf> {
     }
 }
 
+/// The drawers that hold something, each with how many: what a row of drawers draws under a list of what is now.
+pub fn drawers(of: impl IntoIterator<Item = Option<Shelf>>) -> Vec<(Shelf, usize)> {
+    let at: Vec<Shelf> = of.into_iter().flatten().collect();
+    (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
+        .map(|d| (d, at.iter().filter(|s| **s == d).count()))
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
 /// A project's: that of the most urgent thing under it that is shown now, else at rest.
 pub fn of_project(ended: Option<End>, under: impl IntoIterator<Item = Shelf>) -> Shelf {
     match ended {
@@ -246,6 +274,26 @@ pub fn drawn(views: &[super::WorkView], show: &[Shelf]) -> Vec<super::WorkView> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row of drawers holds what has something in it, in the drawers' order, and nothing that is shown now.
+    #[test]
+    fn a_row_of_drawers_counts_what_is_put_away() {
+        let of = [
+            Some(Shelf::Agents),
+            None,
+            Some(Shelf::Open),
+            Some(Shelf::Done),
+            Some(Shelf::Agents),
+        ];
+        assert_eq!(drawers(of), [(Shelf::Done, 1), (Shelf::Agents, 2)]);
+        for s in Shelf::ALL {
+            let said = s.says();
+            assert!(
+                !said.is_empty() && said.len() < 60 && !said.ends_with('.'),
+                "{said}"
+            );
+        }
+    }
 
     fn at(f: Facts) -> Option<Shelf> {
         shelf(&f)

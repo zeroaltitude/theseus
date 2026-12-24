@@ -3,5 +3,7 @@ import type { Shelf } from './Shelf.ts'
 
 // What each list is called, in the order the lists are drawn.
 export const SHELF_NAME: Readonly<Record<Shelf, string>> = { needs_you: 'Needs you', in_flight: 'In flight', open: 'Open', scheduled: 'Scheduled', paused: 'Paused', conversation: 'Conversations', done: 'Done', failed: 'Failed', dismissed: 'Dismissed', dropped: "Won't do", agents: 'Agents', quiet: 'Quiet' }
+// What is in each, in a few words beside its name.
+export const SHELF_SAYS: Readonly<Record<Shelf, string>> = { needs_you: 'it asks you something, or failed', in_flight: 'it runs, or waits on its own work', open: 'no run works on it yet', scheduled: 'it has a time', paused: 'held, or blocked', conversation: 'yours, with something in the last days', done: 'what ended well, the newest first', failed: 'what ended badly and asks nothing of you', dismissed: 'failures you dismissed', dropped: 'what was cancelled, or won’t be done', agents: 'conversations and tasks no person takes part in', quiet: 'your conversations with nothing in the last days' }
 // What is shown only when it is asked for.
 export const DRAWERS: readonly Shelf[] = ['done', 'failed', 'dismissed', 'dropped', 'agents', 'quiet']

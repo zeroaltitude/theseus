@@ -137,6 +137,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             {e.task && <Fact k="Who started it">{starterFact(e)}</Fact>}
             {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner}</Fact>}
             {e.startedMs ? <Fact k={e.task ? 'Started' : 'Written down'}>{stamp(e.startedMs)}</Fact> : null}
+            {e.had && <Fact k="Who had it">{e.had.by}, until {stamp(e.had.at)}</Fact>}
             {!e.task && e.from && <Fact k="Where it came from">{e.from[0].toUpperCase() + e.from.slice(1)}</Fact>}
             {e.endedMs != null ? <Fact k="Ended">{stamp(e.endedMs)}</Fact> : <Fact k="Last update">{stamp(e.updatedMs)}</Fact>}
             {r?.due_at_ms != null && <Fact k="Due" tone={!isOver(e.stand) && r.due_at_ms < now ? 'wait' : undefined}>{monthDay(r.due_at_ms)}, {dayWords(r.due_at_ms, now)}</Fact>}

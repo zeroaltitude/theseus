@@ -474,7 +474,7 @@ pub fn line_in(tasks: &[TaskRecord], t: &TaskRecord) -> String {
         t.state.as_str(),
         t.owner
     );
-    if t.is_owners() && !crate::project::planned::planned(tasks, t) {
+    if tools::waits_for_him(tasks, t) {
         out.push_str(&format!(", {OWNERS_MARK}"));
     }
     if !t.deps.is_empty() {

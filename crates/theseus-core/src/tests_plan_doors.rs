@@ -10,7 +10,7 @@ use theseus_protocol::plan::{PlanAct, PlanActParams, INBOX};
 use theseus_protocol::tasks::TaskState;
 
 use crate::approval::{Answerer, Surface};
-use crate::tests_task_graph::{results, rig, session, turn, until, Rig};
+use crate::tests_task_graph::{plan as noted, results, rig, session, turn, until, Rig};
 
 fn cli(agent: Option<&str>) -> Answerer {
     Answerer {
@@ -152,12 +152,7 @@ async fn a_close_is_done_where_he_can_be_asked() {
     assert_eq!(r.task(&project).state, TaskState::Accepted);
     assert!(news(&r).is_empty());
     r.calls(&[("task_close", close)]);
-    let p = json!({"session_id": s, "input": "close the harbour, the rest to my inbox"});
-    let at_desk =
-        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
-    crate::tests_m3::rpc_as(&r.core, at_desk, method::TURN_SUBMIT, p)
-        .await
-        .unwrap();
+    says(&r, &s, "close the harbour, the rest to my inbox").await;
     until("the close", || r.task(&project).state == TaskState::Done).await;
     assert_eq!(r.by_title("Chart").parent.as_deref(), Some(INBOX));
     assert_eq!(r.by_title("Spring").state, TaskState::Abandoned);
@@ -237,6 +232,249 @@ async fn one_press_is_one_task() {
     p.act = serde_json::from_value(json!({"do": "add", "to": "inbox", "title": "Oil"})).unwrap();
     r.core.project_act(&p, cli(None)).await.unwrap();
     assert_eq!(r.tasks().len(), 2);
+}
+
+/// He writes it, at his own terminal.
+async fn says(r: &Rig, session: &str, words: &str) {
+    let p = json!({"session_id": session, "input": words});
+    let at_desk =
+        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
+    crate::tests_m3::rpc_as(&r.core, at_desk, method::TURN_SUBMIT, p)
+        .await
+        .unwrap();
+}
+
+/// What stands in his Inbox, as every surface lists it.
+fn inbox(r: &crate::Core) -> Vec<String> {
+    let plans = theseus_protocol::plan::Plans::from(r.task_list(Default::default()).unwrap());
+    let mut v: Vec<String> = plans.inbox().iter().map(|t| t.title.clone()).collect();
+    v.sort();
+    v
+}
+
+/// The messages that tell him of a change, by what a press on each takes back: what each says last.
+fn messages(r: &Rig) -> BTreeMap<String, Value> {
+    let all = r.core.kernel.outbox_actions().unwrap();
+    let mut told: Vec<_> = (all.iter())
+        .filter(|a| crate::outbox::kind_of(a) == crate::project::asked::KIND)
+        .collect();
+    told.sort_by(|a, b| a.correlation_id.cmp(&b.correlation_id));
+    let body = |a: &theseus_kernel::Action| crate::outbox::body_of(a).clone();
+    let of = |b: Value| (b["undo"].as_str().unwrap().to_string(), b);
+    told.into_iter().map(|a| of(body(a))).collect()
+}
+
+fn close(r: &Rig, title: &str, outcome: &str) -> (&'static str, Value) {
+    let t = r.by_title(title);
+    let shown = json!([{"identity": "commit:0a1b2c3d"}]);
+    let call = json!({"id": t.id, "version": t.version, "outcome": outcome, "evidence": shown});
+    ("task_close", call)
+}
+
+/// KEY, issue 169, the owner's own case: two tasks that a conversation wrote down for itself stand in his Inbox; he says in
+/// his direct messages that both are done. One message tells him, with one Undo, and it opens both again, where they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_tasks_he_calls_done_are_one_message_and_one_undo() {
+    let r = rig();
+    let s = session(&r.core);
+    let (one, two) = ("Read the soundings", "Design the light");
+    r.calls(&[noted(one), noted(two)]);
+    turn(&r.core, &s, "a wake").await;
+    assert_eq!(inbox(&r.core), [two, one]);
+    assert!(news(&r).is_empty() && messages(&r).is_empty());
+
+    r.calls(&[close(&r, one, "done"), close(&r, two, "done")]);
+    says(&r, &s, "both of those are done").await;
+    let is = |t: &str, state| r.by_title(t).state == state;
+    until("both are done", || {
+        is(one, TaskState::Done) && is(two, TaskState::Done)
+    })
+    .await;
+    assert!(inbox(&r.core).is_empty());
+    let said = format!("2 tasks are done: “{one}”, “{two}”.");
+    let told: Vec<Value> = messages(&r).into_values().collect();
+    assert_eq!(told.len(), 1, "one message: {told:?}");
+    assert_eq!(told[0]["text"], said);
+    let c = (r.core.project_changes(&Default::default()).unwrap()).changes;
+    assert_eq!((c.len(), c[0].said()), (1, said));
+    assert_eq!(told[0]["back"], c[0].undo(), "and its Undo is the turn's");
+    // Beside the answer, and what was shown for each is in its history as it was given.
+    let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
+    assert!(
+        text.contains("one Undo takes back all that this turn"),
+        "{text}"
+    );
+    let shown = r.by_title(one).evidence;
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(shown[0].identity, "commit:0a1b2c3d");
+
+    his(&r, json!({"do": "undo", "id": c[0].undo()})).await;
+    for t in [one, two] {
+        let t = r.by_title(t);
+        assert_eq!((t.state, t.parent), (TaskState::Accepted, None));
+    }
+    assert_eq!(inbox(&r.core), [two, one]);
+}
+
+/// KEY: every way a tool has to change a task that stands in his Inbox, though a conversation wrote it down: he is told of
+/// each, and it stays in that conversation's own checklist, at its number and under its name.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_tool_tells_him_of_a_conversations_own_task_too() {
+    let r = rig();
+    let s = session(&r.core);
+    r.calls(&[noted("Rope"), noted("Salt"), noted("Oil"), noted("Tar")]);
+    turn(&r.core, &s, "a wake").await;
+    let steps = || crate::task_graph::plan::items_of(&r.core.store, &s).unwrap();
+    let id = |t: &str| r.by_title(t).id;
+    let calls: Vec<(&str, Value, &str)> = vec![
+        (
+            "task_update",
+            json!({"id": id("Rope"), "version": 1, "patch": {"title": "New rope"}}),
+            "“Rope” is called “New rope” now.",
+        ),
+        (
+            "task_split",
+            json!({"id": id("Rope"), "version": 2, "into": ["North", "South"]}),
+            "2 tasks are added to “Inbox › New rope”: “North”, “South”.",
+        ),
+        (
+            "task_create",
+            json!({"title": "West", "parent": id("Rope")}),
+            "“West” is added to “Inbox › New rope”.",
+        ),
+        (
+            "plan_step",
+            json!({"index": 2, "state": "done"}),
+            "“Salt” is done.",
+        ),
+        (
+            "plan_step",
+            json!({"index": 3, "state": "skipped"}),
+            "“Oil” won't be done.",
+        ),
+        (
+            "task_close",
+            json!({"id": id("Tar"), "version": 1, "outcome": "abandoned"}),
+            "“Tar” won't be done.",
+        ),
+    ];
+    for (n, (tool, input, said)) in calls.into_iter().enumerate() {
+        r.calls(&[(tool, input)]);
+        turn(&r.core, &s, "a wake").await;
+        let (_, text) = results(&r.core, &s, &tool.replacen('_', ".", 1))
+            .pop()
+            .or_else(|| results(&r.core, &s, tool).pop())
+            .unwrap();
+        assert!(text.starts_with(said), "{tool}: {text}");
+        let news = news(&r);
+        assert_eq!((news.len(), news[0].as_str()), (n + 1, said), "{tool}");
+    }
+    let titles: Vec<String> = steps().into_iter().map(|t| t.title).collect();
+    assert_eq!(titles, ["New rope", "Salt", "Oil", "Tar"]);
+    assert_eq!(inbox(&r.core), ["New rope", "North", "South", "West"]);
+    // That it has begun is no change of the plan.
+    r.calls(&[noted("Pitch")]);
+    turn(&r.core, &s, "a wake").await;
+    let told = news(&r).len();
+    r.calls(&[("plan_step", json!({"index": 5, "state": "doing"}))]);
+    turn(&r.core, &s, "a wake").await;
+    let pitch = r.by_title("Pitch");
+    assert_eq!(pitch.state, TaskState::InProgress);
+    assert_eq!(news(&r).len(), told);
+    // Whoever began it has it; when the hold runs out, its history says who had it, and lists do (issue 164).
+    let on = || (r.core.task_list(Default::default()).unwrap().shelves)[&pitch.id];
+    use theseus_protocol::work::shelf::Shelf;
+    let held = pitch.claim.clone().unwrap();
+    assert_eq!((held.session.as_str(), on()), (s.as_str(), Shelf::InFlight));
+    r.core.free_expired_leases(held.until_ms);
+    let pitch = r.task(&pitch.id);
+    assert_eq!(pitch.left(), Some((s.as_str(), held.until_ms)));
+    assert_eq!(on(), Shelf::Open);
+}
+
+/// KEY: what no list of his shows goes its own quiet way: an agent's conversation's own checklist. The moment he has that
+/// conversation open its tasks stand in his lists, and he is told of what is done to them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_own_checklist_is_quiet_while_no_list_of_his_shows_it() {
+    use theseus_protocol::work::card::{Started, StartedBy};
+    let r = rig();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let s = rec.session_id.clone();
+    let by = Started::new(StartedBy::Agent, Some("claude".into()));
+    let by = crate::started::record(&s, &by).unwrap();
+    r.core.store.append(&[by]).unwrap();
+    r.core.store.put_session(&s, &rec).unwrap();
+    r.calls(&[noted("Lead"), noted("Line")]);
+    turn(&r.core, &s, "count the boats").await;
+    assert!(inbox(&r.core).is_empty());
+    r.calls(&[close(&r, "Lead", "done")]);
+    turn(&r.core, &s, "a wake").await;
+    assert_eq!(r.by_title("Lead").state, TaskState::Done);
+    assert!(news(&r).is_empty() && messages(&r).is_empty());
+    r.core.bus.open(&s, "his page");
+    assert_eq!(inbox(&r.core), ["Line"]);
+    r.calls(&[close(&r, "Line", "done")]);
+    turn(&r.core, &s, "a wake").await;
+    assert_eq!(news(&r), ["“Line” is done."]);
+}
+
+/// KEY: a turn that lists its work and ticks it off tells him nothing of that; what it leaves open stands in his Inbox, and
+/// the next change of it is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turns_own_list_is_quiet_until_it_is_left_to_him() {
+    use crate::provider::Scripted;
+    use crate::tests_tasks::{answers_a_call, last_user, parent_session};
+    let ids = |text: &str| -> Vec<String> {
+        let mut v: Vec<String> = (text.match_indices("Recorded task "))
+            .map(|(at, w)| {
+                let rest = &text[at + w.len()..];
+                rest.split(' ').next().unwrap().to_string()
+            })
+            .collect();
+        v.dedup();
+        v
+    };
+    let done = move |id: &str| {
+        let call =
+            json!({"id": id, "version": 1, "outcome": "done", "evidence": [{"identity": "seen"}]});
+        ("t_9", "task_close", call)
+    };
+    let r = crate::tests_tasks::rig(
+        move |req| {
+            let last = serde_json::to_string(&req.messages.last()).unwrap();
+            let made = ids(&last);
+            match (answers_a_call(req), made.is_empty()) {
+                (true, false) => Scripted::tools("One is done.", &[done(&made[0])]),
+                (true, true) => Scripted::text("Done."),
+                (false, _) if last_user(req).starts_with("tsk_") => {
+                    let id = last_user(req).split(' ').next().unwrap().to_string();
+                    Scripted::tools("And that.", &[done(&id)])
+                }
+                _ => Scripted::tools(
+                    "Two steps.",
+                    &[
+                        ("t_1", "task_create", json!({"title": "Lead"})),
+                        ("t_2", "task_create", json!({"title": "Line"})),
+                    ],
+                ),
+            }
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    let news = || {
+        let c = r.core.project_changes(&Default::default()).unwrap().changes;
+        c.iter().map(|c| c.said()).collect::<Vec<_>>()
+    };
+    turn(&r.core, &s, "sound the bar").await;
+    let all = crate::task_graph::all(&r.core.store).unwrap();
+    let of = |t: &str| all.iter().find(|x| x.title == t).unwrap();
+    assert_eq!(of("Lead").state, TaskState::Done, "{all:?}");
+    assert!(news().is_empty(), "{:?}", news());
+    assert_eq!(inbox(&r.core), ["Line"]);
+    turn(&r.core, &s, &format!("{} is done", of("Line").id)).await;
+    assert_eq!(news(), ["“Line” is done."]);
+    assert!(inbox(&r.core).is_empty());
 }
 
 /// The files that write a task's record, each with why it is no other door to what he plans.

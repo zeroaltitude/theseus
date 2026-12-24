@@ -5,7 +5,7 @@
 import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
 import { isDrawer } from '../../lib/shelf.ts'
 import type { Kind } from '../../lib/kinds.ts'
-import { DROP, placeOf } from '../../lib/plans.ts'
+import { DROP, LEFT, leftBy, placeOf } from '../../lib/plans.ts'
 import { bucketOf } from '../../ops/state.ts'
 import { INBOX } from '../../lib/plans.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
@@ -16,7 +16,7 @@ export const STAND_WORDS: Readonly<Record<Stand, string>> = {
   needs: 'Needs you', working: 'Working', paused: 'Paused', waiting: 'Waiting', open: 'Not started', blocked: 'Blocked', done: 'Done', failed: 'Failed', stopped: 'Stopped',
 }
 /** A truer word for a task of his: it was dropped and not stopped. */
-export const wordOf = (e: Pick<Entry, 'stand' | 'task'>): string | undefined => (e.task ? undefined : e.stand === 'stopped' ? DROP.name : undefined)
+export const wordOf = (e: Pick<Entry, 'stand' | 'task' | 'had'>): string | undefined => (e.task ? undefined : e.stand === 'stopped' ? DROP.name : e.had ? LEFT : undefined)
 export const isOver = (s: Stand): boolean => s === 'done' || s === 'failed' || s === 'stopped'
 
 /** Who started it, as far as the daemon says. `unknown` is never read as "not Theseus": an old record carries no mark. */
@@ -64,6 +64,8 @@ export interface Entry {
   shelf?: Shelf
   /** Where it is: its project and what is right over it, or the Inbox. None for a project, and for a run of no task. */
   place?: PlanPlace
+  /** Of one that was begun and that nobody is on: who had it, by name, and since when nobody has (issue 164). */
+  had?: { by: string; at: number }
   /** Where a task came from: `you wrote it`, `from Harbour notes`. */
   from?: string
 }
@@ -84,6 +86,9 @@ const ENDED: Readonly<Record<string, Stand>> = { complete: 'done', done: 'done',
 const RECORD: Readonly<Record<string, Stand>> = {
   proposed: 'open', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
+
+/** Listed by the daemon as what is there to be begun. */
+const isOpen = (s: Shelf | undefined): boolean => s === 'open' || s === 'scheduled'
 
 /** The endings a report calls by another name than done. */
 const BADLY: ReadonlySet<string> = new Set(['failed', 'blocked', 'budget_exhausted'])
@@ -189,10 +194,10 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
   }
   const atWork = (sid: string) => runs.get(sid)?.stand === 'working' || (talks.has(sid) && bucketOf(talks.get(sid)!, now) === 'working')
   const kept = new Set(apart)
+  const called = (s: string) => talksBy.get(s) ?? talks.get(s)?.title ?? runs.get(s)?.title
   const fromOf = (r: TaskRecord): string => {
     if (!r.origin.by_model) return 'you wrote it'
-    const s = r.origin.session
-    const name = talksBy.get(s) ?? talks.get(s)?.title ?? runs.get(s)?.title
+    const name = called(r.origin.session)
     return name ? `from ${name}` : 'from a conversation'
   }
   for (const r of records) {
@@ -200,9 +205,12 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const holder = r.state === 'in_progress' && r.kind !== 'project' && r.kind !== 'milestone' ? holderOf(r) : undefined
     const by = holder && !atWork(holder) ? under.get(r.id) ?? holder : holder
     const left = !!by && !r.proposal && !atWork(by)
-    const stand = r.proposal ? 'needs' : left ? 'paused' : RECORD[r.state] ?? 'open'
+    // Nobody's by the daemon's word, and nobody at work under it: it is there to be taken up, and is not held.
+    const free = (left || !holder) && r.kind !== 'project' && r.kind !== 'milestone' && !r.proposal && isOpen(shelves[r.id]) ? leftBy(r) : null
+    const had = free ? { by: called(free.session) ?? 'a conversation', at: free.at } : undefined
+    const stand = r.proposal ? 'needs' : had ? 'open' : left ? 'paused' : RECORD[r.state] ?? 'open'
     const waits = waitsOf(r)
-    const line = waits ? (stand === 'blocked' ? undefined : waits) : left ? 'begun, and nobody works on it now' : undefined
+    const line = waits ? (stand === 'blocked' ? undefined : waits) : had ? `${had.by} had it` : left ? 'begun, and nobody works on it now' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
       const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), place: r.kind === 'milestone' ? placeOf(r.parent, records_) : undefined, line, waits, shelf: shelves[r.id], from: fromOf(r), starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
@@ -210,7 +218,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_), line, waits, shelf: shelves[r.id], from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_), line, waits, shelf: shelves[r.id], had, from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({

@@ -109,6 +109,7 @@ impl TaskCmd {
                 due: words.due,
                 milestone,
                 waits_for: vec![],
+                owner: None,
             },
             TaskCmd::Done { ids } => PlanAct::Done { ids, note: None },
             TaskCmd::Drop { ids, with_parts } => PlanAct::Drop { ids, with_parts },

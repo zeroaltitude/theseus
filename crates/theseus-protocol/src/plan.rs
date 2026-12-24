@@ -449,6 +449,10 @@ pub struct Plans {
     /// Where each is listed (`work::shelf`, issue 166): a drawer's are not in the Inbox unless they are asked for, and
     /// what has none is told by its run.
     pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
+    /// How each stands.
+    pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
+    /// The budget "Have Theseus do it" gives where he says nothing else.
+    pub start_usd: Option<f64>,
 }
 
 impl From<crate::TaskListResult> for Plans {
@@ -457,6 +461,8 @@ impl From<crate::TaskListResult> for Plans {
             records: l.records,
             apart: l.apart,
             shelves: l.shelves,
+            stages: l.stages,
+            start_usd: l.start_usd,
         }
     }
 }
@@ -473,8 +479,13 @@ impl Plans {
     /// What is open, in no project and shown now, the newest first.
     pub fn inbox(&self) -> Vec<&TaskRecord> {
         let now = |t: &TaskRecord| self.shelves.get(&t.id).is_some_and(|s| s.is_now());
+        // What a conversation is at, on a list of its own, is told there.
+        let its = |t: &TaskRecord| {
+            let s = self.stages.get(&t.id).map(|s| s.stage);
+            t.parent.is_none() && s == Some(crate::stage::Stage::InProgress)
+        };
         let mut v = self.open();
-        v.retain(|t| now(t) && !in_a_project(&self.records, t));
+        v.retain(|t| now(t) && !its(t) && !in_a_project(&self.records, t));
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at_ms));
         v
     }

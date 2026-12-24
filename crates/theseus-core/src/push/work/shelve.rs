@@ -9,6 +9,26 @@ use super::{Dirty, WorkBoard};
 use crate::shelves::{self, Beside};
 
 impl WorkBoard {
+    /// How the planned tasks here stand, read again where one of them changed or a run under one did, by the one reading
+    /// that every list asks; and those that stand otherwise now are drawn again.
+    pub(super) fn restage(&mut self, core: &crate::rpc::Core, d: &mut Dirty) {
+        let over = (d.execs.iter())
+            .filter_map(|id| self.task_of_exec.get(id)?.parent.clone())
+            .filter(|p| self.steps.contains_key(p));
+        let over: Vec<String> = over.collect();
+        d.steps.extend(over);
+        if self.steps.is_empty() || d.steps.is_empty() {
+            return;
+        }
+        let Ok(records) = core.task_records(None) else {
+            return;
+        };
+        let now = core.record_stages(&records);
+        let moved = (self.steps.keys()).filter(|id| self.stages.get(*id) != now.get(*id));
+        d.steps.extend(moved.cloned().collect::<Vec<_>>());
+        self.stages = now;
+    }
+
     pub(super) fn shelf_of(&self, v: &WorkView, now_ms: u64) -> Option<Shelf> {
         match v.kind {
             WorkKind::Conversation | WorkKind::Task => {
@@ -38,6 +58,7 @@ impl WorkBoard {
                 shelves::Records {
                     all: &all,
                     agents: &agents,
+                    stages: &self.stages,
                     run: &run,
                 }
                 .of(t)

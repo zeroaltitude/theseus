@@ -242,7 +242,7 @@ pub fn claim<'a>(tc: &TurnCtx<'a>, input: &Value, lease_ms: u64) -> Result<Done<
         (!renewed).then_some(from),
         json!({"until_ms": now + lease_ms, "renewed": renewed, "by": tc.execution_id}),
     );
-    done.row(tc, "claimed", c)?;
+    done.work(tc, "claimed", c)?;
     done.text = if renewed {
         format!(
             "Renewed your claim on task {} until {until} (still v{}).",
@@ -323,6 +323,14 @@ impl Core {
         };
         rec.claim = None;
         rec.updated_at_ms = theseus_protocol::now_unix_ms();
+        // Who had it, and until when: a list says it of a task that was begun and that nobody is on (issue 164).
+        rec.evidence.push(super::TaskEvidence {
+            node: None,
+            identity: theseus_protocol::tasks::LET_GO.into(),
+            note: None,
+            by: lapsed.session.clone(),
+            at_ms: lapsed.until_ms,
+        });
         let c = crate::fact::task_graph::Change {
             session_id: lapsed.session.clone(),
             task: rec.clone(),

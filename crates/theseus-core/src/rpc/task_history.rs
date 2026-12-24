@@ -113,7 +113,8 @@ impl Core {
             .map(str::to_lowercase)
             .collect();
         let wants_report = p.ended == Some(true) || !words.is_empty();
-        let mut shelves = self.record_shelves(&records, &tasks);
+        let mut stages = self.record_stages(&records);
+        let mut shelves = self.record_shelves(&records, &tasks, &stages);
         let mut kept: Vec<TaskInfo> = Vec::new();
         let mut details: Vec<TaskDetail> = Vec::new();
         // `tasks` is newest first, so a limit takes the newest.
@@ -149,6 +150,7 @@ impl Core {
         let sessions: HashSet<&str> = kept.iter().map(|t| t.task_id.as_str()).collect();
         let planned = planned_in(&records, p, mask);
         shelves.retain(|id, _| planned.iter().any(|t| t.id == *id));
+        stages.retain(|id, _| shelves.contains_key(id));
         // The runs' own records, and what was planned and matches with no run of its own (issue 166).
         let records = (records.iter())
             .filter(|r| r.session.as_deref().is_some_and(|s| sessions.contains(s)))
@@ -161,6 +163,8 @@ impl Core {
             details,
             apart: Vec::new(),
             shelves,
+            stages,
+            start_usd: None,
         })
     }
 
@@ -219,14 +223,18 @@ impl Core {
                 paused: self.runner.task_paused(&t.task_id),
             }
         });
-        let mut shelves = self.record_shelves(records, tasks);
+        let mut stages = self.record_stages(records);
+        let mut shelves = self.record_shelves(records, tasks, &stages);
         shelves.retain(|id, _| kept.iter().any(|r| r.id == *id));
+        stages.retain(|id, _| shelves.contains_key(id));
         Ok(TaskListResult {
             tasks: info.cloned().into_iter().collect(),
             records: kept,
             details: detail.into_iter().collect(),
             apart: Vec::new(),
             shelves,
+            stages,
+            start_usd: None,
         })
     }
 }

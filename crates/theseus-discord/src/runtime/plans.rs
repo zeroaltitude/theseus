@@ -531,6 +531,7 @@ impl Shared {
                 due: get("date"),
                 milestone: false,
                 waits_for: vec![],
+                owner: get("whose"),
             },
             "task done" => PlanAct::Done {
                 ids: ids("task"),

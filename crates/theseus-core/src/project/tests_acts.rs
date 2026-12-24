@@ -145,6 +145,9 @@ fn rig() -> Rig {
     let mut loose = task("loose", None);
     loose.origin.session = "ses_talk".into();
     loose.origin.by_model = true;
+    let mut step = task("step", Some("run"));
+    step.origin.session = "ses_run".into();
+    step.origin.by_model = true;
     Rig {
         store: Store::open(&dir.path().join("store")).unwrap(),
         _dir: dir,
@@ -157,7 +160,7 @@ fn rig() -> Rig {
             task("rope", Some("inbox")),
             loose,
             run,
-            task("step", Some("run")),
+            step,
         ],
         alive: vec![],
         reached: vec![],

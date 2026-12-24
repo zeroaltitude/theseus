@@ -4,12 +4,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use theseus_protocol::stage::{Family, Stage, TaskStage};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 use theseus_protocol::work::shelf::{shelf, End, Facts, Shelf};
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{ExecutionView, Level, SessionKind, WaitingOn};
 
-use crate::rsi::backlog::filed_by_loop;
+use crate::project::planned::{self, Whose};
 
 /// What an execution's own view does not say of it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -88,6 +89,8 @@ pub(crate) struct Records<'a> {
     pub all: &'a HashMap<&'a str, &'a TaskRecord>,
     /// Whether the session that made one is with Agents.
     pub agents: &'a dyn Fn(&str) -> bool,
+    /// How each stands (`project::stage`), by id: none for what is no task of his, and for a milestone.
+    pub stages: &'a BTreeMap<String, TaskStage>,
     /// Where the run in this session is listed.
     pub run: &'a dyn Fn(&str) -> Option<Shelf>,
 }
@@ -99,17 +102,26 @@ impl Records<'_> {
         if t.session.is_some() {
             return None;
         }
-        let part = crate::task_graph::steps::run_of(t, self.all).is_some();
-        // What is planned is the owner's, whoever wrote it down (issue 157).
-        let his = crate::project::planned::planned_of(t, &|id| self.all.get(id).copied());
+        // The same question decides which way a change of it goes (issue 169).
+        let whose = planned::whose(t, &|id| self.all.get(id).copied(), self.agents);
+        let part = whose == Whose::Runs;
+        // How a task of his stands says where it is listed: the page and the line can say no other thing (issue 167).
+        if let Some(s) = self.stages.get(&t.id).filter(|_| whose == Whose::His) {
+            return shelf(&Facts {
+                asks: s.asks,
+                held: s.stage == Stage::Paused || (s.stage == Stage::Blocked && !s.asks),
+                ended: ended(t.state),
+                working: s.stage.family() == Family::Working,
+                scheduled: s.stage == Stage::Scheduled,
+                planned: true,
+                ..Facts::default()
+            });
+        }
         shelf(&Facts {
-            asks: self.waits(t) && !(part && t.state == TaskState::Failed),
+            asks: planned::waits(t, self.agents) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
-            // One he took over is his to do, whoever wrote it.
-            agents: t.owner == crate::task_graph::AGENT
-                && (filed_by_loop(t)
-                    || (!his && t.origin.by_model && (self.agents)(&t.origin.session))),
+            agents: whose == Whose::Agents,
             ended: ended(t.state),
             // Somebody holds it and has begun: it is at work, as its holder is. One that was begun and that nobody holds is
             // planned still. A claim past its lease is no claim (`task_graph::shown`).
@@ -136,7 +148,7 @@ impl Records<'_> {
             }
         }
         for t in self.all.values().filter(is_project) {
-            let asks = self.waits(t);
+            let asks = planned::waits(t, self.agents);
             let mut of = under.remove(t.id.as_str()).unwrap_or_default();
             of.extend(asks.then_some(Shelf::NeedsYou));
             let end = ended(t.state).filter(|_| !asks);
@@ -146,20 +158,6 @@ impl Records<'_> {
             );
         }
         out
-    }
-
-    /// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person,
-    /// or it failed. The self loop files its items as proposed to itself, and tries what failed again; so does a session of
-    /// its own, which is with Agents. A conversation of his that carries the loop's principal, a fork, does neither.
-    fn waits(&self, t: &TaskRecord) -> bool {
-        let to_itself = || {
-            filed_by_loop(t)
-                || (t.origin.principal == crate::rsi::SELF_PRINCIPAL
-                    && (self.agents)(&t.origin.session))
-        };
-        t.proposal.is_some()
-            || t.state == TaskState::WaitingHuman
-            || (matches!(t.state, TaskState::Proposed | TaskState::Failed) && !to_itself())
     }
 
     /// The project `t` is part of, at any depth.

@@ -2760,7 +2760,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `due`, `parent` and `reopen`. **All of what is planned changes by one rule** (issue 157; `project/acts.rs`,
   `docs/design/project-plans.md`): the act is done, whoever may do it, and what was not done by the owner's own hand he is told,
   with one undo for the turn (`plan.changes`, `plan.undo:<id>`, `plan.marks:<task>`); a tool comes by `project/asked.rs`, his surfaces by
-  `rpc/plan.rs` (`project.act`), and `Done::row` refuses a planned record any other way (`tests_plan_doors.rs` lists the files
+  `rpc/plan.rs` (`project.act`). Whose a record is, is one question (`planned.rs::whose`, issue 169), which the lists ask too
+  (`shelves.rs`), and `Done::row` refuses one of his any other way (`tests_plan_doors.rs` lists the files
   that write a task's record). Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
   test. `context.compiled.project` names the slice (`theseus why` prints it). Tests: `project/tests.rs` (pure, and the
   slice's bench), `tests_projects.rs` (the owner's create, a moved date and a close, a date firing, an overdue notice with no

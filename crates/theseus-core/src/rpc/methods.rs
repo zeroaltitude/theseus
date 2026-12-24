@@ -972,7 +972,7 @@ impl Core {
     }
 
     /// How each task with no run of its own stands, by id (issue 167): not the self loop's own list, whose steps are its own.
-    pub(super) fn record_stages(
+    pub(crate) fn record_stages(
         &self,
         records: &[crate::task_graph::TaskRecord],
     ) -> std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage> {
@@ -1013,13 +1013,8 @@ impl Core {
         let asked = std::cell::RefCell::new(HashMap::<String, bool>::new());
         // Whether the session that made a record is with Agents: asked once for each.
         let agents = |session: &str| {
-            *(asked.borrow_mut().entry(session.to_string())).or_insert_with(|| {
-                let rec = self.store.get_session::<SessionRecord>(session);
-                let exec = rec.ok().flatten().and_then(|r| r.execution_id);
-                let e = exec.and_then(|id| self.kernel.execution(&id).ok().flatten());
-                e.and_then(|e| crate::started::of(self, &e))
-                    .is_some_and(|s| s.others)
-            })
+            *(asked.borrow_mut().entry(session.to_string()))
+                .or_insert_with(|| crate::started::with_agents(self.into(), session))
         };
         let all = crate::shelves::Records {
             all: &crate::shelves::by_id(records),

@@ -245,6 +245,8 @@ pub(super) struct WorkBoard {
     acts: HashMap<String, ActIn>,
     acts_by_exec: HashMap<String, BTreeSet<String>>,
     steps: HashMap<String, TaskRecord>,
+    /// How each of those stands (`project::stage`), as every other list says it.
+    stages: std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage>,
     /// Task records with a session, by their execution: a task's title and
     /// its report.
     task_of_exec: HashMap<String, TaskRecord>,
@@ -545,6 +547,7 @@ impl WorkBoard {
         self.take_execs(core, board, &taken, changed, &mut d);
         self.take_reads(&taken, &mut d);
         self.system.sweep(f.at_ms, &mut d.system);
+        self.restage(core, &mut d);
         if d.is_empty() {
             return None;
         }
