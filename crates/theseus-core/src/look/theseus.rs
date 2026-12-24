@@ -630,7 +630,6 @@ fn key_state(core: &Core, secret: &str) -> &'static str {
         Some(SecretState::Ready(_)) => "ready",
         Some(SecretState::Resolving) => "still resolving",
         Some(SecretState::Failed(_)) => "not resolved",
-        Some(SecretState::Withheld { .. }) => "read, and kept from everything but its own use",
         None => "not configured",
     }
 }

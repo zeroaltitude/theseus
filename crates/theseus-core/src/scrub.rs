@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 
-use crate::secrets::SecretBoard;
+use crate::secrets::{SecretBoard, SecretState};
 
 pub use cut::Cuts;
 
@@ -105,7 +105,7 @@ impl Scrubber {
             .map(|(v, n)| (v.as_str(), n.as_str()))
             .collect();
         for (name, s) in states.iter().flat_map(|m| m.iter()) {
-            if let Some(v) = s.value() {
+            if let SecretState::Ready(v) = s {
                 if protectable(v.expose()) {
                     values.push((v.expose().trim(), name));
                 }

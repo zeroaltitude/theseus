@@ -665,7 +665,7 @@ impl Broker {
                 ran_at.as_str()
             ));
         }
-        match self.board.states().get(name).map(SecretState::handed) {
+        match self.board.state_of(name) {
             Some(SecretState::Ready(v)) => {
                 self.count(&Grant {
                     to: tool.into(),
@@ -675,9 +675,7 @@ impl Broker {
                 Ok(v)
             }
             Some(SecretState::Failed(e)) => Err(format!("{name} did not resolve ({e})")),
-            Some(SecretState::Resolving | SecretState::Withheld { .. }) => {
-                Err(format!("{name} is still resolving"))
-            }
+            Some(SecretState::Resolving) => Err(format!("{name} is still resolving")),
             None => Err(format!("{name} is not a configured secret")),
         }
     }

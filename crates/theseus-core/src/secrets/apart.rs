@@ -1,13 +1,12 @@
-//! The one secret that is handed to nothing: the key Theseus contributes with (issue 160). Everything that reads a
-//! secret reads the board, a program's grant, an attached server, a web tool and the daemon's own helpers alike, so it
-//! is kept apart there, under its own name too: only [`SecretBoard::own_key`] hands it out. A name, or a reference
-//! written another way, can read the same value: the values are compared. What is withheld is still masked everywhere.
-//!
-//! [`SecretBoard::own_key`]: super::SecretBoard::own_key
+//! The one secret that is handed to nothing: the key Theseus contributes with (issue 160). Whatever uses a secret asks
+//! the board for it, a program's grant, an attached server, a web tool and the daemon's own helpers alike, so it is kept
+//! apart there, under its own name too: only [`SecretBoard::own_key`] hands it out. A name, or a reference written
+//! another way, can read the same value: the values are compared. What is withheld is still masked everywhere.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
-use super::{Secret, SecretState};
+use super::{Secret, SecretBoard, SecretState};
 
 /// Why a value is not handed out.
 const OWN: &str = "it is the key Theseus contributes with, which is handed to nothing else";
@@ -18,39 +17,35 @@ const NOT_TOLD: &str =
 
 pub(super) struct Apart {
     /// The key's own name.
-    pub(super) name: String,
+    name: String,
     /// The names whose reference may read the same value: they wait until the key is read and compared.
     alike: BTreeSet<String>,
 }
 
 impl Apart {
-    pub(super) fn new(name: &str, alike: BTreeSet<String>) -> Self {
-        Self {
-            name: name.into(),
-            alike,
-        }
+    pub(super) fn is(&self, name: &str) -> bool {
+        self.name == name
     }
 
-    /// Withhold every value in `m` that is, holds or may be the key, and give back what is told apart from it.
-    pub(super) fn judge(&self, m: &mut BTreeMap<String, SecretState>) {
-        let Some(key) = m.get(&self.name).cloned() else {
-            return;
+    /// Where `name` stands for whoever would use it, when that is not where it stands: its value is, holds or may be
+    /// the key.
+    pub(super) fn withholds(
+        &self,
+        m: &BTreeMap<String, SecretState>,
+        name: &str,
+    ) -> Option<SecretState> {
+        let SecretState::Ready(value) = m.get(name)? else {
+            return None;
         };
-        for (n, s) in m.iter_mut() {
-            let Some(value) = s.value().cloned() else {
-                continue;
-            };
-            let why = match (n == &self.name, key.value(), &key) {
-                (true, ..) => Some(Some(OWN)),
-                (_, Some(k), _) => holds(&value, k).then_some(Some(IS_IT)),
-                _ if !self.alike.contains(n) => None,
-                (.., SecretState::Failed(_)) => Some(Some(NOT_TOLD)),
-                _ => Some(None),
-            };
-            *s = match why {
-                Some(why) => SecretState::Withheld { value, why },
-                None => SecretState::Ready(value),
-            };
+        let failed = |why: &str| SecretState::Failed(why.into());
+        if self.is(name) {
+            return Some(failed(OWN));
+        }
+        match m.get(&self.name)? {
+            SecretState::Ready(k) => holds(value, k).then(|| failed(IS_IT)),
+            _ if !self.alike.contains(name) => None,
+            SecretState::Resolving => Some(SecretState::Resolving),
+            SecretState::Failed(_) => Some(failed(NOT_TOLD)),
         }
     }
 
@@ -61,14 +56,42 @@ impl Apart {
         m: &BTreeMap<String, SecretState>,
         v: &Secret,
     ) -> Option<&'static str> {
-        match m.get(&self.name)?.value() {
-            Some(k) => holds(v, k).then_some(
+        match m.get(&self.name)? {
+            SecretState::Ready(k) => holds(v, k).then_some(
                 "this item holds the key Theseus contributes with, which is handed to nothing else",
             ),
-            None => Some(
+            _ => Some(
                 "the key Theseus contributes with has not been read, so nobody can say whether this item holds it: \
                  ask again once it has (`theseus health` says how the secrets are)",
             ),
+        }
+    }
+}
+
+impl SecretBoard {
+    /// Keep the secret `name` apart. `alike` are the names whose reference may read the same value.
+    pub fn keep_apart(&self, name: &str, alike: BTreeSet<String>) {
+        let _ = self.apart.set(Apart {
+            name: name.into(),
+            alike,
+        });
+    }
+
+    /// Why `v`, read for one use, is not used: it is or holds the secret that is kept apart, or nobody can say.
+    pub fn apart_refuses(&self, v: &Secret) -> Option<&'static str> {
+        self.apart.get()?.refuses(&self.tx.borrow(), v)
+    }
+
+    /// The secret that is kept apart, for the one use it has, waited for at most `max`.
+    pub async fn own_key(&self, max: Duration) -> Option<Secret> {
+        let _ = self.wait(&self.apart.get()?.name, max).await;
+        self.own_key_now()
+    }
+
+    fn own_key_now(&self) -> Option<Secret> {
+        match self.tx.borrow().get(&self.apart.get()?.name)? {
+            SecretState::Ready(k) => Some(k.clone()),
+            _ => None,
         }
     }
 }
@@ -99,7 +122,6 @@ pub fn may_read_one(a: &str, b: &str) -> bool {
 mod tests {
     use std::time::Instant;
 
-    use super::super::SecretBoard;
     use super::*;
 
     const KEY: &str = "made-up-key-1";
@@ -120,13 +142,10 @@ mod tests {
     }
 
     fn says(b: &SecretBoard, n: &str) -> String {
-        match b.states().get(n) {
+        match b.state_of(n) {
             Some(SecretState::Ready(v)) => v.expose().to_string(),
-            Some(SecretState::Failed(e)) => e.clone(),
-            Some(SecretState::Resolving | SecretState::Withheld { why: None, .. }) => {
-                "resolving".into()
-            }
-            Some(SecretState::Withheld { why: Some(e), .. }) => e.to_string(),
+            Some(SecretState::Failed(e)) => e,
+            Some(SecretState::Resolving) => "resolving".into(),
             None => "none".into(),
         }
     }
@@ -159,6 +178,9 @@ mod tests {
         let mask = crate::scrub::Scrubber::from_board(b.clone());
         let (out, n) = mask.scrub(&format!("ours {KEY}, other another-2"));
         assert!(n == 2 && !out.contains(KEY), "{out}");
+        // Health says of the key that it is there, and of the others why they are not.
+        let st = b.status();
+        assert!(st.ready.contains(&"ours".into()) && st.failed.iter().any(|f| f.name == "alias"));
         // A value held for one run is judged the same, and so is every later change.
         b.hold("vault-use:1", Secret::new(note));
         assert_eq!(says(&b, "vault-use:1"), IS_IT);

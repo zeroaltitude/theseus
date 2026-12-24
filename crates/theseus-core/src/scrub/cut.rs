@@ -49,7 +49,7 @@ fn ready_values(board: &SecretBoard, values: &mut Vec<(Zeroizing<String>, String
     let mut settled = true;
     for (name, s) in board.states().iter() {
         match s {
-            SecretState::Ready(v) | SecretState::Withheld { value: v, .. } => {
+            SecretState::Ready(v) => {
                 let v = v.expose().trim();
                 if v.len() >= MIN_VALUE {
                     values.push((Zeroizing::new(v.to_string()), name.clone()));

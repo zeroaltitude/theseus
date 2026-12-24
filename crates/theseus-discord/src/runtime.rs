@@ -295,7 +295,8 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
     let phase = core.startup_log.begin("discord.token", true, t0);
     let mut rx = core.secrets.subscribe();
     loop {
-        let state = rx.borrow_and_update().get(name).map(SecretState::handed);
+        drop(rx.borrow_and_update());
+        let state = core.secrets.state_of(name);
         match state {
             Some(SecretState::Ready(token)) => {
                 core.startup_log.end(
@@ -315,7 +316,7 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
                     .end(phase, json!({"secret": name, "outcome": "unconfigured"}));
                 return None;
             }
-            Some(SecretState::Resolving | SecretState::Withheld { .. }) => board.state(
+            Some(SecretState::Resolving) => board.state(
                 "waiting",
                 Some(format!("waiting for the secret {name} to resolve")),
             ),

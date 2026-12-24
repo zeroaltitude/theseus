@@ -42,7 +42,7 @@ use crate::provider::{
     CountFuture, DeltaSink, Provider, ProviderFuture, ProviderRequest, WarmFuture,
 };
 use crate::scrub::{Substitution, MIN_VALUE};
-use crate::secrets::SecretBoard;
+use crate::secrets::{SecretBoard, SecretState};
 use crate::store::Store;
 
 /// One value the vault resolved, and its name.
@@ -94,7 +94,7 @@ impl Exits {
     fn known(&self) -> Vec<Known> {
         let mut out: Vec<Known> = Vec::new();
         for (name, state) in self.board.states().iter() {
-            let Some(v) = state.value() else {
+            let SecretState::Ready(v) = state else {
                 continue;
             };
             let v = v.expose().trim();

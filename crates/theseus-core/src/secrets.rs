@@ -706,35 +706,6 @@ pub enum SecretState {
     Ready(Secret),
     /// Why it did not resolve; never a value.
     Failed(String),
-    /// Read, and handed to nothing (`apart`): why, or none while that is not known yet. What masks values masks it.
-    Withheld {
-        value: Secret,
-        why: Option<&'static str>,
-    },
-}
-
-impl SecretState {
-    /// The value, where it was read: for what masks values, not for what uses one.
-    pub fn value(&self) -> Option<&Secret> {
-        match self {
-            Self::Ready(value) | Self::Withheld { value, .. } => Some(value),
-            Self::Resolving | Self::Failed(_) => None,
-        }
-    }
-
-    /// The state as a reader that uses the value sees it: what is withheld did not resolve, for it.
-    pub fn handed(&self) -> Self {
-        match self {
-            Self::Withheld { why: Some(why), .. } => Self::Failed(why.to_string()),
-            Self::Withheld { why: None, .. } => Self::Resolving,
-            other => other.clone(),
-        }
-    }
-
-    /// Whether it may still come to be handed out by itself.
-    pub fn resolving(&self) -> bool {
-        matches!(self, Self::Resolving | Self::Withheld { why: None, .. })
-    }
 }
 
 /// What a bounded wait for one secret found.
@@ -778,7 +749,7 @@ pub struct SecretBoard {
     /// The daemon's vault reads, once `count_from` is given them: health's
     /// `vault_today`, and the day's ceiling the retries keep (issue 44).
     reads: OnceLock<Arc<VaultReads>>,
-    /// The one secret that is read by its own name alone (issue 160).
+    /// The one secret that is handed to nothing (issue 160).
     apart: OnceLock<apart::Apart>,
 }
 
@@ -795,43 +766,6 @@ impl SecretBoard {
             board.keep_apart(name, alike);
         }
         board
-    }
-
-    /// Keep the secret `name` apart: no other name reads its value. `alike` are those whose reference may be the same.
-    pub fn keep_apart(&self, name: &str, alike: std::collections::BTreeSet<String>) {
-        let _ = self.apart.set(apart::Apart::new(name, alike));
-    }
-
-    /// Why `v`, read for one use, is not used: it is or holds the secret that is kept apart, or nobody can say.
-    pub fn apart_refuses(&self, v: &Secret) -> Option<&'static str> {
-        self.apart.get()?.refuses(&self.tx.borrow(), v)
-    }
-
-    /// The secret that is kept apart, for the one use it has: the wait is [`Self::wait`]'s.
-    pub async fn own_key(&self, max: Duration) -> Option<Secret> {
-        let name = self.apart.get()?.name.clone();
-        let _ = self.wait(&name, max).await;
-        self.own_key_now()
-    }
-
-    fn own_key_now(&self) -> Option<Secret> {
-        let name = &self.apart.get()?.name;
-        self.tx.borrow().get(name)?.value().cloned()
-    }
-
-    /// Every change of the board: `f` makes it, what is kept apart is withheld, and `then` reads the outcome.
-    fn change(
-        &self,
-        f: impl FnOnce(&mut BTreeMap<String, SecretState>),
-        then: impl FnOnce(&BTreeMap<String, SecretState>),
-    ) {
-        self.tx.send_modify(|m| {
-            f(m);
-            if let Some(a) = self.apart.get() {
-                a.judge(m);
-            }
-            then(m);
-        });
     }
 
     /// The config's `[secrets]` (name → entry), every one resolving, with
@@ -883,14 +817,25 @@ impl SecretBoard {
 
     /// The value, if it is ready now.
     pub fn get(&self, name: &str) -> Option<Secret> {
-        match self.tx.borrow().get(name) {
-            Some(SecretState::Ready(s)) => Some(s.clone()),
+        match self.state_of(name) {
+            Some(SecretState::Ready(s)) => Some(s),
             _ => None,
         }
     }
 
+    /// Where one secret stands for whoever would use it: what is kept apart (`apart`) is not there for it, and why.
+    pub fn state_of(&self, name: &str) -> Option<SecretState> {
+        self.handed(&self.tx.borrow(), name)
+    }
+
+    fn handed(&self, m: &BTreeMap<String, SecretState>, name: &str) -> Option<SecretState> {
+        let why = self.apart.get().and_then(|a| a.withholds(m, name));
+        why.or_else(|| m.get(name).cloned())
+    }
+
     /// Every state, for a reader that must not hold it across an await
-    /// (the scrubber).
+    /// (the scrubber). A value that is kept apart is here too, so that it is masked: what uses a value reads
+    /// [`Self::state_of`].
     pub fn states(&self) -> watch::Ref<'_, BTreeMap<String, SecretState>> {
         self.tx.borrow()
     }
@@ -905,14 +850,13 @@ impl SecretBoard {
     pub async fn settle(&self, name: &str) -> Waited {
         let mut rx = self.tx.subscribe();
         let settled = rx
-            .wait_for(|m| !m.get(name).is_some_and(SecretState::resolving))
+            .wait_for(|m| !matches!(self.handed(m, name), Some(SecretState::Resolving)))
             .await;
         match settled {
-            Ok(m) => match m.get(name) {
-                Some(SecretState::Ready(s)) => Waited::Ready(s.clone()),
-                Some(SecretState::Failed(e)) => Waited::Failed(e.clone()),
-                Some(SecretState::Withheld { why: Some(e), .. }) => Waited::Failed(e.to_string()),
-                Some(SecretState::Resolving | SecretState::Withheld { .. }) => Waited::Resolving,
+            Ok(m) => match self.handed(&m, name) {
+                Some(SecretState::Ready(s)) => Waited::Ready(s),
+                Some(SecretState::Failed(e)) => Waited::Failed(e),
+                Some(SecretState::Resolving) => Waited::Resolving,
                 None => Waited::Absent,
             },
             Err(_) => Waited::Resolving,
@@ -982,28 +926,26 @@ impl SecretBoard {
     /// a settled board without its method and time (theseus-5ihy): `status`
     /// reads the states, then the progress.
     pub fn publish(&self, results: BTreeMap<String, Result<Secret, String>>, method: &str) {
-        self.change(
-            |m| {
-                for (name, r) in results {
-                    let state = match r {
+        self.tx.send_modify(|m| {
+            for (name, r) in results {
+                m.insert(
+                    name.clone(),
+                    match r {
                         Ok(s) => {
                             warn_if_short(&name, &s);
                             SecretState::Ready(s)
                         }
                         Err(e) => SecretState::Failed(e),
-                    };
-                    m.insert(name, state);
-                }
-            },
-            |m| {
-                let mut p = self.progress.lock().unwrap();
-                p.rounds += 1;
-                p.method = Some(method.to_string());
-                if !m.values().any(|s| matches!(s, SecretState::Resolving)) {
-                    p.settled.get_or_insert_with(Instant::now);
-                }
-            },
-        );
+                    },
+                );
+            }
+            let mut p = self.progress.lock().unwrap();
+            p.rounds += 1;
+            p.method = Some(method.to_string());
+            if !m.values().any(|s| matches!(s, SecretState::Resolving)) {
+                p.settled.get_or_insert_with(Instant::now);
+            }
+        });
         #[cfg(test)]
         tests::published(self);
     }
@@ -1015,46 +957,34 @@ impl SecretBoard {
     /// stay the vault's.
     pub fn hold(&self, name: &str, value: Secret) {
         warn_if_short(name, &value);
-        self.change(
-            |m| {
-                m.insert(name.to_string(), SecretState::Ready(value));
-            },
-            |_| {},
-        );
+        self.tx.send_modify(|m| {
+            m.insert(name.to_string(), SecretState::Ready(value));
+        });
     }
 
     /// A runtime secret that is being read (issue 64): `name` is resolving until it is held or
     /// forgotten, so a turn waits for it as it waits for the vault's own first round. A name the
     /// board has is left as it is.
     pub fn pending(&self, name: &str) {
-        self.change(
-            |m| {
-                m.entry(name.to_string()).or_insert(SecretState::Resolving);
-            },
-            |_| {},
-        );
+        self.tx.send_modify(|m| {
+            m.entry(name.to_string()).or_insert(SecretState::Resolving);
+        });
     }
 
     /// Take `name` off the board altogether: a runtime secret that could not be read, which is
     /// not one Theseus has, and not a failure of the vault's.
     pub fn forget(&self, name: &str) {
-        self.change(
-            |m| {
-                m.remove(name);
-            },
-            |_| {},
-        );
+        self.tx.send_modify(|m| {
+            m.remove(name);
+        });
     }
 
     /// Take a held value off the board: it is no longer a secret Theseus has
     /// (a revoked token), and says why. The scrubber forgets it with the rest.
     pub fn withdraw(&self, name: &str, why: &str) {
-        self.change(
-            |m| {
-                m.insert(name.to_string(), SecretState::Failed(why.to_string()));
-            },
-            |_| {},
-        );
+        self.tx.send_modify(|m| {
+            m.insert(name.to_string(), SecretState::Failed(why.to_string()));
+        });
     }
 
     fn retry_at(&self, at: Instant) {
@@ -1093,33 +1023,29 @@ impl SecretBoard {
     pub fn status(&self) -> SecretsStatus {
         let (mut ready, mut resolving, mut failed) = (vec![], vec![], vec![]);
         let mut unprotected = Vec::new();
-        for (name, s) in self.tx.borrow().iter() {
-            match s {
+        let states = self.tx.borrow();
+        for (name, s) in states.iter() {
+            // One that is withheld is no secret its readers have: health says why. The key itself is there.
+            let own = self.apart.get().is_some_and(|a| a.is(name));
+            let seen = match own {
+                true => None,
+                false => self.handed(&states, name),
+            };
+            match seen.as_ref().unwrap_or(s) {
                 SecretState::Ready(value) => {
                     ready.push(name.clone());
                     if !crate::scrub::protectable(value.expose()) {
                         unprotected.push(name.clone());
                     }
                 }
-                SecretState::Resolving | SecretState::Withheld { why: None, .. } => {
-                    resolving.push(name.clone());
-                }
-                // Its own name is not at fault: the key is there, for the one use it has.
-                SecretState::Withheld { .. }
-                    if self.apart.get().is_some_and(|a| a.name == *name) =>
-                {
-                    ready.push(name.clone());
-                }
-                SecretState::Withheld { why: Some(e), .. } => failed.push(SecretFailed {
-                    name: name.clone(),
-                    error: e.to_string(),
-                }),
+                SecretState::Resolving => resolving.push(name.clone()),
                 SecretState::Failed(e) => failed.push(SecretFailed {
                     name: name.clone(),
                     error: e.clone(),
                 }),
             }
         }
+        drop(states);
         let p = self.progress.lock().unwrap();
         let ms = |t: Instant| t.saturating_duration_since(self.origin).as_millis() as u64;
         let state = if !resolving.is_empty() {
