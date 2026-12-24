@@ -18,7 +18,7 @@ if [ -L "$dir" ] || [ -n "$on" -a "$on" != "$branch" ]; then
   echo "served-checkout: $dir is a link, or on the branch $on: it is used for something else, and left as it is" >&2
   exit 1
 fi
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+if [ -n "$(git status --porcelain)" ]; then
   echo "served-checkout: $dir holds edits: it is left as it is" >&2
   exit 1
 fi
@@ -26,7 +26,7 @@ fi
 from=origin
 at=$(git config --get remote.origin.url)
 [ "$from" = origin ] || [ "${at%.git}" = "$from" ] || {
-  echo "served-checkout: $dir follows $at, not $from: it is left as it is" >&2
+  echo "served-checkout: $dir follows another address than $from: it is left as it is" >&2
   exit 1
 }
 git fetch --quiet --no-tags "$from" "+refs/heads/$branch:refs/remotes/origin/$branch"

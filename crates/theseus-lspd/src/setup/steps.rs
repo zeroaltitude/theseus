@@ -299,7 +299,7 @@ fn service(p: &super::Plan) -> Vec<Step> {
         format!("{HUB_UNIT} is started, now and at every login, or goes on with what changed");
     vec![
         Step::new("service", does, State::ToDo),
-        Step::new("question", "one question is asked about a project in the folders, if there is one, and the answer is said", State::ToDo),
+        Step::new("question", "one question is asked about a project in the folders and the answer is said, if there is one and no server runs yet", State::ToDo),
     ]
 }
 

@@ -496,7 +496,11 @@ fn own_code(here: &Here, folders: &[PathBuf], servers: &[Server], who: Answers) 
     };
     let could = own_code::could(&here.places, &here.sums, servers);
     // With an [lsp] of the person's own, Theseus reads none of the setup's lines: they would run and not be asked.
-    let own = here.settings.lsp.is_some();
+    let own = here.settings.lsp.is_some()
+        || !matches!(
+            here.sums.whose(&here.places.lsp_file()),
+            Whose::Nobody | Whose::Ours
+        );
     if could.is_empty() || own || other_service(here).is_some() {
         return out;
     }
@@ -626,9 +630,9 @@ impl Plan {
         if !missing.is_empty() {
             self.seen.clone_from(&missing);
             self.notes.push(format!(
-                "You changed {}, so it stays as it is, and it does not hide Theseus's own files from the servers. This line at its beginning does:\n{}",
+                "You changed {}, so it stays as it is, and it does not hide Theseus's own files from the servers. This line at its beginning does, in place of the `never` it may have:\n{}",
                 here.short(&file),
-                inset("    ", &hub_file::never(&here.machine, &missing))
+                inset("    ", &hub_file::never(&here.machine, &[said.never.clone(), missing].concat()))
             ));
         }
         for s in &self.servers {
@@ -867,10 +871,29 @@ async fn start(
             proof::hub_up(&p.hub_socket()).await?;
         }
     }
-    if !plan.new_code.is_empty() {
-        for mover in own_code::units(p, &plan.new_code).iter().take(2) {
+    let changed = |key: &str| {
+        let mut files = own_code::files_of(p, key).into_iter();
+        files.any(|f| plan.writes(&f).is_some())
+    };
+    // rust-analyzer runs what is in the clone: it has to be main as it is, and the mover, which says no to anything else, has the word.
+    if plan
+        .own_code
+        .iter()
+        .any(|k| plan.new_code.contains(k) || changed(k))
+    {
+        for mover in own_code::units(p, &plan.own_code).iter().take(2) {
             still_ours(mover)?;
         }
+        moves.call(&["start"], own_code::MOVES).with_context(|| {
+            format!(
+                "{} could not be brought to its main: there is an edit, a file or a commit of yours in it, or no network. Move it away, and it is \
+                 cloned anew (journalctl --user -u {} has the reason)",
+                here.short(&own_code::clone_at(p)),
+                own_code::MOVES
+            )
+        })?;
+    }
+    if !plan.new_code.is_empty() {
         moves.call(&["enable", "--now"], own_code::TIMER)?;
         println!("The always-on servers for Theseus's own code are reading it: ready in a minute or two.");
     }
@@ -880,14 +903,12 @@ async fn start(
         };
         let was = plan.units.iter().find(|(o, _)| *o == own).map(|(_, u)| u);
         let ours = was.is_some_and(|u| u.theirs(&here.sums, &own).is_empty());
-        let changed = own_code::files_of(p, key)
-            .iter()
-            .any(|f| plan.writes(f).is_some());
         if plan.new_code.contains(key) {
             still_ours(&own)?;
             moves.call(&["enable"], &own.name)?;
             moves.call(&["restart"], &own.name)?;
-        } else if changed && ours && was.is_some_and(|u| u.active) {
+        } else if changed(key) && ours && was.is_some_and(|u| u.active) {
+            still_ours(&own)?;
             // One the person stopped stays stopped.
             moves.call(&["restart"], &own.name)?;
         }
@@ -942,6 +963,19 @@ async fn hub_has_read(here: &Here, plan: &Plan) -> Result<()> {
 
 /// One question, as Theseus will ask it. What comes of it is said, and changes nothing.
 async fn prove(here: &Here, plan: &Plan) {
+    if !plan.seen.is_empty() {
+        println!("Nothing was asked: first its settings have to hide Theseus's own files (above).");
+        return;
+    }
+    // The memory is shared out: a server for this question could take the place of one that Theseus is using.
+    let warm = proof::warm(&here.places.hub_socket()).await;
+    if !warm.is_empty() {
+        println!(
+            "Nothing was asked, so that no server that runs is stopped for it. They go on: {}.",
+            warm.join(", ")
+        );
+        return;
+    }
     let keys: Vec<String> = (plan.servers.iter().filter(|s| s.at.is_some()))
         .map(|s| s.key.to_string())
         .collect();

@@ -121,6 +121,24 @@ pub async fn hub_up(socket: &Path) -> Result<()> {
     }
 }
 
+/// The servers the hub at `socket` has now.
+pub async fn warm(socket: &Path) -> Vec<String> {
+    let ask = hub_request(
+        socket,
+        HUB_STATUS,
+        serde_json::Value::Null,
+        Duration::from_secs(5),
+    )
+    .await;
+    let status = ask.ok().and_then(Result::ok);
+    let status =
+        status.and_then(|v| serde_json::from_value::<theseus_lsp::broker::HubStatus>(v).ok());
+    let all = status.map(|s| s.brokers).unwrap_or_default();
+    all.iter()
+        .map(|b| format!("{} on {}", b.language, b.root.display()))
+        .collect()
+}
+
 /// Why a question was not answered.
 #[derive(Debug)]
 pub enum No {
