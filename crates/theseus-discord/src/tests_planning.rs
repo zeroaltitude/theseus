@@ -95,6 +95,12 @@ fn delivered(r: &Rig, words: &str) -> bool {
     holds(r, words) > 0 && r.core.outbox.status("discord").pending == 0
 }
 
+/// The first fold's closed line says its planning. An older state of the fold on its way there may be written over the one the reply's post
+/// wrote, for a moment, before the same comes again (`Folding::echo`): the reply being there is not yet the fold as it stays.
+fn folded(r: &Rig, notes: &str) -> bool {
+    folds(r).first().is_some_and(|f| f.content.ends_with(notes))
+}
+
 async fn opens(r: &Rig, fold: &Msg, button: &str, shows: &str) -> Msg {
     r.press(&fold.id, button, (ANA, "ana"));
     let channel = fold.channel.parse().unwrap();
@@ -110,7 +116,10 @@ async fn opens(r: &Rig, fold: &Msg, button: &str, shows: &str) -> Msg {
 async fn planning_folds_beside_the_steps_when_the_reply_is_there() {
     let r = rig("", planned).await;
     r.say((ANA, "ana"), None, "When is high tide?");
-    r.until("the reply", || delivered(&r, REPLY)).await;
+    r.until("the reply and its fold", || {
+        delivered(&r, REPLY) && folded(&r, "· 2 planning notes")
+    })
+    .await;
     let all = r.posted(ANA_DM);
     let f = folds(&r).remove(0);
     assert_eq!(f.content, "-# 2 steps: 2 reads · 2 planning notes");
@@ -158,7 +167,10 @@ async fn planning_is_in_sight_while_the_turn_runs() {
     let has = |r: &Rig, l: &str| labels(&folds(r)[0]).contains(&l.to_string());
     assert!(has(&r, "Show steps") && !has(&r, "Show planning"));
     std::fs::write(r.dir.path().join("work").join("gate"), "").unwrap();
-    r.until("the reply", || delivered(&r, REPLY)).await;
+    r.until("the reply and its fold", || {
+        delivered(&r, REPLY) && folded(&r, "1 planning note")
+    })
+    .await;
     assert_eq!(holds(&r, FIRST), 0);
     assert!(has(&r, "Show steps") && has(&r, "Show planning"));
 }
@@ -193,7 +205,10 @@ async fn a_turns_last_words_are_never_hidden() {
     let ended = |n| r.ledger("turn.ended").len() == n;
     r.say((ANA, "ana"), None, "When is high tide?");
     r.until("the first reply, its planning folded", || {
-        ended(1) && delivered(&r, "Checking it once more.") && holds(&r, FIRST) == 0
+        ended(1)
+            && delivered(&r, "Checking it once more.")
+            && holds(&r, FIRST) == 0
+            && folded(&r, "· 1 planning note")
     })
     .await;
     assert_eq!(holds(&r, FIRST), 0);
