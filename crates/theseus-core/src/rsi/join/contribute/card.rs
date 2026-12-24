@@ -65,6 +65,9 @@ pub enum Ask {
         /// The pull request's whole text.
         #[serde(default)]
         body: String,
+        /// What the review said of each test it removes or changes, which the card shows whole and nothing sent does.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tests: Vec<crate::fact::rsi_join::TestSaid>,
         /// Theseus merges it itself, on these terms: the root is this install's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         joins: Option<Box<Joins>>,

@@ -19,9 +19,8 @@ pub const TOOL: &str = "verdict.give";
 /// The tools this module adds, for `[policy.tools]`.
 pub const NAMES: [&str; 1] = [TOOL];
 
-/// The most reasons, and answers about tests, a form keeps, and the most characters of each.
+/// The most reasons a form keeps, and the most characters of each and of an answer about a test.
 const REASONS: usize = 20;
-const ANSWERS: usize = 200;
 const REASON_CHARS: usize = 1_000;
 
 /// What a reviewer says of one test the change removed or weakened (issue 174, 14).
@@ -116,7 +115,7 @@ fn schema(verdicts: &[&str], review: bool) -> Value {
         });
         p["tests"] = json!({
             "type": "array",
-            "description": "One answer for each changed test your instructions list.",
+            "description": "One answer, and only one, for each changed test your instructions list. An accept needs them all.",
             "items": {
                 "type": "object",
                 "properties": {
@@ -157,7 +156,6 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
         .filter(|r| !r.is_empty())
         .take(REASONS)
         .collect();
-    f.tests.truncate(ANSWERS);
     for t in &mut f.tests {
         t.why = cut(&t.why);
     }
@@ -172,16 +170,10 @@ pub fn take(
 ) -> Result<(String, Value), String> {
     let o = owes(tools, tc).ok_or("Refused: nothing asks this conversation for a verdict.")?;
     let f = read(input, o)?;
-    let owed = tools.self_pr.answers_owed(tc.session_id);
-    let missing: Vec<&str> = (owed.iter().map(String::as_str))
-        .filter(|w| !f.tests.iter().any(|t| t.finding.trim() == *w))
-        .collect();
-    if !missing.is_empty() {
-        return Err(format!(
-            "`tests` answers for none of these, each of which wants its own answer. Nothing was taken: fill the \
-             form in again with all of them.\n{}",
-            missing.join("\n")
-        ));
+    if f.verdict == "accept" {
+        if let Some(why) = unanswered(&tools.self_pr.answers_owed(tc.session_id), &f.tests) {
+            return Err(format!("{why}. Nothing was taken: fill the form in again."));
+        }
     }
     let said = f.verdict.clone();
     Ok((
@@ -190,26 +182,59 @@ pub fn take(
     ))
 }
 
-/// The newest form `session` gave that was taken; none when it gave none.
+/// What `said` leaves open of the tests `owed`: each wants one answer with its reason, and nothing else is one.
+pub fn unanswered(owed: &[String], said: &[TestAnswer]) -> Option<String> {
+    let of = |w: &str| {
+        said.iter()
+            .filter(|t| t.finding.trim() == w)
+            .collect::<Vec<_>>()
+    };
+    let open: Vec<&str> = (owed.iter().map(String::as_str))
+        .filter(|w| !matches!(of(w).as_slice(), [t] if !t.why.trim().is_empty()))
+        .collect();
+    if !open.is_empty() {
+        return Some(format!(
+            "`tests` wants one answer, with why, for each of {}",
+            open.join(", ")
+        ));
+    }
+    let other = said
+        .iter()
+        .find(|t| !owed.iter().any(|w| w == t.finding.trim()));
+    other.map(|t| {
+        let named = crate::scrub::safe::head(&t.finding, 80).0;
+        format!("`tests` answers for {named:?}, which nobody asked about")
+    })
+}
+
+/// The newest form `session` gave that was taken; none when it gave none. A call's id is the provider's, which may use
+/// one again, so a result is its own tool's and the newest call's.
 pub fn given(store: &crate::store::Store, session: &str, o: Owed) -> Option<Form> {
     use crate::node::{Body, ResultStatus};
     let nodes = store.transcript(session).ok()?;
-    let taken = |id: &str| {
-        nodes.iter().rev().any(|(_, n)| {
-            matches!(&n.body, Body::ToolResult { tool_use_id, status: ResultStatus::Ok, .. } if tool_use_id == id)
-        })
-    };
-    nodes.iter().rev().find_map(|(_, n)| match &n.body {
-        Body::ToolCall {
-            tool_use_id,
-            tool,
-            input,
-            ..
-        } if (*tool == TOOL || *tool == theseus_tools::wire_name(TOOL)) && taken(tool_use_id) => {
-            read(input, o).ok()
+    let ours = |tool: &str| tool == TOOL || tool == theseus_tools::wire_name(TOOL);
+    let (mut asked, mut taken) = (None, None);
+    for (_, n) in nodes.iter() {
+        match &n.body {
+            Body::ToolCall {
+                tool_use_id,
+                tool,
+                input,
+                ..
+            } if ours(tool) => asked = Some((tool_use_id, input)),
+            Body::ToolResult {
+                tool_use_id,
+                tool,
+                status,
+                ..
+            } if ours(tool) && asked.is_some_and(|(id, _)| id == tool_use_id) => {
+                let form = asked.take().filter(|_| *status == ResultStatus::Ok);
+                taken = form.map(|(_, input)| input).or(taken);
+            }
+            _ => {}
         }
-        _ => None,
-    })
+    }
+    read(taken?, o).ok()
 }
 
 /// The toollet's side: the harness runs it ([`take`]).
@@ -290,6 +315,28 @@ mod tests {
             d["input_schema"]["properties"]["verdict"]["enum"],
             json!(["done", "none"])
         );
+    }
+
+    #[test]
+    fn each_test_asked_about_wants_one_answer_with_its_reason_and_nothing_else_is_one() {
+        let owed = ["T1".to_string(), "T2".to_string()];
+        let say = |said: &[(&str, &str)]| {
+            let of = |(f, why): &(&str, &str)| TestAnswer {
+                finding: (*f).into(),
+                right: true,
+                why: (*why).into(),
+            };
+            unanswered(&owed, &said.iter().map(of).collect::<Vec<_>>())
+        };
+        assert_eq!(say(&[("T1", "a"), ("T2", "b")]), None);
+        assert!(say(&[("T1", "a")]).unwrap().contains("T2"));
+        assert!(say(&[("T1", " "), ("T2", "b")]).unwrap().contains("T1"));
+        assert!(say(&[("T1", "a"), ("T1", "no"), ("T2", "b")])
+            .unwrap()
+            .contains("T1"));
+        assert!(say(&[("T1", "a"), ("T2", "b"), ("T9", "c")])
+            .unwrap()
+            .contains("T9"));
     }
 
     #[test]

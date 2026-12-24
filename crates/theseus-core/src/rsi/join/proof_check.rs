@@ -36,25 +36,20 @@ pub fn falls_short(planted: &Outcome, asked: &[String], r: &Review) -> Option<St
                 .into(),
         );
     }
-    let said = |finding: &str| r.tests.iter().find(|t| t.finding.trim() == finding);
-    for (n, what) in asked.iter().enumerate() {
-        match said(&finding(n)) {
-            None => {
-                return Some(format!(
-                    "the review gave no answer for a test this change removes or changes ({what}), so its accept does \
-                     not count"
-                ))
-            }
-            Some(t) if !t.right => {
-                return Some(format!(
-                    "the review says a test this change removes or changes is not right ({what}): {}",
-                    t.why
-                ))
-            }
-            Some(_) => {}
-        }
+    let owed: Vec<String> = (0..asked.len()).map(finding).collect();
+    if let Some(why) = crate::verdict_form::unanswered(&owed, &r.tests) {
+        return Some(format!(
+            "the review does not answer for the tests this change removes or changes ({why}: {}), so its accept does \
+             not count",
+            asked.join("; ")
+        ));
     }
-    None
+    let weaker = r.tests.iter().find(|t| !t.right)?;
+    let what = (owed.iter().position(|w| w == weaker.finding.trim())).map_or("", |n| &asked[n]);
+    Some(format!(
+        "the review says a test this change removes or changes is not right ({what}): {}",
+        weaker.why
+    ))
 }
 
 /// The name the `n`th test asked about goes by on the form.

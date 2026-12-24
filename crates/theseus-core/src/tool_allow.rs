@@ -75,9 +75,10 @@ impl Allowed {
         })
     }
 
-    /// Whether the tool `canonical` is in the set.
+    /// Whether the tool `canonical` is in the set. The form of a verdict is: it does nothing but answer the harness's own
+    /// question, it is put before a session that owes one alone, and a reviewer who may only read must be able to say no.
     pub fn has(&self, canonical: &str) -> bool {
-        self.names.contains(canonical)
+        self.names.contains(canonical) || canonical == crate::verdict_form::TOOL
     }
 
     /// `tools` with only the definitions this set allows: `canonical` gives each definition's wire name its tool's

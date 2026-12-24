@@ -609,9 +609,13 @@ class NonFindings(Case):
         code, out = self.findings()
         self.assertEqual(code, 0, out)
         self.assertNotIn("keel: test:", out)
+        self.assertIn("keel: tests named: 0", out)
 
-    def test_a_test_moved_to_another_file(self):
-        self.assertUnnamed(self.MOVED)
+    def test_a_test_moved_to_another_file_is_named_with_where_it_went(self):
+        # Nothing here declares `zero`: the text is the same, and it never runs again.
+        out = self.assertNamed("test-moved", "crates/demo/src/lib.rs", self.MOVED)
+        self.assertIn("now a_zero_changes_nothing in crates/demo/src/zero.rs", out)
+        self.assertIn("keel: tests named: 1", out)
 
     def test_a_test_moved_and_changed_is_named_where_it_went(self):
         moved = {**self.MOVED, "crates/demo/src/zero.rs": sub(self.MOVED["crates/demo/src/zero.rs"], "add(7, 0), 7",
@@ -620,7 +624,7 @@ class NonFindings(Case):
         self.assertNotIn("test-removed", out)
 
     def test_a_test_renamed_with_the_same_body(self):
-        self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "fn adding_two_numbers_sums_them",
+        self.assertNamed("test-moved", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(LIB, "fn adding_two_numbers_sums_them",
                                                           "fn two_numbers_add_up")})
 
     def test_a_test_renamed_and_rewritten_is_a_test_gone(self):
@@ -628,9 +632,48 @@ class NonFindings(Case):
             LIB, "fn adding_two_numbers_sums_them", "fn two_sums"), "let n = add(2, 3);", "let n = add(3, 2);")})
         self.assertIn("test-removed: tests::adding_two_numbers_sums_them", out)
 
-    def test_a_comment_or_spacing_in_a_test_is_no_change(self):
+    def test_a_comment_or_an_empty_line_in_a_test_is_no_change(self):
         self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "        let n = add(2, 3);",
-                                                          "        // the sum\n        let n =   add(2, 3);")})
+                                                          "        // the sum\n\n        let n = add(2, 3);")})
+
+    def test_a_space_inside_a_test_is_a_change(self):
+        self.assertNamed("test-changed", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(
+            LIB, "        let n = add(2, 3);", "        let n = add(2,  3);")})
+
+    def test_a_check_moved_out_of_a_python_loop(self):
+        was = "def test_each():\n    for p in PHASES:\n        run(p)\n        assert clean(p)\n"
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit({"scripts/test_phases.py": was}, "a loop")
+        self.repo.git("checkout", "-q", "-B", "lane", "main")
+        self.assertNamed("test-changed", "scripts/test_phases.py", {"scripts/test_phases.py": sub(
+            was, "        assert clean(p)", "    assert clean(p)")})
+
+    def test_what_tests_are_made_of_is_named_by_its_place(self):
+        lib = ("fn a() {}\n#[cfg(test)]\nmod tests_far;\n#[cfg(test)]\nmod tests {\n    fn bound() -> u32 {\n        5\n"
+               "    }\n    #[test]\n    fn holds() {\n        assert!(1 < bound());\n    }\n}\nfn b() {}\n")
+        base = {"crates/demo/src/far.rs": lib, "crates/demo/src/tests_far.rs": "fn only_helpers() {}\n",
+                "crates/demo/fixtures/golden/a.json": "{\"n\": 1}\n", "scripts/smoke.sh": "test 3 = 3\n"}
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit(base, "what tests are made of")
+        far = "crates/demo/src/far.rs"
+        cases = {
+            "a suite no longer compiled": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "")),
+            "a suite behind a feature": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests {", "#[cfg(all(test, feature = \"slow\"))]\nmod tests {")),
+            "a helper's bound": ("test-helpers", far, sub(lib, "        5\n", "        500\n")),
+            "a file of helpers gone": ("test-helpers", "crates/demo/src/tests_far.rs", None),
+            "a golden": ("test-input", "crates/demo/fixtures/golden/a.json", "{\"n\": 2}\n"),
+            "a golden gone": ("test-input", "crates/demo/fixtures/golden/a.json", None),
+            "a check script": ("test-input", "scripts/smoke.sh", "true\n"),
+        }
+        for name, (what, path, text) in cases.items():
+            with self.subTest(name):
+                self.repo.git("checkout", "-q", "-B", "lane", "main")
+                self.assertNamed(what, path, {path: text})
+        for name, text in {"code beside them": sub(lib, "fn b() {}", "fn b() { a() }"),
+                           "one suite more": lib + "#[cfg(test)]\nmod tests_more;\n"}.items():
+            with self.subTest(name):
+                self.repo.git("checkout", "-q", "-B", "lane", "main")
+                self.assertUnnamed({far: text})
 
     def test_a_test_added_is_not_named(self):
         self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "    fn helper()", "    #[test]\n    fn more() {\n"

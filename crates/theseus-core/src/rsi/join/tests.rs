@@ -852,6 +852,7 @@ async fn a_test_main_gained_since_the_cut_is_not_one_the_branch_removed() {
         "repo, base, head = (a[a.index(k) + 1] for k in ('--repo', '--base', '--head'))\n",
         "out = subprocess.run(['git', '-C', repo, 'diff', '--no-renames', '--name-status', base, head],\n",
         "                     capture_output=True, text=True).stdout\n",
+        "print('keel: tests named: 0')\n",
         "gone = [l.split()[1] for l in out.splitlines() if l.startswith('D') and l.split()[1].startswith('tests/')]\n",
         "for g in gone:\n",
         "    print(g + ':1: test-removed: (there) -> (gone)')\n",

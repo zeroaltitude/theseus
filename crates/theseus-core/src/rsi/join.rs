@@ -244,9 +244,13 @@ struct Built {
 /// the builder's. Such a row is not seen, and its head is reviewed again under the rule that checks
 /// the model that answered. A row that is not an accept is as it was: a reject or a refusal keeps
 /// its head from being asked again, and it never joined anything. Every accept written since says
-/// what it was asked, because it can only be written for a review that had a target.
-pub(crate) fn unproven_accept(verdict: &str, asked: &str) -> bool {
-    verdict == "accept" && asked.is_empty()
+/// what it was asked, because it can only be written for a review that had a target. The same goes for one from before a
+/// review answered for each test the change removes or changes (issue 174), or whose answers cannot be read.
+pub(crate) fn unproven_accept(row: &Value) -> bool {
+    let answers =
+        || serde_json::from_value::<Vec<crate::fact::rsi_join::TestSaid>>(row["tests"].clone());
+    row["verdict"] == "accept"
+        && (row["asked"].as_str().unwrap_or_default().is_empty() || answers().is_err())
 }
 
 /// A verdict written before: its branch, head, the model that answered, the one asked, and verdict.
@@ -430,6 +434,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     out.built.push(b);
                 }
             }
+            "self.review.verdict" if unproven_accept(d) => {}
             "self.review.verdict" => out.verdicts.push(Prior {
                 branch: s(d, "branch"),
                 head: s(d, "head"),
@@ -704,7 +709,6 @@ impl Core {
                 .verdicts
                 .iter()
                 .filter(theirs)
-                .filter(|v| !unproven_accept(&v.verdict, &v.asked))
                 // The newest: a change accepted once may be sent back after, for what it holds (`contribute`).
                 .rfind(|v| {
                     v.model == model

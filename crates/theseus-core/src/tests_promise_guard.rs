@@ -185,6 +185,9 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             _ => Scripted::text("Item 2 is done."),
         };
     }
+    if last.contains("more work follows") && matches!(mode, "silent" | "silent_after") {
+        return Scripted::text("");
+    }
     if last.contains("more work follows") {
         // The stop nudge's line (`nudge_step::NUDGE_TEXT`): the turn goes on, and promises again.
         return Scripted::text("Ran them: 41 passed. I'll write the docs next.");
@@ -286,7 +289,7 @@ fn opening(mode: &str, last: &str) -> Scripted {
             "I'll check the config first.",
             &[("r_cfg", "fs_read", json!({"path": "tides.toml"}))],
         ),
-        "nudged" => Scripted::text("I read the module. Next I'll run the tests."),
+        "nudged" | "silent" => Scripted::text("I read the module. Next I'll run the tests."),
         "plain" => Scripted::text("Noted."),
         "again" => Scripted::text("I'll continue with item 3 next."),
         "cancel" | "reset" => Scripted::tools(
@@ -714,6 +717,47 @@ async fn a_nudged_turn_is_still_held_at_most_two_calls_past_its_end() {
         )
     );
     assert_eq!(res.harness_lines().len(), 2, "{:?}", res.harness_lines());
+}
+
+/// The nudge got no word and no call back: the message before it is still the turn's last, and its promise is held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_nudge_answered_with_nothing_leaves_the_promise_standing() {
+    let r = rig_with_jev(script, &jev_reads(PROMISES), false);
+    let sid = r.owners();
+    let (res, calls) = r
+        .turn(&sid, "silent", "Check the reef module and run its tests.")
+        .await;
+    assert_eq!(calls, 3, "the nudge's call and the guard's");
+    assert_eq!(r.guards(&sid), 1);
+    assert_eq!(
+        rows(&r.core, "promise.guarded")[0]["said"],
+        "I read the module. Next I'll run the tests"
+    );
+    assert!(res.promised.is_some(), "{res:?}");
+}
+
+/// The judge fails after the guard: nobody read the answer, so the line does not say that it stopped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_nobody_read_is_not_called_stopped() {
+    let jev = jev_reads(PROMISES);
+    let r = rig_judged(script, &jev, false, |_| {});
+    let sid = r.owners();
+    let watch = {
+        let (model, jev) = (r.model.clone(), jev.clone());
+        tokio::spawn(async move {
+            // The third call answers the guard: from there the judge fails.
+            while model.count() < 3 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            jev.set_mode(theseus_judge::fake::FakeMode::Status(500));
+        })
+    };
+    let (res, calls) = r.turn(&sid, "late", "PLEASE DO repeat").await;
+    watch.await.unwrap();
+    assert_eq!(calls, 3);
+    let p = res.promised.expect("the line");
+    assert_eq!(p.outcome, PromiseOutcome::Unbacked, "{p:?}");
+    assert_eq!(p.why.as_deref(), Some("the judge gave no answer"));
 }
 
 /// Each stop is judged once, live, at the stop: the one held, and the one after it. Nothing is judged again

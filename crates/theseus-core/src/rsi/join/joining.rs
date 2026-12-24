@@ -384,7 +384,7 @@ impl Run<'_> {
                 }
                 anyhow::bail!("GitHub says it was merged as {m}, which main does not hold yet");
             }
-            if let Err(why) = git::dry_run(&p, &base, &h)? {
+            if let Err(why) = super::keel::fits(&p, &base, &h)? {
                 return Ok(Err(Refused::Conflict(why)));
             }
             let t = git::detached(&p, "join", &b, &base)?;

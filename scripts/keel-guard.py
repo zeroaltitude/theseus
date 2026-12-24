@@ -24,11 +24,15 @@ nothing here:
 
     keel: test: <path>:<line>: test-removed: <name>
     keel: test: <path>:<line>: test-changed: <name>
-    keel: test: <path>:1: test-helpers: <what>        a test file's code outside its tests changed
+    keel: test: <path>:<line>: test-moved: <name>     its text stands elsewhere now, or under another name
+    keel: test: <path>:1: test-helpers: <what>        the code beside its tests changed: a test file's, or a source file's
+                                                      own `#[cfg(test)]` code, a `mod tests_x;` that went included
+    keel: test: <path>:1: test-input: <what>          a file tests or checks read: a fixture, a golden, a script
 
 The self loop's join gives that list to the independent reviewer, who answers for each by name (`rsi/join/review.rs`), and
 his answers stand on the publish card and in the pull request. On any other branch its reviewer answers for them in the
-review. A test added is not listed, nor is one that moved with its text as it was.
+review. A test added is not listed, nor is a comment changed. The last line about tests is `keel: tests named: <n>`, always:
+a list without it is no list.
 
 The owner's press (issue 111): the self loop's join asks the owner one card before it publishes a change, and that
 card names every protected thing the change touches. When he answers it yes by his own press in his DM, the daemon runs
@@ -123,6 +127,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from collections import Counter, defaultdict
 
@@ -130,7 +135,6 @@ RULES = ("allow-added", "budget-raised", "cap-raised", "ceiling-raised", "ci-loo
          "owner-reach")
 # What is said of a test, for the reviewer to answer; and the rules that judged a test's or a line's words before issue
 # 174, whose `Keel:` lines in older commits ack nothing and are no fault.
-TESTS = ("test-removed", "test-changed", "test-helpers")
 BEFORE_174 = ("test-removed", "test-ignored", "assert-removed", "assert-weakened", "sealed-reach")
 KEEL_FILES = (
     # The first three entries are the guard itself (GUARD_ITSELF).
@@ -498,12 +502,19 @@ def parse_rust(src):
     return tests
 
 
+def lines_in(text):
+    """Its lines that are not empty, as they are: an indent is meaning in Python, and a space is in any string."""
+    return [x.rstrip() for x in text.split("\n") if x.strip()]
+
+
 def keep(tests, key, name, src, start, at, end, word, strip):
-    """Record the test `key`: where it is, its text without comments and spacing, its attributes in it, and that text
-    without its name, by which a test that only moved is known."""
-    norm = " ".join(strip(src[start:end]).split())
-    tests[key] = {"name": name, "line": line_of(src, at), "norm": norm, "span": (start, end),
-                  "body": norm.replace(word + name, word + "_", 1)}
+    """Record the test `key`: where it is, and its text without comments, its attributes in it and without its name, by
+    which a test that only moved is known."""
+    line = src.rfind("\n", 0, start) + 1
+    first = src[line:start] if not src[line:start].strip() else ""
+    text = textwrap.dedent("\n".join(lines_in(strip(first + src[start:end]))))
+    tests[key] = {"name": name, "line": line_of(src, at), "span": (start, end),
+                  "body": text.replace(word + name, word + "_", 1)}
 
 
 # ---------------------------------------------------------------- Python
@@ -624,36 +635,77 @@ def parse_ts(src):
 # ---------------------------------------------------------------- the rules
 
 TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/.+\.rs|test_[^/]+\.py)$")
+# What tests and checks read or are run by, by its place.
+INPUT = re.compile(r"(^|/)(fixtures?|goldens?|snapshots?|testdata)/|\.golden\.|\.snap$|^scripts/(?!.*\.md$)|"
+                   r"^\.config/nextest\.toml$")
+CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*(?:test|(?:all|any)\s*\([^\]]*\btest\b[^\]]*)\s*\)\s*\]")
+MOD_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+;$")
+
+
+def cfg_test_spans(src):
+    """Where a Rust source's own test-only items are: from each `#[cfg(test)]` to its item's `;` or closing brace."""
+    if any(m.group(1) for m in CFG_TEST.finditer(src)):
+        return [(0, len(src))]
+    out = []
+    for m in CFG_TEST.finditer(src):
+        depth = 0
+        for t in RUST_TOKEN.finditer(src, m.end()):
+            p = "[" if t.group("attr") else t.group("punct")
+            depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(p, 0)
+            if depth == 0 and p in (";", "}"):
+                out.append((m.start(), t.end()))
+                break
+    return out
 
 
 def tests_of(path, src):
-    """The tests of `path`'s text, and its code outside them when the whole file is a test's."""
+    """The tests of `path`'s text, and the lines of its test code outside them: the whole file's where it is a test's,
+    else what a Rust source compiles for tests alone."""
     if src is None:
-        return {}, None
+        return {}, []
     if TS_TEST_FILE.search(path):
         tests, code, strip = parse_ts(src), strip_ts_comments(src), strip_ts_comments
     elif path.endswith(".rs"):
         tests, code, strip = parse_rust(src), src, strip_rs_comments
-    else:
+    elif path.endswith(".py"):
         tests, code, strip = parse_python(src), src, strip_py_comments
-    if not (TS_TEST_FILE.search(path) or TEST_FILE.search(path)):
-        return tests, None
-    rest, last = [], 0
-    for a, b in sorted(t["span"] for t in tests.values()):
-        rest.append(code[last:a])
-        last = max(last, b)
-    return tests, " ".join(strip("".join(rest) + code[last:]).split())
+    else:
+        return {}, []
+    whole = TS_TEST_FILE.search(path) or TEST_FILE.search(path)
+    spans = [(0, len(code))] if whole else cfg_test_spans(code) if path.endswith(".rs") else []
+    rest = []
+    for a, b in spans:
+        for x, y in sorted(t["span"] for t in tests.values()):
+            if a <= x < b:
+                rest.append(code[a:x])
+                a = max(a, y)
+        rest.append(code[a:b])
+    return tests, lines_in(strip("\n".join(rest)))
+
+
+def beside_changed(before, after):
+    """Whether what stood beside the tests changed: a line gone, or any line but a new `mod tests_x;`."""
+    was, now = ([x for x in lines if x.strip() != "#[cfg(test)]"] for lines in (before, after))
+    code = [[x for x in lines if not MOD_LINE.match(x)] for lines in (was, now)]
+    mods = [Counter(x.strip() for x in lines if MOD_LINE.match(x)) for lines in (was, now)]
+    return bool(was) and (code[0] != code[1] or bool(mods[0] - mods[1]))
 
 
 def tests_named(tree, paths):
-    """[(what, path, line, name)]: every test the range removes or changes, by its place."""
-    out, base, head, helpers = [], {}, {}, []
+    """[(what, path, line, name)]: every test the range removes, moves or changes, and what tests are made of, by its
+    place."""
+    out, base, head = [], {}, {}
     for path in paths:
+        if not (path.endswith((".rs", ".py")) or TS_TEST_FILE.search(path)) or INPUT.search(path) and not TEST_FILE.search(path):
+            if INPUT.search(path) and path not in KEEL_FILES and tree.old(path) is not None:
+                gone = "removed" if tree.new(path) is None else "changed"
+                out.append(("test-input", path, 1, f"a file tests or checks read, {gone}"))
+            continue
         (old, before), (new, after) = tests_of(path, tree.old(path)), tests_of(path, tree.new(path))
         base.update({(path, k): v for k, v in old.items()})
         head.update({(path, k): v for k, v in new.items()})
-        if before and after is not None and before != after:
-            helpers.append(("test-helpers", path, 1, "what the file holds beside its tests"))
+        if beside_changed(before, after):
+            out.append(("test-helpers", path, 1, "what the file holds beside its tests"))
     came = defaultdict(list)
     for k in head:
         if k not in base:
@@ -664,14 +716,16 @@ def tests_named(tree, paths):
         at = k if k in head else None
         if at is None:
             free = [c for c in came[b["body"]] + came[b["name"]] if c not in claimed]
-            # A test that moved or was renamed with its text as it was is the same test.
             at = next((c for c in free if head[c]["body"] == b["body"]), free[0] if free else None)
             claimed.add(at)
         if at is None:
             out.append(("test-removed", k[0], b["line"], k[1]))
         elif head[at]["body"] != b["body"]:
             out.append(("test-changed", at[0], head[at]["line"], at[1]))
-    return sorted(out + helpers, key=lambda t: (t[1], t[2]))
+        elif at != k:
+            # Its text is the same; whether it still runs there is not to be read off it.
+            out.append(("test-moved", k[0], b["line"], f"{k[1]}, now {at[1]} in {at[0]}"))
+    return sorted(out, key=lambda t: (t[1], t[2]))
 
 
 LEVELS = {"forbid": 4, "deny": 3, "warn": 2, "allow": 0}
@@ -1662,7 +1716,7 @@ def main(argv=None):
         try:
             paths = tree.changed()
             findings = judge(tree, paths)
-            tests = tests_named(tree, [p for p in paths if p.endswith((".rs", ".py")) or TS_TEST_FILE.search(p)])
+            tests = tests_named(tree, paths)
             keys = signers(tree)
             ack_list, refused = acks(repo, base, head_commit, keys)
             press, press_refused = pressed_head(repo, base, head_commit)
@@ -1677,8 +1731,7 @@ def main(argv=None):
     took = time.monotonic() - began
     for what, path, line, name in tests:
         print(f"keel: test: {path}:{line}: {what}: {name}")
-    if tests and not args.quiet:
-        print(f"keel: {len(tests)} named above for the reviewer, who says of each whether what it held is still held")
+    print(f"keel: tests named: {len(tests)}")
     for f in passed:
         print(f"keel: acked: {f}")
     for f in pressed:

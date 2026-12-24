@@ -117,6 +117,19 @@ impl Promise {
             p: v.p.unwrap_or_default(),
         })
     }
+
+    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where a stop nudge got no word and
+    /// no call back, the one it was sent for.
+    fn at(t: &Turn<'_>, i: u32, said: &str) -> Option<Self> {
+        Self::of(t.nudge.seen_at(i), said).or_else(|| {
+            let (before, n) = t.nudge.unanswered(t.tool_calls, said)?;
+            Some(Self {
+                said: last_words(before),
+                judgment: n.judgment.clone(),
+                p: n.p,
+            })
+        })
+    }
 }
 
 /// What the turn holds of its promise.
@@ -204,7 +217,7 @@ impl TurnRunner {
             return Ok(false);
         }
         let said = closing_of(&t.output, t.promise.closing);
-        let Some(p) = Promise::of(t.nudge.seen_at(i), said) else {
+        let Some(p) = Promise::at(t, i, said) else {
             return Ok(false);
         };
         if !self.promise_rule_here(t)? || self.behind(t)?.is_some() {
@@ -379,7 +392,7 @@ impl TurnRunner {
         let last = result.loops.saturating_sub(1);
         let read = t.nudge.seen_at(last).is_some();
         let said = closing_of(&result.output, t.promise.closing);
-        let now = Promise::of(t.nudge.seen_at(last), said);
+        let now = Promise::at(t, last, said);
         let guard = t.promise.guard.take();
         let guarded = guard.is_some();
         let fallback = t.promise.fallback.take();

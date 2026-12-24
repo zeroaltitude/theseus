@@ -52,19 +52,22 @@ pub struct StopVerdict {
 }
 
 impl StopVerdict {
-    /// The verdict a judgment says, by the pack's decision (§2.4): only a
-    /// judgment the core may act on (`actionable`) can act.
-    pub fn of(pack: &Pack, j: &Judgment) -> Self {
+    /// The verdict a judgment says, by the pack's decision (§2.4). None from one the core may not act on
+    /// (`actionable`: skipped, failed, or another model's): that is no answer, and never a no.
+    pub fn of(pack: &Pack, j: &Judgment) -> Option<Self> {
+        if !j.actionable() {
+            return None;
+        }
         let d = decide(pack, &j.answers);
-        let yes = |q| j.actionable() && j.answer(q).is_some_and(|a| a.band.acts_true());
-        Self {
+        let yes = |q| j.answer(q).is_some_and(|a| a.band.acts_true());
+        Some(Self {
             judgment: j.id.clone(),
-            acts: j.actionable() && d.verdict == Verdict::Act,
+            acts: d.verdict == Verdict::Act,
             asks_again: yes("asks_again"),
             doubt: yes("open_doubt"),
             by: d.by,
             p: d.value,
-        }
+        })
     }
 }
 
@@ -184,8 +187,8 @@ async fn judge_stop(
     let mut tx = Some(tx);
     for j in &mut judgments {
         let v = StopVerdict::of(&pack, j);
-        let acts = v.acts;
-        let taken = tx.take().is_some_and(|tx| tx.send(v).is_ok());
+        let acts = v.as_ref().is_some_and(|v| v.acts);
+        let taken = (tx.take().zip(v)).is_some_and(|(tx, v)| tx.send(v).is_ok());
         if let Some(o) = j.context.as_object_mut() {
             o.insert(
                 "stop".into(),

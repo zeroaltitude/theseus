@@ -385,39 +385,91 @@ pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> 
     Ok(hits)
 }
 
+/// One thing of the tests' that a change removes or changes: its file, and what became of it, for a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub path: String,
+    pub said: String,
+}
+
 /// The tests `base..head` removes or changes, as main's keel guard names them (issue 174): what the review answers for,
-/// each by its place and name. A guard that could not read the range is an error, never an empty list.
-pub fn tests_named(p: &Place, main: &str, base: &str, head: &str) -> Result<Vec<String>> {
+/// each by its place and name. A guard that did not say how many it named has not read the range, and is an error, never
+/// an empty list; only a main without a guard names none.
+pub fn tests_named(p: &Place, main: &str, base: &str, head: &str) -> Result<Vec<Named>> {
     let ran = match run_guard(p, &p.repo, main, base, head)? {
         None => return Ok(Vec::new()),
         Some(Ok(ran)) => ran,
         Some(Err(why)) => anyhow::bail!("main's keel guard could not run: {why}"),
     };
-    // 0 and 1 are its answers (nothing held, something held); any other end judged nothing.
-    if !matches!(ran.status.code(), Some(0 | 1)) {
+    let out = String::from_utf8_lossy(&ran.stdout);
+    let named = tests_in(&out);
+    let whole = (out
+        .lines()
+        .filter_map(|l| l.strip_prefix("keel: tests named: ")))
+    .any(|n| n == named.len().to_string());
+    if !whole {
         anyhow::bail!(
-            "main's keel guard could not name the changed tests: {}",
+            "main's keel guard did not name the changed tests (exit {:?}): {}",
+            ran.status.code(),
             String::from_utf8_lossy(&ran.stderr).trim()
         );
     }
-    Ok(tests_in(&String::from_utf8_lossy(&ran.stdout)))
+    Ok(named)
 }
 
-/// The tests a guard's words name: its `keel: test: <path>:<line>: <what>: <name>` lines, in a person's order.
-fn tests_in(out: &str) -> Vec<String> {
+/// The tests a guard's words name: its `keel: test: <path>:<line>: <what>: <name>` lines, in a person's words.
+fn tests_in(out: &str) -> Vec<Named> {
     (out.lines())
         .filter_map(|l| l.trim().strip_prefix("keel: test: "))
         .filter_map(|l| {
             let (place, rest) = l.split_once(": ")?;
             let (what, name) = rest.split_once(": ")?;
             let (path, _) = place.rsplit_once(':')?;
-            Some(match what {
+            let said = match what {
                 "test-removed" => format!("`{name}` in {path}, removed"),
                 "test-changed" => format!("`{name}` in {path}, changed"),
-                _ => format!("{path}, what it holds beside its tests, changed"),
+                "test-moved" => format!("`{name}`, which was in {path}: is it still run?"),
+                _ => format!("{path}: {name}, changed"),
+            };
+            Some(Named {
+                path: path.to_string(),
+                said,
             })
         })
         .collect()
+}
+
+/// Whether `head` goes into `main` as it was reviewed: without a conflict (`git::dry_run`), and with no file of tests
+/// that both changed. Such a file comes out of the merge as nobody has read it, and a weakened test can hide in that
+/// (issue 174); the change goes back to its builder with main in it, as a conflict does.
+pub fn fits(p: &Place, main: &str, head: &str) -> Result<Result<(), String>> {
+    if let Err(why) = super::git::dry_run(p, main, head)? {
+        return Ok(Err(why));
+    }
+    let from = super::git::merge_base(p, main, head)?;
+    let mut both: Vec<String> = Vec::new();
+    for t in tests_named(p, main, &from, head)? {
+        let theirs = [
+            "diff",
+            "--quiet",
+            "--no-ext-diff",
+            "--no-textconv",
+            from.as_str(),
+            main,
+            "--",
+            t.path.as_str(),
+        ];
+        if !both.contains(&t.path) && p.git(&p.repo, &theirs)?.status.code() != Some(0) {
+            both.push(t.path);
+        }
+    }
+    Ok(match both.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "main changed the same tests meanwhile, in {}",
+            both.join(", ")
+        )),
+    })
 }
 
 /// Main's guard over `base..head`, as it ended; none where main has no guard, and why where it could not be started.
@@ -428,22 +480,22 @@ fn run_guard(
     base: &str,
     head: &str,
 ) -> Result<Option<std::io::Result<std::process::Output>>> {
-    let Some(blob) = p
-        .git_ok(
-            &p.repo,
-            &[
-                "rev-parse",
-                "-q",
-                "--verify",
-                &format!("{main}:scripts/keel-guard.py"),
-            ],
-        )
-        .ok()
-        .filter(|b| !b.is_empty())
-    else {
+    // No guard on main is an answer; a question git did not answer is not.
+    let found = p.git_ok(&p.repo, &["ls-tree", main, "--", "scripts/keel-guard.py"])?;
+    let blob = found
+        .split_whitespace()
+        .nth(2)
+        .unwrap_or_default()
+        .to_string();
+    if blob.is_empty() {
         return Ok(None);
-    };
+    }
     let o = p.git(&p.repo, &["cat-file", "blob", &blob])?;
+    anyhow::ensure!(
+        o.status.success(),
+        "main's keel guard could not be read: {}",
+        String::from_utf8_lossy(&o.stderr).trim()
+    );
     std::fs::create_dir_all(p.gates())?;
     let script = p.gates().join(format!("keel-guard-{blob}.py"));
     std::fs::write(&script, &o.stdout)?;

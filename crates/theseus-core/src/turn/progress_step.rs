@@ -212,8 +212,8 @@ pub(super) struct State {
     edited: bool,
     /// What the turn has read (keys, no contents), up to `SEEN_MAX`.
     seen: HashSet<String>,
-    /// The calls (`tool_use` ids) of its newest loops since a check passed, a loop each: what the judge reads.
-    rounds: VecDeque<Vec<String>>,
+    /// Its loops since a check passed, at most the [`STUCK_ROUNDS`] the judge reads.
+    rounds: usize,
     steered: bool,
     /// The stop was said: the next loop is the last.
     last: bool,
@@ -268,13 +268,10 @@ impl State {
                 self.seen.insert(k);
             }
         }
-        self.rounds.push_back(commands.ids);
-        if self.rounds.len() > STUCK_ROUNDS {
-            self.rounds.pop_front();
-        }
-        if check == Some(true) {
-            self.rounds.clear();
-        }
+        self.rounds = match check {
+            Some(true) => 0,
+            _ => STUCK_ROUNDS.min(self.rounds + 1),
+        };
         // The stop's count: a passing command resets it, and nothing else does.
         self.since_check = match check {
             Some(true) => 0,
@@ -305,8 +302,6 @@ impl State {
 
 /// The read keys a turn remembers: past them nothing new is coverage.
 const SEEN_MAX: usize = 4096;
-/// The nodes the rounds' calls and results are looked for among, newest first.
-const ROUNDS_WINDOW: usize = 400;
 /// The tools that change a file, and the read-only ones that open a path.
 const EDITS: [&str; 4] = ["fs.write", "fs.edit", "fs.patch", "code.replace"];
 const READS: [&str; 4] = ["fs.read", "fs.list", "fs.glob", "fs.grep"];
@@ -333,15 +328,12 @@ pub(super) struct Commands {
     reads: Vec<String>,
     /// A `job.wait` or `job.read` answered without error.
     job_touched: bool,
-    /// The loop's calls (`tool_use` ids), as they answered.
-    ids: Vec<String>,
 }
 
 impl Commands {
     /// A call `u` ended as `outcome`: `note`, and what it edited or opened.
     pub(super) fn note_use(&mut self, u: &ToolUse, outcome: Option<bool>) {
         self.note(&u.name, outcome);
-        self.ids.push(u.id.clone());
         let Some(error) = outcome else { return };
         let is = |canon: &str| u.name == canon || u.name == theseus_tools::wire_name(canon);
         if !error && JOB_CALLS.iter().any(|t| is(t)) {
@@ -419,7 +411,7 @@ fn with<R>(t: &mut Turn<'_>, f: impl FnOnce(&mut State) -> R) -> R {
             failing: 0,
             edited: false,
             seen: HashSet::new(),
-            rounds: VecDeque::new(),
+            rounds: 0,
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -497,10 +489,15 @@ impl TurnRunner {
         if condition == Some(StopCondition::ClockBackstop) || !(stalled || s.failing > 0) {
             return Ok(true);
         }
-        let ids = with(t, |s| s.rounds.clone());
-        let input = rounds(t, &ids)?;
-        let (session, turn) = (t.tc.session_id, t.tc.turn_id);
-        let stuck = self.judge.judge_stuck(session, turn, input).await;
+        // Nothing of a shared place is asked about, as at a stop: the plain default holds there.
+        let stuck = match t.tc.class {
+            crate::places::PlaceClass::Shared => None,
+            _ => {
+                let input = rounds(t, with(t, |s| s.rounds))?;
+                let (session, turn) = (t.tc.session_id, t.tc.turn_id);
+                self.judge.judge_stuck(session, turn, input).await
+            }
+        };
         // A stall ends the turn only on a yes; a deadline waits for no answer.
         let stands = stuck.unwrap_or(!stalled);
         if !stands {
@@ -510,8 +507,10 @@ impl TurnRunner {
     }
 }
 
-/// The rounds whose calls are `ids`, from the turn's transcript: what each did and what it got back, as written.
-fn rounds(t: &Turn<'_>, ids: &VecDeque<Vec<String>>) -> Result<StuckInput> {
+/// The turn's newest `n` rounds, from its transcript: what each did and what it got back, as written. A round is one
+/// answer of the model's and the calls it made. A call's id is the provider's, which may use one again, so a result
+/// is the newest call's of its id.
+fn rounds(t: &Turn<'_>, n: usize) -> Result<StuckInput> {
     use crate::node::Body;
     let nodes = t.tc.store.transcript(t.tc.session_id)?;
     let ask = crate::judge::loop_end::ask_of(nodes.iter().map(|(_, n)| &**n), t.tc.task.is_some());
@@ -519,37 +518,54 @@ fn rounds(t: &Turn<'_>, ids: &VecDeque<Vec<String>>) -> Result<StuckInput> {
         Some(Body::UserMessage { text, .. }) => text.clone(),
         _ => String::new(),
     };
-    let mut rounds = vec![StuckRound::default(); ids.len()];
-    let newest = nodes.len().saturating_sub(ROUNDS_WINDOW);
-    for (_, n) in nodes.iter().skip(newest) {
-        let (id, text, did) = match &n.body {
+    let mut rounds: Vec<(&str, StuckRound)> = Vec::new();
+    let mut calls = std::collections::HashMap::new();
+    let add = |to: &mut String, text: &str| {
+        if !to.is_empty() {
+            to.push('\n');
+        }
+        to.push_str(text);
+    };
+    for (_, n) in nodes
+        .iter()
+        .filter(|(_, n)| n.turn_id.as_deref() == Some(t.tc.turn_id))
+    {
+        match &n.body {
             Body::ToolCall {
                 tool_use_id,
                 tool,
                 input,
+                assistant_node,
                 ..
-            } => (tool_use_id, format!("{tool} {input}"), true),
+            } => {
+                if rounds
+                    .last()
+                    .is_none_or(|(of, _)| *of != assistant_node.as_str())
+                {
+                    rounds.push((assistant_node, StuckRound::default()));
+                }
+                calls.insert(tool_use_id.as_str(), rounds.len() - 1);
+                let (_, r) = rounds.last_mut().expect("pushed above");
+                add(&mut r.did, &format!("{tool} {input}"));
+            }
             Body::ToolResult {
                 tool_use_id,
                 content,
                 late: false,
                 ..
-            } => (tool_use_id, content.to_string(), false),
-            _ => continue,
-        };
-        let Some(r) = ids.iter().position(|calls| calls.contains(id)) else {
-            continue;
-        };
-        let to = match did {
-            true => &mut rounds[r].did,
-            false => &mut rounds[r].got,
-        };
-        if !to.is_empty() {
-            to.push('\n');
+            } => {
+                if let Some(r) = calls.get(tool_use_id.as_str()) {
+                    add(&mut rounds[*r].1.got, content);
+                }
+            }
+            _ => {}
         }
-        to.push_str(&text);
     }
-    Ok(StuckInput { ask, rounds })
+    let skip = rounds.len().saturating_sub(n);
+    Ok(StuckInput {
+        ask,
+        rounds: rounds.into_iter().skip(skip).map(|(_, r)| r).collect(),
+    })
 }
 
 /// A decision the turn's progress made at loop `i`: its `turn.progress` row,
@@ -954,7 +970,7 @@ mod tests {
             failing: 0,
             edited: false,
             seen: HashSet::new(),
-            rounds: VecDeque::new(),
+            rounds: 0,
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -1009,7 +1025,7 @@ mod tests {
             failing: 0,
             edited: true,
             seen: HashSet::new(),
-            rounds: VecDeque::new(),
+            rounds: 0,
             steered: false,
             last: false,
             running: HashSet::new(),
@@ -1273,7 +1289,6 @@ mod tests {
     fn red() -> Commands {
         let mut c = Commands::default();
         c.note("proc_run", Some(true));
-        c.ids = vec!["red".into()];
         c
     }
 
@@ -1304,7 +1319,7 @@ mod tests {
             let want = (n >= STALL_LOOPS).then_some(StopCondition::Stalled);
             assert_eq!(stop_at(&st, 0.1), want, "loop {n}");
         }
-        assert_eq!(st.rounds.len(), STUCK_ROUNDS);
+        assert_eq!(st.rounds, STUCK_ROUNDS);
     }
 
     /// What the judge calls a step forward resets the steer's count alone: the turn is asked about again
@@ -1326,38 +1341,20 @@ mod tests {
         assert_eq!(stop_at(&st, 0.96), Some(StopCondition::ClockBackstop));
     }
 
-    /// The rounds kept for the judge are the newest since a check passed, a loop each.
+    /// The judge reads the loops since a check passed, the newest six at most.
     #[test]
-    fn the_rounds_kept_are_the_newest_since_a_check_passed() {
+    fn the_rounds_read_are_the_newest_since_a_check_passed() {
         let mut st = edited_state();
         st.end_loop(red(), None);
         let mut pass = Commands::default();
         pass.note("proc_run", Some(false));
         st.end_loop(pass, None);
         assert_eq!(counts(&st), (0, 0, 0));
-        assert!(st.rounds.is_empty(), "a passing check starts them again");
+        assert_eq!(st.rounds, 0, "a passing check starts them again");
         st.end_loop(edit(), None);
         for _ in 0..STUCK_ROUNDS {
             st.end_loop(red(), None);
         }
-        assert_eq!(st.rounds.len(), STUCK_ROUNDS);
-        assert!(st.rounds.iter().all(|r| r == &["red"]), "the oldest went");
-    }
-
-    /// A loop's calls are kept in their order, whatever became of them.
-    #[test]
-    fn a_loops_calls_are_remembered_in_order() {
-        let call = |id: &str, tool: &str| ToolUse {
-            id: id.into(),
-            name: tool.into(),
-            input: serde_json::json!({}),
-        };
-        let mut c = Commands::default();
-        c.note_use(&call("a", "proc_run"), Some(true));
-        c.note_use(&call("b", "proc_run"), Some(false));
-        c.note_use(&call("c", "fs_read"), Some(true));
-        c.note_use(&call("d", "proc.run"), Some(true));
-        c.note_use(&call("e", "proc_run"), None);
-        assert_eq!(c.ids, ["a", "b", "c", "d", "e"]);
+        assert_eq!(st.rounds, STUCK_ROUNDS);
     }
 }

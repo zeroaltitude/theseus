@@ -477,6 +477,7 @@ impl Run<'_> {
             let main = git::main_of(&p, &r)?;
             let from = git::merge_base(&p, &main, &h)?;
             let tests = super::keel::tests_named(&p, &main, &from, &h)?;
+            let tests = tests.into_iter().map(|t| t.said).collect();
             Ok((git::diff(&p, &main, &h, 3)?, tests))
         })
         .await?;

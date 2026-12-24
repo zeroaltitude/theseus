@@ -283,10 +283,17 @@ impl Run<'_> {
     ) -> Result<Option<Ask>> {
         // What was agreed stays what it was, while it goes to the same place by the same name.
         let agreed = match &c.agreed {
-            Some(a @ Ask::Send { sending, body, .. }) if a.still(l, &w.by) => {
+            Some(
+                a @ Ask::Send {
+                    sending,
+                    body,
+                    tests,
+                    ..
+                },
+            ) if a.still(l, &w.by) => {
                 let (p, s) = (self.place.clone(), sending.clone());
                 let there = blocking(move || git::known(&p, &s.commit)).await?;
-                there.then(|| (sending.clone(), body.clone()))
+                there.then(|| (sending.clone(), (body.clone(), tests.clone())))
             }
             _ => None,
         };
@@ -313,8 +320,11 @@ impl Run<'_> {
         let main = self.main_now(remote).await?;
         let protected = keel::card_lines(&self.protected(&main, &s.commit).await?);
         let mut ask = self.ask_of(l, w, &s, &protected).await?;
-        if let (Some(was), Ask::Send { body, .. }) = (body, &mut ask) {
-            *body = was;
+        // Its text says which tests the review answered for: with other answers, it is another text, and he is asked.
+        if let (Some((was, answers)), Ask::Send { body, tests, .. }) = (body, &mut ask) {
+            if *tests == answers {
+                *body = was;
+            }
         }
         Ok(Some(ask))
     }

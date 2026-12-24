@@ -19,6 +19,7 @@ use crate::rsi::backlog::attempts;
 /// while `marker` exists. Taking the marker away is a false alarm that was fixed.
 fn guard_on_main(r: &Rig, marker: &std::path::Path) {
     let guard = "import os, subprocess, sys\n\
+        print('keel: tests named: 0')\n\
         a = sys.argv\n\
         repo, base, head = (a[a.index(k) + 1] for k in ('--repo', '--base', '--head'))\n\
         if os.path.exists('@MARKER@'):\n\

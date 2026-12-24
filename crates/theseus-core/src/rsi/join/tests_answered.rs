@@ -12,13 +12,17 @@ use super::Seams;
 use crate::verdict_form::TestAnswer;
 use crate::Core;
 
-/// Main's guard, which names one changed test and holds nothing.
-fn guard_that_names_a_test(r: &Rig) {
+/// Names one changed test and holds nothing.
+const NAMES_ONE: &str =
+    "print('keel: test: crates/sails/src/lib.rs:7: test-changed: the_jib_holds')\n\
+                         print('keel: tests named: 1')\n";
+
+/// Put `guard` on main as its keel guard.
+fn main_guard(r: &Rig, guard: &str) {
     let root = r.f.place.state.parent().unwrap().to_path_buf();
     let other = root.join("guard");
     let (from, to) = (r.f.upstream.to_str().unwrap(), other.to_str().unwrap());
     git(&root, &["clone", "-q", from, to]);
-    let guard = "print('keel: test: crates/sails/src/lib.rs:7: test-changed: the_jib_holds')\n";
     std::fs::write(other.join("scripts/keel-guard.py"), guard).unwrap();
     git(&other, &["add", "-A"]);
     git(&other, &["commit", "-q", "-m", "the guard"]);
@@ -57,7 +61,7 @@ async fn reviewed_by(
     reviewer: Arc<dyn Reviewer>,
 ) -> (serde_json::Value, Vec<theseus_protocol::ConfirmRequest>) {
     let r = rig(SelfMode::Act);
-    guard_that_names_a_test(&r);
+    main_guard(&r, NAMES_ONE);
     r.seed("trim-the-sails", PROVED, SONNET);
     let seams = Seams {
         reviewer,
@@ -97,6 +101,76 @@ async fn an_accept_that_leaves_a_changed_test_out_or_calls_it_weaker_is_a_reject
         );
         assert!(cards.is_empty(), "nothing to publish");
     }
+}
+
+/// A guard that did not say how many tests it named has not read the change: nothing is reviewed on its word.
+#[tokio::test]
+async fn a_guard_that_broke_off_reviews_nothing() {
+    for guard in [
+        "",
+        "raise SystemExit(1)\n",
+        "print('keel: tests named: 2')\n",
+    ] {
+        let r = rig(SelfMode::Act);
+        main_guard(&r, guard);
+        r.seed("trim-the-sails", PROVED, SONNET);
+        let pass = r.core.self_join_pass_yes(&r.seams()).await;
+        assert!(
+            r.rows("self.review.verdict").is_empty(),
+            "{guard:?}: {pass:?}"
+        );
+        assert!(super::tests_publish::cards(&r.core).is_empty(), "{guard:?}");
+    }
+}
+
+/// Main changed the file of a test that the change changed too: they merge, and nobody has read what comes out. The
+/// change goes back to its builder, as with a conflict.
+#[tokio::test]
+async fn a_test_main_changed_meanwhile_sends_the_change_back() {
+    const FILE: &str = "crates/sails/src/lib.rs";
+    let r = rig(SelfMode::Act);
+    main_guard(&r, NAMES_ONE);
+    let root = r.f.place.state.parent().unwrap().to_path_buf();
+    let push = |text: &str| {
+        let other = root.join("guard");
+        std::fs::create_dir_all(other.join("crates/sails/src")).unwrap();
+        std::fs::write(other.join(FILE), text).unwrap();
+        git(&other, &["add", "-A"]);
+        git(&other, &["commit", "-q", "-m", "sails"]);
+        git(&other, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+        git(&r.f.place.repo, &["fetch", "-q", "origin"]);
+    };
+    push("one\n");
+    let mut files = PROVED.to_vec();
+    files.push(("other.txt", "more\n"));
+    let (branch, head) = r.seed("trim-the-sails", &files, SONNET);
+    let p = &r.f.place;
+    let main = r.upstream_main();
+    assert_eq!(super::keel::fits(p, &main, &head).unwrap(), Ok(()));
+    push("one\ntwo\n");
+    let main = r.upstream_main();
+    let why = super::keel::fits(p, &main, &head).unwrap().unwrap_err();
+    assert!(why.contains(FILE), "{why}");
+    let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    assert!(
+        pass.joined.is_empty() && pass.reviewed.is_empty(),
+        "{branch}: {pass:?}"
+    );
+    assert_eq!(r.rows("self.join.stopped")[0]["numbers"]["conflict"], true);
+}
+
+/// An accept from before a review answered for tests says nothing of them: the head is reviewed again.
+#[test]
+fn an_accept_without_answers_proves_nothing() {
+    let row = |tests: serde_json::Value| serde_json::json!({"verdict": "accept", "asked": "a-model", "tests": tests});
+    assert!(!super::unproven_accept(&row(serde_json::json!([]))));
+    assert!(super::unproven_accept(&row(serde_json::json!(["T1"]))));
+    assert!(super::unproven_accept(
+        &serde_json::json!({"verdict": "accept", "asked": "a-model"})
+    ));
+    assert!(!super::unproven_accept(
+        &serde_json::json!({"verdict": "reject", "asked": ""})
+    ));
 }
 
 /// The real reviewer's turn: its form says accept and nothing of the test, so it is not taken, and a review with no

@@ -43,7 +43,7 @@ impl Run<'_> {
             {
                 return Ok(Ok(()));
             }
-            git::dry_run(&p, &base, &h)
+            super::keel::fits(&p, &base, &h)
         })
         .await;
         match dry {

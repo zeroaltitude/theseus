@@ -36,7 +36,8 @@ pub struct SelfReviewVerdict {
     /// behaviour in a copy and saw a test fail, which is recorded only once a reviewer can do that
     /// in the sandbox). Absent for any other proof, and for a reply that said neither.
     pub proof_check: Option<String>,
-    /// What the reviewer said of each test the change removes or changes (issue 174); left out when there was none.
+    /// What the reviewer said of each test the change removes or changes (issue 174). A row from before it has no such
+    /// field (`join::unproven_accept`).
     pub tests: Vec<TestSaid>,
     pub reasons: Vec<String>,
     pub cost_usd: f64,
@@ -68,9 +69,7 @@ impl Fact for SelfReviewVerdict {
                "why": self.reasons.first(),
                "numbers": {"cost_usd": self.cost_usd, "reasons": self.reasons.len()},
                "undo": null});
-        if !self.tests.is_empty() {
-            row["tests"] = json!(self.tests);
-        }
+        row["tests"] = json!(self.tests);
         if let Some(how) = &self.proof_check {
             row["proof_check"] = json!(how);
         }

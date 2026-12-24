@@ -253,7 +253,7 @@ impl Seen {
                     let key = (s(d, "branch"), s(d, "head"));
                     // An accept from before the row said what was asked proves nothing: the head
                     // is reviewed again, so it waits in the reviewing queue, not the joining one.
-                    match unproven_accept(&s(d, "verdict"), &s(d, "asked")) {
+                    match unproven_accept(d) {
                         true => verdicts.remove(&key),
                         false => verdicts.insert(key, (s(d, "verdict"), why)),
                     };

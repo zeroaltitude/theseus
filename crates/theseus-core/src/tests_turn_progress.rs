@@ -1232,7 +1232,11 @@ async fn a_turn_with_no_deadline_whose_failure_moves_is_not_stopped() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stall_nobody_could_read_goes_on() {
     let jev = jev_reads(READS);
-    jev.set_mode(theseus_judge::fake::FakeMode::Status(500));
+    let asked = |jev: &theseus_judge::fake::FakeJev| {
+        let stuck = |s: &theseus_judge::fake::Seen| s.body.to_string().contains("rounds_without");
+        jev.seen().iter().filter(|s| stuck(s)).count()
+    };
+    jev.set_mode(theseus_judge::fake::FakeMode::Malformed);
     let r = rig_with(
         |root| {
             let mut s = vec![write_to(root, "w1", "tide.py")];
@@ -1246,6 +1250,32 @@ async fn a_stall_nobody_could_read_goes_on() {
     assert_eq!(r.requests().len(), 15, "every loop ran");
     assert_eq!((res.loops, res.stop_reason.as_str()), (15, "no_tool_calls"));
     assert!(r.rows(&sid).is_empty(), "{:?}", r.rows(&sid));
+    assert_eq!(asked(&jev), 2, "after six loops, and six more");
+}
+
+/// A shared place: its rounds go to no judge, and a stall there ends nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stall_in_a_shared_place_is_asked_about_by_nobody() {
+    let jev = jev_reads(READS);
+    let r = rig_with(
+        |root| {
+            let mut s = vec![write_to(root, "w1", "tide.py")];
+            s.extend((0..7).map(|n| red(root, &format!("c{n}"), "alpha")));
+            s.push(Scripted::text("Seven failures, all the same."));
+            s
+        },
+        |c| {
+            judged_by(c, &jev);
+            c.places.owner = Some(vec![format!("discord:{OWNER}")]);
+        },
+    );
+    let (sid, res) = r.turn_in(Some("dm:222222222222222222")).await;
+    assert_eq!(
+        r.core.runner.class_of(&sid),
+        crate::places::PlaceClass::Shared
+    );
+    assert_eq!(res.stop_reason, "no_tool_calls");
+    assert!(!(jev.seen().iter()).any(|s| s.body.to_string().contains("rounds_without")));
 }
 
 /// What the judge is given at a stall: what the turn was asked, and its newest rounds, each with what it did
@@ -1253,8 +1283,14 @@ async fn a_stall_nobody_could_read_goes_on() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stall_shows_the_judge_the_rounds_as_they_were() {
     let jev = jev_reads(READS);
+    // Every round's call has the same id, as a provider may give them.
     let r = rig_with(
-        |root| edit_and_check(root, &["alpha", "alpha", "alpha", "alpha"]),
+        |root| {
+            let mut s = vec![write_to(root, "call", "tide.py")];
+            s.extend((0..5).map(|n| red(root, "call", &format!("alpha{n}"))));
+            s.push(Scripted::text("Five failures."));
+            s
+        },
         |c| judged_by(c, &jev),
     );
     r.turn(Some((900, 90))).await;
@@ -1275,7 +1311,8 @@ async fn a_stall_shows_the_judge_the_rounds_as_they_were() {
         .unwrap()
         .starts_with("fs.write "));
     let got = state["round_6_got"].as_str().unwrap();
-    assert!(got.contains("test tests::alpha ... FAILED"), "{got}");
+    assert_eq!(got.matches("FAILED").count(), 1, "one round's own: {got}");
+    assert!(got.contains("test tests::alpha4 ... FAILED"), "{got}");
     assert_eq!(state["rounds_without_a_passing_check"], 6);
 }
 

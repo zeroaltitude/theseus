@@ -456,6 +456,11 @@ impl Run<'_> {
             propose: l.proposes(),
             sending: s.clone(),
             body: sending::with_review(s, &read),
+            tests: tests_of(
+                self.core
+                    .accepted_row(&self.b.branch, &self.b.head)?
+                    .as_ref(),
+            ),
             joins,
         })
     }
@@ -555,6 +560,7 @@ impl Run<'_> {
             login,
             sending: s,
             body,
+            tests,
             joins,
             ..
         } = &ask
@@ -608,8 +614,7 @@ impl Run<'_> {
             move || sending::by_of(&p, &s)
         })
         .await?;
-        let said = tests_of(self.core.accepted_row(&c.branch, &c.head)?.as_ref());
-        let tests: String = (said.iter())
+        let tests: String = (tests.iter())
             .map(|t| format!("\n- {}: {}", t.test, t.why))
             .collect();
         let first = match tests.as_str() {
