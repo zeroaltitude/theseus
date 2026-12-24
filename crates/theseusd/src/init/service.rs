@@ -50,17 +50,36 @@ fn systemctl(args: &[&str]) -> Command {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Unit {
     pub program: Option<PathBuf>,
+    /// The program it names is not there any more, so the unit starts nothing.
+    pub gone: bool,
     pub config: Option<String>,
     pub token_file: Option<String>,
     pub state_dir: Option<PathBuf>,
     pub socket: Option<PathBuf>,
 }
 
+/// A path as every spelling of it has it: `~` and links followed.
+fn real(p: &str) -> PathBuf {
+    let p = std::path::absolute(theseus_core::config::expand(p)).unwrap_or_default();
+    std::fs::canonicalize(&p).unwrap_or(p)
+}
+
 impl Unit {
-    pub fn installed() -> Self {
+    /// The person's own systemd is asked; an error where it does not answer, which is no word that there is no service.
+    pub fn installed() -> Result<Self> {
         let show = ["show", "--property=ExecStart", "--value", UNIT];
-        let said = run(&mut systemctl(&show)).map(|o| o.stdout);
-        Self::read(&String::from_utf8_lossy(&said.unwrap_or_default()))
+        let o = run(&mut systemctl(&show))?;
+        if !o.status.success() {
+            bail!(
+                "systemd did not say what service there is; it takes a login session of the person's own:\n  {}",
+                why(&o)
+            );
+        }
+        let unit = Self::read(&String::from_utf8_lossy(&o.stdout));
+        Ok(Self {
+            gone: unit.program.as_ref().is_some_and(|p| !p.exists()),
+            ..unit
+        })
     }
 
     /// `{ path=/a/b ; argv[]=/a/b --config /c --socket /d ; ... }`. A flag's value ends where the next one begins, so a path
@@ -72,12 +91,15 @@ impl Unit {
         };
         let argv = part("argv[]=").unwrap_or_default();
         let of = |flag: &str| {
-            let rest = argv.split_once(&format!(" {flag} "))?.1;
+            let rest = (argv.split_once(&format!(" {flag} ")))
+                .or_else(|| argv.split_once(&format!(" {flag}=")))?
+                .1;
             let value = rest.split_once(" --").map_or(rest, |(it, _)| it).trim();
             (!value.is_empty()).then(|| value.to_string())
         };
         Self {
             program: part("path=").filter(|p| p.starts_with('/')).map(Into::into),
+            gone: false,
             config: of("--config"),
             token_file: of("--op-token-file"),
             state_dir: of("--state-dir").map(Into::into),
@@ -85,35 +107,61 @@ impl Unit {
         }
     }
 
-    /// `named`, and what of it is left open as the unit has it: the settings, the store and the socket of the Theseus that runs
-    /// here. Nothing of the unit where another config is named: that one is another Theseus's.
-    pub fn over<'a>(&'a self, named: &Named<'a>) -> Named<'a> {
-        let real = |c: &str| theseus_core::config::expand(c);
-        if let (Some(a), Some(b)) = (named.config, self.config.as_deref()) {
-            if real(a) != real(b) {
-                return *named;
+    /// Whether there is one, and it starts Theseus with the settings in `config`.
+    pub fn starts(&self, config: &str) -> bool {
+        let found;
+        let own = match &self.config {
+            Some(c) => c.as_str(),
+            None => {
+                found = theseus_core::config::find_config(None);
+                found.source().unwrap_or_default()
             }
-        }
-        Named {
-            config: named.config.or(self.config.as_deref()),
-            token_file: named.token_file.or(self.token_file.as_deref()),
-            state_dir: named.state_dir.or(self.state_dir.as_deref()),
-            socket: named.socket.or(self.socket.as_deref()),
+        };
+        self.program.is_some() && real(own) == real(config)
+    }
+
+    /// What goes with the settings in `config`: what the unit gives them, where it starts just these; else what `flags` name, less
+    /// a store and a socket that are of other settings.
+    pub fn named<'a>(&'a self, config: &'a str, flags: &Named<'a>) -> Named<'a> {
+        let (state_dir, socket) = match flags.config {
+            Some(c) if real(c) != real(config) => (None, None),
+            _ => (flags.state_dir, flags.socket),
+        };
+        match self.starts(config) {
+            true => Named {
+                config: Some(config),
+                token_file: self.token_file.as_deref(),
+                state_dir: self.state_dir.as_deref(),
+                socket: self.socket.as_deref(),
+            },
+            false => Named {
+                config: Some(config),
+                token_file: flags.token_file,
+                state_dir,
+                socket,
+            },
         }
     }
 
-    /// Whether it starts Theseus with the settings in `config`; so it does where there is no unit yet.
-    pub fn starts(&self, config: &Path) -> bool {
-        let of = |c: &str| theseus_core::config::expand(c) == config;
-        self.program.is_none() || self.config.as_deref().is_none_or(of)
-    }
-
-    /// Whether its program is another one than this: a build in a folder of the administrator's, say.
-    pub fn another_program(&self) -> bool {
+    /// Its program, where that is another one than this: a build in a folder of the administrator's, say.
+    pub fn another_program(&self) -> Option<&Path> {
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         let me = std::env::current_exe().unwrap_or_default();
-        self.program.as_ref().is_some_and(|p| real(p) != real(&me))
+        (self.program.as_deref()).filter(|p| !self.gone && real(p) != real(&me))
     }
+}
+
+/// Whether the unit, a drop-in of the person's included, gives the service the variable `name`. Its value is not looked at.
+pub(super) fn gives(name: &str) -> bool {
+    let show = ["show", "--property=Environment", "--value", UNIT];
+    run(&mut systemctl(&show)).is_ok_and(|o| {
+        let all = String::from_utf8_lossy(&o.stdout).into_owned();
+        all.split_whitespace().any(|v| {
+            v.trim_start_matches('"')
+                .split_once('=')
+                .is_some_and(|(n, _)| n == name)
+        })
+    })
 }
 
 /// Whether the service runs.
@@ -128,24 +176,23 @@ pub(super) fn lingers() -> bool {
     !o.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "no")
 }
 
-/// The unit for `config`, or why it was not written. One that starts just this already is left as it is, with whatever program it
-/// names. `token_file` is for a config that names something in 1Password.
-pub(super) fn write_unit(unit: &Unit, config: &Path, named: &Named<'_>) -> Result<()> {
-    let same = unit.program.is_some() && unit.starts(config);
-    if same
-        && named
-            .token_file
-            .is_none_or(|t| unit.token_file.as_deref() == Some(t))
-    {
+/// The unit for the settings `named` is of, or why it was not written. One that is there is left as it is, but where its program is
+/// gone.
+pub(super) fn write_unit(unit: &Unit, named: &Named<'_>) -> Result<()> {
+    if unit.program.is_some() && !unit.gone {
         return Ok(());
     }
-    // Another unit's program stays the one that is started: it writes its own.
-    let program = match &unit.program {
-        Some(p) => p.clone(),
-        None => std::env::current_exe()?,
-    };
-    let mut c = Command::new(program);
-    c.arg("--config").arg(config);
+    let mut c = Command::new(std::env::current_exe()?);
+    // What a flag leaves out is not to come in again by the shell's variables.
+    for v in [
+        "THESEUS_CONFIG",
+        "THESEUS_STATE_DIR",
+        "THESEUS_SOCKET",
+        "THESEUS_OP_TOKEN_FILE",
+    ] {
+        c.env_remove(v);
+    }
+    c.arg("--config").arg(named.config.unwrap_or_default());
     if let Some(d) = named.state_dir {
         c.arg("--state-dir").arg(d);
     }
@@ -172,8 +219,12 @@ pub(super) fn start(cfg: &Config) -> Result<()> {
     let since = Instant::now();
     while crate::self_setup::theseus(cfg, &["health"]).is_none() {
         if since.elapsed() > UP {
+            let vault = match cfg.names_a_vault() {
+                true => " Its settings name keys in 1Password: `scripts/setup.sh --op-token-file FILE` names the file with the token.",
+                false => "",
+            };
             bail!(
-                "it was started and does not answer after {} seconds. Its log: journalctl --user -u {UNIT} -n 40 --no-pager",
+                "it was started and does not answer after {} seconds. Its log: journalctl --user -u {UNIT} -n 40 --no-pager.{vault}",
                 UP.as_secs()
             );
         }

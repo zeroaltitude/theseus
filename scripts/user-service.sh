@@ -189,21 +189,14 @@ detect_unit() {
   esac
 }
 
-# exec_flag TEXT FLAG: the word after FLAG in TEXT, the installed unit's command line as systemd
-# reads it back. A path with a space in it is not read back.
+# exec_flag TEXT FLAG: what follows FLAG in TEXT, the installed unit's command line as systemd reads it back, up to the next flag (a
+# path may have a space in it).
 exec_flag() {
-  local text=$1 word take=0 words
-  text=${text#*argv\[\]=}
-  text=${text%% ; *}
-  read -r -a words <<<"$text"
-  for word in ${words[@]+"${words[@]}"}; do
-    if [ $take = 1 ]; then
-      printf '%s\n' "$word"
-      return 0
-    fi
-    [ "$word" = "$2" ] && take=1
-  done
-  return 1
+  local t=" ${1#*argv\[\]=}"
+  t="${t%% ; *} "
+  case $t in *" $2 "*) t=${t#*" $2 "} ;; *) return 1 ;; esac
+  t=${t%% --*}
+  printf '%s\n' "${t%" "}"
 }
 
 # The socket, the token file, and the config: what the options and variables say, else what the unit names.
@@ -348,7 +341,7 @@ check_token() {
     hint "then add: --op-token-file ~/.config/theseus/op-token (or export THESEUS_OP_TOKEN_FILE=…)"
     return
   fi
-  fields=$(probe stat -c '%F|%u|%a|%s' -- "$f")
+  fields=$(LC_ALL=C probe stat -c '%F|%u|%a|%s' -- "$f")
   case $? in
   99) return ;;
   0) ;;

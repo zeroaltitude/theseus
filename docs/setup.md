@@ -11,7 +11,7 @@ scripts/setup.sh --apply ID    # do that plan: Rust and Node for you alone, the 
 ```
 
 `--plan` says each step as `done`, `to do` or `yours`. What is yours comes with its command: at most one line with sudo,
-for a compiler and cmake, where they are missing. `--apply` takes the ID the plan ended with, asks nothing, and does what was
+for a compiler, cmake and curl, where they are missing. `--apply` takes the ID the plan ended with, asks nothing, and does what was
 shown. When something has changed since, it does nothing and says so. The build takes about 20 minutes on ten cores.
 
 Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same two
@@ -23,7 +23,7 @@ lines build what changed, install it, and restart the service.
   `systemd=true` under `[boot]`; [user-service.md](user-service.md#wsl) has the WSL notes.
 - **cgroup v2**, the unified hierarchy: every current distribution's default.
 - **20 GB of disk and 8 GB of memory** (swap counts), for the build.
-- **A C and C++ compiler, make and cmake**, from your system's packages. The plan has the line that gets them.
+- **A C and C++ compiler, make and cmake**, and curl to get the next two with, from your system's packages. The plan has the line that gets them.
 - **Rust and Node.js** (22 or later, with npm, for the web page). `--apply` gets the ones this repository pins if they are
   missing, from rust-lang.org and nodejs.org, each checked against its published sum, into your home folder.
 - **An Anthropic API key**, or a key for another provider that speaks the same API.
@@ -116,7 +116,8 @@ Each step prints one line per thing it checks or does, and the commands it runs 
    Recall (memory) needs no key and is on in a fresh install.
    The config is compared with this host's template, so one written before the sandbox default was chosen by the
    host lists `[sandbox] default` as a difference where the sandbox runs; nothing is written.
-5. **Check**: `theseusd check` with the installed binary, which resolves every secret and exits. While a
+5. **Check**: `theseusd check` with the installed binary, which resolves every secret and exits. A key that the service has in its
+   own environment (`env:NAME`), and this shell has not, can't be checked here: step 7 shows it. While a
    `[secrets]` entry is still a placeholder, or the config names `op://` references and no token file is named,
    the run stops here (exit status 3) and says what to do.
 6. **Service**: `scripts/user-service.sh install --yes`, which writes the user unit, turns on linger, and starts
@@ -153,7 +154,7 @@ knows a new table before you add the table: the loader refuses a key it does not
 | `--dry-run` | Prints every step and every command that would change something, and runs none of them. The preflight's reads run; nothing else does. |
 | `--op-token-file FILE` | The service account's token file (default `$THESEUS_OP_TOKEN_FILE`). The check resolves the config's references with it, and the unit names it. |
 | `--prefix DIR` | Where the binaries go (default `~/.local/bin`). |
-| `--config PATH` | The config file (default `/etc/theseus/theseus.toml`). |
+| `--config PATH` | The config file (default: the installed service's, else `/etc/theseus/theseus.toml`, else `~/.theseus/theseus.toml`). |
 | `--unit NAME` | The user unit (default `theseusd`). Another name is a second daemon beside yours, and needs the next two. |
 | `--state-dir DIR`, `--socket PATH` | The daemon's state dir and socket, written into its unit. |
 | `--no-build` | Installs what the target dir's `release` build holds, without building. |

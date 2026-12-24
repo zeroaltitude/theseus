@@ -27,7 +27,10 @@ case "${0##*/} $*" in
 "systemctl --user restart theseusd.service")
   up && { kill "$(cat "$d/pid")"; while up; do sleep 0.05; done; }
   line=$(sed -n 's/^ExecStart=//p' "$unit" | tail -n 1)
+  while read -r v; do export "${v//\"/}"; done < <(sed -n 's/^Environment=//p' "$unit")
   eval "setsid ${line//%/%} </dev/null >>'$d/log' 2>&1 & echo \$! >'$d/pid'" ;;
+"systemctl --user show --property=Environment --value theseusd.service")
+  sed -n 's/^Environment=//p' "$unit" 2>/dev/null | tr '\n' ' ' ;;
 "loginctl show-user"*) cat "$d/linger" ;;
 "loginctl enable-linger"*) exit 1 ;;
 esac
@@ -240,6 +243,82 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     let (code, said) = r.init(&["--apply", &p.id]);
     assert_eq!(code, 0, "{said}");
     assert!(r.pid() != pid && r.pid().is_some());
+}
+
+/// A key that is a variable of the service: what this shell has says nothing of it. Where the running Theseus has none it is the
+/// person's; once their service is given it, only a start again is needed.
+#[test]
+fn a_key_in_the_services_environment_is_the_services_to_say() {
+    if root() {
+        eprintln!("skipped: the service refuses root");
+        return;
+    }
+    let r = Rig::new();
+    common::cli_bin();
+    r.settings("");
+    let text = std::fs::read_to_string(r.config()).unwrap();
+    let key = r.at("home/.theseus/secrets/anthropic-api-key");
+    let env = text.replace(&format!("file:{}", key.display()), "env:MADE_UP_KEY");
+    std::fs::write(r.config(), env).unwrap();
+    let p = r.plan();
+    assert_eq!(step(&p, "keys").state, State::Done, "not known yet: {p:?}");
+    let (code, said) = r.init(&["--apply", &p.id]);
+    assert_eq!(code, 1, "it has no key to answer with: {said}");
+    let p = r.plan();
+    assert_eq!(step(&p, "keys").state, State::Yours, "{p:?}");
+    // As `systemctl --user edit` would give it; nothing is started again by that.
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    let given = std::fs::read_to_string(&unit).unwrap()
+        + "\nEnvironment=\"MADE_UP_KEY=test-secret-value-0000\"\n";
+    std::fs::write(&unit, &given).unwrap();
+    let p = r.plan();
+    assert_eq!(
+        (step(&p, "keys").state, step(&p, "service").state),
+        (State::Done, State::ToDo),
+        "{p:?}"
+    );
+    let (_, said) = r.init(&["--apply", &p.id]);
+    assert!(said.contains("it says: I am awake."), "{said}\n{}", log(&r));
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), given);
+}
+
+/// A second setup beside a service takes nothing over: `--dir` with other settings is said to be another Theseus's.
+#[test]
+fn another_setup_never_takes_the_service_over() {
+    if root() {
+        eprintln!("skipped: it is never set up as root");
+        return;
+    }
+    let r = Rig::new();
+    common::cli_bin();
+    r.settings("");
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    let text = format!(
+        "[Service]\nExecStart=\"{}\" --config \"{}\"\n",
+        env!("CARGO_BIN_EXE_theseusd"),
+        r.config().display()
+    );
+    std::fs::write(&unit, &text).unwrap();
+    let dir = r.at("second");
+    let dir = dir.to_str().unwrap();
+    let (code, said) = r.init(&[
+        "--dir",
+        dir,
+        "--yes",
+        "--install",
+        "--model-key",
+        "env:MADE_UP_KEY",
+    ]);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("a service here already"), "{said}");
+    let (_, said) = r.init(&["--dir", dir, "--plan"]);
+    assert!(
+        said.contains("another Theseus") && !said.contains("To do it"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), text);
+    assert!(r.pid().is_none() && !r.calls().contains("restart"));
 }
 
 /// A service that is there is gone on with: its unit is not written again, whatever program and token file it names, and settings

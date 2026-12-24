@@ -11,7 +11,7 @@ cores, 20 GB of disk and 8 GB of memory. You do the steps. Your person decides, 
 - **You never see a key.** Do not ask for one, do not take one in the chat, and do not open a file that holds one. Your
   person types theirs into a command in their own terminal, which shows nothing of it. You are told that a key is there
   and that it works. If they paste one into the chat, ask them to replace it where they made it.
-- **A step that says `yours` is your person's.** Send them its `say` and its `run`, as they are, and wait. Do not run it
+- **A step that says `yours` is your person's.** Send them its `say` and its `run` (some have none), as they are, and wait. Do not run it
   for them, and do not write another command in its place: `run` already does everything that is needed there.
 
 ## Two commands
@@ -24,7 +24,7 @@ refused and nothing is done: look again. Write nothing into the checkout, a log 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
 
-# 1. The programs. Usually one thing is theirs first: a line with sudo, for a compiler and cmake.
+# 1. The programs. Usually one thing is theirs first: a line with sudo, for a compiler and a few tools.
 scripts/setup.sh --plan --json
 nohup scripts/setup.sh --apply ID > ~/theseus-setup.log 2>&1 &   # the plan says how long; look at the end of that file
 
@@ -61,8 +61,9 @@ anything is.
 
 - **A newer Theseus:** `git pull` in the checkout, then `scripts/setup.sh --plan` and `--apply ID`. It builds, and starts
   the service again.
-- **Taken away:** `PATH=~/.local/bin:$PATH scripts/user-service.sh uninstall --yes`, in the checkout, stops the service and removes it. The programs are the `theseus*`
-  files in `~/.local/bin`. Settings, keys and everything it remembers are in `~/.theseus`: ask before you delete that.
+- **Taken away:** `PATH=~/.local/bin:$PATH scripts/user-service.sh uninstall --yes`, in the checkout, stops the service and
+  removes it. The programs are the `theseus*` files in `~/.local/bin`. Settings, keys and everything it remembers are in
+  `~/.theseus`: ask before you delete that.
 
 ## On request
 

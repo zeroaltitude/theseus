@@ -42,7 +42,8 @@
 #   --op-token-file FILE   the 1Password service-account token's file, mode 0600 (default $THESEUS_OP_TOKEN_FILE):
 #                          the check resolves the config's op:// references with it, and the unit names it
 #   --prefix DIR           where the binaries go (default ~/.local/bin)
-#   --config PATH          the config file (default /etc/theseus/theseus.toml, which theseusd finds by itself)
+#   --config PATH          the config file (default: the installed service's, else /etc/theseus/theseus.toml, else
+#                          ~/.theseus/theseus.toml)
 #   --unit NAME            the user unit (default theseusd). Another name is a second daemon beside yours, and
 #   --state-dir DIR          then these two are required, so it never shares your daemon's store
 #   --socket PATH            or socket
@@ -53,8 +54,8 @@
 #   --help, -h
 #
 # It never prints a secret, never stores sudo's password (sudo asks for it itself), and never touches a config
-# or a unit it did not make. Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error; 3 stopped
-# before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
+# or a unit it did not make. Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a
+# plan that is another one by now; 3 stopped before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
 set -u
 set -o pipefail
 exec 3>&1 # "+ command" lines reach the terminal from inside a $(...)
@@ -242,52 +243,6 @@ UNIT=$UNIT_NAME.service
 UNIT_FILE=$CONFIG_HOME/systemd/user/$UNIT
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}/release
 
-# What the installed service starts with, as systemd reads it: an update goes on with whatever of it no option names.
-UNIT_STARTS=$(systemctl --user show --property=ExecStart --value "$UNIT" 2>/dev/null)
-UNIT_PROGRAM=$(printf '%s' "$UNIT_STARTS" | sed -n 's/^{ path=\([^;]*[^; ]\) ;.*/\1/p')
-unit_flag() { # unit_flag FLAG: what follows it there, a path with a space in it too; nothing where it is not named
-  local t=" ${UNIT_STARTS#*argv\[\]=}"
-  t="${t%% ; *} "
-  case $t in *" $1 "*) t=${t#*" $1 "} ;; *) return ;; esac
-  t=${t%% --*}
-  printf '%s' "${t%" "}"
-}
-UNIT_CONFIG=$(unit_flag --config)
-[ -n "$TOKEN" ] || TOKEN=$(unit_flag --op-token-file)
-[ -n "$STATE_DIR${THESEUS_STATE_DIR:-}" ] || STATE_DIR=$(unit_flag --state-dir)
-[ -n "$SOCKET_OPT${THESEUS_SOCKET:-}" ] || SOCKET_OPT=$(unit_flag --socket)
-SOCKET=${SOCKET_OPT:-${THESEUS_SOCKET:-$HOME/.theseus/theseus.sock}}
-# The config: the one named, else the service's, else the machine's, else the one `theseus init` writes.
-if [ "$CONFIG_NAMED" = 0 ]; then
-  if [ -n "$UNIT_CONFIG" ] && [ -e "$UNIT_CONFIG" ]; then CONFIG=$UNIT_CONFIG
-  elif [ ! -e "$CONFIG" ] && [ -e "$HOME/.theseus/theseus.toml" ]; then CONFIG=$HOME/.theseus/theseus.toml; fi
-fi
-CONFIG=$(absolute "$CONFIG")
-# A service that is left as it is, and why. RESTARTS: it runs these programs, so it starts again when they changed.
-KEPT="" RESTARTS=0
-if [ -e "$UNIT_PROGRAM" ] && ! [ "$UNIT_PROGRAM" -ef "$PREFIX/theseusd" ] && ! [ -w "$(dirname "$UNIT_PROGRAM")" ]; then
-  KEPT="its program, $UNIT_PROGRAM, is in a folder only an administrator can write: docs/setup.md, \"A root-owned install\", says how it is renewed"
-elif [ "$CONFIG_NAMED" = 0 ] && [ "${UNIT_CONFIG#op://}" != "$UNIT_CONFIG" ]; then
-  KEPT="its settings are a note in 1Password"
-  [ "$UNIT_PROGRAM" != "$PREFIX/theseusd" ] || RESTARTS=1
-fi
-# Whether steps 4 to 7 are this run's: not for a service that is kept, and not on a machine with no settings, unless a config or a
-# token file is named: `theseus init` makes them there, and starts Theseus.
-SETTINGS=1
-if [ -n "$KEPT" ]; then SETTINGS=0
-elif [ ! -e "$CONFIG" ] && { [ -n "$APPLY" ] || { [ "$CONFIG_NAMED" = 0 ] && [ -z "$TOKEN" ]; }; }; then SETTINGS=0; fi
-TOKEN_ARGS=()
-[ -n "$TOKEN" ] && TOKEN_ARGS=(--op-token-file "$TOKEN")
-
-# What the service's daemon is given, as scripts/user-service.sh writes it into the unit: the config by its path
-# (so the unit reads it whatever else appears later), the state dir and socket when named, and a PATH that finds
-# the installed binaries first.
-export THESEUS_CONFIG=$CONFIG
-[ -n "$STATE_DIR" ] && export THESEUS_STATE_DIR=$STATE_DIR
-[ -n "$SOCKET_OPT" ] && export THESEUS_SOCKET=$SOCKET_OPT
-case ":$PATH:" in *":$PREFIX:"*) PREFIX_ON_PATH=1 ;; *) PREFIX_ON_PATH=0 ;; esac
-export PATH="$PREFIX:$PATH"
-
 # --- reading the config ---
 
 # The [secrets] entries of a config file, one `name<TAB>value` line each, the value unquoted.
@@ -327,6 +282,58 @@ differs() {
       for (k in a) if ((k in b) && a[k] != b[k]) printf "          another value:         %s\n", k
     }' <(flat "$1") <(flat "$2") | sort
 }
+
+# What the installed service starts with, as systemd reads it: an update goes on with whatever of it no option names.
+UNIT_STARTS=$(systemctl --user show --property=ExecStart --value "$UNIT" 2>/dev/null)
+UNIT_PROGRAM=$(printf '%s' "$UNIT_STARTS" | sed -n 's/^{ path=\([^;]*[^; ]\) ;.*/\1/p')
+unit_flag() { # unit_flag FLAG: what follows it there, a path with a space in it too; nothing where it is not named
+  local t=" ${UNIT_STARTS#*argv\[\]=}"
+  t="${t%% ; *} "
+  case $t in *" $1 "*) t=${t#*" $1 "} ;; *) return ;; esac
+  t=${t%% --*}
+  printf '%s' "${t%" "}"
+}
+UNIT_CONFIG=$(unit_flag --config)
+[ -n "$TOKEN" ] || TOKEN=$(unit_flag --op-token-file)
+[ -n "$STATE_DIR${THESEUS_STATE_DIR:-}" ] || STATE_DIR=$(unit_flag --state-dir)
+[ -n "$SOCKET_OPT${THESEUS_SOCKET:-}" ] || SOCKET_OPT=$(unit_flag --socket)
+# The config: the one named, else the service's, else the machine's, else the one `theseus init` writes. A second daemon's is never the
+# one in ~/.theseus: that is the first's.
+if [ "$CONFIG_NAMED" = 0 ]; then
+  if [ -n "$UNIT_CONFIG" ] && [ -e "$UNIT_CONFIG" ]; then CONFIG=$UNIT_CONFIG
+  elif [ ! -e "$CONFIG" ] && [ "$UNIT_NAME" = theseusd ] && [ -e "$HOME/.theseus/theseus.toml" ]; then CONFIG=$HOME/.theseus/theseus.toml; fi
+fi
+CONFIG=$(absolute "$CONFIG")
+# The socket: an option's, the shell's, the service's, else the config's own.
+if [ -z "$SOCKET_OPT${THESEUS_SOCKET:-}" ] && [ -r "$CONFIG" ]; then
+  SOCKET_OPT=$(flat "$CONFIG" | sed -n 's/^\[server\] socket\t"\([^"]*\)".*/\1/p')
+  [ -z "$SOCKET_OPT" ] || SOCKET_OPT=$(absolute "$SOCKET_OPT")
+fi
+SOCKET=${SOCKET_OPT:-${THESEUS_SOCKET:-$HOME/.theseus/theseus.sock}}
+# A service that is left as it is, and why. RESTARTS: it runs these programs, so it starts again when they changed.
+KEPT="" RESTARTS=0
+if [ -e "$UNIT_PROGRAM" ] && ! [ "$UNIT_PROGRAM" -ef "$PREFIX/theseusd" ] && ! [ -w "$(dirname "$UNIT_PROGRAM")" ]; then
+  KEPT="its program, $UNIT_PROGRAM, is in a folder only an administrator can write: docs/setup.md, \"A root-owned install\", says how it is renewed"
+elif [ "$CONFIG_NAMED" = 0 ] && [ "${UNIT_CONFIG#op://}" != "$UNIT_CONFIG" ]; then
+  KEPT="its settings are a note in 1Password"
+  ! [ "$UNIT_PROGRAM" -ef "$PREFIX/theseusd" ] && [ "$UNIT_PROGRAM" != "$PREFIX/theseusd" ] || RESTARTS=1
+fi
+# Whether steps 4 to 7 are this run's: not for a service that is kept, and not on a machine with no settings, unless a config or a
+# token file is named: `theseus init` makes them there, and starts Theseus.
+SETTINGS=1
+if [ -n "$KEPT" ]; then SETTINGS=0
+elif [ ! -e "$CONFIG" ] && { [ -n "$APPLY" ] || { [ "$CONFIG_NAMED" = 0 ] && [ -z "$TOKEN" ]; }; }; then SETTINGS=0; fi
+TOKEN_ARGS=()
+[ -n "$TOKEN" ] && TOKEN_ARGS=(--op-token-file "$TOKEN")
+
+# What the service's daemon is given, as scripts/user-service.sh writes it into the unit: the config by its path
+# (so the unit reads it whatever else appears later), the state dir and socket when named, and a PATH that finds
+# the installed binaries first.
+export THESEUS_CONFIG=$CONFIG
+[ -n "$STATE_DIR" ] && export THESEUS_STATE_DIR=$STATE_DIR
+[ -n "$SOCKET_OPT" ] && export THESEUS_SOCKET=$SOCKET_OPT
+case ":$PATH:" in *":$PREFIX:"*) PREFIX_ON_PATH=1 ;; *) PREFIX_ON_PATH=0 ;; esac
+export PATH="$PREFIX:$PATH"
 
 . "$ROOT/scripts/setup-plan.sh"
 use_node
@@ -580,14 +587,17 @@ if [ -z "$APPLY" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 if [ -n "$KEPT" ]; then
-  if [ $RESTARTS = 1 ] && systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { [ $CHANGED_BINS -gt 0 ] || runs_old; }; then
+  if [ $RESTARTS = 1 ] && systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { dry || [ $CHANGED_BINS -gt 0 ] || runs_old; }; then
     run "$ROOT/scripts/user-service.sh" ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} restart || stop_here 1 "Not set up: the restart failed (above)."
   fi
   info "$UNIT stays as it is: $KEPT"
+  # Its own setup's program is renewed all the same, as at the end of step 7.
+  dry || [ "$UNIT_NAME" != theseusd ] || "$PREFIX/$BROKER" update | sed 's/^/  /'
   stop_here 0 "$(dry && echo "(dry run) Nothing was changed." || echo "Done: the programs are in $PREFIX.")"
 elif [ $SETTINGS = 0 ] && dry; then
   stop_here 0 "(dry run) Nothing was changed. After a real run, \`theseus init\` makes the settings and starts Theseus."
 elif [ $SETTINGS = 0 ]; then
+  if second_config; then stop_here 3 "The programs are in $PREFIX. There are no settings at $CONFIG yet. This writes them from the template:" "  scripts/setup.sh$GIVEN"; fi
   stop_here 3 "The programs are in $PREFIX. Theseus has no settings yet. Next:" "  $(shq "$PREFIX/theseus") init$([ -z "$APPLY" ] || echo " --plan")"
 fi
 
@@ -755,15 +765,21 @@ else
       "  $SELF --op-token-file FILE" \
       "(a file only you can read, mode 0600; docs/user-service.md shows how to make one)."
   fi
-  show "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check
-  out=$(THESEUS_LOG=warn NO_COLOR=1 "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check 2>&1)
-  rc=$?
-  if [ $rc != 0 ]; then
-    printf '%s\n' "$out" | mask | tail -n 12 | sed 's/^/        /'
-    stop_here 1 "Not set up: the check failed (above). Fix $CONFIG, then run this again."
+  # A variable is the service's own (env:NAME): where this shell has it not, only the service's start can tell.
+  unset_here=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^env:/ { print substr($2, 5) }' | while read -r v; do [ -n "${!v:-}" ] || printf '%s ' "$v"; done)
+  if [ -n "$unset_here" ]; then
+    info "not checked here: the service has ${unset_here% }in its environment, and this shell has not. Step 7 shows what it could read"
+  else
+    show "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check
+    out=$(THESEUS_LOG=warn NO_COLOR=1 "$THESEUSD" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" check 2>&1)
+    rc=$?
+    if [ $rc != 0 ]; then
+      printf '%s\n' "$out" | mask | tail -n 12 | sed 's/^/        /'
+      stop_here 1 "Not set up: the check failed (above). Fix $CONFIG, then run this again."
+    fi
+    printf '%s\n' "$out" | mask | sed 's/^/        /'
+    ok "the config loads, and every secret resolves"
   fi
-  printf '%s\n' "$out" | mask | sed 's/^/        /'
-  ok "the config loads, and every secret resolves"
   if [ -z "$TOKEN" ] && [ -n "$refs" ]; then
     stop_here 3 "Stopped before the service: the unit reads the vault with a token file it names, so name one:" \
       "  $SELF --op-token-file FILE"
@@ -790,7 +806,7 @@ else
     info "the unit matches the plan and is active, and its programs changed or it does not answer: a restart runs the new ones"
     run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   else
-    run "${us[@]}" install --yes || stop_here 1 "Not set up: the service did not install (above)."
+    run "${us[@]}" install --yes || [ "$state" = active ] || stop_here 1 "Not set up: the service did not install (above)."
     # Its start does nothing to a service that runs already: that one goes on with the old programs and the old unit.
     [ "$state" != active ] || run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   fi

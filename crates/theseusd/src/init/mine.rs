@@ -244,12 +244,21 @@ fn key_again(dir: &Path, cfg: &Config, ask: &mut dyn Ask) -> Result<Option<Strin
     // Of another provider's key nothing is known here but where it is.
     if cfg.model.api_key_secret != MODEL_SECRET {
         ask.say(&match gone {
+            _ if there.is_empty() => format!(
+                "The settings name no key for the model: `{}` is missing under [secrets].",
+                cfg.model.api_key_secret
+            ),
             true => format!("The model's key can't be read at {there}. Put it there yourself, in a file only you can read."),
             false => format!("The model's key is at {there}: change it there."),
         });
         return Ok(None);
     }
-    let works = if gone { Takes::No } else { asked(base, &there) };
+    // A variable is the service's own, and what this terminal has under its name says nothing of it.
+    let works = match there.strip_prefix("env:") {
+        _ if gone => Takes::No,
+        Some(_) => Takes::NotKnown("only Theseus's service has it".into()),
+        None => asked(base, &there),
+    };
     ask.say(&match &works {
         _ if gone => "There is no key for the model yet.".to_string(),
         Takes::Yes => format!("The model's key is there ({there}), and Anthropic takes it."),
@@ -266,7 +275,12 @@ fn token_again(dir: &Path, there: &str, ask: &mut dyn Ask) -> Result<Option<Stri
     }
     let q = "Theseus is on Discord. Paste another token of its bot to put in the old one's place, or press Enter to keep it:";
     match ask.secret(q)?.filter(|t| !t.is_empty()) {
-        Some(t) if is_reference(&t) => Ok(Some(t)),
+        Some(t) if is_reference(&t) => {
+            if !t.starts_with("op://") {
+                check_local(&t)?;
+            }
+            Ok(Some(t))
+        }
         Some(t) => keep(dir, TOKEN_FILE, &t).map(Some),
         None => Ok(None),
     }

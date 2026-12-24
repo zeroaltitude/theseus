@@ -115,35 +115,41 @@ impl Place {
         }
     }
 
-    /// `--dir`, else the settings Theseus would start with now, else its default place. Where there are settings, they say where
-    /// the bindings are, and what else Theseus keeps.
-    fn of(args: &InitArgs, named: &Named<'_>) -> Result<Self> {
+    /// `--dir`, else the settings that are named, else the service's, else those Theseus would start with now, else its default
+    /// place. Where there are settings, they say where the bindings are, and what else Theseus keeps.
+    fn of(args: &InitArgs, flags: &Named<'_>, unit: &service::Unit) -> Result<Self> {
         let home = theseus_core::config::expand_home("~/.theseus");
+        let named = flags.config.or(unit.config.as_deref());
         let config = match &args.dir {
             Some(d) => std::env::current_dir()?.join(d).join("theseus.toml"),
-            None => match theseus_core::config::find_config(named.config).source() {
+            None => match theseus_core::config::find_config(named).source() {
                 None => home.join("theseus.toml"),
                 Some(note) if note.starts_with("op://") => {
                     bail!("these settings are a note in 1Password ({note}), which this setup neither reads nor changes")
                 }
-                Some(file) => theseus_core::config::expand(file),
+                Some(file) => std::path::absolute(theseus_core::config::expand(file))?,
             },
         };
         let at = Self::at(
             config.parent().unwrap_or(&home).to_path_buf(),
             config == home.join("theseus.toml"),
         );
-        if !config.exists() {
-            return Ok(Self { config, ..at });
+        let at = Self { config, ..at };
+        if !at.config.exists() {
+            return Ok(at);
         }
-        let cfg = named.over(loaded(&config)?.1);
+        let cfg = (unit.named(&at.named(), flags)).over(loaded(&at.config)?.1);
         let dir = cfg.state_dir();
         Ok(Self {
             bindings: cfg.discord.bindings_path(&dir),
             dir,
-            config,
             ..at
         })
+    }
+
+    /// The settings' file, as a flag names it.
+    fn named(&self) -> String {
+        self.config.display().to_string()
     }
 
     /// Whether Theseus answers on Discord with these settings.
@@ -542,50 +548,48 @@ pub fn main(args: &InitArgs, named: &Named<'_>) -> ! {
     }
 }
 
-/// Offer the service, and set it up and start it on a yes. A config with a 1Password reference needs the service account's
-/// token file. Returns false when a start was asked for and did not happen.
+/// Offer the service, and set it up and start it on a yes; the look at it is the plan's own. Returns false when a start was asked
+/// for and did not happen.
 fn offer_service(
     args: &InitArgs,
     ask: &mut dyn Ask,
     at: &Place,
-    cfg: &Config,
-    named: &Named<'_>,
+    flags: &Named<'_>,
+    unit: &service::Unit,
 ) -> Result<bool> {
-    let start = match at.default_dir {
-        true => "theseusd".to_string(),
-        false => format!("theseusd --config {}", at.config.display()),
-    };
+    let config = at.named();
+    let named = unit.named(&config, flags);
+    let cfg = named.over(loaded(&at.config)?.1);
+    let (health, current) = plan::answering(at, &cfg, unit);
+    let steps = plan::service_steps(at, &cfg, &named, unit, health.as_ref(), current);
+    if let Some(stop) = steps.iter().find(|s| s.first) {
+        let words = stop.step.say.as_ref().unwrap_or(&stop.step.does);
+        let run = stop.step.run.as_ref().map(|r| format!("\n  {r}"));
+        ask.say(&format!(
+            "Theseus is not started now. {words}{}",
+            run.unwrap_or_default()
+        ));
+        return Ok(!args.install);
+    }
     let install = args.install
         || ask
             .line("Start Theseus now, as a service of yours that goes on at every login? [y/N]")?
             .is_some_and(|a| yes(&a));
     if !install {
+        let start = format!("theseusd --config {config}");
         ask.say(&format!(
             "Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`."
         ));
         return Ok(true);
     }
-    if cfg.names_a_vault() && named.token_file.is_none() {
-        ask.say(&format!(
-            "Not installed: the config names a 1Password secret, and the service needs the service account's \
-             token file. Run `{start} install --user --apply --op-token-file <file>`."
-        ));
-        return Ok(false);
+    match service::write_unit(unit, &named).and_then(|()| service::start(&cfg)) {
+        Ok(()) => ask.say(&format!("Theseus runs. {}", plan::talk(&cfg))),
+        Err(e) => {
+            ask.say(&format!("The service does NOT run: {e:#}"));
+            return Ok(false);
+        }
     }
-    let unit = service::Unit::installed();
-    if let (false, Some(was)) = (unit.starts(&at.config), &unit.config) {
-        ask.say(&format!(
-            "The service started Theseus with {was}; from now on it is {}.",
-            at.config.display()
-        ));
-    }
-    // Only what this very setup is of: what an older service was given is not carried over to new settings.
-    let done = service::write_unit(&unit, &at.config, named).and_then(|()| service::start(cfg));
-    match done {
-        Ok(()) => ask.say(&format!("Theseus runs. {}", plan::talk(cfg))),
-        Err(e) => ask.say(&format!("The service does NOT run: {e:#}")),
-    }
-    Ok(service::active())
+    Ok(true)
 }
 
 /// Offer the language servers in one sentence (issue 161): on a yes `theseus-lspd setup`, beside this program, asks the rest
@@ -613,15 +617,11 @@ fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
 
 /// The whole setup, or with `--keys` the person's part of it. Returns the exit status: 0 written and checked, 2 stopped before
 /// writing, 3 written and the service does not run.
-pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
-    let unit = service::Unit::installed();
-    let named = &if args.dir.is_none() {
-        unit.over(named)
-    } else {
-        *named
-    };
+pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
+    // Settings can be made where no systemd answers; only a service can't.
+    let unit = service::Unit::installed().unwrap_or_default();
     if args.keys {
-        let there = Place::of(args, named)?;
+        let there = Place::of(args, flags, &unit)?;
         if there.config.exists() {
             return mine::again(args, &there, ask);
         }
@@ -641,7 +641,7 @@ pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     }
     // The daemon reads ~/.theseus/theseus.toml before /etc/theseus/theseus.toml: a new one would silently take the
     // place of a config already there.
-    let other = theseus_core::config::find_config(named.config);
+    let other = theseus_core::config::find_config(flags.config.or(unit.config.as_deref()));
     let other = other
         .source()
         .filter(|s| theseus_core::config::expand(s) != at.config);
@@ -685,23 +685,11 @@ pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
         ask.say(YOUR_PART);
         return Ok(0);
     }
-    let (_, cfg) = loaded(&at.config)?;
     // Before the service, which is made for the settings as they end up (issue 160).
     offer_self_improvement(ask, &at.config)?;
-    let installed = offer_service(args, ask, &at, &cfg, &mine_of(named, &at))?;
+    let installed = offer_service(args, ask, &at, flags, &unit)?;
     offer_language_servers(ask, &at.dir)?;
     Ok(if installed { 0 } else { 3 })
-}
-
-/// What `named` says of the settings at `at`: all of it, or only the token's file where it is of other settings.
-fn mine_of<'a>(named: &Named<'a>, at: &Place) -> Named<'a> {
-    match named.config {
-        Some(c) if theseus_core::config::expand(c) != at.config => Named {
-            token_file: named.token_file,
-            ..Named::default()
-        },
-        _ => *named,
-    }
 }
 
 /// Offer self-improvement in one sentence (issue 160): on a yes `theseusd self-setup` asks the rest itself. What comes

@@ -56,8 +56,14 @@ runs_old() {
   case $(readlink "/proc/${pid:-0}/exe" 2>/dev/null) in *" (deleted)") return 0 ;; esac
   return 1
 }
-# Whether a Theseus answers that is not the service's: one started by hand.
-by_hand() { [ "$1" != active ] && [ -x "$PREFIX/theseus" ] && timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health >/dev/null 2>&1; }
+# Whether a Theseus answers that is not the service's: one started by hand. CLI is the first `theseus` there is to ask with.
+by_hand() {
+  [ "$1" != active ] || return 1
+  for CLI in "$PREFIX/theseus" "$TARGET/theseus" "$(command -v theseus)"; do [ -x "$CLI" ] && break; done
+  [ -x "$CLI" ] && timeout 5 "$CLI" --socket "$SOCKET" health >/dev/null 2>&1
+}
+# Whether the config is another one than `theseus init` makes: named by an option, or a second daemon's.
+second_config() { [ "$CONFIG_NAMED" = 1 ] || [ "$UNIT_NAME" != theseusd ]; }
 
 # What keeps this machine from running Theseus at all, in a sentence; nothing when it can.
 machine_lacks() {
@@ -92,7 +98,7 @@ plan_step() { # plan_step NAME STATE DOES [SAY RUN CHECK]
 }
 
 make_plan() {
-  local cores minutes lacks root_line="" what="" theseus running refs
+  local CLI cores minutes lacks root_line="" what="" theseus running refs
   built=1 placed=0
   [ "$BUILD" = 0 ] || is_built || built=0
   [ $built = 1 ] && is_placed && placed=1
@@ -130,24 +136,33 @@ make_plan() {
     if [ $RESTARTS = 1 ] && [ "$running" = active ] && { [ $placed = 0 ] || runs_old; }; then
       plan_step service to_do "the service starts again on these programs, and stays as it is otherwise: $KEPT"
     else plan_step service done "the service stays as it is: $KEPT"; fi
+  elif [ ! -e "$CONFIG" ] && second_config; then
+    [ $placed = 0 ] || plan_step settings yours "there are no settings at $CONFIG yet" \
+      "There are no settings at $CONFIG yet. This writes them from the template; then put the names of your keys into them, as the file says." \
+      "scripts/setup.sh$GIVEN" "$AGAIN has this step no more"
   elif [ ! -e "$CONFIG" ]; then
     # Asked of the person once the programs are there: before, there is nothing to run.
     [ $placed = 0 ] || plan_step settings yours "Theseus has no settings yet: theseus init makes them, and starts it" \
       "Theseus is built. What is left for you is one command in your own terminal: it asks for the model's key and, if you want Discord, for your bot's token, and shows nothing of either." \
       "$theseus init --keys" "$theseus init --plan"
   else
+    lacks=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /</ { print $1 }' | paste -sd' ')
     refs=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^op:\/\// { n++ } END { print n + 0 }')
-    if [ "$refs" != 0 ] && [ -z "$TOKEN" ]; then
+    if [ -n "$lacks" ]; then
+      plan_step settings yours "$CONFIG still has the template's placeholders: $lacks" \
+        "The settings at $CONFIG still have placeholders where the names of your keys belong: $lacks. Put your own there, or take the line out for a service you don't use." "" "$AGAIN has this step no more"
+      BLOCKED=1
+    elif [ "$refs" != 0 ] && [ -z "$TOKEN" ]; then
       plan_step vault yours "$CONFIG names $refs things in 1Password, and no token file is named to read them with" \
         "Theseus reads its keys from 1Password with a service account's token. Put that token in a file only you can read (docs/user-service.md shows how), and tell me the file's name, not what is in it." \
         "" "scripts/setup.sh$GIVEN --op-token-file FILE --plan"
       BLOCKED=1
     elif by_hand "$running"; then
       plan_step service yours "a Theseus that was started by hand runs, and the service can't start beside it" \
-        "A Theseus that you started by hand is running. Stop it, and it can run as a service." "$theseus --socket $(shq "$SOCKET") shutdown" "$AGAIN has this step as to do"
+        "A Theseus that you started by hand is running. Stop it, and it can run as a service." "$(shq "$CLI") --socket $(shq "$SOCKET") shutdown" "$AGAIN has this step as to do"
       BLOCKED=1
     elif [ $placed = 1 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
-    else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and at every login$(linger_on || echo ", and goes on when you log out")"; fi
+    else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and at every login, its unit written again where it differs$(linger_on || echo ", and goes on when you log out")"; fi
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({

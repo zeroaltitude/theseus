@@ -386,6 +386,12 @@ fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
         "{:?}",
         s.said
     );
+    // A variable is the service's: another key under its name in this terminal is no reason to refuse Enter.
+    let env = text.replace(&format!("file:{}", old.display()), "env:HOME");
+    std::fs::write(&at.config, &env).unwrap();
+    let mut s = script(&["", ""]);
+    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), env);
     // A provider that is busy says nothing of the key: Enter keeps it all the same, and what comes after is asked.
     let busy = text.replace(&base, &provider(&["529 Busy"]));
     std::fs::write(&at.config, &busy).unwrap();
@@ -423,23 +429,33 @@ fn what_the_installed_service_names_is_gone_on_with() {
     let shown = "{ path=/usr/local/lib/theseus/0a1b2c3d/theseusd ; argv[]=/usr/local/lib/theseus/0a1b2c3d/theseusd --config \
                  /home/ana/my files/t.toml --state-dir /srv/t --op-token-file /home/ana/op ; ignore_errors=no ; pid=7 }";
     let unit = Unit::read(shown);
-    assert!(unit.another_program());
-    assert_eq!(unit.socket, None);
-    let of = unit.over(&Named::default());
-    assert_eq!(of.config, Some("/home/ana/my files/t.toml"));
-    assert_eq!(of.state_dir, Some(Path::new("/srv/t")));
-    assert_eq!(of.token_file, Some("/home/ana/op"));
-    assert!(unit.starts(Path::new("/home/ana/my files/t.toml")));
-    assert!(!unit.starts(Path::new("/etc/theseus/theseus.toml")));
-    let other = Named {
-        config: Some("/srv/other.toml"),
+    assert!(unit.another_program().is_some());
+    let own = "/home/ana/my files/t.toml";
+    assert!(unit.starts(own) && !unit.starts("/etc/theseus/theseus.toml"));
+    // What the unit gives its own settings goes before what a shell names; other settings get nothing of it.
+    let flags = Named {
+        socket: Some(Path::new("/shell/sock")),
+        token_file: Some("/shell/op"),
         ..Named::default()
     };
-    assert_eq!(unit.over(&other).state_dir, None);
-    // No unit: nothing is named, and any config may be started.
+    let of = unit.named(own, &flags);
+    assert_eq!((of.socket, of.token_file), (None, Some("/home/ana/op")));
+    assert_eq!(of.state_dir, Some(Path::new("/srv/t")));
+    let of = unit.named("/srv/other.toml", &flags);
+    assert_eq!((of.state_dir, of.token_file), (None, Some("/shell/op")));
+    assert_eq!(of.socket, Some(Path::new("/shell/sock")));
+    // A shell's store and socket that go with the settings it names are not for others.
+    let flags = Named {
+        config: Some("/srv/third.toml"),
+        ..flags
+    };
+    assert_eq!(unit.named("/srv/other.toml", &flags).socket, None);
+    // Written by hand, with `=`; and none at all.
+    let by_hand = Unit::read("{ path=/x/theseusd ; argv[]=/x/theseusd --config=/c.toml ; }");
+    assert_eq!(by_hand.config.as_deref(), Some("/c.toml"));
     let none = Unit::read("");
     assert_eq!(none, Unit::default());
-    assert!(none.starts(Path::new("/x")) && !none.another_program());
+    assert!(!none.starts("/x") && none.another_program().is_none());
 }
 
 /// The settings say where the bindings are and what else Theseus keeps.
@@ -453,7 +469,12 @@ fn the_place_is_where_the_settings_say() {
         dir: Some(dir.path().to_path_buf()),
         ..InitArgs::default()
     };
-    let at = Place::of(&args, &crate::self_setup::Named::default()).unwrap();
+    let at = Place::of(
+        &args,
+        &crate::self_setup::Named::default(),
+        &super::service::Unit::default(),
+    )
+    .unwrap();
     assert_eq!(at.bindings, Path::new("/srv/t/who.toml"));
     assert_eq!(at.dir, Path::new("/srv/t"));
 }
