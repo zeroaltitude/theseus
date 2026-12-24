@@ -26,8 +26,8 @@ How a task stands is worked out in one place from what is stored, and every surf
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
 | Waiting | Paused | Paused since Fri 18 Dec | he does |
-| Waiting | With you | With you | he does |
-| Waiting | With you | With you since Fri 18 Dec | he does |
+| Waiting | Yours | Yours | he does |
+| Waiting | Yours | Yours since Fri 18 Dec | he does |
 | Ended | Done | Done | he opens it again |
 | Ended | Failed | Failed: the harbour's site did not answer, twice | his answer: he is asked, under what waits for him |
 | Ended | Won't do | Won't do | he opens it again |
@@ -38,24 +38,24 @@ What is not here cannot happen: the one place that changes what the owner plans 
 
 | from | to | what fires it | whose act |
 |---|---|---|---|
-| (new) | Ready, With you, Scheduled, Blocked | it is written down: Theseus's; his; with a date; asked about first, or waiting for another | his, or Theseus's for him, with Undo |
+| (new) | Ready, Yours, Scheduled, Blocked | it is written down: Theseus's; his; with a date; asked about first, or waiting for another | his, or Theseus's for him, with Undo |
 | (new) | In progress | a conversation notes a step on its own list | Theseus's |
-| Blocked, With you, Scheduled, In progress | Ready | “Have Theseus do it”, or his answer | his, or Theseus's for him, with Undo |
+| Blocked, Yours, Scheduled, In progress | Ready | “Have Theseus do it”, or his answer | his, or Theseus's for him, with Undo |
 | Blocked, Scheduled | Ready | what it waited for is done, or its time has come | Theseus's engine: he is told of an end |
 | Ready | In progress | a place is free | nobody's: it happens |
-| Blocked | With you, Scheduled | what it waited for is done, and it is his, or has a date | nobody's: it happens |
-| Blocked, With you, Scheduled, Ready | In progress | a conversation takes it and holds it | Theseus's |
+| Blocked | Yours, Scheduled | what it waited for is done, and it is his, or has a date | nobody's: it happens |
+| Blocked, Yours, Scheduled, Ready | In progress | a conversation takes it and holds it | Theseus's |
 | Ready | Blocked | it must ask first after all | Theseus's engine: he is told of an end |
 | In progress | Ready, Scheduled, Blocked | its run waits its turn again, sleeps until a time, or asks; or the conversation left the step | nobody's: it happens |
 | Blocked, Scheduled | In progress | its run goes on: he answered, or the time has come | nobody's: it happens |
 | In progress | Done, Ready, Blocked, Failed | its run ended: done, with what shows it; tried again; asked about; or failed, when no try is left | Theseus's engine: he is told of an end |
-| Scheduled | With you, Blocked | its time has come: he is reminded, and asked where nobody said whose it is | nobody's: it happens |
-| In progress, Ready, Blocked, Scheduled, With you | With you, Scheduled, Blocked | “I'll do it”; it is given a date; it waits for another now; it is edited or moved | his, or Theseus's for him, with Undo |
-| In progress, Ready, Blocked, Scheduled, With you | Paused | he pauses it | his alone |
-| Paused | In progress, Ready, Blocked, Scheduled, With you | he resumes it: it stands as it stood | his alone |
-| In progress, Ready, Blocked, Scheduled, Paused, With you | Done, Won't do | it is said to be so, or what it is part of ends that way | his, or Theseus's for him, with Undo |
+| Scheduled | Yours, Blocked | its time has come: he is reminded, and asked where nobody said whose it is | nobody's: it happens |
+| In progress, Ready, Blocked, Scheduled, Yours | Yours, Scheduled, Blocked | “I'll do it”; it is given a date; it waits for another now; it is edited or moved | his, or Theseus's for him, with Undo |
+| In progress, Ready, Blocked, Scheduled, Yours | Paused | he pauses it | his alone |
+| Paused | In progress, Ready, Blocked, Scheduled, Yours | he resumes it: it stands as it stood | his alone |
+| In progress, Ready, Blocked, Scheduled, Paused, Yours | Done, Won't do | it is said to be so, or what it is part of ends that way | his, or Theseus's for him, with Undo |
 | Failed | Won't do | he leaves it | his, or Theseus's for him, with Undo |
-| Done, Failed, Won't do | Ready, With you, Scheduled, Blocked | it is opened again or tried again, or its end is taken back | his, or Theseus's for him, with Undo |
+| Done, Failed, Won't do | Ready, Yours, Scheduled, Blocked | it is opened again or tried again, or its end is taken back | his, or Theseus's for him, with Undo |
 | Done, Failed, Won't do | Paused | its end is taken back, and it was paused | his alone |
 
 ## The picture
@@ -70,7 +70,7 @@ stateDiagram-v2
     Blocked: Blocked
     Scheduled: Scheduled
     Paused: Paused
-    Withyou: With you
+    Yours: Yours
   }
   state Ended {
     Done: Done
@@ -82,63 +82,63 @@ stateDiagram-v2
   Blocked --> Paused
   Blocked --> Ready
   Blocked --> Scheduled
-  Blocked --> Withyou
   Blocked --> Wontdo
+  Blocked --> Yours
   Done --> Blocked
   Done --> Paused
   Done --> Ready
   Done --> Scheduled
-  Done --> Withyou
+  Done --> Yours
   Failed --> Blocked
   Failed --> Paused
   Failed --> Ready
   Failed --> Scheduled
-  Failed --> Withyou
   Failed --> Wontdo
+  Failed --> Yours
   Inprogress --> Blocked
   Inprogress --> Done
   Inprogress --> Failed
   Inprogress --> Paused
   Inprogress --> Ready
   Inprogress --> Scheduled
-  Inprogress --> Withyou
   Inprogress --> Wontdo
+  Inprogress --> Yours
   Paused --> Blocked
   Paused --> Done
   Paused --> Inprogress
   Paused --> Ready
   Paused --> Scheduled
-  Paused --> Withyou
   Paused --> Wontdo
+  Paused --> Yours
   Ready --> Blocked
   Ready --> Done
   Ready --> Inprogress
   Ready --> Paused
   Ready --> Scheduled
-  Ready --> Withyou
   Ready --> Wontdo
+  Ready --> Yours
   Scheduled --> Blocked
   Scheduled --> Done
   Scheduled --> Inprogress
   Scheduled --> Paused
   Scheduled --> Ready
-  Scheduled --> Withyou
   Scheduled --> Wontdo
-  Withyou --> Blocked
-  Withyou --> Done
-  Withyou --> Inprogress
-  Withyou --> Paused
-  Withyou --> Ready
-  Withyou --> Scheduled
-  Withyou --> Wontdo
+  Scheduled --> Yours
   Wontdo --> Blocked
   Wontdo --> Paused
   Wontdo --> Ready
   Wontdo --> Scheduled
-  Wontdo --> Withyou
+  Wontdo --> Yours
+  Yours --> Blocked
+  Yours --> Done
+  Yours --> Inprogress
+  Yours --> Paused
+  Yours --> Ready
+  Yours --> Scheduled
+  Yours --> Wontdo
   [*] --> Blocked
   [*] --> Inprogress
   [*] --> Ready
   [*] --> Scheduled
-  [*] --> Withyou
+  [*] --> Yours
 ```

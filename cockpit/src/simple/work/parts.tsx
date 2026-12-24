@@ -12,7 +12,7 @@ import type { Panel } from './outline'
 /** Each state's shape and tone: the shape always goes with the colour. */
 const LOOK: Readonly<Record<Stand, { Icon: LucideIcon; tone: string }>> = {
   needs: { Icon: CircleAlert, tone: 'wait' }, working: { Icon: CircleDot, tone: 'live' }, paused: { Icon: CirclePause, tone: 'idle' }, ready: { Icon: CircleDotDashed, tone: 'live' }, scheduled: { Icon: Clock, tone: 'think' },
-  open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' },
+  yours: { Icon: Circle, tone: 'idle' }, open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' },
   done: { Icon: CircleCheck, tone: 'ok' }, failed: { Icon: CircleX, tone: 'fault' }, stopped: { Icon: CircleMinus, tone: 'idle' },
 }
 export const toneOf = (s: Stand): string => `var(--color-${LOOK[s].tone})`

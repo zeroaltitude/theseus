@@ -789,7 +789,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
     assert_eq!(left.stands(Shelf::Open), "started, nobody on it");
     assert_eq!(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
-        "open"
+        "yours"
     );
     let mut filed = at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL);
     filed.origin.session = "self:backlog".into();

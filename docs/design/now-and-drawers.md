@@ -17,7 +17,7 @@ board works it out again: one that did would show another number. The first line
 | it ended | Dismissed, Failed, Won't do, Done | |
 | it runs, waits on its own calls, or is ready to start | **Working** | |
 | it has a time | **Scheduled** | |
-| it is a task that is his to do | **With you** | |
+| it is a task that is his to do | **Yours** | |
 | a person's conversation in which something happened in the last days, or that has a wake | **Conversations** | |
 | a conversation, or a project with none of the above | Quiet | |
 

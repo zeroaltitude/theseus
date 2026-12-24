@@ -77,7 +77,7 @@ impl Stage {
             Stage::Blocked => "Blocked",
             Stage::Scheduled => "Scheduled",
             Stage::Paused => "Paused",
-            Stage::WithYou => "With you",
+            Stage::WithYou => "Yours",
             Stage::Done => "Done",
             Stage::Failed => "Failed",
             Stage::WontDo => DROP.name,
