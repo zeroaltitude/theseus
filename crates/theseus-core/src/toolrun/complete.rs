@@ -64,7 +64,7 @@ impl ToolRuntime {
         input: &serde_json::Value,
     ) -> std::result::Result<(), String> {
         // A plan item has no session, and spends nothing.
-        let (Some(core), Some(_)) = (self.jobs.core(), input["brief"].as_str()) else {
+        let (Some(core), Some(brief)) = (self.jobs.core(), input["brief"].as_str()) else {
             return Ok(());
         };
         let Ok(Some(parent)) = tc.kernel.execution(tc.execution_id) else {
@@ -74,7 +74,7 @@ impl ToolRuntime {
             Some(b) => theseus_kernel::usd_to_micros(b),
             None => crate::task::default_carve(tc.kernel, &parent),
         };
-        let costs = crate::one_call::costs(&core.cfg, &core.catalog);
+        let costs = crate::one_call::costs(&core.cfg, &core.catalog, brief.len());
         let profile = input["profile"].as_str();
         match crate::one_call::refused(tc.kernel, &parent, &costs, profile, limit) {
             Some(why) => Err(format!("Not started: {why}. Nothing was opened.")),

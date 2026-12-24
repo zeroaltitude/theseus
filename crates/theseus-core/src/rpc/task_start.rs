@@ -271,7 +271,7 @@ impl Core {
         parent: &theseus_kernel::Execution,
         want: theseus_kernel::Micros,
     ) -> Result<(), RpcFailure> {
-        let costs = crate::one_call::costs(&self.cfg, &self.catalog);
+        let costs = crate::one_call::costs(&self.cfg, &self.catalog, p.brief.len());
         let profile = p.profile.as_deref();
         match crate::one_call::refused(&self.kernel, parent, &costs, profile, want) {
             Some(why) => Err(refused(format!("Not started: {why}."))),
