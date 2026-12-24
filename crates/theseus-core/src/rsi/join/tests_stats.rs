@@ -301,11 +301,11 @@ fn the_installed_notice_states_the_change_in_lines() {
                        "lines": "code 1 -> 2 (+1); test code 0 -> 0 (+0); comments 0 -> 0 (+0)"}});
     let said = super::install::notice(&j, None, "0123456789abcdef");
     assert!(
-        said.contains("\nLines: code 1 -> 2 (+1); test code 0 -> 0 (+0); comments 0 -> 0 (+0)\n"),
+        said.contains(", lines code 1 -> 2 (+1); test code 0 -> 0 (+0); comments 0 -> 0 (+0) · "),
         "{said}"
     );
     j["numbers"]["lines"] = Value::Null;
-    assert!(!super::install::notice(&j, None, "0123456789abcdef").contains("Lines:"));
+    assert!(!super::install::notice(&j, None, "0123456789abcdef").contains(", lines "));
 }
 
 /// A fold that breaks after it moved HEAD and the index (here, a file appears in the tree) is undone:

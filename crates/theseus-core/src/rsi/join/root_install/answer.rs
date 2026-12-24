@@ -280,14 +280,14 @@ impl Core {
                     &why,
                     json!({"step": step}),
                 );
-                self.root_tell(format!(
-                    "The change Theseus joined ({what}, {c8}) is not what the service runs: the install did not take, and \
-                     {why}. Nothing it runs has changed: the service runs the build it ran before. {by_hand}",
-                    what = go.what,
-                    by_hand = match refused {
-                        true => HELPER_REFUSAL_WORDS.to_string(),
-                        false => hand_words(step.as_deref()),
-                    },
+                let by_hand = match refused {
+                    true => HELPER_REFUSAL_WORDS.to_string(),
+                    false => hand_words(step.as_deref()),
+                };
+                self.root_tell(super::not_in(
+                    &go.what,
+                    &format!("Installing it did not work: {why}."),
+                    &[&by_hand, &format!("commit {c8}")],
                 ));
             }
         }

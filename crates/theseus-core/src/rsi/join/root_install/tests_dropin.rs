@@ -267,7 +267,8 @@ async fn a_winner_the_user_cannot_write_is_refused_before_anything_changes() {
     assert!(t.why_of("refused").contains("belongs to the administrator"));
     let said = t.notices().join("\n");
     assert!(
-        said.contains("is not what the service runs")
+        said.contains("is done, but not installed")
+            && said.contains("Theseus runs as it did before.")
             && said.contains("20-admin.conf")
             && said.contains("To install it by hand"),
         "{said}"
@@ -572,8 +573,8 @@ async fn the_notice_of_a_failed_install_and_the_pipeline_say_the_same() {
     );
     let said = t.notices().join("\n");
     assert!(
-        said.contains("is not what the service runs")
-            && said.contains("the install did not take")
+        said.contains("is done, but not installed")
+            && said.contains("The build from before is running again")
             && said.contains("To install it by hand"),
         "{said}"
     );

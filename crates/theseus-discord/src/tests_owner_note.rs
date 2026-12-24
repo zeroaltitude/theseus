@@ -67,17 +67,15 @@ fn a_tool_set_aside_is_told_by_its_name_and_why() {
         "aside": "mcp__tide__pick", "summary": "the provider refused it (input_schema: nope)"}));
     assert_eq!(
         said,
-        "ℹ️ FYI · MCP tool mcp__tide__pick is not offered\n\
-         the provider refused it (input_schema: nope)\n\
-         `theseus mcp` lists what is set aside. A changed listing from the server offers it again."
+        "ℹ️ FYI · Theseus cannot use mcp__tide__pick for now\n\
+         It is a tool of a server you connected, described in a way the model's provider does not take.\n\
+         It is left out, and comes back by itself when the server describes it differently.\n\
+         -# Details: the provider refused it (input_schema: nope) · `theseus mcp`"
     );
     assert!(is_headed(&said));
     let changed = crate::courier::mcp_note(&json!({"server": "tide", "summary": "+1 tool"}));
-    assert!(
-        changed.contains("MCP server tide changed its tools"),
-        "{changed}"
-    );
-    assert!(!changed.contains("not offered"), "{changed}");
+    assert!(changed.contains("tide offers other tools now"), "{changed}");
+    assert!(!changed.contains("cannot use"), "{changed}");
 }
 
 /// Theseus is the one who flags a call (theseus-nzwa5): the notice's heading
@@ -91,13 +89,14 @@ fn the_notice_of_a_flagged_call_says_theseus_in_its_heading() {
         crate::runtime::jev_notice_text(&json!({"tool": "proc.run", "line": "Jev: 95% risky",
         "summary": "rm -r build", "judgment": "jdg_1"}));
     assert!(
-        text.starts_with("⚠️ Alert · Theseus flagged a call that already ran: `proc.run`"),
+        text.starts_with("⚠️ Alert · Theseus did something it was unsure of\n> rm -r build\n"),
         "{text}"
     );
     let heading = text.lines().next().unwrap_or_default();
     assert!(!heading.contains("Jev"), "{heading}");
     assert!(
-        text.contains("notified after it ran: Jev: 95% risky"),
-        "the score line is the one place left that names it: {text}"
+        text.contains("It had run before the doubt came.")
+            && text.ends_with("-# Details: Jev: 95% risky · `proc.run` · `jdg_1`"),
+        "the small line is the one place left that names it: {text}"
     );
 }

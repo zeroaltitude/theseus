@@ -11,7 +11,7 @@ use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
 use theseus_lsp::client::Server;
 use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
 use theseus_lsp::{framing, jsonrpc, Client, Freshness, Options};
-use theseus_lspd::config::Config;
+use theseus_lspd::config::{Config, Ready};
 use tokio::io::BufReader;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
@@ -50,6 +50,25 @@ fn held(cfg: FakeConfig, gate: Arc<Notify>) -> Server {
     tokio::spawn(async move {
         gate.notified().await;
         Fake::serve(cfg, r, w).await
+    });
+    let (r, w) = tokio::io::split(ours);
+    Server::pipes(r, w)
+}
+
+/// A server that answers `initialize` and nothing after it, its `shutdown` neither.
+fn mute() -> Server {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (r, mut w) = tokio::io::split(theirs);
+    tokio::spawn(async move {
+        let mut r = BufReader::new(r);
+        while let Ok(Some(body)) = framing::read_message(&mut r, 64 << 20).await {
+            let m: Value = serde_json::from_slice(&body).unwrap();
+            if m["method"] == "initialize" {
+                let a = jsonrpc::response(m["id"].clone(), json!({ "capabilities": {} }));
+                let _ = framing::write_message(&mut w, a.to_string().as_bytes()).await;
+            }
+        }
+        std::future::pending::<()>().await;
     });
     let (r, w) = tokio::io::split(ours);
     Server::pipes(r, w)
@@ -109,11 +128,23 @@ impl Rig {
         rest: &str,
         grace: u64,
         first: Server,
+        next: impl FnMut() -> Server + Send + 'static,
+    ) -> (Self, PathBuf, Arc<AtomicUsize>) {
+        Self::resting_as(rest, first, next, |c| {
+            c.stop_grace = Duration::from_secs(grace)
+        })
+    }
+
+    /// [`Rig::resting_with`], its times as `set` says.
+    fn resting_as(
+        rest: &str,
+        first: Server,
         mut next: impl FnMut() -> Server + Send + 'static,
+        set: impl FnOnce(&mut Config),
     ) -> (Self, PathBuf, Arc<AtomicUsize>) {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = config(dir.path(), &format!("[rest]\n{rest}"));
-        cfg.stop_grace = Duration::from_secs(grace);
+        set(&mut cfg);
         let free = dir.path().join("meminfo");
         cfg.rest.as_mut().unwrap().meminfo = free.clone();
         available(&free, 1000);
@@ -143,7 +174,7 @@ impl Rig {
     async fn rested(&self, n: u64) -> Hello {
         for _ in 0..400 {
             let s = self.status().await;
-            if s.rests >= n {
+            if s.rests >= n && s.ready {
                 return s;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -1068,15 +1099,58 @@ async fn a_question_during_the_change_is_answered() {
     assert_eq!(refused.await.unwrap()["error"]["code"], BUSY);
 }
 
+/// A new server that does not get through its project gets no question it would answer from half of it: what waited is told so,
+/// once, and the status is answered all the while.
+#[tokio::test]
+async fn a_new_server_that_never_gets_ready_answers_nothing_from_half_a_project() {
+    let loads = |ms| FakeConfig {
+        diagnostics: Diagnostics::PullAndCheck,
+        load_ms: ms,
+        ..FakeConfig::default()
+    };
+    let (r, _, started) = Rig::resting_as(
+        "idle_secs = 1\n",
+        pipes(loads(1)),
+        move || pipes(loads(600_000)),
+        |c| {
+            c.start_timeout = Duration::from_secs(1);
+            c.ready = Ready::Status;
+        },
+    );
+    let f = r.write("a.fake", "def total\nuse total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    // The one that waited, the same asked again as it says, and a new client's: none goes to the server.
+    for (id, anew) in [(10, false), (11, false), (12, true)] {
+        if anew {
+            drop(raw);
+            raw = r.attached_once_free().await;
+        }
+        let hover =
+            json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+        raw.send(jsonrpc::request(id, "textDocument/hover", hover))
+            .await;
+        let answer = loop {
+            let v = raw.next().await.expect("the client is kept");
+            if v["id"] == id {
+                break v;
+            }
+        };
+        let e = &answer["error"];
+        assert_eq!(e["code"], jsonrpc::code::REQUEST_FAILED, "{answer}");
+        let why = e["message"].as_str().unwrap();
+        assert!(why.contains("has not read the project after 5 s"), "{why}");
+    }
+    assert!(!r.status().await.ready);
+}
+
 /// A broker told to stop while its old server has its grace leaves no server behind: that one is killed.
 #[tokio::test]
 async fn a_stop_during_the_change_leaves_no_server() {
     let killed = Arc::new(AtomicBool::new(false));
     let k = killed.clone();
-    let mut first = pipes(FakeConfig {
-        ignore_exit: true,
-        ..FakeConfig::default()
-    });
+    let mut first = mute();
     first.kill = Some(Box::new(move || k.store(true, Ordering::SeqCst)));
     let (mut r, _, started) =
         Rig::resting_with(
@@ -1094,6 +1168,95 @@ async fn a_stop_during_the_change_leaves_no_server() {
     let end = tokio::time::timeout(Duration::from_secs(10), &mut r.run).await;
     end.expect("it does not wait the minute").unwrap().unwrap();
     assert!(killed.load(Ordering::SeqCst));
+}
+
+/// A server that has answered its shutdown and only gives its memory back is not waited for (issue 159: rust-analyzer took over
+/// ten seconds for 6 GB), however long its grace is.
+#[tokio::test]
+async fn a_server_that_is_done_is_not_waited_for() {
+    let killed = Arc::new(AtomicBool::new(false));
+    let k = killed.clone();
+    let mut first = pipes(FakeConfig {
+        ignore_exit: true,
+        ..FakeConfig::default()
+    });
+    first.kill = Some(Box::new(move || k.store(true, Ordering::SeqCst)));
+    let next = || pipes(FakeConfig::default());
+    let (r, _, _) = Rig::resting_with("idle_secs = 1\n", 600, first, next);
+    r.up().await;
+    r.rested(1).await;
+    assert!(killed.load(Ordering::SeqCst));
+}
+
+/// The broker says how it is at any time of a rest: while the old server has its grace, and while the new one starts.
+#[tokio::test]
+async fn the_status_is_answered_during_the_change() {
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let next = move || held(FakeConfig::default(), g.clone());
+    let (r, _, started) = Rig::resting_with("idle_secs = 1\n", 3, mute(), next);
+    let (mut raw, _) = r.attached().await;
+    let mut old = None;
+    while started.load(Ordering::SeqCst) == 0 {
+        let s = r.status().await;
+        if s.resting_since_ms.is_some() && s.rests == 0 {
+            old = Some(s);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let old = old.expect("asked in the old one's grace, and answered");
+    assert!(!old.ready, "{old:?}");
+    for _ in 0..3 {
+        let s = r.status().await;
+        assert!(s.rests == 1 && !s.ready, "{s:?}");
+        // The client asks the same way, and is answered before the new server says a word.
+        let v = raw.ask(7, STATUS, Value::Null).await;
+        assert_eq!(v["result"]["rests"], 1);
+    }
+    gate.notify_one();
+    r.rested(1).await;
+}
+
+/// A client that comes while the server is started again, in the place of one that went (a restarted Theseus), is taken at
+/// once; its question waits for the new server, which hears nothing of the first client's.
+#[tokio::test]
+async fn a_new_client_during_the_change_is_taken_at_once() {
+    let gate = Arc::new(Notify::new());
+    let g = gate.clone();
+    let next = move || held(FakeConfig::default(), g.clone());
+    let (r, _, started) =
+        Rig::resting_with("idle_secs = 1\n", 1, pipes(FakeConfig::default()), next);
+    let f = r.write("a.fake", "def total\n");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    let (mut raw, _) = r.attached().await;
+    raw.open(&f, 1, "def laid over\n").await;
+    until("the new server", || started.load(Ordering::SeqCst) == 1).await;
+    let hover =
+        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+    raw.send(jsonrpc::request(5, "textDocument/hover", hover.clone()))
+        .await;
+    drop(raw);
+    let (mut raw, answer) = loop {
+        let mut raw = r.raw().await;
+        let answer = raw.initialize(&r.root).await;
+        // The end of the first one's connection may be read a moment later.
+        if answer["error"]["code"] != BUSY {
+            break (raw, answer);
+        }
+    };
+    assert_eq!(answer["result"]["capabilities"]["definitionProvider"], true);
+    assert!(!Hello::read(&answer["result"]).unwrap().ready);
+    raw.open(&f, 1, "def newer\n").await;
+    raw.send(jsonrpc::request(6, "textDocument/hover", hover))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    gate.notify_one();
+    let said = raw.answer(6).await;
+    assert!(said.to_string().contains("newer"), "{said}");
+    let seen = raw.ask(7, "fake/seen", Value::Null).await["result"].clone();
+    let asked = json!(["initialize", "textDocument/hover", "fake/seen"]);
+    assert_eq!(seen["requests"], asked);
+    assert_eq!(seen["versions"].as_array().unwrap().len(), 1, "{seen}");
 }
 
 /// What the last server pushed is no answer of the new one's: until that one has spoken, the client knows nothing of the file.

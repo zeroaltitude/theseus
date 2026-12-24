@@ -516,7 +516,8 @@ pub(crate) fn brief_text_in(
          conversation that started you, so end with what you did and what you found. \
          {plan} \
          The task graph is the system's business: your own task's record closes when you \
-         report, so do not report on it; open your report with the result. \
+         report, so do not report on it; open your report with the result itself (what you found or made), never with \
+         that you are done or what you left unchanged. \
          {place}]\n\n{brief}",
         short(task_session),
         narrative::short(parent_session),
@@ -675,7 +676,7 @@ pub fn create<'a>(
                 return Ok(crate::task_graph::tools::Done {
                     text,
                     ..Default::default()
-                })
+                });
             }
             crate::pursuit::Prepared::New(yes) => Some(yes),
         },
@@ -892,7 +893,7 @@ pub fn create<'a>(
                     format!("Not started: {e}. Finish the work here instead.")
                 }
                 _ => format!("Not started: {e:#}"),
-            })
+            });
         }
     };
     let task = &opened.task;
@@ -1227,6 +1228,8 @@ pub struct Report {
     /// Who sent it the messages it ended without reading (issue 152: its budget, a failure or a cancel ended it first),
     /// by name, one for each message.
     pub unread: Vec<String>,
+    /// The budget, in whole dollars, to try it again with, where its own is what stopped it (`one_call::more_for`).
+    pub more_usd: Option<u64>,
 }
 
 /// [`Report::unread`] of a task whose inbox could not be read.
@@ -1253,6 +1256,55 @@ pub fn expect_record(
     (expect == Some(Expect::Long))
         .then(|| NewRecord::json(kinds::META, Some(&expect_key(task_session)), &Expect::Long))
         .transpose()
+}
+
+/// The META key of a task the owner started to tell nobody (`report_to: board`).
+fn board_only_key(task_session: &str) -> String {
+    format!("task.board_only.{task_session}")
+}
+
+pub fn board_only_record(task_session: &str) -> anyhow::Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(&board_only_key(task_session)), &true)
+}
+
+/// Whether the owner started this task to tell nobody: its start and its end are on the board alone. If it fails, he is told
+/// (issue 163, [`failed_unheard`]).
+pub fn is_board_only(store: &crate::store::Store, task_session: &str) -> bool {
+    matches!(
+        store.get_meta(&board_only_key(task_session)),
+        Ok(Some(true))
+    )
+}
+
+/// The notice that a task which tells nobody has failed, for the frame that ends it; none for any other.
+pub fn failed_unheard(
+    outbox: &crate::outbox::Outbox,
+    store: &crate::store::Store,
+    e: &Execution,
+    report: &Report,
+) -> anyhow::Result<Option<(theseus_kernel::Action, Vec<NewRecord>)>> {
+    if report.outcome != "failed" || !is_board_only(store, &e.session_id) {
+        return Ok(None);
+    }
+    let name = report.title.as_deref().unwrap_or("A task");
+    let why = report.reason.as_deref().unwrap_or("It did not say why");
+    let (why, class) = crate::owner_note::plain_why(why);
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Alert,
+        &format!("{name} did not finish"),
+        &format!(
+            "{}.",
+            crate::owner_note::sentence(why).trim_end_matches('.')
+        ),
+        "You asked for no word of it unless it failed. Its card on the board has the rest: try it again there, or let it go.",
+    );
+    let text = crate::owner_note::detailed(
+        &said,
+        &[class.unwrap_or(""), &format!("task {}", report.short)],
+    );
+    outbox
+        .stage_to_operator(Some(&e.session_id), json!({"kind": "notice", "text": text}))
+        .map(Some)
 }
 
 /// The record that holds the count, written in the frame that ends the task;
@@ -1359,6 +1411,7 @@ impl Report {
             ran_on: None,
             joined: 0,
             unread: Vec::new(),
+            more_usd: None,
         }
     }
 
@@ -1391,6 +1444,9 @@ impl Report {
         });
         if let Some(c) = &self.check {
             body["check"] = json!(c);
+        }
+        if let Some(m) = self.more_usd.filter(|_| self.outcome == "failed") {
+            body["more_usd"] = json!(m);
         }
         if let Some(t) = &self.ran_on {
             body["ran_on"] =

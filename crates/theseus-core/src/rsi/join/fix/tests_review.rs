@@ -602,9 +602,8 @@ async fn a_review_stopped_at_its_limit_three_times_is_held_for_the_owner() {
     assert_eq!(stops[2]["numbers"]["held"], true, "{}", stops[2]);
     let posts = r.posts();
     assert!(
-        posts
-            .iter()
-            .any(|p| p.contains("failed the same way 3 times")),
+        posts.iter().any(|p| p
+            .contains("asked another model 3 times and the request failed the same way each time")),
         "{posts:?}"
     );
     let view = r

@@ -643,13 +643,14 @@ fn write_private(path: &std::path::Path, body: &str) -> Result<()> {
 
 /// The card for AccessDenied after an applied narrower policy (theseus-x8b9k).
 pub(crate) fn red_card(role: &str, id: &str, denied: &str, count: u64) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
-        &format!("AWS denied {role} after its narrower policy"),
-        &format!("{count} AccessDenied since the owner applied its narrower policy {id}"),
+        &format!("AWS refused {role} something since you narrowed what it may do"),
         &format!(
-            "Denied: {denied}. If a legitimate call was refused, revert with `theseus self narrow \
-             revert {id}`; the policy before it comes back through a change set."
+            "It was refused {}: {denied}.",
+            crate::narrative::count(count, "time", "times")
         ),
-    )
+        "If it should have been let through, take the narrower rights back; the ones from before return.",
+    );
+    crate::owner_note::detailed(&said, &[&format!("`theseus self narrow revert {id}`")])
 }

@@ -15,12 +15,13 @@
 use serde_json::json;
 
 use crate::outbox::Outbox;
-use crate::owner_note::{note, Kind};
+use crate::owner_note::Kind;
 
 /// A rule of the spending table that stops, refuses or skips.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Rule {
     /// The hard multiple of a session's limit.
+    #[default]
     A4,
     /// Jev's shadow day budget.
     D1,
@@ -64,151 +65,178 @@ pub enum Rule {
     F1,
 }
 
-/// What the rule did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    Stopped,
-    Refused,
-    Skipped,
-}
-
-impl Outcome {
-    fn past(self) -> &'static str {
-        match self {
-            Outcome::Stopped => "stopped",
-            Outcome::Refused => "refused",
-            Outcome::Skipped => "skipped",
-        }
-    }
-}
-
-/// One rule's identity: its id, what it limits, its config key.
+/// One rule: its id, what the owner reads when it stopped something (issue 163: what happened, in his words, then what
+/// follows and what he can do), and the setting that is its limit.
 pub struct Spec {
     pub rule: Rule,
     pub id: &'static str,
-    pub what: &'static str,
+    /// The title. `{}` is the name of what was stopped, where the rule stops one thing.
+    pub stopped: &'static str,
+    /// What follows, and what he can do.
+    pub then: &'static str,
     pub key: &'static str,
 }
 
-const fn s(rule: Rule, id: &'static str, what: &'static str, key: &'static str) -> Spec {
+const fn s(
+    rule: Rule,
+    id: &'static str,
+    stopped: &'static str,
+    then: &'static str,
+    key: &'static str,
+) -> Spec {
     Spec {
         rule,
         id,
-        what,
+        stopped,
+        then,
         key,
     }
 }
+
+/// What follows a day's stop. Most of this work starts by itself, and he may have asked for it: both are told what holds.
+pub(crate) const TOMORROW: &str =
+    "It goes on tomorrow by itself; more a day is yours to give. If you asked for it just now, ask again then.";
 
 /// Every rule, once.
 pub const RULES: &[Spec] = &[
     s(
         Rule::A4,
         "A4",
-        "a session's hard stop",
+        "{} stopped at the most it may spend",
+        "Its work so far is kept. Give it more to go on, or let it go.",
         "[kernel] spend_limit_hard_multiple",
     ),
     s(
         Rule::D1,
         "D1",
-        "the day's budget for Theseus's practice judgments",
+        "Theseus stopped its practice judgments for today",
+        TOMORROW,
         "[judge] shadow_limit_usd_per_day",
     ),
     s(
         Rule::D2,
         "D2",
-        "self-improvement's branch budget",
+        "A self-improvement build stopped at its budget: {}",
+        "What it made so far is kept, and the other builds go on. Nothing waits for you.",
         "[self.budget] branch_usd",
     ),
     s(
         Rule::D3,
         "D3",
-        "self-improvement's day budget",
+        "Self-improvement stopped for today: it is at the most a day may cost",
+        TOMORROW,
         "[self.budget] day_usd",
     ),
-    s(Rule::D4, "D4", "minting a tool", "[self.mint] usd"),
-    s(Rule::D5, "D5", "sealing an item", "[self.sealed] item_usd"),
+    s(
+        Rule::D4,
+        "D4",
+        "Theseus stopped making a tool: {}",
+        "What one new tool may cost is used up. Nothing waits for you.",
+        "[self.mint] usd",
+    ),
+    s(
+        Rule::D5,
+        "D5",
+        "Theseus stopped sealing an item",
+        "",
+        "[self.sealed] item_usd",
+    ),
     s(
         Rule::D6,
         "D6",
-        "initiative's day budget",
+        "Theseus's own notes are short for the rest of today",
+        "What is left today would not pay for writing them, so they use fixed words until tomorrow.",
         "[initiative] day_usd",
     ),
     s(
         Rule::D7,
         "D7",
-        "consolidation's day budget",
+        "Theseus stopped tidying what it remembers for today",
+        TOMORROW,
         "[memory] synth_limit_usd_per_day",
     ),
     s(
         Rule::D8,
         "D8",
-        "the people sweep's day budget",
+        "Theseus stopped reading conversations for people for today",
+        TOMORROW,
         "[people] sweep_usd_per_day",
     ),
     s(
         Rule::D9,
         "D9",
-        "the ontology sweep's day budget",
+        "Theseus stopped sorting conversations by topic for today",
+        TOMORROW,
         "[ontology] sweep_usd_per_day",
     ),
     s(
         Rule::D10,
         "D10",
-        "the judge's learning writer",
+        "Theseus stopped improving its judgments for today",
+        TOMORROW,
         "[judge.learn] writer_limit_usd_per_day",
     ),
     s(
         Rule::D11,
         "D11",
-        "one judge replay or backfill",
+        "The {} did not start: it would pass its limit",
+        "Nothing was sent and nothing was spent. Ask for a smaller one, or raise the limit.",
         "[judge] replay_limit_usd",
     ),
     s(
         Rule::D12,
         "D12",
-        "one judge audit",
+        "The check of past judgments stopped part-way",
+        "The next request could have passed its limit. What it found so far is kept.",
         "[judge] audit_limit_usd",
     ),
     s(
         Rule::D13,
         "D13",
-        "an MCP-opened session's limit",
+        "A conversation opened by another program reached its limit",
+        "",
         "[mcp_server] spend_limit_usd",
     ),
     s(
         Rule::D14,
         "D14",
-        "a routine's own budget",
+        "{} did not run: too little of its month's money is left",
+        "It runs again when the month turns. To have it run sooner, give it more a month.",
         "theseus routine update <id> --month <usd>",
     ),
     s(
         Rule::D15,
         "D15",
-        "a project review's budget",
+        "{} did not run: too little of its month's money is left",
+        "It runs again when the month turns. To have it run sooner, give reviews more a month.",
         "[projects] review_run_usd / review_month_usd",
     ),
     s(
         Rule::D16,
         "D16",
-        "the owner card job's day budget",
+        "Theseus stopped updating what it knows of you for today",
+        TOMORROW,
         "[card] day_usd",
     ),
     s(
         Rule::D17,
         "D17",
-        "thread import's day budget",
+        "The import of old conversations stopped for today",
+        "",
         "[threads] import_day_usd",
     ),
     s(
         Rule::D18,
         "D18",
-        "route-bench replay",
-        "[route_bench] replay_day_usd / whole_usd",
+        "Theseus stopped trying cheaper models on past work for today",
+        TOMORROW,
+        "[route_bench] replay_day_usd",
     ),
     s(
         Rule::F1,
         "F1",
-        "the AWS month",
+        "AWS account {} has reached its budget for this month",
+        "New spending there is meant to stop until the month turns or you raise the budget.",
         "[aws.accounts.<id>] monthly_budget_usd",
     ),
 ];
@@ -258,6 +286,16 @@ impl Rule {
         )
     }
 
+    /// What its limit is for, after the amount.
+    fn period(self) -> &'static str {
+        match self {
+            Rule::D1 | Rule::D3 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
+            Rule::D10 | Rule::D16 | Rule::D17 | Rule::D18 => " a day",
+            Rule::D14 | Rule::D15 | Rule::F1 => " a month",
+            _ => "",
+        }
+    }
+
     pub fn spec(self) -> &'static Spec {
         RULES
             .iter()
@@ -271,40 +309,60 @@ pub fn today() -> String {
     crate::owner_note::day(theseus_protocol::now_unix_ms())
 }
 
-fn usd(v: f64) -> String {
-    format!("${v:.2}")
-}
-
-/// The notice: the rule's id and name, what it did, the limit, the figure
-/// that tripped it, and the config key to change. `detail` names the thing
-/// stopped (a branch, a run), or is empty.
-pub fn text(rule: Rule, outcome: Outcome, limit_usd: f64, figure_usd: f64, detail: &str) -> String {
-    let sp = rule.spec();
-    let title = format!("Rule {} {} {}", sp.id, outcome.past(), sp.what);
-    let trigger = format!(
-        "{} against a limit of {} (`{}`)",
-        usd(figure_usd),
-        usd(limit_usd),
-        sp.key
-    );
-    let body = if detail.is_empty() {
-        "Nothing else changed: the rule did what it always does, and this tells you.".to_string()
-    } else {
-        format!("{detail}\nThe rule did what it always does; this tells you.")
+/// The notice (issue 163): what was stopped, by its name; what was spent and, apart, what the next step could have cost; what
+/// follows; and last the rule, its setting and any id.
+pub fn text(n: &Notice<'_>) -> String {
+    use crate::owner_note::{could_cost, detailed, money, note};
+    let sp = n.rule.spec();
+    let (period, limit) = (n.rule.period(), money(n.limit_usd));
+    let is = match n.or_held {
+        true => "is spent or set aside",
+        false => "is spent",
     };
-    let kind = if rule.background() {
+    let spent = match n.spent_usd {
+        s if s > 0.0 => format!("{} of {limit}{period} {is}", money(s)),
+        _ => format!("Nothing of its {limit}{period} is spent"),
+    };
+    let next = match n.next_usd {
+        c if c > 0.0 => format!("; the next step {}", could_cost(c)),
+        _ => String::new(),
+    };
+    let then = [n.more, sp.then].map(str::trim).join(" ");
+    let kind = if n.rule.background() {
         Kind::Fyi
     } else {
         Kind::Alert
     };
-    note(kind, &title, &trigger, &body)
+    let said = match n.said {
+        // The setting is on the last line.
+        Some((title, what, then)) => note(kind, title, &without_settings(what), then),
+        None => note(
+            kind,
+            &sp.stopped.replace("{}", n.name),
+            &format!("{spent}{next}."),
+            then.trim(),
+        ),
+    };
+    detailed(
+        &said,
+        &[
+            &format!("rule {}", sp.id),
+            &format!("`{}`", n.key.unwrap_or(sp.key)),
+            n.ids,
+        ],
+    )
+}
+
+/// Words that end by naming their setting in brackets, without it.
+fn without_settings(s: &str) -> String {
+    s.split(" (`[").next().unwrap_or(s).to_string()
 }
 
 /// A rule notice's post: an announcement when the rule bounds background work ([`Rule::background`]).
 pub fn body_of(n: &Notice<'_>) -> serde_json::Value {
     let mut body = json!({
         "kind": "spend_ceiling",
-        "text": text(n.rule, n.outcome, n.limit_usd, n.figure_usd, n.detail),
+        "text": text(n),
     });
     if n.rule.background() {
         body[crate::outbox::ANNOUNCE_KEY] = true.into();
@@ -312,16 +370,27 @@ pub fn body_of(n: &Notice<'_>) -> serde_json::Value {
     body
 }
 
-/// One notice: the rule, what it did, the limit and the figure that tripped
-/// it, the scope it speaks once for (a day, a branch, a session: the
-/// caller's word), and what was stopped (see [`text`]).
+/// One notice: the rule, its limit, what was spent under it and what the next step could have cost (0 when no step was
+/// refused), the scope it speaks once for (a day, a branch, a session: the caller's word), and what was stopped.
+#[derive(Default)]
 pub struct Notice<'a> {
     pub rule: Rule,
-    pub outcome: Outcome,
     pub limit_usd: f64,
-    pub figure_usd: f64,
+    pub spent_usd: f64,
+    /// `spent_usd` counts what is set aside for work that still runs, and may cost less.
+    pub or_held: bool,
+    pub next_usd: f64,
     pub scope: &'a str,
-    pub detail: &'a str,
+    /// The name of what was stopped, as the owner knows it (`Spec::stopped`'s `{}`).
+    pub name: &'a str,
+    /// A sentence of this stop's own, before what follows from the rule.
+    pub more: &'a str,
+    /// The setting that bound, where it is not the rule's own.
+    pub key: Option<&'a str>,
+    /// An id, for the last line.
+    pub ids: &'a str,
+    /// The title, what happened and what to do, for a stop whose figures want words of their own.
+    pub said: Option<(&'a str, &'a str, &'a str)>,
 }
 
 impl Outbox {
@@ -365,16 +434,15 @@ impl Outbox {
     /// time, since each is an operator's own act.
     pub fn notify_estimate_refused(&self, what: &str, limit_usd: f64, estimate_usd: f64) {
         let scope = format!("{what}:{}", theseus_protocol::now_unix_ms());
-        let detail = format!("The {what} was refused on its estimate before anything was sent.");
         self.notify_rule(
             None,
             Notice {
                 rule: Rule::D11,
-                outcome: Outcome::Refused,
                 limit_usd,
-                figure_usd: estimate_usd,
+                next_usd: estimate_usd,
                 scope: &scope,
-                detail: &detail,
+                name: what,
+                ..Notice::default()
             },
         );
     }
@@ -406,11 +474,41 @@ mod tests {
 
     #[test]
     fn the_text_names_the_rule_and_the_figure() {
-        let t = text(Rule::D1, Outcome::Skipped, 2.0, 2.31, "a judgment");
-        assert!(t.contains("Rule D1 skipped"), "{t}");
-        assert!(t.contains("$2.31") && t.contains("$2.00"), "{t}");
-        assert!(t.contains("shadow_limit_usd_per_day"), "{t}");
+        let t = text(&Notice {
+            rule: Rule::D1,
+            limit_usd: 2.0,
+            spent_usd: 1.9,
+            next_usd: 0.41,
+            ..Notice::default()
+        });
+        let last = t.lines().last().unwrap();
+        assert!(last.contains("rule D1"), "{t}");
+        assert!(last.contains("shadow_limit_usd_per_day"), "{t}");
+        assert!(
+            t.contains("$1.90 of $2.00 a day is spent; the next step could have cost up to $0.41."),
+            "{t}"
+        );
         assert!(crate::owner_note::is_headed(&t), "{t}");
+    }
+
+    /// What was never spent is not said as spent, and no rule leads with its number or its setting (issue 163).
+    #[test]
+    fn every_rule_says_first_what_happened() {
+        for sp in RULES {
+            let t = text(&Notice {
+                rule: sp.rule,
+                limit_usd: 0.1,
+                next_usd: 2.7968,
+                name: "Chart the reef",
+                ids: "task e4265f",
+                ..Notice::default()
+            });
+            assert_eq!(crate::owner_note::jargon(&t), None, "{}: {t}", sp.id);
+            assert!(t.contains("Nothing of its $0.10"), "{t}");
+            assert!(t.contains("could have cost up to $2.80"), "{t}");
+            assert!(!t.contains("{}"), "{t}");
+            assert!(t.ends_with(" · task e4265f"), "{t}");
+        }
     }
 
     /// Issue 100: a rule that bounds background work speaks by an FYI that announces (to the
@@ -431,11 +529,10 @@ mod tests {
         for sp in RULES {
             let n = Notice {
                 rule: sp.rule,
-                outcome: Outcome::Stopped,
                 limit_usd: 1.0,
-                figure_usd: 1.5,
+                spent_usd: 1.5,
                 scope: "today",
-                detail: "",
+                ..Notice::default()
             };
             let body = body_of(&n);
             let head = kind_of(body["text"].as_str().unwrap());
@@ -450,10 +547,17 @@ mod tests {
                 assert!(crate::outbox::announces(&body), "{}", sp.id);
             }
         }
-        // The owner's example: "Rule D18 stopped route-bench replay" goes to the notify channel.
-        let d18 = text(Rule::D18, Outcome::Stopped, 3.0, 3.1, "");
+        // The owner's example, the stop of the replays, goes to the notify channel.
+        let d18 = text(&Notice {
+            rule: Rule::D18,
+            limit_usd: 3.0,
+            spent_usd: 3.1,
+            ..Notice::default()
+        });
         assert!(
-            d18.starts_with("ℹ️ FYI · Rule D18 stopped route-bench replay\n"),
+            d18.starts_with(
+                "ℹ️ FYI · Theseus stopped trying cheaper models on past work for today\n"
+            ),
             "{d18}"
         );
     }
@@ -579,7 +683,7 @@ mod tests {
             }
             match seen.contains(&name) {
                 true => count += 1,
-                false => missing.push(format!("{} ({})", sp.id, sp.what)),
+                false => missing.push(format!("{} ({})", sp.id, sp.stopped)),
             }
         }
         assert!(missing.is_empty(), "no notify_rule site: {missing:?}");
@@ -601,7 +705,7 @@ mod tests {
                 }
                 pairs += 1;
                 let src = format!(
-                    "fn f(o: &Outbox) {{ o.notify_rule(None, Notice {{ rule: crate::rule_notice::Rule::{b}, outcome: Outcome::Skipped }}); }}"
+                    "fn f(o: &Outbox) {{ o.notify_rule(None, Notice {{ rule: crate::rule_notice::Rule::{b} }}); }}"
                 );
                 let got = routed_by(&src);
                 assert!(got.contains(&b), "{b} is a site: {got:?}");
@@ -616,9 +720,9 @@ mod tests {
 
     #[test]
     fn a_site_is_a_call_that_spells_the_rule() {
-        let site = "fn f(o: &Outbox) { o.notify_rule(None, Notice { rule: crate::rule_notice::Rule::D1, outcome }); }";
+        let site = "fn f(o: &Outbox) { o.notify_rule(None, Notice { rule: crate::rule_notice::Rule::D1 }); }";
         assert_eq!(routed_by(site), BTreeSet::from(["D1".to_string()]));
-        let staged = "fn f(o: &Outbox) { o.stage_rule(None, Notice { rule: crate::rule_notice::Rule::F1, outcome }); }";
+        let staged = "fn f(o: &Outbox) { o.stage_rule(None, Notice { rule: crate::rule_notice::Rule::F1 }); }";
         assert_eq!(routed_by(staged), BTreeSet::from(["F1".to_string()]));
         for (why, src) in [
             (
@@ -654,5 +758,45 @@ mod tests {
         // A site nested in an impl, a closure and a macro is still found.
         let nested = "impl X { fn f(&self) { let g = || { m!(self.o.notify_rule(None, Notice { rule: Rule::D6 })) }; } }";
         assert_eq!(routed_by(nested), BTreeSet::from(["D6".to_string()]));
+    }
+
+    /// Money that is only held is not said to be spent, and a tool that used exactly what it may did not cost more than that.
+    #[test]
+    fn what_is_held_is_not_said_to_be_spent() {
+        let held = |rule, or_held| {
+            text(&Notice {
+                rule,
+                limit_usd: 10.0,
+                spent_usd: 6.0,
+                or_held,
+                next_usd: 6.0,
+                name: "self/tide",
+                ..Notice::default()
+            })
+        };
+        for rule in [Rule::D2, Rule::D3, Rule::D1] {
+            let t = held(rule, true);
+            assert!(
+                t.contains(" is spent or set aside; the next step could have cost up to $6.00."),
+                "{t}"
+            );
+        }
+        let t = held(Rule::D7, false);
+        assert!(t.contains("$6.00 of $10.00 a day is spent; "), "{t}");
+        assert!(
+            t.contains("If you asked for it just now, ask again then."),
+            "{t}"
+        );
+        let used = text(&Notice {
+            rule: Rule::D4,
+            limit_usd: 1.0,
+            spent_usd: 1.0,
+            name: "tide-check",
+            ..Notice::default()
+        });
+        assert!(
+            used.contains("$1.00 of $1.00 is spent.\nWhat one new tool may cost is used up."),
+            "{used}"
+        );
     }
 }

@@ -1260,7 +1260,7 @@ fn a_call_that_never_ran_and_a_failed_turn_say_so() {
     }
     assert_eq!(
         failed("overloaded", "try later", None, 1),
-        "⚠️ **Turn failed** (overloaded): try later"
+        "⚠️ **Turn failed**: try later\n-# overloaded"
     );
     // A run of failures says what follows (theseus-ljr).
     assert!(failed("overloaded", "try later", Some("backoff"), 1)
@@ -1384,8 +1384,8 @@ fn a_tasks_report_is_one_message_that_names_it() {
     let done = report(&body("complete", None), Some("The gate passed."), 0, None);
     assert_eq!(
         done,
-        "📋 **Task `a1b2c3` finished** · Run the gate\nThe gate passed.\n\
-         -# 3 turns · $0.0123 of $2.50 · 1 min 4 s"
+        "📋 **Run the gate** is done\nThe gate passed.\n\
+         -# 3 turns · $0.0123 of $2.50 · 1 min 4 s · `…a1b2c3`"
     );
     let long = report(
         &body("complete", None),
@@ -1394,7 +1394,7 @@ fn a_tasks_report_is_one_message_that_names_it() {
         None,
     );
     assert!(long.chars().count() <= DISCORD_LIMIT, "{}", long.len());
-    assert!(long.ends_with("-# 3 turns · $0.0123 of $2.50 · 1 min 4 s"));
+    assert!(long.ends_with("-# 3 turns · $0.0123 of $2.50 · 1 min 4 s · `…a1b2c3`"));
     let stopped = report(
         &body("cancelled", Some("cancelled by discord:zeroaltitude")),
         None,
@@ -1403,18 +1403,21 @@ fn a_tasks_report_is_one_message_that_names_it() {
     );
     assert!(
         stopped.starts_with(
-            "⏹️ **Task `a1b2c3` stopped** · Run the gate: cancelled by discord:zeroaltitude\n-# 3 turns"
+            "⏹️ **Run the gate** was stopped: cancelled by discord:zeroaltitude\n-# 3 turns"
         ),
         "{stopped}"
     );
+    // A failure says what happened, and its code is with the small facts.
     let failed = report(
-        &body("failed", Some("provider_overloaded (529)")),
+        &body("failed", Some("provider_overloaded (the provider is busy)")),
         None,
         0,
         None,
     );
     assert!(
-        failed.starts_with("⚠️ **Task `a1b2c3` failed** · Run the gate: provider_overloaded"),
+        failed.starts_with(
+            "⚠️ **Run the gate** did not finish: the provider is busy\n-# provider_overloaded · 3 turns"
+        ),
         "{failed}"
     );
     // A check's report carries its basis (M5 28a).
@@ -1423,9 +1426,9 @@ fn a_tasks_report_is_one_message_that_names_it() {
         json!("🔍 check of task d4e5f6 · independent (excluded ses_…d4e5f6, glm-4.6)");
     assert_eq!(
         report(&checked, Some("It holds."), 0, None),
-        "📋 **Task `a1b2c3` finished** · Run the gate\n\
+        "📋 **Run the gate** is done\n\
          -# 🔍 check of task d4e5f6 · independent (excluded ses_…d4e5f6, glm-4.6)\nIt holds.\n\
-         -# 3 turns · $0.0123 of $2.50 · 1 min 4 s"
+         -# 3 turns · $0.0123 of $2.50 · 1 min 4 s · `…a1b2c3`"
     );
 }
 
@@ -1438,8 +1441,8 @@ fn a_tasks_report_footer_names_the_model_that_gave_it_and_says_it_is_a_subagents
         "ran_on": {"profile": "haiku", "provider": "anthropic", "model": "claude-haiku-5-5"}});
     assert_eq!(
         report(&body, Some("The gate passed."), 0, None),
-        "📋 **Task `a1b2c3` finished** · Run the gate\nThe gate passed.\n\
-         -# haiku · claude-haiku-5-5 · subagent task report · 3 turns · $0.0123 of $2.50 · 1 min 4 s"
+        "📋 **Run the gate** is done\nThe gate passed.\n\
+         -# haiku · claude-haiku-5-5 · subagent task report · 3 turns · $0.0123 of $2.50 · 1 min 4 s · `…a1b2c3`"
     );
 }
 
@@ -1451,8 +1454,8 @@ fn a_tasks_report_footer_skips_an_empty_profile_as_the_replys_does() {
         "ran_on": {"profile": "", "provider": "anthropic", "model": "claude-haiku-5-5"}});
     assert_eq!(
         report(&body, Some("The gate passed."), 0, None),
-        "📋 **Task `a1b2c3` finished** · Run the gate\nThe gate passed.\n\
-         -# claude-haiku-5-5 · subagent task report · 3 turns · $0.0123 of $2.50 · 1 min 4 s"
+        "📋 **Run the gate** is done\nThe gate passed.\n\
+         -# claude-haiku-5-5 · subagent task report · 3 turns · $0.0123 of $2.50 · 1 min 4 s · `…a1b2c3`"
     );
 }
 
@@ -1467,8 +1470,7 @@ fn a_report_links_the_tasks_own_post_or_channel() {
     let plain = report(&body, None, 0, None);
     let linked = report(&body, None, 0, Some(900_000_000_000_500_007));
     assert!(
-        linked
-            .starts_with("📋 **Task `a1b2c3` finished** · Run the gate · <#900000000000500007>\n"),
+        linked.starts_with("📋 **Run the gate** is done · <#900000000000500007>\n"),
         "{linked}"
     );
     assert_eq!(linked.replace(" · <#900000000000500007>", ""), plain);
@@ -1553,8 +1555,8 @@ fn slash_tasks_lists_each_with_state_and_spend() {
     assert_eq!(
         text,
         "**Tasks here** (2)\n\
-         • `a1b2c3` waiting on an approval · **needs you** · $0.0123 of $2.50 · 3 min · Run the gate\n\
-         • `d4e5f6` complete · $0.0123 of $2.50 · 3 min · Run the gate\n\
+         • **Run the gate** · waiting on an approval · **needs you** · $0.0123 of $2.50 · 3 min · `…a1b2c3`\n\
+         • **Run the gate** · complete · $0.0123 of $2.50 · 3 min · `…d4e5f6`\n\
          -# `/cancel <task>` stops one."
     );
     assert!(tasks(&[], 0).starts_with("No tasks here yet"));

@@ -89,8 +89,16 @@ async fn three_identical_stops_for_a_reason_that_will_not_clear_hold_the_change(
     assert_eq!(reviewer.asked(), 3);
     let cards = r.posts();
     assert_eq!(cards.len(), 1, "{cards:?}");
-    assert!(cards[0].contains("could not be reviewed"), "{}", cards[0]);
-    assert!(cards[0].contains("the same way 3 times"), "{}", cards[0]);
+    assert!(
+        cards[0].contains("Nobody could review Theseus's change"),
+        "{}",
+        cards[0]
+    );
+    assert!(
+        cards[0].contains("3 times and the request failed the same way each time"),
+        "{}",
+        cards[0]
+    );
     assert!(
         cards[0].contains(&format!("`theseus self retry {id}`")),
         "{}",

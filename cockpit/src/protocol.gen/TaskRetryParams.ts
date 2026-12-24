@@ -15,6 +15,11 @@ execution_id: string,
  */
 note?: string, 
 /**
+ * The budget the new task is given, in dollars, where the owner gives it another than the failed one's (issue 163): a
+ * task whose budget was too small for one call fails the same way again without it.
+ */
+limit_usd?: number, 
+/**
  * Set by the Discord binding, as for `execution.dismiss`.
  */
 discord?: DiscordOrigin, };

@@ -218,7 +218,8 @@ async fn a_turn_at_the_ceiling_makes_no_call_and_ends_with_the_words() {
     assert_eq!(p.len(), 1, "{p:?}");
     let text = p[0]["text"].as_str().unwrap();
     assert!(
-        text.contains("$0.01 daily ceiling") && text.contains("daily_spend_ceiling_usd"),
+        text.contains("$0.01 is the most a day may cost")
+            && text.contains("daily_spend_ceiling_usd"),
         "{text}"
     );
     // The day ceiling's warning can stop work, so it is no announcement: it

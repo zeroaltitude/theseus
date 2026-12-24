@@ -105,7 +105,7 @@ async fn pause_parks_a_running_task_without_a_report_and_resume_lets_it_report()
     quiet().await;
     assert_eq!(state(&r), "waiting");
     assert!(
-        !r.posted(LAB).iter().any(|m| m.content.contains("finished")),
+        !r.posted(LAB).iter().any(|m| m.content.contains("is done")),
         "a paused task reports nothing: {:#?}",
         r.posted(LAB)
     );
@@ -114,7 +114,7 @@ async fn pause_parks_a_running_task_without_a_report_and_resume_lets_it_report()
     until(&r, "the report", || {
         r.posted(LAB)
             .iter()
-            .any(|m| m.content.contains("finished") && m.content.contains("Reef charted."))
+            .any(|m| m.content.contains("is done") && m.content.contains("Reef charted."))
     })
     .await;
     assert_eq!(paused_key(&r), Some(false));

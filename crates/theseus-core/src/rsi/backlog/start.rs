@@ -594,7 +594,7 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
         body.push_str(&format!(
             "- new{}: {}\n",
             if marked {
-                ", in a keel class (its publish card will name what it touches)"
+                " (you are asked before it goes in)"
             } else {
                 ""
             },
@@ -620,7 +620,7 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
     }
     if night.kept_out > 0 {
         body.push_str(&format!(
-            "- {} kept out: dropped by you, or an item whose build never ran; `theseus self backlog --all` lists them, `theseus self retry <item>` puts one back\n",
+            "- {} kept out: you dropped them, or their build never ran (`theseus self backlog --all` lists them, `theseus self retry <item>` puts one back)\n",
             night.kept_out
         ));
     }
@@ -632,17 +632,20 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
             "- the repository's open issues were NOT read tonight, so any work only they hold is missing from this list: {why}\n"
         ));
     }
-    body.push_str("Reorder or drop with `theseus self move <item> <rank>` / `theseus self drop <item>`; `theseus self backlog` lists it.");
+    body.push_str("-# Details: `theseus self backlog` lists them, `theseus self move <item> <rank>` and `theseus self drop <item>` change it");
     let counts = counts_of(night);
     // Nothing on the backlog waits for the owner's word (issue 111): his word is the publish card.
     let (kind, title) = (
         Kind::Fyi,
-        format!("Self-improvement backlog: {}", counts.join(", ")),
+        format!(
+            "What Theseus means to improve in itself: {}",
+            counts.join(", ")
+        ),
     );
     note(
         kind,
         &title,
-        "from last night's read of the day's failures and slow turns",
+        "From last night's look at what failed and what was slow.",
         &body,
     )
 }

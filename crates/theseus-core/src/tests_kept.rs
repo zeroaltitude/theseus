@@ -525,6 +525,7 @@ async fn a_task_reports_kept_copy_is_the_report_as_written() {
     let r = rig(vec![]);
     let sid = session(&r.core);
     let report = crate::task::Report {
+        more_usd: None,
         task: "tsk_x".into(),
         short: "x1".into(),
         execution_id: "exe_x".into(),

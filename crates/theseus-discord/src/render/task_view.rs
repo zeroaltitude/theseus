@@ -168,7 +168,7 @@ fn comments_words(c: &Comments) -> String {
 /// question as text, and a link to where the task can be answered.
 pub fn post_card(v: &WorkView, calls: &[String], link: Option<&str>, now_ms: u64) -> Vec<Value> {
     // A post's words are the flow the owner locked: its state alone, no kind.
-    let mut inner = body(v, calls, now_ms, state_words(v));
+    let mut inner = body(v, calls, now_ms, kind_and_state(v));
     if let Some(q) = v.question.as_ref().filter(|_| !v.state.ended()) {
         inner.push(separator());
         inner.push(text(format!(

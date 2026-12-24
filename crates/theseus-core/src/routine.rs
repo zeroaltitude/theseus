@@ -1037,29 +1037,32 @@ fn held_back(
     // (theseus-3i6d1): D15 for a project's review, D14 for any other routine;
     // the figure is what the month holds spent plus this run's carve.
     let month_usd = micros_to_usd(spec.month_micros);
-    env.outbox.notify_rule(
-        None,
-        crate::rule_notice::Notice {
-            rule: match spec.title.starts_with("Review: ") {
-                true => crate::rule_notice::Rule::D15,
-                false => crate::rule_notice::Rule::D14,
-            },
-            outcome: crate::rule_notice::Outcome::Skipped,
-            limit_usd: month_usd,
-            figure_usd: month_usd - micros_to_usd(avail) + micros_to_usd(want),
-            scope: &format!("{}:{}", spec.session_id, spec.month),
-            detail: &format!(
-                "{}: this run is skipped; runs go on when the month turns.",
-                spec.title
-            ),
+    // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
+    let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
+    let rule_tells = |n: crate::rule_notice::Notice<'_>| {
+        if !at_home {
+            env.outbox.notify_rule(None, n);
+        }
+    };
+    rule_tells(crate::rule_notice::Notice {
+        rule: match spec.title.starts_with("Review: ") {
+            true => crate::rule_notice::Rule::D15,
+            false => crate::rule_notice::Rule::D14,
         },
-    );
+        limit_usd: month_usd,
+        spent_usd: month_usd - micros_to_usd(avail),
+        next_usd: micros_to_usd(want),
+        scope: &format!("{}:{}", spec.session_id, spec.month),
+        name: &spec.title,
+        ids: &format!("routine {}", short(&spec.session_id)),
+        ..crate::rule_notice::Notice::default()
+    });
     let post = env.target.clone().filter(|_| tell).map(|target| Post {
         session_id: spec.session_id.clone(),
         execution_id: spec.execution_id.clone(),
         target,
         body: json!({"kind": "notice", "text": month_spent_text(
-            &spec.title, micros_to_usd(spec.month_micros), &short(&spec.session_id))}),
+            &spec.title, micros_to_usd(spec.month_micros), micros_to_usd(avail), micros_to_usd(want), &short(&spec.session_id))}),
         retry_class: RetryClass::IdempotentWithKey {
             key: NONCE_KEY.into(),
         },
@@ -1068,12 +1071,28 @@ fn held_back(
 }
 
 /// A routine's month spent (theseus-x8b9k).
-pub(crate) fn month_spent_text(title: &str, month_usd: f64, id: &str) -> String {
-    crate::owner_note::note(
+pub(crate) fn month_spent_text(
+    title: &str,
+    month_usd: f64,
+    left_usd: f64,
+    run_usd: f64,
+    id: &str,
+) -> String {
+    use crate::owner_note::money;
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
-        &format!("{title}: runs are skipped until the 1st"),
-        &format!("this routine's own month budget of ${month_usd:.2} (the figure it was given, not a system cap) is spent"),
-        &format!("Raise it with `theseus routine update {id} --month <usd>`."),
+        &format!("{title} does not run again until the 1st"),
+        &format!(
+            "{} of its own {} a month is left, and a run may cost up to {}. To have it run sooner, give it more a month.",
+            money(left_usd),
+            money(month_usd),
+            money(run_usd)
+        ),
+        "",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[&format!("`theseus routine update {id} --month <usd>`")],
     )
 }
 

@@ -316,7 +316,11 @@ async fn a_keel_marked_filing_is_told_with_the_waiting_starts_and_waits_for_nobo
     r.core.backlog_night(t0 + 4 * 3_600_000).unwrap();
     let said = lines(&r);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("in a keel class"), "{}", said[0]);
+    assert!(
+        said[0].contains("- new (you are asked before it goes in): "),
+        "{}",
+        said[0]
+    );
     assert!(!said[0].contains("waiting for your word"), "{}", said[0]);
     assert!(!said[0].contains("waits for your word"), "{}", said[0]);
     assert!(said[0].contains(&t.started[0]), "{}", said[0]);
@@ -353,7 +357,10 @@ async fn an_item_two_reviews_rejected_is_dropped_with_both_findings() {
     let said = lines(&r);
     let dropped: Vec<_> = said
         .iter()
-        .filter(|l| l.contains("dropped after two rejections"))
+        .filter(|l| {
+            l.contains("Theseus gave up on a change of its own")
+                && l.contains("Two reviews turned it down")
+        })
         .collect();
     assert_eq!(dropped.len(), 1, "{said:?}");
     let note = dropped[0];

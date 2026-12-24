@@ -558,13 +558,13 @@ async fn an_ended_tasks_channel_moves_to_the_done_category_and_closes_to_the_own
     until(&r, "the report in the DM", || {
         r.posted(ANA_DM)
             .iter()
-            .any(|m| m.content.contains("finished"))
+            .any(|m| m.content.contains("is done"))
     })
     .await;
     let report = r
         .posted(ANA_DM)
         .into_iter()
-        .find(|m| m.content.contains("finished"))
+        .find(|m| m.content.contains("is done"))
         .unwrap();
     let first = report.content.lines().next().unwrap_or_default();
     assert!(first.contains(&format!("<#{id}>")), "{}", report.content);

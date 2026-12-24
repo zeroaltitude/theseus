@@ -335,7 +335,8 @@ async fn a_rollback_ends_every_open_window() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        told.contains("went back to the settings") && told.contains("windows of your second proof"),
+        told.contains("Theseus is back on the settings from before it")
+            && told.contains("windows of your second proof"),
         "{told}"
     );
     assert_eq!(

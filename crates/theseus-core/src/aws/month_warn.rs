@@ -84,18 +84,25 @@ fn month_of(now_ms: u64) -> String {
 /// The warning's words: the spend, the line it passed, the month's stop.
 pub fn warning_text(account: &str, actual_cents: u64, warn_cents: u64, limit_cents: u64) -> String {
     let d = |c: u64| format!("${}.{:02}", c / 100, c % 100);
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Alert,
-        &format!("AWS spend in account {account} is past its warning line"),
         &format!(
-            "this month's spend is {}, past {} (`[aws.accounts.{account}] monthly_warn_usd`)",
+            "AWS has cost {} this month, past the {} you want to hear about",
             d(actual_cents),
-            d(warn_cents),
+            d(warn_cents)
         ),
         &format!(
-            "The month's budget is {}: AWS spend still stops at its lines, so this only warns.",
+            "This only tells you, and stops nothing. The month's budget is {}.",
             d(limit_cents)
         ),
+        "",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("account {account}"),
+            &format!("`[aws.accounts.{account}] monthly_warn_usd`"),
+        ],
     )
 }
 
@@ -196,24 +203,18 @@ impl crate::Core {
         b: &AwsBudgetStatus,
         month: &str,
     ) -> anyhow::Result<Option<(theseus_kernel::Action, Vec<NewRecord>)>> {
-        let detail = format!(
-            "A month's actual spend in account {} reached the budget line. Where this account \
-             runs the foundation stack's stop action, AWS has now applied its deny-spend \
-             policy; Theseus does not read whether it ran. The limit above is the budget line AWS holds, \
-             which the reconcile sets from `monthly_budget_usd` at a start, so the two can \
-             differ. This was seen at the next budget \
-             read (every six hours), so it cannot be earlier than the stop itself.",
-            account.id
-        );
         let staged = self.outbox.stage_rule(
             None,
             crate::rule_notice::Notice {
                 rule: crate::rule_notice::Rule::F1,
-                outcome: crate::rule_notice::Outcome::Stopped,
                 limit_usd: b.limit_cents as f64 / 100.0,
-                figure_usd: b.actual_cents as f64 / 100.0,
+                spent_usd: b.actual_cents as f64 / 100.0,
                 scope: &format!("{}:{month}", account.id),
-                detail: &detail,
+                name: &account.id,
+                more: "If this account has the stop that Theseus sets up at AWS, AWS now refuses \
+                       what costs money there; Theseus does not see whether it did. The spend is \
+                       read every six hours, so it was reached some time before this.",
+                ..crate::rule_notice::Notice::default()
             },
         )?;
         let Some((a, mut frame)) = staged else {
@@ -253,7 +254,7 @@ mod tests {
                     .unwrap_or("")
                     .to_string()
             })
-            .filter(|t| t.contains("Rule F1"))
+            .filter(|t| t.contains("rule F1"))
             .collect()
     }
 
@@ -328,8 +329,34 @@ mod tests {
         let stop = both.iter().find(|b| !crate::outbox::announces(b));
         let stop = stop.expect("the stop is no announcement");
         assert!(
-            stop["text"].as_str().unwrap_or("").contains("Rule F1"),
+            stop["text"].as_str().unwrap_or("").contains("rule F1"),
             "the one that does not announce is the stop: {stop:?}"
+        );
+    }
+
+    /// The first read of a month can find the account past both lines: neither notice denies the other.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_read_past_the_budget_is_told_by_two_notices_that_agree() {
+        let text = warning_text("111122223333", 10_500, 8_000, 10_000);
+        assert!(!text.contains("Nothing is stopped"), "{text}");
+        assert!(
+            text.contains("This only tells you, and stops nothing. The month's budget is $100.00."),
+            "{text}"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let (c, a, _) = rig(dir.path());
+        c.aws_month_stopped(&a, &at(10_500));
+        let told = stopped_posts(&c);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("$105 of $100 a month is spent"),
+            "{}",
+            told[0]
+        );
+        assert!(
+            told[0].contains("Theseus does not see whether it did"),
+            "{}",
+            told[0]
         );
     }
 
@@ -346,11 +373,12 @@ mod tests {
         let told = stopped_posts(&c);
         assert_eq!(told.len(), 1, "one notice: {told:?}");
         for w in [
-            "Rule F1 stopped",
-            "$100.00",
+            "has reached its budget for this month",
+            "rule F1",
+            "$100 of $100 a month is spent",
             "monthly_budget_usd",
-            "does not read whether it ran",
-            "budget line AWS holds",
+            "does not see whether it did",
+            "New spending there is meant to stop until the month turns or you raise the budget.",
         ] {
             assert!(told[0].contains(w), "{w}: {}", told[0]);
         }

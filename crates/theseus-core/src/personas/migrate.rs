@@ -101,18 +101,21 @@ pub fn note_text(keys: &[&str], dropped: &[String]) -> String {
             dropped.join(", ")
         ),
     };
-    note(
+    let said = note(
         Kind::Fyi,
-        "Personas moved into the ontology",
-        "your config's [personas] was read once, at this start",
         &format!(
-            "{} persona(s) ({}) are the ontology's now. `theseus persona` shows them, \
-             `theseus persona add KEY` makes another, and `theseus persona soul KEY` writes a \
-             soul. The [personas] tables and [context] default_persona in your config do \
-             nothing from here: delete them.{not_carried}",
-            keys.len(),
-            keys.join(", "),
+            "Theseus now keeps your {} itself",
+            crate::narrative::count(keys.len() as u64, "persona", "personas")
         ),
+        &format!("{} moved here from your settings file, which no longer decides who they are.{not_carried}", keys.join(", ")),
+        "You can delete them from the file.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            "`[personas]`, `[context] default_persona`",
+            "`theseus persona` lists them, `persona add` makes one, `persona soul` writes one",
+        ],
     )
 }
 

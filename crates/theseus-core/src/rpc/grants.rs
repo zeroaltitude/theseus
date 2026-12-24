@@ -289,13 +289,14 @@ impl Core {
     /// the session carries now is not the one the card offered to clear. A note that cannot be
     /// staged is logged.
     fn tell_flag_left(&self, session: &str) {
-        let text = crate::owner_note::note(
+        let said = crate::owner_note::note(
             crate::owner_note::Kind::Fyi,
-            "Approve and clear left a newer flag",
-            &format!("In conversation {}", crate::narrative::short(session)),
-            "The call was approved. The flag on this conversation now is not the one the card \
-             offered to clear, so it stays: /trust or the flag's Remove clears it.",
+            "Approved, but the conversation is still flagged",
+            "Another warning came up after the card you pressed was made, so that one stays.",
+            "If it is fine, press the warning's Remove, or say `/trust` there.",
         );
+        let id = format!("conversation {}", crate::narrative::short(session));
+        let text = crate::owner_note::detailed(&said, &[&id]);
         match self
             .outbox
             // The answer to his press: the conversation's, in his DM (issue 100).

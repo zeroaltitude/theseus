@@ -858,28 +858,40 @@ fn keep_first_log(r: &GateRun) {
 
 /// The owner's card for a merge the keel guard stopped.
 pub(crate) fn merge_keel_card(branch: &str, item: &str, log: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Decision,
-        &format!("Self branch {branch} needs your yes to join"),
-        &format!("main's keel guard stopped its merge ({item})"),
-        &format!(
-            "Its gate log: {log}. To have Theseus check it again from the first check, run `{}`.",
-            theseus_protocol::rsi::retry_command(item)
-        ),
+        &format!("Theseus's change {} needs your yes", crate::owner_note::change_called(branch)),
+        "It touches something only you may change (a test, a limit or a safety rule), so it was not joined.",
+        "Read what it touches, and give your yes or leave it.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            &format!("the keel guard's words: {log}"),
+            &format!("branch {branch}"),
+            &format!(
+                "to check it again: `{}`",
+                theseus_protocol::rsi::retry_command(item)
+            ),
+        ],
     )
 }
 
 /// The owner's card for a join with no signing key.
 pub(crate) fn unsigned_card(branch: &str, item: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
-        &format!("Set a signing key to join self branch {branch}"),
-        &format!("it passed its review and main's gate ({item}), but [self] repo names no user.signingkey"),
-        &format!(
-            "Without one, an unsigned merge never reaches main. Set one for the repo and run `{}` \
-             to have Theseus check it again, or join it by hand.",
-            theseus_protocol::rsi::retry_command(item)
-        ),
+        &format!("Theseus cannot sign its change {}", crate::owner_note::change_called(branch)),
+        "It passed its review and the checks a change must pass, but the repository has no signing key set, and nothing unsigned is joined.",
+        "Set a signing key for the repository, or join the change by hand.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            "`user.signingkey` of the `[self] repo`",
+            &format!("branch {branch}"),
+            &format!("then: `{}`", theseus_protocol::rsi::retry_command(item)),
+        ],
     )
 }
 
@@ -899,28 +911,39 @@ enum Refused {
 
 /// The owner's note for a branch that conflicted with main.
 pub(crate) fn conflict_card(branch: &str, item: &str, why: &str) -> String {
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Self branch {branch} conflicted with main"),
-        &format!("its join found a conflict ({item})"),
         &format!(
-            "{why}. The item is back on the backlog: its next build cuts a fresh branch from \
-             the new main. Nothing waits for you."
+            "Theseus starts its change {} over",
+            crate::owner_note::change_called(branch)
         ),
-    )
+        "Something else changed the same place first. It builds the change again on top of that.",
+        "Nothing waits for you.",
+    );
+    crate::owner_note::detailed(&said, &[why, &format!("branch {branch}, item {item}")])
 }
 
 /// The owner's note for an item that conflicted with main too often.
 pub(crate) fn conflict_dropped_card(branch: &str, item: &str, why: &str) -> String {
     let cmd = theseus_protocol::rsi::retry_command(item);
-    crate::owner_note::note(
+    let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Self branch {branch} conflicted with main again"),
-        &format!("its join found a conflict {MAX_CONFLICTS} times ({item})"),
         &format!(
-            "{why}. The item was dropped, not rebuilt again; nothing waits for you. Bring it \
-             back with `{cmd}`."
+            "Theseus gave up on its change {}",
+            crate::owner_note::change_called(branch)
         ),
+        &format!(
+            "{MAX_CONFLICTS} times something else changed the same place first, so it was dropped."
+        ),
+        "Nothing waits for you.",
+    );
+    crate::owner_note::detailed(
+        &said,
+        &[
+            why,
+            &format!("branch {branch}"),
+            &format!("to try it again: `{cmd}`"),
+        ],
     )
 }
 

@@ -331,7 +331,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   - **A thread.** A guild channel's place reads its tasks in the work model each time they change (`Place::sync_task_threads`,
     from `task_msg`; `Tasks::all_of`, whatever their state or a Clear). A task seen working with no thread gets one through the
     activity threads' one helper (`guild_thread_create`, with the archive duration as its argument): `type: 11` given and
-    `auto_archive_duration: 1440`, named `⚙️ a1b2c3 · <title>` (`task_name`, at most 100 characters), and the channel gets one
+    `auto_archive_duration: 1440`, named `⚙️ <title> · a1b2c3` (`task_name`, at most 100 characters), and the channel gets one
     quiet line (`<#thread>`, `say_pointer`). The task's session then has a place of its own, started by hand (`start_task_place`:
     no `place_limit`, which would overwrite the task's carve; no bind notice; no session opened): a lane (its own rate bucket;
     the parent's ping words), its events (`route` reads `TaskThreads::place_of`, so it is in no `by_session`, which the board's

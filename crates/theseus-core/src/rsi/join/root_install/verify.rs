@@ -59,6 +59,13 @@ impl Core {
             tokio::spawn(self.clone().confirm_root_install(p, socket));
             return;
         }
+        // What is known: whether the new build ever served, and that it does not now. A restart that was cut off never started it.
+        let what_happened = match p.stage {
+            Stage::Started => "The new build started, and then the one from before was put back.",
+            _ => {
+                "The build from before is running again: the restart did not bring the new one up, or it did not come up well."
+            }
+        };
         let why = "the new build is not what is running".to_string();
         p.stage = Stage::RolledBack;
         p.why = Some(why.clone());
@@ -73,16 +80,14 @@ impl Core {
             &why,
             json!({"old_program": p.old_program, "new_program": p.new_program, "file": p.unit, "step": step}),
         );
-        self.root_tell(format!(
-            "The change Theseus joined ({what}, {c8}) is not what the service runs: the install did not take. The \
-             service is running the build before ({old}), not the new one: the new build did not come up healthy \
-             within {mins} minutes, or the restart never started it. The change is joined to main and not installed. \
-             Theseus will not try again by itself. {by_hand}",
-            what = p.what,
-            c8 = super::short(&p.merge),
-            mins = super::CONFIRM_WITHIN_SECS / 60,
-            old = p.old_program,
-            by_hand = hand_words(step.as_deref()),
+        self.root_tell(super::not_in(
+            &p.what,
+            &format!("{what_happened} Theseus does not try again by itself."),
+            &[
+                &hand_words(step.as_deref()),
+                &format!("commit {}", super::short(&p.merge)),
+                &format!("running: {}", p.old_program),
+            ],
         ));
     }
 
@@ -123,10 +128,9 @@ impl Core {
                 // The notice of the join ("installed and running") waited for this.
                 let noticed = self.self_installed_as(&p.merge);
                 if !matches!(noticed, Ok(Some(_))) {
-                    self.root_announce(format!(
-                        "Theseus is back, running the change it joined ({what}, {c8}).",
-                        what = p.what,
-                        c8 = super::short(&p.merge)
+                    self.root_announce(crate::owner_note::detailed(
+                        &format!("✅ Theseus is back, with its change in: {}.", p.what),
+                        &[&format!("commit {}", super::short(&p.merge))],
                     ));
                 }
             }

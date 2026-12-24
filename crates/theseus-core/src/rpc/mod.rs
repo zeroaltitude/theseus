@@ -86,6 +86,7 @@ pub(crate) use digest::Raw;
 mod digest_flagged;
 mod digest_google;
 mod digest_promises;
+mod digest_told;
 mod forecast;
 mod grants;
 mod judge_latency;

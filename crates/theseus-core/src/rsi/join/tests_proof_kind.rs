@@ -413,8 +413,8 @@ async fn a_proof_step_that_stops_the_same_way_three_times_holds_the_head() {
     let cards = r.posts();
     assert_eq!(cards.len(), 1, "{cards:?}");
     for want in [
-        "could not be checked",
-        "the same way 3 times",
+        "Theseus could not prove its change",
+        "That check could not run 3 times in a row",
         "with the fix undone exited with code 106",
         "`theseus self retry",
     ] {

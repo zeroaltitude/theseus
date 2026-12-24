@@ -185,7 +185,7 @@ async fn a_guests_comment_reaches_no_session_and_no_model_and_the_owner_hears_it
     until(&r, "the report in the channel", || {
         r.posted(LAB)
             .iter()
-            .any(|m| m.content.contains("finished") && m.content.contains("2 guest comments"))
+            .any(|m| m.content.contains("is done") && m.content.contains("2 guest comments"))
     })
     .await;
     for sid in [&task, &parent] {

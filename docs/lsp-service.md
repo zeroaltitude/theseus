@@ -22,9 +22,9 @@ loginctl enable-linger "$USER"      # so user services start at boot, with nobod
 
 **The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
 the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.4.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
+has a version of its own, now **1.5.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
 well as Rust: views, a worktree's packages, no `npm install` of the server's own; 1.4.0 has an idle server give its memory
-back, below, and an older one refuses a file that says `[rest]`). Compare `theseus-lspd --version` of a new build with the `version` a running one
+back, below, and an older one refuses a file that says `[rest]`; 1.5.0 rests in seconds and answers its status meanwhile). Compare `theseus-lspd --version` of a new build with the `version` a running one
 gives (below); if they are the same, leave it.
 
 ## The served checkout
@@ -195,8 +195,8 @@ more (`memory_max_mib`, within `memory_budget_mib`).
 Theseus connects again at the next call; so with warming off it works, and now and then starts over. **With warming on, 8G
 ends it before it is ready, every time.** The example is for a machine of 24 GB that also compiles. With more memory:
 `MemoryMax=12G` (`systemctl --user edit theseus-lsp@rust-theseus`) held every use measured with warming off, and warming
-on (`cachePriming.enable = true`) wants 16G. A first question can pass Theseus's 30 seconds on a server that was not warmed: it is answered when asked
-again.
+on (`cachePriming.enable = true`) wants 16G. Theseus waits up to 90 seconds for the first question about a name's uses on a server that was
+just started or has rested, since that one takes about a minute; every other question has 30 (`[lsp] request_timeout_secs`).
 
 ### What rests, and what stays on
 
@@ -211,7 +211,13 @@ warm_mib = 5500         # this much more available than that: the broker warms i
 ```
 
 The broker ends the server and starts it again; its socket stays, so Theseus never finds it absent. A question that comes
-meanwhile waits for the new server and is answered. The documents of the checkout that was laid over are opened in it again.
+meanwhile waits until the new server has read the project, and is answered. The documents of the checkout that was laid over are
+opened in it again. The broker answers its status all the while, and takes a new client (a Theseus that restarted meanwhile).
+
+**A server that is asked to end is not waited for once it has said it is done.** rust-analyzer answers its `shutdown` at once and
+then gives its memory back object by object on one thread: 2.9 s for 5.8 GB on a fast machine, over ten on a slower one, with
+nothing left to save. So the broker gives it one second after that answer (since 1.5.0), and the system takes the memory back in
+a quarter of one. `stop_grace_secs` is for a server that does not answer.
 `theseus health` and `--status` say that it rests until somebody asks. Every number but `idle_secs` may be left out: `over_mib`
 and `keep_free_mib` then do not matter, and without `warm_mib` it stays small until it is asked. Without `[rest]` a server is
 held for good, as before. The two others stay on: ty and TypeScript 7 hold less than what rests here. The hub's servers are
@@ -232,7 +238,7 @@ once. A minute's wait is too much to pay for memory nobody wants, hence `keep_fr
 A machine that had a timer of its own for this (one that restarts an idle service) wants it off: `[rest]` does it.
 
 **Laying a checkout over the server costs memory too.** Each change of what is laid over is one re-analysis (13 s for a
-theseus-core file on the 10-core machine); in the measurement rust-analyzer went from 5.5 GB to 11.6 GB over 16 changes.
+theseus-core file on the 10-core machine; what it depends on is in `design/language-servers.md`); in the measurement rust-analyzer went from 5.5 GB to 11.6 GB over 16 changes.
 With 8G the service then ends and starts again more often; 12G holds more of a day's use.
 
 ## Stop, change, remove

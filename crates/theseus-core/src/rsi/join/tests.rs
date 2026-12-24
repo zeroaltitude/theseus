@@ -554,9 +554,9 @@ async fn a_green_branch_is_reviewed_joined_signed_and_noticed_once() {
     let posts = r.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
     for want in [
-        "joined main",
+        "Theseus changed itself: ",
         "Why: Trim the sails",
-        "Cost: $",
+        "It cost $",
         &format!("theseus self revert {merge}"),
     ] {
         assert!(posts[0].contains(want), "{want}: {}", posts[0]);
@@ -1003,7 +1003,8 @@ async fn nothing_is_pushed_without_a_signature() {
     assert_eq!(pass.stopped, [(branch, "sign".to_string())]);
     assert_eq!(r.upstream_main(), main);
     assert!(r.rows("self.joined").is_empty());
-    assert!(r.posts()[0].contains("an unsigned merge never reaches main"));
+    assert!(r.posts()[0].contains("It passed its review and the checks a change must pass"));
+    assert!(r.posts()[0].contains("nothing unsigned is joined"));
     assert!(
         !super::lock_dir(&r.core.cfg).exists(),
         "the lock is released"
