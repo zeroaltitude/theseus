@@ -22,6 +22,7 @@ use crate::fact::rsi_revert::{SelfReverted, SelfVetoed};
 use crate::rpc::Core;
 use crate::rsi::join::install::Started;
 use crate::rsi::join::{blocking, git, lock, lock_dir, refused, remote_of, TRIES};
+use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Place, Tree, Verdict};
 
 /// How a revert ended.
@@ -56,9 +57,12 @@ impl Core {
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             bail!("[self] repo is not set, so there is no repository to revert in");
         };
-        let place = self.tools.self_pr.place(&repo);
+        let mut place = self.tools.self_pr.place(&repo);
         let remote = remote_of(&self.cfg);
         let auto = matches!(cause, Cause::Auto { .. });
+        if !auto {
+            place.launcher = place.launcher.map(Launcher::first);
+        }
         let core = self.clone();
         let holder = format!(
             "theseusd self-revert {} (pid {})",

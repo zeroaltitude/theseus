@@ -12,14 +12,14 @@ import { INBOX } from '../../lib/plans.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
 
 /** How a piece of work stands, and the shape and tone that say it (`parts.tsx`). */
-export type Stand = 'needs' | 'working' | 'ready' | 'scheduled' | 'paused' | 'open' | 'blocked' | 'done' | 'failed' | 'stopped'
+export type Stand = 'needs' | 'working' | 'ready' | 'scheduled' | 'paused' | 'yours' | 'open' | 'blocked' | 'done' | 'failed' | 'stopped'
 /** The words of the stages (`theseus_protocol::stage`): a run is read as one here, a task of his by the daemon. */
 export const STAND_WORDS: Readonly<Record<Stand, string>> = {
-  needs: 'Needs you', working: STAGE_WORD.in_progress, ready: STAGE_WORD.ready, scheduled: STAGE_WORD.scheduled, paused: STAGE_WORD.paused, open: 'Open', blocked: STAGE_WORD.blocked,
+  needs: 'Needs you', working: STAGE_WORD.in_progress, ready: STAGE_WORD.ready, scheduled: STAGE_WORD.scheduled, paused: STAGE_WORD.paused, yours: STAGE_WORD.with_you, open: 'Open', blocked: STAGE_WORD.blocked,
   done: STAGE_WORD.done, failed: STAGE_WORD.failed, stopped: STAGE_WORD.wont_do,
 }
 const STANDS: Readonly<Record<Stage, Stand>> = {
-  in_progress: 'working', ready: 'ready', blocked: 'blocked', scheduled: 'scheduled', paused: 'paused', with_you: 'open', done: 'done', failed: 'failed', wont_do: 'stopped',
+  in_progress: 'working', ready: 'ready', blocked: 'blocked', scheduled: 'scheduled', paused: 'paused', with_you: 'yours', done: 'done', failed: 'failed', wont_do: 'stopped',
 }
 /** The shape and tone of a stage: what asks him looks so, whatever it is. */
 const standOfStage = (s: TaskStage): Stand => (s.asks ? 'needs' : STANDS[s.stage])

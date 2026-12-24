@@ -628,6 +628,20 @@ pub(crate) fn put(
     put_using(rt, tc, correlation_id, base, changes, reason, extra)
 }
 
+/// A name that is no setting's says so, with the nearest that are, before the loader's own words: and where a table takes
+/// any name, it would be written and do nothing. One that is taken out may be such a name.
+fn known_names(changes: &[edit::Change]) -> Result<(), String> {
+    use crate::config::known;
+    for c in changes {
+        if let edit::Change::Set(p, _) = c {
+            if known::at(p).is_none() && known::retired(p).is_none() {
+                return Err(show::unknown(p));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a change carries beyond its settings: the undo it is, or the vault item
 /// it gives to use.
 #[derive(Default)]
@@ -658,6 +672,7 @@ pub(crate) fn put_using(
         sources,
     } = extra;
     let w = &rt.config_change;
+    known_names(if undoes.is_none() { changes } else { &[] })?;
     let candidate = edit::apply(base, changes)?;
     let (loaded, _) = crate::Config::parse(&candidate)
         .map_err(|e| format!("the settings with that change do not load: {e:#}"))?;

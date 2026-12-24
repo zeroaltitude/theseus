@@ -56,10 +56,6 @@ impl Default for ProjectsConfig {
 }
 
 impl ProjectsConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// How long after a milestone's date it is overdue, in ms.
     pub fn overdue_after_ms(&self) -> u64 {
         self.overdue_after_minutes.saturating_mul(60_000)

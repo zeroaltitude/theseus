@@ -104,6 +104,21 @@ fn renamed_in(doc: &Table) -> Option<String> {
     })
 }
 
+/// What became of the setting `path`, where this build renamed it or took it back: what a load says of it.
+pub fn became(path: &[String]) -> Option<String> {
+    // A whole section that moved took what was in it along.
+    let is = |old: &str| {
+        let n = old.split('.').count();
+        path.len() >= n && super::sensitivity::shaped(&path[..n], old)
+    };
+    let gone = RETIRED.iter().find(|(old, _)| is(old));
+    gone.map(|(_, why)| format!("was retired: {why}"))
+        .or_else(|| {
+            let (_, new) = RENAMED.iter().find(|(old, _)| is(old))?;
+            Some(format!("was renamed to {}", show(new, false)))
+        })
+}
+
 /// Whether `path` is in `table`, and whether what it names is itself a table.
 fn found(table: &Table, path: &[&str]) -> Option<bool> {
     match path {

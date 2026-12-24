@@ -31,7 +31,7 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
       : live ? live.state === 'waiting' ? say('blocked', 'Blocked: it asks you something', ['pause'], { asks: true, run: live.task_id }) : say('in_progress', 'In progress', ['pause'], { run: live.task_id })
       : dep ? dep.state === 'abandoned' ? say('blocked', `Blocked: “${dep.title}” ${DROP.past}. Go on without it?`, rest, { asks: true, without: dep.id }) : say('blocked', `Blocked by “${dep.title}”`, rest)
       : r.owner === 'theseus' ? say('ready', 'Ready, it starts as soon as a place is free', ['pause'])
-      : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `With you since ${day(r.due_at_ms!)}` : 'With you', ['done', 'start', 'pause', 'drop'])
+      : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `Yours since ${day(r.due_at_ms!)}` : 'Yours', ['done', 'start', 'pause', 'drop'])
       : when && r.due_at_ms! > now ? say('scheduled', when, rest)
       : left && now - r.updated_at_ms < 86_400_000 ? say('in_progress', `In progress, on the list of “${talk}”`, rest)
       : say('blocked', 'Yours to do, or Theseus\'s?', rest, { asks: true, unsaid: true })

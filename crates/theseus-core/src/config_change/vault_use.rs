@@ -193,8 +193,8 @@ fn given(to: &[String]) -> String {
 
 /// What reads the secret `name` in `cfg`, in words, each with where it sends it when the daemon
 /// knows: every setting set to the name in the serialized settings ([`given_to`]), and each reader
-/// whose field holds a name by default, read from the typed settings, since a section left at its
-/// default is not serialized (the voice's key, which an audition reads even with voice off).
+/// whose field holds a name by default, read from the typed settings (the voice's key, which an audition reads even with
+/// voice off).
 pub(crate) fn readers(cfg: &crate::Config, name: &str) -> Vec<String> {
     let mut out = given_to(cfg, name);
     for (field, words) in default_readers(cfg) {
@@ -219,13 +219,10 @@ fn default_readers(cfg: &crate::Config) -> Vec<(String, String)> {
         (cfg.judge.key_secret.clone(), JUDGE.into()),
         (cfg.voice.key_secret.clone(), VOICE.into()),
         (cfg.mcp_server.key_secret.clone(), MCP_SERVER.into()),
-        (
-            cfg.google.credentials.client.clone(),
-            "Google (its client)".into(),
-        ),
+        (cfg.google.credentials.client.clone(), GOOGLE_CLIENT.into()),
         (
             cfg.google.credentials.refresh_token.clone(),
-            "Google (its refresh token)".into(),
+            GOOGLE_TOKEN.into(),
         ),
     ];
     if !cfg.contribute.joins_the_root() {
@@ -250,11 +247,13 @@ const DISCORD: &str = "the Discord binding (its bot token)";
 const WEB_SEARCH: &str = "the web search (its key)";
 const JUDGE: &str = "the judge (its key)";
 const VOICE: &str = "the voice (its key, which an audition uses even with voice off)";
+const GOOGLE_CLIENT: &str = "Google (its client)";
+const GOOGLE_TOKEN: &str = "Google (its refresh token)";
 const MCP_SERVER: &str = "Theseus's own MCP server (its key)";
 
 /// What reads the secret `name` in `cfg`, in words: every setting whose value is
 /// the name, in the loaded settings (defaults included), outside the `[secrets]`
-/// table itself. A section left at its default may be missing: [`readers`] adds those.
+/// table itself. A section the loader leaves out of what it prints is missing: [`readers`] adds those.
 pub(crate) fn given_to(cfg: &crate::Config, name: &str) -> Vec<String> {
     let Ok(v) = serde_json::to_value(cfg) else {
         return Vec::new();
@@ -357,6 +356,8 @@ fn describe(cfg: &crate::Config, path: &[String]) -> String {
         ["tools", "web", "search_key_secret"] => WEB_SEARCH.into(),
         ["judge", "key_secret"] => JUDGE.into(),
         ["voice", "key_secret"] => VOICE.into(),
+        ["google", "credentials", "client"] => GOOGLE_CLIENT.into(),
+        ["google", "credentials", "refresh_token"] => GOOGLE_TOKEN.into(),
         ["mcp_server", "key_secret"] => MCP_SERVER.into(),
         ["broker", "programs", prog, "env", var] => {
             format!("the program `{prog}` (its variable `{var}`)")

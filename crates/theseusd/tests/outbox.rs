@@ -542,11 +542,12 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back() {
     assert_eq!(first["output"], "Done.", "{first}");
     // Quiet notices and "should have asked" (2b, DD3) ride on the live tool
     // message: its notified line, and one menu.
-    let tools = r.wait("the tool message", || {
+    // The turn's end does not wait for the message's last edit, which brings the menu.
+    let tools = r.wait("the tool message with its menu", || {
         r.fake
             .messages(DM)
             .into_iter()
-            .find(|m| m.content.contains("`proc.run` sh -c"))
+            .find(|m| m.content.contains("`proc.run` sh -c") && m.components > 0)
     });
     assert!(tools.content.contains("🔔 notified"), "{}", tools.content);
     assert_eq!(tools.components, 1, "the \"Should have asked…\" menu");

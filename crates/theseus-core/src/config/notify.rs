@@ -59,10 +59,6 @@ impl Default for NotifyConfig {
 }
 
 impl NotifyConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn validate(&self) -> Result<()> {
         if self.escalate_after_secs == 0 || self.escalate_with_screen_secs == 0 {
             bail!("notify.escalate_after_secs and escalate_with_screen_secs must be at least 1");

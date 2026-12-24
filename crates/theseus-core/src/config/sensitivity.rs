@@ -131,6 +131,9 @@ pub const ORDINARY_KEYS: &[&str] = &[
     // The least probability at which a tool Jev picked for a message loads (issue 137): a share, no folder, secret
     // or spend.
     "tools.defer.pick_floor",
+    // The names of the files `theseus persona import` carries from an agent's own workspace: names in that folder, no path
+    // (`PersonaSettings::validate`).
+    "persona_import.import_files",
 ];
 
 /// Why a key that holds an address is sensitive (`key_reason`).

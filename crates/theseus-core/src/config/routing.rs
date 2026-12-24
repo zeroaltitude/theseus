@@ -112,10 +112,6 @@ impl Default for RoutingConfig {
 }
 
 impl RoutingConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The checks as the config loads.
     pub fn validate(&self) -> Result<()> {
         if self.max_wait_ms > 5_000 {

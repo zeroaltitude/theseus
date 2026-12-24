@@ -55,6 +55,7 @@ const ENDED_WITHOUT: &[&str] = &[
     "rolled_back",
     "unhealthy",
     "refused",
+    "halted",
     "no_helper",
     "declined",
 ];

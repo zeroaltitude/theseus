@@ -6,7 +6,7 @@
 //! ordinary turn starts through `proc.run`.
 //!
 //! - **What is held.** A command that is, by its argv, a cargo build, check,
-//!   clippy, test, nextest, bench or doc run, or a repository's gate script
+//!   clippy, test, nextest, bench or doc run, or one of a repository's scripts that build
 //!   ([`is_build`]); a shell's script counts when it names one. Nothing else
 //!   waits, and nothing is held on a kernel without PSI.
 //! - **The reading.** Memory pressure, `some avg10` of `/proc/pressure/memory`,
@@ -24,6 +24,8 @@
 //!   exists yet to hand a handle for, so the call waits (the same bounds, the
 //!   same early exits) and then answers with the handle. It is written here,
 //!   not in the tool's description: that text rides in every request.
+//! - **And its turn** (issue 171): what the self loop runs waits for its turn first, before it is held here for memory
+//!   (`crate::rsi::turns`, which keeps the book of every build this tool starts).
 //! - **What it says.** A build that waited and then started carries one line at
 //!   the head of its result, the job's notice (`Launched::note`): how long it
 //!   waited and the pressure that held it. A build that did not wait says
@@ -175,7 +177,7 @@ fn line(waited: Duration, pressure: f64) -> String {
 
 /// How many of a `proc.run` input's jobs are builds: its `argv`, its `command`
 /// line (run as `bash -c`), or each of its `steps`.
-fn builds_in(input: &Value) -> usize {
+pub(super) fn builds_in(input: &Value) -> usize {
     let one = |v: &Value| -> bool {
         if let Some(line) = v.get("command").and_then(Value::as_str) {
             return script_builds(line);
@@ -213,12 +215,24 @@ const CARGO: [&str; 14] = [
     "llvm-cov", "install", "run",
 ];
 
+/// The scripts that compile: this repository's own (a test holds the list to what `scripts/` has), and a precheck's.
+const SCRIPTS: [&str; 8] = [
+    "gate.sh",
+    "precheck.sh",
+    "routine-test.sh",
+    "build.sh",
+    "flake-hunt.sh",
+    "repro.sh",
+    "setup.sh",
+    "smoke.sh",
+];
+
 fn base(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
 /// Words before a command word that do not change what the command is.
-const KEYWORDS: [&str; 4] = ["then", "do", "else", "!"];
+const KEYWORDS: [&str; 8] = ["then", "do", "else", "!", "if", "elif", "while", "until"];
 
 /// Programs that run the command that follows them, with the options of theirs
 /// that take the next word as an operand (so `nice -n 10 cargo build` reads
@@ -306,12 +320,19 @@ fn command_builds(words: &[&str]) -> bool {
         return false;
     };
     match prog {
-        "cargo" => words
-            .iter()
-            .skip(1)
-            .find(|a| !a.starts_with('+'))
-            .is_some_and(|sub| CARGO.contains(sub)),
-        "gate.sh" | "precheck.sh" => true,
+        "cargo" => {
+            // Its own options stand before the subcommand, some with a word of theirs.
+            let mut rest = words.iter().skip(1);
+            while let Some(a) = rest.next() {
+                match *a {
+                    "--color" | "--config" | "-C" | "-Z" => drop(rest.next()),
+                    a if a.starts_with(['+', '-']) => {}
+                    sub => return CARGO.contains(&sub),
+                }
+            }
+            false
+        }
+        p if SCRIPTS.contains(&p) => true,
         "sh" | "bash" | "zsh" | "dash" => shell_builds(&words[1..]),
         _ => false,
     }
@@ -330,8 +351,8 @@ fn shell_builds(args: &[&str]) -> bool {
             }
             Some(_) => i += 1,
             None if a.starts_with("--") => i += 1,
-            // A script file: only a gate script is known to build.
-            None => return matches!(base(a), "gate.sh" | "precheck.sh"),
+            // A script file: only these are known to build.
+            None => return SCRIPTS.contains(&base(a)),
         }
     }
     false
@@ -462,7 +483,13 @@ mod tests {
             v(&["/usr/bin/cargo", "test", "-p", "x"]),
             v(&["cargo", "+nightly", "clippy", "--workspace"]),
             v(&["cargo", "nextest", "run"]),
+            v(&["cargo", "-q", "test"]),
+            v(&["cargo", "--offline", "test", "-p", "x"]),
+            v(&["cargo", "+nightly", "--color", "never", "--locked", "build"]),
+            v(&["sh", "-c", "if cargo test; then echo green; fi"]),
+            v(&["sh", "-c", "until cargo --offline check; do sleep 1; done"]),
             v(&["scripts/gate.sh"]),
+            v(&["scripts/routine-test.sh", "-p", "x"]),
             v(&["bash", "-lc", "cd work && cargo test --lib 2>&1 | tail"]),
             v(&["sh", "-c", "echo hi; cargo check"]),
             v(&["bash", "scripts/gate.sh"]),
@@ -488,6 +515,7 @@ mod tests {
             v(&["ls", "-la"]),
             v(&["cargo", "--version"]),
             v(&["cargo", "fmt"]),
+            v(&["cargo", "-C", "test", "fmt"]),
             v(&["cargo", "metadata"]),
             v(&["git", "log"]),
             v(&["echo", "cargo", "build"]),
@@ -511,6 +539,24 @@ mod tests {
         ] {
             assert!(!is_build(&no), "{no:?}");
         }
+    }
+
+    /// Every script of this repository that runs a cargo build by its own text is known as one.
+    #[test]
+    fn the_repositorys_own_scripts_that_build_are_known() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts");
+        let mut unknown = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let (name, path) = e.map(|e| (e.file_name(), e.path())).unwrap();
+            let name = name.to_string_lossy().into_owned();
+            if name.ends_with(".sh")
+                && script_builds(&std::fs::read_to_string(path).unwrap())
+                && !SCRIPTS.contains(&name.as_str())
+            {
+                unknown.push(name);
+            }
+        }
+        assert!(unknown.is_empty(), "add them to SCRIPTS: {unknown:?}");
     }
 
     #[tokio::test]

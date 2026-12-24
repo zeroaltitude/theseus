@@ -27,7 +27,7 @@ pub struct TaskCheckpoints {
     /// Retired (route.v10, theseus-h66v4): a task has no cap on its moves.
     /// Read, warned of (`RoutingConfig::retired`), ignored and never written.
     #[serde(default, skip_serializing)]
-    pub(crate) max_switches: Option<u32>,
+    pub(crate) max_switches: Option<toml::Value>,
 }
 
 fn yes() -> bool {
@@ -83,7 +83,7 @@ mod tests {
         assert_eq!(r.task_checkpoints, TaskCheckpoints::default());
         let c = &r.task_checkpoints;
         assert_eq!((c.enabled, c.failing_streak, c.quiet_loops), (true, 3, 8));
-        assert_eq!((c.min_loops_between, c.max_switches), (4, None));
+        assert_eq!((c.min_loops_between, &c.max_switches), (4, &None));
         assert!(r.validate().is_ok());
     }
 

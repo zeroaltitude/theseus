@@ -50,10 +50,6 @@ impl Default for PersonaSettings {
 }
 
 impl PersonaSettings {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn validate(&self) -> Result<()> {
         if !(1.0..=2.0).contains(&self.own_boost) {
             bail!("persona.own_boost must be between 1.0 (off) and 2.0");

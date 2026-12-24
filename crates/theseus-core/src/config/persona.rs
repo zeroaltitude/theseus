@@ -11,10 +11,6 @@ use crate::context_files::ContextEntry;
 
 pub use theseus_protocol::Initiative;
 
-fn normal(i: &Initiative) -> bool {
-    *i == Initiative::Normal
-}
-
 /// `[personas.<name>]`: a persona's context files, compiled after the system
 /// level's while the persona is in play, and its short fields. Every key is
 /// optional.
@@ -43,7 +39,7 @@ pub struct PersonaConfig {
     /// default) or `chatty`. `notices::policy` reads it through
     /// `Rules::initiative`, and the daemon's own proactive posts through
     /// `Initiative::lets`.
-    #[serde(default, skip_serializing_if = "normal")]
+    #[serde(default)]
     pub initiative: Initiative,
     /// Whether a shared place may be answered by this persona beyond its own
     /// (route.v5's persona question and an explicit address, theseus-c1uz).

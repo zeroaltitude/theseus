@@ -191,7 +191,7 @@ test('on a phone every act is in reach of a thumb', { skip }, () => on('/work?vi
 
 test('whose move it is, and the answers under his hand: one press for his own, a sheet with the sum and the words for Theseus’s', { skip }, () => on('/work?view=inbox&sel=tsk_milk', `${ACTS} [data-answer]`, async (sent) => {
   const line = () => text('[data-col="item"]')
-  assert.match(await line(), /With you/)
+  assert.match(await line(), /Yours/)
   await press(ACTS, 'Have Theseus do it')
   await b.until(`document.querySelector('${ACTS} .pl-start button[type=submit]:not(:disabled)')`)
   assert.match(await text(`${ACTS} .pl-start`), /What Theseus is told[^]*Start, \$\d/)

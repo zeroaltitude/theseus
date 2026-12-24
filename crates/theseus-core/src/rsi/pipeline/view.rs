@@ -79,6 +79,18 @@ impl Core {
             return Ok(out);
         };
         let (room, hold) = self.pipeline_hold(seams, &place, q.building.len(), &q.ready);
+        let (waits, compiles): (Vec<_>, Vec<_>) = self
+            .tools
+            .self_pr
+            .turns
+            .now()
+            .into_iter()
+            .partition(|c| c.waits);
+        let [compiles, waits] = [compiles, waits].map(|l| {
+            let line =
+                |c: &crate::rsi::turns::Compiling| format!("{} ({} min)", c.what, c.secs / 60);
+            l.iter().map(line).collect()
+        });
         out.room = SelfPipelineRoom {
             slots: room.slots as u32,
             building: room.building as u32,
@@ -89,6 +101,8 @@ impl Core {
             cpu_psi: room.cpu,
             cpu_load: room.cpu_load,
             cpu_load_busy: Some(CPU_LOAD_BUSY),
+            compiles,
+            waits,
             hold: hold.as_ref().map(|h| h.0.clone()),
             why: hold.map(|h| h.1),
         };

@@ -72,10 +72,6 @@ impl Default for RoutinesConfig {
 }
 
 impl RoutinesConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn validate(&self) -> Result<()> {
         if !(crate::routine::usd_ok(self.default_run_usd)
             && crate::routine::usd_ok(self.default_month_usd))

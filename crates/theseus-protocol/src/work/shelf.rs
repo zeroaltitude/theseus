@@ -64,7 +64,7 @@ impl Shelf {
         match self {
             Shelf::NeedsYou => "Needs you",
             Shelf::InFlight => "Working",
-            Shelf::Open => "With you",
+            Shelf::Open => "Yours",
             Shelf::Scheduled => "Scheduled",
             Shelf::Paused => "Blocked or paused",
             Shelf::Conversation => "Conversations",
@@ -83,7 +83,7 @@ impl Shelf {
         match self {
             Shelf::NeedsYou => "it asks you something, or failed",
             Shelf::InFlight => "it runs, waits on its own work, or is ready to start",
-            Shelf::Open => "yours to do",
+            Shelf::Open => "for you to do",
             Shelf::Scheduled => "it has a time",
             Shelf::Paused => "held, or blocked",
             Shelf::Conversation => "yours, with something in the last days",

@@ -96,7 +96,7 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
         name: "self.root_install",
         fields: &["merge", "step"],
         doc: "A step of installing a joined change into the root-owned program directory (issue 22): \
-              asked, declined, refused, staged, installed by the helper, the unit pointed, restarted, \
+              asked, declined, refused, halted, staged, installed by the helper, the unit pointed, restarted, \
               verified or rolled back, each with what it did and why.",
     },
     SelfRowKind {
@@ -1145,6 +1145,12 @@ pub struct SelfPipelineRoom {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub cpu_load_busy: Option<f64>,
+    /// What of Theseus's own compiles now, and what waits for its turn to, first come first, each with its minutes
+    /// (issue 171).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compiles: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<String>,
     /// `slots`, `disk`, `memory`, `cpu`, `budget`, or none: a start may go.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

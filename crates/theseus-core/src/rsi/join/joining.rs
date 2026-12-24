@@ -113,7 +113,7 @@ impl Run<'_> {
             return Ok(true);
         }
         if root {
-            let (core, place) = (self.core.clone(), self.place.clone());
+            let (core, place) = (self.core.clone(), self.place_to_install());
             let (branch, item) = (self.b.branch.clone(), self.b.item.clone());
             if !core
                 .root_install_after_join(&place, &merge, &branch, &item)
@@ -235,11 +235,20 @@ impl Run<'_> {
         Ok(false)
     }
 
+    /// The place an install builds in: it ends in a restart, and its build may wait long for its turn to compile, so his
+    /// halt reaches it there.
+    pub(super) fn place_to_install(&self) -> tree::Place {
+        let core = self.core.clone();
+        let mut p = self.place.clone();
+        p.stop = Some(tree::Stop::new(move || super::refused(&core)));
+        p
+    }
+
     /// Hand the install to its unit, or, where the service runs a build the loop cannot replace,
     /// tell the owner the change is joined and not installed.
     async fn install(&mut self, merge: String) {
         let (p, i, m) = (
-            self.place.clone(),
+            self.place_to_install(),
             self.seams.installer.clone(),
             merge.clone(),
         );

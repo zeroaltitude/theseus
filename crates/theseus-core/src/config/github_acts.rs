@@ -19,10 +19,6 @@ pub struct GitHubActs {
 }
 
 impl GitHubActs {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// Each repository is `owner/name`, and the stand-in is on this machine.
     pub fn validate(&self) -> Result<()> {
         for r in &self.repos {

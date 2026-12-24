@@ -41,10 +41,6 @@ pub enum CacheTtl {
 }
 
 impl CacheTtl {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The lifetime in seconds.
     pub fn secs(self) -> u64 {
         match self {
@@ -113,7 +109,7 @@ impl super::Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CacheConfig {
-    #[serde(default, skip_serializing_if = "CacheTtl::is_default")]
+    #[serde(default)]
     pub ttl: CacheTtl,
     #[serde(default = "default_keep_warm_min_tokens")]
     pub keep_warm_min_tokens: u64,
@@ -129,12 +125,6 @@ impl Default for CacheConfig {
             ttl: CacheTtl::default(),
             keep_warm_min_tokens: default_keep_warm_min_tokens(),
         }
-    }
-}
-
-impl CacheConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
     }
 }
 

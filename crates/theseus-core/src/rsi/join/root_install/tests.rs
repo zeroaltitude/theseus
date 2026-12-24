@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use theseus_protocol::rsi::SelfMode;
 
+use anyhow::Context as _;
+
 use super::answer::{restart_script, Go};
 use super::*;
 use crate::config::self_improve::SelfInstall;
@@ -536,6 +538,32 @@ async fn no_helper_means_no_install_and_a_plain_notice() {
         "{said}"
     );
     assert!(t.steps().contains(&"no_helper".to_string()));
+}
+
+/// He halts the loop while the install's build waits for its turn: that is what the row and he are told, and it is no
+/// refusal, which would end a fix he agreed to for good.
+#[tokio::test]
+async fn a_halt_that_ends_the_build_is_said_as_one() {
+    let t = rooted(SelfInstall::Auto, None);
+    let core = Arc::downgrade(&t.r.core);
+    t.r.core.tools.root_install.stand_in(Seams {
+        helper: t.helper.clone(),
+        units: t.units.clone(),
+        build: Arc::new(move |p, _, _| {
+            let who = crate::approval::Answerer::from("the CLI");
+            core.upgrade()
+                .context("no core")?
+                .self_halt(&Default::default(), &who)?;
+            let stop = p.stop.as_ref().and_then(crate::rsi::tree::Stop::check);
+            anyhow::bail!(stop.context("the halt does not reach the build")?)
+        }),
+    });
+    t.join().await;
+    assert!(t.steps().contains(&"halted".to_string()), "{:?}", t.steps());
+    assert!(!t.steps().contains(&"refused".to_string()));
+    assert!(t.why_of("halted").contains("is halted"));
+    let said = t.notices().join("\n");
+    assert!(said.contains("was halted before it was built"), "{said}");
 }
 
 /// The second proof is asked: with no app paired no card is made (and no build is spent), and the owner is told how to

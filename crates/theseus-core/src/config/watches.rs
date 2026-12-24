@@ -43,10 +43,6 @@ impl Default for WatchesConfig {
 }
 
 impl WatchesConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The spans in milliseconds: (default, minimum).
     pub fn spans_ms(&self) -> Result<(u64, u64)> {
         let span = |key: &str, s: &str| -> Result<u64> {

@@ -830,6 +830,7 @@ mod own_tree {
     mod own_state_refused;
     mod proc_in_tree;
     mod registries;
+    mod turns;
 
     fn held(edit: impl FnOnce(&mut Config)) -> Rig {
         rig_with(SelfMode::Act, None, |cfg| {

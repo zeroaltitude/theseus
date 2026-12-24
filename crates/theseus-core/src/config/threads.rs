@@ -67,10 +67,6 @@ pub struct ThreadsConfig {
 }
 
 impl ThreadsConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The retired keys this section sets, by the name the config gives them:
     /// what [`crate::Config::parse`] warns of, once.
     pub fn retired(&self) -> Vec<String> {

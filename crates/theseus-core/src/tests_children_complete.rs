@@ -199,6 +199,7 @@ const BARE: &[(&str, &str)] = &[
     ("theseus-core/src/rsi/tests_pr.rs", "test-only"),
     ("theseus-core/src/rsi/tests_stray.rs", "test-only"),
     ("theseus-core/src/rsi/tests_tree.rs", "test-only"),
+    ("theseus-core/src/rsi/tests_turns.rs", "test-only"),
     (
         "theseus-core/src/sudo/tests.rs",
         "test-only: proc.sudo's script (`sudo::CHECK_THEN_RUN`) runs under /bin/sh \

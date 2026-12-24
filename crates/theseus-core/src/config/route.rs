@@ -72,10 +72,6 @@ impl Default for RouteConfig {
 }
 
 impl RouteConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn validate(&self) -> Result<()> {
         if !(0.0..=100.0).contains(&self.replay_day_usd) {
             bail!(

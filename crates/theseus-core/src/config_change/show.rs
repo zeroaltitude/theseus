@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::{diff, edit, history, wall};
+use crate::config::known::{self, Kind, Known};
 use crate::config::sensitivity;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -57,61 +58,17 @@ fn paths_of(input: &Value) -> Result<Vec<Vec<String>>, String> {
     i.paths.iter().map(|p| edit::parse_path(p)).collect()
 }
 
-/// The settings as Theseus holds them: the file's text, loaded and checked as
-/// a start loads it, as a tree with the defaults filled in. A table the loader
-/// leaves out of what it writes when it is all defaults is put back from the
-/// parsed config, so a default is always a value here.
+/// The settings as Theseus holds them: the file's text, loaded and checked as a start loads it, as a tree with the
+/// defaults filled in.
 pub(crate) fn effective(text: &str) -> Result<Value, String> {
     let (cfg, _) = crate::Config::parse(text)
         .map_err(|e| format!("the settings file as it is now does not load: {e:#}"))?;
     let mut v =
         serde_json::to_value(&cfg).map_err(|e| format!("the settings cannot be read: {e}"))?;
-    let tables: Vec<(&str, serde_json::Result<Value>)> = vec![
-        ("context", serde_json::to_value(&cfg.context)),
-        ("broker", serde_json::to_value(&cfg.broker)),
-        ("voice", serde_json::to_value(&cfg.voice)),
-        ("aws", serde_json::to_value(&cfg.aws)),
-        ("google", serde_json::to_value(&cfg.google)),
-        ("memory", serde_json::to_value(&cfg.memory)),
-        ("routing", serde_json::to_value(&cfg.routing)),
-        ("privacy", serde_json::to_value(&cfg.privacy)),
-        (
-            "content_based_security",
-            serde_json::to_value(&cfg.content_based_security),
-        ),
-        ("mcp", serde_json::to_value(&cfg.mcp)),
-        ("mcp_server", serde_json::to_value(&cfg.mcp_server)),
-        ("lsp", serde_json::to_value(&cfg.lsp)),
-        ("sessions", serde_json::to_value(&cfg.sessions)),
-        ("routines", serde_json::to_value(&cfg.routines)),
-        ("route_bench", serde_json::to_value(&cfg.route_bench)),
-        ("persona_import", serde_json::to_value(&cfg.persona_import)),
-        ("project", serde_json::to_value(&cfg.project)),
-        ("projects", serde_json::to_value(&cfg.projects)),
-        ("standing", serde_json::to_value(&cfg.standing)),
-        ("threads", serde_json::to_value(&cfg.threads)),
-        ("initiative", serde_json::to_value(&cfg.initiative)),
-        ("watch_for", serde_json::to_value(&cfg.watch_for)),
-        ("cockpit", serde_json::to_value(&cfg.cockpit)),
-        ("notify", serde_json::to_value(&cfg.notify)),
-        ("cache", serde_json::to_value(&cfg.cache)),
-        ("people", serde_json::to_value(&cfg.people)),
-        ("card", serde_json::to_value(&cfg.card)),
-        ("ontology", serde_json::to_value(&cfg.ontology)),
-        ("import", serde_json::to_value(&cfg.import)),
-        ("self", serde_json::to_value(&cfg.self_improve)),
-        ("self_issues", serde_json::to_value(&cfg.self_issues)),
-        ("contribute", serde_json::to_value(&cfg.contribute)),
-        ("places", serde_json::to_value(&cfg.places)),
-    ];
-    for (k, x) in tables {
-        if let (None, Ok(x)) = (v.get(k), x) {
-            v[k] = x;
-        }
+    // The one table that is left out of what is printed while it is as it came: it cannot stand in a file without its fork.
+    if v.get("contribute").is_none() {
+        v["contribute"] = serde_json::to_value(&cfg.contribute).unwrap_or_default();
     }
-    // `[github.acts] repos` leaves itself out of what the loader writes while it is empty, and an
-    // empty list is the value that says no act is switched on (issue 94): put it back.
-    v["github"]["acts"]["repos"] = serde_json::json!(cfg.github.acts.repos);
     Ok(v)
 }
 
@@ -192,14 +149,11 @@ fn leaves(
 /// One setting's line: its value now, where it comes from, whether a change
 /// is sensitive, and whether it restarts.
 pub(crate) fn line(path: &[String], now: Option<&Value>, file: &Value) -> String {
-    let value = match now {
-        None => format!(
-            "not set (it has no default value), or no setting has this name: ask for the table `{}` to list what it holds",
-            path.first().map_or("", String::as_str)
-        ),
-        Some(v) => match withheld(path, v) {
+    let value = match now.cloned().or_else(|| left_out(path)) {
+        None => "not set, and it has no default value".to_string(),
+        Some(v) => match withheld(path, &v) {
             Some(why) => why.to_string(),
-            None => shown(v),
+            None => shown(&v),
         },
     };
     let from = match history::value_at(file, path) {
@@ -238,73 +192,101 @@ pub(crate) fn line(path: &[String], now: Option<&Value>, file: &Value) -> String
     )
 }
 
-/// Whether `t` is one of the settings' tables.
-fn is_table(t: &str) -> bool {
-    sensitivity::SENSITIVE_TABLES.iter().any(|(x, _)| *x == t)
-        || sensitivity::ORDINARY_TABLES.contains(&t)
-        || sensitivity::ORDINARY_TABLES_MORE.contains(&t)
+/// What a setting is that the loader leaves out of what it prints: a list, a text or a switch with nothing in it. `None`
+/// for one that has no value until it is given one.
+fn left_out(path: &[String]) -> Option<Value> {
+    match known::at(path)? {
+        Known {
+            kind: Kind::Setting { empty },
+            optional: false,
+        } => empty,
+        _ => None,
+    }
 }
 
-/// What a name that is no setting says: the tables there are, so a typo finds
-/// its table.
-fn unknown(path: &[String]) -> String {
-    let tables: Vec<&str> = sensitivity::SENSITIVE_TABLES
-        .iter()
-        .map(|(t, _)| *t)
-        .chain(sensitivity::ORDINARY_TABLES)
-        .chain(sensitivity::ORDINARY_TABLES_MORE)
-        .collect();
-    format!(
-        "- {}: no such setting. The settings are in these tables: {}",
-        edit::dotted(path),
-        tables.join(", ")
-    )
+/// What a name that is no setting says: the nearest ones that are, else the tables there are.
+pub(crate) fn unknown(path: &[String]) -> String {
+    let name = edit::dotted(path);
+    if let Some(why) = known::retired(path) {
+        return format!("- {name}: a setting of an earlier build, which does nothing now: {why}");
+    }
+    if let Some(became) = crate::config::renamed::became(path) {
+        return format!("- {name}: no setting of this build: it {became}");
+    }
+    let near = known::nearest(path);
+    let near = match known::at(&[]).map(|k| k.kind) {
+        Some(Kind::Table(tables)) if near.is_empty() => {
+            format!("The settings are in these tables: {}", tables.join(", "))
+        }
+        _ => format!("The nearest that there are: {}", near.join(", ")),
+    };
+    format!("- {name}: no such setting in this build. {near}")
+}
+
+/// The settings of the table at `path`, each with its value, and the names of those that have none. `now` is every
+/// setting as it stands.
+fn table(now: &Value, path: &[String], room: usize) -> (Vec<(Vec<String>, Value)>, Vec<String>) {
+    let mut found = Vec::new();
+    if let Some(v) = history::value_at(now, path).filter(|v| *v != json!({})) {
+        leaves(&v, &mut path.to_vec(), &mut found, room);
+    }
+    let mut unset = Vec::new();
+    for p in known::under(path) {
+        if history::value_at(now, &p).is_some() {
+            continue;
+        }
+        match left_out(&p) {
+            Some(v) => found.push((p, v)),
+            None => unset.push(edit::dotted(&p)),
+        }
+    }
+    (found, unset)
 }
 
 /// The words for each path named, built from the settings text `base`.
 pub(crate) fn words(base: &str, paths: &[Vec<String>]) -> Result<String, String> {
     let now = effective(base)?;
     let file = history::doc_of(base).ok_or("the settings file does not parse")?;
-    let mut out = String::new();
-    let mut listed = 0usize;
-    let mut stopped = false;
+    let mut out: Vec<String> = Vec::new();
     for p in paths {
-        if listed >= MAX_LISTED {
-            stopped = true;
-            break;
-        }
-        let Some(v) = history::value_at(&now, p) else {
-            // Set in the file but unknown to the loader cannot happen (the file
-            // loads); a name nobody has is said so.
-            let known = p.first().is_some_and(|t| is_table(t));
-            match history::value_at(&file, p).is_some() || known {
-                true => out.push_str(&format!("{}\n", line(p, None, &file))),
-                false => out.push_str(&format!("{}\n", unknown(p))),
+        let v = history::value_at(&now, p).filter(|v| *v != json!({}));
+        let known = known::at(p).map(|k| k.kind);
+        if matches!(known, Some(Kind::Table(_))) || v.as_ref().is_some_and(Value::is_object) {
+            // One more than there is room for says that it stopped.
+            let (found, unset) = table(&now, p, MAX_LISTED + 1);
+            out.extend(found.iter().map(|(p, v)| line(p, Some(v), &file)));
+            if found.is_empty() && unset.is_empty() {
+                out.push(format!(
+                    "- {}: this build has no setting in it",
+                    edit::dotted(p)
+                ));
             }
-            listed += 1;
+            if !unset.is_empty() {
+                let unset = unset.join(", ");
+                out.push(format!("- not set, and with no default value: {unset}"));
+            }
             continue;
-        };
-        let mut found = Vec::new();
-        let mut at = p.clone();
-        let room = MAX_LISTED.saturating_sub(listed).max(1);
-        stopped |= match v.is_object() {
-            true => leaves(&v, &mut at, &mut found, room),
-            false => {
-                found.push((p.clone(), v.clone()));
-                false
-            }
-        };
-        for (lp, lv) in found {
-            out.push_str(&format!("{}\n", line(&lp, Some(&lv), &file)));
-            listed += 1;
         }
+        out.push(match (known, &v) {
+            (Some(Kind::Names), None) => format!(
+                "- {0}: nothing is set under it. Each entry has a name the owner chooses: {0}.<name>",
+                edit::dotted(p)
+            ),
+            // A name in none of the types is a value inside one of the owner's own.
+            (Some(Kind::Setting { .. }), _) | (_, Some(_)) => {
+                let does = known::says(p).map_or(String::new(), |d| format!(" · what it does: {d}"));
+                format!("{}{does}", line(p, v.as_ref(), &file))
+            }
+            _ => unknown(p),
+        });
     }
-    if stopped {
-        out.push_str(&format!(
-            "(stopped at {MAX_LISTED} settings: name fewer, or a narrower table)\n"
+    if out.len() > MAX_LISTED {
+        out.truncate(MAX_LISTED);
+        out.push(format!(
+            "(stopped at {MAX_LISTED} settings: name fewer, or a narrower table)"
         ));
     }
-    Ok(out)
+    Ok(out.iter().map(|l| format!("{l}\n")).collect())
 }
 
 /// What a proposal's result says each setting was before it, as the daemon read

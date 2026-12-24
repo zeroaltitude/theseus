@@ -601,6 +601,27 @@ async fn a_build_whose_install_does_not_take_is_said_and_ends() {
     );
 }
 
+/// A build that his halt ended while it waited for its turn (issue 171) is made again each time: it did not fail.
+#[tokio::test]
+async fn a_build_that_a_halt_ended_is_made_again() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::No;
+        c.contribute.propose = Choice::No;
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    for _ in 0..5 {
+        p.pass().await;
+        let c = p.book().changes[0].clone();
+        assert_eq!((c.ended, c.tries), (false, 0), "{c:?}");
+        let built = c.built.expect("handed on");
+        p.r.core
+            .root_row("halted", &built, "halted", "", serde_json::Value::Null);
+    }
+    assert!(!p.told().contains("did not take"), "{}", p.told());
+}
+
 /// How a pull request ends: accepted is told, and the root's own copy takes the change's place; declined asks whether
 /// to go on using it, and a no lets it go.
 #[tokio::test]

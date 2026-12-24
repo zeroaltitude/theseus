@@ -41,6 +41,8 @@ fn leaves(text: &str) -> Result<BTreeMap<Vec<String>, Value>, String> {
         .map_err(|e| format!("the settings could not be read back: {e}"))?;
     let mut out = BTreeMap::new();
     flatten(&v, &mut Vec::new(), &mut out);
+    // A section with nothing in it says nothing: an undo leaves the bare header of one its change had made.
+    out.retain(|p, v| v.as_object().is_none() || !crate::config::known::section(p));
     Ok(out)
 }
 
@@ -125,6 +127,14 @@ pub fn too_long(s: &Setting) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A section's bare header is no setting; a profile with nothing in it is one, since its name is.
+    #[test]
+    fn a_section_with_nothing_in_it_is_no_difference() {
+        assert_eq!(between("", "[tasks]\n").unwrap(), []);
+        let d = between("", "[profiles.mine]\n").unwrap();
+        assert_eq!(d.len(), 1, "{d:?}");
+    }
 
     #[test]
     fn the_settings_that_differ_are_the_ones_that_changed() {

@@ -34,9 +34,14 @@ impl Core {
     /// commit.
     pub fn self_after_serving(self: &Arc<Self>) {
         let c = self.clone();
+        // The builds that run on from before this start hold their turns (issue 171).
+        if let Some(spool) = &self.tools.spool {
+            self.tools.self_pr.turns.adopt(spool);
+        }
         // Whether an install of this loop still runs, found in the background: "not known" until it is.
         self.discover_installing_after_serving();
         tokio::task::spawn_blocking(move || {
+            c.tools.self_pr.turns.find();
             let _ = c.close_dead_trees();
             // And the clone looks for the running build's commit, once (issue 41; `join::contains`).
             c.fetch_running_at_start();

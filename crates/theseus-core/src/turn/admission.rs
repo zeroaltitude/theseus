@@ -175,6 +175,8 @@ struct Bound {
     lent: Arc<AtomicBool>,
     class: Class,
     since: Instant,
+    /// Held by the one of the turn's calls that takes the slot again: two that end together take it once.
+    taking: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Where a turn reached the queue: its class and its ticket.
@@ -381,6 +383,7 @@ impl Slot {
                 lent: self.lent.clone(),
                 class: self.class,
                 since: Instant::now(),
+                taking: Arc::default(),
             },
         );
         self.bound = Some(execution_id.to_string());
@@ -726,10 +729,17 @@ impl Admission {
     /// turn has aged past its class. Never fails, since the turn is under
     /// way. Nothing lent, and it returns at once.
     pub async fn retake(self: &Arc<Self>, execution_id: &str) {
-        let Some(Bound { lent, class, .. }) = self.bound.lock().unwrap().get(execution_id).cloned()
+        let bound = self.bound.lock().unwrap().get(execution_id).cloned();
+        let Some(Bound {
+            lent,
+            class,
+            taking,
+            ..
+        }) = bound
         else {
             return;
         };
+        let _one = taking.lock().await;
         if !lent.load(Ordering::SeqCst) {
             return;
         }

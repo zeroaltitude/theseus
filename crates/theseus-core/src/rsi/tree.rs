@@ -1064,6 +1064,10 @@ async fn gate_with(p: &Place, tree: &Tree, benches: bool, keel: &KeelRange) -> R
             "the daemon's stop ended the gate's run".to_string(),
         ));
     }
+    // Nor is one that the owner's stop reached while it waited for its turn to compile (issue 171).
+    if let (Err(_), Some(why)) = (&status, p.stop.as_ref().and_then(Stop::check)) {
+        return Ok(Gated::Stopped(why));
+    }
     let status = status?;
     let text = std::fs::read_to_string(&log).unwrap_or_default();
     let verdict = if status == Some(0) {
@@ -1228,6 +1232,11 @@ fn wait_notice(slug: &str, waited: Duration, rule_log: &str) -> String {
         Some(r) => format!("main's may-build rule says: {r}"),
         None => "main's may-build rule gave no reason".to_string(),
     };
+    waits_note(slug, waited, &said)
+}
+
+/// The inform notice that a run of the loop's waits for the machine: the item, how long, and what it waits for.
+pub(super) fn waits_note(slug: &str, waited: Duration, said: &str) -> String {
     let text = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!("Theseus's change {} waits for the machine to be free", crate::owner_note::change_called(slug)),
@@ -1237,7 +1246,7 @@ fn wait_notice(slug: &str, waited: Duration, rule_log: &str) -> String {
         ),
         "",
     );
-    crate::owner_note::detailed(&text, &[&said, &format!("branch {slug}")])
+    crate::owner_note::detailed(&text, &[said, &format!("branch {slug}")])
 }
 
 #[cfg(test)]

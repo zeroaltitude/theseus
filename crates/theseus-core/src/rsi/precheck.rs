@@ -456,9 +456,9 @@ pub fn cleared(branch: &str) {
 pub(crate) async fn before_gate(
     rt: &crate::toolrun::ToolRuntime,
     tc: &crate::toolrun::TurnCtx<'_>,
-    item: &str,
-    branch: &str,
+    (item, branch): (&str, &str),
     tree: &Path,
+    place: &super::tree::Place,
 ) -> Option<String> {
     let t0 = Instant::now();
     let record = |phase: Option<&str>, outcome: &str, class: Option<&str>, why: &str| {
@@ -488,7 +488,19 @@ pub(crate) async fn before_gate(
     };
     let class = class_of(&steps);
     let class = Some(class.as_str());
-    match run_steps(tree, steps).await {
+    // It compiles the workspace, so it waits for its turn (issue 171), which is none of `WITHIN`.
+    let what = format!("the check before the gate of {branch}");
+    let turn = rt.self_pr.turns.line_up(&what, Some(tc.session_id));
+    let stopping = || match theseus_kernel::own_runs::stopping() {
+        true => Some("the daemon stops".to_string()),
+        false => place.stop.as_ref().and_then(super::tree::Stop::check),
+    };
+    let checked = match turn.wait(stopping).await {
+        Ok(_) => run_steps(tree, steps).await,
+        Err(why) => Checked::Skipped(why),
+    };
+    drop(turn);
+    match checked {
         Checked::Back(f) => {
             sent_back(branch);
             record(Some(f.phase), "back", class, &f.text);

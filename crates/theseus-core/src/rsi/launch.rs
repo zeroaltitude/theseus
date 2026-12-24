@@ -31,7 +31,8 @@ use theseus_kernel::machine_run;
 use theseus_kernel::probe_run::Logged;
 
 use super::deps::Packages;
-use super::tree::{phase_note, Place, Tree};
+use super::tree::{phase_note, waits_note, Place, Stop, Tree, MAY_BUILD_WAIT};
+use super::turns::Turns;
 use super::watch::{self, Watch};
 use crate::sandbox::self_build_env;
 
@@ -52,6 +53,10 @@ pub struct Clocked {
 pub struct Launcher {
     /// The daemon's watch over the loop's runs (issue 99); none for a test's launcher.
     watch: Option<Arc<Watch>>,
+    /// Who compiles on this machine (issue 171): a run waits for its turn.
+    turns: Arc<Turns>,
+    /// Its runs stand first in line ([`Self::first`]).
+    first: bool,
 }
 
 impl std::fmt::Debug for Launcher {
@@ -82,6 +87,13 @@ impl Launcher {
     #[must_use]
     pub fn watched(mut self, watch: Arc<Watch>) -> Self {
         self.watch = Some(watch);
+        self
+    }
+
+    /// This launcher, its runs taking their turns in `turns`, with whatever else of Theseus's compiles.
+    #[must_use]
+    pub fn in_turn(mut self, turns: Arc<Turns>) -> Self {
+        self.turns = turns;
         self
     }
 
@@ -131,9 +143,46 @@ impl Launcher {
             .collect()
     }
 
+    /// This launcher for a run that the owner waits for: it is the next to have its turn.
+    #[must_use]
+    pub fn first(mut self) -> Self {
+        self.first = true;
+        self
+    }
+
     /// Run the command on the machine and wait, on the calling thread. Its exit code; a stop at its
-    /// limit or a start that failed is an error.
+    /// limit or a start that failed is an error. Every run here compiles, so it waits for its turn first
+    /// ([`super::turns`]): its limit counts from its start, and only a stop ends the wait.
     pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
+        let turn = self
+            .turns
+            .line_up(&format!("the {} of {}", j.kind, j.tree.branch), None);
+        if self.first {
+            turn.goes_first();
+        }
+        let stopped = || match theseus_kernel::own_runs::stopping() {
+            true => Some("stopped by the daemon's stop".to_string()),
+            false => p.stop.as_ref().and_then(Stop::check),
+        };
+        // Asked before the start too: his stop may have come between two of the loop's steps.
+        if let Some(why) = stopped() {
+            bail!("{why}");
+        }
+        let (t0, mut told) = (std::time::Instant::now(), 0);
+        let waits = |on: &str| {
+            // He is told as he is of a wait for may-build: every half hour.
+            if t0.elapsed() >= MAY_BUILD_WAIT * (told + 1) {
+                told += 1;
+                if let Some(n) = &p.notify {
+                    let on = format!("it waits for its turn to compile, behind {on}");
+                    n.send(waits_note(&j.tree.slug, t0.elapsed(), &on));
+                }
+            }
+            stopped()
+        };
+        if let Some(waited) = turn.wait_blocking(waits).map_err(anyhow::Error::msg)? {
+            tracing::info!(kind = j.kind, branch = %j.tree.branch, %waited, "self: a run had its turn");
+        }
         let watched = self.begin(p, j);
         let r = self.run_blocking_as(p, j, watched.as_ref().map(|(_, r)| r.mark()));
         if let Some((w, run)) = watched {

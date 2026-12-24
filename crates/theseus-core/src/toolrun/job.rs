@@ -23,6 +23,7 @@ use crate::narrative;
 use crate::node::{Node, ResultStatus};
 use crate::policy::Posture;
 use crate::provider::ToolUse;
+use crate::rsi::turns::Turn;
 use crate::sandbox;
 use crate::store::Store;
 use crate::turn::admission::LEND_AFTER;
@@ -129,17 +130,23 @@ fn join_hints(first: Option<String>, typed: Option<String>) -> Option<String> {
 }
 
 /// The build's own line (it waited for memory) heads the broker's.
-pub(super) fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
+fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
     match (held, brokered) {
         (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
         (h, b) => h.or(b),
     }
 }
 
-/// What the memory hold made of a job's start (issue 84).
+/// What a wait for a turn to compile is answered with when a message ends it.
+const A_MESSAGE: &str = "Not started: a message arrived while this waited for its turn to compile. Read the message, and \
+                         start it again when it should go on.";
+
+/// What a job starts with: the line that says it waited, when it did, and a build's place among those that compile.
+pub(super) type Start = (Option<String>, Option<Turn>);
+
+/// What the holds made of a job's start (issues 84 and 171).
 pub(super) enum Held {
-    /// Start it; the line says that it waited, when it did.
-    Go(Option<String>),
+    Go(Start),
     /// Not started, and why: a message waits, or the machine stayed short.
     Refused(String),
     /// A stop or a cancel reached the call first: its action.
@@ -151,6 +158,16 @@ pub(super) struct Launched<'s> {
     pub note: Option<String>,
     pub t0: Instant,
     pub running: Option<sandbox::Running<'s>>,
+}
+
+impl Launched<'_> {
+    /// The job `id` started with `start`: its line is the notice's first, and it holds its place among those that compile.
+    pub(super) fn began_with(&mut self, (waited, turn): Start, id: &str, spool: &Spool) {
+        self.note = join_notes(waited, self.note.take());
+        if let Some(turn) = turn {
+            turn.is_job(self.pid, id, spool);
+        }
+    }
 }
 
 /// The last `MAX_RESULT_READ` bytes of a job's raw output, read by seek
@@ -282,8 +299,8 @@ impl ToolRuntime {
         // leaves the job's completion to it, and wakes it (7.1).
         let waiting = self.job_waits.wait(correlation_id);
         let mut was_interrupted = false;
-        let held_note = match self.hold_for_memory(tc, correlation_id, &spec.argv).await? {
-            Held::Go(note) => note,
+        let start = match self.hold(tc, correlation_id, &spec.argv).await? {
+            Held::Go(start) => start,
             Held::Refused(why) => {
                 return self.settle_job_failure(tc, correlation_id, tool.name(), call, &why);
             }
@@ -293,7 +310,7 @@ impl ToolRuntime {
             Ok(l) => l,
             Err(answered) => return Ok(answered),
         };
-        launched.note = join_notes(held_note, launched.note.take());
+        launched.began_with(start, correlation_id, &spool);
         let Launched { pid, note, t0, .. } = &launched;
         let (pid, t0) = (*pid, *t0);
         let look = Look {
@@ -464,35 +481,74 @@ impl ToolRuntime {
         Ok((done, interrupted))
     }
 
-    /// A build or a test run waits while the machine is short of memory (issue 84,
-    /// `build_hold`) before its launch, and yields to a message waiting for the
-    /// turn or to a stop. The refusal's reason comes back as it is, for the
+    /// What a self session's builds may wait for their turns to compile (issue 171): the call's deadline counts from its
+    /// dispatch, and a wait is no time of its own.
+    pub(super) fn turns_ms(&self, tc: &TurnCtx<'_>, tool: &dyn Tool, input: &Value) -> u64 {
+        let builds = match tool.backend() {
+            theseus_tools::Backend::Job => super::build_hold::builds_in(input) as u64,
+            _ => 0,
+        };
+        match builds > 0 && crate::rsi::own_tree::is_self(self, tc.session_id) {
+            true => builds * crate::rsi::turns::LONGEST.as_millis() as u64,
+            false => 0,
+        }
+    }
+
+    /// Before its launch a build or a test run of the self loop waits for its turn (issue 171, `rsi::turns`), and
+    /// any waits while the machine is short of memory (issue 84, `build_hold`); both yield to a message waiting for
+    /// the turn or to a stop. The refusal's reason comes back as it is, for the
     /// caller to answer with (a batch's later step answers with the steps
     /// before it); the line for a build that waited is the job's notice.
-    pub(super) async fn hold_for_memory(
+    pub(super) async fn hold(
         &self,
         tc: &TurnCtx<'_>,
         correlation_id: &str,
         argv: &[String],
     ) -> Result<Held> {
         let steer = self.job_waits.steers.watch(tc.session_id);
+        let stopped = || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_)));
+        let (mut waited, mut turn) = (None, None);
+        if super::build_hold::is_build(argv) {
+            let what = crate::rsi::turns::called(argv);
+            let turns = &self.self_pr.turns;
+            turn = Some(match crate::rsi::own_tree::is_self(self, tc.session_id) {
+                false => turns.at_once("a build in a conversation"),
+                true => {
+                    let core = self.self_pr.core();
+                    let of = core.and_then(|c| c.runner.self_budget.branch_of(tc.session_id));
+                    let what = of.map_or(what.clone(), |b| format!("{what} of {b}"));
+                    let mine = turns.line_up(&what, Some(tc.session_id));
+                    if mine.start().is_err() {
+                        // Its admission goes to another turn meanwhile, as a wait on a job gives it.
+                        let exec = &tc.guard.execution_id;
+                        self.admission.lend(exec);
+                        let came = mine
+                            .wait(|| (steer.pending() || stopped()).then(|| A_MESSAGE.to_string()))
+                            .await;
+                        self.admission.retake(exec).await;
+                        match (came, Self::told_to_stop(tc.kernel, correlation_id)?) {
+                            (_, Some(a)) => return Ok(Held::Stopped(Box::new(a))),
+                            (Err(why), None) => return Ok(Held::Refused(why)),
+                            (Ok(line), None) => waited = line,
+                        }
+                    }
+                    mine
+                }
+            });
+        }
         let held = self
             .build_hold
-            .hold(
-                argv,
-                || steer.pending(),
-                || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_))),
-            )
+            .hold(argv, || steer.pending(), stopped)
             .await;
         Ok(match held {
-            super::build_hold::Held::Go(note) => Held::Go(note),
+            super::build_hold::Held::Go(note) => Held::Go((join_notes(waited, note), turn)),
             super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
                 Held::Refused(why)
             }
             super::build_hold::Held::Stopped => {
                 match Self::told_to_stop(tc.kernel, correlation_id)? {
                     Some(a) => Held::Stopped(Box::new(a)),
-                    None => Held::Go(None),
+                    None => Held::Go((waited, turn)),
                 }
             }
         })

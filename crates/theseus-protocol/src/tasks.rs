@@ -322,7 +322,6 @@ impl TaskRecord {
                 Some(c) => format!("held by session {}", c.session_short()),
                 None => "in flight".into(),
             },
-            (Shelf::Open, _) => "open".into(),
             (Shelf::Paused, TaskState::Blocked) => "blocked".into(),
             (Shelf::NeedsYou, TaskState::Proposed) => "proposed to you".into(),
             _ => shelf.name().to_lowercase(),

@@ -74,12 +74,6 @@ pub struct PlacesConfig {
     pub public_paths: Vec<String>,
 }
 
-impl PlacesConfig {
-    pub fn is_empty(&self) -> bool {
-        self.owner.is_none() && self.public_paths.is_empty()
-    }
-}
-
 impl crate::config::Config {
     /// `[places]`: the owner's ids as `discord:<user id>`, and the public
     /// trees as paths.
