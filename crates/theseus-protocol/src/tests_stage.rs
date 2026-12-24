@@ -10,15 +10,10 @@ fn every() -> Vec<StageFacts> {
         Some(RunAt::Asks),
         Some(RunAt::Paused(at())),
         Some(RunAt::Works),
-        Some(RunAt::Queued(2)),
+        Some(RunAt::Queued),
         Some(RunAt::Asleep(at())),
     ];
-    let waits = [
-        None,
-        Some(None),
-        Some(Some(Stage::WontDo)),
-        Some(Some(Stage::Failed)),
-    ];
+    let waits = [None, Some(None), Some(Some("failed"))];
     let left = [
         None,
         Some(Left::Needs("the key".into())),
@@ -41,9 +36,9 @@ fn every() -> Vec<StageFacts> {
                                         change_waits: on(0),
                                         run: run.clone(),
                                         held: on(1).then(|| "Harbour notes".into()),
-                                        waits: w.map(|ended| Waits {
+                                        waits: w.map(|dead: Option<&str>| Waits {
                                             title: "Chart".into(),
-                                            ended,
+                                            dead: dead.map(Into::into),
                                         }),
                                         left: l.clone(),
                                         whose,
@@ -144,20 +139,9 @@ fn he_alone_pauses_and_resumes() {
     assert!(!may_step(None, Stage::InProgress, Who::Owner));
 }
 
-/// The words, one for each reason.
+/// A date is waited for, whoever's the task is; then it is somebody's move.
 #[test]
-fn the_lines_say_what_ends_the_wait() {
-    let line = |n| {
-        Why::of(&StageFacts {
-            run: Some(RunAt::Queued(n)),
-            ..Default::default()
-        })
-        .line()
-    };
-    assert_eq!(line(1), "Ready, next in line");
-    assert_eq!(line(2), "Ready, 2nd in line");
-    assert_eq!(line(13), "Ready, 13th in line");
-    assert_eq!(line(23), "Ready, 23rd in line");
+fn a_date_that_comes_moves_the_task_on() {
     // Of a date: Theseus's and his wait for it, and what nobody said is asked about when it has come.
     let due = |whose, past| StageFacts {
         whose,
@@ -187,13 +171,13 @@ fn rows() -> Vec<Why> {
         Why::RunWorks,
         Why::Held("Harbour notes".into()),
         Why::OwnList("Harbour notes".into()),
-        Why::Queued(2),
+        Why::Queued,
         Why::Starting,
         Why::RunAsks,
         Why::ChangeWaits,
         Why::Marked,
         Why::WaitsFor(chart.clone()),
-        Why::DeadWait(chart, Stage::WontDo),
+        Why::DeadWait(chart, DROP.past.into()),
         Why::Needs("the key to the boathouse".into()),
         Why::Stopped,
         Why::Back,

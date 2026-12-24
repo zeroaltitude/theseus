@@ -22,6 +22,8 @@ use super::server::RpcFailure;
 use super::Core;
 use crate::approval::Answerer;
 use crate::project::acts::{self, Asked, Hand, No, World, Written};
+use crate::project::doing::{self, Doing};
+use crate::project::stage::{Reads, Tree};
 use crate::store::SessionLock;
 use crate::task_graph as graph;
 
@@ -80,38 +82,16 @@ impl Core {
         (hand, who): (&Hand, &Answerer),
     ) -> Result<Ready<'_>, RpcFailure> {
         let home = self.home().map_err(RpcFailure::from)?.session_id;
-        let kc = &self.kernel;
-        let when = |s: &str| crate::project::create::due_of(kc, s, "its date");
-        let alive = |e: &str| {
-            let e = kc.execution(e).ok().flatten();
-            e.is_some_and(|e| !e.state.is_terminal())
-        };
-        let reached = |post: &str| crate::project::asked::reached(kc, post);
-        let w = World {
-            store: &self.store,
-            reached: &reached,
-            now_ms: kc.now_ms(),
-            when: &when,
-            alive: &alive,
-            max_milestones: self.runner.tools.projects.max_milestones,
-            apart: crate::rsi::backlog::container(&self.store),
-            key: match key {
-                // A press asked twice makes one task: its id is the asker's own, and of what he asked, so that another line
-                // sent with it is another task.
-                Some(k) => {
-                    use sha2::{Digest, Sha256};
-                    let what = serde_json::to_string(act).unwrap_or_default();
-                    let whole = Sha256::digest(format!("{k}\n{what}").as_bytes());
-                    format!("act_{}", hex::encode(&whole[..16]))
-                }
-                None => theseus_kernel::new_id("act"),
-            },
-            origin: TaskOrigin {
-                session: home.clone(),
-                principal: "operator".into(),
-                by_model: !hand.his,
-                ..Default::default()
-            },
+        let key = match key {
+            // A press asked twice makes one task: its id is the asker's own, and of what he asked, so that another line
+            // sent with it is another task.
+            Some(k) => {
+                use sha2::{Digest, Sha256};
+                let what = serde_json::to_string(act).unwrap_or_default();
+                let whole = Sha256::digest(format!("{k}\n{what}").as_bytes());
+                format!("act_{}", hex::encode(&whole[..16]))
+            }
+            None => theseus_kernel::new_id("act"),
         };
         let plan = self.store.lock_task(acts::LOCK);
         let mut held: Vec<(String, SessionLock<'_>)> = Vec::new();
@@ -124,7 +104,9 @@ impl Core {
                     self.may_close(p, &graph::all_shown(&self.store, kc)?)?;
                 }
             }
-            let out = acts::write(&w, tasks, std::slice::from_ref(act), hand, asked)?;
+            let out = self.with_world(&home, key.clone(), hand.his, |w| {
+                acts::write(w, tasks, std::slice::from_ref(act), hand, asked)
+            })?;
             // An undo that ends a project it had made is a close too.
             let ends = |t: &&TaskRecord| crate::project::is_project(t) && t.state.is_closed();
             for p in out.changed.iter().map(|(_, t, _)| t).filter(ends) {
@@ -166,6 +148,110 @@ impl Core {
         }
     }
 
+    /// What an act reads beside the records, for `f`.
+    fn with_world<R>(
+        &self,
+        home: &str,
+        key: String,
+        his: bool,
+        f: impl FnOnce(&World<'_>) -> R,
+    ) -> R {
+        let kc = &self.kernel;
+        let when = |s: &str| crate::project::create::due_of(kc, s, "its date");
+        let alive = |e: &str| {
+            let e = kc.execution(e).ok().flatten();
+            e.is_some_and(|e| !e.state.is_terminal())
+        };
+        let reached = |post: &str| crate::project::asked::reached(kc, post);
+        let stage = |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| {
+            Some(self.with_reads(|r| r.why(&Tree::of(all), t, d).stage()))
+        };
+        f(&World {
+            store: &self.store,
+            reached: &reached,
+            stage: &stage,
+            now_ms: kc.now_ms(),
+            when: &when,
+            alive: &alive,
+            max_milestones: self.runner.tools.projects.max_milestones,
+            apart: crate::rsi::backlog::container(&self.store),
+            key,
+            origin: TaskOrigin {
+                session: home.to_string(),
+                principal: "operator".into(),
+                by_model: !his,
+                ..Default::default()
+            },
+        })
+    }
+
+    /// What says how a task stands, for `f` (`project::stage`): the one reading every list, act and the engine ask.
+    pub(crate) fn with_reads<R>(&self, f: impl FnOnce(&Reads<'_>) -> R) -> R {
+        let exec = |id: &str| self.kernel.execution(id).ok().flatten();
+        let held = |session: &str| self.runner.task_paused(session);
+        let name = |session: &str| {
+            let rec = self
+                .store
+                .get_session::<crate::session::SessionRecord>(session);
+            rec.ok().flatten().and_then(|r| r.title).unwrap_or_default()
+        };
+        let doing = |task: &str| doing::get(&self.store, task).ok().flatten();
+        f(&Reads {
+            now_ms: self.kernel.now_ms(),
+            auto: self.cfg.tasks.auto(),
+            exec: &exec,
+            held: &held,
+            name: &name,
+            doing: &doing,
+        })
+    }
+
+    /// What the run in `run` left of `task`, worked in by the engine, unless that was done meanwhile; he is told of an end.
+    pub(crate) fn plan_settle(
+        &self,
+        (task, run): (&str, &str),
+        how: &acts::Settled,
+        spent: u64,
+    ) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let plan = self.store.lock_task(acts::LOCK);
+        let _own = self.store.lock_task(task);
+        let bound = doing::get(&self.store, task)?;
+        if bound.is_none_or(|d| d.at_work() != Some(run)) {
+            return Ok(());
+        }
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        // Its own key, so that what it came to is one line for him however often this is asked.
+        let key = format!("act_{}", crate::task::short(run));
+        let tasks = graph::all(&self.store)?;
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::settle(w, tasks, (task, how, spent), &hand)
+            })
+            .map_err(|n| anyhow::anyhow!("{}", n.words()))?;
+        let rec = self.session_rec(&home);
+        let (records, changes) = out.frame(&rec, &home, &json!({"by": "Theseus", "run": run}))?;
+        self.store.append(&records)?;
+        drop(_own);
+        drop(plan);
+        for (verb, c) in &changes {
+            crate::fact::task_graph::announce(&rec, verb, c);
+        }
+        self.plan_followed_by(&changes);
+        Ok(())
+    }
+
+    /// The reminders of the dated tasks in `changes`, as they are now.
+    fn plan_followed_by(&self, changes: &[(&'static str, crate::fact::task_graph::Change)]) {
+        for (_, c) in changes {
+            self.reminders_follow(&c.task, "Theseus");
+        }
+    }
+
     /// What follows the frame of `r`, once it is written.
     pub(super) fn plan_written(&self, r: Ready<'_>, who: &Answerer) -> Written {
         let Ready {
@@ -187,8 +273,8 @@ impl Core {
         for (verb, c) in &changes {
             crate::fact::task_graph::announce(&rec, verb, c);
         }
-        // A project's change syncs every milestone under it, a milestone's its own; a task's nothing.
-        for (_, t, _) in out.changed.iter().filter(|(_, t, _)| !t.kind.is_item()) {
+        // A project's change syncs every milestone under it; a milestone's and a task's its own.
+        for (_, t, _) in &out.changed {
             out.reminders += self.reminders_follow(t, &who.label);
         }
         out
@@ -196,6 +282,11 @@ impl Core {
 
     /// The reminders of `t`, a project or a milestone, as its act left it; how many were cancelled. Then they are owed no more.
     fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
+        // Most plain tasks have no date and never had one.
+        let owes = |all: std::collections::BTreeMap<String, u64>| all.contains_key(&t.id);
+        if t.kind.is_item() && !crate::project::kept::owed(&self.store).is_ok_and(owes) {
+            return 0;
+        }
         let Some(done) = self.sync_reminders_counted(t, by) else {
             return 0;
         };
@@ -221,7 +312,9 @@ impl Core {
         self: &std::sync::Arc<Self>,
         changes: &[(&'static str, crate::fact::task_graph::Change)],
     ) {
-        for (_, c) in changes.iter().filter(|(_, c)| !c.task.kind.is_item()) {
+        // What this turn made Theseus's to do begins with the next tick.
+        self.tools.drive.poke();
+        for (_, c) in changes {
             self.reminders_follow(&c.task, "Theseus");
             let Some(id) = (c.task.review.clone())
                 .filter(|_| crate::project::is_project(&c.task) && c.task.state.is_closed())
@@ -262,6 +355,8 @@ impl Core {
                 tracing::warn!(error = %e.message, "a closed project's review was not stopped");
             }
         }
+        // What the engine had not done yet: it looks at the first tick.
+        self.tools.drive.poke();
     }
 
     /// `may_close`, for a tool's close of `p`; nothing to say of what is no project.
@@ -297,8 +392,12 @@ impl Core {
         who: impl Into<Answerer>,
     ) -> Result<PlanActResult, RpcFailure> {
         let who = who.into();
-        if let (PlanAct::Close { id, .. }, true) = (&p.act, p.look) {
-            return self.close_looked(id);
+        match (&p.act, p.look) {
+            (PlanAct::Close { id, .. }, true) => return self.close_looked(id),
+            (PlanAct::Start { ids, say, .. }, true) => {
+                return self.start_looked(ids, say.as_deref())
+            }
+            _ => {}
         }
         let hand = self.plan_hand(&who, method::PROJECT_ACT, "a change of what is planned")?;
         if matches!(p.act, PlanAct::Seen { .. }) && !hand.his {
@@ -320,6 +419,9 @@ impl Core {
         }
         let out = self.plan_act(p, (&hand, &who))?;
         let mut said = out.said;
+        self.runs_agree(&p.act, &out.changed, &who);
+        // What this made Theseus's to do begins now, and is in the answer.
+        self.drive();
         // Of a project that ended by it, closed or taken back.
         for (_, t, _) in (out.changed.iter()).filter(|(_, t, _)| crate::project::is_project(t)) {
             if !t.state.is_closed() {
@@ -343,6 +445,45 @@ impl Core {
                 .collect(),
             undo: out.undo,
             ends: out.ends,
+            brief: None,
+        })
+    }
+
+    /// The runs of the tasks he paused are held, and go on with them.
+    fn runs_agree(
+        &self,
+        act: &PlanAct,
+        changed: &[(&'static str, TaskRecord, Option<u64>)],
+        who: &Answerer,
+    ) {
+        let on = match act {
+            PlanAct::Pause { .. } => true,
+            PlanAct::Resume { .. } => false,
+            _ => return,
+        };
+        for (_, t, _) in changed {
+            let kept = doing::get(&self.store, &t.id).ok().flatten();
+            let Some(run) = kept.as_ref().and_then(Doing::at_work) else {
+                continue;
+            };
+            // One that ended meanwhile has nothing to hold; the engine sees to one that could not be reached.
+            if let Err(e) = self.run_held(run, on, &who.label) {
+                tracing::info!(error = %format!("{e:#}"), run, "the run of a task he paused or resumed was not reached");
+            }
+        }
+    }
+
+    /// What "Have Theseus do it" would tell the run of the first of `ids`: a read.
+    fn start_looked(&self, ids: &[String], say: Option<&str>) -> Result<PlanActResult, RpcFailure> {
+        let tasks = graph::all(&self.store)?;
+        let name = ids.first().map(String::as_str).unwrap_or_default();
+        let t = graph::resolve(&tasks, name).map_err(No::Words)?;
+        let mut d = doing::get(&self.store, &t.id)?.unwrap_or_default();
+        d.say = say.map(str::to_string).filter(|s| !s.trim().is_empty());
+        Ok(PlanActResult {
+            brief: Some(crate::project::drive::brief(t, &d, self.kernel.now_ms())),
+            changed: vec![t.clone()],
+            ..Default::default()
         })
     }
 

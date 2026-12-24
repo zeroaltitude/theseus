@@ -66,6 +66,7 @@ impl Core {
             due: None,
             milestone: false,
             waits_for: vec![],
+            owner: None,
         };
         let out = self.plan_act(&PlanActParams::of(act), (&hand, &who))?;
         self.items_result(&to, out.changed.into_iter().next().map(|(_, t, _)| t))

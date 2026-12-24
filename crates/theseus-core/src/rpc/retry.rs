@@ -318,6 +318,18 @@ impl Copy {
             return Ok(());
         };
         let tasks = crate::task_graph::all(&core.store)?;
+        // A run of a task that is Theseus's is tried again by that task, out of its one budget, and never beside it.
+        let of = g
+            .parent
+            .as_deref()
+            .and_then(|p| tasks.iter().find(|t| t.id == p));
+        if let Some(t) = of.filter(|t| t.owner == theseus_protocol::stage::THESEUS) {
+            anyhow::bail!(
+                "it was a run of the task \u{201c}{}\u{201d}: have Theseus do that again (`theseus project task do {}`)",
+                t.title,
+                t.short()
+            );
+        }
         let stands = |id: &String| {
             let t = tasks.iter().find(|t| &t.id == id);
             t.is_some_and(|t| crate::project::planned::takes_a_run(t).is_ok())

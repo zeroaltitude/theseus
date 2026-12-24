@@ -1397,6 +1397,7 @@ impl TurnRunner {
             Err(e) => (Err(e), false),
         };
         drop(lock);
+        self.tools.drive.poke();
         let closed = closing.end();
         // A cancel that landed while the turn ran left the calls it was making
         // unanswered, and wrote nothing into this turn's transcript: this turn

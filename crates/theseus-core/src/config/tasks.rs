@@ -15,6 +15,20 @@ use serde::{Deserialize, Serialize};
 pub struct TasksConfig {
     #[serde(default = "default_pursue")]
     pub pursue: bool,
+    /// Whether a task that is Theseus's to do starts by itself (issue 167).
+    #[serde(default)]
+    pub start: Start,
+}
+
+/// When a task that is Theseus's starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Start {
+    /// As soon as the owner's word for it is there and nothing holds it.
+    Auto,
+    /// When he presses "Have Theseus do it", each time.
+    #[default]
+    Ask,
 }
 
 fn default_pursue() -> bool {
@@ -25,11 +39,16 @@ impl Default for TasksConfig {
     fn default() -> Self {
         Self {
             pursue: default_pursue(),
+            start: Start::default(),
         }
     }
 }
 
 impl TasksConfig {
+    pub fn auto(&self) -> bool {
+        self.start == Start::Auto
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }

@@ -9,6 +9,9 @@
 //!   while the milestone is still open: `⚑ overdue: …`, one Interrupt with no
 //!   sound (`notices::Why::Overdue`), once: a one-shot wake.
 //!
+//! A plain task with a date holds one: `⚑ Buy milk`, at the date, while it is open and not Theseus's (whose date is when it
+//! starts, `drive.rs`) and he does not hold it (issue 167).
+//!
 //! `sync` makes the wakes match the records: a date that moved moves them (a
 //! changed title or ordinal rewrites them), a closed milestone, or one whose
 //! project closed, cancels them, and a date already past sets none (it fired,
@@ -21,7 +24,8 @@
 use anyhow::Result;
 use theseus_kernel::{wake_id, Kernel, NewWake, Purpose, WakeRun};
 use theseus_protocol::notices::{MILESTONE_MARK, OVERDUE_MARK};
-use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::stage::ToDo;
+use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::progress::milestones;
 use super::project_of;
@@ -53,9 +57,21 @@ fn tail(id: &str) -> &str {
     id.split_once('_').map_or(id, |(_, t)| t)
 }
 
-/// Whether a notice is a milestone's.
+/// Whether a notice is of the plan: a milestone's, or a dated task's.
 pub fn is_milestones(w: &theseus_kernel::PendingWake) -> bool {
     w.note.starts_with(MILESTONE_MARK) || w.note.starts_with(OVERDUE_MARK)
+}
+
+/// What a dated task's reminder says; none where it has none: it ended, he holds it, or its date is when Theseus starts.
+fn task_note(t: &TaskRecord) -> Option<String> {
+    let his = ToDo::of(&t.owner) != ToDo::Theseus;
+    let open = !t.state.is_closed() && t.state != TaskState::Suspended;
+    let text = format!("{MILESTONE_MARK} {}", t.title);
+    (his && open && t.kind == TaskKind::Item).then(|| {
+        crate::scrub::safe::head(&text, MAX_NOTE_CHARS)
+            .0
+            .to_string()
+    })
 }
 
 /// What a due notice says at `now`, or none when it is not so any more: a milestone's says it of a milestone and a project
@@ -73,6 +89,9 @@ pub fn says(
     }
     let tasks = crate::task_graph::all(store)?;
     let of = |t: &&TaskRecord| due_id(&t.id) == w.id || overdue_id(&t.id) == w.id;
+    if let Some(t) = tasks.iter().filter(|t| t.kind == TaskKind::Item).find(of) {
+        return Ok(t.due_at_ms.and_then(|_| task_note(t)));
+    }
     let Some(m) = (tasks.iter())
         .filter(|t| t.kind == TaskKind::Milestone)
         .find(of)
@@ -168,6 +187,33 @@ pub fn sync_milestone(
     Ok(done)
 }
 
+/// Make a plain task's wake match its record. A date that came while nobody could set the wake (a stop between the act and
+/// this) is told now: it was ahead when the task was last changed, so its reminder has not gone out.
+fn sync_task(kernel: &Kernel, t: &TaskRecord, (place, by): (&Place, &str)) -> Result<Synced> {
+    let (id, now) = (due_id(&t.id), kernel.now_ms());
+    let pending = kernel.pending_wakes()?;
+    let there = pending.iter().find(|(_, w)| w.id == id);
+    let mut done = Synced::default();
+    match (there, t.due_at_ms.zip(task_note(t))) {
+        (Some((e, w)), Some((at, _))) if w.due_at_ms == at && e.id == place.execution_id => {}
+        (Some((e, _)), Some((at, text))) => {
+            kernel.cancel_wake(&e.id, &id, by)?;
+            set(kernel, place, (&id, at.max(now + 1000), &text), by)?;
+            done.moved += 1;
+        }
+        (None, Some((at, text))) if at > now || at >= t.updated_at_ms => {
+            set(kernel, place, (&id, at.max(now + 1000), &text), by)?;
+            done.set += 1;
+        }
+        (Some((e, _)), None) => {
+            kernel.cancel_wake(&e.id, &id, by)?;
+            done.cancelled += 1;
+        }
+        (None, _) => {}
+    }
+    Ok(done)
+}
+
 fn set(
     kernel: &Kernel,
     place: &Place,
@@ -200,11 +246,11 @@ pub fn sync_after(
     (place, by): (&Place, &str),
     overdue_after_ms: u64,
 ) -> Result<Synced> {
-    if changed.kind == TaskKind::Item {
-        return Ok(Synced::default());
-    }
     let tasks = crate::task_graph::all(store)?;
     let fresh = |t: &TaskRecord| tasks.iter().find(|x| x.id == t.id).unwrap_or(t).clone();
+    if changed.kind == TaskKind::Item {
+        return sync_task(kernel, &fresh(changed), (place, by));
+    }
     let mut total = Synced::default();
     let mut add = |s: Synced| {
         total.set += s.set;

@@ -956,8 +956,11 @@ impl Core {
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }
-        let shelves = self.record_shelves(&records, &tasks);
+        let stages = self.record_stages(&records);
+        let shelves = self.record_shelves(&records, &tasks, &stages);
         Ok(theseus_protocol::TaskListResult {
+            stages,
+            start_usd: self.start_usd(),
             tasks,
             records,
             details: Vec::new(),
@@ -968,11 +971,39 @@ impl Core {
         })
     }
 
-    /// Where each planned record is listed, by id (issue 166); `tasks` says where the runs are.
+    /// How each task with no run of its own stands, by id (issue 167): not the self loop's own list, whose steps are its own.
+    pub(super) fn record_stages(
+        &self,
+        records: &[crate::task_graph::TaskRecord],
+    ) -> std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage> {
+        use theseus_protocol::tasks::TaskKind;
+        let tree = crate::project::stage::Tree::of(records);
+        let by = crate::shelves::by_id(records);
+        let own = |t: &crate::task_graph::TaskRecord| {
+            t.kind == TaskKind::Item
+                && t.session.is_none()
+                && !crate::rsi::backlog::filed_by_loop(t)
+                && crate::task_graph::steps::run_of(t, &by).is_none()
+        };
+        self.with_reads(|r| {
+            (records.iter().filter(|t| own(t)))
+                .map(|t| (t.id.clone(), r.view(&tree, t)))
+                .collect()
+        })
+    }
+
+    /// The budget "Have Theseus do it" gives where he says nothing else, in dollars.
+    fn start_usd(&self) -> Option<f64> {
+        let home = self.home().ok()?;
+        Some(theseus_kernel::micros_to_usd(self.start_budget(&home)))
+    }
+
+    /// Where each planned record is listed, by id (issue 166), and how it stands, for the same (`stages`); `tasks` says where the runs are.
     pub(super) fn record_shelves(
         &self,
         records: &[crate::task_graph::TaskRecord],
         tasks: &[theseus_protocol::TaskInfo],
+        stages: &std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage>,
     ) -> std::collections::BTreeMap<String, theseus_protocol::work::shelf::Shelf> {
         use std::collections::HashMap;
         let runs: HashMap<&str, _> = tasks
@@ -993,6 +1024,7 @@ impl Core {
         let all = crate::shelves::Records {
             all: &crate::shelves::by_id(records),
             agents: &agents,
+            stages,
             run: &|session| runs.get(session).copied().flatten(),
         };
         all.every()

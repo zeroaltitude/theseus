@@ -351,6 +351,8 @@ pub struct ToolRuntime {
     pub question_due: std::sync::atomic::AtomicU64,
     /// The task claims that hold, kept in memory for the due pass (39b).
     pub leases: crate::task_graph::lease::Leases,
+    /// When the engine looks at the tasks next (`project/drive.rs`).
+    pub drive: crate::project::drive::Due,
     /// The open watches, in memory (theseus-f2r2b): the `watch` tool adds to
     /// them, the driver's tick checks them. The core shares this board.
     pub watches: Arc<crate::watch::Board>,
@@ -653,6 +655,7 @@ impl ToolRuntime {
             files: Arc::new(crate::file_read::Reader::disabled()),
             question_due: Default::default(),
             leases: crate::task_graph::lease::Leases::new(30 * 60_000),
+            drive: Default::default(),
             watches: Default::default(),
             watches_cfg: Default::default(),
             pursue: true,
@@ -2428,6 +2431,7 @@ pub fn build_runtime(
         files,
         question_due: Default::default(),
         leases: crate::task_graph::lease::Leases::new(cfg.kernel.task_lease_ms()),
+        drive: Default::default(),
         watches: Default::default(),
         watches_cfg: cfg.watch_for.clone(),
         pursue: cfg.tasks.pursue,

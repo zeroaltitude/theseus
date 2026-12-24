@@ -1,0 +1,240 @@
+//! How a task stands, read from what the daemon holds: its record, the runs under it, what it waits for, whose it is, its
+//! date, the clock. The rule and the words are the protocol's (`theseus_protocol::stage::Why::of`); this gathers the facts,
+//! in the one place that every list, every act and the engine ask.
+
+use std::collections::{HashMap, HashSet};
+
+use theseus_kernel::{ExecState, Execution, Wake};
+use theseus_protocol::stage::{RunAt, Stage, StageFacts, TaskStage, ToDo, Waits, Why};
+use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
+
+use super::doing::Doing;
+use super::planned::planned_of;
+use crate::task_graph as graph;
+
+/// After how long untouched a conversation has left a step of its own list.
+const LEFT_MS: u64 = 86_400_000;
+
+/// What is read beside the records.
+pub struct Reads<'a> {
+    pub now_ms: u64,
+    /// `[tasks] start = "auto"`.
+    pub auto: bool,
+    pub exec: &'a dyn Fn(&str) -> Option<Execution>,
+    /// Whether the owner holds the run in this session (`task.pause`).
+    pub held: &'a dyn Fn(&str) -> bool,
+    /// What a conversation is called; empty where it has no name.
+    pub name: &'a dyn Fn(&str) -> String,
+    pub doing: &'a dyn Fn(&str) -> Option<Doing>,
+}
+
+/// The records by id, and the runs right under each.
+pub struct Tree<'a> {
+    by: HashMap<&'a str, &'a TaskRecord>,
+    runs: HashMap<&'a str, Vec<&'a TaskRecord>>,
+    parts: HashMap<&'a str, Vec<&'a TaskRecord>>,
+}
+
+impl<'a> Tree<'a> {
+    pub fn of(all: impl IntoIterator<Item = &'a TaskRecord>) -> Self {
+        let mut t = Tree {
+            by: HashMap::new(),
+            runs: HashMap::new(),
+            parts: HashMap::new(),
+        };
+        for r in all {
+            t.by.insert(&r.id, r);
+            if let Some(p) = r.parent.as_deref() {
+                let at = if r.session.is_some() {
+                    &mut t.runs
+                } else {
+                    &mut t.parts
+                };
+                at.entry(p).or_default().push(r);
+            }
+        }
+        t
+    }
+
+    /// What `id` needs before it can be done: what it waits for, and its open parts.
+    fn needs(&self, id: &str) -> Vec<&'a str> {
+        let deps = self.by.get(id).map(|t| t.deps.as_slice()).unwrap_or(&[]);
+        let open = |t: &&&TaskRecord| !t.state.is_closed();
+        let parts = self.parts.get(id).into_iter().flatten().filter(open);
+        deps.iter()
+            .map(String::as_str)
+            .chain(parts.map(|t| t.id.as_str()))
+            .collect()
+    }
+
+    /// Whether `id` comes round to itself by what it needs.
+    fn circle(&self, id: &str) -> bool {
+        let (mut seen, mut next) = (HashSet::new(), self.needs(id));
+        while let Some(at) = next.pop() {
+            if at == id {
+                return true;
+            }
+            if seen.insert(at) {
+                next.extend(self.needs(at));
+            }
+        }
+        false
+    }
+}
+
+/// `Fri 25 Dec`; with the year where it is another.
+pub fn day(ms: u64, now_ms: u64) -> String {
+    let (l, now) = (crate::wake::local(ms), crate::wake::local(now_ms));
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = MONTHS[(l.month.clamp(1, 12) - 1) as usize];
+    let year = match l.year == now.year {
+        true => String::new(),
+        false => format!(" {}", l.year),
+    };
+    format!("{} {} {month}{year}", l.weekday(), l.day)
+}
+
+/// `Fri 25 Dec, 09:00`.
+pub fn at(ms: u64, now_ms: u64) -> String {
+    format!("{}, {}", day(ms, now_ms), crate::wake::local(ms).hm())
+}
+
+impl Reads<'_> {
+    /// How a run that has not ended stands; none for one that has.
+    pub fn run_at(&self, e: &Execution) -> Option<RunAt> {
+        if e.state.is_terminal() {
+            return None;
+        }
+        if (self.held)(&e.session_id) {
+            return Some(RunAt::Paused(String::new()));
+        }
+        let sleeps = |ms: u64| RunAt::Asleep(at(ms, self.now_ms));
+        Some(match (e.state, &e.wake) {
+            (ExecState::Queued, _) if e.turns == 0 => RunAt::Queued,
+            (ExecState::Queued | ExecState::Running, _) => RunAt::Works,
+            // Nothing says why it waits, or it says that it cannot go on.
+            (ExecState::Blocked, _) | (_, None) => RunAt::Asks,
+            (_, Some(Wake::Confirm { .. } | Wake::Budget { .. })) => RunAt::Asks,
+            (_, Some(Wake::DueAt { at_ms })) => sleeps(*at_ms),
+            (_, Some(Wake::Input)) => match e.wakes.iter().map(|w| w.due_at_ms).min() {
+                Some(ms) => sleeps(ms),
+                None if e.resume_pending || !e.report_wakes.is_empty() => RunAt::Works,
+                None => RunAt::Asks,
+            },
+            (_, Some(Wake::Actions { .. } | Wake::Execution { .. })) => RunAt::Works,
+        })
+    }
+
+    fn exec_of(&self, r: &TaskRecord) -> Option<Execution> {
+        graph::execution_of(r).and_then(|id| (self.exec)(&id))
+    }
+
+    /// How what `t` waits for stands, the first that is not done.
+    fn waits(&self, tree: &Tree<'_>, t: &TaskRecord, theseus: bool) -> Option<Waits> {
+        let dead = |title: &str, how: &str| {
+            Some(Waits {
+                title: title.into(),
+                dead: Some(how.into()),
+            })
+        };
+        let needs = match theseus {
+            true => tree.needs(&t.id),
+            // What is his he may do with parts of it open.
+            false => t.deps.iter().map(String::as_str).collect(),
+        };
+        let mut open = None;
+        for id in &needs {
+            let Some(d) = tree.by.get(id) else {
+                return dead("a task it waited for", "is gone");
+            };
+            // A run that was cancelled keeps an open record: its execution says so.
+            let ended = Stage::ended(d.state).or_else(|| {
+                let e = d.session.is_some().then(|| self.exec_of(d)).flatten()?;
+                match e.state {
+                    ExecState::Complete => Some(Stage::Done),
+                    ExecState::Failed | ExecState::BudgetExhausted => Some(Stage::Failed),
+                    ExecState::Cancelled => Some(Stage::WontDo),
+                    _ => None,
+                }
+            });
+            match ended {
+                Some(Stage::Done) => {}
+                Some(Stage::Failed) => return dead(&d.title, "failed"),
+                Some(_) => return dead(&d.title, theseus_protocol::plan::DROP.past),
+                None => open = open.or(Some(d.title.clone())),
+            }
+        }
+        if open.is_some() && tree.circle(&t.id) {
+            return dead(&open?, "waits for this one too");
+        }
+        open.map(|title| Waits { title, dead: None })
+    }
+
+    /// Why `t` stands as it does; `doing` is what is kept of it, or what an act would keep.
+    pub fn why(&self, tree: &Tree<'_>, t: &TaskRecord, doing: Option<&Doing>) -> Why {
+        let get = |id: &str| tree.by.get(id).copied();
+        let whose = ToDo::of(&t.owner);
+        let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
+        let mut run: Vec<RunAt> = (runs.filter_map(|r| self.exec_of(r)))
+            .filter_map(|e| self.run_at(&e))
+            .collect();
+        run.sort_by_key(|r| match r {
+            RunAt::Asks => 0,
+            RunAt::Paused(_) => 1,
+            RunAt::Works => 2,
+            RunAt::Queued => 3,
+            RunAt::Asleep(_) => 4,
+        });
+        let last = |identity: &str| t.evidence.iter().rev().find(|e| e.identity == identity);
+        let why = match t.state {
+            TaskState::Suspended => last(super::acts::PAUSED).map(|e| day(e.at_ms, self.now_ms)),
+            TaskState::Failed => (t.evidence.iter().rev())
+                .find_map(|e| e.note.clone())
+                .map(|n| crate::scrub::safe::head(n.trim(), 160).0.replace('\n', " ")),
+            _ => None,
+        };
+        // Opened, and the frame of its run is a moment away; or a run that ended and is not worked in yet.
+        let bound = doing.is_some_and(|d| d.at_work().is_some());
+        let theseus = whose == ToDo::Theseus;
+        let first = doing.filter(|_| theseus && !bound).and_then(|d| {
+            d.asks_first(self.now_ms, t.due_at_ms, self.auto, &|ms| {
+                day(ms, self.now_ms)
+            })
+        });
+        let own = !planned_of(t, &get) && t.kind == TaskKind::Item;
+        Why::of(&StageFacts {
+            state: t.state,
+            why: why.unwrap_or_default(),
+            change_waits: t.proposal.is_some(),
+            run: run.into_iter().next(),
+            held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
+            waits: self.waits(tree, t, theseus),
+            left: doing.and_then(|d| d.left.clone()),
+            whose,
+            first: match (theseus, doing) {
+                // A name in the record is nobody's word.
+                (true, None) => Some(super::doing::SHALL_IT.into()),
+                _ => first,
+            },
+            own: own.then(|| {
+                let left = self.now_ms.saturating_sub(t.updated_at_ms) > LEFT_MS;
+                ((self.name)(&t.origin.session), left)
+            }),
+            due: (t.due_at_ms).map(|ms| (at(ms, self.now_ms), ms <= self.now_ms)),
+        })
+    }
+
+    /// As a surface shows it: with the run it is about.
+    pub fn view(&self, tree: &Tree<'_>, t: &TaskRecord) -> TaskStage {
+        let doing = (self.doing)(&t.id);
+        let mut v = self.why(tree, t, doing.as_ref()).view();
+        let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
+        let live = |r: &&&TaskRecord| self.exec_of(r).is_some_and(|e| !e.state.is_terminal());
+        v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
+            .or_else(|| doing.and_then(|d| d.run))
+            .or_else(|| runs.last().and_then(|r| r.session.clone()));
+        v
+    }
+}

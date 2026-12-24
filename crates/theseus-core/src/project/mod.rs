@@ -28,6 +28,8 @@
 pub mod acts;
 pub mod asked;
 pub mod create;
+pub mod doing;
+pub mod drive;
 pub mod info;
 pub mod involved;
 pub mod items;
@@ -37,6 +39,7 @@ pub mod progress;
 pub mod remind;
 pub mod review;
 pub mod slice;
+pub mod stage;
 
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 

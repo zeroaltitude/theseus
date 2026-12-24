@@ -111,6 +111,15 @@ pub const HIS: &str = "owner";
 pub const THESEUS: &str = "theseus";
 
 impl ToDo {
+    /// `owner`, as a call says it: `owner` or `theseus`.
+    pub fn named(s: &str) -> Option<ToDo> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            HIS | "me" => Some(ToDo::His),
+            THESEUS => Some(ToDo::Theseus),
+            _ => None,
+        }
+    }
+
     pub fn of(owner: &str) -> ToDo {
         match owner {
             THESEUS => ToDo::Theseus,
@@ -129,8 +138,8 @@ pub enum RunAt {
     /// He holds it: since when, in words.
     Paused(String),
     Works,
-    /// It has never begun, and is this far from the front: 1 is next.
-    Queued(usize),
+    /// It has never begun: the next free place is its.
+    Queued,
     /// It sleeps until then, in words.
     Asleep(String),
 }
@@ -139,12 +148,13 @@ pub enum RunAt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waits {
     pub title: String,
-    /// How it ended, if it ended and was not done.
-    pub ended: Option<Stage>,
+    /// Why it will never be done, in words: it failed, it won't be done, it is gone, it waits for this one too.
+    pub dead: Option<String>,
 }
 
 /// What Theseus's last run at a task left, where the task has not ended with it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Left {
     /// It named what only the owner can give.
     Needs(String),
@@ -187,7 +197,7 @@ pub enum Why {
     Held(String),
     /// On a conversation's own list, while that is at it.
     OwnList(String),
-    Queued(usize),
+    Queued,
     /// Theseus's, and nothing holds it: its run opens now.
     Starting,
     RunAsks,
@@ -196,7 +206,7 @@ pub enum Why {
     /// An old record is marked as blocked.
     Marked,
     WaitsFor(String),
-    DeadWait(String, Stage),
+    DeadWait(String, String),
     Needs(String),
     Stopped,
     Back,
@@ -240,22 +250,6 @@ impl Mover {
     }
 }
 
-/// A place in a line: `next in line`, `3rd in line`.
-fn nth(n: usize) -> String {
-    match n {
-        0 | 1 => return "next in line".into(),
-        11..=13 => return format!("{n}th in line"),
-        _ => {}
-    }
-    let end = match n % 10 {
-        1 => "st",
-        2 => "nd",
-        3 => "rd",
-        _ => "th",
-    };
-    format!("{n}{end} in line")
-}
-
 fn quoted(t: &str) -> String {
     format!("\u{201c}{t}\u{201d}")
 }
@@ -273,7 +267,7 @@ impl Why {
             Some(RunAt::Asks) => return Why::RunAsks,
             Some(RunAt::Paused(since)) => return Why::Paused(since.clone()),
             Some(RunAt::Works) => return Why::RunWorks,
-            Some(RunAt::Queued(n)) => return Why::Queued(*n),
+            Some(RunAt::Queued) => return Why::Queued,
             Some(RunAt::Asleep(until)) => return Why::Asleep(until.clone()),
             None => {}
         }
@@ -287,8 +281,8 @@ impl Why {
             return Why::Held(by.clone());
         }
         if let Some(w) = &f.waits {
-            return match w.ended {
-                Some(ended) => Why::DeadWait(w.title.clone(), ended),
+            return match &w.dead {
+                Some(how) => Why::DeadWait(w.title.clone(), how.clone()),
                 None => Why::WaitsFor(w.title.clone()),
             };
         }
@@ -322,7 +316,7 @@ impl Why {
             Why::Ended(s, _) => *s,
             Why::Paused(_) => Stage::Paused,
             Why::RunWorks | Why::Held(_) | Why::OwnList(_) => Stage::InProgress,
-            Why::Queued(_) | Why::Starting => Stage::Ready,
+            Why::Queued | Why::Starting => Stage::Ready,
             Why::RunAsks
             | Why::ChangeWaits
             | Why::Marked
@@ -353,7 +347,7 @@ impl Why {
             | Why::AsksFirst(_)
             | Why::Unsaid => Mover::HeIsAsked,
             Why::Paused(_) | Why::DatePassed(_) | Why::His => Mover::He,
-            Why::Queued(_) => Mover::Queue,
+            Why::Queued => Mover::Queue,
             Why::Starting => Mover::Engine,
             Why::RunWorks => Mover::RunEnds,
             Why::WaitsFor(_) => Mover::OtherEnds,
@@ -382,17 +376,13 @@ impl Why {
             Why::Held(by) => format!("{word}, in {}", quoted(by)),
             Why::OwnList(of) if of.is_empty() => format!("{word}, on a conversation's list"),
             Why::OwnList(of) => format!("{word}, on the list of {}", quoted(of)),
-            Why::Queued(n) => format!("{word}, {}", nth(*n)),
+            Why::Queued => format!("{word}, it starts as soon as a place is free"),
             Why::Starting => format!("{word}, it starts now"),
             Why::RunAsks => format!("{word}: it asks you something"),
             Why::ChangeWaits => format!("{word}: a change to it waits for your yes"),
             Why::Marked => format!("{word}: it is marked so, and nobody works on it"),
             Why::WaitsFor(title) => format!("{word} by {}", quoted(title)),
-            Why::DeadWait(title, ended) => {
-                let how = match ended {
-                    Stage::Failed => "failed",
-                    _ => DROP.past,
-                };
+            Why::DeadWait(title, how) => {
                 format!("{word}: {} {how}. Go on without it?", quoted(title))
             }
             Why::Needs(what) => format!("{word}: it needs {what}"),
@@ -412,9 +402,8 @@ impl Why {
             Why::Ended(Stage::Failed, _) => vec![O::Start, O::Mine, O::Drop],
             Why::Ended(..) => vec![],
             Why::Paused(_) => vec![O::Resume, O::Done, O::Drop],
-            Why::RunWorks | Why::RunAsks | Why::Queued(_) | Why::Starting | Why::Asleep(_) => {
-                vec![O::Mine, O::Done, O::Pause, O::Drop]
-            }
+            // Its run is stopped first, where it is shown.
+            Why::RunWorks | Why::RunAsks | Why::Queued | Why::Asleep(_) => vec![O::Pause],
             Why::Back => vec![O::Done, O::Start, O::Mine, O::Pause, O::Drop],
             Why::His | Why::DatePassed(_) => vec![O::Done, O::Start, O::Pause, O::Drop],
             _ => vec![O::Start, O::Mine, O::Done, O::Pause, O::Drop],
@@ -548,7 +537,12 @@ pub const STEPS: &[Step] = &[
         who: THESEUS_ALONE,
     },
     Step {
-        from: &[Stage::Blocked, Stage::WithYou, Stage::Scheduled],
+        from: &[
+            Stage::Blocked,
+            Stage::WithYou,
+            Stage::Scheduled,
+            Stage::InProgress,
+        ],
         to: &[Stage::Ready],
         by: "\u{201c}Have Theseus do it\u{201d}, or his answer",
         who: BOTH,
@@ -636,6 +630,12 @@ pub const STEPS: &[Step] = &[
         to: &[Stage::Ready, Stage::WithYou, Stage::Scheduled, Stage::Blocked],
         by: "it is opened again or tried again, or its end is taken back",
         who: BOTH,
+    },
+    Step {
+        from: ENDS,
+        to: &[Stage::Paused],
+        by: "its end is taken back, and it was paused",
+        who: HIS_ALONE,
     },
 ];
 

@@ -448,13 +448,14 @@ impl TurnRunner {
         if t.tc.task.is_none() {
             return false;
         }
-        let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
-        let Some(p) = read.filter(Pursuit::is_open) else {
-            return false;
-        };
         let spent = (t.tc.kernel.execution(t.tc.execution_id).ok().flatten())
             .map_or(0, |e| e.budget.spent_micros);
-        let over = spent >= p.budget_micros;
+        let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
+        let over = match read.filter(Pursuit::is_open) {
+            Some(p) => spent >= p.budget_micros,
+            // The run of a task that is Theseus's has that task's budget, and what an earlier try left of it.
+            None => crate::project::drive::spent(t.tc.store, t.tc.session_id, spent),
+        };
         if over {
             t.stop_reason = pursuit::BUDGET_STOP.into();
         }

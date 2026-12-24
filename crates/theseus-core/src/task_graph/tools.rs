@@ -81,6 +81,9 @@ pub(crate) struct Patch {
     /// Where it goes: a project, a milestone, a task, or `inbox` (issue 157).
     #[serde(default)]
     pub(crate) parent: Option<String>,
+    /// Said by the run of a task that is Theseus's, of that task: what only the owner can give (issue 167).
+    #[serde(default)]
+    pub(crate) needs: Option<String>,
     /// A task that ended is open again (issue 157).
     #[serde(default)]
     pub(crate) reopen: Option<bool>,
@@ -105,6 +108,7 @@ impl Patch {
             && self.budget_usd.is_none()
             && self.parent.is_none()
             && self.reopen.is_none()
+            && self.needs.is_none()
             && self.layer1().is_none()
     }
 }
@@ -174,6 +178,8 @@ pub(crate) struct SplitIn {
 pub(crate) enum Outcome {
     Done,
     Abandoned,
+    /// Said by the run of a task that is Theseus's, of that task: what done means does not hold (issue 167).
+    Failed,
 }
 
 #[derive(Debug, Deserialize)]
@@ -483,8 +489,9 @@ impl Tool for TaskUpdate {
                     "properties": {
                         "title": {"type": "string"},
                         "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on, replacing the list."},
-                        "owner": {"type": "string", "description": "`agent`, or a person."},
-                        "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`. A milestone's sets its reminder."},
+                        "owner": {"type": "string", "description": "Whose it is to do, by the operator's words: `owner` (theirs) or `theseus` (its own run does it, not you)."},
+                        "needs": {"type": "string", "description": "From the task's own run: what only the operator can give."},
+                        "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`: they are reminded then, or Theseus starts then."},
                         "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},
                         "reopen": {"type": "boolean"},
                         "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: on his own words in this turn that name the figure (cite them in `said`), else his yes at a card."},
@@ -614,7 +621,7 @@ impl Tool for TaskClose {
             "properties": {
                 "id": id_schema(),
                 "version": version_schema(),
-                "outcome": {"type": "string", "enum": ["done", "abandoned"]},
+                "outcome": {"type": "string", "enum": ["done", "abandoned", "failed"], "description": "`failed`: from the task's own run, with why as evidence."},
                 "open": {"type": "string", "enum": ["inbox", "drop"], "description": "A project's open tasks go here."},
                 "evidence": {
                     "type": "array",
@@ -653,6 +660,7 @@ impl Tool for TaskClose {
         let how = match i.outcome {
             Outcome::Done => "done",
             Outcome::Abandoned => "abandoned",
+            Outcome::Failed => "failed",
         };
         Ok(Plan {
             summary: format!(
@@ -986,9 +994,11 @@ fn patched(
         rec.deps = d;
         fields.push("deps");
     }
-    if let Some(o) = patch.owner {
-        rec.owner = o.trim().to_string();
-        fields.push("owner");
+    if patch.owner.is_some() {
+        return Err("whose it is, is said of a task and not of a run or its steps".into());
+    }
+    if patch.needs.is_some() {
+        return Err(asked::ONLY_ITS_RUN.into());
     }
     if let Some(d) = &patch.due {
         if rec.kind == theseus_protocol::tasks::TaskKind::Item {
@@ -1158,6 +1168,7 @@ fn close<'a>(
     rec.state = match i.outcome {
         Outcome::Done => TaskState::Done,
         Outcome::Abandoned => TaskState::Abandoned,
+        Outcome::Failed => return Err(asked::ONLY_ITS_RUN.into()),
     };
     rec.proposal = None;
     // A close ends a claim (39b).
@@ -1193,6 +1204,8 @@ fn close<'a>(
 /// pieces are the record's.
 #[derive(Debug, Default)]
 pub struct Item<'i> {
+    /// Whose it is to do: `owner` or `theseus`.
+    pub owner: Option<&'i str>,
     /// `project` or `milestone` (theseus-n5ui2); an item by default.
     pub kind: theseus_protocol::tasks::TaskKind,
     /// A milestone's or project's date, in `wake.at`'s words.

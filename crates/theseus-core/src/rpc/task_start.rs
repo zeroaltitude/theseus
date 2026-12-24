@@ -108,16 +108,68 @@ impl Core {
         private: bool,
     ) -> Result<TaskStartResult, RpcFailure> {
         let who: Answerer = who.into();
+        let what = format!(
+            "starting a task ({})",
+            title_from(&p.brief, &self.tools.scrubber.cuts())
+        );
+        self.judge_act(&who, Act::Task { what: &what })
+            .map_err(failure)?;
+        self.open_started(p, &who, private, None)
+    }
+
+    /// Open the run of a task that is Theseus's (`project/drive.rs`), whose caller holds the plan's lock and has the owner's
+    /// word: the run hangs under it, reports to Home, takes the marks of the conversations `from` over, and what `kept`
+    /// writes rides in its frame. The error is why it could not start, in words.
+    pub(crate) fn open_under(
+        &self,
+        (title, brief, budget): (&str, &str, theseus_kernel::Micros),
+        home: &crate::wake_home::Home,
+        (task, root): (&str, &crate::task_graph::TaskRecord),
+        from: &[String],
+        kept: &dyn Fn(&str) -> anyhow::Result<NewRecord>,
+    ) -> Result<(), String> {
+        let p = TaskStartParams {
+            brief: brief.to_string(),
+            title: Some(title.to_string()),
+            home: Some(home.session_id.clone()),
+            budget_usd: Some(micros_to_usd(budget)),
+            ..Default::default()
+        };
+        let who = Answerer {
+            label: "Theseus".into(),
+            surface: crate::approval::Surface::Unnamed,
+            discord: None,
+            agent: None,
+        };
+        let project =
+            (root.kind == theseus_protocol::tasks::TaskKind::Project).then(|| root.id.clone());
+        let under = Under {
+            task,
+            project,
+            home_target: home.target.clone(),
+            from,
+            kept,
+        };
+        self.open_started(&p, &who, false, Some(&under))
+            .map(|_| ())
+            .map_err(|e| e.message)
+    }
+
+    fn open_started(
+        &self,
+        p: &TaskStartParams,
+        who: &Answerer,
+        private: bool,
+        under: Option<&Under<'_>>,
+    ) -> Result<TaskStartResult, RpcFailure> {
         // Quotes an outside hand wrote: an agent's, or the start said so (a mail, someone else's message).
         let outside = who.agent.is_some() || p.outside_quotes;
         let cuts = self.tools.scrubber.cuts();
-        let what = format!("starting a task ({})", title_from(&p.brief, &cuts));
-        self.judge_act(&who, Act::Task { what: &what })
-            .map_err(failure)?;
         let brief = checked(p)?;
         let (quotes, now) = (quotes_of(&p.quotes)?, self.kernel.now_ms());
         let start = self.start_of(p, now)?;
         let (home_session, home_exec, parent_rec, home_target) = self.parent_of(p)?;
+        let home_target = home_target.or_else(|| under?.home_target.clone());
         let parent = self
             .kernel
             .execution(&home_exec)?
@@ -140,8 +192,13 @@ impl Core {
             &cuts,
         );
         // The project it is filed under is read, and the run opened, under the lock a project is closed under.
-        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
-        let graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
+        let plan_lock = (under.is_none()).then(|| self.store.lock_task(crate::project::acts::LOCK));
+        let mut graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
+        if let Some(u) = under {
+            graph.parent = Some(u.task.to_string());
+            graph.origin.project.clone_from(&u.project);
+            graph.origin.self_started = true;
+        }
         let created = created_in(&home_session, &graph, &task_session);
         let home_rec = self.rec(Some(&home_session));
         let created_row = crate::fact::task_graph::row_of(&home_rec, "created", &created)?;
@@ -178,7 +235,14 @@ impl Core {
             available: self.kernel.room(&parent),
             expect: p.expect,
             private,
-            started: crate::started::by(&who, false),
+            started: match under {
+                None => crate::started::by(who, false),
+                Some(_) => Some(theseus_protocol::work::card::Started::new(
+                    theseus_protocol::work::card::StartedBy::Theseus,
+                    None,
+                )),
+            },
+            under,
         };
         let opened =
             self.kernel
@@ -345,8 +409,20 @@ impl Core {
     }
 }
 
+/// The task a run of Theseus's is opened under, and what goes with it.
+struct Under<'a> {
+    task: &'a str,
+    project: Option<String>,
+    home_target: Option<String>,
+    /// The conversations its words came from.
+    from: &'a [String],
+    /// What is kept of the task once the run in that session is opened.
+    kept: &'a dyn Fn(&str) -> anyhow::Result<NewRecord>,
+}
+
 /// Everything the open's frame is built from.
 struct Draft<'a> {
+    under: Option<&'a Under<'a>>,
     title: &'a str,
     parent_rec: &'a SessionRecord,
     target: Option<&'a TargetRef>,
@@ -389,6 +465,11 @@ impl Core {
         // (theseus-gyjyo.5), and a mail watch's, whose brief quotes the owner's
         // mail, the label that mail raises.
         rec.data = d.parent_rec.data.as_deref().and_then(|f| f.inherited());
+        for s in d.under.iter().flat_map(|u| u.from) {
+            let of = self.store.get_session::<SessionRecord>(s)?;
+            let marks = of.and_then(|r| r.data).and_then(|f| f.inherited());
+            rec.data = crate::content::ContentFlags::merge(rec.data.take(), marks.as_deref());
+        }
         if d.private {
             let mut f = rec.data.take().unwrap_or_default();
             f.raise(crate::content::deterministic::label(
@@ -443,6 +524,9 @@ impl Core {
             records.push(self.outbox.task_record(&task.session_id, t)?);
         }
         records.push(crate::task_graph::record(d.graph)?);
+        if let Some(u) = d.under {
+            records.push((u.kept)(&task.session_id)?);
+        }
         records.push(d.created_row.clone());
         records.extend(crate::task::expect_record(&task.session_id, d.expect)?);
         if let Some(due) = d.start {

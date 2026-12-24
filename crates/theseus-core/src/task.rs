@@ -132,6 +132,9 @@ struct Input {
     /// The task it goes under, and the tasks it waits on (39a).
     #[serde(default)]
     parent: Option<String>,
+    /// Whose the plan item is to do, by the owner's words (issue 167).
+    #[serde(default)]
+    owner: Option<String>,
     #[serde(default)]
     deps: Vec<String>,
     #[serde(default)]
@@ -390,6 +393,7 @@ impl Tool for TaskCreate {
                 "objective": {"type": "string", "description": "What the task is for, when no `objective` piece says it."},
                 "acceptance": {"type": "array", "items": {"type": "string"}, "description": "How to know it is done, one line each, beside any `acceptance` pieces."},
                 "parent": {"type": "string", "description": "What it goes under (tsk_…), or `inbox`."},
+                "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, whose it is to do: the operator's (what only they can do, or said they will: \"buy milk\"), or Theseus's (its own run starts by itself, on `due` if given: do not do it here too). Not clear: leave it out, and they are asked. A step of your own work now: neither this nor `parent`."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
@@ -603,6 +607,9 @@ pub fn create<'a>(
     on: Option<On<'_>>,
 ) -> Result<crate::task_graph::tools::Done<'a>, String> {
     let i = input_of(input)?;
+    if i.brief.is_some() && i.owner.is_some() {
+        return Err("`owner` is of a task written down, without `brief`".into());
+    }
     let Some(brief) = i.brief.as_deref() else {
         let own = crate::task_self::Own::read(tc, call_id, i.because.as_deref())?;
         // A plan item (39a): a record, and no session.
@@ -618,6 +625,7 @@ pub fn create<'a>(
                 objective: i.objective.as_deref(),
                 acceptance: &i.acceptance,
                 parent: i.parent.as_deref(),
+                owner: i.owner.as_deref(),
                 deps: &i.deps,
                 arrangement: i.arrangement.as_ref(),
                 own: Some(&own),

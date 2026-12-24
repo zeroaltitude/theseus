@@ -68,7 +68,7 @@ pub fn under_a_plan(tasks: &[TaskRecord], run: &TaskRecord) -> bool {
 pub fn unplanned(tasks: Vec<TaskRecord>) -> Vec<TaskRecord> {
     let hidden: std::collections::HashSet<String> = tasks
         .iter()
-        .filter(|t| planned(&tasks, t))
+        .filter(|t| planned(&tasks, t) || under_a_plan(&tasks, t))
         .map(|t| t.id.clone())
         .collect();
     tasks
@@ -111,6 +111,11 @@ pub fn of_a_run(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
 pub fn takes_a_run(parent: &TaskRecord) -> Result<&TaskRecord, String> {
     match parent.state {
         _ if parent.session.is_some() => Ok(parent),
+        _ if parent.owner == theseus_protocol::stage::THESEUS => Err(format!(
+            "task {} is Theseus's to do, and its own run does it: what holds it is said on it, and `task_update` with \
+             `owner` \"theseus\" asks for it again",
+            parent.id
+        )),
         s if s.is_closed() => Err(format!(
             "task {} is {}: nothing starts under it",
             parent.id,

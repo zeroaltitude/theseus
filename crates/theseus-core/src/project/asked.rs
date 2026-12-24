@@ -10,10 +10,13 @@ use serde_json::{json, Value};
 use theseus_protocol::modes::PlanState;
 use theseus_protocol::plan::{PlanAct, PlanPatch, INBOX, INBOX_NAME};
 use theseus_protocol::projects::ProjectEnd;
+use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord};
 
 use super::acts::{self, Asked, Hand, World};
+use super::doing::{Doing, Said};
 use super::planned::{planned, planned_under};
+use super::stage::{Reads, Tree};
 use crate::node::{Body, Origin};
 use crate::places::PlaceClass;
 use crate::task_graph::tools::{self, Done};
@@ -22,6 +25,10 @@ use crate::toolrun::TurnCtx;
 
 /// The post that tells him, by its kind.
 pub const KIND: &str = "plan_told";
+/// What is answered to anyone else who says how such a task stands.
+pub const ONLY_ITS_RUN: &str =
+    "only the run of a task that is Theseus's says that it failed or what it needs: close it `done` or `abandoned`, or \
+     tell the owner";
 /// The most milestones a tool's project is made with, where the settings say no other; its schema says so.
 const MILESTONES: usize = 32;
 /// Who a model's act is by, as the owner reads it.
@@ -48,7 +55,9 @@ pub fn of_edit(
     // One that names nothing is told so by the tool's own code. A task that is put somewhere, or opened again, is planned
     // from then on, whatever it was.
     let places = name == tools::UPDATE
-        && (input.pointer("/patch/parent").is_some() || input.pointer("/patch/reopen").is_some());
+        && ["parent", "reopen", "owner"]
+            .iter()
+            .any(|f| input["patch"].get(f).is_some());
     let Some(t) = graph::resolve(&all, named)
         .ok()
         .filter(|t| planned(&all, t) || (places && t.session.is_none()))
@@ -56,15 +65,24 @@ pub fn of_edit(
         return Ok(None);
     };
     let id = t.id.clone();
+    // Its own run says how it stands, and the engine works that in when the run has ended.
+    let its_run = super::drive::task_of(&all, tc.store, tc.session_id).as_ref() == Some(&id);
+    if its_run {
+        if let Some(said) = verdict(tc, name, input, call)? {
+            let version = input["version"].as_u64().unwrap_or_default();
+            tools::cas(tc, t, version)?;
+            seen.verdict = Some((id, said));
+            return Ok(Some((vec![], seen)));
+        }
+    }
     let (version, acts) = match name {
         tools::UPDATE => {
             let i = tools::update_in(input)?;
-            if i.patch.owner.is_some() {
-                return Err(format!(
-                    "whose task {id} is, is the owner's to say: leave `owner` out"
-                ));
+            if i.patch.needs.is_some() {
+                return Err(ONLY_ITS_RUN.into());
             }
             let mut acts = Vec::new();
+            let whose = i.patch.owner.as_deref().map(whose).transpose()?;
             if i.patch.reopen == Some(true) {
                 acts.push(PlanAct::Reopen {
                     ids: vec![id.clone()],
@@ -84,7 +102,19 @@ pub fn of_edit(
                 waits_for: i.patch.deps,
             };
             if !patch.is_empty() {
+                let id = id.clone();
                 acts.push(PlanAct::Edit { id, patch });
+            }
+            // Last: whoever does it does it as it is by then.
+            let ids = vec![id];
+            match whose {
+                Some(ToDo::Theseus) => acts.push(PlanAct::Start {
+                    ids,
+                    budget_usd: None,
+                    say: None,
+                }),
+                Some(_) => acts.push(PlanAct::Mine { ids }),
+                None => {}
             }
             (i.version, acts)
         }
@@ -98,6 +128,7 @@ pub fn of_edit(
                 due: None,
                 milestone: false,
                 waits_for: vec![],
+                owner: None,
             };
             seen.touches = Some(t.id.clone());
             (i.version, i.into.into_iter().map(add).collect())
@@ -112,6 +143,70 @@ pub fn of_edit(
     Ok(Some((acts, seen)))
 }
 
+fn whose(s: &str) -> Result<ToDo, String> {
+    ToDo::named(s)
+        .ok_or_else(|| format!("`owner` is `owner` or `theseus`, for whose it is to do, not `{s}`"))
+}
+
+/// What the run of a task says of it with this call; none where the call is an edit like any other.
+fn verdict(
+    tc: &TurnCtx<'_>,
+    name: &str,
+    input: &Value,
+    call: &str,
+) -> Result<Option<Said>, String> {
+    match name {
+        tools::UPDATE => {
+            let needs = tools::update_in(input)?.patch.needs;
+            let needs = needs.map(|n| n.trim().to_string());
+            match needs.as_deref() {
+                Some("") => Err("say in `needs` what is missing".into()),
+                n => Ok(n.map(|n| Said::Needs(first_line(n)))),
+            }
+        }
+        tools::CLOSE => {
+            let i = tools::close_in(input)?;
+            let shown = shown(tc, i.evidence, call);
+            let why = || {
+                let said: Vec<&str> = (shown.iter())
+                    .map(|e| e.note.as_deref().unwrap_or(&e.identity))
+                    .collect();
+                match said.is_empty() {
+                    true => "its run says that it does not hold".to_string(),
+                    false => first_line(&said.join("; ")),
+                }
+            };
+            Ok(match i.outcome {
+                tools::Outcome::Done => Some(Said::Done(shown)),
+                tools::Outcome::Failed => Some(Said::Failed(why())),
+                tools::Outcome::Abandoned => None,
+            })
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Enough of it for a line that he reads.
+fn first_line(s: &str) -> String {
+    let line = s.trim().split('\n').next().unwrap_or_default();
+    crate::scrub::safe::head(line, 160).0.to_string()
+}
+
+/// What shows it, each piece as the tool was given it.
+fn shown(tc: &TurnCtx<'_>, evidence: Vec<tools::EvidenceIn>, call: &str) -> Vec<TaskEvidence> {
+    let holder =
+        (tc.store.transcript(tc.session_id).ok()).and_then(|n| crate::task::holder_of(&n, call));
+    (evidence.into_iter())
+        .map(|e| TaskEvidence {
+            node: e.node.or_else(|| holder.clone()),
+            identity: e.identity.trim().to_string(),
+            note: e.note,
+            by: tc.session_id.into(),
+            at_ms: theseus_protocol::now_unix_ms(),
+        })
+        .collect()
+}
+
 /// `task.close` of `t`: the act, at the version it names, and what shows it, each piece as it was given.
 fn closed(
     tc: &TurnCtx<'_>,
@@ -121,17 +216,10 @@ fn closed(
 ) -> Result<(u64, PlanAct, Vec<TaskEvidence>), String> {
     let id = t.id.clone();
     let i = tools::close_in(input)?;
-    let holder =
-        (tc.store.transcript(tc.session_id).ok()).and_then(|n| crate::task::holder_of(&n, call));
-    let evidence = (i.evidence.into_iter())
-        .map(|e| TaskEvidence {
-            node: e.node.or_else(|| holder.clone()),
-            identity: e.identity.trim().to_string(),
-            note: e.note,
-            by: tc.session_id.into(),
-            at_ms: theseus_protocol::now_unix_ms(),
-        })
-        .collect();
+    if i.outcome == tools::Outcome::Failed {
+        return Err(ONLY_ITS_RUN.into());
+    }
+    let evidence = shown(tc, i.evidence, call);
     let done = i.outcome == tools::Outcome::Done;
     let act = match (t.kind, done) {
         (TaskKind::Project, _) => PlanAct::Close {
@@ -170,6 +258,12 @@ pub fn of_create(
         Some(p) => Some(graph::resolve(&all, p)?.id.clone()),
         None => None,
     };
+    // Whose it is to do is said of a task of the plan: with no place of its own it is in the Inbox.
+    let owner = item.owner.map(whose).transpose()?;
+    if owner.is_some() && item.kind != TaskKind::Item {
+        return Err("a task is somebody's to do; a project and a milestone are not".into());
+    }
+    let to = to.or_else(|| owner.is_some().then(|| INBOX.to_string()));
     let here = match item.kind {
         TaskKind::Item => to.as_deref().is_some_and(|p| planned_under(&all, p)),
         _ => true,
@@ -204,6 +298,7 @@ pub fn of_create(
             due,
             milestone: kind == TaskKind::Milestone,
             waits_for: item.deps.to_vec(),
+            owner: item.owner.map(str::to_string),
         },
         (TaskKind::Item, None) => return Ok(None),
     }))
@@ -237,7 +332,7 @@ pub fn of_step<'a>(
 
 /// Whose hand a tool call is: Theseus's, in this turn; and whether the owner's own message began it, in private, so that
 /// he is there to be asked and told. What he says into it later changes nothing of that; another person's word does.
-fn hand(tc: &TurnCtx<'_>) -> Result<Hand, String> {
+fn hand(tc: &TurnCtx<'_>, call: &str) -> Result<Hand, String> {
     if tc.class == PlaceClass::Shared {
         return Err(
             "Refused: what the owner plans is not spoken of or changed where others read.".into(),
@@ -259,7 +354,19 @@ fn hand(tc: &TurnCtx<'_>) -> Result<Hand, String> {
                 && !crate::content::harness_own(opening.origin, opening.author.as_deref()),
         )
     };
+    // A call that waited and runs in a later turn is not of that turn's words; nor is it his wish alone where the turn has
+    // read what others wrote.
+    let nodes = tc.store.session_nodes(tc.session_id).unwrap_or_default();
+    let here = |n: &crate::node::Node| n.turn_id.as_deref() == Some(tc.turn_id);
+    let holder =
+        (tc.store.transcript(tc.session_id).ok()).and_then(|n| crate::task::holder_of(&n, call));
+    let asked_here = nodes
+        .iter()
+        .any(|(_, n)| here(n) && Some(&n.id) == holder.as_ref());
+    let read = (nodes.iter()).any(|(_, n)| here(n) && crate::external::is_outside(n));
     Ok(Hand {
+        engine: false,
+        outside: read || !asked_here,
         by: THESEUS.into(),
         his: false,
         turn: Some((tc.session_id.into(), tc.turn_id.into())),
@@ -289,8 +396,25 @@ pub fn act<'a>(
         e.is_some_and(|e| !e.state.is_terminal())
     };
     let reached = |post: &str| reached(tc.kernel, post);
+    let paused = |session: &str| {
+        let key = format!("{}{session}", crate::rpc::task_pause::KEY);
+        tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
+    };
+    let stage = |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| {
+        let r = Reads {
+            now_ms: theseus_protocol::now_unix_ms(),
+            // Whether it waits for his press is the engine's to say; both are steps there are.
+            auto: true,
+            exec: &|id| tc.kernel.execution(id).ok().flatten(),
+            held: &paused,
+            name: &|_| String::new(),
+            doing: &|_| None,
+        };
+        Some(r.why(&Tree::of(all), t, d).stage())
+    };
     let w = World {
         store: tc.store,
+        stage: &stage,
         reached: &reached,
         now_ms: theseus_protocol::now_unix_ms(),
         when: &when,
@@ -305,9 +429,20 @@ pub fn act<'a>(
             ..Default::default()
         }),
     };
-    let hand = hand(tc)?;
+    let hand = hand(tc, call)?;
     let all = tools::nameable(tc)?;
-    let mut out = acts::write(&w, all, acts, &hand, seen).map_err(|n| n.words().to_string())?;
+    let mut out = match &seen.verdict {
+        Some((task, said)) => {
+            let how = acts::Settled::Said(said.clone());
+            acts::settle(&w, all, (task, &how, 0), &hand)
+        }
+        None => acts::write(&w, all, acts, &hand, seen),
+    }
+    .map_err(|n| n.words().to_string())?;
+    if seen.verdict.is_some() {
+        out.said =
+            "Kept: the task is closed by it once this run has ended. Give your report now.".into();
+    }
     let mut done = Done::default();
     let mut how = "";
     if let Some(told) = out.told() {

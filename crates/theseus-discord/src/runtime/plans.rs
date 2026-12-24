@@ -157,7 +157,7 @@ pub(crate) fn told(body: &Value) -> (String, String, crate::render::Buttons) {
 }
 
 /// A press: the act its button stands for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Press {
     Act(PlanAct),
     /// The menu of `/project inbox`: what was chosen is dropped.

@@ -78,7 +78,7 @@ pub enum OpenGoes {
 
 /// One act. A task or a project is named by its id or the end of it, and a project by its title too.
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum PlanAct {
     /// A project. It never brings a weekly review: nothing here costs anything.

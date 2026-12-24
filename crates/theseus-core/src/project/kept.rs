@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_protocol::plan::{PlanChange, PlanLine};
+use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 use theseus_store::{kinds, NewRecord};
 
@@ -31,6 +32,9 @@ pub(super) struct Side {
     pub(super) parent: Option<String>,
     deps: Vec<String>,
     due_at_ms: Option<u64>,
+    /// Whose it is to do; none in what was kept before a task had that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
     pub(super) title_by: Option<String>,
     pub(super) marks: Marks,
 }
@@ -45,6 +49,7 @@ impl Side {
             parent: t.parent.clone(),
             deps: t.deps.clone(),
             due_at_ms: t.due_at_ms,
+            owner: Some(t.owner.clone()),
             title_by,
             marks,
         }
@@ -66,6 +71,7 @@ impl Side {
         coarse(self.state) == coarse(now.state)
             && Self {
                 state: now.state,
+                owner: self.owner.clone().or_else(|| now.owner.clone()),
                 ..self.clone()
             } == *now
     }
@@ -97,6 +103,18 @@ impl Side {
         set(&mut t.parent, &self.parent, &after.parent);
         set(&mut t.deps, &self.deps, &after.deps);
         set(&mut t.due_at_ms, &self.due_at_ms, &after.due_at_ms);
+        if let (Some(was), Some(after)) = (&self.owner, &after.owner) {
+            set(&mut t.owner, was, after);
+        }
+    }
+
+    /// Whose it is to do, in words (`“A” is …`); none where nobody said.
+    fn whose(&self) -> Option<&'static str> {
+        match ToDo::of(self.owner.as_deref().unwrap_or_default()) {
+            ToDo::Theseus => Some("Theseus's to do"),
+            ToDo::His => Some("yours to do"),
+            ToDo::Unsaid => None,
+        }
     }
 
     /// What became of a task between `self` and `now`, in the words of its own line (`“A” is …`); none for nothing.
@@ -121,6 +139,8 @@ impl Side {
                 // Said last: it is a sentence's own verb.
                 (_, true) if now.state == TaskState::Abandoned => {}
                 (_, true) => out.push(ended(now.state).into()),
+                _ if now.state == TaskState::Suspended => out.push("paused".into()),
+                _ if self.state == TaskState::Suspended => out.push("not paused any more".into()),
                 // Ended and opened again by the same turn: what had been begun is not.
                 _ if now.state == TaskState::InProgress => out.push("begun".into()),
                 _ => out.push("not begun any more".into()),
@@ -137,6 +157,10 @@ impl Side {
                 }
                 None => "without a date now".into(),
             });
+        }
+        if self.owner.is_some() && self.owner != now.owner {
+            let whose = now.whose().unwrap_or("nobody's in particular");
+            out.push(format!("{whose} now"));
         }
         let others: Vec<&str> = [
             ("what it is for", self.objective != now.objective),
@@ -275,6 +299,10 @@ impl Undoing {
                                 None => format!("added {at}"),
                             }
                         }
+                    };
+                    let what = match e.after.whose() {
+                        Some(whose) if e.kind.is_item() => format!("{what}, and {whose}"),
+                        _ => what,
                     };
                     // Made and finished in the one turn.
                     let what = match e.after.state.is_closed() {

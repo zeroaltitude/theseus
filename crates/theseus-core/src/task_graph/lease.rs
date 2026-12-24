@@ -208,6 +208,12 @@ pub fn claim<'a>(tc: &TurnCtx<'a>, input: &Value, lease_ms: u64) -> Result<Done<
             rec.state.as_str()
         ));
     }
+    if rec.owner == theseus_protocol::stage::THESEUS {
+        return Err(format!(
+            "Refused: task {} is Theseus's to do, and its own run does it, not this one",
+            rec.id
+        ));
+    }
     let now = tc.kernel.now_ms();
     if let Some(c) = rec.claim_at(now).filter(|c| c.by != tc.execution_id) {
         return Err(format!(

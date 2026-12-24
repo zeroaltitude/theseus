@@ -133,6 +133,18 @@ impl Core {
         })
     }
 
+    /// Hold (`on`) or let go the run in `session`, with the task it is of (`project/drive.rs`).
+    pub(crate) fn run_held(&self, session: &str, on: bool, by: &str) -> anyhow::Result<()> {
+        let run = crate::task_graph::get(&self.store, &crate::task_graph::of_session(session))?;
+        let Some(id) = run.as_ref().and_then(crate::task_graph::execution_of) else {
+            anyhow::bail!("the run {session} has no execution");
+        };
+        self.kernel
+            .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?;
+        self.admission.notify_waiters();
+        Ok(())
+    }
+
     /// `task_hold`'s read and writes, inside the execution's frame: whether it
     /// changed anything.
     fn hold_in_frame(
