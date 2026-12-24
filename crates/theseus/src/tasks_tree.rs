@@ -158,7 +158,7 @@ fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Ve
     on.sort_by_key(|(t, s)| (*s != Shelf::NeedsYou, std::cmp::Reverse(t.updated_at_ms)));
     let mut out = Vec::new();
     if !on.is_empty() {
-        out.push(format!("── {} planned, with no run of its own", on.len()));
+        out.push(format!("── {} tasks with no run of their own", on.len()));
     }
     out.extend(on.into_iter().map(|(t, s)| {
         let kind = match t.kind {
@@ -172,13 +172,14 @@ fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Ve
             1 => "yesterday".to_string(),
             n => format!("{n} days ago"),
         };
-        let stands = match left {
+        let stage = r.stages.get(&t.id).map(|s| s.line.clone());
+        let stands = match left.filter(|_| stage.is_none()) {
             Some((session, _)) => format!(
                 "{} (session {} had it)",
                 t.stands(s),
                 theseus_protocol::tasks::short_session(session)
             ),
-            None => t.stands(s),
+            None => stage.unwrap_or_else(|| t.stands(s)),
         };
         let place = task_history::in_drawer(find.then_some(s));
         format!(

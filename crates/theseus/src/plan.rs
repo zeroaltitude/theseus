@@ -10,6 +10,7 @@ use theseus_protocol::plan::{
     PlanChange, PlanEnds, PlanPatch, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
+use theseus_protocol::stage::{HIS, THESEUS};
 use theseus_protocol::tasks::TaskRecord;
 use theseus_protocol::{method, TaskListParams, TaskListResult};
 
@@ -30,6 +31,41 @@ pub enum TaskCmd {
         /// A milestone of the project, not a task.
         #[arg(long)]
         milestone: bool,
+        /// It is yours to do. With neither this nor `--theseus`, you are asked whose it is.
+        #[arg(long, conflicts_with_all = ["theseus", "milestone"])]
+        mine: bool,
+        /// It is Theseus's to do.
+        #[arg(long, conflicts_with = "milestone")]
+        theseus: bool,
+    },
+    /// Have Theseus do them: shows what it will be told and the budget, and asks. A task that failed is tried again.
+    Do {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// The budget of each, in dollars.
+        #[arg(long)]
+        budget: Option<f64>,
+        /// A line to go with it: the answer to what it needed.
+        #[arg(long)]
+        say: Option<String>,
+        /// Ask nothing.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// You do them yourself.
+    Mine {
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Hold tasks, with whatever works on them, until you resume them.
+    Pause {
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Let paused tasks go on.
+    Resume {
+        #[arg(required = true)]
+        ids: Vec<String>,
     },
     /// Tasks are done.
     Done {
@@ -101,6 +137,8 @@ impl TaskCmd {
                 to,
                 words,
                 milestone,
+                mine,
+                theseus,
             } => PlanAct::Add {
                 to,
                 title,
@@ -109,7 +147,11 @@ impl TaskCmd {
                 due: words.due,
                 milestone,
                 waits_for: vec![],
-                owner: None,
+                owner: match (mine, theseus) {
+                    (true, _) => Some(HIS.into()),
+                    (_, true) => Some(THESEUS.into()),
+                    _ => None,
+                },
             },
             TaskCmd::Done { ids } => PlanAct::Done { ids, note: None },
             TaskCmd::Drop { ids, with_parts } => PlanAct::Drop { ids, with_parts },
@@ -119,12 +161,64 @@ impl TaskCmd {
                 patch: words.patch(title),
             },
             TaskCmd::Move { ids, to } => PlanAct::Move { ids, to },
+            TaskCmd::Do {
+                ids, budget, say, ..
+            } => PlanAct::Start {
+                ids,
+                budget_usd: budget,
+                say,
+            },
+            TaskCmd::Mine { ids } => PlanAct::Mine { ids },
+            TaskCmd::Pause { ids } => PlanAct::Pause { ids },
+            TaskCmd::Resume { ids } => PlanAct::Resume { ids },
         }
     }
 }
 
 pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
+    if let TaskCmd::Do { yes: false, .. } = &cmd {
+        return start(conn, json, cmd.act()).await;
+    }
     act(conn, json, cmd.act()).await
+}
+
+/// "Have Theseus do it": what the run is told and its budget, then the question, then exactly that budget.
+async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
+    use std::io::IsTerminal as _;
+    anyhow::ensure!(
+        !json && std::io::stdin().is_terminal(),
+        "it costs money, so it is asked once at a terminal: run it from your own shell, or pass --yes"
+    );
+    let mut look = PlanActParams::of(asked.clone());
+    look.look = true;
+    let v = conn.request(method::PROJECT_ACT, look).await?;
+    let r: PlanActResult = serde_json::from_value(v)?;
+    let PlanAct::Start {
+        ids, budget_usd, ..
+    } = &mut asked
+    else {
+        unreachable!("asked for a start alone")
+    };
+    if budget_usd.is_none() {
+        let l = conn
+            .request(method::TASK_LIST, TaskListParams::default())
+            .await?;
+        *budget_usd = serde_json::from_value::<TaskListResult>(l)?.start_usd;
+    }
+    let budget = budget_usd.map_or("what a run gets here".into(), |b| format!("${b:.2}"));
+    let more = match ids.len() {
+        1 => String::new(),
+        n => format!(" (the first of {n}; each has that budget)"),
+    };
+    let told = r.brief.unwrap_or_default();
+    let said = ask(&format!(
+        "Theseus is told{more}:\n\n{told}\n\nWith a budget of {budget}. Have it do that? [y/N] "
+    ))?;
+    if !said_yes(&said) {
+        println!("left as it is");
+        return Ok(());
+    }
+    act(conn, json, asked).await
 }
 
 pub async fn edit(
@@ -189,14 +283,20 @@ fn inbox_lines(plans: &Plans, now_ms: u64) -> Vec<String> {
         n => format!("Inbox ({n}): tasks that are in no project yet."),
     }];
     let line = |t: &TaskRecord| {
-        let due = (t.due_at_ms).map_or(String::new(), |d| format!(" · due {}", fmt_date(d)));
+        // How it stands says its date where that is what it waits for.
+        let stands = plans
+            .stages
+            .get(&t.id)
+            .map_or(String::new(), |s| format!(" · {}", s.line));
+        let due = (t.due_at_ms.filter(|_| stands.is_empty()))
+            .map_or(String::new(), |d| format!(" · due {}", fmt_date(d)));
         let days = now_ms.saturating_sub(t.created_at_ms) / 86_400_000;
         let old = match days {
             0 => "new today".to_string(),
             1 => "1 day old".to_string(),
             n => format!("{n} days old"),
         };
-        format!("{} {} · {old}{due}", t.short(), t.title)
+        format!("{} {}{stands} · {old}{due}", t.short(), t.title)
     };
     // A part stands under its whole.
     let here = |id: &str| open.iter().any(|t| t.id == id);
@@ -211,7 +311,8 @@ fn inbox_lines(plans: &Plans, now_ms: u64) -> Vec<String> {
     }
     if !open.is_empty() {
         out.push(
-            "`theseus project task done|wont-do|edit ID`, or `move ID --to PROJECT`.".to_string(),
+            "`theseus project task do|mine|done|pause|wont-do|edit ID`, or `move ID --to PROJECT`."
+                .to_string(),
         );
     }
     out
@@ -451,6 +552,28 @@ mod tests {
             json!({"do": "move", "ids": ["a1"], "to": "inbox"})
         );
         assert_eq!(
+            act_of(&["task", "add", "Buy salt", "--mine"])["owner"],
+            json!("owner")
+        );
+        assert_eq!(
+            act_of(&[
+                "task",
+                "do",
+                "a1",
+                "--budget",
+                "2.5",
+                "--say",
+                "at Mole End"
+            ]),
+            json!({"do": "start", "ids": ["a1"], "budget_usd": 2.5, "say": "at Mole End"})
+        );
+        for word in ["mine", "pause", "resume"] {
+            assert_eq!(
+                act_of(&["task", word, "a1"]),
+                json!({"do": word, "ids": ["a1"]})
+            );
+        }
+        assert_eq!(
             act_of(&["task", "edit", "a1", "--due", "none"]),
             json!({"do": "edit", "id": "a1", "patch": {"due": "none"}})
         );
@@ -458,6 +581,7 @@ mod tests {
             &["task", "add"][..],
             &["task", "done"],
             &["task", "move", "a1"],
+            &["task", "add", "Salt", "--mine", "--theseus"],
         ] {
             use clap::Parser as _;
             let all = ["theseus", "project"]

@@ -45,7 +45,7 @@ pub enum ProjectCmd {
         #[arg(long)]
         all: bool,
     },
-    /// Your tasks: add, done, wont-do, reopen, edit, move.
+    /// Your tasks: add, do (have Theseus do it), mine, done, pause, resume, wont-do, reopen, edit, move.
     Task {
         #[command(subcommand)]
         cmd: TaskCmd,
@@ -494,9 +494,11 @@ pub fn show_lines(r: &ProjectShowResult, now_ms: u64) -> Vec<String> {
             TaskKind::Milestone => "⚑",
             _ => "·",
         };
-        let state = match (t.state.is_closed(), t.due_at_ms) {
-            (false, Some(d)) if d < now_ms => format!("{} OVERDUE", t.state.as_str()),
-            _ => t.state.as_str().to_string(),
+        let state = match (r.stages.get(&t.id), t.due_at_ms) {
+            (Some(s), _) => s.line.clone(),
+            (None, Some(d)) if d < now_ms && !t.state.is_closed() => "OVERDUE".into(),
+            (None, _) => theseus_protocol::stage::Stage::ended(t.state)
+                .map_or("open".into(), |s| s.word().to_lowercase()),
         };
         let due = t
             .due_at_ms
@@ -650,6 +652,7 @@ mod tests {
             ..Default::default()
         };
         let r = ProjectShowResult {
+            stages: Default::default(),
             project: info(),
             records: vec![TaskRecord::default(), m.clone()],
             ..Default::default()
@@ -662,6 +665,7 @@ mod tests {
         assert!(ms.contains("OVERDUE") && ms.contains("due 2026"), "{ms}");
         m.state = TaskState::Done;
         let r = ProjectShowResult {
+            stages: Default::default(),
             project: info(),
             records: vec![m],
             ..Default::default()
@@ -731,6 +735,7 @@ mod tests {
             ended_at_ms: ended,
         };
         let r = ProjectShowResult {
+            stages: Default::default(),
             project,
             tasks: vec![
                 task("run001", "running", None, "started for it"),
@@ -762,6 +767,7 @@ mod tests {
         assert_eq!(lines[at + 3], "    … and 51 more");
         // A project nobody worked on prints no section.
         let none = ProjectShowResult {
+            stages: Default::default(),
             project: info(),
             ..Default::default()
         };

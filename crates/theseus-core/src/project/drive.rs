@@ -22,7 +22,7 @@ use theseus_protocol::stage::{Left, Stage, ToDo, Why, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::acts::{Settled, LOCK};
-use super::doing::{self, Doing, Said, TRIES};
+use super::doing::{self, Doing, Verdict, TRIES};
 use super::planned::planned;
 use super::stage::{day, Tree};
 use crate::rpc::Core;
@@ -174,13 +174,13 @@ impl Core {
             .saturating_sub(d.spent_micros.saturating_add(spent));
         let how = match (&d.said, e.state) {
             // What it showed holds, however its own turn ended after that.
-            (Some(Said::Done(shown)), _) => Settled::Done(shown.clone()),
+            (Some(Verdict::Done(shown)), _) => Settled::Done(shown.clone()),
             (_, ExecState::Cancelled) => Settled::Left(Left::Stopped),
-            (Some(Said::Needs(what)), _) => Settled::Left(Left::Needs(what.clone())),
+            (Some(Verdict::Needs(what)), _) => Settled::Left(Left::Needs(what.clone())),
             (None, ExecState::Complete) if left > 0 => Settled::Left(Left::Unsaid),
             (said, _) => {
                 let why = match said {
-                    Some(Said::Failed(why)) => why.clone(),
+                    Some(Verdict::Failed(why)) => why.clone(),
                     _ => (e.ended_reason.clone())
                         .unwrap_or_else(|| "its run ended without it".into()),
                 };

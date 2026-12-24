@@ -218,6 +218,9 @@ pub struct ProjectShowResult {
     pub project: ProjectInfo,
     /// The project and everything under it, depth first.
     pub records: Vec<TaskRecord>,
+    /// How each of its tasks stands, by id (`stage`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
     /// The tasks involved in it, those still going first and then the newest first, at most
     /// `PROJECT_TASKS_LISTED`; a closed project keeps its list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

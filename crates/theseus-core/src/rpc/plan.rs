@@ -101,7 +101,7 @@ impl Core {
             // What goes on in it stops a close before anything is said of what is in it.
             if let PlanAct::Close { id, .. } = act {
                 if let Ok(p) = super::project_items::project_by(&tasks, id) {
-                    self.may_close(p, &graph::all_shown(&self.store, kc)?)?;
+                    self.may_close(p, &graph::all_shown(&self.store, &self.kernel)?)?;
                 }
             }
             let out = self.with_world(&home, key.clone(), hand.his, |w| {
@@ -110,7 +110,7 @@ impl Core {
             // An undo that ends a project it had made is a close too.
             let ends = |t: &&TaskRecord| crate::project::is_project(t) && t.state.is_closed();
             for p in out.changed.iter().map(|(_, t, _)| t).filter(ends) {
-                self.may_close(p, &graph::all_shown(&self.store, kc)?)?;
+                self.may_close(p, &graph::all_shown(&self.store, &self.kernel)?)?;
             }
             let mut ids: Vec<String> = (out.changed.iter())
                 .filter(|(_, _, from)| from.is_some())

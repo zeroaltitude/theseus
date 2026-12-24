@@ -44,6 +44,8 @@ fn three() -> TaskListResult {
         line(&c, "stopped by you"),
     ];
     TaskListResult {
+        stages: Default::default(),
+        start_usd: None,
         tasks: vec![a, b, c],
         records: vec![],
         details,
@@ -92,6 +94,8 @@ fn the_report_gives_way_to_the_width() {
 #[test]
 fn an_empty_answer_says_so_in_words() {
     let none = TaskListResult {
+        stages: Default::default(),
+        start_usd: None,
         tasks: vec![],
         records: vec![],
         details: vec![],
@@ -158,6 +162,8 @@ fn one(state: &str, pending: u32, paused: bool, report: Option<&str>) -> TaskLis
         paused,
     };
     TaskListResult {
+        stages: Default::default(),
+        start_usd: None,
         tasks: vec![t],
         records: vec![
             rec,
@@ -240,6 +246,8 @@ fn show_of_an_ended_task_has_the_whole_report_and_no_stop_command() {
 #[test]
 fn show_of_a_step_with_no_task_is_refused_in_words() {
     let r = TaskListResult {
+        stages: Default::default(),
+        start_usd: None,
         tasks: vec![],
         records: vec![record("tsk_step001", "Scrape", TaskState::Done, None)],
         details: vec![],
@@ -302,6 +310,8 @@ fn a_tasks_model_lines_are_its_brief_and_each_move() {
     let s = text(&one("running", 0, false, None));
     let with = show_with(
         &TaskListResult {
+            stages: Default::default(),
+            start_usd: None,
             tasks: one("running", 0, false, None).tasks,
             records: one("running", 0, false, None).records,
             details: one("running", 0, false, None).details,

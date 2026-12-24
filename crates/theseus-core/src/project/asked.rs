@@ -15,7 +15,7 @@ use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord};
 
 use super::acts::{self, Asked, Hand, World};
-use super::doing::{Doing, Said};
+use super::doing::{Doing, Verdict};
 use super::planned::{by_id, planned, planned_under, whose, Whose};
 use super::stage::{Reads, Tree};
 use crate::node::{Body, Origin};
@@ -195,14 +195,14 @@ fn verdict(
     name: &str,
     input: &Value,
     call: &str,
-) -> Result<Option<Said>, String> {
+) -> Result<Option<Verdict>, String> {
     match name {
         tools::UPDATE => {
             let needs = tools::update_in(input)?.patch.needs;
             let needs = needs.map(|n| n.trim().to_string());
             match needs.as_deref() {
                 Some("") => Err("say in `needs` what is missing".into()),
-                n => Ok(n.map(|n| Said::Needs(first_line(n)))),
+                n => Ok(n.map(|n| Verdict::Needs(first_line(n)))),
             }
         }
         tools::CLOSE => {
@@ -218,8 +218,8 @@ fn verdict(
                 }
             };
             Ok(match i.outcome {
-                tools::Outcome::Done => Some(Said::Done(shown)),
-                tools::Outcome::Failed => Some(Said::Failed(why())),
+                tools::Outcome::Done => Some(Verdict::Done(shown)),
+                tools::Outcome::Failed => Some(Verdict::Failed(why())),
                 tools::Outcome::Abandoned => None,
             })
         }

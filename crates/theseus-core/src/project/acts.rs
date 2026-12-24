@@ -32,7 +32,7 @@ use theseus_protocol::stage::{self, may_step, Left, Stage, ToDo, Who};
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord, TaskState};
 use theseus_store::NewRecord;
 
-use super::doing::{self, Doing, Said};
+use super::doing::{self, Doing, Verdict};
 use super::kept::{
     changes, changes_record, ended, marks, meta, undo_name, undoing, Marks, Side, UndoOne, Undoing,
     HIS, MARKS, UNDO,
@@ -139,7 +139,7 @@ pub struct Asked {
     /// How many pieces its words were put together from.
     pub pieces: usize,
     /// What the run of a task says of it, in place of an act.
-    pub verdict: Option<(String, Said)>,
+    pub verdict: Option<(String, Verdict)>,
 }
 
 /// An act that will not do, in words.
@@ -323,7 +323,7 @@ pub fn write(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settled {
     /// Said by the run itself, for when it has ended.
-    Said(Said),
+    Said(Verdict),
     /// It has ended, and what done means holds.
     Done(Vec<TaskEvidence>),
     /// It has ended: another try, for this reason.
@@ -353,9 +353,9 @@ pub fn settle(
         Settled::Said(s) => {
             kept.said = Some(s.clone());
             match s {
-                Said::Done(_) => Some(d.note("said to hold", None)),
-                Said::Needs(what) => Some(d.note("needs", Some(what))),
-                Said::Failed(why) => Some(d.note("did not hold", Some(why))),
+                Verdict::Done(_) => Some(d.note("said to hold", None)),
+                Verdict::Needs(what) => Some(d.note("needs", Some(what))),
+                Verdict::Failed(why) => Some(d.note("did not hold", Some(why))),
             }
         }
         Settled::Again(why) | Settled::Failed(why) => {

@@ -28,7 +28,7 @@ pub const AGAIN: &str = "It is open again. Shall Theseus go on with it?";
 /// What a run says of its own task with a tool, for when it has ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Said {
+pub enum Verdict {
     /// What done means holds: what shows it.
     Done(Vec<TaskEvidence>),
     Needs(String),
@@ -63,7 +63,7 @@ pub struct Doing {
     #[serde(default)]
     pub settled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub said: Option<Said>,
+    pub said: Option<Verdict>,
     /// What the last run left, where it did not end the task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<Left>,

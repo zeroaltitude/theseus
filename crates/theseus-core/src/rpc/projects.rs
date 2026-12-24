@@ -364,15 +364,17 @@ impl Core {
     pub fn project_show(&self, p: &ProjectShowParams) -> Result<ProjectShowResult, RpcFailure> {
         let tasks = crate::task_graph::all_shown(&self.store, &self.kernel)?;
         let t = Self::project_named(&tasks, &p.id)?;
-        let records = crate::task_graph::subtree(&tasks, &t.id)
-            .into_iter()
+        let records: Vec<TaskRecord> = (crate::task_graph::subtree(&tasks, &t.id).into_iter())
             .cloned()
             .collect();
+        let mut stages = self.record_stages(&tasks);
+        stages.retain(|id, _| records.iter().any(|r| r.id == *id));
         let (involved, more) =
             project::involved::bounded(self.project_involved(&tasks, t), PROJECT_TASKS_LISTED);
         Ok(ProjectShowResult {
             project: self.project_info(&tasks, t),
             records,
+            stages,
             tasks: involved,
             tasks_more: more,
         })
