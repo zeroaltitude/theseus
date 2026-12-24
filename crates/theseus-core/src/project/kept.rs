@@ -304,7 +304,10 @@ impl Undoing {
             let (what, title) = match &e.before {
                 Some(b) => {
                     let given = b.owner != e.after.owner && !e.after.state.is_closed();
-                    let more = given.then(|| more(&e.id, false)).unwrap_or_default();
+                    let more = match given {
+                        true => more(&e.id, false),
+                        false => String::new(),
+                    };
                     let what = b.became(&e.after, e.kind, place);
                     (what.map(|w| w + &more), &b.title)
                 }
