@@ -151,3 +151,11 @@ test('who had a task that was begun and left, as the daemon says it (`TaskRecord
   assert.equal(t({ claim: { by: 'exe_1', session: 'ses_holds1', until_ms: 99 } }), null)
   assert.equal(t({ state: 'done' }), null)
 })
+
+test('what has ended comes from its place, and lies in a drawer; the daemon’s own cases', () => {
+  const by = new Map([r('Harbour', { kind: 'project' }), r('Chart', { parent: 'Harbour' }), r('Bell', { parent: INBOX })].map((x) => [x.id, x]))
+  const at = (p: string | undefined, state: string) => { const x = placeOf(p, by, state); return [placeWords(x), x.drawer] }
+  assert.deepEqual([at(INBOX, 'accepted'), at(INBOX, 'done'), at(undefined, 'abandoned'), at('Bell', 'done'), at('Chart', 'failed')], [
+    ['Inbox', undefined], ['from the Inbox', 'done'], ['from the Inbox', 'dropped'], ['from the Inbox › Bell', 'done'], ['from Harbour › Chart', 'failed'],
+  ])
+})

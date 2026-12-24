@@ -15,6 +15,7 @@ import { nextChoice } from '@/lib/daylight'
 import { useAsOf } from '@/lib/timemachine'
 import { Coin } from '@/components/brass'
 import { LiveDot } from '@/components/ui'
+import { NewBuild } from './NewBuild'
 import { useMeasuredFrame } from './frame/useFrame'
 import './simple.css'
 import './frame/frame.css'
@@ -64,6 +65,7 @@ export function SimpleShell() {
           ))}
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-3">
+          <NewBuild />
           <span className="simple-eyebrow sf-wideonly">Creative takes</span>
           <Link to="/ship" className="simple-chip" title="The Ship: the cockpit as a sea chart, with every instrument page behind it">
             <Sailboat size={14} aria-hidden /> <span className="sf-notphone">The Ship</span>

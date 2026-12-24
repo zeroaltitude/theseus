@@ -26,8 +26,8 @@ export function Tick({ e, c }: { e: Entry; c: Choosing }) {
 /** The button that shows every box, and puts them away. */
 export const ChooseToggle = ({ c }: { c: Choosing }) => <button type="button" className="wk-toggle" aria-pressed={c.on} onClick={() => (c.on ? c.clear() : c.start())}>{c.on ? 'Choose none' : 'Choose several'}</button>
 
-export function Inbox({ of, projects, records, now, sel, onPick, onBack, c }: { of: InboxOf; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; c: Choosing }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+export function Inbox({ of, drawer, projects, records, now, sel, onPick, onBack, c }: { of: InboxOf; /** the drawer an address opens it with */ drawer?: string | null; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; c: Choosing }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(drawer ? [drawer] : []))
   const flip = (d: string) => setOpen((o) => { const n = new Set(o); if (!n.delete(d)) n.add(d); return n })
   const n = of.n
   const chosen = records.filter((r) => c.chosen.has(r.id))

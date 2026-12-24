@@ -31,6 +31,24 @@ export function hearBuild(now: Build | null | undefined): boolean {
   return seen.stale
 }
 
+/** What a page that loads itself anew would take from him: words typed and not sent, a choice or a sheet that is open, an Undo
+ *  that stands on the page alone. */
+const OPEN = '[role="dialog"], dialog[open], [role="menu"], [role="listbox"], .pl-sheet, .wk-tick:checked, .pl-said button, .wk-said button'
+const TYPED = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="url"], input[type="password"]'
+export function wouldLose(root: Pick<ParentNode, 'querySelector' | 'querySelectorAll'>): boolean {
+  if (root.querySelector(OPEN)) return true
+  return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].some((e) => e.value.trim() !== '')
+}
+/** How long nobody must have touched the page before it does. */
+export const STILL_MS = 3000
+/** What a page that is older does now: nothing while he uses it, load anew once for a build, else say so and leave it to him. */
+export function staleStep(s: { stale: boolean; loses: boolean; stillMs: number; build: string | null; tried: string | null }): 'none' | 'wait' | 'load' | 'say' {
+  if (!s.stale || !s.build) return 'none'
+  // It loaded itself for this build already, and is told that it is older all the same: once more would be for ever.
+  if (s.loses || s.tried === s.build) return 'say'
+  return s.stillMs < STILL_MS ? 'wait' : 'load'
+}
+
 /** The words on the bar's button. */
 export const STALE_WORDS = 'new build: reload'
 export const STALE_TITLE =

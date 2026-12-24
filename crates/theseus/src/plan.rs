@@ -7,7 +7,7 @@ use clap::Subcommand;
 use theseus_client::Conn;
 use theseus_protocol::plan::{
     ends_lines, ChangesParams, ChangesResult, OpenGoes, PlanAct, PlanActParams, PlanActResult,
-    PlanChange, PlanEnds, PlanPatch, Plans, DROP, INBOX_NAME,
+    PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::tasks::TaskRecord;
@@ -257,7 +257,7 @@ pub async fn changed(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
 fn change_lines(changes: &[PlanChange]) -> Vec<String> {
     let mut out = Vec::new();
     for c in changes {
-        let at: Vec<&str> = c.places.iter().take(3).map(|p| p.words.as_str()).collect();
+        let at: Vec<String> = c.places.iter().take(3).map(PlanPlace::said).collect();
         let at = match at.is_empty() {
             true => String::new(),
             false => format!(" ({})", at.join("; ")),

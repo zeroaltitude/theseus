@@ -9,9 +9,7 @@
 //! close that was cut off between is finished by the same call.
 
 use serde_json::json;
-use theseus_protocol::plan::{
-    ChangesParams, ChangesResult, PlanAct, PlanActParams, PlanActResult, INBOX,
-};
+use theseus_protocol::plan::{ChangesParams, ChangesResult, PlanAct, PlanActParams, PlanActResult};
 use theseus_protocol::routines::RoutineNameParams;
 use theseus_protocol::tasks::{TaskOrigin, TaskRecord};
 use theseus_protocol::{error_code, method};
@@ -417,11 +415,7 @@ impl Core {
                 .filter_map(|id| get(id))
                 .filter(|t| !crate::project::is_project(t))
             {
-                let parent = t.parent.as_deref();
-                let place = theseus_protocol::plan::PlanPlace {
-                    id: (parent.filter(|p| get(p).is_some())).map_or(INBOX.into(), Into::into),
-                    words: theseus_protocol::plan::place(&get, parent),
-                };
+                let place = theseus_protocol::plan::PlanPlace::of(&get, t);
                 if !c.places.contains(&place) {
                     c.places.push(place);
                 }

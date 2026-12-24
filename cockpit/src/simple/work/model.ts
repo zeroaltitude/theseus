@@ -213,13 +213,13 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const waits = waitsOf(r)
     const line = waits ? (stand === 'blocked' ? undefined : waits) : had ? `${had.by} had it` : left ? 'begun, and nobody works on it now' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
-      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), place: r.kind === 'milestone' ? placeOf(r.parent, records_) : undefined, line, waits, shelf: shelves[r.id], from: fromOf(r), starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
+      const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), place: r.kind === 'milestone' ? placeOf(r.parent, records_, r.state) : undefined, line, waits, shelf: shelves[r.id], from: fromOf(r), starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
       byRecord.set(r.id, e)
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_), line, waits, shelf: shelves[r.id], had, from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r.state), line, waits, shelf: shelves[r.id], had, from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({

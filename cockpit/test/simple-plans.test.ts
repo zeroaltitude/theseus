@@ -188,3 +188,17 @@ test('on a phone every act is in reach of a thumb', { skip }, () => on('/work?vi
   const small = await b.eval<string[]>(`[...document.querySelectorAll('${ACTS} button')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 36 || r.right > innerWidth || r.left < 0 }).map((e) => e.textContent)`)
   assert.deepEqual(small, [])
 }, [390, 844, true]))
+
+test('a task that has ended says when, and where it came from, and a press there opens the drawer it lies in (issue 169)', { skip }, () => on('/work?view=inbox&sel=tsk_compass', `${ACTS} .pl-btn`, async () => {
+  assert.match(await text('.wk-kind'), /^Task, in the Inbox$/)
+  await press(ACTS, 'Done')
+  await b.until(`document.querySelector('.wk-kind')?.innerText.includes('from the Inbox')`)
+  assert.match(await text('.wk-kind'), /^Task, done today, from the Inbox$/)
+  // From another list, so that the drawer is shut when he comes.
+  await b.eval(`[...document.querySelectorAll('[data-col="rail"] button')].find((x) => x.textContent.startsWith('Finished')).click()`)
+  await b.eval(`history.replaceState(null, '', '/work?view=finished&sel=tsk_compass')`)
+  await b.go(`http://127.0.0.1:${s.port}/work?view=finished&sel=tsk_compass`, '.wk-kind .wk-at')
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
+  assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
+}))

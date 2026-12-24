@@ -2,7 +2,7 @@
 // with its old code (issue 133's speed never showed in it), and the heartbeat bar offers a reload.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildKey, pageBuild } from '../src/lib/stale.ts'
+import { buildKey, pageBuild, STILL_MS, staleStep } from '../src/lib/stale.ts'
 
 const b258 = { version: '1.0.6', commit: '28821cbe96f660133b6ed3e0d8de109c71ed96ce' }
 const b260 = { version: '1.0.6', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' }
@@ -26,4 +26,15 @@ test('the first build heard is the page\'s, and only a different one later makes
   // An install: the daemon now serves a newer cockpit than the page holds.
   const after = pageBuild(seen.first, b260)
   assert.deepEqual(after, { first: buildKey(b258), stale: true })
+})
+
+test('an older page loads itself once, when nothing would be lost and nobody touches it; else it says so', () => {
+  const at = { stale: true, loses: false, stillMs: STILL_MS, build: 'b2', tried: null }
+  assert.equal(staleStep(at), 'load')
+  assert.equal(staleStep({ ...at, stillMs: 10 }), 'wait')
+  assert.equal(staleStep({ ...at, loses: true }), 'say', 'words that are typed stay')
+  assert.equal(staleStep({ ...at, tried: 'b2' }), 'say', 'never twice for one build')
+  assert.equal(staleStep({ ...at, tried: 'b1' }), 'load')
+  assert.equal(staleStep({ ...at, stale: false }), 'none')
+  assert.equal(staleStep({ ...at, build: null }), 'none')
 })

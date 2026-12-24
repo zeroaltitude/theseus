@@ -12,10 +12,10 @@ import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { TaskActs } from '@/plan/Acts'
 import { FullWidth } from '../frame/Columns'
-import { CHANGE, dayWords, isOver, nameOf, STAND_WORDS, starterFact, wordOf, type Book, type Entry } from './model'
+import { CHANGE, dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, wordOf, type Book, type Entry } from './model'
 import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
-import { Answers, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
+import { Answers, At, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
 
 
 export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing, records }: {
@@ -29,14 +29,14 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
   const kind = e.kind
   const crumbs = crumbsOf(e, book, project, panel)
   return (
-    <Panel help="simple.work.item" className="sf-fill wk-item" title={<Crumbs of={crumbs} none={e.kind === 'project' ? 'Project' : e.record && !e.task ? 'Inbox' : 'In no project'} onPick={onPick} onProject={onProject} />} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
+    <Panel help="simple.work.item" className="sf-fill wk-item" title={<Crumbs of={crumbs} none={e.kind === 'project' ? 'Project' : e.place?.drawer ? 'From the Inbox' : e.record && !e.task ? 'Inbox' : 'In no project'} onPick={onPick} onProject={onProject} />} icon={onBack && <Back onBack={onBack} />} bodyClassName="sf-scroll"
       actions={<>
         {onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}
         <FullWidth id={id} />
       </>}>
       <article key={e.id} className="wk-open" data-active={active ? '' : undefined}>
         <header className="wk-open-h" {...kindOf(kind)}>
-          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{placeWords(crumbs, e)}</span></p>
+          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{e.place?.drawer ? <>, {(wordOf(e) ?? STAND_WORDS[e.stand]).toLowerCase()} {onDay(overAt(e).at, now)}, <At place={e.place} of={e.id} /></> : placeWords(crumbs, e)}</span></p>
           <h2>{nameOf(e)}</h2>
           <p className="wk-state">
             <State stand={e.stand} word={wordOf(e)} />
@@ -57,6 +57,9 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
 }
 
 const Back = ({ onBack }: { onBack: () => void }) => <button type="button" className="sf-back" onClick={onBack} aria-label="Back"><ArrowLeft size={15} aria-hidden /></button>
+
+/** The day something ended: `today`, `yesterday`, `12 Dec`. */
+const onDay = (at: number, now: number): string => { const d = daysTo(at, now); return d === 0 ? 'today' : d === -1 ? 'yesterday' : `on ${monthDay(at)}` }
 
 interface Crumb { kind: Kind; name: string; id?: string }
 

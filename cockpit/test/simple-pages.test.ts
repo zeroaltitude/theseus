@@ -733,3 +733,28 @@ test('six thousand pieces of work open in a few seconds, and a search answers at
     assert.ok(open < 12_000 && found < 4_000, `opened in ${open} ms, found in ${found} ms`)
   } finally { await many.close() }
 })
+
+test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 90_000 }, async () => {
+  const base = answersOf(made(Date.now()))
+  let commit = 'aaaaaaa'
+  const own = await standIn(DIST, (m, p) => (m === 'health' ? { ...(base(m, p) as object), build: { version: '1.0.6', commit } } : base(m, p)))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/work?view=finished`, '[data-col="main"]')
+    const heard = () => own.asked.filter((a) => a.method === 'health').length
+    const mark = async () => { await b.eval('window.__same = true'); const n = heard(); while (heard() < n + 1) await new Promise((r) => setTimeout(r, 50)) }
+    await mark()
+    commit = 'bbbbbbb'
+    await b.until('!window.__same && !!document.querySelector("[data-col=main]")', 30_000)
+    assert.equal(await b.eval('location.pathname + location.search'), '/work?view=finished')
+    assert.equal(await b.eval('!!document.querySelector("[data-new-build]")'), false)
+    await mark()
+    await b.eval(`document.querySelector('[data-col="rail"] input').focus()`)
+    await b.send('Input.insertText', { text: 'lamp' })
+    commit = 'ccccccc'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    assert.equal(await b.eval('window.__same'), true, 'what he typed is there still')
+    await b.eval('document.querySelector("[data-new-build]").click()')
+    await b.until('!window.__same && !!document.querySelector("[data-col=main]")', 30_000)
+  } finally { await own.close() }
+})

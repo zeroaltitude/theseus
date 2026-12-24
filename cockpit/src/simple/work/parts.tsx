@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Circle, CircleAlert, CircleCheck, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
 import type { PlanPlace, TaskCard } from '@protocol'
 import { placeWords } from '@/lib/plans'
+import { SHELF_NAME } from '@/lib/shelf'
 import { usePlanSaid } from '@/plan/usePlan'
 import { ago, clock, cn, monthDay, usd } from '@/lib/format'
 import { KindTile, kindOf } from '@/components/KindTile'
@@ -32,14 +33,14 @@ function useTurned(v: string): boolean {
 }
 
 /** Where a place leads, on the page that draws it. */
-export const GoTo = createContext<((p: PlanPlace) => void) | null>(null)
+export const GoTo = createContext<((p: PlanPlace, of?: string) => void) | null>(null)
 
 /** Where a task is, on its line; a press goes there. It is marked for a moment when an act has just put it there. (It is
  *  no button: it lies in one. By keyboard the open task's own way up does the same.) */
 export function At({ place, of }: { place: PlanPlace; /** the task, by its record's id */ of?: string }) {
   const go = useContext(GoTo)
   const did = usePlanSaid((s) => (of ? s.touched[of] : undefined))
-  return <span key={did?.moved ? did.at : 0} className="wk-at" data-moved={did?.moved ? '' : undefined} title={go ? 'Go there' : undefined} onClick={go ? (e) => { e.stopPropagation(); go(place) } : undefined}>{placeWords(place)}</span>
+  return <span key={did?.moved ? did.at : 0} className="wk-at" data-moved={did?.moved ? '' : undefined} title={go ? (place.drawer ? `Open the drawer it lies in: ${SHELF_NAME[place.drawer]}` : 'Go there') : undefined} onClick={go ? (e) => { e.stopPropagation(); go(place, of) } : undefined}>{placeWords(place)}</span>
 }
 
 /** A number that an act of his has just changed says so for a moment. */
