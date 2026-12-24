@@ -183,8 +183,11 @@ pub fn remove(here: &Here, a: &Args) -> Result<i32> {
     }
     take(here, &manager, &away)?;
     println!("Taken away. Theseus goes on without language servers from its next start.");
-    for s in away.steps.iter().filter(|s| s.state == State::Yours) {
-        println!("{}: {}", s.does, s.run.as_deref().unwrap_or_default());
+    // What a person was shown a moment ago is not said twice.
+    let stays = |s: &&Step| s.state == State::Yours || (s.name == "stays" && who == Answers::Plan);
+    for s in away.steps.iter().filter(stays) {
+        let run = s.run.as_ref().map(|r| format!("  To delete it: {r}"));
+        println!("  {}{}", s.does, run.unwrap_or_default());
     }
     Ok(0)
 }
