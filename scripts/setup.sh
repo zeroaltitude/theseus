@@ -4,8 +4,8 @@
 #   1. preflight  Linux, not root; your systemd user manager (and linger); cgroup v2; the pinned toolchain
 #                 (rust-toolchain.toml) and node 22+ with npm, to build; `op` when the config names op://
 #                 references; the token file, if one is named. A FAIL stops the run before anything changes.
-#   2. build      the cockpit (npm ci, npm run build: the web UI the daemon embeds), then the six binaries (four are installed)
-#                 (scripts/build.sh --profile release, the install profile: the host's glibc).
+#   2. build      scripts/build.sh --profile release: the cockpit (the web UI the daemon embeds), then the six binaries. A build
+#                 of this very tree that is there already is not made again.
 #   3. install    each binary into the prefix (default ~/.local/bin) by copy-then-rename, so a running daemon
 #                 keeps its image until it restarts. A binary that matches the build is left alone. In a git
 #                 checkout, also the main-tree guard (scripts/main-tree-guard.sh), which keeps the main working

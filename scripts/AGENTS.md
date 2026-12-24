@@ -193,8 +193,8 @@ including in a commit message, because it is stale by the next departure.
 - `rows-export.py` (`b4-theseus-holds-its-own-notes`): the Beads rows (`bd list --json`) and the GitHub issues
   (`gh issue list --json …`) as episodes of source `beads` and `github-issues`. It runs nothing and reaches no network:
   the caller hands it the JSON, so it can create, change or close nothing. `--include-retired` is off by default.
-- `setup.sh`: one command from a checkout to a running daemon: preflight, build, install, `/etc/theseus/theseus.toml` from
-  the template, `theseusd check`, then `user-service.sh install`. The how-to is `docs/setup.md`; see "setup.sh" below.
+- `setup.sh`: from a checkout to a running daemon: preflight, build, install, config, `theseusd check`, then `user-service.sh
+  install`. `setup-plan.sh` is its `--plan` and what `--apply` gets. The how-to is `docs/setup.md`; see "setup.sh" below.
 
 `gate.sh` is a shared file: it changes only at a join, one change at a time.
 
@@ -633,9 +633,11 @@ it, takes the pin; the gate no longer relies on a start window to keep it from t
   value must be an `op://<…>/<…>/…` placeholder and no run of 40 or more token characters may appear. It never overwrites
   a config: it says which keys differ from the template (`flat` and `differs`), never a value. Output from `theseusd check`
   and `theseus health` goes through `mask`.
-- **Idempotent.** Binaries are compared with `cmp` and only a differing one is copied and renamed; `npm ci` is skipped while
-  `node_modules/.package-lock.json` is newer than the lock file, and `npm run build` while its `dist/index.html` is newer
-  than every file in `cockpit/`; cargo decides the rest. The service step does nothing when the unit matches its plan
+- **`--plan` and `--apply ID`** (issue 168; `setup-plan.sh`): the steps are `theseus_protocol::setup::SETUPS`'s, held by
+  `setup_script.rs`; a new step goes there first. `--apply` asks nothing, and does nothing under another ID or while a step
+  of the person's comes first. With no config, no `--config` and no token file, a run ends after step 3: `theseus init`.
+- **Idempotent.** Binaries are compared with `cmp` and only a differing one is copied and renamed; a build whose stamp
+  is this tree's (`is_built`) is not made again. The service step does nothing when the unit matches its plan
   (`theseusd install --user --check`), is active, and answers; it restarts when a binary changed; else it runs
   `user-service.sh install --yes`.
 - **`--unit NAME` needs `--state-dir` and `--socket`** (a usage error without them), for the same reason as above.

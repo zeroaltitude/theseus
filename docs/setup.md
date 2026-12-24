@@ -1,48 +1,103 @@
-# Setting it up: one command
+# Setting it up
 
-Theseus runs on Linux only, by design. On a Linux machine with systemd, from a checkout of this repository:
+Theseus runs on Linux only, by design. An agent of yours can do this for you: say "Set up Theseus on this machine for me",
+with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is two commands, from a
+checkout of this repository:
 
 ```
-scripts/setup.sh --dry-run                                     # what it would do; changes nothing
-scripts/setup.sh --op-token-file ~/.config/theseus/op-token    # do it
+scripts/setup.sh --plan        # what this machine has and lacks, and what it would do; changes nothing
+scripts/setup.sh --apply ID    # do that plan: Rust and Node for you alone, the build, the programs in ~/.local/bin
+~/.local/bin/theseus init      # your key, Discord if you want it, and the start
 ```
 
-The script takes a machine from a checkout to a daemon running as a systemd user service, its config at
-`/etc/theseus/theseus.toml`, and every secret a 1Password `op://` reference. Run it again whenever you like: a step
-whose work is done says so and changes nothing, so after a `git pull` the same command builds what changed,
-installs it, and restarts the service.
+`--plan` says each step as `done`, `to do` or `yours`. What is yours comes with its command: at most one line with sudo,
+for a compiler and cmake, where they are missing. `--apply` takes the ID the plan ended with, asks nothing, and does what was
+shown. When something has changed since, it does nothing and says so. The build takes about 20 minutes on ten cores.
+
+Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same two
+lines build what changed, install it, and restart the service.
 
 ## What you need
 
 - **Linux with systemd**, and your user manager running (`systemctl --user` answers). On WSL2, `/etc/wsl.conf` needs
   `systemd=true` under `[boot]`; [user-service.md](user-service.md#wsl) has the WSL notes.
 - **cgroup v2**, the unified hierarchy: every current distribution's default.
-- **rustup**. The build installs the one release that `rust-toolchain.toml` pins, if it is missing.
-- **Node.js 22 or later, and npm**, to build the cockpit, the web UI the daemon embeds.
-- **1Password**: the `op` CLI, and a service account whose token is in a file only you can read (mode 0600).
-  [user-service.md](user-service.md#a-token-file) shows three ways to make the file without the token ever showing
-  on a command line. Where there is no vault (a container, CI), a secret can come from an environment variable or a
-  private file instead (`env:` and `file:` in the template's `[secrets]`).
-- **sudo, once**, if `/etc/theseus` does not exist yet. The directory is made yours, so nothing later needs it.
-- An Anthropic API key in your vault, or a key for another provider that speaks the same API.
+- **20 GB of disk and 8 GB of memory** (swap counts), for the build.
+- **A C and C++ compiler, make and cmake**, from your system's packages. The plan has the line that gets them.
+- **Rust and Node.js** (22 or later, with npm, for the web page). `--apply` gets the ones this repository pins if they are
+  missing, from rust-lang.org and nodejs.org, each checked against its published sum, into your home folder.
+- **An Anthropic API key**, or a key for another provider that speaks the same API.
+- **A place for the key**: a file only you can read, which `theseus init` makes, or an environment variable, or 1Password
+  ([below](#keys-in-1password)).
 
-## What it does
+## The settings: `theseus init`
+
+`theseus init` (issue 121; it runs `theseusd init`) asks for your Anthropic key, whether a task may start by itself, and, if
+you want Discord, your bot's token and what to call you. Then it starts Theseus as your service, on a yes.
+
+1. **The key** is typed with nothing shown and tried once with Anthropic. It goes into `~/.theseus/secrets/`, mode 600, and
+   the settings name that file. Instead of a key you can give a reference: `env:NAME`, `file:PATH` or an `op://` one.
+2. **Tasks**: when you give Theseus a task, it asks before it starts, each time, unless you say here that it may start by
+   itself. The setting is `[tasks] start`, `"ask"` or `"auto"`, and you can change it later by asking Theseus to.
+3. **Discord**, or Enter to go without. The bot connects and the terminal shows a one-time code. Send the bot that code in a
+   direct message from your own account (invite it to a server of yours first if you share none; the terminal gives the
+   link). Only whoever sends that code is bound as the owner; five wrong codes end the pairing.
+4. **It writes** `~/.theseus/theseus.toml` (only what differs from the defaults, never a key) and, with Discord,
+   `~/.theseus/bindings.toml` (your direct messages). An existing file is never replaced without saying so: the setup stops
+   and names it, unless you say yes or pass `--force`, and the old file is kept as `<file>.bak-<time>` first.
+5. **It checks** what it wrote: loads it as a start does, reads every `env:` and `file:` secret, and says what is missing and
+   how to fix it. Then it offers self-improvement ([self-improvement.md](self-improvement.md)), the service, and language
+   servers ([lsp-service.md](lsp-service.md)), in a sentence each. All of them can wait.
+
+`theseus init --keys` is only your own part of it: the key, the tasks, Discord. An agent that sets Theseus up asks you to run
+that, and does the rest with `theseus init --plan` and `--apply ID`. Run it again to change a key or to add Discord later: it
+changes what you answer, and nothing else of the settings.
+
+`--yes` asks nothing (every answer from `--token`, `--model-key` and `--name`), and `--dir` writes somewhere else
+(the config then names its own state directory, and the daemon is started with `--config`).
+
+The pairing's link asks for what a DM and channels need. The invite link Theseus prints later in health (a bound guild
+the bot is not in, task channels it may not make) asks for Manage Events and Create Events too while
+`[discord.calendar]` is on, which the guild calendar needs to write its events; when Discord refuses the calendar
+(403), health's line gives that guild's grant link, the guild preselected (issue 141).
+
+## Keys in 1Password
+
+Every key can stay in a vault: the settings then name each as `op://<vault>/<item>/<field>`, and the daemon reads them at its
+start with a service account's token. You need the `op` command, and that token in a file only you can read (mode 0600);
+[user-service.md](user-service.md#a-token-file) shows three ways to make the file without the token ever showing on a
+command line. Name the file, and `scripts/setup.sh` does the whole of it, settings and service included:
+
+```
+scripts/setup.sh --dry-run --op-token-file ~/.config/theseus/op-token    # what it would do; changes nothing
+scripts/setup.sh --op-token-file ~/.config/theseus/op-token              # do it
+```
+
+On a new machine that run writes `/etc/theseus/theseus.toml` and stops at step 5 below: its `[secrets]` are placeholders. Put
+your own vault's reference in place of each one, or, for a service you don't use, delete its line and turn that part off in
+its own table (for Discord, `[discord] enabled = false`). Then run the same command again. It checks the config, installs and
+starts the service, and shows its health. The directory `/etc/theseus` takes sudo once, and is made yours.
+
+## What `scripts/setup.sh` does
+
+Without a token file, without `--config`, and with no settings on the machine yet, it ends after step 3, and `theseus init`
+does the rest. Where there are settings, it goes to the end.
 
 Each step prints one line per thing it checks or does, and the commands it runs with a leading `+`.
 
 1. **Preflight**, read-only: Linux and not root; your systemd user manager, and whether linger is on; cgroup v2;
-   the pinned toolchain; node and npm; `op`, when the config names `op://` references; and the token file, by
+   a compiler and cmake; the pinned toolchain; node and npm; `op`, when the config names `op://` references; and the token file, by
    `stat` alone (a regular file, yours, mode 0600 or stricter, not empty). A `FAIL` stops the run before anything
    changes, and says how to fix it.
-2. **Build**: in `cockpit/`, `npm ci` (skipped when `node_modules` matches the lock file) and `npm run build`
-   (skipped when its output is newer than every source), then `scripts/build.sh --profile release`, the
-   install profile: the host's glibc build of the six shipped binaries (`theseusd`, `theseus`, `theseus-tui`,
-   `theseus-sim`, `theseus-index`, `theseus-lspd`; `theseus-sim` is built for the benches and the size check, and stays in `target/`). Cargo rebuilds only what changed.
+2. **Build**: `scripts/build.sh --profile release`, the install profile: the cockpit (the web page the daemon embeds), then the
+   host's glibc build of the six shipped binaries (`theseusd`, `theseus`, `theseus-tui`, `theseus-sim`, `theseus-index`,
+   `theseus-lspd`; `theseus-sim` is built for the benches and the size check, and stays in `target/`). A build of this very
+   checkout that is there already is not made again.
 3. **Install**: each of the other binaries into `~/.local/bin` (`--prefix`), by a copy to a temporary name and a rename over the
    old one, so a running daemon keeps its image until it restarts. A binary that matches the build is left alone.
    In a git checkout it also installs the main-tree guard (`scripts/main-tree-guard.sh`), a hook that keeps the main
    working tree on `main`; a `post-checkout` hook already there that it did not write is left alone, and said.
-4. **Config**: when `/etc/theseus/theseus.toml` (`--config`) does not exist, the script writes it from the
+4. **Config**: when `/etc/theseus/theseus.toml` (`--config`) does not exist and there is no `~/.theseus/theseus.toml`, the script writes it from the
    template: `theseusd example-config --for-this-host` (the template, with the sandbox as the default only where its own test runs a job on this machine, and the reason in the header where it does not), cut by `theseusd config --sparse` to what differs from the defaults, with
    `[tools] projects_dir` set to `~/projects` and a header that says where it came from. Every `[secrets]` entry is
    an `op://<vault>/<item>/<field>` placeholder for you to fill in, and the script asserts that before it writes:
@@ -68,43 +123,6 @@ Each step prints one line per thing it checks or does, and the commands it runs 
 7. **Health**: `theseus health` on the daemon's socket, once its secrets have resolved. Its first line names which
    killer features are on: memory, Jev (routing live or shadow, or off and why), outbound substitution of the vault's values, and the budgets.
 
-## The first run, and the next
-
-On a new machine the first run builds, installs, and writes the config, then stops at step 5: the config's
-`[secrets]` are placeholders. Put your own vault's reference in place of each one, or, for a service you don't use,
-delete its line and turn that part off in its own table (for Discord, `[discord] enabled = false`). Then run the same
-command again. It checks the config, installs and starts the service, and shows its health.
-
-Every run after that changes only what is out of date. A run with nothing to do says so at each step and exits 0.
-
-## Or: `theseus init`, a guided first setup on Discord
-
-`theseus init` (issue 121; it runs `theseusd init`) asks for your Discord bot's token, your name and your Anthropic
-key, then pairs you with the bot instead of having you copy ids with developer mode:
-
-1. The token and the key are references the config names, never values in it: `env:NAME`, `file:PATH`, or an
-   `op://` reference (1Password is optional). A token you paste is written to `~/.theseus/secrets/discord-bot-token`,
-   mode 600, and named by `file:`.
-2. The bot connects and the terminal shows a one-time code. Send the bot that code in a direct message from your own
-   account (invite it to a server of yours first if you share none; the terminal gives the link). Only whoever sends
-   that code is bound as the owner; five wrong codes end the pairing.
-3. It writes `~/.theseus/theseus.toml` (only what differs from the defaults: the two secrets' references and
-   `[places] owner`) and `~/.theseus/bindings.toml` (your DM), your name and Discord id filled into both from one
-   answer. An existing file is never replaced without saying so: the setup stops and names it, unless you say yes or
-   pass `--force`, and the old file is kept as `<file>.bak-<time>` first.
-4. It loads what it wrote as a start does, reads every `env:` and `file:` secret, and says what is missing and how to
-   fix it; then it offers the user service (`theseusd install --user --apply`).
-5. It offers language servers in one sentence: `theseus lsp setup` finds the ones you have, sizes them to the machine and
-   shows what it would write before it does ([lsp-service.md](lsp-service.md)). Run that whenever you like.
-
-`--yes` asks nothing (every answer from `--token`, `--model-key` and `--name`), and `--dir` writes somewhere else
-(the config then names its own state directory, and the daemon is started with `--config`).
-
-The pairing's link asks for what a DM and channels need. The invite link Theseus prints later in health (a bound guild
-the bot is not in, task channels it may not make) asks for Manage Events and Create Events too while
-`[discord.calendar]` is on, which the guild calendar needs to write its events; when Discord refuses the calendar
-(403), health's line gives that guild's grant link, the guild preselected (issue 141).
-
 ## Where the config lives
 
 `theseusd` finds its config in this order (theseus-5aqz):
@@ -127,6 +145,8 @@ knows a new table before you add the table: the loader refuses a key it does not
 
 | Option | What it does |
 |---|---|
+| `--plan`, `--plan --json` | Prints the plan, for a person or for a program, and changes nothing. |
+| `--apply ID` | Does the plan of that ID and asks nothing. Another plan by now, or something of yours that comes first: nothing is done. |
 | `--dry-run` | Prints every step and every command that would change something, and runs none of them. The preflight's reads run; nothing else does. |
 | `--op-token-file FILE` | The service account's token file (default `$THESEUS_OP_TOKEN_FILE`). The check resolves the config's references with it, and the unit names it. |
 | `--prefix DIR` | Where the binaries go (default `~/.local/bin`). |
@@ -135,8 +155,8 @@ knows a new table before you add the table: the loader refuses a key it does not
 | `--state-dir DIR`, `--socket PATH` | The daemon's state dir and socket, written into its unit. |
 | `--no-build` | Installs what the target dir's `release` build holds, without building. |
 
-Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error; 3 stopped before the service for you to act,
-as its last lines say.
+Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a plan that is another one by now; 3 stopped for
+you to act, as its last lines say.
 
 ## A second daemon beside yours
 

@@ -18,7 +18,8 @@ cores, 20 GB of disk and 8 GB of memory. You do the steps. Your person decides, 
 
 Each looks first and changes nothing (`--plan`), then does exactly the plan it showed (`--apply ID`), and asks nothing.
 Every step has a `state`: `done`, `to_do` (`--apply` does it) or `yours`. When something has changed in between, the ID is
-refused and nothing is done: look again. The exit status is 0 when nothing is left, 3 when something is your person's.
+refused and nothing is done: look again. `--apply` ends with 0 when nothing is left, and with 3 when something is your
+person's.
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
