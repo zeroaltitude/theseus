@@ -13,7 +13,7 @@ import { big, made, World, type Made } from './stand-in/data.ts'
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
 const MIN = 60_000
 const DAY = 86_400_000
-const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, now: NOW })
+const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, shelves: w.shelves, now: NOW })
 const world = made(NOW)
 const book = read(world)
 const tide = world.shows.tsk_tide
@@ -242,20 +242,23 @@ test('what waits is the longest waiting first; what is in no project leaves out 
 })
 
 test('the Inbox: open tasks of no project, a part under its whole, where each came from; what ended in drawers; no run, no step of one, nothing of the self loop’s', () => {
-  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
+  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, shelves: world.shelves, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
   const i = inboxOf(b, world.records, world.apart)
   assert.deepEqual(i.rows.map((r) => [r.e.id.slice(4), r.depth]), [['salt', 0], ['oars', 0], ['compass', 0], ['bell', 0], ['bellask', 1], ['leftlist', 0], ['leftprice', 0], ['leftwrite', 0], ['leftread', 0]])
   assert.equal(b.byId.get('tsk_oars')!.from, 'you wrote it')
   assert.equal(b.byId.get('tsk_leftlist')!.from, 'from Which lens for the lamp room')
   assert.deepEqual([i.done.length, i.dropped.length], [4, 2])
   // The daemon's word is the one that counts: a drawer it names takes a line away, however it stands.
-  const shelved = bookOf({ tasks: [], records: world.records, apart: world.apart, views: [], shelves: { tsk_oars: 'dropped', tsk_compass: 'scheduled' }, now: NOW })
-  const ids = inboxOf(shelved, world.records, world.apart).rows.map((r) => r.e.id)
+  const shelved = bookOf({ tasks: [], records: world.records, apart: world.apart, views: [], shelves: { ...world.shelves, tsk_oars: 'dropped', tsk_compass: 'scheduled', tsk_bell: 'agents', tsk_leftread: undefined }, now: NOW })
+  const now = inboxOf(shelved, world.records, world.apart)
+  const ids = now.rows.map((r) => r.e.id)
   assert.ok(!ids.includes('tsk_oars') && ids.includes('tsk_compass'))
+  // What an agent noted for itself is in no drawer here, open as it is; what is listed nowhere is a run's own step.
+  assert.deepEqual([now.dropped.length, ids.includes('tsk_bell'), ids.includes('tsk_leftread')], [3, false, false])
   // A line an act of this visit touched stays where it was.
   const w = made(NOW)
   w.records.find((r) => r.id === 'tsk_compass')!.state = 'done'
-  const after = bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, now: NOW })
+  const after = read({ ...w, shelves: { ...w.shelves, tsk_compass: 'done' } })
   assert.equal(inboxOf(after, w.records, w.apart, (id) => id === 'tsk_compass').rows[2].e.id, 'tsk_compass')
   // A run's own step is told by its run.
   const r = new World(NOW)

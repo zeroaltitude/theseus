@@ -7,6 +7,7 @@
 //! line the command prints). Another conversation's titles and reports are marked, held and flagged as the plain
 //! part's are (`Reader::words`): a report is the words of the task's own session.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -34,9 +35,14 @@ fn asked(ask: &Ask, r: &Reader<'_>, since_ms: Option<u64>) -> String {
     parts.join(", ")
 }
 
-/// The tasks that match what was asked, newest first. The read runs on the blocking pool: it reads every task
+/// The tasks that match what was asked, newest first; `told`: those the owner's own list gave already (`planned.rs`). The read runs on the blocking pool: it reads every task
 /// record and, for the ended, a report each.
-pub(super) async fn found(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String {
+pub(super) async fn found(
+    core: &Arc<Core>,
+    r: &Reader<'_>,
+    ask: &Ask,
+    told: &HashSet<String>,
+) -> String {
     let now = theseus_protocol::now_unix_ms();
     let since_ms = ask
         .since
@@ -62,22 +68,24 @@ pub(super) async fn found(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String
     let Ok(Ok(got)) = got else {
         return "Tasks: they could not be read just now.\n".into();
     };
-    words(r, ask, since_ms, &got) + &planned(r, ask, &got)
+    words(r, ask, since_ms, &got) + &planned(r, ask, &got, told)
 }
 
-/// The planned tasks and steps that match the words, which have no run of their own (issue 164): each with its whole id, by
+/// The steps of runs and the agents' tasks that match the words, which have no run of their own (issue 164), but for `told`: each with its whole id, by
 /// which `task.update` and `task.close` take it.
-fn planned(r: &Reader<'_>, ask: &Ask, got: &TaskListResult) -> String {
+fn planned(r: &Reader<'_>, ask: &Ask, got: &TaskListResult, told: &HashSet<String>) -> String {
     if ask.words.is_none() {
         return String::new();
     }
-    let found: Vec<_> = got.records.iter().filter(|t| t.session.is_none()).collect();
+    let found: Vec<_> = (got.records.iter())
+        .filter(|t| t.session.is_none() && !told.contains(&t.id))
+        .collect();
     if found.is_empty() {
-        return "Planned tasks and steps with no run of their own: none match.\n".into();
+        return String::new();
     }
     let n = found.len();
     let mut out = format!(
-        "Planned tasks and steps with no run of their own: {n} found, newest first. {OTHERS}:\n"
+        "Steps of runs, and other planned tasks with no run of their own: {n} found, newest first. {OTHERS}:\n"
     );
     for t in found.iter().take(FOUND_MAX) {
         let under = t.parent.as_deref().map(|p| format!(" · under {p}"));

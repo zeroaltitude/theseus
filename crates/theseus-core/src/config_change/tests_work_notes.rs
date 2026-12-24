@@ -410,6 +410,7 @@ async fn what_he_has_to_do_is_in_one_look() {
         rope.id.clone(),
         format!("- {} v1 · Rope · Inbox", rope.short()),
     );
+    let chart_id = chart.short().to_string();
     let chart = format!(
         "- {} v1 · Chart · project {}",
         chart.short(),
@@ -419,7 +420,35 @@ async fn what_he_has_to_do_is_in_one_look() {
     let inbox = said(&r, &here, json!({"what": ["projects"], "id": "inbox"})).await;
     assert!(inbox.contains(&rope) && !inbox.contains("Chart"), "{inbox}");
     act(json!({"do": "done", "ids": [done]})).await;
-    // By a word of it, also when it has ended.
+    // What a conversation noted for itself is in his Inbox as he sees it, and so in this.
+    let note = json!({"title": "Sound the bar"});
+    r.turn_with("task_create", &conversation(&r).await, note)
+        .await;
+    let inbox = said(&r, &here, json!({"what": ["projects"], "id": "inbox"})).await;
+    assert!(inbox.contains("Sound the bar · Inbox"), "{inbox}");
+    // By its id, or by a word of it, also when it has ended; and it is told once.
+    let by_id = json!({"what": ["tasks"], "words": chart_id});
+    let by_id = said(&r, &here, by_id).await;
+    assert_eq!(by_id.matches("Chart").count(), 1, "{by_id}");
+    // A step of a run that this conversation wrote down is not in his Inbox, and is found all the same.
+    let run = crate::task_graph::NewTask {
+        id: "tsk_0000run1".into(),
+        title: "A run",
+        objective: "Go round".into(),
+        acceptance: vec![],
+        parent: None,
+        deps: vec![],
+        session: Some("ses_0000run1".into()),
+        origin: Default::default(),
+        state: theseus_protocol::tasks::TaskState::InProgress,
+    };
+    let run = crate::task_graph::record(&run.build(1)).unwrap();
+    r.core.store.append(&[run]).unwrap();
+    let step = json!({"title": "Check the capstan", "parent": "tsk_0000run1"});
+    r.turn_with("task_create", &here, step).await;
+    let found = json!({"what": ["tasks"], "words": "capstan"});
+    let found = said(&r, &here, found).await;
+    assert_eq!(found.matches("Check the capstan").count(), 1, "{found}");
     let found = json!({"what": ["tasks"], "words": "ROPE"});
     let found = said(&r, &here, found).await;
     assert!(

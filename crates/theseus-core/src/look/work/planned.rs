@@ -3,47 +3,34 @@
 //! before the runs in `tasks`; `words`, `since` and `ended` narrow them as they narrow the runs, and then what has ended is
 //! there too.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 
 use theseus_protocol::plan::{DROP, INBOX};
-use theseus_protocol::tasks::{TaskRecord, TaskState};
+use theseus_protocol::tasks::TaskState;
 
 use super::horizon::{left_out, WRITTEN};
 use super::reader::Reader;
 use super::{Ask, PLANNED_MAX};
 
-/// The lines; `inbox`: of what is in no project alone.
-pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> String {
+/// The lines, and the ids they are of; `inbox`: of what is in no project alone.
+pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> (String, HashSet<String>) {
     let whose = match inbox {
         true => "The owner's Inbox, his tasks in no project",
         false => "The owner's own tasks, in his projects and in his Inbox",
     };
     let now = theseus_protocol::now_unix_ms();
     let since = ask.since.as_deref();
-    let since = since.and_then(|t| crate::look::since_ms(t, now).ok());
-    let words: Vec<String> = (ask.words.iter())
-        .flat_map(|w| w.split_whitespace())
-        .map(str::to_lowercase)
-        .collect();
-    // A known value in a title is not found by a part of it, as in the runs' search.
-    let has = |t: &TaskRecord| {
-        let said = r
-            .core
-            .tools
-            .scrubber
-            .scrub(&format!("{}\n{}", t.title, t.objective));
-        let said = said.0.to_lowercase();
-        words.iter().all(|w| said.contains(w))
+    let narrowed = theseus_protocol::TaskListParams {
+        query: ask.words.clone(),
+        ended: ask.ended,
+        since_ms: since.and_then(|t| crate::look::since_ms(t, now).ok()),
+        ..Default::default()
     };
-    let keep = |t: &TaskRecord| {
-        let ended = match ask.ended {
-            Some(ended) => t.state.is_closed() == ended,
-            None => ask.finds() || !t.state.is_closed(),
-        };
-        ended && since.is_none_or(|ms| t.updated_at_ms >= ms) && (words.is_empty() || has(t))
-    };
-    let Ok((rows, more)) = r.core.planned_rows(PLANNED_MAX, inbox, &keep) else {
-        return "The owner's own tasks: they could not be read just now.\n".into();
+    let asked = ask.finds().then_some(&narrowed);
+    let Ok((rows, more)) = r.core.planned_rows(PLANNED_MAX, inbox, asked) else {
+        let unread = "The owner's own tasks: they could not be read just now.\n";
+        return (unread.into(), HashSet::new());
     };
     if rows.is_empty() {
         let none = if ask.finds() {
@@ -51,7 +38,7 @@ pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> String {
         } else {
             "none are open"
         };
-        return format!("{whose}: {none}.\n");
+        return (format!("{whose}: {none}.\n"), HashSet::new());
     }
     let mut out = format!("{whose} ({}). {WRITTEN}:\n", rows.len() + more);
     for row in &rows {
@@ -89,5 +76,5 @@ pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> String {
         );
     }
     left_out(&mut out, more, "of them");
-    out
+    (out, rows.into_iter().map(|row| row.task.id).collect())
 }

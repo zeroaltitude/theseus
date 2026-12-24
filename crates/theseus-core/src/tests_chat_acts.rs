@@ -1407,8 +1407,8 @@ async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_i
     assert_eq!(
         out.last().unwrap().1,
         format!(
-            "“Order the sounding line” is added to “Harbour survey”. Say it in your answer, in a line: the owner can undo \
-             it. [{} v1]",
+            "“Order the sounding line” is added to “Harbour survey”. Say it in your answer, in a line: one Undo takes \
+             back all that this turn changed. [{} v1]",
             r.by_title("Order the sounding line").id
         )
     );
@@ -1434,7 +1434,8 @@ async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_i
     assert_eq!(
         closed.last().unwrap().1,
         format!(
-            "“Order the sounding line” is done. Say it in your answer, in a line: one Undo takes back all that this turn changed. [{} v2]",
+            "“Order the sounding line” is done. Say it in your answer, in a line: one Undo takes back all that this \
+             turn changed. [{} v2]",
             item.id
         ),
         "{closed:?}"

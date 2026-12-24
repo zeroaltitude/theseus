@@ -530,6 +530,15 @@ mod tests {
             ],
             ..Default::default()
         };
+        assert_eq!(
+            inbox_lines(&plans, 0).len(),
+            1,
+            "what has no shelf is told by its run"
+        );
+        let mut plans = plans;
+        plans.shelves = (plans.records.iter())
+            .map(|t| (t.id.clone(), theseus_protocol::work::shelf::Shelf::Open))
+            .collect();
         let l = inbox_lines(&plans, 100 * day);
         assert_eq!(l[0], "Inbox (3): tasks that are in no project yet.");
         assert_eq!(l[1], "  0salt0 00salt0 · new today");

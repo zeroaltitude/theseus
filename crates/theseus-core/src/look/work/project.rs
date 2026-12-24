@@ -20,7 +20,7 @@ use theseus_protocol::plan::INBOX_NAME;
 pub(super) async fn projects(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String {
     match &ask.project {
         Some(id) if id.trim().eq_ignore_ascii_case(INBOX_NAME) => {
-            return planned::planned(r, ask, true)
+            return planned::planned(r, ask, true).0
         }
         Some(id) => return one(core, r, id).await,
         None => {}

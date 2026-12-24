@@ -276,7 +276,8 @@ export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly
   const by = new Map(records.map((r) => [r.id, r]))
   const outside = (r: TaskRecord): boolean => { for (let at: TaskRecord | undefined = r, i = 0; at && i < 64; i++) { if (at.session || kept.has(at.id)) return false; at = at.parent ? by.get(at.parent) : undefined } return true }
   // By when they were written down, the newest first: an act on one moves no line.
-  const inIt = (e: Entry): boolean => !e.project && outside(e.record!)
+  // What has no place in any list is told by its run: a step it wrote for itself.
+  const inIt = (e: Entry): boolean => !!e.shelf && !e.project && outside(e.record!)
   const all = b.entries.filter((e) => e.record && !e.task && (stays(e.id) || inIt(e))).sort((x, y) => (y.startedMs ?? 0) - (x.startedMs ?? 0) || (x.id < y.id ? -1 : 1))
   const open = all.filter((e) => isNow(e) || stays(e.id))
   const here = new Set(open.map((e) => e.id))
@@ -285,7 +286,7 @@ export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly
   for (const e of open) if (!e.record!.parent || e.record!.parent === INBOX || !here.has(e.record!.parent)) put(e, 0)
   const over = all.filter((e) => !here.has(e.id))
   const last = (l: Entry[]) => l.sort((x, y) => y.updatedMs - x.updatedMs)
-  return { rows, n: rows.filter((r) => !r.away && !isOver(r.e.stand)).length, done: last(over.filter((e) => e.stand === 'done')), dropped: last(over.filter((e) => e.stand !== 'done')) }
+  return { rows, n: rows.filter((r) => !r.away && !isOver(r.e.stand)).length, done: last(over.filter((e) => e.shelf === 'done')), dropped: last(over.filter((e) => e.shelf === 'dropped')) }
 }
 
 /** The first moment of the last seven days: today and the six before it, by the clock on the wall. The number at the top of

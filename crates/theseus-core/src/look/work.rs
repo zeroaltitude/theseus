@@ -315,7 +315,8 @@ pub(super) fn schema() -> Value {
 #[cfg(test)]
 pub(crate) async fn found(core: &std::sync::Arc<Core>, session: &str, ask: &Value) -> String {
     let (ask, cuts) = (ask_of(ask).unwrap(), Cuts::none());
-    find::found(core, &reader::Reader::new(core, session, &cuts), &ask).await
+    let r = reader::Reader::new(core, session, &cuts);
+    find::found(core, &r, &ask, &Default::default()).await
 }
 
 /// The words for each part asked for: Theseus's whole work, this conversation's first, and its own
@@ -340,12 +341,18 @@ pub(super) async fn words(
             ("running", _) => running::running(core, &r, ask.here).await,
             ("tasks", here) => {
                 // His own first; they are tied to no conversation.
-                let his = (!here).then(|| planned::planned(&r, ask, false));
+                let (his, told) = match here {
+                    true => Default::default(),
+                    false => planned::planned(&r, ask, false),
+                };
                 let runs = match ask.finds() {
-                    true => find::found(core, &r, ask).await,
+                    true => find::found(core, &r, ask, &told).await,
                     false => tasks::tasks(&r, here),
                 };
-                his.map_or(String::new(), |his| his + "\n") + &runs
+                match his.is_empty() {
+                    true => runs,
+                    false => format!("{his}\n{runs}"),
+                }
             }
             ("needs_you", _) => tasks::needs_you(&r, ask.here),
             ("projects", _) => project::projects(core, &r, ask).await,

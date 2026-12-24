@@ -4,8 +4,12 @@
 //! Read-only, bounded to `items` records under the project and [`PROJECT_TASKS_LISTED`] involved tasks, and the
 //! same views `theseus project show` prints: nothing is given that command would not print.
 
+use std::collections::HashSet;
+
+use theseus_protocol::plan::in_a_project;
 use theseus_protocol::projects::{ProjectInfo, ProjectTask, PROJECT_TASKS_LISTED};
 use theseus_protocol::tasks::TaskRecord;
+use theseus_protocol::work::shelf::Shelf;
 
 use super::server::RpcFailure;
 use super::Core;
@@ -41,22 +45,35 @@ pub struct PlannedRow {
 }
 
 impl Core {
-    /// What `keep` takes of the owner's plan, what is open first and the newest first, at most `limit`, and how many more
-    /// there are; with `inbox`, of what is in no project alone. No run and no step of one is in it, and nothing of the self
-    /// loop's own list.
+    /// The owner's tasks that `ask` finds, or, when it narrows nothing, those shown now: what is open first and the newest
+    /// first, at most `limit`, and how many more there are; with `inbox`, of what is in no project alone. It is what Work,
+    /// the terminal and Discord show him (`shelves.rs`): no run and no step of one, nothing an agent wrote down for itself,
+    /// and nothing of the self loop's own list.
     pub fn planned_rows(
         &self,
         limit: usize,
         inbox: bool,
-        keep: &dyn Fn(&TaskRecord) -> bool,
+        ask: Option<&theseus_protocol::TaskListParams>,
     ) -> Result<(Vec<PlannedRow>, usize), RpcFailure> {
         let _plan = self.store.lock_task(project::acts::LOCK);
-        let records = crate::task_graph::all(&self.store)?;
+        let records = crate::task_graph::all_shown(&self.store, &self.kernel)?;
+        let shelves = self.record_shelves(&records, &[]);
+        let scrubber = &self.tools.scrubber;
+        let found: Option<HashSet<String>> = ask.map(|p| {
+            let mask = |s: &str| scrubber.scrub(s).0;
+            let found = super::task_history::planned_in(&records, p, &mask);
+            found.into_iter().map(|t| t.id).collect()
+        });
+        let shown = |t: &TaskRecord| {
+            shelves.get(&t.id).is_some_and(|s| match &found {
+                Some(found) => *s != Shelf::Agents && found.contains(&t.id),
+                None => s.is_now(),
+            })
+        };
         let apart = crate::rsi::backlog::container(&self.store);
         let apart: Vec<String> = apart.into_iter().collect();
         let mut rows = theseus_protocol::plan::tasks_of(&records, &apart);
-        rows.retain(|t| project::planned::planned(&records, t) && keep(t));
-        rows.retain(|t| !inbox || !theseus_protocol::plan::in_a_project(&records, t));
+        rows.retain(|t| shown(t) && !(inbox && in_a_project(&records, t)));
         rows.sort_by_key(|t| (t.state.is_closed(), std::cmp::Reverse(t.created_at_ms)));
         let more = rows.len().saturating_sub(limit);
         rows.truncate(limit);
