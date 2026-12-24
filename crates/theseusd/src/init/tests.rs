@@ -133,7 +133,7 @@ fn a_new_config_is_the_template_with_the_keys_there_are() {
     {
         assert!(p.get("provider").is_none(), "{name}: {text}");
     }
-    let of = |t: &str| t.parse::<toml::Table>().unwrap().get("sandbox").cloned();
+    let of = |t: &str| theseus_core::Config::parse(t).unwrap().0.sandbox;
     assert_eq!(of(&text), of(&sandboxed), "the sandbox is the template's");
     a.auto = Some(true);
     assert!(config_text(&a, "x", &sandboxed)

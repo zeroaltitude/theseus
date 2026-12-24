@@ -1,8 +1,7 @@
 //! `scripts/setup.sh` in a scratch directory (theseus-00me): the real script and the real `theseusd`, with
 //! `systemctl`, `loginctl`, and `op` replaced by a stand-in that logs each call, and a scratch prefix, config, and
-//! target dir. Nothing here reaches the machine's systemd, its accounts, its `/etc`, or any daemon. Its service step
-//! (`user-service.sh install`, a real unit) is proved live on a scratch unit, never here: `--no-build` runs here stop
-//! before it, for want of a token file.
+//! target dir. Nothing here reaches the machine's systemd, its accounts, its `/etc`, or any daemon: its service step
+//! (`user-service.sh install`) writes a unit into the scratch home, and [`Rig::systemd`] stands for what starts it.
 //!
 //! The script refuses root, and a machine without cgroup v2: these tests are skipped there.
 
@@ -244,6 +243,33 @@ sys.exit(os.waitstatus_to_exitcode(status))
         all
     }
 
+    /// A stand-in for systemd that knows one service, started or not, and a `theseus` that answers while it is started.
+    fn systemd(&self) {
+        write_exe(
+            &self.at("bin/systemctl"),
+            r#"#!/bin/bash
+echo "systemctl $*" >>"${FAKE:?}/calls.log"
+case "$*" in
+"--user is-system-running") echo running ;;
+"--user is-active "*) [ -e "$FAKE/up" ] || { echo inactive; exit 3; }; echo active ;;
+"--user enable --now "* | "--user restart "*) : >"$FAKE/up" ;;
+esac
+"#,
+        );
+        write_exe(
+            &self.at("target/release/theseus"),
+            "#!/bin/sh\ncase \"$*\" in *health*) [ -e \"$FAKE/up\" ] || exit 1 ;; esac\necho 'theseus, a stand-in'\n",
+        );
+    }
+
+    /// What the service was told to do since the last look.
+    fn told(&self) -> Vec<String> {
+        let all = self.calls();
+        std::fs::remove_file(self.at("fake/calls.log")).ok();
+        let told = |c: &&String| c.contains(" enable --now ") || c.contains(" restart ");
+        all.iter().filter(told).cloned().collect()
+    }
+
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.at("fake/calls.log"))
             .unwrap_or_default()
@@ -425,16 +451,21 @@ fn a_first_run_writes_the_config_a_second_changes_nothing_and_the_check_follows_
         assert!(again.contains(want), "{want:?} missing from:\n{again}");
     }
 
+    // With every key in a file, no token is needed: the run goes to its end, and the service runs.
     let edited = operators_edit(&r, &text);
+    r.systemd();
+    r.told();
     let (code, out) = r.run(&[]);
-    assert_eq!(code, 3, "{out}");
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(r.told(), ["systemctl --user enable --now theseusd.service"]);
     for want in [
         "it exists: left as it is. Where it differs from the template (keys only; values are never shown):",
         "another value:         [secrets] anthropic_api_key",
         "only yours:            [discord] enabled",
         "only the template's:  [secrets] github_token",
         "ok    the config loads, and every secret resolves",
-        "Stopped before the service: the unit reads the vault with a token file it names",
+        "ok    unit: no stop hook, KillMode=process",
+        "Done: theseusd runs as the user service theseusd.service",
     ] {
         assert!(out.contains(want), "{want:?} missing from:\n{out}");
     }
@@ -443,6 +474,44 @@ fn a_first_run_writes_the_config_a_second_changes_nothing_and_the_check_follows_
         "a value was shown:\n{out}"
     );
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), edited);
+
+    // An update: the unit is another one by now (a shell's PATH is in it) and the service runs, so it is started again.
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    let written = std::fs::read_to_string(&unit).unwrap();
+    std::fs::write(&unit, format!("{written}# older\n")).unwrap();
+    let (code, out) = r.run(&[]);
+    assert_eq!(code, 0, "{out}");
+    let told = r.told();
+    assert_eq!(
+        told.last().unwrap(),
+        "systemctl --user restart theseusd.service",
+        "{told:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), written);
+    let (code, out) = r.run(&[]);
+    assert_eq!((code, r.told()), (0, vec![]), "{out}");
+    assert!(
+        out.contains("the unit matches the plan, is active"),
+        "{out}"
+    );
+
+    // A key in the service's own environment is no fault of the settings, and stops nothing.
+    let env = edited.replacen(
+        &format!(
+            "anthropic_api_key = \"file:{}\"",
+            r.at("home/key").display()
+        ),
+        "anthropic_api_key = \"env:MADE_UP_KEY\"",
+        1,
+    );
+    assert_ne!(env, edited);
+    std::fs::write(&cfg, env).unwrap();
+    let (code, out) = r.run(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("the service has MADE_UP_KEY in its environment"),
+        "{out}"
+    );
 }
 
 /// The operator's edit of the config the script wrote (`text`): a stand-in key from a private file in every
