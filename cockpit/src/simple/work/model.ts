@@ -257,12 +257,16 @@ export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   })
 }
 
-/** What waits for the owner: an ask, a change to say yes to, and what is marked blocked. What Ops lists as needing him. */
-export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter((e) => e.stand === 'needs' || !!e.waits).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
+/** What waits for the owner: an ask, a change to say yes to, and what the daemon lists as needing him. What is blocked is
+ *  paused by the same rule (issue 166), and says so where it stands. */
+const needsHim = (e: Entry): boolean => e.stand === 'needs' || e.shelf === 'needs_you' || (!!e.waits && (!!e.record?.proposal || !!e.task || e.record?.state !== 'blocked'))
+export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter(needsHim).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
 
 /** What works now. What waits for the owner is told there and not here, as on Ops; a task that a run listed here holds is
  *  that run's work, and is not counted a second time. */
-export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !e.waits && !(e.by && b.byId.get(e.by)?.stand === 'working'))
+export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => (e.shelf ? e.shelf === 'in_flight' : e.stand === 'working') && !needsHim(e) && !(e.by && b.byId.get(e.by)?.stand === 'working'))
+/** How many of what works no person takes part in: they are in their drawer, on Ops. */
+export const agentsWorking = (b: Book): number => b.entries.filter((e) => e.task && e.shelf === 'agents' && e.stand === 'working').length
 
 /** Now, by the daemon's rule (`theseus_protocol::work::shelf`), which every list on every surface asks. */
 export const isNow = (e: Entry): boolean => (e.shelf ? !isDrawer(e.shelf) : !isOver(e.stand))

@@ -4,7 +4,7 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
 import { LEFT } from '../src/lib/plans.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
@@ -234,7 +234,7 @@ test('a panel on the Work page says what each round came to, and what the review
 })
 
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
-  assert.deepEqual(waitingOf(book).map((e) => e.id), ['tsk_frameit', 'ses_paper'])
+  assert.deepEqual(waitingOf(book).map((e) => e.id), ['ses_paper'], 'what is blocked is paused (issue 166), and says so in its project')
   assert.ok(workingOf(book).length >= 2)
   const inbox = inboxOf(book, world.records, world.apart)
   const loose = [...inbox.rows.map((r) => r.e), ...inbox.done, ...inbox.dropped].map((e) => e.id)
@@ -301,8 +301,7 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     const talk = new Set(m.views.filter((v) => v.kind === 'conversation').map((v) => v.session_id))
     const names = (l: Array<string | undefined>) => l.filter((x) => x && !talk.has(x)).sort()
     return {
-      // A blocked task is among what is paused on Ops (issue 166); Work still tells it with what waits, until it reads the same rule.
-      ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.filter((r) => r.record?.state !== 'proposed').map((r) => r.id), ...o.paused.filter((r) => r.record?.state === 'blocked').map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
+      ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
       work: [names(waitingOf(b).map((e) => e.id)), names(panelsOnce(workingOf(b), b).map((e) => b.panelOf.get(e.id)?.id ?? e.id))],
     }
   }
@@ -316,8 +315,8 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     for (const v of m.views) Object.assign(v, badly ? { state: 'needs_you', report: { outcome: state } } : {}, badly || dismissed ? { dismissed, attention: { level: dismissed ? 'ready' : 'needs_you', label: 'ended', since_ms: NOW } } : {})
     if (dismissed) for (const t of m.tasks) t.attention = { level: 'ready', label: 'ended', since_ms: NOW }
     const n = both(m)
-    // One that is about to run is in flight by the daemon's rule (issue 166); Work says so once it reads the same rule.
-    if (state === 'queued') { assert.deepEqual(n.ops[1], ['ses_t']); continue }
+    // One that is about to run is in flight by the daemon's rule (issue 166).
+    if (state === 'queued') assert.deepEqual(n.ops[1], ['ses_t'])
     assert.deepEqual(n.work, n.ops, `${state}, its task ${record}${dismissed ? ', dismissed' : ''}`)
   }
   const w = new World(NOW)
@@ -506,4 +505,15 @@ test('a big made-up graph, six thousand pieces in twenty projects, is read in we
   const said = `read ${Math.round(read_ - from)} ms, outline and lists ${Math.round(lists - read_)} ms, search ${Math.round(found - lists)} ms`
   console.log(said)
   assert.ok(found - from < 1500, said)
+})
+
+test('what works and no person takes part in is not in Working, and is counted beside it', () => {
+  const w = new World(NOW)
+  w.task('his', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN })
+  w.task('its', 'Count the boats', { state: 'running', cost: 0, ago: MIN })
+  const m = w.done()
+  for (const t of m.tasks) t.shelf = t.task_id === 'ses_its' ? 'agents' : 'in_flight'
+  for (const v of m.views) v.shelf = v.session_id === 'ses_its' ? 'agents' : 'in_flight'
+  const b = read(m)
+  assert.deepEqual([workingOf(b).map((e) => e.id), agentsWorking(b)], [['ses_his'], 1])
 })
