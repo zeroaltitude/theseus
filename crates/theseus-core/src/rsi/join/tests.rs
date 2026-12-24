@@ -1017,7 +1017,7 @@ async fn nothing_is_pushed_without_a_signature() {
     // An unsigned commit is refused at the push itself, too.
     let t = super::git::detached(&r.f.place, "probe", "self/probe", "origin/main").unwrap();
     let head = git(&t.dir, &["rev-parse", "HEAD"]);
-    let e = super::git::push_main(&r.f.place, &t, "origin", &head, &head).unwrap_err();
+    let e = super::git::push_main(&r.f.place, &t, ("origin", "origin"), &head, &head).unwrap_err();
     assert!(format!("{e:#}").contains("is not signed"), "{e:#}");
     crate::rsi::tree::close(&r.f.place, &t).unwrap();
 }

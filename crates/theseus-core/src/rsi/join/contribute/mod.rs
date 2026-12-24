@@ -355,6 +355,14 @@ impl Run<'_> {
             Ok(w) => w,
             Err(no) => return Ok(self.waits(c, PHASE, &no.why)),
         };
+        // Agreed to and cut off: exactly that goes on, unless the places or the steps are others now.
+        let agreed = c.agreed.as_ref().is_some_and(|a| {
+            let steps = matches!(a, Ask::Send { propose, .. } if *propose == l.proposes());
+            c.send == Step::Agreed && steps && a.still(l, &w.by)
+        });
+        if agreed {
+            return self.sent(l, &w, c).await;
+        }
         // What is public is the root's main of now, read from the root's own address.
         let root = l.root.clone().unwrap_or_default();
         let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &root);
@@ -390,11 +398,17 @@ impl Run<'_> {
             }
         };
         let ask = self.ask_of(l, &w, &s, "").await?;
-        let mut agreed = c.send == Step::Agreed && c.agreed.as_ref() == Some(&ask);
-        if !agreed && !matches!(c.send, Step::Asked(_)) && self.stands_always(l, &w, &s)? {
-            agreed = true;
+        // One that was cut off on other terms leaves what it put up, if anything, behind it first.
+        if c.agreed.is_some() && !c.gone && c.send == Step::Agreed {
+            let end = offer::End::Out(offer::ASKED_AGAIN);
+            let down = self.core.contribute_ended(l, &w, &self.place, c, &end);
+            if !down.await? {
+                return Ok(self.waits(c, PHASE, push::Pushed::NoAnswer.words()));
+            }
+            c.gone = true;
+            c.send = Step::Open;
         }
-        if !agreed {
+        if matches!(c.send, Step::Asked(_)) || !self.stands_always(l, &w, &s)? {
             let card = self.send_card(l, c, ask.clone()).await?;
             if self.asked(&mut c.send, card)?.is_none() {
                 return Ok(match c.send {
@@ -403,8 +417,7 @@ impl Run<'_> {
                 });
             }
         }
-        c.send = Step::Agreed;
-        c.agreed = Some(ask);
+        c.agree(ask);
         self.keep(c)?;
         self.sent(l, &w, c).await
     }
@@ -614,6 +627,11 @@ impl Run<'_> {
         else {
             return Ok(Went::Waits);
         };
+        // One agreed to before a review was named on it has the commit's own text.
+        let body = match body.is_empty() {
+            true => s.text.clone(),
+            false => body,
+        };
         if l.proposes() && Book::read(&self.core.store)?.open_pulls() >= MAX_OPEN {
             let why = format!("{MAX_OPEN} of your pull requests are open; it waits for one to end");
             return Ok(self.waits(c, PHASE, &why));
@@ -655,6 +673,10 @@ impl Run<'_> {
                 let why = "the pull request GitHub names is not the one you agreed to";
                 self.not_sent(c, why, &format!("Look at it: {}", p.url));
                 Ok(Went::On)
+            }
+            Up::Unknown(e) => {
+                let why = self.core.tools.scrubber.scrub(&e.message).0;
+                Ok(self.waits(c, PHASE, &why))
             }
             // A key that may not open one (a narrower key, a project that takes none): GitHub's own page does.
             Up::Refused(e) if matches!(e.status, Some(403 | 404 | 422)) => {
@@ -1093,7 +1115,7 @@ impl Core {
 
     /// Whether the administrator's helper has its card out for `commit`: the card itself, not what was written of it, since
     /// a stop between the two leaves one without the other.
-    fn helper_asks(&self, commit: &str) -> Result<bool> {
+    pub(in crate::rsi) fn helper_asks(&self, commit: &str) -> Result<bool> {
         Ok((self.kernel.pending_confirms()?.iter()).any(|a| {
             a.tool == super::root_install::ACK
                 && (a.proposal.as_ref()).is_some_and(|p| p.args["merge"] == commit)
@@ -1208,9 +1230,11 @@ impl Core {
             .rev()
             .map(|r| &r.data)
             .find(|d| d["branch"] == branch && d["head"] == head && d["verdict"] == "accept");
+        // A model by the name everybody knows it by; one of the person's own may be called anything.
+        let everybodys = crate::catalog::Catalog::builtin();
         let model = accepted
             .and_then(|d| d["model"].as_str())
-            .filter(|m| !m.is_empty())
+            .filter(|m| everybodys.get(m).is_some())
             .unwrap_or("a second model");
         let whole = match accepted.is_some_and(|d| d["public"] == s.commit.as_str()) {
             true => "the whole change",

@@ -10,12 +10,12 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::book::{Book, Change, Opened, PullState, Step, Tried};
+use super::book::{Book, Change, Opened, Step, Tried};
 use super::card::{Ask, Stands};
 use super::offer::{self, End, Up};
 use super::push::Pushed;
 use super::road::{Road, Way};
-use super::sending::Sending;
+use super::sending::{self, Sending};
 use super::{Kept, PHASE};
 use crate::fact::rsi_join::SelfJoined;
 use crate::rpc::Core;
@@ -96,7 +96,7 @@ impl Joins {
             true => "It touches nothing protected.".to_string(),
         };
         let first = format!(
-            "{}\n{touches}\n\nMerge this fix into main: {}?\n\nYes: {at}, once the project's gate has accepted the \
+            "{}\n{touches}\n\nMerge this fix into main? {}\n\nYes: {at}, once the project's gate has accepted the \
              merge. No: nothing is sent, and you are not asked again. This answer is for this commit only.",
             self.installs.first(),
             s.title
@@ -109,8 +109,8 @@ impl Joins {
             None => "\n".into(),
         };
         let last = format!(
-            "{ends}\nOn main it is one signed merge commit: \"{}\"",
-            title_of_merge(s, l.root.as_ref().map(|_| "(its number)".to_string()))
+            "{ends}\nOn main it is one signed merge commit, with this message:\n\n{}",
+            message(s, l.root.as_ref().map(|_| "(its number)".to_string()))
         );
         let yes = match self.installs {
             Installs::Yes => format!("puts it on {to}, merges it into main, and installs it."),
@@ -118,6 +118,15 @@ impl Joins {
         };
         (first, last, yes)
     }
+}
+
+/// The message of the merge of `s`, whole.
+fn message(s: &Sending, pull: Option<String>) -> String {
+    format!(
+        "{}\n\nTheseus's own change: another model reviewed it, its test fails without it, and the project's gate accepted \
+         this merge.",
+        title_of_merge(s, pull)
+    )
 }
 
 /// The first line of the merge of `s`.
@@ -140,12 +149,7 @@ pub(in crate::rsi) struct Put {
 impl Put {
     /// The merge commit's message: nothing in it that was not on the card.
     pub fn message(&self) -> String {
-        let pull = self.c.pull.as_ref().map(|p| p.number.to_string());
-        format!(
-            "{}\n\nTheseus's own change: another model reviewed it, its test fails without it, and the project's gate \
-             accepted this merge.",
-            title_of_merge(&self.s, pull)
-        )
+        message(&self.s, self.c.pull.as_ref().map(|p| p.number.to_string()))
     }
 
     /// The same, of an undo.
@@ -166,6 +170,14 @@ impl Run<'_> {
             return Ok(false);
         }
         let mut c = self.change()?;
+        // Main may hold it already, by the merge that was about to be pushed when Theseus stopped or lost the answer: that
+        // is written before anything is asked of anybody.
+        if let Some(t) = self.landed_before(&c, remote).await? {
+            let pull = c.pull.as_ref().map(|p| p.url.clone());
+            self.joined_as(&t, pull);
+            self.installs_left(&t.commit, remote).await?;
+            return Ok(true);
+        }
         // His no holds the head; one that is here again was lifted by his own retry, and is asked anew.
         if let Step::Asked(q) = &c.send {
             if self.core.contribute_stands(q)? == Stands::No {
@@ -191,6 +203,7 @@ impl Run<'_> {
                     return self.ours_waits(&mut c, "GitHub did not answer", false);
                 }
                 c = self.change()?;
+                c.gone = true;
             }
             if !matches!(c.send, Step::Asked(_)) {
                 c.send = Step::Open;
@@ -205,12 +218,9 @@ impl Run<'_> {
                 });
             }
         }
-        // Closed by us once, for a stop he has lifted since, or by his retry: the same pull request goes on.
-        let again =
-            self.reopened || matches!(&c.pull, Some(p) if p.state == PullState::Declined && c.gone);
-        c.send = Step::Agreed;
-        c.gone = false;
-        c.agreed = Some(ask);
+        // Closed once, for a stop he has lifted since: the same pull request goes on.
+        let again = c.was_closed();
+        c.agree(ask);
         self.keep(&c)?;
         match self.ours_up(l, &w, &mut c, again).await? {
             Some(s) => {
@@ -237,7 +247,14 @@ impl Run<'_> {
                 crate::owner_note::Kind::Action,
                 &format!("A fix waits: {}", c.title),
                 why,
-                "Theseus joins none of its fixes until it can open a pull request. It goes on by itself once that is mended.",
+                &crate::owner_note::detailed(
+                    "Theseus joins none of its fixes until it can open a pull request. It goes on by itself once that is \
+                     mended.",
+                    &[&format!(
+                        "the key: [secrets] {}, by [github] token_secret",
+                        self.core.cfg.github.token_secret
+                    )],
+                ),
             );
         }
         Ok(self.parked())
@@ -251,9 +268,9 @@ impl Run<'_> {
         c: &mut Change,
         remote: &str,
     ) -> Result<Option<Ask>> {
-        // What was agreed stays what it was, whatever a newer Theseus would write today.
+        // What was agreed stays what it was, while it goes to the same place by the same name.
         let agreed = match &c.agreed {
-            Some(Ask::Send { sending, body, .. }) => {
+            Some(a @ Ask::Send { sending, body, .. }) if a.still(l, &w.by) => {
                 let (p, s) = (self.place.clone(), sending.clone());
                 let there = blocking(move || git::known(&p, &s.commit)).await?;
                 there.then(|| (sending.clone(), body.clone()))
@@ -271,19 +288,9 @@ impl Run<'_> {
                         self.private(&why)?;
                         return Ok(None);
                     }
-                    // What decides it is not there to be read: his to look at, and no reason to hold the others.
                     Err(Kept::Unread(why)) => {
                         self.keep(c)?;
-                        self.hold(PHASE, &why, Value::Null);
-                        self.core.contribute_tell(
-                            crate::owner_note::Kind::Action,
-                            &format!("A fix is held: {}", c.title),
-                            &why,
-                            &format!(
-                                "Nothing was sent. To try it again: `{}`",
-                                theseus_protocol::rsi::retry_command(&self.b.item)
-                            ),
-                        );
+                        self.unread(&why);
                         return Ok(None);
                     }
                 }
@@ -296,6 +303,36 @@ impl Run<'_> {
             *body = was;
         }
         Ok(Some(ask))
+    }
+
+    /// What decides whether it may be public is not there to be read: held for him to look at, which holds no other back.
+    pub(in crate::rsi::join) fn unread(&mut self, why: &str) {
+        self.hold(PHASE, why, Value::Null);
+        self.core.contribute_tell(
+            crate::owner_note::Kind::Action,
+            &format!(
+                "A fix is held: {}",
+                sending::title_of(&self.b.why, &self.b.item)
+            ),
+            why,
+            &format!(
+                "Nothing was sent. To try it again: `{}`",
+                theseus_protocol::rsi::retry_command(&self.b.item)
+            ),
+        );
+    }
+
+    /// The merge of `c` that main holds, and that no row tells of.
+    async fn landed_before(&self, c: &Change, remote: &str) -> Result<Option<Tried>> {
+        let Some(t) = c.merge.clone() else {
+            return Ok(None);
+        };
+        let (p, r, m) = (self.place.clone(), remote.to_string(), t.commit.clone());
+        let held =
+            blocking(
+                move || Ok(git::known(&p, &m)? && git::holds(&p, &git::main_of(&p, &r)?, &m)?),
+            );
+        Ok(held.await?.then_some(t))
     }
 
     /// Its branch and its pull request, as agreed. What is to be merged; none when it waits or is held.
@@ -342,13 +379,18 @@ impl Run<'_> {
                 self.ours_waits(c, why.words(), why != Pushed::NoAnswer)?;
                 return Ok(None);
             }
+            Up::Unknown(e) => {
+                let why = self.core.tools.scrubber.scrub(&e.message).0;
+                self.ours_waits(c, &why, false)?;
+                return Ok(None);
+            }
             Up::Refused(e) => {
                 let his = matches!(e.status, Some(401 | 403 | 404));
                 let why = match his {
                     true => format!(
-                        "a pull request needs a GitHub key that may open one on {root}, and the one your settings name \
-                         `{}` may not ({})",
-                        self.core.cfg.github.token_secret, e.message
+                        "a pull request needs a GitHub key that may open one on {root}, and the one Theseus reads its \
+                         issues with may not ({})",
+                        e.message
                     ),
                     false => self.core.tools.scrubber.scrub(&e.message).0,
                 };
@@ -365,16 +407,30 @@ impl Run<'_> {
         Ok(None)
     }
 
-    /// Whether the pull request still stands as he agreed to it, asked again once the gate is done and before main is
-    /// pushed: somebody may have closed it meanwhile.
-    pub(in crate::rsi::join) async fn still_agreed(&mut self) -> bool {
-        let Some(put) = &self.put else { return false };
+    /// Whether all he agreed to still is so, asked again once the gate is done and before main is pushed: somebody may have
+    /// closed the pull request meanwhile, and the merge must be by the name his card showed.
+    pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<bool> {
+        let Some(put) = &self.put else {
+            return Ok(false);
+        };
+        let (p, by) = (self.place.clone(), put.w.by.clone());
+        let named = blocking(move || Ok(p.identity() == by));
+        if !named.await? {
+            let why = "the clone's name changed while the gate ran, so its merge is made again";
+            self.stop("sign", why, Value::Null);
+            return Ok(false);
+        }
         let stands = offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await;
         match stands {
-            Ok(None) => true,
-            Ok(Some(why)) => {
+            Ok((None, now)) => {
+                if let (Some(put), Some(now)) = (&mut self.put, now) {
+                    put.c.pull = Some(now);
+                }
+                Ok(true)
+            }
+            Ok((Some(why), _)) => {
                 self.hold(PHASE, &why, Value::Null);
-                false
+                Ok(false)
             }
             Err(e) => {
                 let why = format!(
@@ -382,9 +438,28 @@ impl Run<'_> {
                     e.message
                 );
                 self.stop("push", &why, Value::Null);
-                false
+                Ok(false)
             }
         }
+    }
+
+    /// Whether what the commit touches on main of now is what his card named: main's guard may have learned more since.
+    pub(in crate::rsi::join) async fn still_named(&mut self, remote: &str) -> Result<bool> {
+        let Some((commit, named)) = self.put.as_ref().and_then(|p| match &p.c.agreed {
+            Some(Ask::Send { joins: Some(j), .. }) => {
+                Some((p.s.commit.clone(), j.protected.clone()))
+            }
+            _ => None,
+        }) else {
+            return Ok(false);
+        };
+        let now = keel::card_lines(&self.protected(remote, &commit).await?);
+        if now != named {
+            let why =
+                "main names other protected things in it than his card did, so he is asked again";
+            self.stop("merge", why, Value::Null);
+        }
+        Ok(now == named)
     }
 
     /// The merge main is about to be moved to, written before the push; and that its install is still to come.
@@ -398,10 +473,10 @@ impl Run<'_> {
     }
 
     /// The row of a join: main holds `t`.
-    pub(in crate::rsi::join) fn joined_as(&mut self, t: &Tried) -> String {
+    pub(in crate::rsi::join) fn joined_as(&mut self, t: &Tried, pull: Option<String>) -> String {
         let mut numbers = t.numbers.clone();
-        if let Some(p) = self.put.as_ref().and_then(|p| p.c.pull.as_ref()) {
-            numbers["pull"] = json!(p.url);
+        if let Some(url) = pull {
+            numbers["pull"] = json!(url);
         }
         self.core.rec(None).record(&SelfJoined {
             item: self.b.item.clone(),
@@ -419,23 +494,28 @@ impl Run<'_> {
         t.commit.clone()
     }
 
-    /// The install of a join that was written and then cut off: made now, while `merge` is still main's head and is not
-    /// what runs. A later one holds it, whatever becomes of this.
+    /// The install of a join that was cut off before it: made now, if his card said that it would be, while `merge` is still
+    /// main's head, is not what runs, and nothing asks about it already. A later one holds it, whatever becomes of this.
     pub(in crate::rsi::join) async fn installs_left(
         &mut self,
-        merge: String,
+        merge: &str,
         remote: &str,
     ) -> Result<()> {
-        let (p, r, m) = (self.place.clone(), remote.to_string(), merge.clone());
+        let c = self.change()?;
+        let agreed = matches!(&c.agreed, Some(Ask::Send { joins: Some(j), .. }) if j.installs != Installs::No);
+        let (p, r, m) = (self.place.clone(), remote.to_string(), merge.to_string());
         let newest = blocking(move || {
             git::fetch(&p, &r)?;
             Ok(git::main_of(&p, &r)? == m)
         })
         .await?;
-        if newest && self.core.runs_commit().as_deref() != Some(merge.as_str()) {
+        let runs = self.core.runs_commit().as_deref() == Some(merge);
+        if agreed && newest && !runs && !self.core.helper_asks(merge)? {
             tracing::info!(%merge, "self-join: its install was cut off, and is made now");
             let standing = self.core.cfg.self_improve.install.standing_ok();
-            self.installs(merge, standing).await?;
+            if !self.installs(merge.to_string(), standing).await? {
+                return Ok(());
+            }
         }
         self.core.contribute_installed(&self.b.head)
     }
@@ -466,9 +546,16 @@ impl Run<'_> {
     }
 }
 
+/// An undo that was begun: the merge it takes back, whose word it was, and whether its install is still to come.
+pub(in crate::rsi) struct Undoing {
+    pub merge: String,
+    pub cause: crate::rsi::revert::Cause,
+    pub installs: bool,
+}
+
 impl Core {
     /// Its install was handed on, or none is due.
-    pub(in crate::rsi::join) fn contribute_installed(&self, head: &str) -> Result<()> {
+    pub(in crate::rsi) fn contribute_installed(&self, head: &str) -> Result<()> {
         Book::update(&self.store, |b| {
             if let Some(c) = b.of(head) {
                 c.here = Step::Done;
@@ -476,27 +563,34 @@ impl Core {
         })
     }
 
-    /// The undos that were begun and are not cleared yet: the merge each takes back, and whose word it was.
-    pub(in crate::rsi) fn contribute_undoing(
-        &self,
-    ) -> Result<Vec<(String, crate::rsi::revert::Cause)>> {
-        let book = Book::read(&self.store)?;
-        let open = book.changes.into_iter().filter(|c| !c.gone);
-        Ok(open.filter_map(|c| Some((c.head, c.undo?))).collect())
+    /// The undos that were begun. Which of them are over is the ledger's to say (`rsi::revert`).
+    pub(in crate::rsi) fn contribute_undoing(&self) -> Result<Vec<Undoing>> {
+        let all = Book::read(&self.store)?.changes.into_iter();
+        Ok(all
+            .filter_map(|c| {
+                Some(Undoing {
+                    installs: c.here == Step::Agreed,
+                    merge: c.head,
+                    cause: c.undo?,
+                })
+            })
+            .collect())
     }
 
-    /// The joins of `rows` whose install was not handed on when Theseus stopped: the head and the merge of each.
+    /// The joins among `merges` whose install was not handed on when Theseus stopped: the branch and the head of each, and
+    /// its merge.
     pub(in crate::rsi::join) fn contribute_uninstalled(
         &self,
-        merges: &[(String, String)],
-    ) -> Result<Vec<(String, String)>> {
+        merges: &[crate::rsi::join::Merged],
+    ) -> Result<Vec<(String, String, String)>> {
         let book = Book::read(&self.store)?;
         Ok((book.changes.iter())
             .filter(|c| c.here == Step::Agreed && c.undo.is_none())
             .filter_map(|c| {
                 let t = c.merge.as_ref()?;
-                let written = merges.iter().any(|(b, m)| *b == c.branch && *m == t.commit);
-                written.then(|| (c.branch.clone(), t.commit.clone()))
+                let written =
+                    (merges.iter()).any(|m| m.is(&c.branch, &c.head) && m.merge == t.commit);
+                written.then(|| (c.branch.clone(), c.head.clone(), t.commit.clone()))
             })
             .collect())
     }

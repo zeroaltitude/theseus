@@ -18,13 +18,14 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
+use theseus_protocol::rsi::SelfMode;
 
 use super::attribute::Joined;
 use super::{Cause, Seams};
-use crate::fact::rsi_join::SelfJoinStopped;
+use crate::fact::rsi_join::{SelfJoinReopened, SelfJoinStopped};
 use crate::fact::rsi_revert::{SelfReverted, SelfVetoed};
 use crate::rpc::Core;
-use crate::rsi::join::contribute::book::{Book, Change, Opened, PullState, Step, Tried};
+use crate::rsi::join::contribute::book::{Book, Change, Opened, Step, Tried};
 use crate::rsi::join::contribute::card::Ask;
 use crate::rsi::join::contribute::offer::{self, End, Up};
 use crate::rsi::join::contribute::ours::{Installs, Joins, Put};
@@ -103,9 +104,16 @@ impl Core {
             held.release(&format!("{} had come to its end", short(&j.merge)))?;
             return Ok(done);
         }
-        let done = self
-            .reverting(seams, &place, &remote, j, cause, fresh)
-            .await;
+        // His word of now lifts what held it before, for every reader: the join's own pass would close it again else.
+        if fresh {
+            self.rec(None).record(&SelfJoinReopened {
+                item: j.item.clone(),
+                branch: undoing(&j.merge),
+                head: j.merge.clone(),
+                by: "the owner".into(),
+            });
+        }
+        let done = self.reverting(seams, &place, &remote, j, cause).await;
         let said = match &done {
             Ok(Done::Reverted(r)) => format!("reverted {} as {r}", short(&j.merge)),
             Ok(Done::Held { phase, .. }) => {
@@ -118,33 +126,7 @@ impl Core {
         }
         let done = done?;
         if let Done::Reverted(r) = &done {
-            if self.cfg.self_improve.install.standing_ok() && (!auto || refused(self).is_none()) {
-                let (p, i, r) = (place.clone(), seams.installer.clone(), r.clone());
-                match blocking({
-                    let r = r.clone();
-                    move || i.start(&p, &r)
-                })
-                .await
-                {
-                    Ok(Started::Unit(_)) => {}
-                    // The service runs a build the loop cannot replace: the revert is on main and
-                    // is not what runs, and the owner is told so, with the one step.
-                    Ok(Started::NotInstalled(n)) => {
-                        if let Err(e) = self.self_install_not_installed("", "", &r, &n) {
-                            tracing::warn!(error = %format!("{e:#}"),
-                                "self-revert: the not-installed notice was not written");
-                        }
-                    }
-                    Err(e) => {
-                        self.revert_held(
-                            j,
-                            "install",
-                            &format!("the install did not start: {e:#}"),
-                            false,
-                        );
-                    }
-                }
-            }
+            self.undo_installed(seams, j, r, cause).await?;
         }
         Ok(done)
     }
@@ -175,13 +157,13 @@ impl Core {
         remote: &str,
         j: &Joined,
         cause: &Cause,
-        fresh: bool,
     ) -> Result<Done> {
         let auto = matches!(cause, Cause::Auto { .. });
         if let Some(held) = self.revert_phase(seams, j, "revert", auto) {
             return Ok(held);
         }
         let mut c = self.undo_change(j, cause)?;
+        let cause = &c.undo.clone().unwrap_or_else(|| cause.clone());
         let (cfg, p, r) = (self.cfg.clone(), place.clone(), remote.to_string());
         let l = match blocking(move || Road::of(&cfg, &p, &r)).await {
             Ok(Some(l)) if l.ours() => l,
@@ -213,11 +195,12 @@ impl Core {
                 Err(why) => return Ok(self.revert_held(j, "revert", &why, true)),
                 Ok(Undo::There(t)) => {
                     let secs = t.numbers["gate_secs"].as_u64().unwrap_or(0);
-                    self.revert_recorded(j, cause, &t.commit, &secs.to_string());
+                    self.revert_recorded(j, cause, &t.commit, &secs.to_string())?;
+                    self.undo_told(place, &put, &t.commit).await?;
                     return Ok(Done::Reverted(t.commit));
                 }
                 Ok(Undo::Commit(s)) => {
-                    if let Some(done) = self.undo_up(place, j, &mut put, s, fresh).await? {
+                    if let Some(done) = self.undo_up(place, j, &mut put, s).await? {
                         return Ok(done);
                     }
                 }
@@ -237,8 +220,11 @@ impl Core {
     fn undo_change(&self, j: &Joined, cause: &Cause) -> Result<Change> {
         let branch = undoing(&j.merge);
         let known = Book::read(&self.store)?.find(&branch, &j.merge).cloned();
+        // The owner's word stays his, whatever turns red meanwhile.
+        let his = known.as_ref().and_then(|c| c.undo.clone());
+        let his = his.filter(|u| matches!(u, Cause::Veto { .. }));
         let c = Change {
-            undo: Some(cause.clone()),
+            undo: Some(his.unwrap_or_else(|| cause.clone())),
             ..known.unwrap_or(Change {
                 branch,
                 head: j.merge.clone(),
@@ -264,7 +250,11 @@ impl Core {
                     crate::owner_note::change_called(&j.branch)
                 ),
                 &format!("It waits: {why}."),
-                "The change is still in. Theseus goes on by itself; if it cannot wait, take it out by hand.",
+                match self.cfg.self_improve.mode == SelfMode::Act {
+                    true => "The change is still in. Theseus goes on by itself; if it cannot wait, take it out by hand.",
+                    false => "The change is still in. Self-improvement is off, so say it again once that is mended, or take \
+                              it out by hand.",
+                },
             );
             let by_hand = format!("`git revert -m 1 {}`", j.merge);
             self.revert_card(crate::owner_note::detailed(&said, &[&by_hand]));
@@ -279,10 +269,14 @@ impl Core {
         j: &Joined,
         put: &mut Put,
         s: Sending,
-        fresh: bool,
     ) -> Result<Option<Done>> {
-        let is = matches!(&put.c.agreed, Some(Ask::Send { sending, .. }) if *sending == s);
-        if !is {
+        let is = matches!(&put.c.agreed, Some(a @ Ask::Send { sending, .. })
+            if *sending == s && a.still(&put.l, &put.w.by));
+        // One that was closed, and is here again, was lifted by his word since.
+        let again = is && put.c.was_closed();
+        let ask = if is {
+            put.c.agreed.clone()
+        } else {
             // Another commit than the one that is up: that one is told so first.
             if put.c.agreed.is_some() && !put.c.gone {
                 let end = End::Out(offer::REPLACED);
@@ -293,8 +287,7 @@ impl Core {
                         .map(Some);
                 }
             }
-            put.c.pull = None;
-            put.c.agreed = Some(Ask::Send {
+            Some(Ask::Send {
                 login: put.w.by.0.clone(),
                 root: put.l.root.clone().unwrap_or_default(),
                 fork: put.l.home.clone(),
@@ -306,17 +299,16 @@ impl Core {
                     protected: String::new(),
                     installs: Installs::No,
                 })),
-            });
+            })
+        };
+        if let Some(ask) = ask {
+            put.c.agree(ask);
         }
-        // One we closed ourselves goes on; one somebody else closed, only on his own word of now.
-        let ours = put.c.gone && matches!(&put.c.pull, Some(p) if p.state == PullState::Declined);
-        put.c.gone = false;
-        put.c.send = Step::Agreed;
         put.s = s;
         Book::update(&self.store, |b| b.pass(&put.c))?;
         let known = put.c.pull.as_ref().map(|p| p.number);
         let what = (&put.s, put.s.text.as_str());
-        let up = offer::put_up(&put.l, &put.w, place, what, (known, fresh || ours)).await?;
+        let up = offer::put_up(&put.l, &put.w, place, what, (known, again)).await?;
         let why = match up {
             Up::There(p) => {
                 let root = put.l.root.clone().unwrap_or_default();
@@ -330,7 +322,10 @@ impl Core {
             Up::Another(p) => format!("the pull request GitHub names is not this one's: {}", p.url),
             Up::Branch(offer::TAKEN) => offer::TAKEN.words().to_string(),
             Up::Branch(why) => return self.undo_waits(j, &mut put.c, why.words()).map(Some),
-            Up::Refused(e) => {
+            Up::Refused(e) if e.status == Some(422) => {
+                format!("GitHub did not take its pull request ({})", e.message)
+            }
+            Up::Refused(e) | Up::Unknown(e) => {
                 let why = self.tools.scrubber.scrub(&e.message).0;
                 return self.undo_waits(j, &mut put.c, &why).map(Some);
             }
@@ -385,8 +380,11 @@ impl Core {
         let stop = match self.revert_phase(seams, j, "push", auto) {
             Some(held) => Some(held),
             None => match offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await {
-                Ok(None) => None,
-                Ok(Some(why)) => Some(self.revert_held(j, "push", &why, true)),
+                Ok((None, now)) => {
+                    put.c.pull = now.or(put.c.pull.take());
+                    None
+                }
+                Ok((Some(why), _)) => Some(self.revert_held(j, "push", &why, true)),
                 Err(e) => Some(self.undo_waits(j, &mut put.c, &e.message)?),
             },
         };
@@ -399,13 +397,16 @@ impl Core {
             gate: Verdict::Green.name().into(),
             numbers: json!({"gate_secs": secs, "base": base}),
         });
+        put.c.here = Step::Agreed;
         Book::update(&self.store, |b| b.pass(&put.c))?;
         let (p, tt, r, s) = (place.clone(), t.clone(), remote.to_string(), signed.clone());
-        let pushed = blocking(move || git::push_main(&p, &tt, &r, &base, &s)).await;
+        let to = put.l.own.clone().unwrap_or_else(|| r.clone());
+        let pushed = blocking(move || git::push_main(&p, &tt, (&r, &to), &base, &s)).await;
         let _ = tree::close(place, &t);
         Ok(match pushed {
             Ok(git::Pushed::Done) => {
-                self.revert_recorded(j, cause, &signed, &secs.to_string());
+                self.revert_recorded(j, cause, &signed, &secs.to_string())?;
+                self.undo_told(place, put, &signed).await?;
                 Some(Done::Reverted(signed))
             }
             Ok(git::Pushed::Moved(_)) => None,
@@ -515,7 +516,13 @@ impl Core {
     }
 
     /// The row and the owner's notice, in one frame; then the fact's sentences.
-    fn revert_recorded(&self, j: &Joined, cause: &Cause, revert: &str, gate_secs: &str) {
+    fn revert_recorded(
+        &self,
+        j: &Joined,
+        cause: &Cause,
+        revert: &str,
+        gate_secs: &str,
+    ) -> Result<()> {
         let window = self.cfg.self_improve.revert_window_hours;
         match cause {
             Cause::Auto {
@@ -541,7 +548,7 @@ impl Core {
                     *tested,
                     self.cfg.self_improve.install.standing_ok(),
                 );
-                self.write_with_notice(&f, text, false);
+                self.write_with_notice(&f, text, false)
             }
             Cause::Veto { by, place, dropped } => {
                 let f = SelfVetoed {
@@ -555,7 +562,7 @@ impl Core {
                 };
                 let text = vetoed_text(j, revert);
                 // The answer to his own veto: the conversation's, in his DM (issue 100).
-                self.write_with_notice(&f, text, true);
+                self.write_with_notice(&f, text, true)
             }
         }
     }
@@ -565,25 +572,80 @@ impl Core {
         fact: &F,
         text: String,
         conversational: bool,
-    ) {
+    ) -> Result<()> {
         let rec = self.rec(None);
         let mut body = json!({"kind": "self_join", "text": text});
         if conversational {
             body[crate::outbox::ANNOUNCE_KEY] = false.into();
         }
-        let staged = (|| -> Result<_> {
-            let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
-            frame.push(rec.row(fact)?);
-            self.store.append(&frame)?;
-            self.outbox.posted(&post);
-            Ok(())
-        })();
-        match staged {
-            Ok(()) => rec.announce(fact),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "self-revert: the row and the notice were not written");
+        // Not written, it is not done: the next try finds main as it is, and writes it then.
+        let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
+        frame.push(rec.row(fact)?);
+        self.store.append(&frame)?;
+        self.outbox.posted(&post);
+        rec.announce(fact);
+        Ok(())
+    }
+
+    /// The pull request of an undo that main holds, told so, and its branch gone: here, since with self-improvement off no
+    /// pass comes after it. GitHub shows a pull request merged a little after main moved.
+    async fn undo_told(&self, place: &Place, put: &Put, revert: &str) -> Result<()> {
+        let end = End::In(revert.to_string());
+        for wait in [0, 2, 4] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            if self
+                .contribute_ended(&put.l, &put.w, place, &put.c, &end)
+                .await?
+            {
+                break;
             }
         }
+        Ok(())
+    }
+
+    /// Hand the undo `revert` to its install, when the setting has it and it is not there yet: while it is main's head, is
+    /// not what runs, and no other install is under way.
+    pub(super) async fn undo_installed(
+        self: &Arc<Self>,
+        seams: &Seams,
+        j: &Joined,
+        revert: &str,
+        cause: &Cause,
+    ) -> Result<()> {
+        let auto = matches!(cause, Cause::Auto { .. });
+        let Some(repo) = self.cfg.self_improve.repo.clone() else {
+            return Ok(());
+        };
+        let place = self.tools.self_pr.place(&repo);
+        if self.install_blocked().is_some() || (auto && refused(self).is_some()) {
+            return Ok(());
+        }
+        let (p, r, m) = (place.clone(), remote_of(&self.cfg), revert.to_string());
+        let newest = blocking(move || {
+            git::fetch(&p, &r)?;
+            Ok(git::main_of(&p, &r)? == m)
+        })
+        .await?;
+        let runs = self.runs_commit().as_deref() == Some(revert);
+        if newest && !runs && self.cfg.self_improve.install.standing_ok() {
+            let (p, i, r) = (place, seams.installer.clone(), revert.to_string());
+            match blocking(move || i.start(&p, &r)).await {
+                Ok(Started::Unit(_)) => {}
+                // The service runs a build the loop cannot replace: the revert is on main and
+                // is not what runs, and the owner is told so, with the one step.
+                Ok(Started::NotInstalled(n)) => {
+                    if let Err(e) = self.self_install_not_installed("", "", revert, &n) {
+                        tracing::warn!(error = %format!("{e:#}"),
+                            "self-revert: the not-installed notice was not written");
+                    }
+                }
+                Err(e) => {
+                    let why = format!("the install did not start: {e:#}");
+                    self.revert_held(j, "install", &why, false);
+                }
+            }
+        }
+        self.contribute_installed(&j.merge)
     }
 }
 

@@ -143,13 +143,17 @@ impl State {
                 p["merge_commit_sha"] = json!(main);
             } else if there.is_none() {
                 p["state"] = json!("closed");
+            } else if there.is_some() {
+                p["head"]["sha"] = json!(there);
             }
         }
     }
 
     /// `PATCH` of a pull request: its text, and whether it is open.
-    fn patch(&mut self, number: &str, sent: &Value) -> (u16, String, Value) {
-        let at = |p: &Value| number.parse() == Ok(p["number"].as_u64().unwrap_or(0));
+    fn patch(&mut self, root: &str, number: &str, sent: &Value) -> (u16, String, Value) {
+        let at = |p: &Value| {
+            p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
+        };
         let Some(i) = self.pulls.iter().position(at) else {
             return (404, String::new(), json!({"message": "Not Found"}));
         };
@@ -241,20 +245,23 @@ impl State {
                 ) else {
                     return no(422, "Validation Failed");
                 };
-                let number = self.pulls.len() + 7;
+                let root = format!("{o}/{n}");
+                let number = self.pulls.iter().filter(|p| p["root"] == root).count() + 7;
                 let p = json!({"root": format!("{o}/{n}"), "from": from, "number": number, "state": "open",
                                "html_url": format!("https://github.com/{o}/{n}/pull/{number}"), "merged": false,
-                               "head": {"sha": sha}, "base": {"ref": sent["base"]}, "title": sent["title"],
+                               "head": {"sha": sha, "label": sent["head"]}, "base": {"ref": sent["base"]}, "title": sent["title"],
                                "body": sent["body"]});
                 self.pulls.push(p.clone());
                 (201, String::new(), p)
             }
-            ("PATCH", ["repos", _, _, "pulls", number]) => self.patch(number, &sent),
-            ("GET", ["repos", _, _, "pulls", number]) => {
-                let found = self
-                    .pulls
-                    .iter()
-                    .find(|p| number.parse() == Ok(p["number"].as_u64().unwrap_or(0)));
+            ("PATCH", ["repos", o, n, "pulls", number]) => {
+                self.patch(&format!("{o}/{n}"), number, &sent)
+            }
+            ("GET", ["repos", o, n, "pulls", number]) => {
+                let root = format!("{o}/{n}");
+                let found = self.pulls.iter().find(|p| {
+                    p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
+                });
                 match found {
                     Some(p) => (200, String::new(), p.clone()),
                     None => no(404, "Not Found"),

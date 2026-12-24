@@ -178,8 +178,9 @@ impl Run<'_> {
         let Some(target) = who.target.clone() else {
             return Ok(None);
         };
-        let Some(public) = self.public_or_back().await? else {
-            return Ok(Some("reject".into()));
+        let public = match self.public_or_back().await? {
+            Ok(public) => public,
+            Err(ended) => return Ok(ended.map(str::to_string)),
         };
         let Some(planted) = self.planted().await else {
             return Ok(None);
@@ -246,14 +247,7 @@ impl Run<'_> {
             model: r.model.clone(),
             ..said("", planted.name(), vec![], r.cost_usd)
         };
-        if !r.model.is_empty() && r.model != who.model {
-            tracing::warn!(
-                branch = %self.b.branch,
-                asked = %who.model,
-                ran = %r.model,
-                "self-review: the review ran on another model than it asked for"
-            );
-        }
+        self.ran_elsewhere(&who.model, &r.model);
         let builder = who.builder.as_deref().unwrap_or_default();
         if let Some(why) = not_independent(builder, &r.model) {
             self.verdict(Said {
@@ -273,22 +267,31 @@ impl Run<'_> {
         Ok(Some(v.into()))
     }
 
-    /// What it would be in public, made and checked before anything is spent on its review. None when it holds what must
-    /// not be public: it is rejected, and its builder is told what kind of thing and where.
-    async fn public_or_back(&mut self) -> Result<Option<Option<(Sending, String)>>> {
+    /// The log's word of a review that ran on another model than it asked for.
+    fn ran_elsewhere(&self, asked: &str, ran: &str) {
+        if !ran.is_empty() && ran != asked {
+            tracing::warn!(branch = %self.b.branch, %asked, %ran,
+                "self-review: the review ran on another model than it asked for");
+        }
+    }
+
+    /// What it would be in public, made and checked before anything is spent on its review. An error ends the review: with
+    /// a rejection when it holds what must not be public, whose builder is told what kind of thing and where.
+    async fn public_or_back(
+        &mut self,
+    ) -> Result<std::result::Result<Option<(Sending, String)>, Option<&'static str>>> {
         self.public = None;
-        match self.public_text().await? {
-            Ok(public) => Ok(Some(public)),
+        Ok(match self.public_text().await? {
+            Ok(public) => Ok(public),
             Err(Kept::Holds(why)) => {
                 self.private(&why)?;
-                Ok(None)
+                Err(Some("reject"))
             }
-            // It is read again before its card is asked, and held there if it still cannot be.
             Err(Kept::Unread(why)) => {
-                tracing::info!(branch = %self.b.branch, %why, "self-review: what would be public could not be read");
-                Ok(Some(None))
+                self.unread(&why);
+                Err(None)
             }
-        }
+        })
     }
 
     /// A review that ends before its planted revert runs, its verdict written: no independent

@@ -28,7 +28,9 @@ pub enum Up {
     Closed(Pull),
     /// Its pull request holds another commit than the one agreed to.
     Another(Pull),
-    /// GitHub did not answer, or refused the pull request.
+    /// GitHub did not say what there is: nothing was made.
+    Unknown(Failed),
+    /// The branch is there, and its pull request could not be opened.
     Refused(Failed),
 }
 
@@ -58,10 +60,10 @@ pub async fn put_up(
         };
         found = match there {
             Ok(there) => there,
-            Err(e) => return Ok(Up::Refused(e)),
+            Err(e) => return Ok(Up::Unknown(e)),
         };
         match &found {
-            Some(p) if !p.is_of(s) => return Ok(Up::Another(p.clone())),
+            Some(p) if !p.is_of(l, s) => return Ok(Up::Another(p.clone())),
             Some(p) if p.merged.is_some() => return Ok(Up::There(found)),
             Some(p) if !p.open && !again => return Ok(Up::Closed(p.clone())),
             _ => {}
@@ -86,23 +88,24 @@ pub async fn put_up(
     };
     Ok(match pull {
         Err(e) => Up::Refused(e),
-        Ok(p) if !p.is_of(s) => Up::Another(p),
+        Ok(p) if !p.is_of(l, s) => Up::Another(p),
         Ok(p) => Up::There(Some(p)),
     })
 }
 
-/// Why the pull request `was` of `s` may not be merged any more; none while it stands as it was agreed to.
+/// Why the pull request `was` of `s` may not be merged any more, or none while it stands as it was agreed to; and how it
+/// stands now.
 pub async fn stands(
     l: &Road,
     w: &Way,
     s: &Sending,
     was: Option<&Opened>,
-) -> Result<Option<String>, Failed> {
+) -> Result<(Option<String>, Option<Opened>), Failed> {
     let (Some(hub), Some(root), Some(was)) = (&w.hub, &l.root, was) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let now = hub.pull(root, was.number).await?;
-    Ok(match (now.is_of(s), now.open || now.merged.is_some()) {
+    let why = match (now.is_of(l, s), now.open || now.merged.is_some()) {
         (false, _) => Some(format!(
             "its pull request is not of this change any more ({})",
             was.url
@@ -112,13 +115,15 @@ pub async fn stands(
             was.url
         )),
         (true, true) => None,
-    })
+    };
+    Ok((why, Some(Opened::of(root, &now))))
 }
 
 impl Pull {
     /// Whether it asks for `s` and nothing else to come into main.
-    fn is_of(&self, s: &Sending) -> bool {
-        self.head == s.commit && self.base == "main"
+    fn is_of(&self, l: &Road, s: &Sending) -> bool {
+        let from = format!("{}:{}", l.owner(), s.branch);
+        self.head == s.commit && self.base == "main" && self.from.eq_ignore_ascii_case(&from)
     }
 }
 
@@ -199,14 +204,16 @@ fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
             PullState::Declined => Some(End::Out("")),
         };
     }
-    if let Some((_, merge)) = seen.merges.iter().rev().find(|(of, _)| *of == c.branch) {
-        return Some(End::In(merge.clone()));
+    // Its own end, and never that of a later try of the same branch.
+    let (b, h) = (&c.branch, &c.head);
+    if let Some(m) = seen.merges.iter().rev().find(|m| m.is(b, h)) {
+        return Some(End::In(m.merge.clone()));
     }
-    if seen.joined.contains(&c.branch) {
+    if seen.by_hand.iter().any(|(ob, oh)| (ob, oh) == (b, h)) {
         return Some(End::Out(BY_HAND));
     }
-    if let Some(h) = seen.held.iter().find(|h| h.is(&c.branch, &c.head)) {
-        return Some(End::stopped(&h.phase, h.conflict));
+    if let Some(held) = seen.held.iter().find(|x| x.is(b, h)) {
+        return Some(End::stopped(&held.phase, held.conflict));
     }
     let newer = |o: &&Change| o.branch == c.branch && o.head != c.head && o.at_ms > c.at_ms;
     book.changes.iter().find(newer).map(|_| End::Out(REPLACED))
@@ -250,16 +257,25 @@ impl Core {
         end: &End,
     ) -> Result<bool> {
         let Some(Ask::Send {
-            sending: s,
-            body,
-            joins,
-            ..
+            sending: s, body, ..
         }) = &c.agreed
         else {
             return Ok(true);
         };
-        // Sent somewhere else than the settings say now: it is not looked for there.
-        if joins.is_some() != l.ours() {
+        // The settings name another place by now: nothing of this change is looked for there, and nothing is written to
+        // what stands there under the same number. What was left where it went is his to clear, and he is told once.
+        if !c.agreed.as_ref().is_some_and(|a| a.goes_by(l)) {
+            Book::update(&self.store, |b| b.of(&c.head).map(|o| o.gone = true))?;
+            let left = c
+                .pull
+                .as_ref()
+                .map_or_else(|| s.branch.clone(), |p| p.url.clone());
+            self.contribute_tell(
+                crate::owner_note::Kind::Action,
+                &format!("Left where it was: {}", c.title),
+                "your settings name another place for Theseus's fixes now",
+                &format!("What was put up before is not followed any more: {left}. Close it there if you want it gone."),
+            );
             return Ok(true);
         }
         let mut pull = c.pull.clone();
@@ -273,7 +289,7 @@ impl Core {
                 Ok(now) => now,
                 Err(_) => return Ok(false),
             };
-            if let Some(now) = now {
+            if let Some(now) = now.filter(|p| p.is_of(l, s)) {
                 let text = format!("{body}\n\n---\n\n{}", end.line());
                 let told = match end {
                     // GitHub shows it merged a little after main moved. A branch that goes before that would close it.

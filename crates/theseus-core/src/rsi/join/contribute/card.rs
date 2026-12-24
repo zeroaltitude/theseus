@@ -83,6 +83,34 @@ pub enum Ask {
     },
 }
 
+impl Ask {
+    /// Whether what was agreed goes by `l`: the same places, the same way.
+    pub fn goes_by(&self, l: &super::road::Road) -> bool {
+        match self {
+            Self::Send {
+                root, fork, joins, ..
+            } => {
+                root.eq_ignore_ascii_case(l.root.as_deref().unwrap_or_default())
+                    && fork.eq_ignore_ascii_case(&l.home)
+                    && joins.is_some() == l.ours()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether it was agreed to go by `l` as `by`, as a commit that is still the one to send: its text and its files are
+    /// what they were, whatever a newer Theseus would write today.
+    pub fn still(&self, l: &super::road::Road, by: &(String, String)) -> bool {
+        let same = match self {
+            Self::Send { login, joins, .. } => {
+                *login == by.0 && joins.as_ref().is_none_or(|j| j.address == by.1)
+            }
+            _ => false,
+        };
+        same && self.goes_by(l)
+    }
+}
+
 /// A card, before it is asked.
 #[derive(Debug, Clone)]
 pub struct Card {

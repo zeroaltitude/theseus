@@ -116,6 +116,27 @@ impl Change {
         !self.out && (self.used.is_some() || handed)
     }
 
+    /// `ask` is agreed to and goes up now. Another commit than the one before is another branch and pull request, and what
+    /// was known of those is not this one's.
+    pub fn agree(&mut self, ask: Ask) {
+        let commit = |a: &Ask| match a {
+            Ask::Send { sending, .. } => Some(sending.commit.clone()),
+            _ => None,
+        };
+        if self.agreed.as_ref().and_then(commit) != commit(&ask) {
+            self.pull = None;
+            self.merge = None;
+        }
+        self.agreed = Some(ask);
+        self.send = Step::Agreed;
+        self.gone = false;
+    }
+
+    /// Its pull request was closed and that is written: only his own retry comes back to it, and then it is opened again.
+    pub fn was_closed(&self) -> bool {
+        self.gone && matches!(&self.pull, Some(p) if p.state == PullState::Declined)
+    }
+
     /// The commit that is his to press for: the one sent, where its card named protected things.
     pub fn pressed(&self) -> Option<&str> {
         match &self.agreed {
@@ -175,8 +196,7 @@ impl Book {
         self.changes.iter_mut().find(|c| c.head == head)
     }
 
-    /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go, how its pull request
-    /// stands) is theirs and stays.
+    /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go) is theirs and stays.
     pub fn pass(&mut self, c: &Change) {
         let same = |o: &&mut Change| o.branch == c.branch && o.head == c.head;
         let Some(o) = self.changes.iter_mut().find(same) else {
@@ -188,7 +208,6 @@ impl Book {
         o.used = theirs.used;
         o.kept = theirs.kept;
         o.out = theirs.out;
-        o.pull = c.pull.clone().or(theirs.pull);
         if o.used.is_some() {
             o.here = Step::Done;
         }

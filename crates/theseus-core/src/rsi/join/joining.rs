@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 
-use super::contribute::book::Tried;
+use super::contribute::book::{PullState, Tried};
 use super::install::Started;
 use super::{blocking, dependencies, git, keel, lock, lock_dir, moved, refused, stats, Run, TRIES};
 use crate::fact::rsi_join::SelfJoinAgain;
@@ -84,23 +84,28 @@ impl Run<'_> {
             return Ok(false);
         };
         let standing = self.core.cfg.self_improve.install.standing_ok();
-        self.installs(merge, standing).await?;
-        self.core.contribute_installed(&self.b.head)?;
+        if self.installs(merge, standing).await? {
+            self.core.contribute_installed(&self.b.head)?;
+        }
         Ok(true)
     }
 
-    /// The install of `merge`, when the setting or the owner's word (`standing`) has it. True.
+    /// The install of `merge`, when the setting or the owner's word (`standing`) has it. False when it could not be begun
+    /// just now, and is still to come.
     pub(super) async fn installs(&mut self, merge: String, standing: bool) -> Result<bool> {
         // A root-owned layout is the helper's (issue 22): a card for `"ask"`, none for `"auto"`. Any other layout
         // installs only on the owner's standing word, as before.
         let root = self.core.root_install_applies().await;
-        if !((root || standing) && self.phase("install")) {
+        if !(root || standing) {
             return Ok(true);
+        }
+        if !self.phase("install") {
+            return Ok(false);
         }
         // Another install under way, or not known yet whether one is (issue 41): this one does not start.
         if let Some(why) = self.core.install_blocked() {
             self.stop("install", &why, Value::Null);
-            return Ok(true);
+            return Ok(false);
         }
         if root {
             let (core, place) = (self.core.clone(), self.place_to_install());
@@ -241,14 +246,12 @@ impl Run<'_> {
 
     /// One try: the dry run and the merge, the gate, the signature, the push.
     async fn attempt(&mut self, remote: &str, message: &str, attempt: u32) -> Result<Try> {
-        if !self.phase("merge") {
+        if !self.phase("merge") || !self.still_named(remote).await? {
             return Ok(Try::Stopped);
         }
         let m = match self.merge(remote, message).await? {
             Ok(m) => m,
-            // Main holds the very merge that was about to be pushed when Theseus stopped, or lost GitHub's answer.
-            Err(Some(t)) => return Ok(Try::Joined(self.joined_as(&t))),
-            Err(None) => return Ok(Try::Stopped),
+            Err(()) => return Ok(Try::Stopped),
         };
         let close = |r: &Self| {
             let _ = tree::close(&r.place, &m.t);
@@ -269,7 +272,7 @@ impl Run<'_> {
         if let Some(f) = &self.seams.before_push {
             f(attempt);
         }
-        if !self.still_agreed().await {
+        if !self.still_agreed().await? {
             close(self);
             return Ok(Try::Stopped);
         }
@@ -282,10 +285,19 @@ impl Run<'_> {
             m.base.clone(),
             signed.clone(),
         );
-        let pushed = blocking(move || git::push_main(&p, &t, &r, &base, &s)).await;
+        let to = self.put.as_ref().and_then(|p| p.l.own.clone());
+        let pushed = blocking(move || {
+            let to = to.unwrap_or_else(|| r.clone());
+            git::push_main(&p, &t, (&r, &to), &base, &s)
+        });
+        let pushed = pushed.await;
         close(self);
         match pushed {
-            Ok(git::Pushed::Done) => Ok(Try::Joined(self.joined_as(&tried))),
+            Ok(git::Pushed::Done) => {
+                let pull = self.put.as_ref().and_then(|p| p.c.pull.as_ref());
+                let pull = pull.map(|p| p.url.clone());
+                Ok(Try::Joined(self.joined_as(&tried, pull)))
+            }
             Ok(git::Pushed::Moved(now)) => {
                 tracing::info!(branch = %self.b.branch, main = %now, attempt, "self-join: main moved; the dry run again");
                 // Said as it happens (issue 36, round 2): a join that main keeps moving under is
@@ -334,15 +346,14 @@ impl Run<'_> {
     }
 
     /// The dry run on the remote's main, then the merge in its tree with the count folded in
-    /// (`stats`, issue 45). An error is no merge to gate: the one that was made before and is on main, or none (held)
-    /// when somebody else brought the change in, or it conflicts.
+    /// (`stats`, issue 45). An error is no merge to gate: somebody else brought the change in, or it conflicts.
     async fn merge(
         &mut self,
         remote: &str,
         message: &str,
-    ) -> Result<std::result::Result<Merged, Option<Tried>>> {
+    ) -> Result<std::result::Result<Merged, ()>> {
         let Some(put) = self.put.clone() else {
-            return Ok(Err(None));
+            return Ok(Err(()));
         };
         let (p, r, h, b, m, limit, after_fold) = (
             self.place.clone(),
@@ -353,17 +364,23 @@ impl Run<'_> {
             self.seams.stats_limit,
             self.seams.after_fold.clone(),
         );
-        let before = put.c.merge.clone();
+        // Merged on GitHub by a hand: as this commit, which need not hold ours (a squash).
+        let by_hand = match put.c.pull.map(|p| p.state) {
+            Some(PullState::Accepted(m)) => Some(m),
+            _ => None,
+        };
         let cuts = self.core.tools.scrubber.cuts();
         let merged = blocking(move || {
             git::fetch(&p, &r)?;
             let base = git::main_of(&p, &r)?;
             if git::holds(&p, &base, &h)? {
-                let ours = match before {
-                    Some(t) if git::holds(&p, &base, &t.commit)? => Some(t),
-                    _ => None,
-                };
-                return Ok(Err(Refused::OnMain(ours)));
+                return Ok(Err(Refused::OnMain));
+            }
+            if let Some(m) = by_hand {
+                if git::known(&p, &m)? && git::holds(&p, &base, &m)? {
+                    return Ok(Err(Refused::OnMain));
+                }
+                anyhow::bail!("GitHub says it was merged as {m}, which main does not hold yet");
             }
             if let Err(why) = git::dry_run(&p, &base, &h)? {
                 return Ok(Err(Refused::Conflict(why)));
@@ -392,15 +409,14 @@ impl Run<'_> {
         .await?;
         match merged {
             Ok(m) => Ok(Ok(m)),
-            Err(Refused::OnMain(Some(t))) => Ok(Err(Some(t))),
             // He said yes to it, and merged it himself: it is done, and nothing is claimed of a gate.
-            Err(Refused::OnMain(None)) => {
+            Err(Refused::OnMain) => {
                 self.joined_by_hand()?;
-                Ok(Err(None))
+                Ok(Err(()))
             }
             Err(Refused::Conflict(why)) => {
                 self.conflicted(remote, &why).await?;
-                Ok(Err(None))
+                Ok(Err(()))
             }
         }
     }
@@ -866,8 +882,8 @@ const MAX_CONFLICTS: usize = 3;
 
 /// Why the merge did not go ahead.
 enum Refused {
-    /// Main holds the change: by the merge the loop itself was about to push, or by another's.
-    OnMain(Option<Tried>),
+    /// Main holds the change, by a merge that is not the loop's.
+    OnMain,
     /// The head conflicts with main: the item is built again.
     Conflict(String),
 }

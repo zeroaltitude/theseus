@@ -785,7 +785,8 @@ async fn a_marked_clone_pushes_no_main() {
         &place.repo,
         &["config", crate::rsi::join::git::NO_MAIN_KEY, "never"],
     );
-    let e = crate::rsi::join::git::push_main(place, &t, "origin", &base, &base).unwrap_err();
+    let e = crate::rsi::join::git::push_main(place, &t, ("origin", "origin"), &base, &base)
+        .unwrap_err();
     assert!(
         format!("{e:#}").contains("the root's main is not pushed from it"),
         "{e:#}"

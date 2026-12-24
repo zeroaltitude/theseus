@@ -59,7 +59,12 @@ impl Road {
             None => remote_slug(&url)?,
         };
         Ok(Some(Self {
-            home: root.clone().unwrap_or_else(|| remote.to_string()),
+            // The place itself, without anybody's name or key in it: a yes is for it, and not for a remote's name.
+            home: match (&root, url.split_once('@')) {
+                (Some(root), _) => root.clone(),
+                (None, Some((_, at))) => at.to_string(),
+                (None, None) => url.clone(),
+            },
             root,
             own: Some(url),
             keep: Choice::Ask,
@@ -149,7 +154,7 @@ impl Core {
         let name = &self.cfg.github.token_secret;
         let his = |what: &str| {
             NoWay::his(format!(
-                "a pull request needs a GitHub key that may write to {root}, and the one your settings name `{name}` {what}"
+                "a pull request needs a GitHub key that may write to {root}, and the one Theseus reads its issues with {what}"
             ))
         };
         let Waited::Ready(key) = self.secrets.wait(name, KEY_WAIT).await else {

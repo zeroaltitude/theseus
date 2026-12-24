@@ -89,6 +89,8 @@ pub struct Pull {
     pub head: String,
     /// The branch it is to come into.
     pub base: String,
+    /// Where it comes from: `owner:branch`.
+    pub from: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
 }
@@ -150,10 +152,14 @@ impl GitHub {
             }
         })?;
         let (status, headers) = (resp.status(), resp.headers().clone());
-        let text = resp.text().await.unwrap_or_default();
-        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let v = (resp.text().await.ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok());
         if status.is_success() {
-            return Ok((headers, v));
+            // An answer that broke off says nothing: not even that there is nothing.
+            return v.map(|v| (headers, v)).ok_or_else(|| Failed {
+                message: "GitHub's answer could not be read".into(),
+                status: None,
+                unknown: method != Method::GET,
+            });
         }
         // Never GitHub's own words: an answer may quote what it was sent.
         let code = status.as_u16();
@@ -225,7 +231,11 @@ impl GitHub {
     ) -> Result<Option<Pull>, Failed> {
         let path = format!("/repos/{root}/pulls?state=all&head={fork_owner}:{branch}&per_page=1");
         let (_, v) = self.call(Method::GET, &path, None).await?;
-        Ok(v.get(0).and_then(pull_of))
+        let unread = || before("GitHub's list of pull requests could not be read".into());
+        match v.as_array().ok_or_else(unread)?.first() {
+            None => Ok(None),
+            Some(p) => pull_of(p).map(Some).ok_or_else(unread),
+        }
     }
 
     /// Open a pull request on `root`'s main from `fork_owner`'s `branch`.
@@ -321,6 +331,7 @@ fn pull_of(v: &Value) -> Option<Pull> {
         open: v["state"] == "open",
         head: v["head"]["sha"].as_str().unwrap_or("").to_string(),
         base: v["base"]["ref"].as_str().unwrap_or("").to_string(),
+        from: v["head"]["label"].as_str().unwrap_or("").to_string(),
         merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
     })
 }

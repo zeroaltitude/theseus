@@ -252,12 +252,11 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
         "failed"
     );
     let merge = &pass.joined[0].1;
-    let tree = |c: &str| git(&r.f.place.repo, &["rev-parse", &format!("{c}^{{tree}}")]);
-    let sent = git(&r.f.upstream, &["rev-parse", &format!("{merge}^2")]);
+    let files = |c: &str| crate::rsi::tests_tree::files_of(&r.f.place.repo, c);
     assert_eq!(
-        tree(&sent),
-        tree(head),
-        "the fix's head joined, as one commit"
+        files(&format!("{merge}^2")),
+        files(head),
+        "the fix's head joined"
     );
 }
 

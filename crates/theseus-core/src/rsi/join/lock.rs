@@ -9,7 +9,9 @@
 //! A lock whose `owner` file ends with `done:` is free (a holder that died
 //! between its `done:` line and the removal), and so is a lock directory
 //! left without an `owner` file for longer than [`ORPHAN`] (a holder that
-//! died between the `mkdir` and its first line). Any other is held, and a
+//! died between the `mkdir` and its first line). So is one the loop itself
+//! took whose Theseus is gone ([`gone`]): what it was cut off in is in the
+//! book, and goes on where it was (issue 172). Any other is held, and a
 //! joiner waits for it on tokio's timer.
 
 use std::io::Write;
@@ -210,14 +212,28 @@ fn owner(dir: &Path) -> PathBuf {
     dir.join("owner")
 }
 
+/// Whether `text`, an owner file, is of a lock the loop took in a Theseus that is not running any more: by its first line
+/// one of the loop's own, and by its `pid:` line no process of that name. Any other holder's is left to whoever it is.
+fn gone(text: &str) -> bool {
+    let ours = text.starts_with("theseusd self-");
+    let pid = text
+        .lines()
+        .find_map(|l| l.strip_prefix("pid: ")?.trim().parse::<u32>().ok());
+    let runs = |pid: u32| {
+        pid == std::process::id()
+            || std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                .is_ok_and(|c| c.starts_with("theseusd"))
+    };
+    ours && pid.is_some_and(|p| !runs(p))
+}
+
 /// Whether a lock left at `dir` is free to take over.
 fn stale(dir: &Path) -> bool {
     match std::fs::read_to_string(owner(dir)) {
-        Ok(t) => t
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.starts_with("done:")),
+        Ok(t) => {
+            let last = t.lines().rev().find(|l| !l.trim().is_empty());
+            last.is_some_and(|l| l.starts_with("done:")) || gone(&t)
+        }
         Err(_) => std::fs::metadata(dir)
             .and_then(|m| m.modified())
             .ok()
@@ -471,6 +487,28 @@ mod release_tests {
             try_take(&dir, "b").unwrap().unwrap_err(),
             Busy::Held("theseus self-join a".into())
         );
+    }
+
+    /// A lock of the loop's own whose Theseus was killed is taken over; one of a Theseus that runs, or of anybody else,
+    /// is not.
+    #[test]
+    fn a_lock_of_a_theseus_that_is_gone_is_taken_over() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("join.lock");
+        let left = |first: &str, pid: u32| {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(owner(&dir), format!("{first}\npid: {pid}\n")).unwrap();
+        };
+        // No process has this number: Linux gives none past 2^22.
+        const NOBODY: u32 = 1 << 23;
+        left("theseusd self-join self/x (pid 1)", std::process::id());
+        assert!(try_take(&dir, "b").unwrap().is_err(), "it runs");
+        left("the outer loop's join of lane/x", NOBODY);
+        assert!(try_take(&dir, "b").unwrap().is_err(), "not the loop's");
+        left("theseusd self-join self/x (pid 1)", NOBODY);
+        let taken = try_take(&dir, "b").unwrap().unwrap();
+        taken.release("joined").unwrap();
     }
 
     #[test]

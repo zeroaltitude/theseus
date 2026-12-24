@@ -256,14 +256,47 @@ struct Seen {
     built: Vec<Built>,
     verdicts: Vec<Prior>,
     joined: Vec<String>,
-    /// The merge each branch was joined as, and each `revert <merge>`'s.
-    merges: Vec<(String, String)>,
+    /// What was joined as which merge, and what was taken back by which.
+    merges: Vec<Merged>,
+    /// `(branch, head)` of what a hand brought into main.
+    by_hand: Vec<(String, String)>,
     /// The heads held for the owner, or sent back to be built again.
     held: Vec<Held>,
     /// `(branch, head)` the owner's retry lifted a hold from (`self.join.reopened`).
     reopened: Vec<(String, String)>,
     /// Each head's stops since its last verdict or retry, oldest first (`unreviewable`).
     stops: Vec<(String, String, unreviewable::Stop)>,
+}
+
+/// A change that is on main: its branch and its head, and the merge that brought it there. Of a revert, the name its book
+/// entry has, the merge it takes back, and its own.
+struct Merged {
+    branch: String,
+    head: String,
+    merge: String,
+}
+
+impl Merged {
+    /// What the row of `kind` says was brought into main, if it does.
+    fn of(kind: &str, d: &Value) -> Option<Self> {
+        match kind {
+            "self.joined" => Some(Self {
+                branch: s(d, "branch"),
+                head: s(d, "head"),
+                merge: s(d, "merge"),
+            }),
+            "self.reverted" | "self.vetoed" => Some(Self {
+                branch: contribute::undoing(&s(d, "merge")),
+                head: s(d, "merge"),
+                merge: s(d, "revert"),
+            }),
+            _ => None,
+        }
+    }
+
+    fn is(&self, branch: &str, head: &str) -> bool {
+        self.branch == branch && self.head == head
+    }
 }
 
 /// A head that no pass joins again, unless his retry lifts it.
@@ -350,6 +383,7 @@ fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
     for r in rows {
         let d = &r.data;
         let head = (s(d, "branch"), s(d, "head"));
+        out.merges.extend(Merged::of(&r.kind, d));
         match r.kind.as_str() {
             "self.join.stopped" => out.stops.push((
                 head.0.clone(),
@@ -399,20 +433,14 @@ fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
                     .filter_map(|v| v.as_str().map(str::to_string))
                     .collect(),
             }),
-            "self.joined" => {
-                out.joined.push(s(d, "branch"));
-                out.merges.push((s(d, "branch"), s(d, "merge")));
-            }
-            "self.reverted" | "self.vetoed" => {
-                out.merges
-                    .push((contribute::undoing(&s(d, "merge")), s(d, "revert")));
-            }
+            "self.joined" => out.joined.push(s(d, "branch")),
             // Sent, used here, both or neither (issue 160): nothing more is asked of it.
             "self.contributed" if d["done"] == true => out.joined.push(s(d, "branch")),
             // A head already on main, closed as joined by hand on the owner's retry
             // (`joining`): done, so it is not joined, reviewed or held again.
             "self.join.stopped" if d["numbers"]["by_hand"] == true => {
                 out.joined.push(s(d, "branch"));
+                out.by_hand.push((s(d, "branch"), s(d, "head")));
             }
             // A head held at the keel, with no key or red on its merge waits
             // for the owner: never tried again. A conflict with main is held
@@ -646,16 +674,15 @@ impl Core {
             )
             .map(|t| t.model)
             .unwrap_or_default();
+        for (branch, head, merge) in left {
+            let is = |b: &&Built| b.branch == branch && b.head == head;
+            if let Some(b) = seen.built.iter().rfind(is) {
+                let mut run = Run::of(self, seams, &place, b, &seen, &mut pass);
+                run.installs_left(&merge, &remote_of(&self.cfg)).await?;
+            }
+        }
         let mut joined_one = false;
         for b in &seen.built {
-            if let Some((_, merge)) = left
-                .iter()
-                .find(|(of, _)| *of == b.branch && !seen.held.iter().any(|h| h.is(of, &b.head)))
-            {
-                let mut run = Run::of(self, seams, &place, b, &seen, &mut pass);
-                run.installs_left(merge.clone(), &remote_of(&self.cfg))
-                    .await?;
-            }
             if seen.joined.contains(&b.branch) || seen.held.iter().any(|h| h.is(&b.branch, &b.head))
             {
                 continue;

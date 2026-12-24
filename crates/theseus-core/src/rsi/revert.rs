@@ -77,6 +77,21 @@ pub enum Cause {
     },
 }
 
+impl Cause {
+    /// What it is told by: the signal, or the owner's word.
+    pub fn signal(&self) -> &str {
+        match self {
+            Cause::Auto { signal, .. } => signal,
+            Cause::Veto { .. } => "veto",
+        }
+    }
+}
+
+/// The watch's name for the undo of `merge`, whatever signal began it.
+fn undo_key(merge: &str) -> String {
+    format!("undo:{merge}")
+}
+
 /// What the watch and the revert reach outside the core.
 #[derive(Clone)]
 pub struct Seams {
@@ -165,6 +180,7 @@ fn seen(core: &Core) -> Result<Option<Seen>> {
             "self.reverted",
             "self.vetoed",
             "self.join.stopped",
+            "self.join.reopened",
         ],
     )?
     else {
@@ -191,6 +207,10 @@ fn seen(core: &Core) -> Result<Option<Seen>> {
                 if d["numbers"]["held"] == true && s(d, "branch").starts_with("revert ") =>
             {
                 out.held.insert(s(d, "head"));
+            }
+            // His own word, again: what held it before holds it no more (`doing`).
+            "self.join.reopened" => {
+                out.held.remove(&s(d, "head"));
             }
             _ => {}
         }
@@ -235,8 +255,8 @@ impl Core {
             .cloned()
             .collect();
         pass.watched = watched.len();
-        self.undo_left(seams, &seen, &watched, known, &mut pass)
-            .await?;
+        // One that was begun goes on by what the book has of it, and no red is needed for that, or looked for.
+        let begun = self.undo_left(seams, &seen, known, &mut pass).await?;
         let Some(since) = watched.iter().map(|j| j.at_ms).min() else {
             return Ok(pass);
         };
@@ -259,6 +279,10 @@ impl Core {
             .await?;
             let blame = attribute::blame(&place, &*seams.prober, &main, &watched, &red).await?;
             let why = match blame {
+                Blame::Join(j, _) if begun.contains(&j.merge) => {
+                    known.settle(key);
+                    continue;
+                }
                 Blame::Join(j, tested) => {
                     if let Some(why) = super::join::refused(self) {
                         let why = format!("halted: {why}");
@@ -282,20 +306,9 @@ impl Core {
                             known.settle(key);
                             pass.reverted.push((j.merge, red.signal.into()))
                         }
-                        // A held revert with a card is the owner's now.
-                        Ok(Done::Held {
-                            phase, card: true, ..
-                        }) => {
-                            known.settle(key);
-                            pass.stopped.push((j.merge, phase))
-                        }
-                        // GitHub's silence is no try of it: it goes on when GitHub answers.
-                        Ok(Done::Held { phase, .. }) if phase == doing::WAITS => {
-                            pass.stopped.push((j.merge, phase))
-                        }
-                        Ok(Done::Held { phase, why, .. }) => {
-                            pass.stopped.push((j.merge, phase));
-                            unspent(&mut pass, known, key, red.signal, why);
+                        Ok(Done::Held { phase, why, card }) => {
+                            let of = (key, red.signal);
+                            self.red_held(&mut pass, known, of, j.merge, (phase, why, card))?;
                         }
                     }
                     break;
@@ -312,35 +325,60 @@ impl Core {
         Ok(pass)
     }
 
-    /// The reverts that were begun and have no end yet, taken up again: the owner's own, and one of the watch's that is
-    /// past its window (inside it, its red is still seen). Each is tried as often as a red is, GitHub's silence apart.
+    /// A red whose revert stopped, `(phase, why, card)`: with a card it is the owner's now, GitHub's silence is no try of
+    /// it, and any other stop is one. Begun, it is the book's from here, and so are its tries.
+    fn red_held(
+        &self,
+        pass: &mut Pass,
+        known: &mut Known,
+        (key, signal): (String, &str),
+        merge: String,
+        (phase, why, card): (String, String, bool),
+    ) -> Result<()> {
+        let begun = self.contribute_undoing()?.iter().any(|u| u.merge == merge);
+        let waits = phase == doing::WAITS;
+        let undo = undo_key(&merge);
+        pass.stopped.push((merge, phase));
+        match (card, waits) {
+            (true, _) => known.settle(key),
+            (false, true) => {}
+            (false, false) => unspent(pass, known, if begun { undo } else { key }, signal, why),
+        }
+        Ok(())
+    }
+
+    /// The reverts that were begun and have no end yet, taken up again, each as often as a red is tried, GitHub's silence
+    /// apart; and the install of one that ended and was cut off before it. The merges they take back.
     async fn undo_left(
         self: &Arc<Self>,
         seams: &Seams,
         seen: &Seen,
-        watched: &[Joined],
         known: &mut Known,
         pass: &mut Pass,
-    ) -> Result<()> {
-        for (merge, cause) in self.contribute_undoing()? {
-            let auto = matches!(cause, Cause::Auto { .. });
-            let key = format!("undo:{merge}");
-            let over = seen.undone.iter().any(|(m, _)| *m == merge)
-                || seen.held.contains(&merge)
-                || (auto && watched.iter().any(|j| j.merge == merge));
-            let Some(j) = seen.joined.iter().find(|j| j.merge == merge) else {
+    ) -> Result<HashSet<String>> {
+        let mut begun = HashSet::new();
+        for u in self.contribute_undoing()? {
+            begun.insert(u.merge.clone());
+            let key = undo_key(&u.merge);
+            let Some(j) = seen.joined.iter().find(|j| j.merge == u.merge) else {
                 continue;
             };
-            if over || known.skips(&key) {
+            if let Some((_, revert)) = seen.undone.iter().find(|(m, _)| *m == u.merge) {
+                if u.installs {
+                    self.undo_installed(seams, j, revert, &u.cause).await?;
+                }
                 continue;
             }
-            match self.revert_join(seams, j, &cause, false).await? {
+            if seen.held.contains(&u.merge) || known.skips(&key) {
+                continue;
+            }
+            match self.revert_join(seams, j, &u.cause, false).await? {
                 Done::Reverted(_) => {
                     known.settle(key);
-                    pass.reverted.push((merge, "taken up again".into()));
+                    pass.reverted.push((u.merge, u.cause.signal().into()));
                 }
                 Done::Held { phase, card, why } => {
-                    pass.stopped.push((merge, phase.clone()));
+                    pass.stopped.push((u.merge, phase.clone()));
                     match (card, phase == doing::WAITS) {
                         (true, _) => known.settle(key),
                         (false, true) => {}
@@ -349,7 +387,7 @@ impl Core {
                 }
             }
         }
-        Ok(())
+        Ok(begun)
     }
 
     /// The owner's veto of a self-join: the module's doc.

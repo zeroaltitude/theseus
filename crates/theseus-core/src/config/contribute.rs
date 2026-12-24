@@ -91,9 +91,10 @@ pub fn slug_of(url: &str) -> Option<String> {
 /// address that is not GitHub's. One that is GitHub's and cannot be read is an error.
 pub fn remote_slug(url: &str) -> Result<Option<String>> {
     let url = url.trim();
-    let Some((before, path)) = url.split_once("github.com") else {
+    let Some(at) = url.to_ascii_lowercase().find("github.com") else {
         return Ok(None);
     };
+    let (before, path) = (&url[..at], &url[at + "github.com".len()..]);
     let host = before.rsplit(['/', '@']).next() == Some("");
     let slug = slug_of(&format!(
         "https://github.com/{}",
@@ -399,6 +400,7 @@ mod tests {
             "https://somebody@github.com/a/b",
             "git@github.com:a/b.git",
             "ssh://git@github.com/a/b.git",
+            "https://GitHub.com/a/b",
         ] {
             assert_eq!(remote_slug(u).unwrap(), Some("a/b".into()), "{u}");
         }

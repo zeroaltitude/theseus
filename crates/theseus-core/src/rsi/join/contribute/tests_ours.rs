@@ -264,7 +264,11 @@ async fn a_join_that_was_cut_off_goes_on_where_it_was() {
     p.hub.st().no_pulls = true;
     assert_eq!(p.pass().await.parked.len(), 1);
     assert_eq!((p.heads().lines().count(), p.hub.st().pulls.len()), (2, 0));
-    assert!(p.told().contains("`github_token` may not"), "{}", p.told());
+    assert!(
+        p.told().contains("reads its issues with may not"),
+        "{}",
+        p.told()
+    );
     p.pass().await;
     assert_eq!(p.told().matches("A fix waits").count(), 1, "told once");
     p.hub.st().no_pulls = false;
@@ -288,8 +292,8 @@ async fn a_join_that_was_cut_off_goes_on_where_it_was() {
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
     assert_eq!(
         (p.requests("POST"), p.heads()),
-        (2, "main".into()),
-        "one refused, one opened"
+        (3, "main".into()),
+        "refused twice, opened once"
     );
     assert_eq!(p.pull()["merged"], true);
     assert_eq!(p.r.rows("self.joined").len(), 1);
@@ -316,9 +320,15 @@ async fn a_push_whose_answer_was_lost_is_found_and_not_made_again() {
         "{stops:?}"
     );
     std::fs::remove_file(&line.flag).unwrap();
-    let pass = p.pass().await;
+    // A new Theseus finds it, whose settings say another thing by now: he is not asked about what is done.
+    let mut cfg = (*p.r.core.cfg).clone();
+    cfg.self_improve.install = SelfInstall::Ask;
+    let secrets = p.r.core.secrets.clone();
+    let core = p.r.restarted_with(cfg, |q| q.secrets = secrets);
+    let pass = core.self_join_pass(&p.r.seams()).await.unwrap();
     assert_eq!(p.r.upstream_main(), merge, "no second merge");
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    assert!(super::tests::cards(&core).is_empty());
     let row = p.r.rows("self.joined")[0].clone();
     assert_eq!(row["merge"], merge.as_str());
     assert!(row["gate"].as_str().unwrap().starts_with("green"), "{row}");
@@ -474,6 +484,137 @@ async fn one_that_was_merged_by_hand_is_done_and_not_merged_again() {
     assert_eq!((p.r.upstream_main(), p.heads()), (commit, "main".into()));
 }
 
+/// He squashes it into main on GitHub's page while it waits: main holds the change and not the commit. Nothing is merged a
+/// second time, and the pull request keeps GitHub's own word.
+#[tokio::test]
+async fn one_that_was_squashed_by_hand_is_done_too() {
+    let p = own(|c| c.self_improve.install = SelfInstall::Auto).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    let (_, commit) = p.agreed().await;
+    p.halted_at("lock").await;
+    let repo = p.r.f.place.repo.clone();
+    let tree = git(&repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
+    let squashed = [
+        "commit-tree",
+        &tree,
+        "-p",
+        "origin/main",
+        "-m",
+        "Trim the sails (#7)",
+    ];
+    let squashed = git(&repo, &squashed);
+    let to = format!("{squashed}:refs/heads/main");
+    git(
+        &repo,
+        &["push", "-q", p.r.f.upstream.to_str().unwrap(), &to],
+    );
+    {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["merged"] = json!(true);
+        st.pulls[0]["merge_commit_sha"] = json!(squashed);
+    }
+    let pass = p.pass().await;
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.heads()), (squashed, "main".into()));
+    assert_eq!(task(&p.r, &id).state, TaskState::Done);
+    assert!(!p.pull()["body"]
+        .as_str()
+        .unwrap()
+        .contains("Merged into main as"));
+}
+
+/// He closes the pull request again after a retry had opened it: that is a no, and the retry of before is no yes to it.
+#[tokio::test]
+async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    let close = || p.hub.st().pulls[0]["state"] = json!("closed");
+    close();
+    p.pass().await;
+    assert_eq!(p.heads(), "main", "held, and cleared away");
+    retry(&p.r, &id, &owner(), None).unwrap();
+    p.halted_at("lock").await;
+    assert_eq!(p.pull()["state"], "open", "his retry opened it");
+    close();
+    let main = p.r.upstream_main();
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
+    assert_eq!(
+        (p.pull()["state"].clone(), p.requests("POST")),
+        (json!("closed"), 1)
+    );
+}
+
+/// The clone's address names another repository after his yes, with a pull request of its own under the same number: that
+/// one is not touched, nothing goes there without a new yes, and he is told what was left where it was.
+#[tokio::test]
+async fn a_yes_is_for_one_repository_and_no_other_is_written_to() {
+    let p = own(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    let hub = p.r.f.upstream.parent().unwrap().join("hub");
+    let other = hub.join("ship/dock.git");
+    git(
+        &hub,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            p.r.f.upstream.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(
+        &other,
+        &["update-ref", "refs/heads/work", "refs/heads/main"],
+    );
+    git(
+        &other,
+        &[
+            "for-each-ref",
+            "--format=delete %(refname)",
+            "refs/heads/self/",
+        ],
+    );
+    let theirs = json!({"root": "ship/dock", "from": "ship:work", "number": 7, "state": "open", "merged": false,
+                        "html_url": "https://github.com/ship/dock/pull/7", "title": "Somebody's", "body": "somebody's",
+                        "head": {"sha": "0", "label": "ship:work"}, "base": {"ref": "main"}});
+    {
+        let mut st = p.hub.st();
+        st.pulls.push(theirs);
+        st.writes.push("ship/dock".into());
+    }
+    let url = format!("file://{}/ship/dock.git", hub.display());
+    git(&p.r.f.place.repo, &["remote", "set-url", "origin", &url]);
+    let (before, writes) = (
+        p.r.upstream_main(),
+        p.requests("PATCH") + p.requests("POST"),
+    );
+    p.pass().await;
+    assert_eq!(p.hub.st().pulls[1]["body"], "somebody's");
+    assert_eq!(
+        p.requests("PATCH") + p.requests("POST"),
+        writes,
+        "nothing is written anywhere"
+    );
+    assert_eq!(p.r.upstream_main(), before);
+    assert_eq!(git(&other, &["rev-parse", "main"]), before);
+    let c = p.card("send");
+    assert!(c.reason.contains("on ship/dock"), "{}", c.reason);
+    assert!(
+        p.told().contains("https://github.com/ship/yard/pull/7"),
+        "{}",
+        p.told()
+    );
+}
+
 /// A hand moves main after the last look and before the push arrives: GitHub refuses the push, and what is there then is
 /// read again. Main is never forced and nothing is built over unseen.
 #[tokio::test]
@@ -538,7 +679,11 @@ async fn a_key_that_may_not_write_is_said_before_he_is_asked() {
     }
     assert!(p.cards().is_empty());
     let told = p.told();
-    assert_eq!(told.matches("`github_token` may not").count(), 1, "{told}");
+    assert_eq!(
+        told.matches("reads its issues with may not").count(),
+        1,
+        "{told}"
+    );
     p.hub.st().writes.push(ROOT.into());
     p.pass().await;
     assert_eq!(p.cards().len(), 1);
@@ -704,4 +849,66 @@ async fn a_revert_goes_the_same_road_and_waits_for_github() {
         .await
         .unwrap();
     assert!(!again.changed && again.revert == now);
+}
+
+/// An undo that was refused is his: its pull request is closed. His word again lifts that for good, opens the same one again,
+/// and no pass of the join closes it under it.
+#[tokio::test]
+async fn an_undo_that_was_refused_goes_on_at_his_word() {
+    let dir = crate::scratch::tempdir();
+    let red = dir.path().join("red");
+    let gate = format!(
+        "#!/bin/bash\nif [ -e {} ]; then echo 'gate: FAILED in clippy'; exit 1; fi\necho 'gate: ok'\n",
+        red.display()
+    );
+    let p = own_on(fixture_with(&gate), |c| {
+        c.self_improve.install = SelfInstall::Auto
+    })
+    .await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let what = SelfRevertParams {
+        merge: merge.clone(),
+        ..Default::default()
+    };
+    let core = p.r.core.clone();
+    std::fs::write(&red, "").unwrap();
+    core.self_revert(&what, &owner(), &undo_seams(&p))
+        .await
+        .unwrap_err();
+    p.pass().await;
+    assert_eq!(
+        (p.hub.st().pulls[1]["state"].clone(), p.heads()),
+        (json!("closed"), "main".into())
+    );
+    std::fs::remove_file(&red).unwrap();
+    // Cut off as it comes to its gate, with a pass of the join after it: it stays open.
+    p.hub.st().down = true;
+    core.self_revert(&what, &owner(), &undo_seams(&p))
+        .await
+        .unwrap_err();
+    p.hub.st().down = false;
+    p.pass().await;
+    let mut known = crate::rsi::revert::known::Known::new();
+    let pass = core
+        .self_revert_pass(&undo_seams(&p), &mut known)
+        .await
+        .unwrap();
+    assert_eq!(pass.reverted.len(), 1, "{pass:?}");
+    assert!(!p.main_has("fix.txt"));
+    assert_eq!((p.hub.st().pulls.len(), p.heads()), (2, "main".into()));
+    let undo = p
+        .book()
+        .changes
+        .iter()
+        .find(|c| c.undo.is_some())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        (undo.here, undo.gone),
+        (Step::Done, true),
+        "installed, and cleared away"
+    );
 }

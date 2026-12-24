@@ -419,7 +419,16 @@ pub const NO_MAIN_KEY: &str = "theseus.pushmain";
 /// Never forced: `merge` must hold `base`, so main only ever goes forward. The lease adds to that and takes nothing
 /// away: GitHub moves main only if it is `base` at that very moment, so nobody's push between the look and this one is
 /// built over unseen (issue 172).
-pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> Result<Pushed> {
+///
+/// `remote` is where main is read, and `to` the address it is pushed to, as the owner's yes named it: a remote that is
+/// given another address meanwhile changes nothing of that.
+pub fn push_main(
+    p: &Place,
+    t: &Tree,
+    (remote, to): (&str, &str),
+    base: &str,
+    merge: &str,
+) -> Result<Pushed> {
     // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
     let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
     if told.stdout.starts_with(b"never") {
@@ -445,7 +454,7 @@ pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> 
         "--no-verify",
         "--no-follow-tags",
         &lease,
-        remote,
+        to,
         &spec,
     ];
     let o = p.git(&t.dir, &args)?;

@@ -58,6 +58,11 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
+/// The files of commit `c`, as git names them: two commits with one are the same change.
+pub(crate) fn files_of(dir: &Path, c: &str) -> String {
+    git(dir, &["rev-parse", &format!("{c}^{{tree}}")])
+}
+
 /// The upstream, the repo cloned from it, and a state dir apart from both.
 pub(crate) struct Fixture {
     pub(crate) place: Place,
