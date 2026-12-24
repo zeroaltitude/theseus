@@ -169,7 +169,7 @@ The hub does not serve Theseus's own Rust (the repository names its toolchain), 
 it, setup offers servers for it that are always on, as a question of its own in your terminal, which `--apply` never answers: a clean clone of the
 repository's main in `~/.local/share/theseus-lsp/served/theseus`, which a timer moves every five minutes; `theseus-lsp@rust-theseus`, and
 `py-` and `ts-theseus` where you have those servers. They answer for every checkout of the repository: a lane, a worktree, a self build's tree
-(`design/language-servers.md`). **rust-analyzer runs that main's build scripts and macros there**; it is reviewed code, and no other is served so.
+(`design/language-servers.md`). The Rust one waits until the toolchain the repository names is installed (`rustup toolchain install` in your checkout). **rust-analyzer runs that main's build scripts and macros there**; it is reviewed code, and no other is served so.
 
 The timer's script never forces: a clone that holds an edit or a commit of its own is left as it is, and the unit's log says so. For the types of the
 cockpit's packages, `npm ci` in the clone's `cockpit/`. Its files are those of [`deploy/lsp`](../deploy/lsp), fitted to the machine. `--remove`
