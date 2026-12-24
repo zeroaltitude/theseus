@@ -851,8 +851,9 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
 }
 
 /// The work in the clone that may be nowhere else: branches and a commit the root's main does not hold, changed, new or
-/// ignored files, what is stashed, and other working copies of it. What cannot be read counts as work.
-fn unsent(clone: &Path) -> Vec<String> {
+/// ignored files (but for what a build makes, in `target`), what is stashed, and other working copies of it. What cannot
+/// be read counts as work.
+pub(super) fn unsent(clone: &Path) -> Vec<String> {
     let mut found = vec![];
     let ask = |args: &[&str]| {
         let o = Command::new("git")
@@ -881,6 +882,9 @@ fn unsent(clone: &Path) -> Vec<String> {
                 "--porcelain",
                 "--untracked-files=all",
                 "--ignored",
+                "--",
+                ".",
+                ":(exclude)target",
             ],
             "changed, new or ignored files",
         ),

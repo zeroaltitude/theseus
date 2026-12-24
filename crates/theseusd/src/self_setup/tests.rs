@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::steps::git_says;
+use super::steps::{git_says, unsent};
 use super::*;
 use fake::{Fake, KEY};
 
@@ -544,7 +544,11 @@ async fn a_commit_of_no_branch_and_an_ignored_file_are_work() {
     y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
         .await;
     let clone = y.state().join("self/source");
-    std::fs::write(clone.join(".git/info/exclude"), "notes.txt\n").unwrap();
+    // What a build leaves behind is nobody's work.
+    std::fs::write(clone.join(".git/info/exclude"), "notes.txt\n/target\n").unwrap();
+    std::fs::create_dir_all(clone.join("target/debug")).unwrap();
+    std::fs::write(clone.join("target/debug/made"), "by a build").unwrap();
+    assert!(unsent(&clone).is_empty());
     std::fs::write(clone.join("notes.txt"), "mine").unwrap();
     git(&clone, &["checkout", "-q", "--detach"]);
     git(&clone, &["commit", "-q", "--allow-empty", "-m", "a try"]);
