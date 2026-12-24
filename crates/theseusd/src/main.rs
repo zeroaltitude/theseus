@@ -290,7 +290,7 @@ fn run() -> Result<()> {
     match &cli.cmd {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
-        Some(Cmd::Init(args)) => init::main(args),
+        Some(Cmd::Init(args)) => init::main(args, &cli.named()),
         Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
