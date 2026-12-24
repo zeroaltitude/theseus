@@ -39,7 +39,7 @@ enable) : > "$FAKE/$unit.enabled"; case "$*" in *--now*) start "$unit" ;; esac ;
 disable) rm -f "$FAKE/$unit.enabled"; case "$*" in *--now*) stop "$unit" ;; esac ;;
 start) start "$unit" ;;
 restart) stop "$unit"; start "$unit" ;;
-stop) stop "${unit%.service}.service" ;;
+stop) [[ $unit == *.service || $unit == *.timer ]] || unit=$unit.service; stop "$unit" ;;
 esac
 "#;
 
