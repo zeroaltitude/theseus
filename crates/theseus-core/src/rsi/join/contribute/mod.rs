@@ -206,27 +206,21 @@ impl Run<'_> {
                 }
             }
         }
-        if let Step::Handed = c.here {
-            if !self.core.contribute_ran(&mut c)? {
-                self.keep(&c)?;
-                self.pass
-                    .parked
-                    .push((self.b.branch.clone(), self.b.head.clone()));
-                return Ok(false);
-            }
-        }
+        // A build that was handed on is looked at first: until it has come to its end, nothing else is built.
+        let under_way = c.here == Step::Handed && !self.core.contribute_ran(&mut c)?;
         self.keep(&c)?;
-        let protected = match c.send.settled() && c.here.settled() {
+        let protected = match c.send.settled() && (under_way || c.here.settled()) {
             true => String::new(),
             false => keel::card_lines(&self.protected(remote).await?),
         };
         let sent = match c.send.settled() {
             true => Went::On,
-            false => self.send(&l, remote, &mut c, &protected).await?,
+            false => self.send(&l, &mut c, &protected).await?,
         };
         self.keep(&c)?;
         let here = match c.here.settled() {
             true => Went::On,
+            false if under_way => Went::Waits,
             false => self.use_here(remote, &mut c, &protected).await?,
         };
         self.keep(&c)?;
@@ -333,13 +327,7 @@ impl Run<'_> {
     }
 
     /// Send it: the checks, the card or the standing yes, the push and the pull request.
-    async fn send(
-        &mut self,
-        l: &Ladder,
-        remote: &str,
-        c: &mut Change,
-        protected: &str,
-    ) -> Result<Went> {
+    async fn send(&mut self, l: &Ladder, c: &mut Change, protected: &str) -> Result<Went> {
         if l.keep == Choice::No {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
             return Ok(Went::On);
@@ -1160,16 +1148,9 @@ impl Core {
         Ok(())
     }
 
-    /// The owner's word that a change used here is not to be used any more (`theseus self revert`): it leaves the
-    /// line in use, which is built again without it and installed. Nothing is sent.
-    pub(crate) async fn contribute_take_out(
-        self: &Arc<Self>,
-        want: &str,
-        seams: &crate::rsi::revert::Seams,
-    ) -> Result<theseus_protocol::rsi::SelfRevertResult> {
+    /// The one change `want` names: by the build that brought it in, else by a commit that ran with it.
+    fn contribute_named(&self, want: &str) -> Result<Change> {
         let bad = |why: String| anyhow::Error::from(crate::rsi::revert::BadMerge(why));
-        // Never beside a pass, which may be building the line this changes.
-        let _one = self.rsi.pipeline.joins.lock().await;
         let book = Book::read(&self.store)?;
         // By the build that brought it in, which is its own; a commit that ran may hold several.
         let is = |c: &Option<String>| c.as_deref().is_some_and(|u| u.starts_with(want));
@@ -1180,20 +1161,28 @@ impl Core {
         if named.is_empty() {
             named = by(|c| &c.used);
         }
-        let c = match named.as_slice() {
-            [c] => (*c).clone(),
-            [] => {
-                return Err(bad(format!(
-                    "no change used here was built as {want}: `theseus self log` lists them"
-                )))
-            }
-            more => {
-                return Err(bad(format!(
-                    "{want} names {} changes: use more of it",
-                    more.len()
-                )))
-            }
-        };
+        match named.as_slice() {
+            [c] => Ok((*c).clone()),
+            [] => Err(bad(format!(
+                "no change used here was built as {want}: `theseus self log` lists them"
+            ))),
+            more => Err(bad(format!(
+                "{want} names {} changes: use more of it",
+                more.len()
+            ))),
+        }
+    }
+
+    /// The owner's word that a change used here is not to be used any more (`theseus self revert`): it leaves the
+    /// line in use, which is built again without it and installed. Nothing is sent.
+    pub(crate) async fn contribute_take_out(
+        self: &Arc<Self>,
+        want: &str,
+        seams: &crate::rsi::revert::Seams,
+    ) -> Result<theseus_protocol::rsi::SelfRevertResult> {
+        // Never beside a pass, which may be building the line this changes.
+        let _one = self.rsi.pipeline.joins.lock().await;
+        let c = self.contribute_named(want)?;
         let built = c.commit().unwrap_or_default().to_string();
         let answer = |changed: bool, revert: String| theseus_protocol::rsi::SelfRevertResult {
             merge: built.clone(),
@@ -1205,7 +1194,7 @@ impl Core {
             return Ok(answer(false, String::new()));
         }
         let repo = (self.cfg.self_improve.repo.clone())
-            .ok_or_else(|| bad("[self] repo is not set, so nothing can be built".into()))?;
+            .context("[self] repo is not set, so nothing can be built")?;
         let place = self.tools.self_pr.place(&repo);
         let holder = format!(
             "theseusd self-revert {} (pid {})",
