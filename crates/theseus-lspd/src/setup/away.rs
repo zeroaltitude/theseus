@@ -72,6 +72,7 @@ fn look(here: &Here, manager: &Manager, units: Vec<(Own, Unit)>) -> Result<Away>
     let p = &here.places;
     let mut all = vec![p.hub_file(), p.hub_unit(), p.lsp_file(), p.broker.clone()];
     all.extend(own_code::places(p));
+    all.push(p.sums());
     let looked: Vec<Looked> = all.iter().map(|f| here.sums.look(f)).collect();
     let mut files: Vec<PathBuf> = (looked.iter())
         .filter(|l| l.whose == Whose::Ours)
@@ -203,8 +204,19 @@ fn take(here: &Here, manager: &Manager, away: &Away) -> Result<()> {
             );
         }
     }
+    // What a person made by hand while they were asked may use what was to go.
+    if look(here, manager, away.units.clone())?.steps != away.steps {
+        bail!("something here was changed meanwhile: nothing was done. Run it again");
+    }
+    let own = away.units.iter().flat_map(|(o, _)| &o.drop_ins);
+    let mut folders: Vec<PathBuf> = own
+        .filter_map(|l| Some(l.parent()?.to_path_buf()))
+        .collect();
+    folders.extend(p.broker.parent().map(Path::to_path_buf));
+    // Theseus's own folder for this stays: it is guarded only while it is there.
+    folders.push(p.config.clone());
     let mut moves = Moves::new(manager);
-    let mut all = || -> Result<()> {
+    let mut all = || -> Result<Vec<PathBuf>> {
         for (own, _) in away.units.iter().filter(|(_, u)| !u.is_off()) {
             moves.call(&["disable", "--now"], &own.name)?;
         }
@@ -216,25 +228,22 @@ fn take(here: &Here, manager: &Manager, away: &Away) -> Result<()> {
                 change.forget(&l.path)?;
             }
         }
-        manager.call(&["daemon-reload"]).map(|_| ())
+        manager.call(&["daemon-reload"])?;
+        change.finish_removal(&folders)
     };
-    if let Err(e) = all() {
-        return Err(super::put_back(
-            e,
-            manager,
-            change,
-            &moves,
-            "nothing was taken away",
-        ));
-    }
-    let own = away.units.iter().flat_map(|(o, _)| &o.drop_ins);
-    let mut folders: Vec<PathBuf> = own
-        .filter_map(|l| Some(l.parent()?.to_path_buf()))
-        .collect();
-    folders.extend(p.broker.parent().map(Path::to_path_buf));
-    // Theseus's own folder for this stays: it is guarded only while it is there.
-    folders.push(p.config.clone());
-    for f in change.finish_removal(&folders)? {
+    let elsewhere = match all() {
+        Ok(e) => e,
+        Err(e) => {
+            return Err(super::put_back(
+                e,
+                manager,
+                change,
+                &moves,
+                "nothing was taken away",
+            ));
+        }
+    };
+    for f in elsewhere {
         println!(
             "  {} was written by this command too, and its folder leads somewhere else now: it stays.",
             f.display()

@@ -172,12 +172,11 @@ async fn answer(socket: &Path, t: &Target) -> Result<String> {
             continue;
         };
         let at = c.references(f, s.selection_range.start, false).await?;
-        let times = match at.len() {
-            0 => "it knows no use of it".to_string(),
-            1 => "used in one place".into(),
-            n => format!("used in {n} places"),
+        let found = match at.is_empty() {
+            true => "no use of it was found",
+            false => "where it is used was found",
         };
-        said = format!("{name}: {}; `{}`: {times}.", named(count(&names)), s.name);
+        said = format!("{name} has `{}`, and {found}.", s.name);
         break;
     }
     if !ready {

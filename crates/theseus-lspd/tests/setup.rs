@@ -241,7 +241,7 @@ fn a_person_sets_it_up_with_one_command_and_takes_it_away_with_another() {
     let (code, said) = r.apply(&["setup"]);
     assert_eq!(code, 0, "{said}");
     assert!(
-        said.contains("ty answered: ") && said.contains("`total`: used in 3 places"),
+        said.contains("ty answered: m.py has `total`, and where it is used was found"),
         "{said}"
     );
     assert!(r.runs(UNIT));
@@ -836,7 +836,7 @@ fn a_folder_that_is_too_much_is_refused_and_an_odd_one_is_served() {
     );
     let (code, said) = r.apply(&["setup", "--folder", "~/code$2026"]);
     assert_eq!(code, 0, "{said}");
-    assert!(said.contains("used in 3 places"), "{said}");
+    assert!(said.contains("where it is used was found"), "{said}");
     r.file("etc/theseus.toml", "[model]\nkey = sk-made-up\n");
     let (code, said) = r.run(&["setup", "--plan"]);
     assert_eq!(code, 1);

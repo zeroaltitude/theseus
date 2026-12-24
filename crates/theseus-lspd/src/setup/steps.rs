@@ -139,6 +139,17 @@ pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, theseus_runs: bool) -> P
     let mut steps = servers(here, &p.servers);
     steps.extend(files(here, p));
     steps.extend(service(p));
+    let off = p.off();
+    if !off.is_empty() && !(p.wants.is_empty() && off == [HUB_UNIT]) {
+        let off = off.join(" ");
+        steps.push(Step::yours(
+            "not-running",
+            format!("set up, and not running: {off}"),
+            "Some of the language servers' services are set up and off: stopped by you, or a setup that was cut off. Start them?",
+            &format!("systemctl --user enable --now {off}"),
+            "theseus lsp setup --plan",
+        ));
+    }
     for n in &p.notes {
         steps.push(Step::yours(
             "yours",
@@ -255,7 +266,7 @@ fn files(here: &Here, p: &super::Plan) -> Vec<Step> {
 /// The hub's service, and the question that shows it works.
 fn service(p: &super::Plan) -> Vec<Step> {
     let runs = p.units.first().is_some_and(|(_, u)| u.active);
-    let start = format!("systemctl --user start {HUB_UNIT}");
+    let start = format!("systemctl --user enable --now {HUB_UNIT}");
     if !p.theirs.is_empty() {
         let files: Vec<String> = p.theirs.iter().map(|f| f.display().to_string()).collect();
         let mut step = Step::yours(

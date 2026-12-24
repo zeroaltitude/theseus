@@ -352,7 +352,7 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
     let value = |name: &str| {
         var(name)
             .filter(|v| !v.is_empty())
-            .with_context(|| format!("{s:?} names ${name}, which is not set"))
+            .with_context(|| format!("a value names ${name}, which is not set"))
     };
     let mut out = String::new();
     let mut rest = s;
@@ -370,9 +370,7 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
         }
         let (name, used) = match after.strip_prefix('{') {
             Some(b) => {
-                let end = b
-                    .find('}')
-                    .with_context(|| format!("{s:?} has a ${{ with no }}"))?;
+                let end = b.find('}').context("a value has a ${ with no }")?;
                 (&b[..end], end + 2)
             }
             None => {
@@ -383,7 +381,7 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
             }
         };
         if name.is_empty() {
-            bail!("{s:?} has a $ with no name");
+            bail!("a value has a $ with no name: a $ of its own is written $$");
         }
         out.push_str(&value(name)?);
         rest = &after[used..];

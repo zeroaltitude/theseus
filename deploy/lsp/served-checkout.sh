@@ -13,12 +13,22 @@ git() { command git -C "$dir" "$@"; }
   echo "served-checkout: $dir is not the root of a checkout" >&2
   exit 2
 }
+on=$(git symbolic-ref --quiet --short HEAD || true)
+if [ -L "$dir" ] || [ -n "$on" -a "$on" != "$branch" ]; then
+  echo "served-checkout: $dir is a link, or on the branch $on: it is used for something else, and left as it is" >&2
+  exit 1
+fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "served-checkout: $dir holds edits: it is left as it is" >&2
   exit 1
 fi
 # `theseus lsp setup` writes the address its clone follows here, whatever the clone's origin says since.
 from=origin
+at=$(git config --get remote.origin.url)
+[ "$from" = origin ] || [ "${at%.git}" = "$from" ] || {
+  echo "served-checkout: $dir follows $at, not $from: it is left as it is" >&2
+  exit 1
+}
 git fetch --quiet --no-tags "$from" "+refs/heads/$branch:refs/remotes/origin/$branch"
 want=$(git rev-parse "refs/remotes/origin/$branch")
 have=$(git rev-parse HEAD)

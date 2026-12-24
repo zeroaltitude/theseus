@@ -80,7 +80,16 @@ pub fn read(state: &Path) -> Result<Option<LspConfig>> {
         );
     }
     let text = std::fs::read_to_string(&at).with_context(|| at.display().to_string())?;
-    let f: File = toml::from_str(&text).with_context(|| at.display().to_string())?;
+    // By its line, never by what stands there: it may be a key.
+    let f: File = toml::from_str(&text).map_err(|e| {
+        let upto = e.span().map_or(0, |s| s.start.min(text.len()));
+        let line = text.as_bytes()[..upto]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+            + 1;
+        anyhow::anyhow!("{}: line {line} is not one of [lsp]'s", at.display())
+    })?;
     f.lsp.validate().with_context(|| at.display().to_string())?;
     Ok(Some(f.lsp))
 }
@@ -131,9 +140,11 @@ mod tests {
             "[lsp]\nenabled = true\nhub = \"/tmp/hub.sock\"\n",
             "[lsp]\nenabled = true\n[policy]\n",
             "nothing",
+            "[lsp]\nenabled = true\nkey = sk-made-up\n",
         ] {
             put(bad);
-            assert!(read(d.path()).is_err(), "{bad}");
+            let said = format!("{:#}", read(d.path()).unwrap_err());
+            assert!(!said.contains("made-up"), "{said}");
         }
         put("[lsp]\nenabled = true\n");
         std::fs::rename(&at, d.path().join("other")).unwrap();

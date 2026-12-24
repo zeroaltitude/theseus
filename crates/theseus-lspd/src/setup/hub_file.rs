@@ -79,19 +79,23 @@ pub fn language(m: &Machine, s: &Server, memory: Memory) -> Option<String> {
     })
 }
 
+/// The line that has no server see `all`.
+pub fn never(m: &Machine, all: &[PathBuf]) -> String {
+    let all: Vec<String> = all.iter().map(|f| path(m, f)).collect();
+    format!(
+        "never = [{}]   # and not these: Theseus's own\n",
+        all.join(", ")
+    )
+}
+
 /// The whole file, for the servers that were found. `never`: folders and files that no server may see or serve, beside those the hub
 /// hides by itself.
 pub fn text(m: &Machine, folders: &[PathBuf], never: &[PathBuf], servers: &[Server]) -> String {
     let memory = m.memory();
     let serves: Vec<String> = folders.iter().map(|f| path(m, f)).collect();
-    let hidden = match never
-        .iter()
-        .map(|f| path(m, f))
-        .collect::<Vec<_>>()
-        .join(", ")
-    {
-        n if n.is_empty() => n,
-        n => format!("never = [{n}]   # and not these: Theseus's own\n"),
+    let hidden = match never.is_empty() {
+        true => String::new(),
+        false => self::never(m, never),
     };
     let mut out = format!(
         "# The language servers Theseus asks about your code, one for each project, started at the first question about it.\n\
@@ -116,6 +120,8 @@ pub fn text(m: &Machine, folders: &[PathBuf], never: &[PathBuf], servers: &[Serv
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Said {
     pub folders: Vec<PathBuf>,
+    /// What no server may see or serve, beside what the hub hides by itself.
+    pub never: Vec<PathBuf>,
     /// Its languages, and the program each names.
     pub languages: Vec<(String, PathBuf)>,
 }
@@ -127,17 +133,22 @@ pub fn said(m: &Machine, text: &str) -> Result<Said> {
         .context("it is not valid TOML")?;
     let at = |v: &toml::Value| {
         let s = v.as_str()?;
-        let s = s.replacen("$HOME", "~", 1);
-        Some(match s.strip_prefix('~') {
-            Some(rest) => m.home.join(rest.trim_start_matches('/').replace("$$", "$")),
+        let of_home = s.strip_prefix("~/").or_else(|| s.strip_prefix("$HOME/"));
+        Some(match of_home {
+            Some(rest) => m.home.join(rest.replace("$$", "$")),
+            None if s == "~" || s == "$HOME" => m.home.clone(),
             None => PathBuf::from(s.replace("$$", "$")),
         })
     };
     let languages = t.get("languages").and_then(|l| l.as_table());
+    let all = |key: &str| {
+        let a = t.get(key).and_then(|s| s.as_array());
+        a.map(|a| a.iter().filter_map(at).collect())
+            .unwrap_or_default()
+    };
     Ok(Said {
-        folders: (t.get("serves").and_then(|s| s.as_array()))
-            .map(|a| a.iter().filter_map(at).collect())
-            .unwrap_or_default(),
+        folders: all("serves"),
+        never: all("never"),
         languages: languages
             .into_iter()
             .flatten()
@@ -216,6 +227,7 @@ mod tests {
         // And reads back as what it was made from.
         let s = said(&m, &text).unwrap();
         assert_eq!(s.folders, c.serves);
+        assert_eq!(s.never, [PathBuf::from("/srv/theseus")]);
         assert_eq!(s.languages.len(), 3);
         assert_eq!(s.languages[0].1, Path::new("/usr/bin/ty"));
     }

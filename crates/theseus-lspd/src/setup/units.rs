@@ -58,6 +58,10 @@ impl Unit {
         let same = |a: &Path, b: &Path| placed(a) == placed(b);
         // One that is gone since the manager read it is nobody's.
         let ours = |f: &Path| matches!(sums.whose(f), Whose::Ours | Whose::Nobody);
+        // It runs, and from no file: nobody knows whose it is.
+        if self.active && self.file.is_none() {
+            return vec![PathBuf::from("no file it can be told by")];
+        }
         let file = self.file.iter().filter(|f| !same(f, &own.file) || !ours(f));
         let more =
             (self.drop_ins.iter()).filter(|d| !own.drop_ins.iter().any(|o| same(o, d)) || !ours(d));
@@ -205,10 +209,13 @@ impl Manager {
     /// The instances of `template` (`name@`) and of `type` (`service`, `timer`) the manager knows or has enabled.
     pub fn instances(&self, template: &str, kind: &str) -> Result<Vec<String>> {
         let glob = format!("{template}*.{kind}");
+        let ask = |list| self.call(&[list, "--all", "--plain", "--no-legend", "--no-pager", &glob]);
         let mut out = Vec::new();
-        for list in ["list-units", "list-unit-files"] {
-            let said =
-                self.call(&[list, "--all", "--plain", "--no-legend", "--no-pager", &glob])?;
+        // The second fails where it finds none (systemd 255), which the first, asked before it, does not.
+        for said in [
+            ask("list-units")?,
+            ask("list-unit-files").unwrap_or_default(),
+        ] {
             let names = said.lines().filter_map(|l| l.split_whitespace().next());
             out.extend(
                 names

@@ -144,7 +144,10 @@ impl Settings {
     /// What of Theseus's own is not where a hub hides it by itself: its state folder and its settings file.
     pub fn elsewhere(&self, home: &Path) -> Vec<PathBuf> {
         let own = [home.join(".theseus"), "/etc/theseus".into()];
-        let all = std::iter::once(&self.state).chain(&self.file);
+        let leads = self.file.as_ref().and_then(|f| f.canonicalize().ok());
+        // The file by where it leads as well.
+        let file = self.file.iter().chain(&leads);
+        let all = std::iter::once(&self.state).chain(file);
         let mut out: Vec<PathBuf> = Vec::new();
         for p in all.filter(|p| p.is_absolute() && !own.iter().any(|o| p.starts_with(o))) {
             if !out.iter().any(|o| p.starts_with(o)) {
@@ -169,7 +172,10 @@ pub fn under(home: &Path, s: &str) -> PathBuf {
         Ok(r) if !r.is_empty() => s.replace("$XDG_RUNTIME_DIR", &r),
         _ => s.to_string(),
     };
-    let s = s.replacen("$HOME", "~", 1);
+    let s = match s.strip_prefix("$HOME") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+        _ => s,
+    };
     match s.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))

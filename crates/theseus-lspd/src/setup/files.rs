@@ -33,6 +33,8 @@ pub enum Whose {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Looked {
     pub path: PathBuf,
+    /// Where that is, the folders on the way that are there followed.
+    pub at: PathBuf,
     pub whose: Whose,
     /// The sum of what is in it, where it is a plain file.
     pub sum: Option<String>,
@@ -61,6 +63,15 @@ pub fn placed(p: &Path) -> PathBuf {
     match (at, p.file_name()) {
         (Some(d), Some(n)) => d.join(n),
         _ => p.to_path_buf(),
+    }
+}
+
+/// Where `p` is once the folders on its way that are there are followed.
+fn leads(p: &Path) -> PathBuf {
+    let mut up = p.ancestors().skip(1);
+    match up.find_map(|d| Some((d, d.canonicalize().ok()?))) {
+        Some((d, at)) => at.join(p.strip_prefix(d).unwrap_or(p)),
+        None => p.to_path_buf(),
     }
 }
 
@@ -101,6 +112,23 @@ impl Sums {
         })
     }
 
+    /// The list itself goes, while it is as it was written last.
+    fn drop_list(&mut self) -> Result<()> {
+        if plain(&self.at) != self.text {
+            bail!("{} was changed meanwhile", self.at.display());
+        }
+        std::fs::remove_file(&self.at).with_context(|| self.at.display().to_string())?;
+        self.text = None;
+        Ok(())
+    }
+
+    /// The first file on the list with the name of `mine` that is somewhere else, and is there: the list is a copy of another's.
+    pub fn of_another(&self, mine: &Path) -> Option<PathBuf> {
+        let at = placed(mine);
+        let same = |p: &&PathBuf| p.file_name() == at.file_name() && **p != at && p.exists();
+        self.of.keys().find(same).cloned()
+    }
+
     /// Whether `p` is on the list, as it was written or not.
     pub fn has(&self, p: &Path) -> bool {
         self.of.contains_key(&placed(p))
@@ -109,6 +137,7 @@ impl Sums {
     pub fn look(&self, p: &Path) -> Looked {
         Looked {
             path: p.to_path_buf(),
+            at: leads(p),
             whose: self.whose(p),
             sum: plain(p).map(|b| sum(&b)),
         }
@@ -355,7 +384,7 @@ impl Change {
             Some(b) => put(&self.sums.at, b, 0o600, self.sums.text.as_deref())
                 .map_err(|e| format!("{e:#}")),
             None if self.sums.text.is_none() => Ok(()),
-            None => std::fs::remove_file(&self.sums.at).map_err(|e| e.to_string()),
+            None => self.sums.drop_list().map_err(|e| format!("{e:#}")),
         };
         if let Err(e) = list {
             said.push(format!(
@@ -371,13 +400,13 @@ impl Change {
 
     /// The end of a removal: the list goes, and each of `dirs` that is empty. What was still on it, a file in a folder that
     /// leads somewhere else now, is given back.
-    pub fn finish_removal(self, dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
-        std::fs::remove_file(&self.sums.at)?;
+    pub fn finish_removal(&mut self, dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        self.sums.drop_list()?;
         for d in dirs {
             // Only an empty folder goes: this refuses any other.
             let _ = std::fs::remove_dir(d);
         }
-        Ok(self.sums.of.into_keys().collect())
+        Ok(std::mem::take(&mut self.sums.of).into_keys().collect())
     }
 }
 
@@ -553,6 +582,27 @@ mod tests {
             ("one".into(), "two".into(), before)
         );
         assert_eq!(read(&beside), "mine");
+    }
+
+    /// A folder that leads somewhere else than when it was looked at is another place, though nothing is there either.
+    #[test]
+    fn a_plan_for_one_folder_is_not_done_in_another() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |p: &str| d.path().join(p);
+        for p in ["one", "two", "state"] {
+            std::fs::create_dir(at(p)).unwrap();
+        }
+        std::os::unix::fs::symlink(at("one"), at("config")).unwrap();
+        let looked = Sums::default().look(&at("config/new/a"));
+        std::fs::remove_file(at("config")).unwrap();
+        std::os::unix::fs::symlink(at("two"), at("config")).unwrap();
+        assert!(Change::begin(&at("lock"), &at("state/setup.sums"), &[looked]).is_err());
+        // The list is not taken away once somebody else wrote it.
+        let mut c = Change::begin(&at("lock"), &at("state/setup.sums"), &[]).unwrap();
+        c.write(&want(at("a"), "one")).unwrap();
+        std::fs::write(at("state/setup.sums"), "").unwrap();
+        c.finish_removal(&[]).unwrap_err();
+        assert_eq!(read(&at("state/setup.sums")), "");
     }
 
     /// Cut off between the list and the file: the next run knows both for its own.

@@ -21,7 +21,7 @@ pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// Moves the clone.
 pub const TIMER: &str = "theseus-lsp-served@theseus.timer";
-const MOVES: &str = "theseus-lsp-served@theseus.service";
+pub const MOVES: &str = "theseus-lsp-served@theseus.service";
 
 /// The folders below a named one that are looked at for a checkout.
 const LOOKED_AT: usize = 500;
@@ -91,12 +91,17 @@ fn settings(p: &Places, s: &Service) -> PathBuf {
     p.config.join(format!("{}.toml", s.name))
 }
 
-pub fn unit_of(name: &str) -> String {
-    format!("theseus-lsp@{name}.service")
+/// The name of the unit for the language `key`.
+pub fn unit_of(key: &str) -> Option<String> {
+    SERVICES.iter().find(|s| s.key == key).map(unit_name)
+}
+
+fn unit_name(s: &Service) -> String {
+    format!("theseus-lsp@{}.service", s.name)
 }
 
 fn limit(p: &Places, s: &Service) -> PathBuf {
-    p.units.join(format!("{}.d/memory.conf", unit_of(s.name)))
+    p.units.join(format!("{}.d/memory.conf", unit_name(s)))
 }
 
 /// Every place the setup may write for this.
@@ -134,7 +139,7 @@ pub fn could(p: &Places, sums: &Sums, found: &[Server]) -> Vec<&'static str> {
 pub fn unit(p: &Places, key: &str) -> Option<Own> {
     let s = SERVICES.iter().find(|s| s.key == key)?;
     Some(Own {
-        name: unit_of(s.name),
+        name: unit_name(s),
         file: p.units.join("theseus-lsp@.service"),
         drop_ins: vec![limit(p, s)],
     })
@@ -336,16 +341,26 @@ fn fitted(m: &Machine, s: &Service, server: &Server, at: &Path) -> String {
     out
 }
 
-/// The clone, made where there is none. One that is there is used where it is a clone of this repository, as it is: what moves it
-/// never forces. Whether it was made now.
+/// Whether `at` is a clone made for this and used for nothing else, as far as it can be told: a folder and no link, whose `origin` is the
+/// address it is cloned from, and which is on no branch but main.
+fn is_the_clone(at: &Path) -> bool {
+    let dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let read = |f: &str| std::fs::read_to_string(at.join(".git").join(f)).unwrap_or_default();
+    let head = read("HEAD");
+    let of = origin(&read("config"));
+    dir(at)
+        && dir(&at.join(".git"))
+        && of.is_some_and(|u| u == REPOSITORY || u == format!("{REPOSITORY}.git"))
+        && (head.trim() == "ref: refs/heads/main" || !head.starts_with("ref: "))
+}
+
+/// The clone, made where there is none. One that is there is used as it is where it is one of these: what moves it never forces.
+/// Whether it was made now.
 pub fn clone_it(p: &Places) -> Result<bool> {
     let at = clone_at(p);
     if std::fs::symlink_metadata(&at).is_ok() {
-        if !is_of_repository(&at) {
-            bail!(
-                "{} is there already, and is no clone of {REPOSITORY}",
-                at.display()
-            );
+        if !is_the_clone(&at) {
+            bail!("{} is there already, and is no plain clone of {REPOSITORY} on its main: move it away first", at.display());
         }
         return Ok(false);
     }
@@ -520,5 +535,34 @@ mod tests {
             servers["ts-theseus"]["root"].as_str(),
             Some(ts.root.display().to_string().as_str())
         );
+    }
+
+    #[test]
+    fn a_checkout_of_the_persons_own_is_not_taken_for_the_clone() {
+        let d = tempfile::tempdir().unwrap();
+        let at = d.path().join("clone");
+        std::fs::create_dir_all(at.join(".git")).unwrap();
+        let put = |url: &str, head: &str| {
+            std::fs::write(
+                at.join(".git/config"),
+                format!("[remote \"origin\"]\n\turl = {url}\n"),
+            )
+            .unwrap();
+            std::fs::write(at.join(".git/HEAD"), head).unwrap();
+        };
+        put(REPOSITORY, "ref: refs/heads/main\n");
+        assert!(is_the_clone(&at));
+        put(REPOSITORY, "0123456789abcdef0123456789abcdef01234567\n");
+        assert!(is_the_clone(&at), "as the timer leaves it");
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&at, &link).unwrap();
+        assert!(!is_the_clone(&link));
+        put(REPOSITORY, "ref: refs/heads/mine\n");
+        assert!(!is_the_clone(&at));
+        put(
+            "https://github.com/someone/theseus.git",
+            "ref: refs/heads/main\n",
+        );
+        assert!(!is_the_clone(&at));
     }
 }

@@ -780,6 +780,8 @@ struct Broker {
     requests: u64,
     /// Whether it is a rust-analyzer: held to more, whatever the file says since.
     rust: bool,
+    /// Why it is to end, where it could not be stopped yet: it serves nobody new, and every look tries again.
+    ending: Option<String>,
     /// Its process, when it is the hub's own child.
     child: Option<tokio::process::Child>,
 }
@@ -927,6 +929,15 @@ impl Hub {
             if !Arc::ptr_eq(&cfg, &self.cfg()) {
                 continue;
             }
+            let ending = self.brokers().get(&name).and_then(|b| b.ending.clone());
+            if let Some(why) = ending {
+                if !self.stop(&name, &why).await {
+                    return Err(NotServed::Failed(format!(
+                        "the last server for {} is to end ({why}) and could not be stopped",
+                        root.display()
+                    )));
+                }
+            }
             if self.running(&name, &socket) {
                 return Ok(served(false));
             }
@@ -950,7 +961,7 @@ impl Hub {
     /// Whether the broker `name` runs and answers now, a use being activity; nothing is forgotten here.
     fn running_now(&self, name: &str, socket: &Path) -> bool {
         let mut all = self.brokers();
-        let Some(b) = all.get_mut(name) else {
+        let Some(b) = all.get_mut(name).filter(|b| b.ending.is_none()) else {
             return false;
         };
         let alive = b
@@ -1056,6 +1067,7 @@ impl Hub {
                 info,
                 requests: 0,
                 rust: lang.is_rust(),
+                ending: None,
                 child,
             },
         );
@@ -1228,7 +1240,7 @@ impl Hub {
                 let unit = format!("{}{name}.service", self.cfg().unit_prefix);
                 if !unit_stopped(&unit).await {
                     eprintln!("theseus-lspd hub: {name} could not be stopped ({why})");
-                    b.info.active_at_ms = 0;
+                    b.ending = Some(why.to_string());
                     self.brokers().insert(name.to_string(), b);
                     return false;
                 }
@@ -1251,6 +1263,11 @@ impl Hub {
             })
             .collect();
         for (name, socket, rust, root) in names {
+            let ending = self.brokers().get(&name).and_then(|b| b.ending.clone());
+            if let Some(why) = ending {
+                self.stop(&name, &why).await;
+                continue;
+            }
             // A Rust workspace that has gained a file naming programs since its start is no longer served.
             if let Some(f) = rust.then(|| self.cfg().names_programs(&root)).flatten() {
                 self.stop(&name, &format!("{} appeared", f.display())).await;
@@ -1380,14 +1397,24 @@ impl Hub {
     }
 }
 
-/// Stop the unit `unit`; whether it is stopped then, one the manager does not know included.
+/// Stop the unit `unit`; whether it is known to be stopped then, one the manager has not included.
 async fn unit_stopped(unit: &str) -> bool {
-    let ask = |verb: &'static str| {
+    let ask = |args: &[&str]| {
         let mut c = tokio::process::Command::new("systemctl");
-        c.args(["--user", verb, unit]);
-        async move { c.output().await.is_ok_and(|o| o.status.success()) }
+        c.arg("--user").args(args).arg(unit);
+        async move { c.output().await.ok().filter(|o| o.status.success()) }
     };
-    ask("stop").await || !ask("is-active").await
+    if ask(&["stop"]).await.is_some() {
+        return true;
+    }
+    // A manager that does not answer has not said that it is gone.
+    let state = ask(&["show", "-p", "ActiveState", "--value"]).await;
+    state.is_some_and(|o| {
+        matches!(
+            String::from_utf8_lossy(&o.stdout).trim(),
+            "inactive" | "failed"
+        )
+    })
 }
 
 /// A child's exit, in words.

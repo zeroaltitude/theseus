@@ -980,7 +980,7 @@ fn lsp_of_the_setup(settings: &str, state: &Path, cfg: &mut Config) -> Option<Pa
             None
         }
         Err(e) => {
-            tracing::warn!("the language servers' settings are not used: {e:#}; `theseus lsp setup` writes them anew");
+            tracing::warn!("the language servers' settings are not used: {e:#}; mend that file, or move it away and run `theseus lsp setup`");
             None
         }
     }
