@@ -1156,6 +1156,9 @@ fn split<'a>(
     Ok(done)
 }
 
+/// What a close of a step that is not the owner's says of him: a run's, an agent's, or this turn's own.
+const QUIET: &str = " It is no change of the owner's plan: he gets no message with Undo for it.";
+
 /// `task.close`: evidence appended, and the outcome; abandoning only with
 /// the operator's yes.
 fn close<'a>(
@@ -1230,6 +1233,10 @@ fn close<'a>(
         rec.version,
         crate::narrative::count(added as u64, "piece of evidence", "pieces of evidence")
     );
+    // Else a model promises the Undo that a close of a task of the owner's has.
+    if rec.session.is_none() && !owners {
+        done.text.push_str(QUIET);
+    }
     done.meta =
         json!({"task": rec.id, "version": rec.version, "from": from, "state": rec.state.as_str()});
     Ok(done)

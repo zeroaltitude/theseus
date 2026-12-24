@@ -119,7 +119,7 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
         ),
         (t.working, format!("◐ {} working", t.working)),
         (t.failed, format!("✗ {} failed", t.failed)),
-        (t.done, format!("✓ {} done", t.done)),
+        (t.done, format!("✓ {} done since you looked", t.done)),
     ] {
         if n > 0 {
             left.push_str(&format!(" · {text}"));

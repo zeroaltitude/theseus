@@ -722,12 +722,21 @@ impl Board {
 
     /// The header's counts (theseus-k2vca), each session in one: what needs
     /// you (a failure is counted apart), what works, what failed, and what is
-    /// done until seen.
+    /// done until seen, though its line lies in the drawer Done already: what ends does not vanish (issue 166).
     pub fn tally(&self, done: &dyn Fn(&ExecutionView) -> bool) -> Tally {
         let mut t = Tally::default();
         let hidden = self.hidden();
         for v in self.views.values() {
-            if hidden.contains(v.session_id.as_str()) {
+            // One that he cleared, or that lies under one he cleared, is told no more.
+            let up = |x: &&ExecutionView| {
+                let p = x.parent_session_id.as_deref()?;
+                self.views.get(p)
+            };
+            let mut above = std::iter::successors(Some(v), up).take(self.views.len());
+            let told = self.shelf(v) == Some(Shelf::Done)
+                && done(v)
+                && above.all(|x| x.cleared_at_ms.is_none());
+            if hidden.contains(v.session_id.as_str()) && !told {
                 continue;
             }
             // One he dismissed asks for nothing, so it is counted nowhere (issue 155).

@@ -437,6 +437,7 @@ async fn a_runs_own_step_is_closed_from_elsewhere_as_before() {
     let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
     let step = r.by_title("Sound the bar");
     assert_eq!(step.state, TaskState::Done, "{text}");
+    assert!(text.contains("no message with Undo"), "{text}");
     assert_eq!(step.evidence.len(), 1);
     assert!(news(&r).is_empty());
     hold(false);
@@ -528,6 +529,8 @@ async fn a_turns_own_list_is_quiet_until_it_is_left_to_him() {
     let all = crate::task_graph::all(&r.core.store).unwrap();
     let of = |t: &str| all.iter().find(|x| x.title == t).unwrap();
     assert_eq!(of("Lead").state, TaskState::Done, "{all:?}");
+    let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
+    assert!(text.contains("no message with Undo"), "{text}");
     assert!(news().is_empty(), "{:?}", news());
     assert_eq!(inbox(&r.core), ["Line"]);
     turn(&r.core, &s, &format!("{} is done", of("Line").id)).await;

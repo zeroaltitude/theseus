@@ -1651,6 +1651,39 @@ impl Captured {
     }
 }
 
+/// What ends does not vanish (issue 166): its line lies in the drawer Done at once, and the header counts it until he has
+/// looked, or cleared it.
+#[tokio::test]
+async fn what_finished_is_counted_though_its_line_is_in_a_drawer() {
+    let mut rig = harbour_rig(80, 24);
+    rig.shows("ready  DM +1").await;
+    let mut tide = task(140, "ses_tide01", "ses_dm0001", "complete", 0.12);
+    tide.previous = Some("running".into());
+    tide.shelf = Some(theseus_protocol::work::shelf::Shelf::Done);
+    rig.daemon().notify("execution.changed", changed(&tide));
+    rig.shows("✓ 1 done since you looked").await;
+    tide.position += 1;
+    tide.cleared_at_ms = Some(1);
+    rig.daemon().notify("execution.changed", changed(&tide));
+    rig.until("the count to go", |r| {
+        !r.screen()[0].contains("done since you looked")
+    })
+    .await;
+    // One under a conversation that he cleared goes with it.
+    tide.position += 1;
+    tide.cleared_at_ms = None;
+    rig.daemon().notify("execution.changed", changed(&tide));
+    rig.shows("✓ 1 done since you looked").await;
+    let mut dm = rig.runner.app.board.view("ses_dm0001").unwrap().clone();
+    dm.position = tide.position + 1;
+    dm.cleared_at_ms = Some(1);
+    rig.daemon().notify("execution.changed", changed(&dm));
+    rig.until("the count to go with its conversation", |r| {
+        !r.screen()[0].contains("done since you looked")
+    })
+    .await;
+}
+
 /// §3.2's live check for 10e, in a test: a background task finishes; its row
 /// says ◆ done, the header counts it, the title carries the count, and its
 /// report waits out its second, then shows in the footer without a bell (the
