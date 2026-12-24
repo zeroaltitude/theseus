@@ -65,13 +65,25 @@ impl Road {
                 .map(|s| s.trim_matches('/').trim_end_matches(".git").to_string()),
             None => remote_slug(&url)?,
         };
+        // Git writes an address anew by its settings each time it is given one: this one is given it as it is here.
+        let rules = p.git(
+            &p.repo,
+            &["config", "--get-regexp", r"^url\..*\.(push)?insteadof$"],
+        )?;
+        let rules = String::from_utf8_lossy(&rules.stdout).into_owned();
+        let anew = |l: &str| {
+            l.split_once(' ')
+                .is_some_and(|(_, from)| url.starts_with(from))
+        };
+        if rules.lines().any(anew) {
+            anyhow::bail!(
+                "git's settings (url … insteadOf) lead the address main is pushed to on to another, so where a fix would \
+                 go is not one place: give the clone's remote {remote} the address it is to have in the end"
+            );
+        }
         Ok(Some(Self {
             // The place itself, without anybody's name or key in it: a yes is for it, and not for a remote's name.
-            home: match (&root, url.split_once('@')) {
-                (Some(root), _) => root.clone(),
-                (None, Some((_, at))) => at.to_string(),
-                (None, None) => url.clone(),
-            },
+            home: root.clone().unwrap_or_else(|| place_of(&url)),
             root,
             own: Some(url),
             keep: Choice::Ask,
@@ -107,6 +119,19 @@ pub struct Way {
     pub to: To,
     /// None where the root is not on GitHub.
     pub hub: Option<GitHub>,
+}
+
+/// The address `url` without who goes there: the name and the key before its host, and nothing of its path.
+fn place_of(url: &str) -> String {
+    // `scheme://who@host/path`, `who@host:path`, or a folder, which has nobody in it.
+    let (scheme, rest, ends) = match url.split_once("://") {
+        Some((s, rest)) => (format!("{s}://"), rest, '/'),
+        None if url.starts_with('/') => return url.to_string(),
+        None => (String::new(), url, ':'),
+    };
+    let end = rest.find(ends).unwrap_or(rest.len());
+    let host = rest[..end].rfind('@').map_or(0, |at| at + 1);
+    format!("{scheme}{}", &rest[host..])
 }
 
 /// Why nothing can be sent just now, in words that hold nothing of a key.
@@ -198,5 +223,32 @@ impl Core {
             _ => NoWay::passes(self.tools.scrubber.scrub(&e.message).0),
         })?;
         Ok((hub, key, who))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_of;
+
+    /// A yes names the whole place: the host, and a path that itself holds an `@`.
+    #[test]
+    fn a_place_is_its_host_and_its_whole_path() {
+        for (url, place) in [
+            (
+                "https://me:key@example.org/@team/yard.git",
+                "https://example.org/@team/yard.git",
+            ),
+            (
+                "https://example.org/@team/yard.git",
+                "https://example.org/@team/yard.git",
+            ),
+            (
+                "git@example.org:@team/yard.git",
+                "example.org:@team/yard.git",
+            ),
+            ("/srv/@team/yard.git", "/srv/@team/yard.git"),
+        ] {
+            assert_eq!(place_of(url), place);
+        }
     }
 }

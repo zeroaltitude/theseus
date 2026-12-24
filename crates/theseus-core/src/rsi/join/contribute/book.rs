@@ -140,7 +140,7 @@ impl Change {
             .pull
             .as_ref()
             .filter(|p| p.state == PullState::Declined);
-        if let Some(p) = closed.filter(|_| self.gone) {
+        if let Some(p) = closed.filter(|p| self.gone && !p.closed.is_empty()) {
             self.again = Some(p.closed.clone());
         }
         if self.agreed.as_ref().and_then(is) != is(&ask) {

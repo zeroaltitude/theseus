@@ -55,9 +55,10 @@ pub async fn put_up(
     let from = (l.owner(), s.branch.as_str());
     let mut found = None;
     if let Some((hub, root)) = hub {
-        let there = match known {
-            Some(n) => hub.pull(root, n).await.map(Some),
-            None => hub.pull_from(root, from.0, from.1).await,
+        // With a closing to be lifted another may have taken its place already: the newest of the branch is the one.
+        let there = match (known, again) {
+            (Some(n), None) => hub.pull(root, n).await.map(Some),
+            _ => hub.pull_from(root, from.0, from.1).await,
         };
         found = match there {
             Ok(there) => there,
@@ -85,7 +86,10 @@ pub async fn put_up(
         Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
             // It may not be opened any more: a new one takes its place, unless one did already.
             Err(e) if e.status == Some(422) => match hub.pull_from(root, from.0, from.1).await {
-                Ok(Some(p)) if p.open && p.is_of(l, s) => Ok(p),
+                Ok(Some(p)) if p.number != old.number => match p.open {
+                    true => Ok(p),
+                    false => return Ok(Up::Closed(p)),
+                },
                 Ok(_) => hub.open_pull(root, from, &s.title, body).await,
                 Err(e) => return Ok(Up::Unknown(e)),
             },

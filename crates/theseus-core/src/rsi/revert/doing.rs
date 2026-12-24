@@ -202,6 +202,12 @@ impl Core {
                     return Ok(held);
                 }
             }
+            // A hand may have merged or closed it while nobody looked.
+            if let Ok((_, Some(now))) =
+                offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await
+            {
+                put.c.pull = Some(now);
+            }
             let undo = {
                 let (p, r, jj, put) = (place.clone(), remote.to_string(), j.clone(), put.clone());
                 let why = reason(cause);
@@ -211,14 +217,14 @@ impl Core {
                 Err(why) => return Ok(self.revert_held(j, "revert", &why, true)),
                 Ok(Undo::There(t)) => {
                     let secs = t.numbers["gate_secs"].as_u64().unwrap_or(0);
-                    self.revert_recorded(j, cause, &t.commit, &secs.to_string())?;
+                    self.revert_recorded(j, cause, &t.commit, Some(secs))?;
                     return Ok(Done::Reverted(t.commit));
                 }
                 // Taken back all the same: nothing is said of a gate, and nothing is installed that none judged.
                 Ok(Undo::Hand(m)) => {
                     put.c.here = Step::Done;
                     Book::update(&self.store, |b| b.pass(&put.c))?;
-                    self.revert_recorded(j, cause, &m, "0")?;
+                    self.revert_recorded(j, cause, &m, None)?;
                     return Ok(Done::Reverted(m));
                 }
                 Ok(Undo::Commit(s)) => {
@@ -429,7 +435,7 @@ impl Core {
         let _ = tree::close(place, &t);
         Ok(match pushed {
             Ok(git::Pushed::Done) => {
-                self.revert_recorded(j, cause, &signed, &secs.to_string())?;
+                self.revert_recorded(j, cause, &signed, Some(secs))?;
                 Some(Done::Reverted(signed))
             }
             Ok(git::Pushed::Moved(_)) => None,
@@ -538,13 +544,13 @@ impl Core {
         }
     }
 
-    /// The row and the owner's notice, in one frame; then the fact's sentences.
+    /// The row and the owner's notice, in one frame; then the fact's sentences. No seconds of a gate: a hand merged it.
     fn revert_recorded(
         &self,
         j: &Joined,
         cause: &Cause,
         revert: &str,
-        gate_secs: &str,
+        gate_secs: Option<u64>,
     ) -> Result<()> {
         let window = self.cfg.self_improve.revert_window_hours;
         match cause {
@@ -560,7 +566,8 @@ impl Core {
                     window,
                     branch: j.branch.clone(),
                     item: j.item.clone(),
-                    numbers: json!({"detail": detail, "bisected": tested, "gate_secs": gate_secs}),
+                    numbers: json!({"detail": detail, "bisected": tested, "by_hand": gate_secs.is_none(),
+                                    "gate_secs": gate_secs.unwrap_or(0).to_string()}),
                 };
                 let text = reverted_text(
                     j,
@@ -569,7 +576,7 @@ impl Core {
                     window,
                     detail,
                     *tested,
-                    self.cfg.self_improve.install.standing_ok(),
+                    gate_secs.map(|_| self.cfg.self_improve.install.standing_ok()),
                 );
                 self.write_with_notice(&f, text, false)
             }
@@ -836,7 +843,7 @@ pub(crate) fn reverted_text(
     window: impl std::fmt::Display,
     detail: &str,
     tested: u32,
-    install: bool,
+    install: Option<bool>,
 ) -> String {
     let found = match tested {
         0 => "by time: nothing else came between".to_string(),
@@ -854,8 +861,9 @@ pub(crate) fn reverted_text(
         ),
         &format!("Within {window} hours of it something went wrong: {detail}."),
         match install {
-            true => "It is undone, tested and joined, and is being installed now. Nothing waits for you.",
-            false => "It is undone, tested and joined. Nothing waits for you.",
+            Some(true) => "It is undone, tested and joined, and is being installed now. Nothing waits for you.",
+            Some(false) => "It is undone, tested and joined. Nothing waits for you.",
+            None => "It is undone, by the merge you made of it on GitHub. What runs has the change still, until the next install.",
         },
     );
     let (m, r) = (short(&j.merge), short(revert));

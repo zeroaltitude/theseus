@@ -73,7 +73,7 @@ fn self_families() -> Vec<(&'static str, String)> {
     };
     use crate::rsi::revert::doing;
     let revert_held = doing::held_text(&j, "gate", "main's gate is red");
-    let reverted = doing::reverted_text(&j, "cc11", "gate", 24, "a red gate", 3, true);
+    let reverted = doing::reverted_text(&j, "cc11", "gate", 24, "a red gate", 3, Some(true));
     let vetoed = doing::vetoed_text(&j, "cc11");
     let narrow = crate::aws::narrow::proposal::tests::sample().card();
     let narrow_red = crate::rsi::narrow::red_card("theseus-hand", "nar_1", "s3:GetObject", 2);

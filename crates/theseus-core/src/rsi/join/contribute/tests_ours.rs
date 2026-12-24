@@ -568,14 +568,18 @@ async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
     p.r.seed(&id, PROVED, SONNET);
     p.agreed().await;
     p.halted_at("lock").await;
-    let close = || p.hub.st().pulls[0]["state"] = json!("closed");
-    close();
+    let close = |when: &str| {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["closed_at"] = json!(when);
+    };
+    close("the first time");
     p.pass().await;
     assert_eq!(p.heads(), "main", "held, and cleared away");
     retry(&p.r, &id, &owner(), None).unwrap();
     p.halted_at("lock").await;
     assert_eq!(p.pull()["state"], "open", "his retry opened it");
-    close();
+    close("the second time");
     let main = p.r.upstream_main();
     p.pass().await;
     assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
@@ -611,6 +615,59 @@ async fn a_lost_answer_does_not_open_what_he_closed_since() {
     p.pass().await;
     assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
     assert_eq!(p.pull()["state"], "closed");
+}
+
+/// GitHub will not open it again, a new one takes its place, and that answer is lost. He closes the new one meanwhile: no
+/// third is opened, and nothing is merged.
+#[tokio::test]
+async fn a_replacement_that_he_closed_is_not_replaced_again() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["closed_at"] = json!("the first time");
+        st.pulls[0]["locked"] = json!(true);
+    }
+    p.pass().await;
+    retry(&p.r, &id, &owner(), None).unwrap();
+    p.hub.st().lose_post = true;
+    assert_eq!(p.pass().await.parked.len(), 1);
+    assert_eq!(p.hub.st().pulls.len(), 2, "a new one was opened");
+    {
+        let mut st = p.hub.st();
+        st.pulls[1]["state"] = json!("closed");
+        st.pulls[1]["closed_at"] = json!("the second time");
+    }
+    let main = p.r.upstream_main();
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.hub.st().pulls.len()), (main, 2));
+}
+
+/// A setting of git's that leads the address on to another would send a fix there: it is said, and nothing goes.
+#[tokio::test]
+async fn an_address_that_git_leads_on_to_another_sends_nothing() {
+    let p = own(|_| {}).await;
+    let repo = p.r.f.place.repo.clone();
+    let url = git(&repo, &["remote", "get-url", "origin"]);
+    let other = p.r.f.upstream.parent().unwrap().join("other.git");
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("url.{}.pushInsteadOf", other.display()),
+            &url,
+        ],
+    );
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    let stops = p.r.rows("self.join.stopped");
+    let said = |s: &&Value| s["why"].as_str().unwrap().contains("is not one place");
+    assert_eq!(stops.iter().filter(said).count(), 1, "{stops:?}");
 }
 
 /// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.

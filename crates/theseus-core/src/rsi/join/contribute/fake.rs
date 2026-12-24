@@ -26,6 +26,8 @@ pub struct State {
     pub writes: Vec<String>,
     /// The next change of a pull request is made, and its answer is lost.
     pub lose_patch: bool,
+    /// The same of the next pull request that is opened.
+    pub lose_post: bool,
     /// Pull requests may not be opened with this key.
     pub no_pulls: bool,
     /// It answers nothing: each connection is closed.
@@ -53,6 +55,7 @@ impl Fake {
             asked: vec![],
             writes: vec![],
             lose_patch: false,
+            lose_post: false,
             no_pulls: false,
             down: false,
         }));
@@ -70,7 +73,12 @@ impl Fake {
                             return;
                         }
                         let answer = st.answer(&line, &auth, &body);
-                        if line.starts_with("PATCH") && std::mem::take(&mut st.lose_patch) {
+                        let lost = match line.split(' ').next() {
+                            Some("PATCH") => std::mem::take(&mut st.lose_patch),
+                            Some("POST") => std::mem::take(&mut st.lose_post),
+                            _ => false,
+                        };
+                        if lost {
                             return;
                         }
                         answer
@@ -177,7 +185,8 @@ impl State {
             &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
         );
         let opens = sent["state"] == "open" && p["state"] != "open";
-        if opens && (p["merged"] == true || there.as_deref() != p["head"]["sha"].as_str()) {
+        let shut = p["merged"] == true || p["locked"] == true;
+        if opens && (shut || there.as_deref() != p["head"]["sha"].as_str()) {
             return (422, String::new(), json!({"message": "Validation Failed"}));
         }
         if sent["state"] == "closed" && p["state"] == "open" {
