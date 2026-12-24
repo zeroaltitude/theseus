@@ -1353,8 +1353,8 @@ async fn the_item_tools_are_offered_in_a_private_place_alone() {
 /// **The project's items are tools the model calls, offered only in a
 /// conversation attached to a project** (issue 13): add and list always, close
 /// once there is an open item, with the project and the items named in what
-/// the model reads. Called, they act through `project.item.*`, as the owner who
-/// spoke, and say what the command says.
+/// the model reads. Called, they do it, as every tool's act on the plan is done
+/// (issue 157), and the owner is told, with Undo.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_its_verbs() {
     let jev = jev_says(REVERSIBLE, 0.95);
@@ -1406,7 +1406,11 @@ async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_i
     assert_eq!(out.last().unwrap().0, "Ok", "{out:?}");
     assert_eq!(
         out.last().unwrap().1,
-        "Added to *Harbour survey*: Order the sounding line"
+        format!(
+            "“Order the sounding line” is added to “Harbour survey”. Say it in your answer, in a line: the owner can undo \
+             it. [{} v1]",
+            r.by_title("Order the sounding line").id
+        )
     );
     assert!(offered_in(&r, &sid, "turn_c").contains(&"project_item_close".to_string()));
 
@@ -1429,7 +1433,10 @@ async fn the_item_tools_are_offered_in_a_projects_conversation_and_act_through_i
     let closed = acted(&r, &sid, crate::chat_acts::ITEM_CLOSE);
     assert_eq!(
         closed.last().unwrap().1,
-        "Closed: Order the sounding line",
+        format!(
+            "“Order the sounding line” is done. Say it in your answer, in a line: one Undo takes back all that this turn changed. [{} v2]",
+            item.id
+        ),
         "{closed:?}"
     );
     assert_eq!(

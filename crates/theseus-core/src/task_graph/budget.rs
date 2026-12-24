@@ -107,6 +107,8 @@ pub fn change_of(
     let (i, to) = read_in(input).ok()?;
     let all = super::all(store).ok()?;
     let rec = super::resolve(&all, &i.id).ok()?;
+    // A budget is a run's: a task with none is not named on a card.
+    rec.session.as_ref()?;
     let now = super::execution_of(rec)
         .and_then(|e| {
             store

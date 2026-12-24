@@ -753,7 +753,7 @@ impl Lane {
         let t0 = std::time::Instant::now();
         self.notices.dm = None;
         self.folding.gone.clear();
-        let mut plan = match self.plan(a).await {
+        let mut plan = match self.planned(a).await {
             Ok(p) => p,
             Err(e) if e.away => return Err(e),
             Err(e) => {
@@ -1080,9 +1080,9 @@ impl Lane {
             // An old seal or link card a store still holds is a plain note: threads are gone.
             "jev_notice" | "jev_paused" | "spend_ceiling" | "self_digest" | "retraction"
             | "self_keel" | "seal_card" | "self_join" | "self_narrow" | "self_narrow_red"
-            | "initiative" | "standing_card" | "digest" | "privacy_warning" | "onto_card"
-            | "home_size" | "link_card" | "persona_soul" | "card_question" | "told"
-            | "mcp_sign_in" | "google_sign_in" | "aws_alerts" | "defcon" => {
+            | "initiative" | "standing_card" | "plan_told" | "digest" | "privacy_warning"
+            | "onto_card" | "home_size" | "link_card" | "persona_soul" | "card_question"
+            | "told" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" | "defcon" => {
                 self.jev_post(a, &body).await
             }
             // The self-build halt's note, to the owner's DM alone, pinging (theseus-6s7ll).
@@ -1787,6 +1787,8 @@ impl Lane {
                     Buttons::Standing(mode, id, everywhere),
                 )
             }
+            // What Theseus changed of his plan in this turn, with Undo (issue 157).
+            "plan_told" => crate::runtime::plan_told(body),
             _ => {
                 let t = body["text"].as_str().unwrap_or("").to_string();
                 (t, format!("note:{}", a.correlation_id), Buttons::Keep)
@@ -2088,6 +2090,7 @@ impl Lane {
             Buttons::Again(q) => crate::runtime::again_buttons(q),
             Buttons::Standing(mode, id, wide) => crate::runtime::capture_buttons(mode, id, *wide),
             Buttons::CardQuestion(ask, id) => crate::runtime::card_question::buttons(ask, id),
+            Buttons::Plan(id) => crate::runtime::plan_buttons(id),
             Buttons::Sources(session, srcs, offer) => {
                 crate::runtime::source_buttons(session, srcs, offer.as_deref())
             }
@@ -2173,6 +2176,7 @@ impl Lane {
                 Some(crate::runtime::capture_buttons(mode, id, *wide))
             }
             Buttons::CardQuestion(ask, id) => Some(crate::runtime::card_question::buttons(ask, id)),
+            Buttons::Plan(id) => Some(crate::runtime::plan_buttons(id)),
             Buttons::Sources(session, srcs, offer) => Some(crate::runtime::source_buttons(
                 session,
                 srcs,

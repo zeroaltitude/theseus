@@ -8,8 +8,30 @@ use theseus_kernel::{Accepted, Completion};
 use super::{ToolRuntime, TurnCtx};
 use crate::fact;
 use crate::node::Node;
+use crate::policy::Posture;
+use crate::provider::ToolUse;
 
 impl ToolRuntime {
+    /// `task.update`, `split`, `close` and `claim`; a project's close asks the core, which knows what goes on in it.
+    pub(super) fn task_edit<'a>(
+        &self,
+        tc: &TurnCtx<'a>,
+        name: &str,
+        call: &ToolUse,
+        (correlation_id, ran_at): (&str, Posture),
+    ) -> Result<crate::task_graph::tools::Done<'a>, String> {
+        use crate::task_graph::tools::{run, CLOSE};
+        let said_yes = ran_at == Posture::Approve;
+        let approved = said_yes || (name == CLOSE && self.abandon_follows_posture());
+        let how = (approved, said_yes, self.leases.lease_ms());
+        let core = self.config_change.core();
+        let may_close = |p: &theseus_protocol::tasks::TaskRecord| match &core {
+            Some(core) => core.may_close_by(p),
+            None => Ok(()),
+        };
+        run(tc, name, &call.input, correlation_id, how, &may_close)
+    }
+
     /// A result node is written: its `tool.ended` row, and the turn told that
     /// the node is in its transcript. Six modules end a call this way; it
     /// lives here, beside the completion frame it follows, rather than in
@@ -35,19 +57,25 @@ impl ToolRuntime {
     }
 
     /// What follows a harness tool's changes to the task graph, once its frame is written and its locks let
-    /// go: the claims noted, the changes announced, a project's reminders and a plan's moves; and `task_close`
+    /// go: its posts sent, the claims noted, the changes announced, a project's reminders and a plan's moves; and `task_close`
     /// on a pursuit from its conversation stops its session too (issue 73, Phase 2).
     pub(super) fn changes_made(
         &self,
         tc: &TurnCtx<'_>,
         changes: &[(&'static str, crate::fact::task_graph::Change)],
+        posts: &[theseus_kernel::Action],
     ) {
+        for p in posts {
+            tc.outbox.posted(p);
+        }
         crate::pursuit::closed_elsewhere(self.jobs.core(), tc, changes);
         for (_, c) in changes {
             self.leases.note(&c.task);
         }
         crate::task_graph::tools::announce(tc, changes);
-        crate::project::remind::after(self, tc, changes);
+        if let Some(core) = self.config_change.core() {
+            core.plan_followed(changes);
+        }
         self.plan_moved(tc, changes);
     }
 

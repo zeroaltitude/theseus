@@ -127,6 +127,8 @@ impl Core {
             now,
             &cuts,
         );
+        // The project it is filed under is read, and the run opened, under the lock a project is closed under.
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let graph = self.graph_of(&task_session, &title, brief, &home_session, &home_exec);
         let created = crate::fact::task_graph::Change {
             session_id: home_session.clone(),
@@ -176,6 +178,7 @@ impl Core {
                 .open_task_owned(&home_exec, &correlation_id, want, opening, |task| {
                     self.owned_task_records(task, draft)
                 });
+        drop(plan_lock);
         let opened = opened.map_err(open_refusal)?;
         let task = &opened.task;
         if let (true, Some(a)) = (outside, arrangement.as_ref()) {

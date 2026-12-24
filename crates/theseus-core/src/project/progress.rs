@@ -18,13 +18,13 @@ pub fn milestones<'a>(tasks: &'a [TaskRecord], project: &str) -> Vec<&'a TaskRec
     v
 }
 
-/// The numbers for `project` at `now_ms`. A step is a task under the project
-/// that is neither a milestone nor a project; an abandoned one is not counted
-/// (it is not work left, and it did not get done).
+/// The numbers for `project` at `now_ms`. A step is a planned task under the project (`planned.rs`): no run, no step a run
+/// keeps for itself and no milestone. An abandoned one is not counted (it is not work left, and it did not get done).
 pub fn progress(tasks: &[TaskRecord], project: &str, now_ms: u64) -> ProjectProgress {
     let mut p = ProjectProgress::default();
     for t in subtree(tasks, project) {
-        if t.id == project || t.state == TaskState::Abandoned {
+        if t.id == project || t.state == TaskState::Abandoned || !super::planned::planned(tasks, t)
+        {
             continue;
         }
         let done = t.state == TaskState::Done;

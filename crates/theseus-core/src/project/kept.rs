@@ -1,0 +1,366 @@
+//! What is kept beside the records of what the owner plans, in META (issue 157): what an act changed so that it can be
+//! given back, what he is told of another hand's acts, and whose words a goal is. New keys with payloads of their own: no stored record changes shape.
+
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use theseus_protocol::plan::{PlanChange, PlanLine};
+use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
+use theseus_store::{kinds, NewRecord};
+
+use crate::store::Store;
+
+/// What `owed` keeps.
+const OWED: &str = "plan.owed";
+pub(super) const UNDO: &str = "plan.undo:";
+/// What was changed by another hand than his: one record, the newest last.
+pub(super) const CHANGES: &str = "plan.changes";
+pub(super) const MARKS: &str = "plan.marks:";
+/// Whose words, when they are his.
+pub const HIS: &str = "owner";
+
+/// What a plan's act may change in a record, and whose words it holds: an undo gives back these and nothing else, and only
+/// in a task that is as the act left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Side {
+    pub(super) title: String,
+    objective: String,
+    acceptance: Vec<String>,
+    pub(super) state: TaskState,
+    pub(super) parent: Option<String>,
+    deps: Vec<String>,
+    due_at_ms: Option<u64>,
+    pub(super) title_by: Option<String>,
+    pub(super) marks: Marks,
+}
+
+impl Side {
+    pub(super) fn of(t: &TaskRecord, title_by: Option<String>, marks: Marks) -> Self {
+        Self {
+            title: t.title.clone(),
+            objective: t.objective.clone(),
+            acceptance: t.acceptance.clone(),
+            state: t.state,
+            parent: t.parent.clone(),
+            deps: t.deps.clone(),
+            due_at_ms: t.due_at_ms,
+            title_by,
+            marks,
+        }
+    }
+
+    /// `t` as the store has it, with its marks.
+    pub(super) fn read(store: &Store, t: &TaskRecord) -> Result<Self> {
+        let title = store.get_meta::<String>(&crate::task_graph::title_by_key(&t.id))?;
+        let title = title.filter(|m| !m.is_empty());
+        Ok(Self::of(t, title, marks(store, &t.id)?))
+    }
+
+    /// The same plan, by every act on it: that work on it began or stopped is none.
+    pub(super) fn alike(&self, now: &Self) -> bool {
+        let coarse = |s: TaskState| match s {
+            TaskState::Accepted | TaskState::InProgress => TaskState::Accepted,
+            s => s,
+        };
+        coarse(self.state) == coarse(now.state)
+            && Self {
+                state: now.state,
+                ..self.clone()
+            } == *now
+    }
+
+    /// Whose the words are that stand as they stood in `was`.
+    pub(super) fn words_of(&mut self, was: &Self) {
+        if self.title == was.title {
+            self.title_by.clone_from(&was.title_by);
+        }
+        if self.objective == was.objective {
+            self.marks.objective.clone_from(&was.marks.objective);
+        }
+        if self.acceptance == was.acceptance {
+            self.marks.acceptance.clone_from(&was.marks.acceptance);
+        }
+    }
+
+    /// These again in `t`, where the acts that left `after` changed them: work that has begun since goes on.
+    pub(super) fn put_back(&self, after: &Self, t: &mut TaskRecord) {
+        fn set<T: Clone + PartialEq>(at: &mut T, was: &T, after: &T) {
+            if was != after {
+                at.clone_from(was);
+            }
+        }
+        set(&mut t.title, &self.title, &after.title);
+        set(&mut t.objective, &self.objective, &after.objective);
+        set(&mut t.acceptance, &self.acceptance, &after.acceptance);
+        set(&mut t.state, &self.state, &after.state);
+        set(&mut t.parent, &self.parent, &after.parent);
+        set(&mut t.deps, &self.deps, &after.deps);
+        set(&mut t.due_at_ms, &self.due_at_ms, &after.due_at_ms);
+    }
+
+    /// What became of a task between `self` and `now`, in the words of its own line (`“A” is …`); none for nothing.
+    /// `place` says where a parent's id is.
+    pub(super) fn became(
+        &self,
+        now: &Self,
+        kind: TaskKind,
+        place: &dyn Fn(Option<&str>) -> String,
+    ) -> Option<String> {
+        let mut out: Vec<String> = Vec::new();
+        let named = |t: &str| format!("\u{201c}{t}\u{201d}");
+        if self.title != now.title {
+            out.push(format!("called {} now", named(&now.title)));
+        }
+        if self.state != now.state {
+            match (self.state.is_closed(), now.state.is_closed()) {
+                (true, false) => out.push("open again".into()),
+                (_, true) if kind == TaskKind::Project => {
+                    out.push(format!("closed as {}", ended(now.state)));
+                }
+                // Said last: it is a sentence's own verb.
+                (_, true) if now.state == TaskState::Abandoned => {}
+                (_, true) => out.push(ended(now.state).into()),
+                // Ended and opened again by the same turn: what had been begun is not.
+                _ if now.state == TaskState::InProgress => out.push("begun".into()),
+                _ => out.push("not begun any more".into()),
+            }
+        }
+        if self.parent != now.parent {
+            out.push(format!("{} now", place(now.parent.as_deref())));
+        }
+        if self.due_at_ms != now.due_at_ms {
+            out.push(match now.due_at_ms {
+                Some(d) => {
+                    let l = crate::wake::local(d);
+                    format!("due {}-{:02}-{:02} now", l.year, l.month, l.day)
+                }
+                None => "without a date now".into(),
+            });
+        }
+        let others: Vec<&str> = [
+            ("what it is for", self.objective != now.objective),
+            ("what done means", self.acceptance != now.acceptance),
+            ("what it waits for", self.deps != now.deps),
+        ]
+        .into_iter()
+        .filter_map(|(what, moved)| moved.then_some(what))
+        .collect();
+        if !others.is_empty() {
+            out.push(format!("changed in {}", others.join(" and ")));
+        }
+        let wont = kind != TaskKind::Project
+            && self.state != now.state
+            && now.state == TaskState::Abandoned;
+        let wont = wont.then_some(theseus_protocol::plan::DROP.past);
+        match (out.is_empty(), wont) {
+            (true, wont) => wont.map(String::from),
+            (false, None) => Some(out.join(", ")),
+            (false, Some(wont)) => Some(format!("{}, and {wont}", out.join(", "))),
+        }
+    }
+}
+
+/// An end in a word.
+pub(super) fn ended(s: TaskState) -> &'static str {
+    match s {
+        TaskState::Done => "done",
+        TaskState::Failed => "failed",
+        _ => theseus_protocol::plan::DROP.state,
+    }
+}
+
+/// What the plan keeps of a task beside its record. Whose words the goal and what done means are, apart: a session's, or
+/// his; absent, the record's own origin says.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Marks {
+    /// How many acts have changed it: work on it (a claim, a run) is none, so an undo knows whether the plan is as it left
+    /// it, also where somebody changed it and changed it back.
+    #[serde(default)]
+    pub rev: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objective: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acceptance: Option<String>,
+}
+
+pub fn marks(store: &Store, task: &str) -> Result<Marks> {
+    Ok(store
+        .get_meta::<Marks>(&format!("{MARKS}{task}"))?
+        .unwrap_or_default())
+}
+
+/// Whose the goal is, and whose what done means is.
+pub fn goal_hands(
+    store: &Store,
+    t: &TaskRecord,
+) -> Result<(crate::content::Hand, crate::content::Hand)> {
+    use crate::content::Hand;
+    let by = marks(store, &t.id)?;
+    let origin = || match (t.is_owners(), t.origin.session.is_empty()) {
+        (true, _) => Hand::Owner,
+        (false, false) => Hand::Model(t.origin.session.clone()),
+        (false, true) => Hand::Unproven(None),
+    };
+    let of = |s: &Option<String>| match s.as_deref() {
+        None => origin(),
+        Some(HIS) => Hand::Owner,
+        Some(s) => Hand::Model(s.to_string()),
+    };
+    Ok((of(&by.objective), of(&by.acceptance)))
+}
+
+/// What an act changed, or all the acts of one turn, so that it can be given back in one press.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(super) struct Undoing {
+    pub(super) entries: Vec<UndoOne>,
+    /// How many acts it holds.
+    #[serde(default)]
+    pub(super) acts: u32,
+    /// Every task these acts dropped, also one that was opened again since.
+    #[serde(default)]
+    pub(super) dropped: std::collections::BTreeSet<String>,
+    pub(super) done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct UndoOne {
+    pub(super) id: String,
+    pub(super) kind: TaskKind,
+    /// None for a task the act made.
+    pub(super) before: Option<Side>,
+    pub(super) after: Side,
+}
+
+impl Undoing {
+    /// `later`'s changes with these before them: for each task what it was before the first and what it is after the
+    /// last. Where somebody else changed a task in between, what it was is what they left: an undo never goes behind
+    /// another's change.
+    pub(super) fn take(&mut self, later: Undoing) {
+        self.acts += 1;
+        for e in &later.entries {
+            let gone = |s: &Side| s.state == TaskState::Abandoned;
+            // One the turn made itself, and nobody has touched since, is taken back by it, and is no loss.
+            let made = self.entries.iter().any(|x| {
+                let same = e.before.as_ref().is_some_and(|b| x.after.alike(b));
+                x.id == e.id && x.before.is_none() && same
+            });
+            if !made && gone(&e.after) && e.before.as_ref().is_some_and(|b| !gone(b)) {
+                self.dropped.insert(e.id.clone());
+            }
+        }
+        for e in later.entries {
+            match self.entries.iter_mut().find(|x| x.id == e.id) {
+                Some(x) if e.before.as_ref().is_some_and(|b| x.after.alike(b)) => x.after = e.after,
+                Some(x) => *x = e,
+                None => self.entries.push(e),
+            }
+        }
+    }
+
+    /// What he is told of it: what each task has become since the turn began, the same thing of several in one line.
+    pub(super) fn lines(&self, place: &dyn Fn(Option<&str>) -> String) -> Vec<PlanLine> {
+        let mut out: Vec<PlanLine> = Vec::new();
+        for e in &self.entries {
+            let (what, title) = match &e.before {
+                Some(b) => (b.became(&e.after, e.kind, place), &b.title),
+                None if e.after.state == TaskState::Abandoned => (None, &e.after.title),
+                None => {
+                    let what = match e.kind {
+                        TaskKind::Project => "a project now".to_string(),
+                        _ => {
+                            let at = place(e.after.parent.as_deref());
+                            match at.strip_prefix("in ") {
+                                Some(whole) => format!("added to {whole}"),
+                                None => format!("added {at}"),
+                            }
+                        }
+                    };
+                    // Made and finished in the one turn.
+                    let what = match e.after.state.is_closed() {
+                        true => format!("{what}, and {} already", ended(e.after.state)),
+                        false => what,
+                    };
+                    (Some(what), &e.after.title)
+                }
+            };
+            let Some(what) = what else { continue };
+            let at = (out.iter().position(|l| l.what == what)).unwrap_or_else(|| {
+                out.push(PlanLine {
+                    what,
+                    ..Default::default()
+                });
+                out.len() - 1
+            });
+            out[at].ids.push(e.id.clone());
+            out[at].titles.push(title.clone());
+        }
+        out
+    }
+}
+
+/// The projects and milestones, each at its version, whose reminders have still to follow an act: written with the act, and
+/// taken off once they have. What stops between is done at the next start, and nothing else is: a reminder that he put off
+/// or cancelled himself stays as he left it.
+pub fn owed(store: &Store) -> Result<BTreeMap<String, u64>> {
+    Ok(store.get_meta(OWED)?.unwrap_or_default())
+}
+
+pub fn owed_record(all: &BTreeMap<String, u64>) -> Result<NewRecord> {
+    meta(OWED, all)
+}
+
+pub(super) fn undoing(store: &Store, id: &str) -> Result<Option<Undoing>> {
+    store.get_meta(&format!("{UNDO}{id}"))
+}
+
+/// An undo's id as it is written, and with how many acts it was told where more may have come: `und_…:3`.
+pub(super) fn undo_name(name: &str) -> (&str, Option<u32>) {
+    let n = name.trim();
+    match n.rsplit_once(':') {
+        Some((id, acts)) => (id, acts.parse().ok()),
+        None => (n, None),
+    }
+}
+
+/// The closed projects an undo of `id` opens again, by their review's routine: it is stopped before that.
+pub fn reviews_of(store: &Store, id: &str) -> Result<Vec<String>> {
+    let Some(u) = undoing(store, undo_name(id).0)? else {
+        return Ok(vec![]);
+    };
+    let mut out = Vec::new();
+    for e in u.entries.iter().filter(|e| e.kind == TaskKind::Project) {
+        let t = crate::task_graph::get(store, &e.id)?;
+        out.extend(t.filter(|t| t.state.is_closed()).and_then(|t| t.review));
+    }
+    Ok(out)
+}
+
+pub(super) fn meta<T: Serialize>(key: &str, v: &T) -> Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(key), v)
+}
+
+/// The lines kept of what he knows already: the last ones, and all of the last weeks.
+const LINES: usize = 300;
+const KEPT_MS: u64 = 21 * 86_400_000;
+
+/// What was changed by another hand than his, the oldest first. `reached`: whether the message with that id is with him; a
+/// post that waits, or could not be delivered, has told him nothing.
+pub fn changes(store: &Store, reached: &dyn Fn(&str) -> bool) -> Result<Vec<PlanChange>> {
+    let mut all: Vec<PlanChange> = store.get_meta(CHANGES)?.unwrap_or_default();
+    for c in &mut all {
+        c.told = c.post.as_deref().is_some_and(reached);
+    }
+    Ok(all)
+}
+
+/// `changes`, written, without the old ones he knows of. One he has still to be told of never goes.
+pub(super) fn changes_record(mut all: Vec<PlanChange>, now_ms: u64) -> Result<NewRecord> {
+    let mut over = all.len().saturating_sub(LINES);
+    all.retain(|c| {
+        let goes = over > 0 && !c.news() && c.at_ms + KEPT_MS < now_ms;
+        over -= usize::from(goes);
+        !goes
+    });
+    meta(CHANGES, &all)
+}

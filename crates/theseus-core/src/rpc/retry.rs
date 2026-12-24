@@ -170,14 +170,18 @@ impl Core {
             .kernel
             .execution(failed_id)?
             .ok_or_else(|| anyhow::anyhow!("no execution {failed_id}"))?;
-        let copy = self.copy_of(&failed)?;
+        let mut copy = self.copy_of(&failed)?;
         let correlation_id = crate::new_id("act");
         let target = copy.task_of.target.clone();
+        // A plan that ends meanwhile gets no new run (issue 157): what it was filed under is read under this lock.
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
+        copy.filed_as_it_stands(self)?;
         let opened = self
             .kernel
             .open_retry(failed_id, &correlation_id, |failed, task| {
                 copy.records(self, &correlation_id, failed, task, (note, by))
             })?;
+        drop(plan_lock);
         let (task, failed) = (&opened.task, &opened.failed);
         if let Some(t) = &target {
             self.outbox.task_bound(&task.session_id, t);
@@ -268,6 +272,21 @@ impl Core {
 }
 
 impl Copy {
+    /// What it hung under or was started for, where that still stands; else the new run is filed under nothing.
+    fn filed_as_it_stands(&mut self, core: &Core) -> anyhow::Result<()> {
+        let Some(g) = &mut self.graph_old else {
+            return Ok(());
+        };
+        let tasks = crate::task_graph::all(&core.store)?;
+        let stands = |id: &String| {
+            let t = tasks.iter().find(|t| &t.id == id);
+            t.is_some_and(|t| crate::project::planned::takes_a_run(t).is_ok())
+        };
+        g.parent = g.parent.take().filter(stands);
+        g.origin.project = g.origin.project.take().filter(stands);
+        Ok(())
+    }
+
     /// The new task's record in the task graph: the failed one's title,
     /// objective, acceptance, parent and deps, in progress again.
     fn graph_record(&self, task: &theseus_kernel::Execution) -> anyhow::Result<Option<NewRecord>> {

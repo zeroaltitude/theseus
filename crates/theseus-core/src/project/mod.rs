@@ -19,19 +19,20 @@
 //!   stored: started from a conversation attached to it (the mark `TaskOrigin::project`, store format 60),
 //!   hung under it, holding a step of it, or a run of its review; `project.show` lists them and the look
 //!   counts them.
-//! - **Create** (`create.rs`): the project and its milestones in one frame.
-//! - **Items** (`items.rs`): the project's own list, add, close and list: the
-//!   steps, under their own names, from a command and from chat.
-//!
-//! The goal is the owner's layer (39a, layer 1) when the owner sets it: a
-//! project made by `project.create` is the owner's, and an agent's edit of
-//! its objective or acceptance waits for a yes like any owner's task. The
-//! milestones' dates are the agent's plan.
+//! - **Create** (`create.rs`): the project and its milestones as records.
+//! - **Items** (`items.rs`): the project's own list, by its steps' names.
+//! - **Acts** (`acts.rs`, issue 157): how all of what is planned (`planned.rs`) changes, whoever does it. What was not
+//!   done by the owner's own hand he is told, and can take back (`kept.rs`). `asked.rs` is the model's tools' way there,
+//!   `rpc/plan.rs` his surfaces'.
 
+pub mod acts;
+pub mod asked;
 pub mod create;
 pub mod info;
 pub mod involved;
 pub mod items;
+pub mod kept;
+pub mod planned;
 pub mod progress;
 pub mod remind;
 pub mod review;
@@ -48,12 +49,12 @@ pub const ASKS_REVIEW: &str =
     "a project's weekly review is a routine, which spends money on a schedule, so it waits for your yes";
 
 /// The card for a project and its review.
-pub fn card(title: &str, milestones: usize, review: Option<&str>) -> String {
-    let when = review.map_or("on its default schedule", |r| r.trim());
+pub fn card(title: &str, milestones: usize, review: &str) -> String {
     format!(
-        "Create project \"{title}\" with {milestones} milestone{} and a weekly review routine ({when}); \
+        "Create project \"{title}\" with {milestones} milestone{} and a weekly review routine ({}); \
          each review run spends from its own month and asks before it uses a tool",
-        if milestones == 1 { "" } else { "s" }
+        if milestones == 1 { "" } else { "s" },
+        review.trim()
     )
 }
 

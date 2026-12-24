@@ -297,11 +297,17 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   own terminal alone (future work only: tasks already started and weekly reviews stay as they are); `project trust|untrust [PATH]` and
   `project trusted` grant, take back and list a repository's own AGENTS.md and CLAUDE.md (yours to give, not from a job).
   The same three are Discord slash commands, `/project trust|untrust|trusted`: see [discord.md](discord.md).
+  Your own tasks: `project inbox` lists those in no project; `project task add "Buy salt"` writes one down there (`--to
+  PROJECT`, `--due fri`); `project task done|wont-do|reopen|edit|move ID` and `project edit ID` change them. Each says what it
+  did and prints `project undo ID`, which takes it back. `project changed` lists what Theseus changed since you looked.
+  `project new --review "mon 08:00"` adds a weekly review, which costs, so its price is asked first; without it there is
+  none.
   `project item add PROJECT TITLE`, `project item close ITEM` and `project item list PROJECT [--all]` keep a project's
   own list of items (yours, not from a job; `/project item` in Discord).
-  `project close PROJECT [--dropped] [--reason TEXT] [--yes]` ends a project as done (or given up) with its open items and
-  milestones, and stops its weekly review and its reminders; it asks once at a terminal, is yours (not from a job),
-  never while a task carries part of the project, and has no reopen. `project show` lists the tasks involved in a
+  `project close PROJECT [--wont-do] [--open inbox|wont-do] [--reason TEXT] [--yes]` ends a project as done (or given up):
+  it shows what ends, asks where the open tasks go (the Inbox, or they won't be done; the project's end is not theirs) and
+  then once, and stops its weekly review and its reminders. It is yours (not from a job), and never while a task carries
+  part of the project; an undo opens it again without its review. `project show` lists the tasks involved in a
   project (started from a conversation attached to it, under it, holding a step of it, or a run of its review), those
   still going first, then the newest, the newest 50 with a count of the rest.
 - **`herdr`**: the herdr terminal workspace manager: `herdr sync` gives each session that needs you or is working a

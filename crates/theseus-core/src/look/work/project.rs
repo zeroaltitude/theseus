@@ -1,6 +1,7 @@
 //! `look.work`'s `projects` with `all` or `id`: the project list with the closed ones too (`theseus project list
 //! --all`), or one project (`theseus project show ID`): its objective and acceptance, the milestones and steps
-//! under it, and the tasks involved in it. Plain `projects` is `horizon::projects`, as before.
+//! under it, and the tasks involved in it. Plain `projects` is `horizon::projects`, as before;
+//! `id: inbox` is the owner's tasks that are in no project (`planned.rs`).
 //!
 //! Whose words each is: a project's title and a record's are the owner's or the conversation of the model that
 //! wrote them (`Reader::hand`), an objective and its acceptance the owner's unless a model wrote them
@@ -11,13 +12,18 @@ use std::sync::Arc;
 
 use super::horizon::{left_out, project_line, projects as open_projects, WRITTEN};
 use super::reader::{field, Reader};
-use super::{clip, Ask, PROJECTS_MAX, PROJECT_ITEMS_MAX, PROJECT_TASKS_MAX};
+use super::{clip, planned, Ask, PROJECTS_MAX, PROJECT_ITEMS_MAX, PROJECT_TASKS_MAX};
 use crate::Core;
+use theseus_protocol::plan::INBOX_NAME;
 
 /// The projects part: the plain list, the list with `all`, or the one `id` names.
 pub(super) async fn projects(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String {
-    if let Some(id) = &ask.project {
-        return one(core, r, id).await;
+    match &ask.project {
+        Some(id) if id.trim().eq_ignore_ascii_case(INBOX_NAME) => {
+            return planned::planned(r, ask, true)
+        }
+        Some(id) => return one(core, r, id).await,
+        None => {}
     }
     match ask.all {
         true => all(r),
@@ -71,7 +77,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
         );
     }
     for line in d.acceptance.iter().take(5) {
-        let _ = writeln!(out, "Done when: {}", r.hand(&d.objective, line, 160));
+        let _ = writeln!(out, "Done when: {}", r.hand(&d.acceptance_by, line, 160));
     }
     left_out(
         &mut out,
@@ -87,8 +93,9 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
             };
             let _ = writeln!(
                 out,
-                "- {} · {} · {} · {}{due}",
+                "- {} v{} · {} · {} · {}{due}",
                 t.short(),
+                t.version,
                 t.kind.as_str(),
                 t.state.as_str(),
                 r.hand(hand, &t.title, 100)

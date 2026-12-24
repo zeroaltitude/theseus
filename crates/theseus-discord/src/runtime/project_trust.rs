@@ -27,7 +27,8 @@
 //!   core still refuses anything that is not absolute after that, as it
 //!   refuses the CLI's relative path.
 //!
-//! `/project show`, `attach` and `detach` are `project_file`'s; this file answers the command they hang under.
+//! `/project show`, `attach` and `detach` are `project_file`'s, and what he plans (`inbox`, `task`, `new`, `edit`,
+//! `close`) is `plans`'; this file answers the command they hang under.
 //!
 //! Every answer is ephemeral, so the command adds no noise to the place.
 
@@ -112,9 +113,8 @@ pub(super) fn command() -> Command {
             ),
         ]),
     );
-    (super::project_file::options().into_iter())
-        .fold(command, |c, o| c.option(o))
-        .build()
+    let more = (super::project_file::options().into_iter()).chain(super::plans::options());
+    more.fold(command, |c, o| c.option(o)).build()
 }
 
 /// `/project item add|close|list`: the subcommand inside the group and its
@@ -129,7 +129,7 @@ fn parsed_item(options: &[CommandDataOption]) -> Option<(&str, Vec<(&str, String
 }
 
 /// A subcommand and its string options.
-fn parsed(options: &[CommandDataOption]) -> Option<(&str, Vec<(&str, String)>)> {
+pub(super) fn parsed(options: &[CommandDataOption]) -> Option<(&str, Vec<(&str, String)>)> {
     let sub = options.first()?;
     let CommandOptionValue::SubCommand(inner) = &sub.value else {
         return None;
@@ -233,6 +233,9 @@ impl Shared {
             None,
             serde_json::json!({"command": c.name, "by": who}),
         );
+        if self.plan_command(i, &c.options, who, discord.clone()).await {
+            return true;
+        }
         if let Some((sub, args)) = parsed_item(&c.options) {
             let said = self.project_item_said(sub, &args, who, discord).await;
             self.project_respond(i, said).await;
@@ -250,8 +253,8 @@ impl Shared {
             Some((sub, args)) if super::project_file::SUBS.contains(&sub) => {
                 self.project_file_said(i, (sub, &args), who, discord).await
             }
-            _ => "⚠️ `/project show`, `attach`, `detach`, `item add|close|list`, `trust path:`, `untrust path:` or \
-                  `trusted`."
+            _ => "⚠️ `/project inbox`, `task …`, `new`, `edit`, `close`, `show`, `attach`, `detach`, `item …`, \
+                  `trust path:`, `untrust path:` or `trusted`."
                 .to_string(),
         };
         self.project_respond(i, said).await;
@@ -415,7 +418,10 @@ mod tests {
         let subs: Vec<&str> = c.options.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(
             subs,
-            ["trust", "untrust", "trusted", "item", "show", "attach", "detach"]
+            [
+                "trust", "untrust", "trusted", "item", "show", "attach", "detach", "inbox", "new",
+                "edit", "close", "task"
+            ]
         );
         for name in ["trust", "untrust"] {
             let o = c.options.iter().find(|o| o.name == name).unwrap();

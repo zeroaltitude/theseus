@@ -26,11 +26,11 @@ pub fn title(raw: &str) -> Result<String, String> {
 }
 
 /// The items under `project`, oldest first: the open ones, or all with `all`.
-/// An abandoned one is not work left and is listed only with `all`.
+/// An abandoned one is not work left and is listed only with `all`; a run, and a run's own step, is no item.
 pub fn list<'a>(tasks: &'a [TaskRecord], project: &str, all: bool) -> Vec<&'a TaskRecord> {
     let mut v: Vec<&TaskRecord> = subtree(tasks, project)
         .into_iter()
-        .filter(|t| t.kind == TaskKind::Item && t.id != project)
+        .filter(|t| t.kind == TaskKind::Item && super::planned::planned(tasks, t))
         .filter(|t| all || !t.state.is_closed())
         .collect();
     v.sort_by_key(|t| (t.created_at_ms, t.id.clone()));

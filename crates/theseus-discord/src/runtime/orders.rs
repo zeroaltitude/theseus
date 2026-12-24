@@ -244,6 +244,8 @@ impl Shared {
             || self.horizon_interaction(i, who).await
             // The keep card's form, in the owner's direct messages (issue 29).
             || self.keep_form_interaction(i, who).await
+            // The edit of a task or a project, submitted (issue 157).
+            || self.plan_submitted(i, who).await
     }
 
     /// An interaction of `/orders` or its Revoke button: true when it was

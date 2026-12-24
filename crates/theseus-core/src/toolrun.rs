@@ -1982,14 +1982,9 @@ impl ToolRuntime {
                 crate::task_graph::budget::run(core, tc, &call.input, correlation_id, approved)
                     .map(|d| edit.take(d))
             }
-            name if crate::task_graph::tools::is_edit(name) => {
-                let said_yes = ran_at == Posture::Approve;
-                let approved = said_yes
-                    || (name == crate::task_graph::tools::CLOSE && self.abandon_follows_posture());
-                let how = (approved, said_yes, self.leases.lease_ms());
-                crate::task_graph::tools::run(tc, name, &call.input, correlation_id, how)
-                    .map(|d| edit.take(d))
-            }
+            name if crate::task_graph::tools::is_edit(name) => self
+                .task_edit(tc, name, call, (correlation_id, ran_at))
+                .map(|d| edit.take(d)),
             other => Err(format!("{other} is not a tool the harness runs")),
         };
         self.harness_done(tc, correlation_id, tool, call, (started, t0), (done, edit))
@@ -2097,7 +2092,7 @@ impl ToolRuntime {
         records.append(&mut edit.records);
         tc.kernel.accept_completion_with(&c, records)?;
         drop(edit.locks);
-        self.changes_made(tc, &edit.changes);
+        self.changes_made(tc, &edit.changes, &edit.posts);
         Self::announce_end(tc, &node);
         // A harness tool's result is an item like any other tool's
         // (theseus-sh1n3): this site wrote one and queued nothing, so a

@@ -9,8 +9,12 @@ import type { MilestoneSpec } from "./MilestoneSpec";
  */
 export type ProjectCreateParams = { title: string, objective?: string, acceptance: Array<string>, milestones: Array<MilestoneSpec>, 
 /**
- * The weekly review's schedule, in a routine's words (`mon 08:00`, the
- * default), or `none` for no review.
+ * When the whole of it is due.
+ */
+due?: string, 
+/**
+ * A weekly review's schedule, in a routine's words (`mon 08:00`). Absent or `none`: no review, which is the
+ * default (issue 157), since each run costs.
  */
 review?: string, 
 /**

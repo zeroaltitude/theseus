@@ -2,7 +2,8 @@
 //! on the task graph. `projects` lists them (a bar of milestones done, the next
 //! milestone and its date, the weekly review's next run); `project show ID`
 //! prints the tree with dates; `project attached` says which project each conversation files its work under, and bare
-//! `project` lists the attached ones under the projects (issue 157); `project new`, `attach` and `detach` are the
+//! `project` lists the attached ones under the projects (issue 157); `inbox`, `task …`, `edit`, `close`, `changed` and
+//! `undo` are `plan.rs`; `project new`, `attach` and `detach` are the
 //! owner's acts (refused inside a job, `client::OPERATORS`), as are `trust` and
 //! `untrust` (a repository's own instruction files, theseus-wadu); `trusted` lists them. The review's run
 //! log is `theseus routine runs <review>`.
@@ -13,16 +14,17 @@ use theseus_client::Conn;
 use theseus_protocol::method;
 use theseus_protocol::projects::{
     MilestoneSpec, ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams,
-    ProjectAttachmentsResult, ProjectCloseParams, ProjectCloseResult, ProjectCreateParams,
-    ProjectCreateResult, ProjectEnd, ProjectGrant, ProjectInfo, ProjectItemAddParams,
-    ProjectItemCloseParams, ProjectItemListParams, ProjectItemsResult, ProjectListParams,
-    ProjectListResult, ProjectShowParams, ProjectShowResult, ProjectTrustParams,
+    ProjectAttachmentsResult, ProjectCreateParams, ProjectCreateResult, ProjectGrant, ProjectInfo,
+    ProjectItemAddParams, ProjectItemCloseParams, ProjectItemListParams, ProjectItemsResult,
+    ProjectListParams, ProjectListResult, ProjectShowParams, ProjectShowResult, ProjectTrustParams,
     ProjectTrustedParams, ProjectTrustedResult,
 };
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 
 use crate::cmd::output;
+use crate::plan::{TaskCmd, Words};
 use theseus_client::render::time::{fmt_date, fmt_starts};
+use theseus_protocol::plan::OpenGoes;
 
 const BAR: usize = 7;
 
@@ -35,8 +37,31 @@ pub enum ProjectCmd {
     },
     /// A project and everything under it, with dates.
     Show { id: String },
-    /// Make a project: its goal (yours: an agent's edit of it waits for your yes), dated milestones,
-    /// and a weekly review routine (Monday 08:00 unless `--review` says otherwise).
+    /// Your tasks that are in no project.
+    Inbox,
+    /// What Theseus changed of your plan since you looked, each with the command that takes it back; then you have
+    /// seen it. `--all` adds what you have seen.
+    Changed {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Your tasks: add, done, wont-do, reopen, edit, move.
+    Task {
+        #[command(subcommand)]
+        cmd: TaskCmd,
+    },
+    /// Change a project's title, goal or date; what is not said stays.
+    Edit {
+        id: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[command(flatten)]
+        words: Words,
+    },
+    /// Take an act back, by the id it was printed with.
+    Undo { id: String },
+    /// Make a project: its goal and dated milestones. It costs nothing and starts nothing; with `--review`, a weekly
+    /// review runs by itself and spends, so its price is said and asked first.
     New {
         title: String,
         /// What the project is for.
@@ -48,12 +73,18 @@ pub enum ProjectCmd {
         /// A milestone, `TITLE@WHEN` (`Survey the moorings@2026-11-03`, `Chart@fri 09:00`); repeat.
         #[arg(long = "milestone")]
         milestone: Vec<String>,
-        /// The weekly review's schedule (`mon 08:00`, the default), or `none`.
+        /// When it should be done.
+        #[arg(long)]
+        due: Option<String>,
+        /// A weekly review, by its schedule (`mon 08:00`). None unless you say so.
         #[arg(long)]
         review: Option<String>,
         /// The most one review run may spend, in dollars.
         #[arg(long)]
         review_budget: Option<f64>,
+        /// Do not ask about the review's price.
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Which project a conversation files its work under; without SESSION, every private conversation's.
     Attached { session: Option<String> },
@@ -67,13 +98,16 @@ pub enum ProjectCmd {
         #[command(subcommand)]
         cmd: ItemCmd,
     },
-    /// End a project: it and its open items and milestones, and stop its weekly review and its
-    /// reminders. Yours to do, not from a job; asks once first. Never while a task carries part of it.
+    /// End a project: it shows what ends, asks where its open tasks go and then once, and stops its weekly review and
+    /// its reminders. Never while a run carries part of it.
     Close {
         project: String,
         /// End it as given up rather than finished.
-        #[arg(long)]
+        #[arg(long = "wont-do", visible_alias = "dropped")]
         dropped: bool,
+        /// Where its open tasks go.
+        #[arg(long, value_parser = open_goes)]
+        open: Option<OpenGoes>,
         /// One line on why, kept with the project.
         #[arg(long)]
         reason: Option<String>,
@@ -144,10 +178,20 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
             objective,
             accept,
             milestone,
+            due,
             review,
             review_budget,
+            yes,
         } => {
+            let paid = (review.as_deref()).filter(|r| !matches!(r.trim(), "" | "none"));
+            if let Some(schedule) = paid {
+                if !crate::plan::review_agreed(schedule, review_budget, yes)? {
+                    println!("nothing was made");
+                    return Ok(());
+                }
+            }
             let p = ProjectCreateParams {
+                due,
                 title,
                 objective,
                 acceptance: accept,
@@ -171,15 +215,26 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
                         short(rv)
                     );
                 }
+                if let Some(u) = &r.undo {
+                    println!("  undo: theseus project undo {u}");
+                }
                 Ok(())
             })
         }
         ProjectCmd::Close {
             project,
             dropped,
+            open,
             reason,
             yes,
-        } => close(conn, json, (project, dropped, reason), yes).await,
+        } => crate::plan::close(conn, json, (project, dropped, open, reason), yes).await,
+        ProjectCmd::Inbox => crate::plan::inbox(conn, json).await,
+        ProjectCmd::Changed { all } => crate::plan::changed(conn, json, all).await,
+        ProjectCmd::Task { cmd } => crate::plan::task(conn, json, cmd).await,
+        ProjectCmd::Edit { id, title, words } => {
+            crate::plan::edit(conn, json, (id, title, words)).await
+        }
+        ProjectCmd::Undo { id } => crate::plan::undo(conn, json, id).await,
         ProjectCmd::Item { cmd } => item(conn, json, cmd).await,
         ProjectCmd::Attached { session } => attached(conn, json, session).await,
         ProjectCmd::Attach { session, id } => attach(conn, json, session, Some(id)).await,
@@ -251,77 +306,13 @@ async fn item(conn: &mut Conn, json: bool, cmd: ItemCmd) -> Result<()> {
     })
 }
 
-/// `theseus project close`: says what will end and stop, asks once at a terminal (`--yes` skips it, as
-/// `theseus herdr stop`'s does; with no terminal and no `--yes` it asks nothing and does nothing), then
-/// calls `project.close`, whose own words it prints.
-async fn close(
-    conn: &mut Conn,
-    json: bool,
-    (project, dropped, reason): (String, bool, Option<String>),
-    yes: bool,
-) -> Result<()> {
-    let how = if dropped {
-        ProjectEnd::Dropped
-    } else {
-        ProjectEnd::Done
-    };
-    if !yes {
-        use std::io::{IsTerminal as _, Write as _};
-        if let Some(why) = asks_nothing(json, std::io::stdin().is_terminal()) {
-            anyhow::bail!(why);
-        }
-        let v = conn
-            .request(
-                method::PROJECT_SHOW,
-                ProjectShowParams {
-                    id: project.clone(),
-                },
-            )
-            .await?;
-        let shown: ProjectShowResult = serde_json::from_value(v)?;
-        let card = theseus_protocol::projects::close_card(
-            &shown.project.title,
-            how,
-            theseus_protocol::projects::close_counts(&shown.records),
-            shown.project.review.is_some(),
-        );
-        eprint!("{card}? [y/N] ");
-        std::io::stderr().flush()?;
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line)?;
-        if !said_yes(&line) {
-            println!("left as it is");
-            return Ok(());
-        }
+/// `--open`'s two words.
+fn open_goes(s: &str) -> Result<OpenGoes, String> {
+    match s {
+        "inbox" => Ok(OpenGoes::Inbox),
+        "wont-do" | "drop" => Ok(OpenGoes::Drop),
+        other => Err(format!("`inbox` or `wont-do`, not `{other}`")),
     }
-    let v = conn
-        .request(
-            method::PROJECT_CLOSE,
-            ProjectCloseParams {
-                project,
-                how,
-                reason,
-                ..Default::default()
-            },
-        )
-        .await?;
-    output(json, v, |r: ProjectCloseResult| {
-        println!("{}", theseus_protocol::projects::project_closed(&r));
-        Ok(())
-    })
-}
-
-/// Why `close` cannot ask, when it cannot: machine output, or no terminal to answer at. With neither `--yes`
-/// nor a question, it does nothing.
-fn asks_nothing(json: bool, terminal: bool) -> Option<&'static str> {
-    (json || !terminal).then_some(
-        "closing a project asks once at a terminal: run it from your own shell, or pass --yes",
-    )
-}
-
-/// Whether the line answers the question with a yes.
-fn said_yes(line: &str) -> bool {
-    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 /// `theseus project trust|untrust`: the path made absolute here, against the
@@ -356,6 +347,10 @@ pub async fn list(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
         true => ProjectAttachmentsResult::default(),
         false => serde_json::from_value(attachments(conn, None).await?)?,
     };
+    let news = match json {
+        true => vec![],
+        false => crate::plan::news(conn).await?,
+    };
     filed.conversations.retain(|a| a.project.is_some());
     filed.more = 0;
     output(json, v, |r: ProjectListResult| {
@@ -365,6 +360,12 @@ pub async fn list(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
         if !filed.conversations.is_empty() {
             println!("\nConversations that file their work under one (`theseus project detach ID` takes one out):");
             for l in attached_lines(&filed) {
+                println!("  {l}");
+            }
+        }
+        if !news.is_empty() {
+            println!("\nChanged since you looked (`theseus project changed` puts these away):");
+            for l in &news {
                 println!("  {l}");
             }
         }
@@ -547,6 +548,7 @@ fn task_lines(r: &ProjectShowResult) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plan::{asks_nothing, said_yes};
     use theseus_protocol::projects::ProjectProgress;
     use theseus_protocol::tasks::TaskState;
 
@@ -669,7 +671,7 @@ mod tests {
             .any(|l| l.contains("OVERDUE")));
     }
 
-    /// `theseus project close`: its words parse, and only a yes at a terminal acts.
+    /// `theseus project close`: its words parse (`plan.rs` holds what it asks).
     #[test]
     fn close_parses_its_words_and_asks_once() {
         use clap::Parser as _;
@@ -679,6 +681,8 @@ mod tests {
             "close",
             "tsk_00harbour",
             "--dropped",
+            "--open",
+            "inbox",
             "--reason",
             "moved",
             "-y",
@@ -689,6 +693,7 @@ mod tests {
                 Some(ProjectCmd::Close {
                     project,
                     dropped,
+                    open,
                     reason,
                     yes,
                 }),
@@ -700,6 +705,7 @@ mod tests {
             (project.as_str(), dropped, reason.as_deref(), yes),
             ("tsk_00harbour", true, Some("moved"), true)
         );
+        assert_eq!(open, Some(OpenGoes::Inbox));
         assert!(asks_nothing(false, true).is_none());
         assert!(asks_nothing(true, true).unwrap().contains("--yes"));
         assert!(asks_nothing(false, false).unwrap().contains("terminal"));

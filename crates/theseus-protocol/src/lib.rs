@@ -97,6 +97,7 @@ pub mod persona;
 pub mod persona_import;
 pub mod persona_write;
 mod places;
+pub mod plan;
 pub mod planning;
 pub mod projects;
 mod push;

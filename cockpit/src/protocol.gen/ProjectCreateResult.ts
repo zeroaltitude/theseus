@@ -6,4 +6,8 @@ export type ProjectCreateResult = { project: ProjectInfo,
 /**
  * The project and its milestones, as written.
  */
-records: Array<TaskRecord>, };
+records: Array<TaskRecord>, 
+/**
+ * What takes it back (`project.act`'s undo).
+ */
+undo?: string, };

@@ -20,11 +20,11 @@
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use theseus_core::outbox::kind_of as post_kind;
+use theseus_core::outbox::{body_of, kind_of as post_kind};
 use theseus_core::owner_note::{kind_of, Kind};
 use theseus_kernel::Action;
 
-use super::{Lane, SendErr, Write, BACKOFF_MAX};
+use super::{Lane, Plan, SendErr, Write, BACKOFF_MAX};
 
 /// The post kinds whose producers write an FYI that answers no conversation:
 /// the ontology's mint, Jev's pause, a daemon notice, a restart, the disk
@@ -79,6 +79,18 @@ impl State {
 }
 
 impl Lane {
+    /// `plan`, but of what was told again, or taken back, while it waited: that is not sent, and what follows it says it.
+    pub(super) async fn planned(&mut self, a: &Action) -> Result<Plan, SendErr> {
+        let id = &a.correlation_id;
+        let body = body_of(a);
+        if post_kind(a) == "plan_told"
+            && !theseus_core::project::asked::stands(&self.shared.core, id, body)
+        {
+            return Ok(Plan::nothing("told again, or taken back, while it waited"));
+        }
+        self.plan(a).await
+    }
+
     /// The notices place, when one is chosen, else `dm`: the owner's own word
     /// first (`notify here`, while this daemon binds that place), then the
     /// bindings file's `notify = true`, then the channel found or made for
@@ -260,6 +272,7 @@ mod tests {
         // Never these, whatever their words say: each can ask the owner.
         for k in [
             "standing_card",
+            "plan_told",
             "card_question",
             "retraction",
             "persona_soul",
@@ -325,6 +338,7 @@ mod tests {
         ("link_card", Route::Dm, "a card (no producer)"),
         ("initiative", Route::Announces, "the morning note"),
         ("standing_card", Route::Dm, "his own words, kept or asked"),
+        ("plan_told", Route::Dm, "names his tasks, which are his alone"),
         ("digest", Route::Announces, "the posted digest"),
         ("privacy_warning", Route::Dm, "no producer"),
         ("onto_card", Route::Informs, "a mint or a link is an FYI with its Undo; an ask stays"),

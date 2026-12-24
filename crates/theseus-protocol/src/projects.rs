@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::tasks::TaskRecord;
 
-/// The weekly review's default time, in the routine's schedule words
-/// (the owner's decision D-H12: Monday morning).
+/// The weekly review's usual time, in the routine's schedule words
+/// (the owner's decision D-H12: Monday morning), where one is asked for.
 pub const DEFAULT_REVIEW: &str = "mon 08:00";
 
 /// What a project has done, from its subtree: plan items (steps) and
@@ -158,8 +158,12 @@ pub struct ProjectCreateParams {
     pub acceptance: Vec<String>,
     #[serde(default)]
     pub milestones: Vec<MilestoneSpec>,
-    /// The weekly review's schedule, in a routine's words (`mon 08:00`, the
-    /// default), or `none` for no review.
+    /// When the whole of it is due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub due: Option<String>,
+    /// A weekly review's schedule, in a routine's words (`mon 08:00`). Absent or `none`: no review, which is the
+    /// default (issue 157), since each run costs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub review: Option<String>,
@@ -181,6 +185,10 @@ pub struct ProjectCreateResult {
     pub project: ProjectInfo,
     /// The project and its milestones, as written.
     pub records: Vec<TaskRecord>,
+    /// What takes it back (`project.act`'s undo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub undo: Option<String>,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -447,6 +455,14 @@ impl ProjectEnd {
             ProjectEnd::Dropped => "dropped",
         }
     }
+
+    /// As he reads it.
+    pub fn shown(self) -> &'static str {
+        match self {
+            ProjectEnd::Done => "done",
+            ProjectEnd::Dropped => crate::plan::DROP.state,
+        }
+    }
 }
 
 /// `project.close`: the owner's end of a project, by its id, an end of it, or its title. It ends the
@@ -458,6 +474,14 @@ pub struct ProjectCloseParams {
     pub project: String,
     #[serde(default)]
     pub how: ProjectEnd,
+    /// Where its open tasks go: a project is not closed as done over open tasks until this says (issue 157).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub open: Option<crate::plan::OpenGoes>,
+    /// The `seen` of the list that was shown before (`plan::PlanEnds`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub seen: Option<String>,
     /// One line on why, kept with the project's record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -477,14 +501,25 @@ pub struct ProjectCloseResult {
     pub project: ProjectInfo,
     pub how: ProjectEnd,
     pub items_ended: u32,
+    /// Open tasks that went to the Inbox.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub items_moved: u32,
     pub milestones_ended: u32,
     /// The weekly review's routine that was ended (`ses_…`), when the project had a live one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub review_stopped: Option<String>,
+    /// It had one, and it could not be ended with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_left: bool,
     /// Milestone reminders that were cancelled.
     pub reminders_cancelled: u32,
 }
+
+/// What is said when a project ended and its weekly review could not be.
+pub const REVIEW_LEFT: &str =
+    "Its weekly review could not be stopped now: it starts nothing for a project that is \
+     closed, and is stopped when Theseus next starts.";
 
 fn many(n: u32, one: &str, more: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { more })
@@ -516,10 +551,7 @@ pub fn close_card(
     (items, milestones, dated): (u32, u32, u32),
     review: bool,
 ) -> String {
-    let end = match how {
-        ProjectEnd::Done => "Mark done",
-        ProjectEnd::Dropped => "Drop",
-    };
+    let end = format!("Mark {}", how.shown());
     let mut stops = Vec::new();
     if review {
         stops.push("its weekly review".to_string());
@@ -545,12 +577,9 @@ pub fn close_card(
 /// What a close says it did.
 pub fn project_closed(r: &ProjectCloseResult) -> String {
     let mut out = format!(
-        "Project {} {}: {} and {} ended",
+        "Project {} marked {}: {} and {} ended",
         r.project.id.rsplit('_').next().unwrap_or(&r.project.id),
-        match r.how {
-            ProjectEnd::Done => "marked done",
-            ProjectEnd::Dropped => "dropped",
-        },
+        r.how.shown(),
         many(r.items_ended, "item", "items"),
         many(r.milestones_ended, "milestone", "milestones"),
     );
@@ -564,6 +593,10 @@ pub fn project_closed(r: &ProjectCloseResult) -> String {
         (None, n) => out.push_str(&format!("; {} stopped", many(n, "reminder", "reminders"))),
     }
     out.push('.');
+    if r.review_left {
+        out.push(' ');
+        out.push_str(REVIEW_LEFT);
+    }
     out
 }
 
@@ -637,7 +670,7 @@ mod tests {
         assert_eq!(close_counts(&records), (1, 2, 1));
         assert_eq!(
             close_card("Harbour", ProjectEnd::Dropped, (1, 2, 1), true),
-            "Drop the project \"Harbour\": end 1 open item and 2 open milestones and stop its \
+            "Mark won't do the project \"Harbour\": end 1 open item and 2 open milestones and stop its \
              weekly review and the reminders of 1 dated milestone"
         );
         assert_eq!(
@@ -651,13 +684,15 @@ mod tests {
             },
             how: ProjectEnd::Dropped,
             items_ended: 2,
+            items_moved: 0,
             milestones_ended: 1,
             review_stopped: Some("ses_00review".into()),
+            review_left: false,
             reminders_cancelled: 2,
         };
         assert_eq!(
             project_closed(&r),
-            "Project 00harbour dropped: 2 items and 1 milestone ended; its weekly review and 2 \
+            "Project 00harbour marked won't do: 2 items and 1 milestone ended; its weekly review and 2 \
              reminders were stopped."
         );
         let quiet = ProjectCloseResult {

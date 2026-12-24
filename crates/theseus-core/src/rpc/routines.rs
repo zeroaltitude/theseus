@@ -129,8 +129,21 @@ impl Core {
                 .owner_dm_places()
                 .first()
                 .map(|p| format!("discord:{p}")),
+            // What a project's review says is of his plans: he alone reads it, whatever was set (issue 157).
+            other if self.not_his_dm(other) && self.of_a_project(spec) => None,
             other => Some(other.to_string()),
         }
+    }
+
+    fn of_a_project(&self, spec: &RoutineSpec) -> bool {
+        crate::project::review::of_a_project(&self.store, &spec.session_id).unwrap_or(true)
+    }
+
+    fn not_his_dm(&self, target: &str) -> bool {
+        let his = self.runner.place_rule.owner_dm_places();
+        !target
+            .strip_prefix("discord:")
+            .is_some_and(|p| his.iter().any(|h| h == p))
     }
 
     fn routine_env<'a>(&'a self, target: Option<String>) -> Env<'a> {
@@ -342,6 +355,7 @@ impl Core {
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
         let mut updated = None;
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
             .kernel
             .run_routine_now(&spec.execution_id, &spec.wake_id, |_, due| {
@@ -350,6 +364,7 @@ impl Core {
                 Ok(plan)
             })
             .map_err(RpcFailure::invalid)?;
+        drop(plan_lock);
         let task = fired.task.as_ref().map(|t| t.session_id.clone());
         let after = updated.unwrap_or_else(|| (*spec).clone());
         self.routine_opened(&fired.task, &target, &after);
@@ -374,6 +389,7 @@ impl Core {
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
         let mut updated = None;
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
             .kernel
             .run_routine_now(&spec.execution_id, &spec.wake_id, |_, due| {
@@ -382,6 +398,7 @@ impl Core {
                 Ok(plan)
             })
             .map_err(RpcFailure::invalid)?;
+        drop(plan_lock);
         let task = fired.task.as_ref().map(|t| t.session_id.clone());
         let after = updated.unwrap_or_else(|| (*spec).clone());
         self.routine_opened(&fired.task, &target, &after);
@@ -493,6 +510,12 @@ impl Core {
             next.deliver_to = match d.trim() {
                 "" | "dm" => "dm".into(),
                 "none" => "none".into(),
+                // What a review says is of his plans: it is read by him alone (issue 157).
+                p if self.not_his_dm(p) && self.of_a_project(&spec) => {
+                    return Err(invalid(
+                        "a project's weekly review is told in your direct messages (`dm`) or nowhere (`none`)",
+                    ))
+                }
                 p if p.starts_with("discord:") => p.to_string(),
                 other => {
                     return Err(invalid(format!(
@@ -553,10 +576,19 @@ impl Core {
                 routine::short(&spec.session_id)
             ),
         )?;
-        let info = self.routine_edited(&spec, None)?;
+        self.routine_ended(&spec, &who.label).await
+    }
+
+    /// The routine's end, judged by its caller.
+    pub(super) async fn routine_ended(
+        &self,
+        spec: &RoutineSpec,
+        by: &str,
+    ) -> Result<RoutineEditResult, RpcFailure> {
+        let info = self.routine_edited(spec, None)?;
         for t in self.kernel.tasks(Some(&spec.execution_id))? {
             if !t.state.is_terminal() {
-                self.cancel_execution(&t.id, &who.label)
+                self.cancel_execution(&t.id, by)
                     .await
                     .map_err(RpcFailure::invalid)?;
             }
@@ -566,14 +598,13 @@ impl Core {
             .execution(&spec.execution_id)?
             .is_some_and(|e| !e.state.is_terminal())
         {
-            self.cancel_execution(&spec.execution_id, &who.label)
+            self.cancel_execution(&spec.execution_id, by)
                 .await
                 .map_err(RpcFailure::invalid)?;
         }
-        let mut gone = (*spec).clone();
+        let mut gone = spec.clone();
         gone.deleted_ms = Some(self.kernel.now_ms());
-        let row =
-            routine::changed_row(&gone, "deleted", &who.label).map_err(RpcFailure::invalid)?;
+        let row = routine::changed_row(&gone, "deleted", by).map_err(RpcFailure::invalid)?;
         self.store
             .append(&[
                 routine::spec_record(&gone).map_err(RpcFailure::invalid)?,
@@ -612,11 +643,14 @@ impl Core {
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
         let mut updated: Vec<RoutineSpec> = Vec::new();
+        // From the read of its project to the run's frame, no close comes between (`project::review::over`).
+        let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self.kernel.fire_routines(&e.id, |_, due| {
             let (plan, next) = routine::plan(&env, &spec, due)?;
             updated.push(next);
             Ok(plan)
         })?;
+        drop(plan_lock);
         self.routine_skips_told(&spec, &fired);
         for (f, next) in fired.iter().zip(updated) {
             // The stop has tripped: hold the series, so there is one `stopped`

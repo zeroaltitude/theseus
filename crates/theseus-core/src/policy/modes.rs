@@ -527,7 +527,7 @@ impl ToolRuntime {
     ) -> Result<Done<'a>, String> {
         if tool == PLAN_STEP {
             let (index, state) = step_in(input)?;
-            return plan::step(tc, index, state);
+            return plan::step(tc, index, state, correlation_id);
         }
         let steps = steps_of(input)?;
         let modes = &self.modes;
