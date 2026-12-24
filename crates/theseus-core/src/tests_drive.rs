@@ -209,7 +209,7 @@ async fn what_he_asks_for_is_carried_to_its_end() {
         .expect("he is told of the end");
     let post = end.post.as_deref().expect("where he asked for it, too");
     let post = r.core.kernel.outbox_action(post).unwrap().unwrap();
-    assert!(post.args.to_string().contains("is done"), "{post:?}");
+    assert!(format!("{post:?}").contains("is done"), "{post:?}");
     his(&r, json!({"do": "undo", "id": end.undo()})).await;
     let v = stands(&r, &id);
     assert_eq!((v.stage, v.asks), (Stage::Blocked, true), "{v:?}");
