@@ -23,6 +23,7 @@ start() {
   local of=${1#*@}
   read -ra words <<< "$(sed -n "s|^ExecStart=||p" "$(file "$1")")"
   words=("${words[@]//%h/$HOME}"); words=("${words[@]//%i/${of%.*}}")
+  grep -q "^Type=oneshot" "$(file "$1")" && { "${words[@]}" < /dev/null >> "$FAKE/$1.log" 2>&1; return; }
   [ -n "${words[0]}" ] || words=(sleep 600)
   setsid "${words[@]}" < /dev/null > /dev/null 2>> "$FAKE/$1.log" & echo $! > "$FAKE/$1.pid"
 }
@@ -195,6 +196,10 @@ impl Rig {
         fn walk(d: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
             for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
                 let (p, t) = (e.path(), e.file_type().unwrap());
+                // The clone is moved by its own script.
+                if p.ends_with("theseus-lsp/served") {
+                    continue;
+                }
                 if t.is_dir() {
                     out.insert(p.clone(), Vec::new());
                     walk(&p, out);
@@ -577,6 +582,10 @@ fn a_server_found_later_is_added_and_a_changed_file_is_left() {
         "{said}"
     );
     assert!(r.read(HUB).contains("stable-aarch64"));
+    assert!(
+        said.contains("Nothing was asked, so that no server that runs is stopped"),
+        "{said}"
+    );
     assert_eq!(r.read(&format!("fake/{UNIT}.pid")), pid, "the same hub");
     let languages = r.read("run/theseus-lsp/hub-languages.json");
     assert!(
@@ -670,15 +679,39 @@ fn an_update_replaces_an_older_program_of_the_setups_and_nothing_else() {
 const OWN: &str = "theseus-lsp@py-theseus.service";
 const MOVER: &str = "theseus-lsp-served@theseus.timer";
 
-/// A checkout of Theseus among the projects, and the clone its servers read, both as far as the setup looks at them.
-fn with_theseus(r: &Rig) {
-    let config = "[remote \"origin\"]\n\turl = https://github.com/zeroaltitude/theseus.git\n";
-    r.file("home/projects/theseus/.git/config", config);
-    r.file("home/projects/theseus/crates/theseusd/Cargo.toml", "");
-    let clone = "home/.local/share/theseus-lsp/served/theseus";
-    r.file(&format!("{clone}/.git/config"), config);
-    r.file(&format!("{clone}/mine.txt"), "mine");
+/// Git in `dir`, with the test's own home.
+fn git(r: &Rig, dir: &str, args: &[&str]) {
+    let mut c = Command::new("git");
+    c.arg("-C")
+        .arg(r.at(dir))
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.test"]);
+    let out = c
+        .args(args)
+        .env("HOME", r.at("home"))
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
 }
+
+/// Theseus's repository, as a folder of the test's that git takes its address for, and a checkout of it among the projects.
+fn with_theseus(r: &Rig) {
+    const AT: &str = "https://github.com/zeroaltitude/theseus";
+    std::fs::create_dir_all(r.at("up")).unwrap();
+    git(r, "up", &["init", "-q", "-b", "main"]);
+    r.file("up/crates/theseusd/Cargo.toml", "");
+    r.file("up/a.rs", "one");
+    git(r, "up", &["add", "."]);
+    git(r, "up", &["commit", "-q", "-m", "one"]);
+    r.file(
+        "home/.gitconfig",
+        &format!("[url \"{}\"]\n\tinsteadOf = {AT}\n", r.at("up").display()),
+    );
+    std::fs::create_dir_all(r.at("home/.local/share/theseus-lsp/served")).unwrap();
+    git(r, "home/projects", &["clone", "-q", AT, "theseus"]);
+}
+
+const CLONE: &str = "home/.local/share/theseus-lsp/served/theseus";
 
 /// The always-on servers for Theseus's own code: only the person says yes to them, at their terminal; a later run adds and revives none;
 /// and they go with the rest, but for the clone.
@@ -751,10 +784,7 @@ fn the_servers_for_theseuss_own_code_are_the_persons_yes_alone() {
         (BROKER, true),
         ("home/.config/systemd/user/theseus-lsp@.service", true),
         ("home/.config/theseus-lsp/mine.toml", true),
-        (
-            "home/.local/share/theseus-lsp/served/theseus/mine.txt",
-            true,
-        ),
+        ("home/.local/share/theseus-lsp/served/theseus/a.rs", true),
         ("home/.config/theseus-lsp/py-theseus.toml", false),
         ("home/.config/systemd/user/theseus-lsp-hub.service", false),
         ("home/.theseus/lsp/setup.sums", false),
@@ -776,6 +806,33 @@ fn a_copy_of_the_state_takes_nothing(r: &Rig) {
         assert!(code == 1 && said.contains("is a copy"), "{what:?}: {said}");
     }
     assert!(r.runs(UNIT));
+}
+
+/// The clone stays when the servers go. With an edit in it, it is not what the yes was for: nothing is started on it, and it is left.
+#[test]
+fn a_clone_with_an_edit_in_it_is_not_served() {
+    let r = Rig::with_python();
+    with_theseus(&r);
+    let said = r.typed(&["setup"], "\ny\ny\n");
+    assert!(said.contains("Cloned to") && r.runs(OWN), "{said}");
+    assert_eq!(r.apply(&["setup", "--remove"]).0, 0);
+    assert!(!r.runs(OWN));
+    let before = r.home();
+    for mine in ["a.rs", "build.rs"] {
+        r.file(&format!("{CLONE}/{mine}"), "mine");
+        let said = r.typed(&["setup"], "\ny\ny\n");
+        assert!(
+            said.contains("could not be brought to its main")
+                && said.contains("everything is as it was before"),
+            "{said}"
+        );
+        assert!(
+            before == r.home() && !r.runs(OWN) && !r.runs(UNIT),
+            "{said}"
+        );
+        assert_eq!(r.read(&format!("{CLONE}/{mine}")), "mine");
+        git(&r, CLONE, &["stash", "-q", "-u"]);
+    }
 }
 
 /// A person's own drop-in is there before the always-on server is: that is said, nothing is started, and all is as it was.
