@@ -15,6 +15,7 @@ import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
 import { usePref } from '@/lib/usePref'
+import { keepsWords } from '@/lib/composing'
 import { DRAWERS, SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
@@ -138,6 +139,10 @@ export default function SimpleOps() {
 
   // A note for each ask: two can be open at once, and each keeps its own words.
   const [notes, setNotes] = useState<Readonly<Record<string, string>>>({})
+  // They are kept while another item is open, so a page that would load itself anew asks for them (`NewBuild`).
+  const written = useRef(notes)
+  useEffect(() => { written.current = notes })
+  useEffect(() => keepsWords(() => Object.values(written.current).some((t) => t.trim() !== '')), [])
   const noteOf = (key: string | undefined) => (key != null && notes[key] !== undefined ? notes[key] : null)
   const putNote = (key: string, n: { text: string } | null) => setNotes(({ [key]: _was, ...rest }) => (n ? { ...rest, [key]: n.text } : rest))
   const [menu, setMenu] = useState<{ kind: 'model' | 'mode'; sid: string } | null>(null)

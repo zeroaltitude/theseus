@@ -734,8 +734,10 @@ test('six thousand pieces of work open in a few seconds, and a search answers at
   } finally { await many.close() }
 })
 
-test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 90_000 }, async () => {
-  const base = answersOf(made(Date.now()))
+test('a page older than Theseus loads itself anew in the same place, and with words typed it says so and waits (issue 169)', { skip, timeout: 120_000 }, async () => {
+  const w = made(Date.now())
+  const ask = w.views.find((v) => v.id === 'act_paper')!.question!.prompt!
+  const base = answersOf(w)
   let commit = 'aaaaaaa'
   const own = await standIn(DIST, (m, p) => (m === 'health' ? { ...(base(m, p) as object), build: { version: '1.0.6', commit } } : base(m, p)))
   try {
@@ -756,5 +758,19 @@ test('a page older than Theseus loads itself anew in the same place, and with wo
     assert.equal(await b.eval('window.__same'), true, 'what he typed is there still')
     await b.eval('document.querySelector("[data-new-build]").click()')
     await b.until('!window.__same && !!document.querySelector("[data-col=main]")', 30_000)
+    // An answer half written, with another item open, so that no box shows it: it is there still when he comes back.
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_paper`, '[data-col="open"] .op-pane')
+    await b.eval(`[...document.querySelectorAll('[data-col="open"] button')].find((x) => x.textContent.includes('Something else')).click()`)
+    await b.settle(40)
+    await b.send('Input.insertText', { text: 'matt, I think' })
+    await b.click('#ops-flight [data-kind]:not([aria-current])')
+    await b.until(`!document.querySelector('input[aria-label="note"]')`)
+    await mark()
+    commit = 'ddddddd'
+    await b.until('!!document.querySelector("[data-new-build]")', 30_000)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await b.eval('window.__same'), true)
+    await b.eval(`[...document.querySelectorAll('#ops-needs .simple-row')].find((x) => x.textContent.includes(${JSON.stringify(ask)})).click()`)
+    await b.until(`document.querySelector('input[aria-label="note"]')?.value === 'matt, I think'`)
   } finally { await own.close() }
 })
