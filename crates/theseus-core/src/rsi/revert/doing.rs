@@ -1,8 +1,12 @@
 //! The revert itself (theseus-pw1q.10), under the join lock the self-join
-//! holds: fetch, `git revert -m 1 <merge>` in a detached tree off main, main's
-//! gate on it through the door with the benches, the signature, the push of
-//! main (never forced; main moved redoes the try), the row and the owner's
-//! notice in one frame, and the install by the self-join's path.
+//! holds, by the road every change of the loop goes (issue 172): fetch, `git
+//! revert -m 1 <merge>` as one commit on main (`join::contribute::sending`), its
+//! branch and its pull request, a merge of it in a detached tree, main's gate on
+//! that through the door with the benches, the signature, the push of main
+//! (never forced; main moved merges the same commit again), the row and the
+//! owner's notice in one frame, and the install by the self-join's path. One
+//! undo for one merge: the book keeps its commit, so a try after a cut one goes
+//! on with it.
 //!
 //! An automatic revert asks `rsi::gate` before every phase and stops on
 //! anything but `Allowed`; the owner's veto asks nothing, it is their act. A
@@ -20,10 +24,20 @@ use super::{Cause, Seams};
 use crate::fact::rsi_join::SelfJoinStopped;
 use crate::fact::rsi_revert::{SelfReverted, SelfVetoed};
 use crate::rpc::Core;
+use crate::rsi::join::contribute::book::{Book, Change, Opened, PullState, Step, Tried};
+use crate::rsi::join::contribute::card::Ask;
+use crate::rsi::join::contribute::offer::{self, End, Up};
+use crate::rsi::join::contribute::ours::{Installs, Joins, Put};
+use crate::rsi::join::contribute::road::Road;
+use crate::rsi::join::contribute::sending::{self, Sending};
+use crate::rsi::join::contribute::undoing;
 use crate::rsi::join::install::Started;
-use crate::rsi::join::{blocking, git, lock, lock_dir, refused, remote_of, TRIES};
+use crate::rsi::join::{blocking, git, lock, lock_dir, refused, remote_of, short, TRIES};
 use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Place, Tree, Verdict};
+
+/// The phase of a revert that waits for GitHub or its key: nothing of it failed, and it goes on when that answers.
+pub(super) const WAITS: &str = "pull request";
 
 /// How a revert ended.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,19 +54,22 @@ pub enum Done {
     },
 }
 
-/// A revert made in its tree: the tree, the main it is on, its commit.
-struct Made {
-    t: Tree,
-    base: String,
+/// What there is to do about an undo, on main of now.
+enum Undo {
+    /// Main holds it: the merge that was about to be pushed when Theseus stopped.
+    There(Tried),
+    /// The commit that takes the merge back.
+    Commit(Sending),
 }
 
 impl Core {
-    /// Revert `j` off main under the join lock.
+    /// Revert `j` off main under the join lock. `fresh` is his own word, just now.
     pub(super) async fn revert_join(
         self: &Arc<Self>,
         seams: &Seams,
         j: &Joined,
         cause: &Cause,
+        fresh: bool,
     ) -> Result<Done> {
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             bail!("[self] repo is not set, so there is no repository to revert in");
@@ -81,7 +98,24 @@ impl Core {
             Ok(h) => h,
             Err(why) => return Ok(self.revert_held(j, "lock", &why, false)),
         };
-        let done = self.reverting(seams, &place, &remote, j, cause).await;
+        // Asked again under the lock: another may have ended it while this one waited.
+        let done = match super::seen(self)? {
+            Some(s) if s.undone.iter().any(|(m, _)| *m == j.merge) => {
+                let at = s.undone.iter().find(|(m, _)| *m == j.merge);
+                let at = at.map(|(_, r)| r.clone()).unwrap_or_default();
+                held.release(&format!("{} was reverted already", short(&j.merge)))?;
+                return Ok(Done::Reverted(at));
+            }
+            Some(s) if !fresh && s.held.contains(&j.merge) => Ok(Done::Held {
+                phase: "lock".into(),
+                why: "it was held for the owner meanwhile".into(),
+                card: true,
+            }),
+            _ => {
+                self.reverting(seams, &place, &remote, j, cause, fresh)
+                    .await
+            }
+        };
         let said = match &done {
             Ok(Done::Reverted(r)) => format!("reverted {} as {r}", short(&j.merge)),
             Ok(Done::Held { phase, .. }) => {
@@ -133,98 +167,297 @@ impl Core {
         remote: &str,
         j: &Joined,
         cause: &Cause,
+        fresh: bool,
     ) -> Result<Done> {
         let auto = matches!(cause, Cause::Auto { .. });
-        for _ in 0..TRIES {
-            if let Some(held) = self.revert_phase(seams, j, "revert", auto) {
-                return Ok(held);
+        if let Some(held) = self.revert_phase(seams, j, "revert", auto) {
+            return Ok(held);
+        }
+        let mut c = self.undo_change(j, cause)?;
+        let (cfg, p, r) = (self.cfg.clone(), place.clone(), remote.to_string());
+        let l = match blocking(move || Road::of(&cfg, &p, &r)).await {
+            Ok(Some(l)) if l.ours() => l,
+            Ok(_) => bail!("this install moves no main, so there is none to revert on"),
+            Err(e) => return self.undo_waits(j, &mut c, &format!("{e:#}")),
+        };
+        let w = match self.contribute_way(&l, place).await {
+            Ok(w) => w,
+            Err(why) => return self.undo_waits(j, &mut c, &why),
+        };
+        let mut put = Put {
+            l,
+            w,
+            s: Sending::default(),
+            c,
+        };
+        for attempt in 1..=TRIES {
+            if attempt > 1 {
+                if let Some(held) = self.revert_phase(seams, j, "revert", auto) {
+                    return Ok(held);
+                }
             }
-            let made = {
-                let (p, r, jj) = (place.clone(), remote.to_string(), j.clone());
-                blocking(move || make(&p, &r, &jj)).await?
+            let undo = {
+                let (p, r, jj, put) = (place.clone(), remote.to_string(), j.clone(), put.clone());
+                let why = reason(cause);
+                blocking(move || undo_of(&p, &r, &jj, &put, why)).await?
             };
-            let made = match made {
-                Ok(m) => m,
+            match undo {
                 Err(why) => return Ok(self.revert_held(j, "revert", &why, true)),
-            };
-            let closing = |t: &Tree| {
-                let _ = tree::close(place, t);
-            };
-            if let Some(held) = self.revert_phase(seams, j, "gate", auto) {
-                closing(&made.t);
-                return Ok(held);
-            }
-            let run = match tree::gate_with_benches(place, &made.t).await {
-                Ok(tree::Gated::Ran(r)) => r,
-                Ok(tree::Gated::Stopped(why)) => {
-                    closing(&made.t);
-                    let why = format!("stopped while main's gate on the revert waited: {why}");
-                    return Ok(self.revert_held(j, "gate", &why, false));
+                Ok(Undo::There(t)) => {
+                    let secs = t.numbers["gate_secs"].as_u64().unwrap_or(0);
+                    self.revert_recorded(j, cause, &t.commit, &secs.to_string());
+                    return Ok(Done::Reverted(t.commit));
                 }
-                Err(e) => {
-                    closing(&made.t);
-                    let why = format!("main's gate on the revert did not run: {e:#}");
-                    return Ok(self.revert_held(j, "gate", &why, false));
+                Ok(Undo::Commit(s)) => {
+                    if let Some(done) = self.undo_up(place, j, &mut put, s, fresh).await? {
+                        return Ok(done);
+                    }
                 }
-            };
-            if run.verdict != Verdict::Green {
-                closing(&made.t);
-                let phase = if run.verdict == Verdict::Keel {
-                    "keel"
-                } else {
-                    "gate"
-                };
-                let why = format!(
-                    "main's gate on the revert is {} (exit {:?}), so it needs the owner's yes; \
-                     gate log {}",
-                    run.verdict.name(),
-                    run.exit,
-                    run.log.display()
-                );
-                return Ok(self.revert_held(j, phase, &why, true));
             }
-            if let Some(held) = self.revert_phase(seams, j, "sign", auto) {
-                closing(&made.t);
-                return Ok(held);
-            }
-            let Some(key) = git::signing_key(place) else {
-                closing(&made.t);
-                let why = "[self] repo names no user.signingkey, and an unsigned commit never \
-                           reaches main";
-                return Ok(self.revert_held(j, "sign", why, true));
-            };
-            let (p, t) = (place.clone(), made.t.clone());
-            let signed = match blocking(move || git::sign(&p, &t, &key)).await {
-                Ok(s) => s,
-                Err(e) => {
-                    closing(&made.t);
-                    return Ok(self.revert_held(j, "sign", &format!("{e:#}"), true));
-                }
-            };
-            if let Some(held) = self.revert_phase(seams, j, "push", auto) {
-                closing(&made.t);
-                return Ok(held);
-            }
-            let (p, t, r, base, s) = (
-                place.clone(),
-                made.t.clone(),
-                remote.to_string(),
-                made.base.clone(),
-                signed.clone(),
-            );
-            let pushed = blocking(move || git::push_main(&p, &t, &r, &base, &s)).await;
-            closing(&made.t);
-            match pushed {
-                Ok(git::Pushed::Done) => {
-                    self.revert_recorded(j, cause, &signed, &run.secs.to_string());
-                    return Ok(Done::Reverted(signed));
-                }
-                Ok(git::Pushed::Moved(_)) => {}
-                Err(e) => return Ok(self.revert_held(j, "push", &format!("{e:#}"), true)),
+            if let Some(done) = self
+                .undo_landed(seams, place, remote, (j, cause), &mut put)
+                .await?
+            {
+                return Ok(done);
             }
         }
         let why = format!("main moved before each of {TRIES} pushes");
         Ok(self.revert_held(j, "push", &why, true))
+    }
+
+    /// The undo of `j` as the book has it, or a new one.
+    fn undo_change(&self, j: &Joined, cause: &Cause) -> Result<Change> {
+        let branch = undoing(&j.merge);
+        let known = Book::read(&self.store)?.find(&branch, &j.merge).cloned();
+        let c = Change {
+            undo: Some(cause.clone()),
+            ..known.unwrap_or(Change {
+                branch,
+                head: j.merge.clone(),
+                item: j.item.clone(),
+                title: format!("the undo of {}", short(&j.merge)),
+                at_ms: theseus_protocol::now_unix_ms(),
+                ..Change::default()
+            })
+        };
+        Book::update(&self.store, |b| b.pass(&c))?;
+        Ok(c)
+    }
+
+    /// It waits for GitHub or its key: the owner is told once for each reason, with the way to do it by hand.
+    fn undo_waits(&self, j: &Joined, c: &mut Change, why: &str) -> Result<Done> {
+        if c.waits.as_deref() != Some(why) {
+            c.waits = Some(why.to_string());
+            Book::update(&self.store, |b| b.pass(c))?;
+            let said = crate::owner_note::note(
+                crate::owner_note::Kind::Action,
+                &format!(
+                    "Theseus has not taken back its change {} yet",
+                    crate::owner_note::change_called(&j.branch)
+                ),
+                &format!("It waits: {why}."),
+                "The change is still in. Theseus goes on by itself; if it cannot wait, take it out by hand.",
+            );
+            let by_hand = format!("`git revert -m 1 {}`", j.merge);
+            self.revert_card(crate::owner_note::detailed(&said, &[&by_hand]));
+        }
+        Ok(self.revert_held(j, WAITS, why, false))
+    }
+
+    /// The undo's branch and pull request, as every change's (`offer`). None when they are there.
+    async fn undo_up(
+        &self,
+        place: &Place,
+        j: &Joined,
+        put: &mut Put,
+        s: Sending,
+        fresh: bool,
+    ) -> Result<Option<Done>> {
+        let is = matches!(&put.c.agreed, Some(Ask::Send { sending, .. }) if *sending == s);
+        if !is {
+            // Another commit than the one that is up: that one is told so first.
+            if put.c.agreed.is_some() && !put.c.gone {
+                let end = End::Out(offer::REPLACED);
+                let down = self.contribute_ended(&put.l, &put.w, place, &put.c, &end);
+                if !down.await? {
+                    return self
+                        .undo_waits(j, &mut put.c, "GitHub did not answer")
+                        .map(Some);
+                }
+            }
+            put.c.pull = None;
+            put.c.agreed = Some(Ask::Send {
+                login: put.w.by.0.clone(),
+                root: put.l.root.clone().unwrap_or_default(),
+                fork: put.l.home.clone(),
+                propose: put.l.proposes(),
+                body: s.text.clone(),
+                sending: s.clone(),
+                joins: Some(Joins {
+                    address: put.w.by.1.clone(),
+                    protected: String::new(),
+                    installs: Installs::No,
+                }),
+            });
+        }
+        // One we closed ourselves goes on; one somebody else closed, only on his own word of now.
+        let ours = put.c.gone && matches!(&put.c.pull, Some(p) if p.state == PullState::Declined);
+        put.c.gone = false;
+        put.c.send = Step::Agreed;
+        put.s = s;
+        Book::update(&self.store, |b| b.pass(&put.c))?;
+        let known = put.c.pull.as_ref().map(|p| p.number);
+        let what = (&put.s, put.s.text.as_str());
+        let up = offer::put_up(&put.l, &put.w, place, what, (known, fresh || ours)).await?;
+        let why = match up {
+            Up::There(p) => {
+                let root = put.l.root.clone().unwrap_or_default();
+                put.c.pull = p.map(|p| Opened::of(&root, &p));
+                put.c.send = Step::Done;
+                put.c.waits = None;
+                Book::update(&self.store, |b| b.pass(&put.c))?;
+                return Ok(None);
+            }
+            Up::Closed(p) => format!("its pull request was closed on GitHub ({})", p.url),
+            Up::Another(p) => format!("the pull request GitHub names is not this one's: {}", p.url),
+            Up::Branch(offer::TAKEN) => offer::TAKEN.words().to_string(),
+            Up::Branch(why) => return self.undo_waits(j, &mut put.c, why.words()).map(Some),
+            Up::Refused(e) => {
+                let why = self.tools.scrubber.scrub(&e.message).0;
+                return self.undo_waits(j, &mut put.c, &why).map(Some);
+            }
+        };
+        Ok(Some(self.revert_held(j, "push", &why, true)))
+    }
+
+    /// The merge of an undo that is up, its gate, its signature and the push. None when main moved and it is to be merged
+    /// again.
+    async fn undo_landed(
+        self: &Arc<Self>,
+        seams: &Seams,
+        place: &Place,
+        remote: &str,
+        (j, cause): (&Joined, &Cause),
+        put: &mut Put,
+    ) -> Result<Option<Done>> {
+        let auto = matches!(cause, Cause::Auto { .. });
+        let (t, base) = {
+            let (p, r, s, m) = (
+                place.clone(),
+                remote.to_string(),
+                put.s.commit.clone(),
+                put.undo_message(),
+            );
+            let name = j.branch.clone();
+            blocking(move || {
+                let base = git::main_of(&p, &r)?;
+                let t = git::detached(&p, "revert", &name, &base)?;
+                match git::merge(&p, &t, &s, &m) {
+                    Ok(_) => Ok((t, base)),
+                    Err(e) => {
+                        let _ = tree::close(&p, &t);
+                        Err(e)
+                    }
+                }
+            })
+            .await?
+        };
+        let done = self.undo_gated(seams, place, j, auto, &t).await;
+        let (signed, secs) = match done {
+            Ok(Ok(s)) => s,
+            Ok(Err(held)) => {
+                let _ = tree::close(place, &t);
+                return Ok(Some(held));
+            }
+            Err(e) => {
+                let _ = tree::close(place, &t);
+                return Err(e);
+            }
+        };
+        let stop = match self.revert_phase(seams, j, "push", auto) {
+            Some(held) => Some(held),
+            None => match offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await {
+                Ok(None) => None,
+                Ok(Some(why)) => Some(self.revert_held(j, "push", &why, true)),
+                Err(e) => Some(self.undo_waits(j, &mut put.c, &e.message)?),
+            },
+        };
+        if let Some(held) = stop {
+            let _ = tree::close(place, &t);
+            return Ok(Some(held));
+        }
+        put.c.merge = Some(Tried {
+            commit: signed.clone(),
+            gate: Verdict::Green.name().into(),
+            numbers: json!({"gate_secs": secs, "base": base}),
+        });
+        Book::update(&self.store, |b| b.pass(&put.c))?;
+        let (p, tt, r, s) = (place.clone(), t.clone(), remote.to_string(), signed.clone());
+        let pushed = blocking(move || git::push_main(&p, &tt, &r, &base, &s)).await;
+        let _ = tree::close(place, &t);
+        Ok(match pushed {
+            Ok(git::Pushed::Done) => {
+                self.revert_recorded(j, cause, &signed, &secs.to_string());
+                Some(Done::Reverted(signed))
+            }
+            Ok(git::Pushed::Moved(_)) => None,
+            Ok(git::Pushed::Unknown(why)) => Some(self.undo_waits(j, &mut put.c, &why)?),
+            Err(e) => Some(self.revert_held(j, "push", &format!("{e:#}"), true)),
+        })
+    }
+
+    /// Main's gate on an undo's merge in `t`, then its signature: the signed commit and the gate's seconds, or where it
+    /// stopped.
+    async fn undo_gated(
+        self: &Arc<Self>,
+        seams: &Seams,
+        place: &Place,
+        j: &Joined,
+        auto: bool,
+        t: &Tree,
+    ) -> Result<std::result::Result<(String, u64), Done>> {
+        if let Some(held) = self.revert_phase(seams, j, "gate", auto) {
+            return Ok(Err(held));
+        }
+        let run = match tree::gate_with_benches(place, t).await {
+            Ok(tree::Gated::Ran(r)) => r,
+            Ok(tree::Gated::Stopped(why)) => {
+                let why = format!("stopped while main's gate on the revert waited: {why}");
+                return Ok(Err(self.revert_held(j, "gate", &why, false)));
+            }
+            Err(e) => {
+                let why = format!("main's gate on the revert did not run: {e:#}");
+                return Ok(Err(self.revert_held(j, "gate", &why, false)));
+            }
+        };
+        if run.verdict != Verdict::Green {
+            let phase = if run.verdict == Verdict::Keel {
+                "keel"
+            } else {
+                "gate"
+            };
+            let why = format!(
+                "main's gate on the revert is {} (exit {:?}), so it needs the owner's yes; \
+                 gate log {}",
+                run.verdict.name(),
+                run.exit,
+                run.log.display()
+            );
+            return Ok(Err(self.revert_held(j, phase, &why, true)));
+        }
+        if let Some(held) = self.revert_phase(seams, j, "sign", auto) {
+            return Ok(Err(held));
+        }
+        let Some(key) = git::signing_key(place) else {
+            let why = "[self] repo names no user.signingkey, and an unsigned commit never \
+                       reaches main";
+            return Ok(Err(self.revert_held(j, "sign", why, true)));
+        };
+        let (p, tt) = (place.clone(), t.clone());
+        Ok(match blocking(move || git::sign(&p, &tt, &key)).await {
+            Ok(s) => Ok((s, run.secs)),
+            Err(e) => Err(self.revert_held(j, "sign", &format!("{e:#}"), true)),
+        })
     }
 
     /// Before a phase: the test's hook, then (an automatic revert) the gate.
@@ -285,7 +518,7 @@ impl Core {
                 let f = SelfReverted {
                     merge: j.merge.clone(),
                     revert: revert.into(),
-                    signal: (*signal).into(),
+                    signal: signal.clone(),
                     window,
                     branch: j.branch.clone(),
                     item: j.item.clone(),
@@ -346,17 +579,45 @@ impl Core {
     }
 }
 
-/// Fetch, check the merge is on main, and revert it in a detached tree off
-/// main: the tree, or why not (a conflict, or not on main).
-fn make(p: &Place, remote: &str, j: &Joined) -> Result<std::result::Result<Made, String>> {
+/// Why, as anybody may read it: the signal's own words stay in the owner's notice.
+fn reason(cause: &Cause) -> &'static str {
+    match cause {
+        Cause::Veto { .. } => "on the maintainer's word",
+        Cause::Auto { signal, .. } => match signal.as_str() {
+            "gate" => "because the project's checks went red after it",
+            "bench" => "because a measured time went over its limit after it",
+            _ => "because errors rose after it",
+        },
+    }
+}
+
+/// What a merge on main is called, from its own first line, which is public: no branch and no item of the loop's.
+fn called(p: &Place, j: &Joined) -> Result<String> {
+    let line = p.git_ok(&p.repo, &["show", "-s", "--format=%s", &j.merge])?;
+    let title = line.split_once(": ").map_or("", |(_, t)| t);
+    Ok(sending::title_of(title, &j.item))
+}
+
+/// Fetch, check the merge is on main, and find or make the commit that takes it back; or why not (a conflict, or not on
+/// main). The one the book has is used again while it still fits main.
+fn undo_of(
+    p: &Place,
+    remote: &str,
+    j: &Joined,
+    put: &Put,
+    why: &str,
+) -> Result<std::result::Result<Undo, String>> {
     git::fetch(p, remote)?;
     let base = git::main_of(p, remote)?;
-    let on_main = p.git(&p.repo, &["merge-base", "--is-ancestor", &j.merge, &base])?;
-    if !on_main.status.success() {
+    if !git::holds(p, &base, &j.merge)? {
         return Ok(Err(format!("{} is not on main", short(&j.merge))));
     }
-    // A revert whose row was never written (a crash after its push) must not be
-    // made again: its message names the join it undoes.
+    if let Some(t) = &put.c.merge {
+        if git::known(p, &t.commit)? && git::holds(p, &base, &t.commit)? {
+            return Ok(Ok(Undo::There(t.clone())));
+        }
+    }
+    // A revert whose row was never written must not be made again: its message names the join it undoes.
     let undone = p.git_ok(
         &p.repo,
         &[
@@ -376,44 +637,43 @@ fn make(p: &Place, remote: &str, j: &Joined) -> Result<std::result::Result<Made,
             short(undone.trim())
         )));
     }
+    if let Some(Ask::Send { sending: s, .. }) = &put.c.agreed {
+        if git::known(p, &s.commit)? && git::dry_run(p, &base, &s.commit)?.is_ok() {
+            return Ok(Ok(Undo::Commit(s.clone())));
+        }
+    }
     let t = git::detached(p, "revert", &j.branch, &base)?;
-    let who = p.ident_args();
-    let mut ident: Vec<&str> = who.iter().map(String::as_str).collect();
-    ident.extend(["-c", "commit.gpgsign=false"]);
-    let mut args = ident.clone();
-    args.extend(["revert", "-m", "1", "--no-commit", &j.merge]);
-    let reverted = p.git(&t.dir, &args)?;
-    if !reverted.status.success() {
+    let made = (|| -> Result<std::result::Result<String, String>> {
+        let who = p.ident_args();
+        let mut args: Vec<&str> = who.iter().map(String::as_str).collect();
+        args.extend(["-c", "commit.gpgsign=false"]);
+        args.extend(["revert", "-m", "1", "--no-commit", &j.merge]);
+        if p.git(&t.dir, &args)?.status.success() {
+            return Ok(Ok(p.git_ok(&t.dir, &["write-tree"])?));
+        }
         let paths = p
             .git_ok(&t.dir, &["diff", "--name-only", "--diff-filter=U"])
             .unwrap_or_default();
         let _ = p.git(&t.dir, &["revert", "--abort"]);
-        let _ = tree::close(p, &t);
-        return Ok(Err(format!(
+        Ok(Err(format!(
             "reverting {} conflicts with what came after it, in {}",
             short(&j.merge),
             paths.lines().collect::<Vec<_>>().join(", ")
-        )));
-    }
-    let message = format!(
-        "Revert \"Merge {}\" ({})\n\nA self-revert (theseus-pw1q.10): undoes the self-join {}.",
-        j.branch, j.item, j.merge
+        )))
+    })();
+    let _ = tree::close(p, &t);
+    let tree = match made? {
+        Ok(tree) => tree,
+        Err(why) => return Ok(Err(why)),
+    };
+    let title = format!("Take back: {}", called(p, j)?);
+    let text = format!(
+        "This undoes the self-join {}, {why}. Everything in it was public before.",
+        j.merge
     );
-    let mut args = ident.clone();
-    args.extend([
-        "commit",
-        "-q",
-        "--no-verify",
-        "--allow-empty",
-        "-m",
-        &message,
-    ]);
-    p.git_ok(&t.dir, &args)?;
-    Ok(Ok(Made { t, base }))
-}
-
-fn short(c: &str) -> &str {
-    &c[..c.len().min(12)]
+    let by = (put.w.by.0.as_str(), put.w.by.1.as_str());
+    let s = sending::undoing(p, (&tree, &base), (&title, &text), by)?;
+    Ok(Ok(Undo::Commit(s)))
 }
 
 /// The card for a revert that stopped (theseus-x8b9k).
@@ -475,7 +735,7 @@ pub(crate) fn reverted_text(
                 "branch {}, item {}, joined as {m}, undone as {r}",
                 j.branch, j.item
             ),
-            &format!("to put it back: `git revert {r}`"),
+            &format!("to put it back: `git revert -m 1 {r}`"),
         ],
     )
 }

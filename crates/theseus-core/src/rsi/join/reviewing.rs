@@ -176,6 +176,20 @@ impl Run<'_> {
         let Some(target) = who.target.clone() else {
             return Ok(None);
         };
+        // What it would be in public is made and checked before anything is spent on it.
+        self.public = None;
+        let public = match self.public_text().await? {
+            Ok(public) => public,
+            Err(super::contribute::Kept::Holds(why)) => {
+                self.private(&why)?;
+                return Ok(Some("reject".into()));
+            }
+            // It is read again before its card is asked, and held there if it still cannot be.
+            Err(super::contribute::Kept::Unread(why)) => {
+                tracing::info!(branch = %self.b.branch, %why, "self-review: what would be public could not be read");
+                None
+            }
+        };
         let Some(planted) = self.planted().await else {
             return Ok(None);
         };
@@ -196,8 +210,6 @@ impl Run<'_> {
             let p = place.clone();
             blocking(move || Ok(scratch::close(&p, &own)))
         };
-        self.public = None;
-        let public = self.public_text().await;
         let ask = match self.ask(&remote, target, &own.dir).await {
             Ok(a) => Ask {
                 proof: planted.ask_text(&a.scratch),
@@ -490,7 +502,7 @@ impl Run<'_> {
 
     /// The verdict's row; a reject puts the item back on the backlog in its
     /// frame.
-    fn verdict(&mut self, v: Said) -> Result<()> {
+    pub(super) fn verdict(&mut self, v: Said) -> Result<()> {
         let reasons = v.reasons.clone();
         if v.verdict == "fix" {
             self.asked.clone_from(&reasons);

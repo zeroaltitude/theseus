@@ -75,20 +75,30 @@ pub const FIX_RULE: &str =
     "A small fault your gate or your review finds may be repaired in place by \
      another model, which is no reason to skip running your own tests.";
 
-/// The rule's last word where the root is somebody else's (issue 160): the change is offered to it in public.
+/// The rule's last word (issues 160 and 172): the change becomes a pull request that anyone can read, and its why the text
+/// of it.
 pub const PUBLIC_RULE: &str =
-    "This change is offered to a public project that anyone can read. Write your why, comments, tests and examples in words \
-     of your own, about the fault and nothing else: a change that repeats a conversation's words, or names a person, a \
-     project, a place, a machine or an id from one, is not sent. An example is made up, and plainly so. The parts of \
-     Theseus that are the project's alone (its approvals, budgets, keel, sandbox, secrets and checks) are not taken from \
-     here.";
+    "This change goes to a public project that anyone can read, and your why is the text of its pull request: say there \
+     what was wrong and what you changed, so that somebody who knows nothing of it understands. Write your why, comments, \
+     tests and examples in words of your own, about the fault and nothing else: a change that repeats a conversation's \
+     words, or names a person, a project, a place, a machine or an id from one, is not sent. An example is made up, and \
+     plainly so.";
+
+/// What [`PUBLIC_RULE`] adds where the root is somebody else's (issue 160).
+pub const FORK_RULE: &str =
+    "The parts of Theseus that are the project's alone (its approvals, budgets, keel, sandbox, secrets and checks) are \
+     not taken from here.";
 
 /// [`rules`] as a builder is told them under `cfg`: with [`FIX_RULE`] after them while `[self_fix]`
-/// is on, and [`PUBLIC_RULE`] where the change is offered to somebody else's root.
+/// is on, [`PUBLIC_RULE`], and [`FORK_RULE`] where the change is offered to somebody else's root.
 pub fn rules_now(cfg: &crate::Config, tries: u32) -> String {
     let mut told = rules(tries);
-    let public = !cfg.contribute.joins_the_root();
-    for (on, rule) in [(cfg.self_fix.on(), FIX_RULE), (public, PUBLIC_RULE)] {
+    let fork = !cfg.contribute.joins_the_root();
+    for (on, rule) in [
+        (cfg.self_fix.on(), FIX_RULE),
+        (true, PUBLIC_RULE),
+        (fork, FORK_RULE),
+    ] {
         if on {
             told = format!("{told}\n{rule}");
         }

@@ -1452,22 +1452,6 @@ pub fn is_self_branch(branch: &str) -> bool {
         && !branch.ends_with(".lock")
 }
 
-/// Push the tree's `branch` to `remote`, at `refs/heads/<branch>` only,
-/// after the scrub ([`cleared`]); `scrub` counts what must not leave in a text.
-pub fn push(
-    p: &Place,
-    tree: &Tree,
-    remote: &str,
-    branch: &str,
-    scrub: &dyn Fn(&str) -> u32,
-) -> Result<String, Refused> {
-    let r = cleared(p, tree, branch, scrub)?;
-    let spec = format!("{r}:{r}");
-    p.git_ok(&tree.dir, &["push", "-q", "--no-verify", remote, &spec])
-        .map_err(|e| Refused::Git(format!("{e:#}")))?;
-    Ok(spec)
-}
-
 /// Whether the tree's `branch` may leave this machine: a self branch, no exam's file, nothing
 /// `scrub` counts in its commit messages and added lines, main's `scripts/scrub.sh` passing.
 /// Its ref, `refs/heads/<branch>`.

@@ -1,0 +1,306 @@
+//! A change on GitHub, from its yes to its end (issue 172): its branch and its pull request, each looked up before it is
+//! made, so that a try after a cut one makes nothing twice ([`put_up`]); and, once it is known what became of it, one
+//! closing line in the pull request's own text, and the branch gone ([`Core::contribute_tidy`]).
+//!
+//! What a pull request is told is one of the sentences here ([`End::line`]). Why it stopped, in the join's own words, is
+//! the owner's to read, on his card and in his log: it names tests, logs and paths.
+
+use anyhow::Result;
+
+use super::book::{Book, Change, Opened, PullState};
+use super::card::Ask;
+use super::github::{Failed, Pull};
+use super::push::{self, Pushed};
+use super::road::{Road, Way};
+use super::sending::Sending;
+use super::PHASE;
+use crate::rpc::Core;
+use crate::rsi::join::{blocking, remote_of, short, Seen};
+use crate::rsi::tree::Place;
+
+/// Where a change stands on GitHub once it was put up.
+pub enum Up {
+    /// Its branch is there, and its pull request where the root is GitHub's.
+    There(Option<Pull>),
+    /// The branch was not put there.
+    Branch(Pushed),
+    /// Somebody closed its pull request.
+    Closed(Pull),
+    /// Its pull request holds another commit than the one agreed to.
+    Another(Pull),
+    /// GitHub did not answer, or refused the pull request.
+    Refused(Failed),
+}
+
+/// A branch of that name holds something else.
+pub const TAKEN: Pushed = Pushed::Taken;
+
+/// The branch of `s` and its pull request with `body`, made where they are missing. What GitHub has is asked first, so
+/// that a change that ended there meanwhile gets no second branch: by the number of the one the book `known`s, else by
+/// the branch. One that was closed is opened again only when it is to be tried `again`: one change, one pull request.
+pub async fn put_up(
+    l: &Road,
+    w: &Way,
+    p: &Place,
+    (s, body): (&Sending, &str),
+    (known, again): (Option<u64>, bool),
+) -> Result<Up> {
+    let hub = match (&w.hub, &l.root) {
+        (Some(hub), Some(root)) if l.proposes() => Some((hub, root.as_str())),
+        _ => None,
+    };
+    let from = (l.owner(), s.branch.as_str());
+    let mut found = None;
+    if let Some((hub, root)) = hub {
+        let there = match known {
+            Some(n) => hub.pull(root, n).await.map(Some),
+            None => hub.pull_from(root, from.0, from.1).await,
+        };
+        found = match there {
+            Ok(there) => there,
+            Err(e) => return Ok(Up::Refused(e)),
+        };
+        match &found {
+            Some(p) if !p.is_of(s) => return Ok(Up::Another(p.clone())),
+            Some(p) if p.merged.is_some() => return Ok(Up::There(found)),
+            Some(p) if !p.open && !again => return Ok(Up::Closed(p.clone())),
+            _ => {}
+        }
+    }
+    let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
+    match blocking(move || push::push(&pc, &sc, &to)).await? {
+        Pushed::Done => {}
+        why => return Ok(Up::Branch(why)),
+    }
+    let Some((hub, root)) = hub else {
+        return Ok(Up::There(None));
+    };
+    let pull = match found {
+        Some(p) if p.open => Ok(p),
+        Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
+            // It may not be opened any more: a new one takes its place.
+            Err(e) if e.status == Some(422) => hub.open_pull(root, from, &s.title, body).await,
+            opened => opened,
+        },
+        None => hub.open_pull(root, from, &s.title, body).await,
+    };
+    Ok(match pull {
+        Err(e) => Up::Refused(e),
+        Ok(p) if !p.is_of(s) => Up::Another(p),
+        Ok(p) => Up::There(Some(p)),
+    })
+}
+
+/// Why the pull request `was` of `s` may not be merged any more; none while it stands as it was agreed to.
+pub async fn stands(
+    l: &Road,
+    w: &Way,
+    s: &Sending,
+    was: Option<&Opened>,
+) -> Result<Option<String>, Failed> {
+    let (Some(hub), Some(root), Some(was)) = (&w.hub, &l.root, was) else {
+        return Ok(None);
+    };
+    let now = hub.pull(root, was.number).await?;
+    Ok(match (now.is_of(s), now.open || now.merged.is_some()) {
+        (false, _) => Some(format!(
+            "its pull request is not of this change any more ({})",
+            was.url
+        )),
+        (true, false) => Some(format!(
+            "its pull request was closed on GitHub ({})",
+            was.url
+        )),
+        (true, true) => None,
+    })
+}
+
+impl Pull {
+    /// Whether it asks for `s` and nothing else to come into main.
+    fn is_of(&self, s: &Sending) -> bool {
+        self.head == s.commit && self.base == "main"
+    }
+}
+
+impl Opened {
+    /// `p` of `root`, as it stands.
+    pub fn of(root: &str, p: &Pull) -> Self {
+        Self {
+            root: root.into(),
+            number: p.number,
+            url: p.url.clone(),
+            state: match (&p.merged, p.open) {
+                (Some(m), _) => PullState::Accepted(m.clone()),
+                (None, true) => PullState::Open,
+                (None, false) => PullState::Declined,
+            },
+        }
+    }
+}
+
+/// What became of a change that was put up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// Main holds it, by this merge.
+    In(String),
+    /// It is not merged, and why, in a sentence that may be public.
+    Out(&'static str),
+}
+
+impl End {
+    /// The line its pull request ends with.
+    pub fn line(&self) -> String {
+        match self {
+            Self::In(merge) => format!(
+                "Merged into main as {}. The project's gate accepted the merge first.",
+                short(merge)
+            ),
+            Self::Out(why) => format!("Not merged: {why}. Main is as it was."),
+        }
+    }
+
+    /// The end of a join that stopped at `phase`, for good.
+    pub fn stopped(phase: &str, conflict: bool) -> Self {
+        Self::Out(match phase {
+            _ if conflict => {
+                "something else changed the same place first, so it is built again on top of that"
+            }
+            "gate" => "the gate was red on the merge with main",
+            "keel" => "it touches a guarded part in a way the yes did not cover",
+            "sign" => "the merge could not be signed",
+            "push" => "main could not be moved",
+            PHASE => "the maintainer took it back",
+            _ => "it was stopped",
+        })
+    }
+}
+
+/// Every sentence a pull request may end with, for the card.
+pub fn ends() -> String {
+    let phases = ["gate", "keel", "sign", "push", PHASE, "", "conflict"];
+    let mut all = vec![End::In("(the commit)".into()).line()];
+    all.extend(phases.map(|p| End::stopped(p, p == "conflict").line()));
+    all.extend([REPLACED, ASKED_AGAIN, BY_HAND].map(|why| End::Out(why).line()));
+    all.iter().map(|l| format!("- {l}\n")).collect()
+}
+
+pub const REPLACED: &str = "the change was made again, and a new pull request takes its place";
+const BY_HAND: &str = "main holds it already";
+pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is asked again";
+
+/// What became of `c`, as the ledger and the book say; none while it is on its way.
+fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
+    let joins = matches!(&c.agreed, Some(Ask::Send { joins: Some(_), .. }));
+    if !joins {
+        // The people who keep the root said how it ended, on the pull request itself.
+        return match &c.pull.as_ref()?.state {
+            PullState::Open => None,
+            PullState::Accepted(m) => Some(End::In(m.clone())),
+            PullState::Declined => Some(End::Out("")),
+        };
+    }
+    if let Some((_, merge)) = seen.merges.iter().rev().find(|(of, _)| *of == c.branch) {
+        return Some(End::In(merge.clone()));
+    }
+    if seen.joined.contains(&c.branch) {
+        return Some(End::Out(BY_HAND));
+    }
+    if let Some(h) = seen.held.iter().find(|h| h.is(&c.branch, &c.head)) {
+        return Some(End::stopped(&h.phase, h.conflict));
+    }
+    let newer = |o: &&Change| o.branch == c.branch && o.head != c.head && o.at_ms > c.at_ms;
+    book.changes.iter().find(newer).map(|_| End::Out(REPLACED))
+}
+
+impl Core {
+    /// Every change that was put up and has ended: its pull request told so and its branch gone, once each. What GitHub
+    /// does not answer to is tried again at the next pass.
+    pub(in crate::rsi::join) async fn contribute_tidy(&self, seen: &Seen, p: &Place) -> Result<()> {
+        let book = Book::read(&self.store)?;
+        let ended: Vec<(Change, End)> = (book.changes.iter())
+            .filter(|c| !c.gone && c.agreed.is_some())
+            .filter_map(|c| Some((c.clone(), end_of(seen, &book, c)?)))
+            .collect();
+        if ended.is_empty() {
+            return Ok(());
+        }
+        let Ok(Some(l)) = Road::of(&self.cfg, p, &remote_of(&self.cfg)) else {
+            return Ok(());
+        };
+        let w = match self.contribute_way(&l, p).await {
+            Ok(w) => w,
+            Err(why) => {
+                tracing::info!(%why, "self-contribute: a pull request that ended waits to be told");
+                return Ok(());
+            }
+        };
+        for (c, end) in ended {
+            self.contribute_ended(&l, &w, p, &c, &end).await?;
+        }
+        Ok(())
+    }
+
+    /// Tell the pull request of `c` how it `end`ed and take its branch away. Whether both are done.
+    pub(in crate::rsi) async fn contribute_ended(
+        &self,
+        l: &Road,
+        w: &Way,
+        p: &Place,
+        c: &Change,
+        end: &End,
+    ) -> Result<bool> {
+        let Some(Ask::Send {
+            sending: s,
+            body,
+            joins,
+            ..
+        }) = &c.agreed
+        else {
+            return Ok(true);
+        };
+        // Sent somewhere else than the settings say now: it is not looked for there.
+        if joins.is_some() != l.ours() {
+            return Ok(true);
+        }
+        let mut pull = c.pull.clone();
+        if let (true, Some(hub), Some(root)) = (l.ours(), &w.hub, &l.root) {
+            // A stop between opening one and writing that down leaves one the book does not know.
+            let now = match &c.pull {
+                Some(o) => hub.pull(root, o.number).await.map(Some),
+                None => hub.pull_from(root, l.owner(), &s.branch).await,
+            };
+            let now = match now {
+                Ok(now) => now,
+                Err(_) => return Ok(false),
+            };
+            if let Some(now) = now {
+                let text = format!("{body}\n\n---\n\n{}", end.line());
+                let told = match end {
+                    // GitHub shows it merged a little after main moved. A branch that goes before that would close it.
+                    End::In(_) if now.open => return Ok(false),
+                    End::In(_) => hub.set_pull(root, now.number, &text, None).await,
+                    End::Out(_) if now.open => {
+                        hub.set_pull(root, now.number, &text, Some(false)).await
+                    }
+                    // Somebody closed it first: their word stands there.
+                    End::Out(_) => Ok(now),
+                };
+                match told {
+                    Ok(now) => pull = Some(Opened::of(root, &now)),
+                    Err(_) => return Ok(false),
+                }
+            }
+        }
+        let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
+        let gone = blocking(move || push::take_away(&pc, &sc, &to)).await?;
+        // One that holds something else by now is somebody's, and stays.
+        let gone = matches!(gone, Pushed::Done | Pushed::Taken);
+        Book::update(&self.store, |b| {
+            if let Some(o) = b.of(&c.head) {
+                o.pull = pull;
+                o.gone = gone;
+            }
+        })?;
+        Ok(gone)
+    }
+}

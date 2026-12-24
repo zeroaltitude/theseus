@@ -8,11 +8,10 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 
+use super::contribute::book::Tried;
 use super::install::Started;
-use super::{
-    blocking, dependencies, git, keel, lock, lock_dir, moved, publish, refused, stats, Run, TRIES,
-};
-use crate::fact::rsi_join::{SelfJoinAgain, SelfJoined};
+use super::{blocking, dependencies, git, keel, lock, lock_dir, moved, refused, stats, Run, TRIES};
+use crate::fact::rsi_join::SelfJoinAgain;
 use crate::rsi::base_red;
 use crate::rsi::rerun;
 use crate::rsi::tree::{self, GateRun, Tree, Verdict};
@@ -38,29 +37,18 @@ pub(super) struct Merged {
 }
 
 impl Run<'_> {
-    /// The keel read, the owner's card and the join. False when it stopped.
+    /// The merge of a change of ours that is on GitHub (`contribute::ours`): under the lock, the tries, then the install.
+    /// False when it stopped.
     ///
-    /// Nothing is held for what the change touches (issue 111): every protected thing is named on
-    /// the one card, and the owner's yes to it is the gate. When that card named any, main's gate on
-    /// the merge takes his press as the keel's acknowledgement for this head alone.
-    pub(super) async fn join(&mut self, remote: &str) -> Result<bool> {
-        // A root that is somebody else's: the change is offered to it, and never joined from here (issue 160).
-        if !self.core.cfg.contribute.joins_the_root() {
-            return self.contribute(remote).await;
-        }
-        if !self.phase("keel") {
+    /// When its card named protected things, main's gate on the merge takes his press as the keel's acknowledgement, for
+    /// the commit that card named alone (issue 111).
+    pub(super) async fn landed(&mut self, remote: &str) -> Result<bool> {
+        if !self.phase("lock") {
             return Ok(false);
         }
-        let protected = self.protected(remote).await?;
-        if !self.phase(publish::PHASE)
-            || !self.owner_yes(remote, &protected).await?
-            || !self.phase("lock")
-        {
-            return Ok(false);
-        }
-        self.keel = match protected.is_empty() {
-            true => tree::KeelRange::Main,
-            false => tree::KeelRange::Pressed(self.b.head.clone()),
+        self.keel = match self.put.as_ref().and_then(|p| p.c.pressed()) {
+            None => tree::KeelRange::Main,
+            Some(commit) => tree::KeelRange::Pressed(commit.to_string()),
         };
         let core = self.core.clone();
         let holder = format!(
@@ -96,7 +84,9 @@ impl Run<'_> {
             return Ok(false);
         };
         let standing = self.core.cfg.self_improve.install.standing_ok();
-        self.installs(merge, standing).await
+        self.installs(merge, standing).await?;
+        self.core.contribute_installed(&self.b.head)?;
+        Ok(true)
     }
 
     /// The install of `merge`, when the setting or the owner's word (`standing`) has it. True.
@@ -129,15 +119,15 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// Every protected thing the change touches (`keel`): its paths' classes, the diff's spend keys,
+    /// Every protected thing `commit` touches (`keel`): its paths' classes, the diff's spend keys,
     /// store format and config defaults, its packages, and main's keel guard over the branch from where
     /// it left main. Nothing is held for any of them (issue 111): they are the card's to name. A guard
     /// that could not run is named too, in its own words.
-    pub(super) async fn protected(&mut self, remote: &str) -> Result<Vec<keel::Hit>> {
+    pub(super) async fn protected(&mut self, remote: &str, commit: &str) -> Result<Vec<keel::Hit>> {
         let (p, r, h, b) = (
             self.place.clone(),
             remote.to_string(),
-            self.b.head.clone(),
+            commit.to_string(),
             self.b.branch.clone(),
         );
         blocking(move || {
@@ -160,79 +150,6 @@ impl Run<'_> {
             Ok(hits)
         })
         .await
-    }
-
-    /// The owner's yes to publishing this head (`publish`): true when he said yes to it. Else the join parks: the
-    /// card is asked, once for the head, and the pass records it as parked. His no is held by its own row; after his
-    /// retry lifts it, the head is asked again.
-    ///
-    /// A yes counts only for the card that named what the change touches now (issue 111's review): one asked before
-    /// the card named protected things, or that named other ones, is asked again, so a CLI answer to an older card is
-    /// never taken for the owner's press on this one.
-    async fn owner_yes(&mut self, remote: &str, protected: &[keel::Hit]) -> Result<bool> {
-        let core = self.core.clone();
-        let here = (self.b.branch.clone(), self.b.head.clone());
-        let said = keel::card_lines(protected);
-        if let Some(asked) = core.publish_asked(&self.b.branch)? {
-            let same = core.publish_protected(&asked.question)? == said;
-            if asked.head == self.b.head && !same {
-                tracing::info!(branch = %self.b.branch, question = %asked.question,
-                    "self-join: its card named other protected things; a new card asks");
-            }
-            if asked.head == self.b.head && same {
-                match core.publish_answer(&asked.question)? {
-                    publish::Answer::Yes => return Ok(true),
-                    publish::Answer::Waiting => {
-                        tracing::info!(branch = %self.b.branch, question = %asked.question,
-                            "self-join: waits for the owner's answer to its card");
-                        self.pass.parked.push(here);
-                        return Ok(false);
-                    }
-                    publish::Answer::No if !self.reopened => return Ok(false),
-                    publish::Answer::No | publish::Answer::Ended => {}
-                }
-            }
-        }
-        let (p, r, h) = (self.place.clone(), remote.to_string(), self.b.head.clone());
-        let title = self.b.why.lines().next().unwrap_or("").trim().to_string();
-        let installs = publish::Installs::of(
-            self.core.cfg.self_improve.install,
-            self.core.root_install_applies().await,
-        );
-        let names = (self.b.branch.clone(), self.b.item.clone(), title);
-        let scrubber = core.tools.scrubber.clone();
-        let read = blocking(move || {
-            git::fetch(&p, &r)?;
-            let main = git::main_of(&p, &r)?;
-            // Main's scrub of what would leave (`tree::cleared`), on the head itself: the branch is
-            // no longer pushed, so this is where it runs before anything is offered.
-            let t = git::detached(&p, "publish", &names.0, &h)?;
-            let cleared = tree::cleared(&p, &t, &names.0, &|s| scrubber.scrub(s).1);
-            let _ = tree::close(&p, &t);
-            if let Err(e) = cleared {
-                return Ok(Err(e.to_string()));
-            }
-            let names = (names.0.as_str(), names.1.as_str(), names.2.as_str());
-            publish::Leaving::read(&p, publish::Kind::Join, names, &r, &main, &h).map(Ok)
-        })
-        .await?;
-        let read = read.map(|l| l.with(said, installs));
-        let l = match read {
-            Ok(l) => l,
-            Err(why) => {
-                self.card(format!(
-                    "Self branch {} ({}) may not leave this machine: {why}. Nothing was sent, and its head is held.",
-                    self.b.branch, self.b.item
-                ));
-                self.hold(publish::PHASE, &why, json!({"scrub": true}));
-                return Ok(false);
-            }
-        };
-        let question = core.ask_publish(&l)?;
-        let why = "it waits for the owner's yes to publish it";
-        self.stop(publish::PHASE, why, publish::parked(&question, &l));
-        self.pass.parked.push(here);
-        Ok(false)
     }
 
     /// The place an install builds in: it ends in a restart, and its build may wait long for its turn to compile, so his
@@ -307,13 +224,9 @@ impl Run<'_> {
 
     /// Under the lock: the tries. The merge when it reached main.
     async fn joined(&mut self, remote: &str) -> Result<Option<String>> {
-        let message = format!(
-            "Merge {}: {} ({})\n\nA self-join (theseus-pw1q.9): reviewed by another model, its planted \
-             revert failed, main's gate passed on this merge.",
-            self.b.branch,
-            self.b.why.lines().next().unwrap_or("").trim(),
-            self.b.item
-        );
+        let Some(message) = self.put.as_ref().map(super::contribute::ours::Put::message) else {
+            return Ok(None);
+        };
         for attempt in 1..=TRIES {
             match self.attempt(remote, &message, attempt).await? {
                 Try::Joined(m) => return Ok(Some(m)),
@@ -331,8 +244,11 @@ impl Run<'_> {
         if !self.phase("merge") {
             return Ok(Try::Stopped);
         }
-        let Some(m) = self.merge(remote, message).await? else {
-            return Ok(Try::Stopped);
+        let m = match self.merge(remote, message).await? {
+            Ok(m) => m,
+            // Main holds the very merge that was about to be pushed when Theseus stopped, or lost GitHub's answer.
+            Err(Some(t)) => return Ok(Try::Joined(self.joined_as(&t))),
+            Err(None) => return Ok(Try::Stopped),
         };
         let close = |r: &Self| {
             let _ = tree::close(&r.place, &m.t);
@@ -353,6 +269,12 @@ impl Run<'_> {
         if let Some(f) = &self.seams.before_push {
             f(attempt);
         }
+        if !self.still_agreed().await {
+            close(self);
+            return Ok(Try::Stopped);
+        }
+        let tried = tried(&m, &signed, (&run, &reran, &known), attempt);
+        self.tried(&tried)?;
         let (p, t, r, base, s) = (
             self.place.clone(),
             m.t.clone(),
@@ -363,43 +285,7 @@ impl Run<'_> {
         let pushed = blocking(move || git::push_main(&p, &t, &r, &base, &s)).await;
         close(self);
         match pushed {
-            Ok(git::Pushed::Done) => {
-                let mut numbers = json!({"tries": attempt, "gate_secs": run.secs, "base": m.base,
-                                         "unsigned": m.merge, "reran": reran, "stats": m.stats});
-                if !known.is_empty() {
-                    numbers["base_red"] = json!(known);
-                }
-                // Whether the merge's gate ran the whole suite: what lets a later night close a base red this
-                // join did not record (issue 96, `backlog::base_red::cleared`).
-                numbers["suite"] = json!(if crate::rsi::tree::suite_whole(&run.log) {
-                    "full"
-                } else {
-                    "partial"
-                });
-                if m.uncounted != m.merge {
-                    numbers["uncounted"] = json!(m.uncounted);
-                }
-                if let Some(lines) = &m.lines {
-                    numbers["lines"] = json!(lines);
-                }
-                if let Some(skip) = m.skip {
-                    numbers["stats_skip"] = json!(skip.key());
-                }
-                self.core.rec(None).record(&SelfJoined {
-                    item: self.b.item.clone(),
-                    branch: self.b.branch.clone(),
-                    head: self.b.head.clone(),
-                    merge: signed.clone(),
-                    gate: format!("{}{}", gate_said(&run, &reran), known_said(&known)),
-                    cost_usd: self.b.cost_usd,
-                    why: self.b.why.clone(),
-                    numbers,
-                });
-                self.pass
-                    .joined
-                    .push((self.b.branch.clone(), signed.clone()));
-                Ok(Try::Joined(signed))
-            }
+            Ok(git::Pushed::Done) => Ok(Try::Joined(self.joined_as(&tried))),
             Ok(git::Pushed::Moved(now)) => {
                 tracing::info!(branch = %self.b.branch, main = %now, attempt, "self-join: main moved; the dry run again");
                 // Said as it happens (issue 36, round 2): a join that main keeps moving under is
@@ -414,6 +300,11 @@ impl Run<'_> {
                 }
                 Ok(Try::Moved)
             }
+            // Whether main took it is not known: no refusal. The next pass finds it there, or merges anew.
+            Ok(git::Pushed::Unknown(why)) => {
+                self.stop("push", &why, Value::Null);
+                Ok(Try::Stopped)
+            }
             Err(e) => {
                 self.hold("push", &format!("{e:#}"), Value::Null);
                 Ok(Try::Stopped)
@@ -421,25 +312,58 @@ impl Run<'_> {
         }
     }
 
+    /// Whether main holds the builder's own head already, which only a hand puts there: closed as joined by hand when his
+    /// retry asked (`joined_by_hand`), else held for him.
+    pub(super) async fn on_main(&mut self, remote: &str) -> Result<bool> {
+        let (p, r, h) = (self.place.clone(), remote.to_string(), self.b.head.clone());
+        let held = blocking(move || {
+            git::fetch(&p, &r)?;
+            git::holds(&p, &git::main_of(&p, &r)?, &h)
+        });
+        if !held.await? {
+            return Ok(false);
+        }
+        match self.reopened {
+            true => self.joined_by_hand()?,
+            false => {
+                let why = "its head is on main already: there is nothing to join";
+                self.hold("merge", why, Value::Null);
+            }
+        }
+        Ok(true)
+    }
+
     /// The dry run on the remote's main, then the merge in its tree with the count folded in
-    /// (`stats`, issue 45); none (held) when the head is on main already or conflicts.
-    async fn merge(&mut self, remote: &str, message: &str) -> Result<Option<Merged>> {
+    /// (`stats`, issue 45). An error is no merge to gate: the one that was made before and is on main, or none (held)
+    /// when somebody else brought the change in, or it conflicts.
+    async fn merge(
+        &mut self,
+        remote: &str,
+        message: &str,
+    ) -> Result<std::result::Result<Merged, Option<Tried>>> {
+        let Some(put) = self.put.clone() else {
+            return Ok(Err(None));
+        };
         let (p, r, h, b, m, limit, after_fold) = (
             self.place.clone(),
             remote.to_string(),
-            self.b.head.clone(),
+            put.s.commit.clone(),
             self.b.branch.clone(),
             message.to_string(),
             self.seams.stats_limit,
             self.seams.after_fold.clone(),
         );
+        let before = put.c.merge.clone();
         let cuts = self.core.tools.scrubber.cuts();
         let merged = blocking(move || {
             git::fetch(&p, &r)?;
             let base = git::main_of(&p, &r)?;
-            let on_main = p.git(&p.repo, &["merge-base", "--is-ancestor", &h, &base])?;
-            if on_main.status.success() {
-                return Ok(Err(Refused::OnMain));
+            if git::holds(&p, &base, &h)? {
+                let ours = match before {
+                    Some(t) if git::holds(&p, &base, &t.commit)? => Some(t),
+                    _ => None,
+                };
+                return Ok(Err(Refused::OnMain(ours)));
             }
             if let Err(why) = git::dry_run(&p, &base, &h)? {
                 return Ok(Err(Refused::Conflict(why)));
@@ -467,25 +391,21 @@ impl Run<'_> {
         })
         .await?;
         match merged {
-            Ok(m) => Ok(Some(m)),
-            // The owner's retry found the head on main: he joined it by hand, so it is done.
-            Err(Refused::OnMain) if self.reopened => {
+            Ok(m) => Ok(Ok(m)),
+            Err(Refused::OnMain(Some(t))) => Ok(Err(Some(t))),
+            // He said yes to it, and merged it himself: it is done, and nothing is claimed of a gate.
+            Err(Refused::OnMain(None)) => {
                 self.joined_by_hand()?;
-                Ok(None)
-            }
-            Err(Refused::OnMain) => {
-                let why = "its head is on main already: there is nothing to join";
-                self.hold("merge", why, Value::Null);
-                Ok(None)
+                Ok(Err(None))
             }
             Err(Refused::Conflict(why)) => {
                 self.conflicted(remote, &why).await?;
-                Ok(None)
+                Ok(Err(None))
             }
         }
     }
 
-    /// The owner's retry found the head on main, which he put there by hand: the item is done,
+    /// Main holds the change, which he put there by hand: the item is done,
     /// as a join would have left it, and its cause is not forbidden. Only an item still in
     /// progress is closed; one the owner dropped meanwhile stays as he left it. The stop's row
     /// says `by_hand`, which the queues and the pass read as joined, and is no hold.
@@ -773,6 +693,40 @@ impl Run<'_> {
     }
 }
 
+/// The merge `signed` as its row will say it, once main holds it.
+fn tried(
+    m: &Merged,
+    signed: &str,
+    (run, reran, known): (&GateRun, &[String], &[String]),
+    attempt: u32,
+) -> Tried {
+    let mut numbers = json!({"tries": attempt, "gate_secs": run.secs, "base": m.base,
+                             "unsigned": m.merge, "reran": reran, "stats": m.stats});
+    if !known.is_empty() {
+        numbers["base_red"] = json!(known);
+    }
+    // Whether the merge's gate ran the whole suite: what lets a later night close a base red this
+    // join did not record (issue 96, `backlog::base_red::cleared`).
+    numbers["suite"] = json!(match tree::suite_whole(&run.log) {
+        true => "full",
+        false => "partial",
+    });
+    if m.uncounted != m.merge {
+        numbers["uncounted"] = json!(m.uncounted);
+    }
+    if let Some(lines) = &m.lines {
+        numbers["lines"] = json!(lines);
+    }
+    if let Some(skip) = m.skip {
+        numbers["stats_skip"] = json!(skip.key());
+    }
+    Tried {
+        commit: signed.to_string(),
+        gate: format!("{}{}", gate_said(run, reran), known_said(known)),
+        numbers,
+    }
+}
+
 /// The most failed tests a hold names; the count says the rest.
 const NAMED_FAILURES: usize = 5;
 
@@ -912,8 +866,8 @@ const MAX_CONFLICTS: usize = 3;
 
 /// Why the merge did not go ahead.
 enum Refused {
-    /// The head is on main already: there is nothing to join.
-    OnMain,
+    /// Main holds the change: by the merge the loop itself was about to push, or by another's.
+    OnMain(Option<Tried>),
     /// The head conflicts with main: the item is built again.
     Conflict(String),
 }

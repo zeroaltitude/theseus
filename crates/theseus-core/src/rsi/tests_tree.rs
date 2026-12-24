@@ -69,7 +69,7 @@ pub(crate) fn fixture() -> Fixture {
     fixture_with(GATE)
 }
 
-pub(super) fn fixture_with(gate: &str) -> Fixture {
+pub(crate) fn fixture_with(gate: &str) -> Fixture {
     fixture_full(gate, None)
 }
 
@@ -294,7 +294,7 @@ fn a_push_goes_to_self_only_and_main_is_refused() {
     ] {
         assert!(
             matches!(
-                tree::push(&f.place, &t, "origin", bad, &scrub),
+                tree::cleared(&f.place, &t, bad, &scrub),
                 Err(Refused::NotSelf(_))
             ),
             "{bad}"
@@ -304,22 +304,17 @@ fn a_push_goes_to_self_only_and_main_is_refused() {
         git(&f.upstream, &["rev-parse", "refs/heads/main"]),
         main_before
     );
-    let spec = tree::push(&f.place, &t, "origin", &t.branch, &scrub).unwrap();
-    assert_eq!(spec, format!("refs/heads/{0}:refs/heads/{0}", t.branch));
-    assert_eq!(
-        git(
-            &f.upstream,
-            &["rev-parse", &format!("refs/heads/{}", t.branch)]
-        ),
-        head
-    );
+    let name = tree::cleared(&f.place, &t, &t.branch, &scrub).unwrap();
+    assert_eq!(name, format!("refs/heads/{}", t.branch));
+    assert_eq!(git(&f.place.repo, &["rev-parse", &name]), head);
     assert_eq!(
         git(&f.upstream, &["rev-parse", "refs/heads/main"]),
         main_before
     );
     assert_eq!(
         git(&f.upstream, &["for-each-ref", "--format=%(refname)"]),
-        format!("refs/heads/main\nrefs/heads/{}", t.branch)
+        "refs/heads/main",
+        "a look sends nothing"
     );
 }
 
@@ -360,7 +355,7 @@ fn a_vault_value_in_the_tree_stops_the_push() {
         let t = tree::open(&f.place, slug, NOW).unwrap();
         std::fs::write(t.dir.join("cfg.txt"), file).unwrap();
         tree::commit(&f.place, &t, &msg, "body").unwrap().unwrap();
-        let r = tree::push(&f.place, &t, "origin", &t.branch, &scrub);
+        let r = tree::cleared(&f.place, &t, &t.branch, &scrub);
         assert!(matches!(r, Err(Refused::Scrub { .. })), "{slug}: {r:?}");
         let up = git(&f.upstream, &["for-each-ref", "--format=%(refname)"]);
         assert_eq!(up, "refs/heads/main", "{slug}");
@@ -380,7 +375,7 @@ fn a_token_the_scrubber_was_never_given_is_not_guessed() {
     tree::commit(&f.place, &t, "self: add (x)", "body")
         .unwrap()
         .unwrap();
-    assert!(tree::push(&f.place, &t, "origin", &t.branch, &scrub).is_ok());
+    assert!(tree::cleared(&f.place, &t, &t.branch, &scrub).is_ok());
 }
 
 /// Main's own scrub check, when main has one, stops a push too.
@@ -401,7 +396,7 @@ fn mains_scrub_script_stops_the_push() {
     std::fs::write(t.dir.join("crew.txt"), "Captain Invented\n").unwrap();
     tree::commit(&f.place, &t, "self: crew (a-name)", "body").unwrap();
     let none = |_: &str| 0;
-    let r = tree::push(&f.place, &t, "origin", &t.branch, &none);
+    let r = tree::cleared(&f.place, &t, &t.branch, &none);
     assert!(
         matches!(&r, Err(Refused::Scrub { by, .. }) if by.contains("scrub.sh")),
         "{r:?}"
@@ -445,7 +440,7 @@ fn a_push_that_touches_the_exams_is_refused() {
     tree::commit(&f.place, &t, "self: loosen (x)", "body")
         .unwrap()
         .unwrap();
-    let r = tree::push(&f.place, &t, "origin", &t.branch, &scrub);
+    let r = tree::cleared(&f.place, &t, &t.branch, &scrub);
     assert!(matches!(r, Err(Refused::Exams(_))), "{r:?}");
     let up = git(&f.upstream, &["for-each-ref", "--format=%(refname)"]);
     assert_eq!(up, "refs/heads/main");

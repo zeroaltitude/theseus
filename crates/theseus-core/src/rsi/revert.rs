@@ -13,11 +13,14 @@
 //! self-join's and leaves it alone; among the self-joins in the window the
 //! first red commit is found by bisecting main's gate through `rsi::tree`.
 //!
-//! **The revert** ([`doing`]), under the self-join's lock: `git revert -m 1`
-//! in a tree, main's gate through the door, a signed commit, the push, the
-//! install by the self-join's path; then `self.reverted` and the owner's
-//! notice in one frame. A revert that cannot reach main (a conflict, a red or
-//! keel gate, no key) is the owner's card.
+//! **The revert** ([`doing`]), under the self-join's lock, by the road every
+//! change of the loop goes (issue 172): `git revert -m 1` as one commit, its
+//! branch and its pull request, a merge of it, main's gate through the door,
+//! the signature, the push, the install by the self-join's path; then
+//! `self.reverted` and the owner's notice in one frame. A revert that cannot
+//! reach main (a conflict, a red or keel gate, no key) is the owner's card. One
+//! that was cut off, or that GitHub did not answer, is in the book and goes on
+//! at a later pass ([`Core::undo_left`]).
 //!
 //! **The veto** ([`Core::self_revert`], `theseus self revert <merge>`, the
 //! cockpit's Revert button; also `flow:<name>` and `ext:<name>` for a minted
@@ -40,6 +43,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
 use theseus_protocol::rsi::{SelfRevertParams, SelfRevertResult};
 
 use self::attribute::{Blame, Joined, MainsGate, Prober};
@@ -54,11 +58,12 @@ use crate::rpc::{Act, Core};
 pub use doing::Done;
 
 /// Why a revert runs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Cause {
     /// A signal turned red after the join.
     Auto {
-        signal: &'static str,
+        signal: String,
         detail: String,
         /// The commits tested to find the join (0: attributed by time).
         tested: u32,
@@ -207,7 +212,7 @@ impl Core {
         pass.gate = g.name().into();
         let hours = self.cfg.self_improve.revert_window_hours;
         // Only a join that reached the root's main is watched and undone there (issue 160).
-        if g != Gate::Allowed || hours == 0 || !self.cfg.contribute.joins_the_root() {
+        if g != Gate::Allowed || !self.cfg.contribute.joins_the_root() {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
@@ -222,13 +227,16 @@ impl Core {
             .joined
             .iter()
             .filter(|j| {
-                now.saturating_sub(j.at_ms) <= hours * 3_600_000
+                hours > 0
+                    && now.saturating_sub(j.at_ms) <= hours * 3_600_000
                     && !seen.undone.iter().any(|(m, _)| *m == j.merge)
                     && !seen.held.contains(&j.merge)
             })
             .cloned()
             .collect();
         pass.watched = watched.len();
+        self.undo_left(seams, &seen, &watched, known, &mut pass)
+            .await?;
         let Some(since) = watched.iter().map(|j| j.at_ms).min() else {
             return Ok(pass);
         };
@@ -259,11 +267,11 @@ impl Core {
                         break;
                     }
                     let cause = Cause::Auto {
-                        signal: red.signal,
+                        signal: red.signal.to_string(),
                         detail: red.detail.clone(),
                         tested,
                     };
-                    match self.revert_join(seams, &j, &cause).await {
+                    match self.revert_join(seams, &j, &cause, false).await {
                         // An error may come from anywhere in the revert: the red
                         // is not spent, and the retry cannot revert twice.
                         Err(e) => {
@@ -279,6 +287,10 @@ impl Core {
                             phase, card: true, ..
                         }) => {
                             known.settle(key);
+                            pass.stopped.push((j.merge, phase))
+                        }
+                        // GitHub's silence is no try of it: it goes on when GitHub answers.
+                        Ok(Done::Held { phase, .. }) if phase == doing::WAITS => {
                             pass.stopped.push((j.merge, phase))
                         }
                         Ok(Done::Held { phase, why, .. }) => {
@@ -298,6 +310,46 @@ impl Core {
             pass.left.push((red.signal.into(), why));
         }
         Ok(pass)
+    }
+
+    /// The reverts that were begun and have no end yet, taken up again: the owner's own, and one of the watch's that is
+    /// past its window (inside it, its red is still seen). Each is tried as often as a red is, GitHub's silence apart.
+    async fn undo_left(
+        self: &Arc<Self>,
+        seams: &Seams,
+        seen: &Seen,
+        watched: &[Joined],
+        known: &mut Known,
+        pass: &mut Pass,
+    ) -> Result<()> {
+        for (merge, cause) in self.contribute_undoing()? {
+            let auto = matches!(cause, Cause::Auto { .. });
+            let key = format!("undo:{merge}");
+            let over = seen.undone.iter().any(|(m, _)| *m == merge)
+                || seen.held.contains(&merge)
+                || (auto && watched.iter().any(|j| j.merge == merge));
+            let Some(j) = seen.joined.iter().find(|j| j.merge == merge) else {
+                continue;
+            };
+            if over || known.skips(&key) {
+                continue;
+            }
+            match self.revert_join(seams, j, &cause, false).await? {
+                Done::Reverted(_) => {
+                    known.settle(key);
+                    pass.reverted.push((merge, "taken up again".into()));
+                }
+                Done::Held { phase, card, why } => {
+                    pass.stopped.push((merge, phase.clone()));
+                    match (card, phase == doing::WAITS) {
+                        (true, _) => known.settle(key),
+                        (false, true) => {}
+                        (false, false) => unspent(pass, known, key, "undo", why),
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The owner's veto of a self-join: the module's doc.
@@ -388,13 +440,17 @@ impl Core {
             place: who.via(),
             dropped,
         };
-        match self.revert_join(seams, &j, &cause).await? {
+        match self.revert_join(seams, &j, &cause, true).await? {
             Done::Reverted(revert) => Ok(SelfRevertResult {
                 merge: j.merge,
                 revert,
                 item: Some(j.item),
                 changed: true,
             }),
+            Done::Held { phase, why, .. } if phase == doing::WAITS => Err(anyhow!(
+                "the revert of {} waits: {why}. It goes on by itself; until then the change is on main",
+                super::join::short(&j.merge)
+            )),
             Done::Held { phase, why, .. } => Err(anyhow!(
                 "the revert of {} stopped at the {phase}: {why}. The owner's card says the same; \
                  the change is still on main",

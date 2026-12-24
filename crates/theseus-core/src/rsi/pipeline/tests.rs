@@ -582,7 +582,7 @@ async fn one_join_pass_at_a_time() {
     assert_eq!(j.rows("self.review.verdict").len(), 1);
     assert_eq!(j.rows("self.joined").len(), 1);
     let stops: Vec<_> = (j.rows("self.join.stopped").into_iter())
-        .filter(|d| d["phase"] != crate::rsi::join::publish::PHASE)
+        .filter(|d| d["phase"] != crate::rsi::join::contribute::PHASE)
         .collect();
     assert!(stops.is_empty(), "no second join tried: {stops:?}");
     assert_eq!(a.joined.len() + b.joined.len(), 1, "{a:?} {b:?}");

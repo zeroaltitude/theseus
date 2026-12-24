@@ -87,6 +87,8 @@ pub struct Pull {
     pub open: bool,
     /// The commit its branch holds.
     pub head: String,
+    /// The branch it is to come into.
+    pub base: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
 }
@@ -254,6 +256,24 @@ impl GitHub {
         pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
     }
 
+    /// Give a pull request its whole text, and open or close it (`open`; none leaves that as it is): one request, which
+    /// asked twice leaves what it left the first time.
+    pub async fn set_pull(
+        &self,
+        root: &str,
+        number: u64,
+        text: &str,
+        open: Option<bool>,
+    ) -> Result<Pull, Failed> {
+        let mut body = json!({"body": text});
+        if let Some(open) = open {
+            body["state"] = json!(if open { "open" } else { "closed" });
+        }
+        let path = format!("/repos/{root}/pulls/{number}");
+        let (_, v) = self.call(Method::PATCH, &path, Some(body)).await?;
+        pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
+    }
+
     /// Open an issue on `root`: its number and address.
     pub async fn open_issue(
         &self,
@@ -300,6 +320,7 @@ fn pull_of(v: &Value) -> Option<Pull> {
         url: v["html_url"].as_str()?.to_string(),
         open: v["state"] == "open",
         head: v["head"]["sha"].as_str().unwrap_or("").to_string(),
+        base: v["base"]["ref"].as_str().unwrap_or("").to_string(),
         merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
     })
 }
