@@ -416,8 +416,48 @@ pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> 
     if now != base {
         return Ok(Pushed::Moved(now));
     }
+    let said = String::from_utf8_lossy(&o.stderr);
     bail!(
-        "git refused the push of main: {}",
-        String::from_utf8_lossy(&o.stderr).trim()
+        "git refused the push of main: {}{}",
+        said.trim(),
+        not_yours(&said)
     )
+}
+
+/// What to do about a push that was refused because the repository is not this person's to push to (issue 160); nothing
+/// for any other refusal.
+fn not_yours(said: &str) -> &'static str {
+    let said = said.to_lowercase();
+    let why = [
+        "permission to",
+        "permission denied",
+        "error: 403",
+        "write access",
+    ];
+    match why.iter().any(|w| said.contains(w)) {
+        true => {
+            ". If this project is not yours, its fixes go by a fork: `theseus self setup` makes one, and each fix is then \
+             offered to the project as a pull request"
+        }
+        false => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_yours;
+
+    #[test]
+    fn a_push_to_somebody_elses_project_says_how_a_fix_goes_there() {
+        let said = "remote: Permission to ship/yard.git denied to sailor.\nfatal: unable to access: The requested URL \
+                    returned error: 403";
+        assert!(not_yours(said).contains("`theseus self setup`"));
+        for other in [
+            "! [rejected] main -> main (fetch first)",
+            "Could not resolve host",
+            "",
+        ] {
+            assert_eq!(not_yours(other), "", "{other}");
+        }
+    }
 }

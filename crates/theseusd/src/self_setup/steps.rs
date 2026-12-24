@@ -220,23 +220,11 @@ pub(super) fn service_reads(cfg: &Config, config: &Path) -> Reads {
     }
 }
 
-/// When the process at `cfg`'s socket started, in Unix ms, by the kernel's word: its own count of its uptime stands still
-/// while a machine sleeps.
+/// When the running daemon started last, in Unix ms, by the row each start writes, a start in the same process included.
+/// Its uptime would not do: that clock stands still while a machine sleeps.
 fn started_ms(cfg: &Config) -> Option<u64> {
-    let pid = at_the_socket(cfg)?;
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let up = std::fs::read_to_string("/proc/uptime").ok()?;
-    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    started_of(&stat, &up, wall.ok()?.as_millis() as u64)
-}
-
-/// [`started_ms`] of what `/proc/PID/stat` and `/proc/uptime` say at `now`.
-fn started_of(stat: &str, up: &str, now: u64) -> Option<u64> {
-    // The program's name, in brackets, may hold anything; the start is the twentieth word after it, in hundredths.
-    let after = stat.rsplit_once(')')?.1;
-    let start: u64 = after.split_whitespace().nth(19)?.parse().ok()?;
-    let up: f64 = up.split_whitespace().next()?.parse().ok()?;
-    Some(now.saturating_sub(((up * 1000.0) as u64).saturating_sub(start * 10)))
+    let rows = theseus(cfg, &["ledger", "--kind", "server.started", "-n", "1"])?;
+    rows["rows"][0]["at_unix_ms"].as_u64()
 }
 
 /// How the kill switch stands, as the running daemon says it.
@@ -1006,21 +994,6 @@ pub(super) fn unsent(clone: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Settings count from the next start, and a machine that slept meanwhile does not make a start later than it was.
-    #[test]
-    fn a_process_started_when_the_kernel_says() {
-        let stat = format!("77 (a (odd) name) S {} 360000 1 2", "0 ".repeat(18).trim());
-        // Up for two hours, of which the machine slept one; the process started one hour in.
-        assert_eq!(
-            started_of(&stat, "7200.00 9.0", 10_000_000),
-            Some(10_000_000 - 3_600_000)
-        );
-        assert_eq!(started_of("no", "1.0 1.0", 5), None);
-        let me = std::fs::read_to_string("/proc/self/stat").unwrap();
-        let up = std::fs::read_to_string("/proc/uptime").unwrap();
-        assert!(started_of(&me, &up, u64::MAX / 2).unwrap() > u64::MAX / 2 - 86_400_000 * 30);
-    }
 
     #[test]
     fn a_header_with_the_persons_words_under_it_is_not_bare() {
