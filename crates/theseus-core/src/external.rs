@@ -1,7 +1,7 @@
 //! The `external` marker (DD5): a tool result whose text came from outside Theseus carries `external` on its node.
 //! The marker is all there is: it holds nothing and waits for no one. What reads it is the content pack (the
-//! source of a label), Jev's security state (the first outside text a session read), the index (recall keeps
-//! outside text out unless asked) and egress's "outside text". The `injection` label is the one place a read of
+//! source of a label), Jev's security state (the first outside text a session read), the index (recall marks
+//! outside text, and leaves it out where `[memory] include_external` is off) and egress's "outside text". The `injection` label is the one place a read of
 //! outside text can stop a later call, and it does that at the act bar, by the owner's design (R6, theseus-gyjyo.8).
 //!
 //! **It goes by the tool** (issue 174). [`PLACED`] says for every tool, each action a tool of its own, whose words its
@@ -18,8 +18,8 @@ use crate::node::{Body, Node};
 pub enum Source {
     /// Anyone's: a page, a search. Always marked.
     Outside,
-    /// Other people's may be in it: mail, a shared file, an issue, a log line. The tool sees who wrote each and marks
-    /// all but what is the owner's own.
+    /// Other people's may be in it: mail, a shared file, an issue, a log line. The tool decides for each result: by who
+    /// wrote it where it can tell, else by what was read.
     People,
     /// The owner's own machine, files, programs and accounts, and the receipt of what was done there. Not marked.
     Owner,

@@ -1363,7 +1363,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # rerank_wait_ms = 200                    # how long a recall in front of the model waits for Jev's rerank (rerank.v1 live), 1 to 600; past it, recall's own order stands
 # recall_floor = 0.0                      # the relevance floor: a candidate whose fused score is under this share (0 to 1) of the best its answering sources allow is not admitted, and a pack of none brings no Recall node; 0 admits all
 # recall_subject_bar = 0.0                # the share (0 to 1) of that best a candidate about another subject of the question's kind must reach (a host, path or crate the question did not name); 0: no bar
-# include_external = true                 # outside text (pages, fetched files, listed output) may be recalled, marked so; an injection-labelled item never is
+# include_external = true                 # outside text (pages, mail, issues) may be recalled, marked so; an injection-labelled item never is
 # assembled_budget_tokens = 4000          # the recall section a task's first compile carries (live)
 # The nightly dream ([ontology] dream_guidance) writes a category's first
 # guidance. The nightly synthesis writer these keys once served is retired
@@ -2111,7 +2111,8 @@ warn_days = 30                          # warn when the token expires within thi
 # The typed review acts (issue 92): reply to a review thread, resolve or unresolve it, comment on a
 # pull request, delete your own comment. The daemon calls GitHub with the token above; no job sees it.
 # Only in the repositories named here (default none: no act is offered); each call waits for your
-# press, whose second button allows one repository and one pull-request author for 8 hours.
+# press, whose second button allows one repository and one pull-request author for 8 hours. With them
+# comes github.read: one issue or pull request of any repository the token sees, asking nothing.
 # [github.acts]
 # repos = ["example/repo"]              # owner/name; Theseus can propose adding one: it takes your own press of Approve, no code
 # endpoint = "http://127.0.0.1:7498"    # tests and scratch daemons only: a stand-in for GitHub on this machine

@@ -2,7 +2,7 @@
 
 A tool result whose words came from outside Theseus carries a mark (`external` on its node). The mark holds nothing. The
 looks and the settings tools read it (`[content_based_security] outside`: the owner is told, or asked), Jev's security
-state names the first marked result, recall leaves marked text out unless asked, and a change in the owner's own words
+state names the first marked result, recall shows it as marked (`[memory] include_external = false` leaves it out), and a change in the owner's own words
 keeps its card once marked text was read.
 
 **What decides is the tool, never a word.** `theseus-core/src/external.rs` holds one table, `PLACED`: a line for every
@@ -11,7 +11,7 @@ tool or family of tools, and one of four answers to "whose words are these?"
 | Source | Marked | For example |
 |---|---|---|
 | `Outside`: anyone's | always (`external::settled`) | `http.fetch`, `http.request`, `web.search` |
-| `People`: other people's may be in it | the tool looks at who wrote each and marks all but the owner's own | `gmail.read`, `drive.read`, `calendar.events`, `github.*`, `aws.logs.*`, `rex.read`, `file.read`, an MCP server's tools |
+| `People`: other people's may be in it | the tool decides for each result: by who wrote it where it can tell (mail, a file, an event), else by what was read (an issue, a log line, a queue's message) | `gmail.read`, `drive.read`, `calendar.events`, `github.*`, `aws.logs.*`, `rex.read`, `file.read`, an MCP server's tools |
 | `Owner`: his machine, files, programs and accounts, and the receipt of what was done there | no | `fs.*`, `proc.run`, `term.*`, `aws.*`, `gmail.send`, `drive.write` |
 | `Theseus`: its own words and records | no, but a record that shows marked text carries the mark on | `context.history`, `look.*`, `task.*` |
 

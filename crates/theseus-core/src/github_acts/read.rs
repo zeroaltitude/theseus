@@ -28,7 +28,9 @@ impl Read {
     /// The call's input, checked, with nothing of a secret's value in it: its repository and number go to GitHub, and
     /// into the plan and the mark.
     fn input(&self, input: &Value) -> Result<Input, String> {
-        let i: Input = theseus_tools::parse(input)?;
+        let i: Input = theseus_tools::parse(input).map_err(|_| {
+            "invalid input: give `repo`, as owner/name, and `number`, a whole number, and nothing else"
+        })?;
         let at = format!("{} {}", i.repo, i.number);
         if self.0.clean(&at) != at {
             return Err(
