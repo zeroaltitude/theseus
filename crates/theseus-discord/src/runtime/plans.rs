@@ -593,16 +593,8 @@ impl Shared {
                 budget_usd: None,
             },
             "task do" => {
-                let budget = get("budget").map(|b| b.trim_start_matches('$').parse::<f64>());
-                let (text, buttons) = match budget {
-                    Some(Err(_)) => ("❌ The budget is a number of dollars: 2.50".into(), vec![]),
-                    b => {
-                        let b = b.and_then(Result::ok);
-                        self.plan_start_shown(&get("task").unwrap_or_default(), b)
-                            .await
-                            .unwrap_or_else(|e| (refused(&e), vec![]))
-                    }
-                };
+                let task = get("task").unwrap_or_default();
+                let (text, buttons) = self.plan_start_asked(&task, get("budget")).await;
                 self.plan_say(i, text, buttons, false).await;
                 return true;
             }
@@ -626,6 +618,21 @@ impl Shared {
         let (text, undo) = self.plan_do(PlanActParams::of(act), who, discord).await;
         self.plan_say(i, text, undo, false).await;
         true
+    }
+
+    /// `/project task do`, answered: the card, or why there is none.
+    async fn plan_start_asked(
+        &self,
+        name: &str,
+        budget: Option<String>,
+    ) -> (String, Vec<Component>) {
+        let usd = budget.map(|b| b.trim_start_matches('$').parse::<f64>());
+        match usd.transpose() {
+            Err(_) => ("❌ The budget is a number of dollars: 2.50".into(), vec![]),
+            Ok(usd) => {
+                (self.plan_start_shown(name, usd).await).unwrap_or_else(|e| (refused(&e), vec![]))
+            }
+        }
     }
 
     /// What "Have Theseus do it" would come to for the task `name`: nothing starts by asking.
