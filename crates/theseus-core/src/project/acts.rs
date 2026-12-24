@@ -1909,7 +1909,7 @@ impl Desk<'_> {
             Some((_, turn)) => turn.as_str(),
             None => self.w.key.as_str(),
         };
-        let base = format!("und_{}", tail(key));
+        let base = undo_of(key);
         let (mut id, mut n, mut dropped) = (base.clone(), 1, 0);
         while let Some(had) = undoing(self.w.store, &id)? {
             if !had.done {
@@ -1995,6 +1995,11 @@ fn undone(head: &str, groups: impl IntoIterator<Item = (&'static str, Vec<String
         }
     }
     said
+}
+
+/// The undo of what `turn` changed, by its id.
+pub(super) fn undo_of(turn: &str) -> String {
+    format!("und_{}", tail(turn))
 }
 
 fn tail(key: &str) -> &str {

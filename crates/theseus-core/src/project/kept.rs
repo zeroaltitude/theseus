@@ -367,6 +367,25 @@ pub(super) fn undoing(store: &Store, id: &str) -> Result<Option<Undoing>> {
     store.get_meta(&format!("{UNDO}{id}"))
 }
 
+/// What `turn` left behind that comes by itself (issue 167): a task it gave Theseus, or one of his with a date, which reminds
+/// him. In the words of a promise that is kept.
+pub fn comes(store: &Store, turn: &str, now_ms: u64) -> Result<Option<String>> {
+    let id = super::acts::undo_of(turn);
+    for e in undoing(store, &id)?.map(|u| u.entries).unwrap_or_default() {
+        let t = crate::task_graph::get(store, &e.id)?.filter(|t| !t.state.is_closed());
+        let Some(t) = t else { continue };
+        let said = match ToDo::of(&t.owner) {
+            ToDo::Theseus => format!("“{}” is Theseus's to do", t.title),
+            ToDo::His if t.due_at_ms.is_some_and(|d| d > now_ms) => {
+                format!("“{}” has a reminder", t.title)
+            }
+            _ => continue,
+        };
+        return Ok(Some(said));
+    }
+    Ok(None)
+}
+
 /// An undo's id as it is written, and with how many acts it was told where more may have come: `und_…:3`.
 pub(super) fn undo_name(name: &str) -> (&str, Option<u32>) {
     let n = name.trim();

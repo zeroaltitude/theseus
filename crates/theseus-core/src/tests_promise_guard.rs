@@ -244,6 +244,14 @@ fn held(mode: &str) -> Scripted {
                        "arrangement": {"pieces": [{"quote": "PLEASE DO task", "role": "objective"}]}}),
             )],
         ),
+        "planned" => Scripted::tools(
+            "Writing item 2 down.",
+            &[(
+                "w_plan",
+                "task_create",
+                json!({"title": "Write item 2 of the tide card", "owner": "theseus"}),
+            )],
+        ),
         "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
         "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
         "again" => Scripted::text("I'll continue with item 3 next."),
@@ -547,6 +555,21 @@ async fn a_promise_backed_by_a_task_is_kept() {
         "{kept}"
     );
     assert_eq!(rows(&r.core, "promise.kept").len(), 1);
+    assert!(r.wakes(&sid).is_empty(), "no wake: the task keeps it");
+}
+
+/// (b) The same for a task it writes down as Theseus's to do (issue 167): the engine carries it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_backed_by_a_task_of_the_plan_is_kept() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, _) = r.turn(&sid, "planned", "PLEASE DO planned").await;
+    let p = res.promised.expect("the line");
+    assert_eq!(p.outcome, PromiseOutcome::Kept);
+    assert_eq!(
+        p.kept.as_deref(),
+        Some("“Write item 2 of the tide card” is Theseus's to do")
+    );
     assert!(r.wakes(&sid).is_empty(), "no wake: the task keeps it");
 }
 
