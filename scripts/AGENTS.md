@@ -194,7 +194,7 @@ including in a commit message, because it is stale by the next departure.
   (`gh issue list --json …`) as episodes of source `beads` and `github-issues`. It runs nothing and reaches no network:
   the caller hands it the JSON, so it can create, change or close nothing. `--include-retired` is off by default.
 - `setup.sh`: from a checkout to a running daemon: preflight, build, install, config, `theseusd check`, then `user-service.sh
-  install`. `setup-plan.sh` is its `--plan` and what `--apply` gets. The how-to is `docs/setup.md`; see "setup.sh" below.
+  install`. `setup-plan.sh` is its `--plan` and what `--apply` gets; `exec-flag.sh` reads the installed unit's command. The how-to is `docs/setup.md`; see "setup.sh" below.
 
 `gate.sh` is a shared file: it changes only at a join, one change at a time.
 

@@ -757,7 +757,7 @@ else
   if [ -n "$refs" ] && [ -z "$TOKEN" ]; then
     info "the config names op:// references, which a token would resolve: ${refs% }"
     stop_here 3 "Stopped before the check and the service: name the 1Password service account's token file," \
-      "  $SELF --op-token-file FILE" \
+      "  scripts/setup.sh$GIVEN --op-token-file FILE" \
       "(a file only you can read, mode 0600; docs/user-service.md shows how to make one)."
   fi
   # A variable is the service's own (env:NAME): where this shell has it not, only the service's start can tell.

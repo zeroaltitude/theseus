@@ -189,7 +189,7 @@ detect_unit() {
   esac
 }
 
-. "$(dirname "${BASH_SOURCE[0]}")/exec-flag.sh"
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/exec-flag.sh"
 
 # The socket, the token file, and the config: what the options and variables say, else what the unit names.
 # UNIT_CONFIG is set only for `check` (install checks the config the unit would get), when the shell has no THESEUS_CONFIG and the installed unit names one (theseus-a7gx).

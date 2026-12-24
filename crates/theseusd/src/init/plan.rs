@@ -12,11 +12,16 @@ use super::service::{self, Unit};
 use super::{mine, Ask, InitArgs, Place, MODEL_SECRET};
 use crate::self_setup::{self, blocked, plan_of, Named, Seen};
 
+/// A path or a word as a shell takes it back.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
 /// The command as it was given, but for what looks and what does: `theseus init`, or that and `--dir DIR`.
 fn command(args: &InitArgs, program: &str) -> String {
     let dir = args.dir.as_ref().map(|d| d.display().to_string());
     match dir {
-        Some(d) => format!("{program} init --dir '{}'", d.replace('\'', "'\\''")),
+        Some(d) => format!("{program} init --dir {}", quoted(&d)),
         None => format!("{program} init"),
     }
 }
@@ -38,7 +43,11 @@ pub(super) fn cli(cfg: &Config) -> String {
     let at = cfg.socket_path();
     match at == theseus_core::config::expand_home("~/.theseus/theseus.sock") {
         true => program(),
-        false => format!("{} --socket '{}'", program(), at.display()),
+        false => format!(
+            "{} --socket {}",
+            program(),
+            quoted(&at.display().to_string())
+        ),
     }
 }
 
@@ -264,7 +273,7 @@ pub(super) fn service_steps(
             format!("{} names keys in 1Password, and the service needs the file with its token", at.config.display()),
             "Theseus reads its keys from 1Password with a service account's token, in a file only you can read: docs/user-service.md, \
              \"A token file\", shows how to make one. Start Theseus once with that file's name in the place of FILE, from its checkout.",
-            &format!("scripts/setup.sh --config '{}' --op-token-file FILE", at.config.display()),
+            &format!("scripts/setup.sh --config {} --op-token-file FILE", quoted(&at.named())),
             &format!("`{look}` has this step as done"),
         ))];
     }
