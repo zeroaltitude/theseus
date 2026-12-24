@@ -8,6 +8,7 @@ use clap::Args;
 use serde_json::Value;
 use theseus_client::render;
 use theseus_client::Conn;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{
     method, ExecutionListParams, ExecutionListResult, SessionListParams, SessionListResult,
 };
@@ -33,6 +34,19 @@ pub struct PageArgs {
     /// Each session's execution instead: its state, turns, outstanding actions and budget.
     #[arg(long)]
     pub state: bool,
+    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `wont-do`, `agents`, `quiet`,
+    /// several with commas. `--all` lists every one, whichever it is in.
+    #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = drawer, conflicts_with_all = ["all", "state"])]
+    pub show: Vec<Shelf>,
+}
+
+/// A drawer by its name.
+pub fn drawer(s: &str) -> Result<Shelf, String> {
+    let names = || {
+        let all = Shelf::ALL.into_iter().filter(|s| !s.is_now());
+        all.map(Shelf::typed).collect::<Vec<_>>().join(", ")
+    };
+    (Shelf::parse(s).filter(|s| !s.is_now())).ok_or_else(|| format!("the drawers are {}", names()))
 }
 
 impl PageArgs {
@@ -49,20 +63,36 @@ pub async fn sessions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()
     let v = if page.all {
         conn.request(method::SESSION_LIST, Value::Null).await?
     } else {
+        // As data it is every one unless a drawer is named: each row says where it is listed (`shelf`). What needs the owner
+        // is asked for whatever is shown, and the daemon puts it first.
+        let now = || Shelf::ALL.into_iter().filter(|s| s.is_now()).collect();
         let p = SessionListParams {
             n: Some(page.size()),
             before: page.before,
+            shelves: match page.show.is_empty() {
+                true => (!json).then(now),
+                false => Some([&[Shelf::NeedsYou], &page.show[..]].concat()),
+            },
             ..Default::default()
         };
         conn.request(method::SESSION_LIST, p).await?
+    };
+    let names: Vec<&str> = page.show.iter().map(|s| s.as_str()).collect();
+    let command = match names.is_empty() {
+        true => "sessions".to_string(),
+        false => format!("sessions --show {}", names.join(",")),
     };
     output(json, v, |l: SessionListResult| {
         for s in &l.sessions {
             println!("{}", render::session_row(s).text);
         }
+        if !page.all && page.show.is_empty() {
+            let more = "── what is now; the rest: theseus sessions --show agents,quiet,done  (--all lists every one)";
+            println!("{more}");
+        }
         print::lines(
             &mut std::io::stdout().lock(),
-            &render::sessions::page_footer("sessions", "sessions", l.older),
+            &render::sessions::page_footer("sessions", &command, l.older),
         )?;
         Ok(())
     })
@@ -101,4 +131,24 @@ async fn executions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()> 
         )?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_that_names_no_drawer_is_refused_with_the_names() {
+        assert_eq!(drawer("Agents"), Ok(Shelf::Agents));
+        for said in ["wont-do", "Won't do", "dropped"] {
+            assert_eq!(drawer(said), Ok(Shelf::Dropped));
+        }
+        for none in ["open", "needs_you", "attic"] {
+            let said = drawer(none).unwrap_err();
+            assert_eq!(
+                said,
+                "the drawers are done, failed, dismissed, wont-do, agents, quiet"
+            );
+        }
+    }
 }

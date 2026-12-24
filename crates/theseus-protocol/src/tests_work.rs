@@ -59,6 +59,7 @@ pub(crate) fn view(kind: WorkKind, state: WorkState, question: Option<Question>)
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }
@@ -273,6 +274,7 @@ fn execution(state: &str, wake: Option<WaitingOn>) -> ExecutionView {
         dismissed: false,
         retry_of: None,
         cleared_at_ms: None,
+        shelf: None,
         attention: Attention {
             level: Level::Working,
             label: String::new(),

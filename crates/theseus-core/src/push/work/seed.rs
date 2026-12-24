@@ -31,6 +31,7 @@ pub(in crate::push) fn seed(
         position: board.position,
         seeded_at: board.position,
         scrubber: core.tools.scrubber.clone(),
+        sessions: core.cfg.sessions.clone(),
         ..WorkBoard::default()
     };
     let mut d = Dirty::default();
@@ -341,6 +342,7 @@ impl WorkBoard {
         new.below = old.below;
         new.progress = old.progress.clone();
         new.attention = theseus_protocol::work::attention_of(&new);
+        new.shelf = self.shelf_of(&new, self.now_ms.max(new.at_ms));
         if super::settle::same_work(old, &new) {
             return;
         }

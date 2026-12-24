@@ -1444,10 +1444,13 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # empty_grace_minutes. Nothing is deleted: a retired session stays readable
 # and searchable, and theseus sessions reopen brings it back. The first prompt
 # with substance among a session's first retitle_within_turns becomes its
-# title, once, and the old one is kept beside it (0 turns that off).
+# title, once, and the old one is kept beside it (0 turns that off). A person's
+# conversation, or a project, in which nothing happened for quiet_after_days
+# leaves the lists for the drawer Quiet; nothing that waits for you ever does.
 # [sessions]
 # live_window_hours = 24.0                # a turn within this long reads live
 # empty_grace_minutes = 60.0              # a session never used reads retired this long after it opened
+# quiet_after_days = 3.0                  # then it is in the drawer Quiet, one press away
 # retitle_within_turns = 3                # 0: titles stay the first prompt's
 
 # ---------------------------------------------------------------- persona engagement

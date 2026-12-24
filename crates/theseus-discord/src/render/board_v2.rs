@@ -627,6 +627,7 @@ mod tests {
             data: None,
             panel: None,
             started: None,
+            shelf: None,
             card: None,
             cleared_at_ms: None,
         }

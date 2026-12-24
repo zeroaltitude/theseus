@@ -6,6 +6,7 @@ import type { SessionKind } from "./SessionKind";
 import type { SessionLink } from "./SessionLink";
 import type { SessionRetired } from "./SessionRetired";
 import type { SessionState } from "./SessionState";
+import type { Shelf } from "./Shelf";
 import type { Started } from "./Started";
 import type { Usage } from "./Usage";
 
@@ -72,7 +73,11 @@ started_on?: string,
 /**
  * Who started it, when the daemon knows (issue 156): the owner, Theseus itself, or an agent at the command line.
  */
-started?: Started, data?: DataMark, 
+started?: Started, 
+/**
+ * Where it is listed: now, or which drawer (issue 166). None: it is told inside something else, or the daemon is older.
+ */
+shelf?: Shelf, data?: DataMark, 
 /**
  * The content labels it carries (theseus-9ymz0), in the flags' order. Empty
  * when it carries none, and from a daemon before them.

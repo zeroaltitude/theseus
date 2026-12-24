@@ -2,7 +2,7 @@
 // grouped by its id and never by its title, a role's rounds are one row with the newest on top, and a group folds only
 // when the panel ended and nothing in it waits for the owner or works. Both sides are tested on
 // `crates/theseus-protocol/tests/fixtures/panel_groups.json`. Pure: test/panel.test.ts.
-import type { PanelPart, TaskCard, WorkView } from '@protocol'
+import type { PanelPart, Shelf, TaskCard, WorkView } from '@protocol'
 import { usd } from './figures.ts'
 
 export const MARK = '⧉'
@@ -95,6 +95,15 @@ export interface PanelGroup<T> {
 
 /** May it close to its heading alone? */
 export const folds = (g: { state: GroupState }): boolean => g.state === 'ended'
+/** Where a panel is listed, as one (issue 166): the protocol's `Group::shelf`, from where the daemon lists its tasks. */
+export function shelfOfPanel<T>(g: PanelGroup<T>, shelfOf: (t: T) => Shelf | undefined): Shelf | undefined {
+  const has = (s: Shelf) => tasksOf(g).some((t) => shelfOf(t) === s)
+  if (g.waits.length || has('needs_you')) return 'needs_you'
+  if (has('paused')) return 'paused'
+  if (has('agents')) return 'agents'
+  if (!folds(g)) return 'in_flight'
+  return (['failed', 'dismissed', 'dropped', 'done'] as const).find(has)
+}
 export const tasksOf = <T>(g: PanelGroup<T>): T[] => g.roles.flatMap((r) => [r.newest, ...r.earlier])
 
 /** `round 1 of 2 · Writer works`, `ended: every check passed in round 2`. */

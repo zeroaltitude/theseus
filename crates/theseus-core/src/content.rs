@@ -1605,6 +1605,11 @@ mod tests {
                 "the errors of its edits a turn ends over (issue 162)",
             ),
             (
+                "turn/open_steps_step.rs",
+                NOTE,
+                "the steps of its own a task would end with open (issue 164)",
+            ),
+            (
                 "turn/reask_step.rs",
                 NOTE,
                 "the re-ask guard (issue 73, Phase 3)",

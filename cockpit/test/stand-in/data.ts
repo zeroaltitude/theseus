@@ -1,12 +1,13 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { PanelPart, ProjectInfo, ProjectShowResult, SessionInfo, StartedBy, TaskCard, TaskInfo, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { PanelPart, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, TaskInfo, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import { shelved } from '../shelve.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[] }
+export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined> }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -68,9 +69,10 @@ export class World {
     })
   }
 
-  session(id: string, title: string, s: { cost: number; turns: number; ago: number; kind?: 'task' | 'conversation'; running?: boolean; model?: string }) {
+  session(id: string, title: string, s: { cost: number; turns: number; ago: number; kind?: 'task' | 'conversation'; running?: boolean; model?: string; agent?: string }) {
     this.sessions.push({
       session_id: id, kind: s.kind ?? 'conversation', label: null, created_at_unix_ms: this.now - s.ago - 3 * HOUR, turns: s.turns, usage: { input_tokens: 41_200 * s.turns, output_tokens: 1_900 * s.turns, cache_read_tokens: 380_000, cache_write_tokens: 52_000 },
+      ...(s.agent ? { started: { by: 'agent', name: s.agent, others: true } } : {}),
       execution_id: id.replace('ses_', 'exe_'), execution_state: s.running ? 'running' : 'waiting', last_active_ms: this.now - s.ago, cost_usd: s.cost, tool_calls: s.turns * 3, profile: 'deep', model: s.model ?? 'opus-5.6', title, pending_confirms: 0, limit_usd: 25, state: s.running ? 'live' : 'quiet',
     } as unknown as SessionInfo)
   }
@@ -99,7 +101,8 @@ export class World {
       projects.push(info)
       shows[p.id] = { project: info, records: [p, ...under], tasks: list.slice(0, 50), tasks_more: Math.max(0, list.length - 50) }
     }
-    return { projects, shows, records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, apart: this.apart }
+    const b = shelved({ records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, now: this.now })
+    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves: b.shelves }
   }
 }
 
@@ -111,6 +114,11 @@ export function made(now: number, more?: (w: World) => void): Made {
   w.session('ses_talk1', 'The tide table', { cost: 6.42, turns: 38, ago: 12 * MIN })
   w.session('ses_talk2', 'Which lens for the lamp room', { cost: 1.18, turns: 9, ago: 5 * HOUR, model: 'sonnet-5.6' })
   w.session('ses_talk3', 'Winter reading', { cost: 0.44, turns: 6, ago: 26 * HOUR, model: 'sonnet-5.6' })
+
+  // Two an agent opened from the command line, one of them at work, and one of his own from last month.
+  w.session('ses_agent1', 'Check the links on the harbour page', { cost: 0.21, turns: 2, ago: 6 * HOUR, agent: 'claude' })
+  w.session('ses_agent2', 'Sort the photographs of the pier', { cost: 0.34, turns: 1, ago: 3 * MIN, agent: 'claude', running: true })
+  w.session('ses_talk4', 'The name of the old lifeboat', { cost: 0.12, turns: 4, ago: 31 * DAY })
 
   // ---- a tide table anyone can read
   const tide = w.record('tide', 'A tide table anyone can read', { kind: 'project', review: 'ses_monday', state: 'in_progress', old: 34 * DAY, objective: 'One page a month for the harbour wall that a child and a pilot can both read, right to the minute, and that makes next month’s page by itself.', accept: ['The heights agree with the published ones to within five centimetres', 'It reads from two metres away', 'Next month’s page is on the wall before the month begins'] })

@@ -125,7 +125,7 @@ async fn read_session(
     call(
         conn,
         method::SESSION_WATCH,
-        json!({ "session_id": sid }),
+        json!({ "session_id": sid, "open": true }),
         early,
     )
     .await?;

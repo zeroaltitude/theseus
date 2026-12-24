@@ -30,7 +30,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const now = filed(s)
         return { session: s.session_id, project: to, said: `“${now.title}” ${now.project ? `now files its work under “${now.project.title}”.` : 'is in no project now.'}${was ? ` It was under “${attached(was)!.title}”.` : ''} Future work only. Tasks already started and weekly reviews stay as they are.` }
       }
-      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart }
+      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves }
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }

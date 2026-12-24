@@ -1580,6 +1580,7 @@ pub fn info(
         check: task_of.and_then(|t| t.check.clone()),
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
         depth: 0,

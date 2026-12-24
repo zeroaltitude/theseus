@@ -111,6 +111,11 @@ use crate::task_graph;
 
 /// The reserved principal of every self step's session.
 pub const PRINCIPAL: &str = "self";
+/// Whether the loop itself filed `t` (mined, or `theseus self file`), by where it says it came from and never by its
+/// principal alone: a fork the owner made of one of the loop's conversations carries that principal too.
+pub(crate) fn filed_by_loop(t: &TaskRecord) -> bool {
+    t.origin.principal == PRINCIPAL && t.origin.session.starts_with("self:")
+}
 /// The parent task's title.
 pub const PARENT_TITLE: &str = "Self-improvement backlog";
 

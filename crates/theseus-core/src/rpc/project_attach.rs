@@ -206,7 +206,8 @@ impl Core {
     }
 
     /// `project.attachments`: one conversation's project, or the private conversations with theirs, the one used last
-    /// first. A shared one is listed only while it is attached, so that it can be detached.
+    /// first. A shared one is listed only while it is attached, so that it can be detached, and so is one no person takes
+    /// part in (issue 165): it is found by its name.
     pub fn project_attachments(
         &self,
         p: &ProjectAttachmentsParams,
@@ -226,7 +227,16 @@ impl Core {
         });
         list.sort_by_key(|r| std::cmp::Reverse(r.last_active_ms.max(r.created_at_unix_ms)));
         let (mut conversations, mut more) = (Vec::new(), 0);
+        let agents = |r: &SessionRecord| {
+            let e = r.execution_id.as_deref();
+            let e = e.and_then(|id| self.kernel.execution(id).ok().flatten());
+            e.and_then(|e| crate::started::of(self, &e))
+                .is_some_and(|s| s.others)
+        };
         for r in &list {
+            if r.project.is_none() && agents(r) {
+                continue;
+            }
             if conversations.len() >= LISTED && r.project.is_none() {
                 more += 1;
                 continue;

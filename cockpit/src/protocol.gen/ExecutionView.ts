@@ -2,6 +2,7 @@
 import type { Attention } from "./Attention";
 import type { PendingConfirm } from "./PendingConfirm";
 import type { SessionKind } from "./SessionKind";
+import type { Shelf } from "./Shelf";
 import type { WaitingOn } from "./WaitingOn";
 
 /**
@@ -83,4 +84,9 @@ retry_of?: string,
  * out until he brings it back or it moves. Never set on a view that
  * needs you or works.
  */
-cleared_at_ms?: number, attention: Attention, };
+cleared_at_ms?: number, 
+/**
+ * Where it is listed: now, or which drawer (issue 166), as the work board says it when the view goes out. None: it does
+ * not hold it, and `session.list` says it.
+ */
+shelf?: Shelf, attention: Attention, };

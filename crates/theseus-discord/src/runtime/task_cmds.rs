@@ -81,6 +81,10 @@ pub(super) fn tasks_command() -> Command {
                 ("Needs you", "needs_you"),
                 ("Working", "working"),
                 ("Done, from the record", "done"),
+                ("Failed", "failed"),
+                ("Dismissed", "dismissed"),
+                ("Won't do", "dropped"),
+                ("Agents: what no person takes part in", "agents"),
                 ("All, with done from the record", "all"),
             ]),
     )
@@ -467,7 +471,7 @@ impl Place {
         };
         match what {
             What::Tasks(show) => {
-                let mut p = s.tasks.project(&self.session_id);
+                let mut p = s.tasks.project(&self.session_id).shown(show);
                 let exits = &self.shared.core.exits;
                 p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
                 p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
@@ -505,7 +509,7 @@ impl Place {
     /// read them (`done`, `all`).
     async fn history(&self, show: Show) -> Vec<crate::render::history::Row> {
         let mut rows = match show {
-            Show::Done | Show::All => super::tasks::finished(&self.shared, &self.target).await,
+            s if s.stored() => super::tasks::finished(&self.shared, &self.target, s).await,
             _ => Vec::new(),
         };
         let exits = &self.shared.core.exits;
@@ -623,13 +627,13 @@ impl Place {
             return true;
         }
         if let Some(show) = id.strip_prefix(snapshot::REFRESH) {
-            let mut pr = s.tasks.project(&self.session_id);
+            let show = snapshot::Show::parse(show).unwrap_or_default();
+            let mut pr = s.tasks.project(&self.session_id).shown(show);
             let exits = &self.shared.core.exits;
             pr.needs = crate::render::leaving::copy(exits, &pr.needs).unwrap_or_default();
             pr.working = crate::render::leaving::copy(exits, &pr.working).unwrap_or_default();
             pr.done = crate::render::leaving::copy(exits, &pr.done).unwrap_or_default();
             pr.panels = crate::render::leaving::copy(exits, &pr.panels).unwrap_or_default();
-            let show = Show::parse(show).unwrap_or_default();
             let history = self.history(show).await;
             let parts = Parts {
                 needs: &pr.needs,
