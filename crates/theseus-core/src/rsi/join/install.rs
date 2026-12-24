@@ -460,11 +460,16 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         &format!("Theseus changed itself: {}", s(j, "what")),
         &format!("Why: {}", s(j, "why")),
         &format!(
-            "It is {}, installed and running. It cost {}.",
+            "It is {}, installed and {}. It cost {}.",
             if review.is_some() {
                 "tested, reviewed"
             } else {
                 "tested (no review of it was found)"
+            },
+            // A line in use (issue 160) is this Theseus's own.
+            match j.get("done") {
+                Some(_) => "in use here",
+                None => "running",
             },
             crate::owner_note::money(build_usd + review_usd)
         ),

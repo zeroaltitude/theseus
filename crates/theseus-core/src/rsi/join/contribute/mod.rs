@@ -848,7 +848,10 @@ impl Run<'_> {
                 crate::owner_note::Kind::Fyi,
                 &format!("Not used here: {}", c.title),
                 &why,
-                &format!("Your Theseus is as it was. The log: {}", run.log.display()),
+                &crate::owner_note::detailed(
+                    "Your Theseus is as it was.",
+                    &[&format!("the log: {}", run.log.display())],
+                ),
             );
             return Ok(None);
         }

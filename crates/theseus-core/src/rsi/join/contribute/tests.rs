@@ -140,7 +140,11 @@ impl Port {
         built
     }
 
+    /// Every note so far, each in a person's words (issue 163).
     fn told(&self) -> String {
+        for post in self.r.posts() {
+            assert_eq!(crate::owner_note::jargon(&post), None, "{post}");
+        }
         self.r.posts().join("\n---\n")
     }
 }
@@ -484,7 +488,11 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     // Nothing more is built while it waits to run: another pass finds it handed on.
     // The new daemon, built of that commit, knows it for its own and says so once.
     assert_eq!(p.runs_the_build(), used);
-    assert!(p.told().contains("is in use here"), "{}", p.told());
+    assert!(
+        p.told().contains("installed and in use here"),
+        "{}",
+        p.told()
+    );
     assert_eq!(p.book().changes[0].used.as_ref(), Some(&used));
 
     p.answer("send", false);
