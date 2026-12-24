@@ -613,7 +613,7 @@ impl Core {
         let shelves = std::cell::OnceCell::new();
         let shelf = |t: &TaskRecord| match t.state.is_closed() {
             true => (shelves
-                .get_or_init(|| self.record_shelves(&tasks, &[]))
+                .get_or_init(|| self.record_shelves(&tasks, &[]).0)
                 .get(&t.id))
             .copied(),
             false => None,
