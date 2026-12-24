@@ -120,6 +120,7 @@ make_plan() {
     if node_ok; then plan_step node done "Node $(node --version)"
     else plan_step node to_do "get Node $NODE_PIN from nodejs.org, checked against its published sum, for this user alone (~/.nvm): the web page is built with it"; fi
     plan_step build to_do "build Theseus from this checkout: about $minutes minutes on this machine, so start it in the background with its output in a file"
+  elif [ "$BUILD" = 0 ]; then plan_step build done "left out (--no-build): the programs are those in $TARGET"
   else plan_step build done "built from this checkout"; fi
   if [ $placed = 1 ]; then plan_step programs done "theseus, theseusd and what goes with them are in $PREFIX"
   else plan_step programs to_do "put theseus, theseusd and what goes with them into $PREFIX"; fi
@@ -139,7 +140,7 @@ make_plan() {
     if [ "$refs" != 0 ] && [ -z "$TOKEN" ]; then
       plan_step vault yours "$CONFIG names $refs things in 1Password, and no token file is named to read them with" \
         "Theseus reads its keys from 1Password with a service account's token. Put that token in a file only you can read (docs/user-service.md shows how), and tell me the file's name, not what is in it." \
-        "" "scripts/setup.sh --plan --op-token-file FILE"
+        "" "scripts/setup.sh$GIVEN --op-token-file FILE --plan"
       BLOCKED=1
     elif by_hand "$running"; then
       plan_step service yours "a Theseus that was started by hand runs, and the service can't start beside it" \
@@ -164,6 +165,7 @@ plan_text() {
     [ -z "${RUNS[$i]}" ] || printf '         run: %s\n' "${RUNS[$i]}"
     [ -z "${CHECKS[$i]}" ] || printf '         then: %s\n' "${CHECKS[$i]}"
   done
+  if [ $BLOCKED = 1 ]; then printf 'Yours comes first. Then look again: %s\n' "$AGAIN"; return; fi
   case " ${STATES[*]} " in *" to_do "*) printf 'To do it: scripts/setup.sh%s --apply %s\n' "$GIVEN" "$PLAN_ID" ;; esac
 }
 # A text as JSON has it. A character that prints nothing (a path may hold one) is left out.

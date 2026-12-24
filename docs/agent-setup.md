@@ -76,7 +76,7 @@ The first two make a Theseus. Offer the others once, and set one up only on a ye
 | `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `discord`, `service`, `question` | `keys`, `linger` |
 | `theseus lsp setup` | better answers to questions about code | `server-*`, `program`, `settings`, `unit`, `theseus`, `theseus-code-files`, `list`, `service`, `question`, `by-hand`, `services`, `delete`, `stays`, `remove` | `folders`, `not-running`, `yours`, `theseus-code-rust`, `theseus-code`, `restart`, `clone` |
 | `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
-| `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `built`, `unsent` | `key`, `service`, `start` |
+| `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `stays-*` | `key`, `service`, `start`, `built`, `unsent` |
 <!-- its end -->
 
 In order: `scripts/setup.sh --plan` and `scripts/setup.sh --apply`; `theseus init --plan` and `theseus init --apply`;

@@ -65,7 +65,7 @@ impl Unit {
 
     /// `{ path=/a/b ; argv[]=/a/b --config /c --socket /d ; ... }`. A flag's value ends where the next one begins, so a path
     /// with a space in it is read whole.
-    fn read(shown: &str) -> Self {
+    pub fn read(shown: &str) -> Self {
         let part = |lead: &str| {
             let rest = shown.split_once(lead)?.1;
             Some(rest.split_once(" ;").map_or(rest, |(it, _)| it).trim())

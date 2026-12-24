@@ -123,7 +123,7 @@ fn a_new_config_is_the_template_with_the_keys_there_are() {
     assert_eq!(cfg.tools.projects_dir.as_deref(), Some("~/projects"));
     assert_eq!(cfg.places.owner, None);
     let written: toml::Table = text.parse().unwrap();
-    assert_eq!(cfg.tasks.start, theseus_core::Config::default().tasks.start);
+    assert_eq!(cfg.tasks.start, theseus_core::config::Start::Ask);
     assert!(!written.contains_key("providers"), "{text}");
     for (name, p) in written
         .get("profiles")
