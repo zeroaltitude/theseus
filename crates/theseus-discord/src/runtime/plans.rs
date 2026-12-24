@@ -12,7 +12,7 @@ use theseus_protocol::plan::{
     PlanChange, PlanEnds, PlanPatch, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
-use theseus_protocol::stage::{HIS, THESEUS};
+use theseus_protocol::stage::{TaskStage, HIS, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::{method, DiscordOrigin, TaskListParams, TaskListResult};
 use twilight_model::application::command::CommandOption;
@@ -177,6 +177,8 @@ pub(crate) enum Press {
         id: String,
         version: u64,
         cents: u32,
+        /// What it goes on without, where its card asked that.
+        without: Option<String>,
     },
     /// Nothing: what was asked is put away.
     Leave,
@@ -191,11 +193,12 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
         "drop" => return Some(Press::Menu),
         "leave" => return Some(Press::Leave),
         "start" => {
-            let mut p = rest.splitn(3, ':');
+            let mut p = rest.splitn(4, ':');
             return Some(Press::Start {
                 cents: p.next()?.parse().ok()?,
                 version: p.next()?.parse().ok()?,
                 id: p.next()?.into(),
+                without: p.next().map(Into::into),
             });
         }
         "close" => {
@@ -221,17 +224,24 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
 }
 
 /// `/project task do`: what the run is told, what it may cost, and the button that says both.
-fn start_card(t: &TaskRecord, brief: &str, usd: f64) -> (String, Vec<Component>) {
+fn start_card(
+    t: &TaskRecord,
+    stands: Option<&TaskStage>,
+    brief: &str,
+    usd: f64,
+) -> (String, Vec<Component>) {
     let cents = (usd * 100.0).round().max(1.0) as u32;
     let budget = format!("${}.{:02}", cents / 100, cents % 100);
     let told = clip(brief, 1500).replace('`', "\'");
     let text = format!(
-        "**{}**\n{} With a budget of {budget}, for all its tries; what spends, sends, publishes or deletes asks you \
+        "**{}**\n{}Theseus does it with a budget of {budget}, for all its tries; what spends, sends, publishes or deletes asks you \
          first, as always. It is told:\n```\n{told}\n```",
         clip(&t.title, 200),
-        "Theseus does it.",
+        stands.map_or(String::new(), |s| format!("{}\n", s.line)),
     );
-    let start = format!("{PREFIX}start:{cents}:{}:{}", t.version, t.id);
+    let without = stands.and_then(|s| s.without.as_ref());
+    let without = without.map_or(String::new(), |w| format!(":{w}"));
+    let start = format!("{PREFIX}start:{cents}:{}:{}{without}", t.version, t.id);
     let buttons = row(vec![
         button(start, &format!("Start, {budget}"), ButtonStyle::Primary),
         button(
@@ -645,19 +655,15 @@ impl Shared {
             ids: vec![name.to_string()],
             budget_usd: None,
             say: None,
+            without: None,
         });
         look.look = true;
         let r: PlanActResult = self.rpc.call(method::PROJECT_ACT, look).await?;
-        let usd = match usd {
-            Some(u) => Some(u),
-            None => self.plans().await?.start_usd,
-        };
+        let plans = self.plans().await?;
+        let usd = usd.or(plans.start_usd).unwrap_or(1.0);
         let t = r.changed.first().cloned().unwrap_or_default();
-        Ok(start_card(
-            &t,
-            &r.brief.unwrap_or_default(),
-            usd.unwrap_or(1.0),
-        ))
+        let stands = plans.stages.get(&t.id);
+        Ok(start_card(&t, stands, &r.brief.unwrap_or_default(), usd))
     }
 
     /// One act as the presser: what is said of it, and its Undo.
@@ -700,11 +706,20 @@ impl Shared {
                     .plan_say(i, "Left as it is.".into(), vec![], true)
                     .await
             }
-            (Press::Start { id, version, cents }, _) => {
+            (
+                Press::Start {
+                    id,
+                    version,
+                    cents,
+                    without,
+                },
+                _,
+            ) => {
                 let mut p = PlanActParams::of(PlanAct::Start {
                     ids: vec![id.clone()],
                     budget_usd: Some(f64::from(cents) / 100.0),
                     say: None,
+                    without,
                 });
                 p.versions = [(id, version)].into();
                 p

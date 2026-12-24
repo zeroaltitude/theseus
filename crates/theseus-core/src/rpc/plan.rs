@@ -178,6 +178,7 @@ impl Core {
             now_ms: kc.now_ms(),
             when: &when,
             alive: &alive,
+            budget_micros: crate::project::drive::budget(kc),
             max_milestones: self.runner.tools.projects.max_milestones,
             apart: crate::rsi::backlog::container(&self.store),
             key,

@@ -156,6 +156,10 @@ pub enum PlanAct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         say: Option<String>,
+        /// The task it waited for in vain, which he was asked about: it goes on without that one, and no other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        without: Option<String>,
     },
     /// Held until he resumes it, with its run. By his own hand alone, both ways.
     Pause {

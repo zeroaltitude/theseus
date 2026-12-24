@@ -327,8 +327,7 @@ impl Copy {
             let d = crate::project::doing::get(&core.store, &t.id)
                 .ok()
                 .flatten();
-            t.owner == theseus_protocol::stage::THESEUS
-                || d.is_some_and(|d| d.run.is_some() && d.run == g.session)
+            t.owner == theseus_protocol::stage::THESEUS || d.is_some() && g.origin.self_started
         };
         if let Some(t) = of.filter(managed) {
             anyhow::bail!(

@@ -994,8 +994,7 @@ impl Core {
     /// The budget "Have Theseus do it" gives where he says nothing else, in dollars: what the surfaces show and send. A list
     /// makes no Home where there is none, so this is told from the setting.
     fn start_usd(&self) -> Option<f64> {
-        let quarter = self.kernel.config().spend_limit_micros / 4;
-        let most = crate::project::drive::BUDGET.min(quarter);
+        let most = crate::project::drive::budget(&self.kernel);
         Some(theseus_kernel::micros_to_usd(most)).filter(|b| *b > 0.0)
     }
 

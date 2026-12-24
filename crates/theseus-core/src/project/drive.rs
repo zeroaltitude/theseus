@@ -261,9 +261,9 @@ impl Core {
         all: &[TaskRecord],
         home: &crate::wake_home::Home,
     ) -> Result<()> {
-        let whole = d.budget_micros.unwrap_or_else(|| self.start_budget(home));
+        let whole = d.budget_micros.unwrap_or_else(|| budget(&self.kernel));
         d.budget_micros = Some(whole);
-        let budget = whole.saturating_sub(d.spent_micros);
+        let left = whole.saturating_sub(d.spent_micros);
         d.tries += 1;
         (d.said, d.left, d.settled) = (None, None, false);
         let brief = brief(t, &d, self.kernel.now_ms());
@@ -279,7 +279,7 @@ impl Core {
             .collect();
         from.push(t.origin.session.clone());
         let opened = self.open_under(
-            (&t.title, &brief, budget),
+            (&t.title, &brief, left),
             home,
             (&t.id, graph::root_of(all, t)),
             &from,
@@ -298,14 +298,12 @@ impl Core {
             .trim_end_matches('.');
         self.plan_not_opened(&t.id, why)
     }
+}
 
-    /// What a run gets that nobody named a budget for: what one gets today, and at most [`BUDGET`].
-    pub(crate) fn start_budget(&self, home: &crate::wake_home::Home) -> Micros {
-        let e = self.kernel.execution(&home.execution_id).ok().flatten();
-        e.map_or(BUDGET, |e| {
-            crate::task::default_carve(&self.kernel, &e).min(BUDGET)
-        })
-    }
+/// What a task of Theseus's gets for all its tries where nobody names a budget: a quarter of a conversation's limit, as a run
+/// gets that names none, and at most [`BUDGET`].
+pub fn budget(kernel: &theseus_kernel::Kernel) -> Micros {
+    BUDGET.min(kernel.config().spend_limit_micros / 4)
 }
 
 fn is_theseus(t: &TaskRecord) -> bool {

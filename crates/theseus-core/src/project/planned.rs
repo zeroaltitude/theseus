@@ -189,6 +189,10 @@ pub fn of_a_run(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
 pub fn takes_a_run(parent: &TaskRecord) -> Result<&TaskRecord, String> {
     match parent.state {
         _ if parent.session.is_some() => Ok(parent),
+        TaskState::Suspended => Err(format!(
+            "task {} is paused by the owner: nothing starts under it",
+            parent.id
+        )),
         _ if parent.owner == theseus_protocol::stage::THESEUS => Err(format!(
             "task {} is Theseus's to do, and its own run does it: what holds it is said on it, and `task_update` with \
              `owner` \"theseus\" asks for it again",

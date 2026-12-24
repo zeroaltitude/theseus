@@ -132,12 +132,13 @@ impl Reads<'_> {
     }
 
     /// How what `t` waits for stands, the first that is not done.
-    fn waits(&self, tree: &Tree<'_>, t: &TaskRecord, theseus: bool) -> Option<Waits> {
-        let dead = |title: &str, how: &str| {
-            Some(Waits {
+    fn waits(&self, tree: &Tree<'_>, t: &TaskRecord, theseus: bool) -> Option<(Waits, String)> {
+        let dead = |id: &str, title: &str, how: &str| {
+            let w = Waits {
                 title: title.into(),
                 dead: Some(how.into()),
-            })
+            };
+            Some((w, id.to_string()))
         };
         let needs = match theseus {
             true => tree.needs(&t.id),
@@ -147,7 +148,7 @@ impl Reads<'_> {
         let mut open = None;
         for id in &needs {
             let Some(d) = tree.by.get(id) else {
-                return dead("a task it waited for", "is gone");
+                return dead(id, "a task it waited for", "is gone");
             };
             // A run that was cancelled keeps an open record: its execution says so.
             let ended = Stage::ended(d.state).or_else(|| {
@@ -161,15 +162,16 @@ impl Reads<'_> {
             });
             match ended {
                 Some(Stage::Done) => {}
-                Some(Stage::Failed) => return dead(&d.title, "failed"),
-                Some(_) => return dead(&d.title, theseus_protocol::plan::DROP.past),
-                None => open = open.or(Some(d.title.clone())),
+                Some(Stage::Failed) => return dead(id, &d.title, "failed"),
+                Some(_) => return dead(id, &d.title, theseus_protocol::plan::DROP.past),
+                None => open = open.or(Some((id.to_string(), d.title.clone()))),
             }
         }
-        if open.is_some() && tree.circle(&t.id) {
-            return dead(&open?, "waits for this one too");
+        let (id, title) = open?;
+        if tree.circle(&t.id) {
+            return dead(&id, &title, "waits for this one too");
         }
-        open.map(|title| Waits { title, dead: None })
+        Some((Waits { title, dead: None }, id))
     }
 
     /// Why `t` stands as it does; `doing` is what is kept of it, or what an act would keep.
@@ -214,7 +216,7 @@ impl Reads<'_> {
             change_waits: t.proposal.is_some(),
             run,
             held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
-            waits: self.waits(tree, t, theseus),
+            waits: self.waits(tree, t, theseus).map(|(w, _)| w),
             left: doing.and_then(|d| d.left.clone()),
             whose,
             first: match (theseus, doing) {
@@ -239,9 +241,20 @@ impl Reads<'_> {
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
             .or_else(|| doing.and_then(|d| d.run))
             .or_else(|| runs.clone().last().and_then(|r| r.session.clone()));
-        // What is held with its run is let go with it, and ended when that has.
-        if v.stage == Stage::Paused && runs.clone().any(|r| live(&r)) {
-            v.offers.retain(|o| *o == StageOffer::Resume);
+        let bound = (self.doing)(&t.id).and_then(|d| d.at_work().map(str::to_string));
+        let at_work = runs.clone().find(live).and_then(|r| r.session.clone());
+        match at_work {
+            // A run that is not Theseus's own for this task is acted on where it is shown.
+            Some(run) if Some(&run) != bound.as_ref() => v.offers.clear(),
+            // What is held with its run is let go with it, and ended when that has.
+            Some(_) => v
+                .offers
+                .retain(|o| matches!(o, StageOffer::Resume | StageOffer::Pause)),
+            None => {}
+        }
+        if v.asks {
+            let waits = self.waits(tree, t, ToDo::of(&t.owner) == ToDo::Theseus);
+            v.without = waits.filter(|(w, _)| w.dead.is_some()).map(|(_, id)| id);
         }
         v
     }

@@ -152,6 +152,7 @@ pub fn of_edit(
                     ids,
                     budget_usd: None,
                     say: None,
+                    without: None,
                 }),
                 Some(_) => acts.push(PlanAct::Mine { ids }),
                 None => {}
@@ -220,7 +221,9 @@ fn verdict(
             Ok(match i.outcome {
                 tools::Outcome::Done => {
                     let lines = means(tc, input)?;
-                    if shown.len() < lines {
+                    let each: std::collections::BTreeSet<_> =
+                        shown.iter().map(|e| (&e.identity, &e.note)).collect();
+                    if each.len() < lines {
                         return Err(format!(
                             "what done means has {lines} lines: show each, a piece of evidence for a line"
                         ));
@@ -307,6 +310,31 @@ fn closed(
     Ok((i.version, act, evidence))
 }
 
+/// A budget over what a task of Theseus's gets anyway is the owner's to say, in this turn's own words.
+fn dearer(tc: &TurnCtx<'_>, budget_usd: Option<f64>) -> Result<(), String> {
+    let most = theseus_kernel::micros_to_usd(super::drive::budget(tc.kernel));
+    let Some(b) = budget_usd.filter(|b| *b > most) else {
+        return Ok(());
+    };
+    let nodes = tc.store.session_nodes(tc.session_id).unwrap_or_default();
+    let said = nodes.iter().any(|(_, n)| {
+        let his = n.turn_id.as_deref() == Some(tc.turn_id) && n.origin == Origin::Operator;
+        match &n.body {
+            Body::UserMessage { text, .. } if his => {
+                let figures = crate::task_graph::budget::figures(text);
+                figures.iter().any(|f| (f - b).abs() < 0.005)
+            }
+            _ => false,
+        }
+    });
+    match said {
+        true => Ok(()),
+        false => Err(format!(
+            "a budget over ${most:.2} is the owner's to say, and this turn's message names no ${b:.2}: leave it out, or ask"
+        )),
+    }
+}
+
 /// `task.create` without a brief: a project, a milestone, or an item under something of his or in the Inbox. One that a
 /// conversation notes in no place is none: it is no change of what stood there.
 pub fn of_create(
@@ -323,6 +351,7 @@ pub fn of_create(
     };
     // Whose it is to do is said of a task of the plan: with no place of its own it is in the Inbox.
     let owner = item.owner.map(to_do).transpose()?;
+    dearer(tc, item.budget_usd)?;
     if owner.is_some() && item.kind != TaskKind::Item {
         return Err("a task is somebody's to do; a project and a milestone are not".into());
     }
@@ -537,6 +566,7 @@ pub fn act<'a>(
         now_ms: theseus_protocol::now_unix_ms(),
         when: &when,
         alive: &alive,
+        budget_micros: super::drive::budget(tc.kernel),
         max_milestones: ext.map_or(MILESTONES, |(_, c)| c.max_milestones),
         apart: crate::rsi::backlog::container(tc.store),
         key: call.to_string(),

@@ -112,6 +112,8 @@ pub struct World<'a> {
     pub when: &'a dyn Fn(&str) -> Result<u64, String>,
     /// Whether an execution still runs or waits.
     pub alive: &'a dyn Fn(&str) -> bool,
+    /// What a task of Theseus's gets for all its tries where nobody names a budget (`drive::BUDGET`), in micros.
+    pub budget_micros: u64,
     /// The most milestones a project is made with.
     pub max_milestones: usize,
     /// The self loop's own list, which no act touches.
@@ -743,6 +745,10 @@ impl Desk<'_> {
             return no("a milestone goes under a project");
         }
         self.take_in_person(to)?;
+        // Somebody's, or with a date, it is of his plan, and so is what it is part of.
+        if (owner.is_some() || due.is_some()) && !planned_under(&self.now, to) {
+            return no("a task that is somebody's, or has a date, goes to `inbox`, a project or a task there");
+        }
         let objective = match objective {
             Some(o) => text(o)?,
             None => title.clone(),
@@ -789,7 +795,10 @@ impl Desk<'_> {
             at_ms: self.w.now_ms,
             pressed: self.hand.his,
             first: (!self.hand.is_his_word()).then(|| doing::SHALL_IT.to_string()),
-            budget_micros: budget_usd.map(theseus_kernel::usd_to_micros),
+            // Now, and not when it starts: it is what he is told.
+            budget_micros: Some(
+                budget_usd.map_or(self.w.budget_micros, theseus_kernel::usd_to_micros),
+            ),
             settled: true,
             ..Doing::default()
         })
@@ -879,18 +888,19 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// No task that has ended is waited for in vain: what will not be done is waited for no more.
-    fn free(&mut self, id: &str) -> Result<(), No> {
+    /// What will not be done is waited for no more: all of it, or only the one he was asked about and answered.
+    fn free(&mut self, id: &str, only: Option<&str>) -> Result<(), No> {
         let deps = self.get(id)?.deps.clone();
         let kept: Vec<String> = (deps.into_iter())
-            .filter(|d| !self.dead_for(d, id))
+            .filter(|d| only.is_some_and(|o| o != d.as_str()) || !self.dead_for(d, id))
             .collect();
         self.at(id)?.deps = kept;
         Ok(())
     }
 
     /// A plain task that somebody is to do, open again if it had ended.
-    fn taken(&mut self, id: &str, entry: &str) -> Result<(), No> {
+    /// `takes`: he takes it from whoever holds it.
+    fn taken(&mut self, id: &str, entry: &str, takes: bool) -> Result<(), No> {
         let t = self.get(id)?;
         if t.kind != TaskKind::Item {
             return no("a task is somebody's to do; a milestone and a project are not");
@@ -908,7 +918,7 @@ impl Desk<'_> {
         let held = (under.filter(|x| !x.state.is_closed()))
             .filter_map(|x| x.claim_at(self.w.now_ms))
             .find(|c| Some(c.session.as_str()) != own);
-        if let Some(c) = held {
+        if let Some(c) = held.filter(|_| !takes) {
             return no(format!(
                 "a conversation (…{}) works on {} and holds it until {}. Nothing changed.",
                 c.session_short(),
@@ -918,6 +928,13 @@ impl Desk<'_> {
         }
         let ended = t.state.is_closed();
         self.take_up(id)?;
+        let parts: Vec<String> = (graph::subtree(&self.now, id).into_iter())
+            .filter(|t| takes && t.claim.is_some() && !of_a_run(&self.now, t))
+            .map(|t| t.id.clone())
+            .collect();
+        for part in parts {
+            self.at(&part)?.claim = None;
+        }
         let entry = self.note(entry, None);
         let his = self.hand.his;
         let t = self.at(id)?;
@@ -932,12 +949,14 @@ impl Desk<'_> {
         if ended {
             self.fall(&[id.to_string()])?;
         }
-        self.free(id)
+        Ok(())
     }
 
     fn mine(&mut self, ids: &[String]) -> Result<(), No> {
         for id in ids {
-            self.taken(id, "the owner's to do")?;
+            self.taken(id, "the owner's to do", self.hand.his)?;
+            // His own to do waits in vain for nothing.
+            self.free(id, None)?;
             self.at(id)?.owner = stage::HIS.into();
         }
         Ok(())
@@ -945,13 +964,20 @@ impl Desk<'_> {
 
     fn start(&mut self, id: &str, a: &PlanAct) -> Result<(), No> {
         let PlanAct::Start {
-            budget_usd, say, ..
+            budget_usd,
+            say,
+            without,
+            ..
         } = a
         else {
             unreachable!("asked for Start alone")
         };
         let had = self.kept(id)?;
-        self.taken(id, "Theseus's to do")?;
+        self.taken(id, "Theseus's to do", false)?;
+        // One that waits in vain is asked about by name, and only that answer lets it go.
+        if let Some(without) = without.as_deref().filter(|_| self.hand.his) {
+            self.free(id, Some(without))?;
+        }
         let again = ToDo::of(&self.get(id)?.owner) == ToDo::Theseus;
         self.at(id)?.owner = stage::THESEUS.into();
         let mut d = self.word(*budget_usd)?;
@@ -982,6 +1008,16 @@ impl Desk<'_> {
             self.open(id)?;
             if self.get(id)?.kind != TaskKind::Item {
                 return no("a task is paused; a milestone and a project are not");
+            }
+            // A run that is not Theseus's own for this task is held where it is shown, not by its task.
+            let bound = self.kept(id)?.at_work().map(str::to_string);
+            let other = self.at_work(self.get(id)?).filter(|r| r.session != bound);
+            if let Some(run) = other.filter(|_| on) {
+                return no(format!(
+                    "“{}” works on {}: pause or stop that run itself. Nothing changed.",
+                    run.title,
+                    named(self.get(id)?)
+                ));
             }
             // An old record that waits for his answer would lose what it waits for.
             use TaskState::{Blocked, Proposed, WaitingHuman};
@@ -1025,18 +1061,9 @@ impl Desk<'_> {
             Some(_) => TAKEN_PART,
         };
         let entry = self.note(what, Some(TAKEN_NOTE));
-        // Whoever holds a part of it was working on its own list too, and is told nothing more of it.
-        let parts: Vec<String> = (graph::subtree(&self.now, id).into_iter())
-            .filter(|t| t.claim.is_some() && !of_a_run(&self.now, t))
-            .map(|t| t.id.clone())
-            .collect();
-        for part in parts {
-            self.at(&part)?.claim = None;
-        }
         let t = self.at(id)?;
+        // Whoever holds it, or a part of it, is at work on it still: that ends with its lease, or as he takes it.
         t.parent = Some(INBOX.into());
-        // Whoever holds it was working on its own list, not on his.
-        t.claim = None;
         if !taken_up(t) {
             t.evidence.push(entry);
         }
@@ -1667,7 +1694,19 @@ impl Desk<'_> {
     }
 
     fn said_of(&self, u: &Undoing) -> Vec<wire::PlanLine> {
-        u.lines(&|p| self.place_words(p))
+        let mut lines = u.lines(&|p| self.place_words(p));
+        // What is Theseus's to do may cost, and says how much.
+        for l in lines
+            .iter_mut()
+            .filter(|l| l.what.contains(super::kept::THESEUS_DOES))
+        {
+            let kept = l.ids.first().and_then(|id| self.kept(id).ok());
+            if let Some(b) = kept.and_then(|d| d.budget_micros) {
+                l.what
+                    .push_str(&format!(", with a budget of {}", theseus_kernel::usd(b)));
+            }
+        }
+        lines
     }
 
     /// Each record that changed, at its next version, and what its row says.

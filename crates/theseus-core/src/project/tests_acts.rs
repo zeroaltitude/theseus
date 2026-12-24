@@ -190,6 +190,7 @@ impl Rig {
             alive: &alive,
             // How a task stands is `tests_drive`'s to try, on a whole daemon.
             stage: &|_, _, _| None,
+            budget_micros: 5_000_000,
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
             apart: Some("tsk_self".into()),
@@ -410,6 +411,14 @@ fn an_old_hold_does_not_come_back() {
     r.tasks.push(task("part", Some("loose")));
     hold(&mut r, "part");
     r.act(to(&["loose"], "harbour"), &his());
+    // Whoever holds a part of it is at work on that: he alone takes it from them.
+    assert!(r.get("part").claim.is_some());
+    r.act(
+        A::Mine {
+            ids: ids(&["part"]),
+        },
+        &his(),
+    );
     assert!(r.get("part").claim.is_none());
 }
 

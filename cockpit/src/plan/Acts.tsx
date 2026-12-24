@@ -97,6 +97,8 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
   const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | null>(null)
   const offers = offersOf(r)
   const answers = answersOf(r, stage)
+  // As it was asked when the sheet was opened.
+  const [without, setWithout] = useState<string | undefined>()
   const parts = openParts(r.id, records)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => setOpen(null), [r.id])
@@ -113,7 +115,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {answers.map((o, i) => {
           const Icon = OFFER_ICON[o]
           const more = o === 'start' || (o === 'drop' && parts.length > 0)
-          const press = () => (o === 'start' ? flip('start') : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
+          const press = () => (o === 'start' ? (setWithout(stage?.without), flip('start')) : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
           return <button key={o} type="button" className="pl-btn" data-answer={o} data-lead={i === 0 ? '' : undefined} aria-expanded={more ? open === (o === 'start' ? 'start' : 'drop') : undefined} disabled={busy} onClick={press}><Icon size={14} aria-hidden /> {OFFER_WORD[o]}{more && '…'}</button>
         })}
       </div>
@@ -125,7 +127,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
-      {open === 'start' && <Start of={[r]} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say), seen) }} />}
+      {open === 'start' && <Start of={[r]} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without), seen) }} />}
       {open === 'remind' && <Remind r={r} busy={busy} onPick={(due) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { due } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}

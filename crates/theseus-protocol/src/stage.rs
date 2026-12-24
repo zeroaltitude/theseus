@@ -420,6 +420,7 @@ impl Why {
             asks: self.asks(),
             unsaid: *self == Why::Unsaid,
             run: None,
+            without: None,
             offers: self.offers(),
         }
     }
@@ -481,6 +482,10 @@ pub struct TaskStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub run: Option<String>,
+    /// What it waits for in vain, by its id: to have Theseus do it is to go on without that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub without: Option<String>,
     /// The first buttons.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<StageOffer>,

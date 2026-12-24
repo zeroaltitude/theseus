@@ -57,7 +57,7 @@ export const answersOf = (r: TaskRecord, stage: TaskStage | undefined): readonly
 
 /** What a press on an answer sends, for the ones that need nothing more. */
 export const answerAct = (o: Exclude<StageOffer, 'start' | 'drop'>, ids: string[]): PlanAct => ({ do: o, ids })
-export const startAct = (ids: string[], budget: number | undefined, say?: string): PlanAct => ({ do: 'start', ids, ...(budget ? { budget_usd: budget } : {}), ...(say?.trim() ? { say: say.trim() } : {}) })
+export const startAct = (ids: string[], budget: number | undefined, say?: string, /** what it goes on without, where he was asked that */ without?: string): PlanAct => ({ do: 'start', ids, ...(budget ? { budget_usd: budget } : {}), ...(say?.trim() ? { say: say.trim() } : {}), ...(without ? { without } : {}) } as PlanAct)
 
 /** When a reminder is set for with one press, in this browser's days: this evening, tomorrow morning, Monday morning. */
 export function remindTimes(now: number): Array<{ label: string; at: string }> {

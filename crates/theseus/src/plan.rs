@@ -168,6 +168,7 @@ impl TaskCmd {
                 ids,
                 budget_usd: budget,
                 say,
+                without: None,
             },
             TaskCmd::Mine { ids } => PlanAct::Mine { ids },
             TaskCmd::Pause { ids } => PlanAct::Pause { ids },
@@ -195,7 +196,10 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
     let v = conn.request(method::PROJECT_ACT, look).await?;
     let r: PlanActResult = serde_json::from_value(v)?;
     let PlanAct::Start {
-        ids, budget_usd, ..
+        ids,
+        budget_usd,
+        without,
+        ..
     } = &mut asked
     else {
         unreachable!("asked for a start alone")
@@ -207,12 +211,14 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
         .iter()
         .map(|t| (t.id.clone(), t.version))
         .collect();
-    if budget_usd.is_none() {
-        let l = conn
-            .request(method::TASK_LIST, TaskListParams::default())
-            .await?;
-        *budget_usd = serde_json::from_value::<TaskListResult>(l)?.start_usd;
-    }
+    let l = conn
+        .request(method::TASK_LIST, TaskListParams::default())
+        .await?;
+    let l: TaskListResult = serde_json::from_value(l)?;
+    *budget_usd = budget_usd.or(l.start_usd);
+    let stands = (r.changed.first()).and_then(|t| l.stages.get(&t.id));
+    *without = stands.and_then(|s| s.without.clone());
+    let line = stands.map_or(String::new(), |s| format!("{}\n", s.line));
     let budget = budget_usd.map_or("what a run gets here".into(), |b| format!("${b:.2}"));
     let more = match ids.len() {
         1 => String::new(),
@@ -220,7 +226,7 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
     };
     let told = r.brief.unwrap_or_default();
     let said = ask(&format!(
-        "Theseus is told{more}:\n\n{told}\n\nWith a budget of {budget}. Have it do that? [y/N] "
+        "{line}Theseus is told{more}:\n\n{told}\n\nWith a budget of {budget}. Have it do that? [y/N] "
     ))?;
     if !said_yes(&said) {
         println!("left as it is");

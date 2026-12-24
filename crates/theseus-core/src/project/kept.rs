@@ -18,6 +18,8 @@ pub(super) const UNDO: &str = "plan.undo:";
 /// What was changed by another hand than his: one record, the newest last.
 pub(super) const CHANGES: &str = "plan.changes";
 pub(super) const MARKS: &str = "plan.marks:";
+/// What a line of what changed says of a task that is Theseus's now.
+pub(super) const THESEUS_DOES: &str = "Theseus's to do";
 /// Whose words, when they are his.
 pub const HIS: &str = "owner";
 
@@ -111,7 +113,7 @@ impl Side {
     /// Whose it is to do, in words (`“A” is …`); none where nobody said.
     fn whose(&self) -> Option<&'static str> {
         match ToDo::of(self.owner.as_deref().unwrap_or_default()) {
-            ToDo::Theseus => Some("Theseus's to do"),
+            ToDo::Theseus => Some(THESEUS_DOES),
             ToDo::His => Some("yours to do"),
             ToDo::Unsaid => None,
         }
