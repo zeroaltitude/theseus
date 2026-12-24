@@ -81,7 +81,10 @@ starts the service, and shows its health. The directory `/etc/theseus` takes sud
 ## What `scripts/setup.sh` does
 
 Without a token file, without `--config`, and with no settings on the machine yet, it ends after step 3, and `theseus init`
-does the rest. Where there are settings, it goes to the end.
+does the rest. Where there are settings, it goes to the end. It goes on with what an installed service names: its config, its
+state directory, its socket and its token file. Two services it leaves as they are, and says so: one whose program is in a folder
+only an administrator can write ([below](#a-root-owned-install)), and one whose config is a note in 1Password; that one starts
+again when its programs changed.
 
 Each step prints one line per thing it checks or does, and the commands it runs with a leading `+`.
 
@@ -117,8 +120,8 @@ Each step prints one line per thing it checks or does, and the commands it runs 
    `[secrets]` entry is still a placeholder, or the config names `op://` references and no token file is named,
    the run stops here (exit status 3) and says what to do.
 6. **Service**: `scripts/user-service.sh install --yes`, which writes the user unit, turns on linger, and starts
-   it ([user-service.md](user-service.md) has every step), then the unit's own checks: no delegated cgroup, no stop
-   hook, `KillMode=process`. When the unit already matches the plan and its daemon answers, there is nothing to
+   it ([user-service.md](user-service.md) has every step), then the unit's own checks: no stop hook,
+   `KillMode=process`. When the unit already matches the plan and its daemon answers, there is nothing to
    do; when a binary changed under it, a restart runs the new one.
 7. **Health**: `theseus health` on the daemon's socket, once its secrets have resolved. Its first line names which
    killer features are on: memory, Jev (routing live or shadow, or off and why), outbound substitution of the vault's values, and the budgets.

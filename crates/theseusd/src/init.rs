@@ -115,35 +115,49 @@ impl Place {
         }
     }
 
-    /// `--dir`, else the settings Theseus would start with now, else its default place.
+    /// `--dir`, else the settings Theseus would start with now, else its default place. Where there are settings, they say where
+    /// the bindings are, and what else Theseus keeps.
     fn of(args: &InitArgs, named: &Named<'_>) -> Result<Self> {
         let home = theseus_core::config::expand_home("~/.theseus");
-        if let Some(d) = &args.dir {
-            let dir = std::env::current_dir()?.join(d);
-            let default_dir = dir == home;
-            return Ok(Self::at(dir, default_dir));
-        }
-        let found = theseus_core::config::find_config(named.config);
-        let Some(source) = found.source() else {
-            return Ok(Self::at(home, true));
+        let config = match &args.dir {
+            Some(d) => std::env::current_dir()?.join(d).join("theseus.toml"),
+            None => match theseus_core::config::find_config(named.config).source() {
+                None => home.join("theseus.toml"),
+                Some(note) if note.starts_with("op://") => {
+                    bail!("these settings are a note in 1Password ({note}), which this setup neither reads nor changes")
+                }
+                Some(file) => theseus_core::config::expand(file),
+            },
         };
-        if source.starts_with("op://") {
-            bail!("these settings are a note in 1Password ({source}), which this setup neither reads nor changes");
+        let at = Self::at(
+            config.parent().unwrap_or(&home).to_path_buf(),
+            config == home.join("theseus.toml"),
+        );
+        if !config.exists() {
+            return Ok(Self { config, ..at });
         }
-        let config = theseus_core::config::expand(source);
-        if config == home.join("theseus.toml") {
-            return Ok(Self::at(home, true));
-        }
-        let text = std::fs::read_to_string(&config)
-            .with_context(|| format!("reading {}", config.display()))?;
-        let (cfg, _) =
-            Config::parse(&text).with_context(|| format!("loading {}", config.display()))?;
+        let cfg = named.over(loaded(&config)?.1);
+        let dir = cfg.state_dir();
         Ok(Self {
+            bindings: cfg.discord.bindings_path(&dir),
+            dir,
             config,
-            default_dir: false,
-            ..Self::at(named.over(cfg).state_dir(), false)
+            ..at
         })
     }
+
+    /// Whether Theseus answers on Discord with these settings.
+    fn on_discord(&self, cfg: &Config) -> bool {
+        self.bindings.exists() && cfg.secrets.contains_key(&cfg.discord.token_secret)
+    }
+}
+
+/// The settings at `config`: the file's text, and what it says.
+fn loaded(config: &Path) -> Result<(String, Config)> {
+    let text =
+        std::fs::read_to_string(config).with_context(|| format!("reading {}", config.display()))?;
+    let (cfg, _) = Config::parse(&text).with_context(|| format!("loading {}", config.display()))?;
+    Ok((text, cfg))
 }
 
 /// Where the questions go: a terminal's, or none (every answer from a flag).
@@ -190,8 +204,8 @@ impl Ask for Terminal {
         // setup says to name the token by reference instead.
         if !stty("-echo") {
             eprintln!(
-                "The terminal's echo could not be turned off, so the token is not asked for here: give it as \
-                 --token env:NAME, file:PATH or op://<vault>/<item>/<field>."
+                "The terminal's echo could not be turned off, so a key is not asked for here: name where it is, with \
+                 --model-key or --token, as env:NAME, file:PATH or op://<vault>/<item>/<field>."
             );
             return Ok(None);
         }
@@ -497,6 +511,11 @@ fn pair_owner(args: &InitArgs, token: &str) -> Result<theseus_discord::pair::Pai
 /// setup's.
 pub fn main(args: &InitArgs, named: &Named<'_>) -> ! {
     use std::io::IsTerminal as _;
+    // SAFETY: geteuid reads this process's own id and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("theseusd init: Theseus is set up as the person who uses it, never as root");
+        std::process::exit(1);
+    }
     let looks = args.plan || args.apply.is_some();
     let mut ask = Terminal {
         asks: !args.yes && !looks && std::io::stdin().is_terminal(),
@@ -525,7 +544,13 @@ pub fn main(args: &InitArgs, named: &Named<'_>) -> ! {
 
 /// Offer the service, and set it up and start it on a yes. A config with a 1Password reference needs the service account's
 /// token file. Returns false when a start was asked for and did not happen.
-fn offer_service(args: &InitArgs, ask: &mut dyn Ask, at: &Place, cfg: &Config) -> Result<bool> {
+fn offer_service(
+    args: &InitArgs,
+    ask: &mut dyn Ask,
+    at: &Place,
+    cfg: &Config,
+    named: &Named<'_>,
+) -> Result<bool> {
     let start = match at.default_dir {
         true => "theseusd".to_string(),
         false => format!("theseusd --config {}", at.config.display()),
@@ -540,20 +565,22 @@ fn offer_service(args: &InitArgs, ask: &mut dyn Ask, at: &Place, cfg: &Config) -
         ));
         return Ok(true);
     }
-    let vault = cfg.secrets.values().any(|r| r.starts_with("op://"));
-    let token_file = std::env::var("THESEUS_OP_TOKEN_FILE")
-        .ok()
-        .filter(|t| vault && !t.is_empty());
-    if vault && token_file.is_none() {
+    if cfg.names_a_vault() && named.token_file.is_none() {
         ask.say(&format!(
             "Not installed: the config names a 1Password secret, and the service needs the service account's \
              token file. Run `{start} install --user --apply --op-token-file <file>`."
         ));
         return Ok(false);
     }
-    let config = (!at.default_dir).then_some(at.config.as_path());
-    let done =
-        service::write_unit(config, token_file.as_deref()).and_then(|()| service::start(cfg));
+    let unit = service::Unit::installed();
+    if let (false, Some(was)) = (unit.starts(&at.config), &unit.config) {
+        ask.say(&format!(
+            "The service started Theseus with {was}; from now on it is {}.",
+            at.config.display()
+        ));
+    }
+    // Only what this very setup is of: what an older service was given is not carried over to new settings.
+    let done = service::write_unit(&unit, &at.config, named).and_then(|()| service::start(cfg));
     match done {
         Ok(()) => ask.say(&format!("Theseus runs. {}", plan::talk(cfg))),
         Err(e) => ask.say(&format!("The service does NOT run: {e:#}")),
@@ -587,13 +614,25 @@ fn offer_language_servers(ask: &mut dyn Ask, dir: &Path) -> Result<()> {
 /// The whole setup, or with `--keys` the person's part of it. Returns the exit status: 0 written and checked, 2 stopped before
 /// writing, 3 written and the service does not run.
 pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32> {
-    let there = Place::of(args, named)?;
-    if args.keys && there.config.exists() {
-        return mine::again(args, &there, ask);
+    let unit = service::Unit::installed();
+    let named = &if args.dir.is_none() {
+        unit.over(named)
+    } else {
+        *named
+    };
+    if args.keys {
+        let there = Place::of(args, named)?;
+        if there.config.exists() {
+            return mine::again(args, &there, ask);
+        }
     }
     let home = theseus_core::config::expand_home("~/.theseus");
     let at = match &args.dir {
-        Some(_) => there,
+        Some(d) => {
+            let dir = std::env::current_dir()?.join(d);
+            let default_dir = dir == home;
+            Place::at(dir, default_dir)
+        }
         None => Place::at(home, true),
     };
     std::fs::create_dir_all(&at.dir).with_context(|| format!("making {}", at.dir.display()))?;
@@ -646,13 +685,23 @@ pub fn run(args: &InitArgs, named: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
         ask.say(YOUR_PART);
         return Ok(0);
     }
-    let text = std::fs::read_to_string(&at.config)?;
-    let (cfg, _) = Config::parse(&text)?;
+    let (_, cfg) = loaded(&at.config)?;
     // Before the service, which is made for the settings as they end up (issue 160).
     offer_self_improvement(ask, &at.config)?;
-    let installed = offer_service(args, ask, &at, &cfg)?;
+    let installed = offer_service(args, ask, &at, &cfg, &mine_of(named, &at))?;
     offer_language_servers(ask, &at.dir)?;
     Ok(if installed { 0 } else { 3 })
+}
+
+/// What `named` says of the settings at `at`: all of it, or only the token's file where it is of other settings.
+fn mine_of<'a>(named: &Named<'a>, at: &Place) -> Named<'a> {
+    match named.config {
+        Some(c) if theseus_core::config::expand(c) != at.config => Named {
+            token_file: named.token_file,
+            ..Named::default()
+        },
+        _ => *named,
+    }
 }
 
 /// Offer self-improvement in one sentence (issue 160): on a yes `theseusd self-setup` asks the rest itself. What comes

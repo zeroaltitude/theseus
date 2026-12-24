@@ -1,7 +1,7 @@
 //! Theseus as the person's user service (issues 121, 168): its unit written by `theseusd install --user --apply`, started, left
 //! on, and seen to answer. A step that fails says why, in its own words.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,7 @@ use anyhow::{bail, Context as _, Result};
 use theseus_core::Config;
 
 use super::Ask;
+use crate::self_setup::Named;
 
 pub(super) const UNIT: &str = "theseusd.service";
 /// How long a new service has to answer.
@@ -45,6 +46,76 @@ fn systemctl(args: &[&str]) -> Command {
     c
 }
 
+/// What the installed unit starts, as systemd reads it: its program and what that is given. All empty where there is none.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Unit {
+    pub program: Option<PathBuf>,
+    pub config: Option<String>,
+    pub token_file: Option<String>,
+    pub state_dir: Option<PathBuf>,
+    pub socket: Option<PathBuf>,
+}
+
+impl Unit {
+    pub fn installed() -> Self {
+        let show = ["show", "--property=ExecStart", "--value", UNIT];
+        let said = run(&mut systemctl(&show)).map(|o| o.stdout);
+        Self::read(&String::from_utf8_lossy(&said.unwrap_or_default()))
+    }
+
+    /// `{ path=/a/b ; argv[]=/a/b --config /c --socket /d ; ... }`. A flag's value ends where the next one begins, so a path
+    /// with a space in it is read whole.
+    fn read(shown: &str) -> Self {
+        let part = |lead: &str| {
+            let rest = shown.split_once(lead)?.1;
+            Some(rest.split_once(" ;").map_or(rest, |(it, _)| it).trim())
+        };
+        let argv = part("argv[]=").unwrap_or_default();
+        let of = |flag: &str| {
+            let rest = argv.split_once(&format!(" {flag} "))?.1;
+            let value = rest.split_once(" --").map_or(rest, |(it, _)| it).trim();
+            (!value.is_empty()).then(|| value.to_string())
+        };
+        Self {
+            program: part("path=").filter(|p| p.starts_with('/')).map(Into::into),
+            config: of("--config"),
+            token_file: of("--op-token-file"),
+            state_dir: of("--state-dir").map(Into::into),
+            socket: of("--socket").map(Into::into),
+        }
+    }
+
+    /// `named`, and what of it is left open as the unit has it: the settings, the store and the socket of the Theseus that runs
+    /// here. Nothing of the unit where another config is named: that one is another Theseus's.
+    pub fn over<'a>(&'a self, named: &Named<'a>) -> Named<'a> {
+        let real = |c: &str| theseus_core::config::expand(c);
+        if let (Some(a), Some(b)) = (named.config, self.config.as_deref()) {
+            if real(a) != real(b) {
+                return *named;
+            }
+        }
+        Named {
+            config: named.config.or(self.config.as_deref()),
+            token_file: named.token_file.or(self.token_file.as_deref()),
+            state_dir: named.state_dir.or(self.state_dir.as_deref()),
+            socket: named.socket.or(self.socket.as_deref()),
+        }
+    }
+
+    /// Whether it starts Theseus with the settings in `config`; so it does where there is no unit yet.
+    pub fn starts(&self, config: &Path) -> bool {
+        let of = |c: &str| theseus_core::config::expand(c) == config;
+        self.program.is_none() || self.config.as_deref().is_none_or(of)
+    }
+
+    /// Whether its program is another one than this: a build in a folder of the administrator's, say.
+    pub fn another_program(&self) -> bool {
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let me = std::env::current_exe().unwrap_or_default();
+        self.program.as_ref().is_some_and(|p| real(p) != real(&me))
+    }
+}
+
 /// Whether the service runs.
 pub(super) fn active() -> bool {
     run(&mut systemctl(&["is-active", UNIT])).is_ok_and(|o| o.status.success())
@@ -57,14 +128,32 @@ pub(super) fn lingers() -> bool {
     !o.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "no")
 }
 
-/// The unit written for `config`, or why it was not. `token_file` is for a config that names something in 1Password.
-pub(super) fn write_unit(config: Option<&Path>, token_file: Option<&str>) -> Result<()> {
-    let mut c = Command::new(std::env::current_exe()?);
-    if let Some(f) = config {
-        c.arg("--config").arg(f);
+/// The unit for `config`, or why it was not written. One that starts just this already is left as it is, with whatever program it
+/// names. `token_file` is for a config that names something in 1Password.
+pub(super) fn write_unit(unit: &Unit, config: &Path, named: &Named<'_>) -> Result<()> {
+    let same = unit.program.is_some() && unit.starts(config);
+    if same
+        && named
+            .token_file
+            .is_none_or(|t| unit.token_file.as_deref() == Some(t))
+    {
+        return Ok(());
+    }
+    // Another unit's program stays the one that is started: it writes its own.
+    let program = match &unit.program {
+        Some(p) => p.clone(),
+        None => std::env::current_exe()?,
+    };
+    let mut c = Command::new(program);
+    c.arg("--config").arg(config);
+    if let Some(d) = named.state_dir {
+        c.arg("--state-dir").arg(d);
+    }
+    if let Some(s) = named.socket {
+        c.arg("--socket").arg(s);
     }
     c.args(["install", "--user", "--apply"]);
-    if let Some(t) = token_file {
+    if let Some(t) = named.token_file {
         c.arg("--op-token-file").arg(t);
     }
     must(&mut c, "writing its unit")

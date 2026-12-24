@@ -219,11 +219,9 @@ pub(super) fn reads_a_vault(env: &Env, g: &Globals) -> bool {
         return true;
     }
     let at = real(env.root(), &env.absolute(Path::new(&g.config)));
-    let secrets = std::fs::read_to_string(at)
-        .ok()
-        .and_then(|t| theseus_core::Config::parse(&t).ok())
-        .map(|(c, _)| c.secrets);
-    secrets.is_none_or(|all| all.values().any(|r| r.starts_with("op://")))
+    let text = std::fs::read_to_string(at).ok();
+    let config = text.and_then(|t| theseus_core::Config::parse(&t).ok());
+    config.is_none_or(|(c, _)| c.names_a_vault())
 }
 
 /// The token file the unit names, as an item the plan checks and `--apply`

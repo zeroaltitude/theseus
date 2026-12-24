@@ -644,7 +644,7 @@ cmd_install() {
     say "== linger"
     dry && note "only if linger is off"
     if ask "Turn on linger for $ME, so the service keeps running when you log out?"; then
-      run loginctl enable-linger "$ME" || return 1
+      run loginctl enable-linger "$ME" || warn "linger did not turn on; it may take root: sudo loginctl enable-linger $ME"
     else
       say "Left off: the service stops when your last session ends."
     fi

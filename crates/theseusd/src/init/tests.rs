@@ -123,7 +123,7 @@ fn a_new_config_is_the_template_with_the_keys_there_are() {
     assert_eq!(cfg.tools.projects_dir.as_deref(), Some("~/projects"));
     assert_eq!(cfg.places.owner, None);
     let written: toml::Table = text.parse().unwrap();
-    assert_eq!(written["tasks"]["start"].as_str(), Some("ask"));
+    assert_eq!(cfg.tasks.start, theseus_core::Config::default().tasks.start);
     assert!(!written.contains_key("providers"), "{text}");
     for (name, p) in written
         .get("profiles")
@@ -315,7 +315,7 @@ fn a_pasted_model_key_is_tried_and_kept_in_a_private_file() {
     let dir = tempfile::tempdir().unwrap();
     let at = Place::at(dir.path().to_path_buf(), true);
     let base = provider(&["401 Unauthorized", "200 OK"]);
-    let mut s = script(&["", "sk-made-up-cut", "sk-made-up-whole", "", "n", ""]);
+    let mut s = script(&["", "sk-made-up-cut", "sk-made-up-whole", "n", ""]);
     let a = mine::all(&InitArgs::default(), &at, &base, &mut s).unwrap();
     let file = dir.path().join("secrets/anthropic-api-key");
     assert_eq!(a.model_key, format!("file:{}", file.display()));
@@ -386,6 +386,17 @@ fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
         "{:?}",
         s.said
     );
+    // A provider that is busy says nothing of the key: Enter keeps it all the same, and what comes after is asked.
+    let busy = text.replace(&base, &provider(&["529 Busy"]));
+    std::fs::write(&at.config, &busy).unwrap();
+    let mut s = script(&["", ""]);
+    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), busy);
+    assert!(
+        s.said.join("\n").contains("was not tried") && s.answers.is_empty(),
+        "{:?}",
+        s.said
+    );
     // One in 1Password is changed there, and is neither read nor asked for here.
     let vault = "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n";
     std::fs::write(&at.config, vault).unwrap();
@@ -401,4 +412,48 @@ fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
         now.starts_with(vault) && now.contains("start = \"ask\""),
         "{now}"
     );
+}
+
+/// The unit that is installed says which settings, store and socket the Theseus here has: they are gone on with, unless another
+/// config is named.
+#[test]
+fn what_the_installed_service_names_is_gone_on_with() {
+    use super::service::Unit;
+    use crate::self_setup::Named;
+    let shown = "{ path=/usr/local/lib/theseus/0a1b2c3d/theseusd ; argv[]=/usr/local/lib/theseus/0a1b2c3d/theseusd --config \
+                 /home/ana/my files/t.toml --state-dir /srv/t --op-token-file /home/ana/op ; ignore_errors=no ; pid=7 }";
+    let unit = Unit::read(shown);
+    assert!(unit.another_program());
+    assert_eq!(unit.socket, None);
+    let of = unit.over(&Named::default());
+    assert_eq!(of.config, Some("/home/ana/my files/t.toml"));
+    assert_eq!(of.state_dir, Some(Path::new("/srv/t")));
+    assert_eq!(of.token_file, Some("/home/ana/op"));
+    assert!(unit.starts(Path::new("/home/ana/my files/t.toml")));
+    assert!(!unit.starts(Path::new("/etc/theseus/theseus.toml")));
+    let other = Named {
+        config: Some("/srv/other.toml"),
+        ..Named::default()
+    };
+    assert_eq!(unit.over(&other).state_dir, None);
+    // No unit: nothing is named, and any config may be started.
+    let none = Unit::read("");
+    assert_eq!(none, Unit::default());
+    assert!(none.starts(Path::new("/x")) && !none.another_program());
+}
+
+/// The settings say where the bindings are and what else Theseus keeps.
+#[test]
+fn the_place_is_where_the_settings_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[server]\nstate_dir = \"/srv/t\"\n\n[discord]\nbindings_file = \"who.toml\"\n\n[secrets]\n\
+                anthropic_api_key = \"file:/x\"\n";
+    std::fs::write(dir.path().join("theseus.toml"), text).unwrap();
+    let args = InitArgs {
+        dir: Some(dir.path().to_path_buf()),
+        ..InitArgs::default()
+    };
+    let at = Place::of(&args, &crate::self_setup::Named::default()).unwrap();
+    assert_eq!(at.bindings, Path::new("/srv/t/who.toml"));
+    assert_eq!(at.dir, Path::new("/srv/t"));
 }

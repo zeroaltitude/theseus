@@ -151,7 +151,8 @@ fn run_in(args: &[&str], steps: Vec<Step>, job: Option<&str>) -> String {
         args.join(" "),
         seen.join(" "),
         String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
+        // The socket is this run's own, in a refusal's command for the person.
+        String::from_utf8_lossy(&out.stderr).replace(&sock.display().to_string(), "SOCK"),
         out.status.code().unwrap_or(-1)
     )
 }

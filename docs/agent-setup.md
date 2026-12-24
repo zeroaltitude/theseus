@@ -18,15 +18,15 @@ cores, 20 GB of disk and 8 GB of memory. You do the steps. Your person decides, 
 
 Each looks first and changes nothing (`--plan`), then does exactly the plan it showed (`--apply ID`), and asks nothing.
 Every step has a `state`: `done`, `to_do` (`--apply` does it) or `yours`. When something has changed in between, the ID is
-refused and nothing is done: look again. `--apply` ends with 0 when nothing is left, and with 3 when something is your
-person's.
+refused and nothing is done: look again. Write nothing into the checkout, a log neither: a changed checkout is another plan.
+`--apply` ends with 0 when nothing is left, and with 3 when something is your person's.
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
 
 # 1. The programs. Usually one thing is theirs first: a line with sudo, for a compiler and cmake.
 scripts/setup.sh --plan --json
-nohup scripts/setup.sh --apply ID > ~/theseus-setup.log 2>&1 &   # 10 to 40 minutes; look at the end of that file
+nohup scripts/setup.sh --apply ID > ~/theseus-setup.log 2>&1 &   # the plan says how long; look at the end of that file
 
 # 2. The settings, and the start. Theirs: `theseus init --keys`, in their own terminal.
 ~/.local/bin/theseus init --plan --json
@@ -38,15 +38,16 @@ Discord bot's token if they want Discord (Enter goes on without). For Discord it
 bot. Tell them to have the key at hand, from console.anthropic.com; a bot is made at discord.com/developers, and can wait
 until another day.
 
-Write nothing into the checkout, the log neither: a changed checkout is another plan. You need nothing else. Rust, Node and the web pages are seen to by step 1. 1Password is one place for keys, not a
+You need nothing else. Rust, Node and the web pages are seen to by step 1. 1Password is one place for keys, not a
 requirement. Do not write the settings yourself, and do not write a service file.
 
 ## How you know that it works
 
 `theseus init --apply` starts Theseus as a service, asks it one question and shows the answer. After that
 `theseus init --plan` has nothing `to do`. Then tell your person, in a few words: that it runs and starts again with the
-machine; `theseus ask "Hello! What can you do?"`, `theseus tui`, and <http://127.0.0.1:7433/>; that they can write to
-their bot, if there is one; and what is still theirs, if anything is.
+machine; `~/.local/bin/theseus ask "Hello! What can you do?"`, `~/.local/bin/theseus tui` (plain `theseus` in a new terminal,
+on most machines), and <http://127.0.0.1:7433/>; that they can write to their bot, if there is one; and what is still theirs, if
+anything is.
 
 ## When something goes wrong
 
@@ -60,7 +61,7 @@ their bot, if there is one; and what is still theirs, if anything is.
 
 - **A newer Theseus:** `git pull` in the checkout, then `scripts/setup.sh --plan` and `--apply ID`. It builds, and starts
   the service again.
-- **Taken away:** `scripts/user-service.sh uninstall` stops the service and removes it. The programs are the `theseus*`
+- **Taken away:** `PATH=~/.local/bin:$PATH scripts/user-service.sh uninstall --yes`, in the checkout, stops the service and removes it. The programs are the `theseus*`
   files in `~/.local/bin`. Settings, keys and everything it remembers are in `~/.theseus`: ask before you delete that.
 
 ## On request

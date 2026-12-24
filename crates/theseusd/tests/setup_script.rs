@@ -320,7 +320,9 @@ fn a_dry_run_prints_every_step_and_changes_nothing() {
     assert_ne!(before, before_token);
     for c in r.calls() {
         assert!(
-            c == "systemctl --user is-system-running" || c.starts_with("loginctl show-user "),
+            c == "systemctl --user is-system-running"
+                || c.starts_with("systemctl --user show ")
+                || c.starts_with("loginctl show-user "),
             "a dry run asked a stand-in to {c:?}"
         );
     }
@@ -612,14 +614,15 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(step(&plan, "programs").state, State::ToDo);
     let (_, text, _) = r.agent(&["--no-build", "--plan"], system);
+    // The command it ends with repeats the options the id is made from.
     assert!(
-        text.contains(&format!("scripts/setup.sh --apply {}", plan.id)),
+        text.contains(" --no-build --apply ") && text.contains(&plan.id),
         "{text}"
     );
     let (code, out, _) = r.agent(&["--no-build", "--apply", "0123456789ab"], system);
     assert_eq!(code, 2, "{out}");
     assert!(
-        out.contains("nothing was done") && out.contains("scripts/setup.sh --plan"),
+        out.contains("nothing was done") && out.contains(" --no-build --plan"),
         "{out}"
     );
     // Another prefix is another plan.
@@ -658,9 +661,9 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     );
     let tree = r.tree();
     let (code, out, _) = r.agent(&["--no-build", "--apply", &after.id], system);
-    assert_eq!(code, 0, "{out}");
+    assert_eq!(code, 3, "what is left is the person's: {out}");
     assert!(
-        out.contains("Nothing to do here") && out.contains("Yours: "),
+        out.contains("Nothing else to do here") && out.contains("Yours: "),
         "{out}"
     );
     assert_eq!(r.tree(), tree);
@@ -708,9 +711,7 @@ fn what_needs_root_is_asked_for_once_and_before_anything_else() {
             std::os::unix::fs::symlink(from, tools.join(t)).unwrap();
         }
     }
-    for t in ["apt-get", "curl"] {
-        write_exe(&tools.join(t), STANDIN);
-    }
+    write_exe(&tools.join("apt-get"), STANDIN);
     let path = tools.display().to_string();
     let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
     let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
@@ -718,10 +719,18 @@ fn what_needs_root_is_asked_for_once_and_before_anything_else() {
     assert_eq!(system.state, State::Yours, "{plan:?}");
     let run = system.run.as_ref().unwrap();
     assert!(
-        run.starts_with("sudo apt-get update") && run.contains("build-essential cmake"),
+        run.starts_with("sudo apt-get update") && run.contains("build-essential cmake curl"),
         "{run}"
     );
+    assert!(
+        system.does.ends_with("cc c++ make cmake curl"),
+        "{system:?}"
+    );
     assert_eq!(run.lines().count(), 1, "one line to copy: {run}");
+    write_exe(&tools.join("curl"), STANDIN);
+    let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    assert!(!step(&plan, "system").does.ends_with("curl"), "{plan:?}");
     for later in ["rust", "node", "build", "programs"] {
         assert_eq!(step(&plan, later).state, State::ToDo, "{later}");
     }
@@ -739,4 +748,50 @@ fn what_needs_root_is_asked_for_once_and_before_anything_else() {
         .iter()
         .any(|c| c.starts_with("curl") || c.starts_with("apt-get"));
     assert!(!fetched, "{:?}", r.calls());
+}
+
+/// The service that is installed is read first: one whose program only an administrator can replace stays as it is, and so does one
+/// whose settings are a note in 1Password; the programs of the person's own are put in place all the same.
+#[test]
+fn an_installed_service_of_another_kind_stays_as_it_is() {
+    let r = rig!();
+    // `/usr/bin/env` stands for a program in a folder of the administrator's.
+    let kinds = [
+        ("/usr/bin/env", "/x.toml", "only an administrator can write"),
+        (
+            "/none/theseusd",
+            "op://Work/Theseus/note",
+            "a note in 1Password",
+        ),
+    ];
+    for (program, config, why) in kinds {
+        write_exe(
+            &r.at("bin/systemctl"),
+            &STANDIN.replace(
+                "systemctl) ",
+                &format!(
+                    "systemctl) [[ $* == *ExecStart* ]] && echo '{{ path={program} ; argv[]={program} --config {config} ; }}'; "
+                ),
+            ),
+        );
+        let out = Command::new("bash")
+            .arg(script())
+            .args(["--no-build", "--plan", "--json", "--prefix"])
+            .arg(r.at("prefix"))
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", r.at("bin").display()))
+            .env("HOME", r.at("home"))
+            .env("FAKE", r.at("fake"))
+            .env("CARGO_TARGET_DIR", r.at("target"))
+            .current_dir(r.dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        let plan: Plan = serde_json::from_str(&said).unwrap_or_else(|e| panic!("{e}: {said}"));
+        let service = step(&plan, "service");
+        assert_eq!(service.state, State::Done, "{plan:?}");
+        assert!(service.does.contains(why), "{service:?}");
+        assert_eq!(step(&plan, "programs").state, State::ToDo);
+    }
 }

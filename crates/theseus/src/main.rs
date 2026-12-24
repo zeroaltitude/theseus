@@ -1574,9 +1574,11 @@ fn main() {
     std::process::exit(code);
 }
 
-/// This command as it is typed again.
+/// This command as it is typed again, without what its person gives it themselves: the alerts' token is never printed.
 fn typed() -> String {
-    let words = std::env::args().skip(1).map(|a| {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    let end = (given.iter().position(|a| a == "confirm-alerts")).map_or(given.len(), |n| n + 1);
+    let words = given.into_iter().take(end).map(|a| {
         let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=@,+%".contains(c);
         match !a.is_empty() && a.chars().all(plain) {
             true => a,

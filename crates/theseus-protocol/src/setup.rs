@@ -144,9 +144,9 @@ pub const SETUPS: [Setup; 5] = [
         gives: "a Theseus that mends its own faults, and asks before it uses or shares a fix",
         steps: &[
             "joined", "machine", "tools*", "fork", "clone", "rust", "proof", "settings",
-            "reviewer", "built", "unsent",
+            "reviewer", "stays-*",
         ],
-        yours: &["key", "service", "start"],
+        yours: &["key", "service", "start", "built", "unsent"],
     },
 ];
 

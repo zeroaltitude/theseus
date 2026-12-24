@@ -56,7 +56,8 @@ fn run(args: &[&str], answer: Option<Value>, job: Option<&str>) -> String {
         seen.join(" "),
         params,
         String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
+        // The socket is this run's own, in a refusal's command for the person.
+        String::from_utf8_lossy(&out.stderr).replace(&sock.display().to_string(), "SOCK"),
         out.status.code().unwrap_or(-1)
     )
 }

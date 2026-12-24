@@ -20,6 +20,9 @@ echo "${0##*/} $*" >>"$d/calls"
 up() { [ -f "$d/pid" ] && kill -0 "$(cat "$d/pid")" 2>/dev/null; }
 case "${0##*/} $*" in
 "systemctl --user is-system-running") echo running ;;
+"systemctl --user show --property=ExecStart --value theseusd.service")
+  line=$(sed -n 's/^ExecStart=//p' "$unit" 2>/dev/null | tail -n 1 | tr -d '"')
+  [ -z "$line" ] || echo "{ path=${line%% *} ; argv[]=$line ; ignore_errors=no }" ;;
 "systemctl --user is-active theseusd.service") up && { echo active; exit 0; }; echo inactive; exit 3 ;;
 "systemctl --user restart theseusd.service")
   up && { kill "$(cat "$d/pid")"; while up; do sleep 0.05; done; }
@@ -86,6 +89,8 @@ impl Rig {
             .env("HOME", self.at("home"))
             .env("USER", "ana")
             .env("FAKE", self.at("fake"))
+            // Never the machine's own settings, which would be found where this test has none.
+            .env("THESEUS_TEST_SYSTEM_CONFIG", self.at("etc/theseus.toml"))
             .arg("init")
             .args(args)
             .current_dir(self.dir.path())
@@ -140,6 +145,10 @@ fn root() -> bool {
 
 #[test]
 fn an_agent_is_given_what_is_its_persons_and_starts_nothing_before_that() {
+    if root() {
+        eprintln!("skipped: it is never set up as root");
+        return;
+    }
     let r = Rig::new();
     common::cli_bin();
     // With no terminal and nothing named, nobody is asked anything: the one command is their person's.
@@ -231,6 +240,47 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     let (code, said) = r.init(&["--apply", &p.id]);
     assert_eq!(code, 0, "{said}");
     assert!(r.pid() != pid && r.pid().is_some());
+}
+
+/// A service that is there is gone on with: its unit is not written again, whatever program and token file it names, and settings
+/// that are a note in 1Password are said and not replaced.
+#[test]
+fn a_service_that_is_there_keeps_its_program_and_its_settings() {
+    if root() {
+        eprintln!("skipped: the service refuses root");
+        return;
+    }
+    let r = Rig::new();
+    common::cli_bin();
+    r.settings("");
+    // Another folder's program, as the administrator's would be: here a second name for the same build.
+    let kept = r.at("kept/theseusd");
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_theseusd"), &kept).unwrap();
+    let unit = r.at("home/.config/systemd/user/theseusd.service");
+    std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    let text = format!(
+        "[Service]\nExecStart=\"{}\" --config \"{}\"\n",
+        kept.display(),
+        r.config().display()
+    );
+    std::fs::write(&unit, &text).unwrap();
+    let p = r.plan();
+    let does = &step(&p, "service").does;
+    assert!(
+        does.contains("program stays") && does.contains("kept/theseusd"),
+        "{does}"
+    );
+    let (_, said) = r.init(&["--apply", &p.id]);
+    assert!(said.contains("it says: I am awake."), "{said}\n{}", log(&r));
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), text);
+    // A note in 1Password is not a machine without settings.
+    std::fs::remove_file(r.config()).unwrap();
+    let note = text.replace(&r.config().display().to_string(), "op://Work/Theseus/note");
+    std::fs::write(&unit, note).unwrap();
+    let (code, said) = r.init(&["--plan", "--json"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("a note in 1Password"), "{said}");
 }
 
 fn log(r: &Rig) -> String {

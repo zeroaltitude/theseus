@@ -234,10 +234,12 @@ pub fn reap_target(p: &Place, merge: &str) -> bool {
     }
 }
 
-/// The version a `theseus-lspd` says it is; none for any other program.
+/// The version a `theseus-lspd` says it is; none for any other program, one that does not end included: a start waits for this.
 fn broker_version(program: &Path) -> Option<Vec<u32>> {
-    let mut c = std::process::Command::new(program);
-    c.arg("--version")
+    let mut c = std::process::Command::new("timeout");
+    c.args(["--kill-after=1", "5"])
+        .arg(program)
+        .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());

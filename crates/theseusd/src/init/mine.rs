@@ -11,7 +11,7 @@ use anyhow::{anyhow, bail, Context as _, Result};
 use serde_json::json;
 use theseus_core::config_change::{edit, write};
 use theseus_core::provider::key::{takes, Takes};
-use theseus_core::secrets::{check_local, Secret};
+use theseus_core::secrets::{check_local, local_value, Secret};
 use theseus_core::Config;
 
 use super::{
@@ -52,6 +52,11 @@ fn says(base: &str, key: &Secret) -> Takes {
         Ok(rt) => rt.block_on(takes(base, key)),
         Err(e) => Takes::NotKnown(e.to_string()),
     }
+}
+
+/// Whether `reference` names no key at all: none is given, or the template's own words for one still stand there.
+pub(super) fn placeholder(reference: &str) -> bool {
+    reference.is_empty() || reference.contains(['<', '>'])
 }
 
 /// The model's key as a reference, asked for until the provider takes one. `None`: nobody can answer, or Enter where `may_skip`.
@@ -108,7 +113,11 @@ pub(super) fn model_reference(
     ask: &mut dyn Ask,
 ) -> Result<String> {
     let Some(k) = &args.model_key else {
-        return Ok(model_key(dir, base, false, ask)?.unwrap_or_else(|| MODEL_DEFAULT.into()));
+        return match model_key(dir, base, false, ask)? {
+            Some(k) => Ok(k),
+            None if args.yes => Ok(MODEL_DEFAULT.into()),
+            None => bail!("no key for the model: name where it is with --model-key env:NAME, file:PATH or op://<vault>/<item>/<field>"),
+        };
     };
     let k = k.trim().to_string();
     if !is_reference(&k) {
@@ -135,7 +144,7 @@ pub(super) fn token_reference(
         )? {
             Some(t) if t.is_empty() => return Ok(None),
             Some(t) => t,
-            None => bail!("no bot token: give --token env:NAME, file:PATH or op://<vault>/<item>/<field>"),
+            None => return Ok(None),
         },
     };
     if is_reference(&given) {
@@ -217,51 +226,82 @@ pub(super) fn all(args: &InitArgs, at: &Place, base: &str, ask: &mut dyn Ask) ->
     })
 }
 
+/// The model's key again: another reference for it, or none where it stays.
+fn key_again(dir: &Path, cfg: &Config, ask: &mut dyn Ask) -> Result<Option<String>> {
+    let there = (cfg.secrets.get(&cfg.model.api_key_secret))
+        .cloned()
+        .unwrap_or_default();
+    let base = &cfg.model.api_base;
+    // Without one there is nothing to keep with Enter; one that could not be tried is kept.
+    let gone = placeholder(&there)
+        || there.starts_with("file:") && matches!(local_value(&there), Some(Err(_)));
+    if !gone && there.starts_with("op://") {
+        ask.say(&format!(
+            "The model's key is read from 1Password ({there}): change it there."
+        ));
+        return Ok(None);
+    }
+    // Of another provider's key nothing is known here but where it is.
+    if cfg.model.api_key_secret != MODEL_SECRET {
+        ask.say(&match gone {
+            true => format!("The model's key can't be read at {there}. Put it there yourself, in a file only you can read."),
+            false => format!("The model's key is at {there}: change it there."),
+        });
+        return Ok(None);
+    }
+    let works = if gone { Takes::No } else { asked(base, &there) };
+    ask.say(&match &works {
+        _ if gone => "There is no key for the model yet.".to_string(),
+        Takes::Yes => format!("The model's key is there ({there}), and Anthropic takes it."),
+        Takes::No => format!("The model's key is there ({there}), and Anthropic does not take it."),
+        Takes::NotKnown(why) => format!("The model's key ({there}) was not tried: {why}."),
+    });
+    Ok(model_key(dir, base, works != Takes::No, ask)?.filter(|new| *new != there))
+}
+
+/// Another token of the same bot, for one that was made anew: a reference for it, or none where it stays.
+fn token_again(dir: &Path, there: &str, ask: &mut dyn Ask) -> Result<Option<String>> {
+    if there.starts_with("op://") {
+        return Ok(None);
+    }
+    let q = "Theseus is on Discord. Paste another token of its bot to put in the old one's place, or press Enter to keep it:";
+    match ask.secret(q)?.filter(|t| !t.is_empty()) {
+        Some(t) if is_reference(&t) => Ok(Some(t)),
+        Some(t) => keep(dir, TOKEN_FILE, &t).map(Some),
+        None => Ok(None),
+    }
+}
+
 /// The person's part once more, on settings that are there: only what is answered is changed.
 pub(super) fn again(args: &InitArgs, at: &Place, ask: &mut dyn Ask) -> Result<i32> {
-    let text = std::fs::read_to_string(&at.config)
-        .with_context(|| format!("reading {}", at.config.display()))?;
-    let (cfg, _) =
-        Config::parse(&text).with_context(|| format!("loading {}", at.config.display()))?;
+    let (text, cfg) = super::loaded(&at.config)?;
+    // Said before anything is asked: settings of root's, say.
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&at.config)
+        .with_context(|| format!("{} is not yours to change", at.config.display()))?;
     ask.say(&format!(
         "Theseus's settings are in {}. What you answer here is changed, and nothing else.",
         at.config.display()
     ));
     let mut set: Vec<(&[&str], serde_json::Value)> = Vec::new();
-    // The key of the model it answers with, whoever serves it: only Anthropic's is asked about here.
-    let secret = cfg.model.api_key_secret.as_str();
-    let there = cfg.secrets.get(secret).cloned().unwrap_or_default();
-    let key_path = ["secrets", secret];
+    let key_path = ["secrets", cfg.model.api_key_secret.as_str()];
     let token_path = ["secrets", cfg.discord.token_secret.as_str()];
-    if there.starts_with("op://") {
-        ask.say(&format!(
-            "The model's key is read from 1Password ({there}): change it there."
-        ));
-    } else if secret == MODEL_SECRET {
-        let works = asked(&cfg.model.api_base, &there);
-        ask.say(&match &works {
-            Takes::Yes => format!("The model's key is there ({there}), and Anthropic takes it."),
-            Takes::No => {
-                format!("The model's key is there ({there}), and Anthropic does not take it.")
-            }
-            Takes::NotKnown(why) => format!("The model's key ({there}) was not tried: {why}."),
-        });
-        if let Some(new) = model_key(&at.dir, &cfg.model.api_base, works == Takes::Yes, ask)? {
-            if new != there {
-                set.push((&key_path, json!(new)));
-            }
-        }
+    if let Some(new) = key_again(&at.dir, &cfg, ask)? {
+        set.push((&key_path, json!(new)));
     }
-    let on_discord = at.bindings.exists() && cfg.secrets.contains_key(&cfg.discord.token_secret);
     let mut dm = None;
-    if !on_discord {
-        if let Some((t, name, user)) = discord(args, &at.dir, ask)? {
+    if at.on_discord(&cfg) {
+        let there = cfg.secrets[&cfg.discord.token_secret].as_str();
+        if let Some(t) = token_again(&at.dir, there, ask)?.filter(|t| t != there) {
             set.push((&token_path, json!(t)));
-            if cfg.places.owner.is_none() {
-                set.push((&["places", "owner"], json!([format!("discord:{user}")])));
-            }
-            dm = Some((user, name));
         }
+    } else if let Some((t, name, user)) = discord(args, &at.dir, ask)? {
+        set.push((&token_path, json!(t)));
+        if cfg.places.owner.is_none() {
+            set.push((&["places", "owner"], json!([format!("discord:{user}")])));
+        }
+        dm = Some((user, name));
     }
     if !text.parse::<toml::Table>()?.contains_key("tasks") {
         if let Some(auto) = starts_by_itself(ask)? {
@@ -275,11 +315,6 @@ pub(super) fn again(args: &InitArgs, at: &Place, ask: &mut dyn Ask) -> Result<i3
         .map(|(p, v)| edit::Change::Set(p.iter().map(|s| s.to_string()).collect(), v))
         .collect();
     let ms = theseus_protocol::now_unix_ms();
-    if let Some((user, name)) = dm {
-        let old = std::fs::read_to_string(&at.bindings).unwrap_or_default();
-        let new = bindings_text(user, &name, &theseus_core::arrangement::utc(ms));
-        replace(&at.bindings, &format!("{old}{new}"), ms, ask)?;
-    }
     if !changes.is_empty() {
         let new = edit::apply(&text, &changes).map_err(|e| anyhow!(e))?;
         Config::parse(&new).context("the settings would not load so, and were not changed")?;
@@ -287,6 +322,14 @@ pub(super) fn again(args: &InitArgs, at: &Place, ask: &mut dyn Ask) -> Result<i3
         write::write_config(&at.config, &new)
             .with_context(|| format!("writing {}", at.config.display()))?;
         ask.say(&format!("{} is changed.", at.config.display()));
+    }
+    if let Some((user, name)) = dm {
+        let old = std::fs::read_to_string(&at.bindings).unwrap_or_default();
+        // Bound already, by a setup that ended before the settings were written: once is enough.
+        if !old.contains(&format!("user = \"{user}\"")) {
+            let new = bindings_text(user, &name, &theseus_core::arrangement::utc(ms));
+            replace(&at.bindings, &format!("{old}{new}"), ms, ask)?;
+        }
     }
     ask.say(super::YOUR_PART);
     Ok(0)
