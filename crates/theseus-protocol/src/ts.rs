@@ -205,6 +205,9 @@ const NOT_WIRE: &[&str] = &[
     "work/panel.rs Ran",        // what those lines are read from
     "work/shelf.rs End", // the facts the rule reads, the daemon's; the wire has its answer (`Shelf`)
     "work/shelf.rs Facts",
+    "setup.rs State", // a setup command's plan (issue 168): printed by the command, never on the wire
+    "setup.rs Step",
+    "setup.rs Plan",
     "work/card.rs Changed", // what a task changed, counted by the core; its words are the wire's
 ];
 
