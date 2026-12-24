@@ -103,28 +103,32 @@ pub fn of_nothing(here: &Here, a: &Args, all: &[Server], no_folder: bool) -> Pla
     plan(a.command(), steps, &[])
 }
 
-/// The plan of a setup.
-pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, unit: &Unit, theseus_runs: bool) -> Plan {
-    let at = &here.places;
-    let mut steps = servers(here, &p.servers);
+/// What the hub's settings say, in a sentence.
+fn settings(here: &Here, p: &super::Plan) -> String {
     let folders: Vec<String> = p.folders.iter().map(|f| here.short(f)).collect();
     let has: Vec<&str> = (p.servers.iter().filter(|s| s.at.is_some()))
         .map(|s| s.language)
         .collect();
-    let settings = format!(
+    format!(
         "{}: servers for {} in the projects in {}, {} at most for all together",
-        here.short(&at.hub_file()),
+        here.short(&here.places.hub_file()),
         has.join(", "),
         folders.join(", "),
         gb(here.machine.memory().budget)
-    );
+    )
+}
+
+/// The plan of a setup.
+pub fn of_setup(here: &Here, a: &Args, p: &super::Plan, unit: &Unit, theseus_runs: bool) -> Plan {
+    let at = &here.places;
+    let mut steps = servers(here, &p.servers);
     let files = [
         (
             "program",
             format!("{}: the program that runs them", here.short(&at.broker)),
             at.broker.clone(),
         ),
-        ("settings", settings, at.hub_file()),
+        ("settings", settings(here, p), at.hub_file()),
         (
             "unit",
             format!(
