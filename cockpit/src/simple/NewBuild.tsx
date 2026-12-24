@@ -1,6 +1,7 @@
 // The simple pages know when Theseus runs a newer build than the one that served them (issue 169, `lib/stale.ts`). A page
 // where nothing would be lost loads itself anew and is in the same place, which its address holds; else it says so in the
-// bar, with a button.
+// bar, with a button. Pages with editors of their own (settings, memories, a conversation's page) keep pending work in
+// more ways than a page can be asked for from outside, so there it is always his press.
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { RefreshCw } from 'lucide-react'
@@ -11,6 +12,8 @@ import { useDrafts } from '@/lib/drafts'
 import { buildKey, Fields, hearBuild, holdsUnsent, STALE_TITLE, staleStep, standsOpen, type Field } from '@/lib/stale'
 import { useOpsUi } from '@/ops/ui'
 
+/** The pages that load themselves: what is his on them is known here. */
+const ALONE: ReadonlySet<string> = new Set(['/', '/work', '/bench', '/telemetry'])
 const TRIED = 'theseus.loaded.for'
 const load = (build: string) => { sessionStorage.setItem(TRIED, build); window.location.reload() }
 const fieldOf = (e: Event): Field | null => (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement ? e.target : null)
@@ -18,7 +21,7 @@ const fieldOf = (e: Event): Field | null => (e.target instanceof HTMLInputElemen
 /** What is his on the page and nowhere else: what he changed, what stands open, what he has not sent. */
 const loses = (fields: Fields): boolean => {
   const ui = useOpsUi.getState()
-  return fields.any() || standsOpen(document) || wordsKept() || !!ui.toast
+  return !ALONE.has(window.location.pathname) || fields.any() || standsOpen(document) || wordsKept() || !!ui.toast
     || holdsUnsent({ book: useComposing.getState().book, reads: reading.files, drafts: useDrafts.getState().drafts.length, picked: ui.turnProfile })
 }
 
