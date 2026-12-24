@@ -619,7 +619,7 @@ async fn a_budget_too_small_for_one_call_opens_nothing() {
         ..start("Count the boats")
     };
     let dear = {
-        let costs = crate::one_call::costs(&r.core.cfg, &r.core.catalog);
+        let costs = crate::one_call::costs(&r.core.cfg, &r.core.catalog, 0);
         costs.into_iter().max_by_key(|(_, c)| *c).unwrap().0
     };
     let before = r.core.kernel.tasks(None).unwrap().len();
