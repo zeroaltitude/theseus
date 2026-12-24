@@ -92,6 +92,10 @@ pub fn of_edit(
     else {
         return Ok(None);
     };
+    // What he answers first, on a card: he knows of it, by his own yes.
+    if tools::waits_for_him(&all, t) && tools::authority_of(name, input).is_some() {
+        return Ok(None);
+    }
     let id = t.id.clone();
     let (version, acts) = match name {
         tools::UPDATE => {
@@ -268,7 +272,14 @@ pub fn of_step<'a>(
         _ => None,
     };
     match act {
-        Some(a) => self::act(tc, &[a], &Asked::default(), call, None, None),
+        Some(a) => {
+            let shown = tools::shown_by_step(tc, state, index);
+            let seen = Asked {
+                evidence: vec![shown],
+                ..Asked::default()
+            };
+            self::act(tc, &[a], &seen, call, None, None)
+        }
         None => Err(format!(
             "Step {index} is of what the owner plans now: it is done or skipped, and has no state between."
         )),

@@ -206,7 +206,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const by = holder && !atWork(holder) ? under.get(r.id) ?? holder : holder
     const left = !!by && !r.proposal && !atWork(by)
     // Nobody's by the daemon's word, and nobody at work under it: it is there to be taken up, and is not held.
-    const free = (left || !holder) && !r.proposal && isOpen(shelves[r.id]) ? leftBy(r) : null
+    const free = (left || !holder) && r.kind !== 'project' && r.kind !== 'milestone' && !r.proposal && isOpen(shelves[r.id]) ? leftBy(r) : null
     const had = free ? { by: called(free.session) ?? 'a conversation', at: free.at } : undefined
     const stand = r.proposal ? 'needs' : had ? 'open' : left ? 'paused' : RECORD[r.state] ?? 'open'
     const waits = waitsOf(r)

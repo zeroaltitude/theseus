@@ -16,8 +16,8 @@ use anyhow::Result;
 use serde_json::json;
 use theseus_protocol::modes::{checklist, plan_line, PlanItem, PlanState};
 
-use super::tools::{change, locked, Done};
-use super::{id_from, principal_of, NewTask, TaskEvidence, TaskOrigin, TaskRecord, TaskState};
+use super::tools::{change, locked, shown_by_step, Done};
+use super::{id_from, principal_of, NewTask, TaskOrigin, TaskRecord, TaskState};
 use crate::project::asked;
 use crate::project::planned::{planned, taken_up, was_a_step};
 use crate::store::Store;
@@ -191,19 +191,12 @@ pub fn step<'a>(
             ("updated", 0)
         }
         PlanState::Done | PlanState::Skipped => {
-            let (to, note) = match state {
-                PlanState::Done => (TaskState::Done, "marked done with plan_step"),
-                _ => (TaskState::Abandoned, "skipped with plan_step"),
+            rec.state = match state {
+                PlanState::Done => TaskState::Done,
+                _ => TaskState::Abandoned,
             };
-            rec.state = to;
             rec.claim = None;
-            rec.evidence.push(TaskEvidence {
-                node: None,
-                identity: format!("plan_step:{index}"),
-                note: Some(note.into()),
-                by: tc.session_id.into(),
-                at_ms: now,
-            });
+            rec.evidence.push(shown_by_step(tc, state, index));
             ("closed", 1)
         }
         PlanState::Todo => return Err("state is doing, done or skipped".into()),

@@ -12,9 +12,9 @@
 //!   the turn back. What another hand did is also a line of the list he is told from (`plan.changes`), in the same frame:
 //!   there is no way to write the change and not the line.
 //! - A turn he did not begin closes no project and drops no more than a few tasks: that is asked first ([`HELD`]).
-//! - A loose task that is moved or reopened, or edited or given a part by any hand but its own conversation's, is *taken up*:
-//!   planned from then on, with an entry in its history, which also keeps its place in its conversation's checklist
-//!   (`task_graph::plan`). One that is only ended is not.
+//! - A loose task that is moved or reopened, or that a person edits or gives a part, is *taken up*: planned from then on,
+//!   with an entry in its history, which also keeps its place in its conversation's checklist (`task_graph::plan`). One that
+//!   is only ended, or that a conversation's turn rewords, is not.
 //!
 //! Pure but for the store's reads: the caller holds the `plan` lock ([`LOCK`]) and writes the frame. `rpc/plan.rs` is
 //! the owner's surfaces' caller, `project/asked.rs` the model's tools'. No other code writes a record that is his
@@ -603,7 +603,7 @@ impl Desk<'_> {
         if *milestone && (to == INBOX || !super::is_project(self.get(to)?)) {
             return no("a milestone goes under a project");
         }
-        self.take_from_another(to)?;
+        self.take_in_person(to)?;
         let objective = match objective {
             Some(o) => text(o)?,
             None => title.clone(),
@@ -664,13 +664,12 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// `take_up`, but for a conversation that rewords or splits what it noted itself: that stays in its own list, and in his
-    /// Inbox as it was.
-    fn take_from_another(&mut self, id: &str) -> Result<(), No> {
-        let by = self.hand.turn.as_ref().map(|(session, _)| session.as_str());
-        match by_id(&self.now, id) {
-            Some(t) if by == Some(&t.origin.session) => Ok(()),
-            _ => self.take_up(id),
+    /// `take_up`, where a person rewords a task or puts something under it. A turn of a conversation's that does leaves it
+    /// where it stands: in the list of the conversation that noted it, whoever holds it, and in his Inbox.
+    fn take_in_person(&mut self, id: &str) -> Result<(), No> {
+        match self.hand.turn {
+            Some(_) => Ok(()),
+            None => self.take_up(id),
         }
     }
 
@@ -687,7 +686,7 @@ impl Desk<'_> {
             return no("say what to change");
         }
         self.open(id)?;
-        self.take_from_another(id)?;
+        self.take_in_person(id)?;
         let words = self.hand.words();
         let due = p.due.as_deref().map(|d| self.date(Some(d))).transpose()?;
         let title = (p.title.as_deref())
@@ -1264,11 +1263,15 @@ impl Desk<'_> {
                 Some(w) if t.state.is_closed() && !w.state.is_closed() => "closed",
                 Some(_) => "updated",
             };
+            let fields = was.map_or(vec![], |w| fields(w, &t));
             let added =
                 t.evidence.len() - was.map_or(0, |w| w.evidence.len()).min(t.evidence.len());
             let mut more = json!({"added": added});
             if was.is_none() {
                 more["pieces"] = json!(self.asked.pieces);
+            }
+            if !fields.is_empty() {
+                more["fields"] = json!(fields.join(","));
             }
             out.more.insert(t.id.clone(), more);
             out.changed.push((verb, t, was.map(|w| w.version)));
@@ -1472,6 +1475,20 @@ impl Desk<'_> {
         out.changes = Some(all);
         Ok(())
     }
+}
+
+/// The fields of a task's words and dates that differ, for its row.
+fn fields(was: &TaskRecord, now: &TaskRecord) -> Vec<&'static str> {
+    [
+        ("title", was.title != now.title),
+        ("deps", was.deps != now.deps),
+        ("due", was.due_at_ms != now.due_at_ms),
+        ("objective", was.objective != now.objective),
+        ("acceptance", was.acceptance != now.acceptance),
+    ]
+    .into_iter()
+    .filter_map(|(f, changed)| changed.then_some(f))
+    .collect()
 }
 
 /// What an undo came to: what became of each task, by its name.

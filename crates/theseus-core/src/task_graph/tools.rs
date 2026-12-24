@@ -288,9 +288,28 @@ pub(crate) fn close_in(input: &Value) -> Result<CloseIn, String> {
     Ok(i)
 }
 
+/// What shows that a step ended: the call that ticked it, by its place in the plan.
+pub(crate) fn shown_by_step(
+    tc: &TurnCtx<'_>,
+    state: theseus_protocol::modes::PlanState,
+    index: usize,
+) -> TaskEvidence {
+    let note = match state {
+        theseus_protocol::modes::PlanState::Done => "marked done with plan_step",
+        _ => "skipped with plan_step",
+    };
+    TaskEvidence {
+        node: None,
+        identity: format!("plan_step:{index}"),
+        note: Some(note.into()),
+        by: tc.session_id.into(),
+        at_ms: theseus_protocol::now_unix_ms(),
+    }
+}
+
 /// What the gate's card says of a layer-1 call: the change, before and
 /// after, as far as the input says it.
-fn authority_of(name: &str, input: &Value) -> Option<String> {
+pub(crate) fn authority_of(name: &str, input: &Value) -> Option<String> {
     match name {
         UPDATE => {
             let i = update_in(input).ok()?;
@@ -382,9 +401,10 @@ fn owners_target(store: &crate::store::Store, name: &str, input: &Value) -> Opti
     waits_for_him(&all, t).then(|| t.clone())
 }
 
-/// Whether what `t` is for is his to change first: a run of his. A task of his is changed at once, and he is told.
-pub(super) fn waits_for_him(all: &[TaskRecord], t: &TaskRecord) -> bool {
-    t.is_owners() && whose_by_record(all, t) != Whose::His
+/// Whether what `t` is for is his to change first: a run of his, and one from before a record said who worded it. What hangs
+/// in his plan is changed at once, and he is told.
+pub(crate) fn waits_for_him(all: &[TaskRecord], t: &TaskRecord) -> bool {
+    t.is_owners() && !planned(all, t)
 }
 
 /// Whether a layer-1 call waits for the operator: it names one of the
@@ -711,6 +731,7 @@ impl<'a> Done<'a> {
 
     /// A changed or a new record and its row. **Not one that is the owner's**: those are changed by the one rule
     /// (`project::acts::write`), and a tool that came here with one has gone round it.
+    /// (`waits_for_him`: a change he said yes to himself needs no telling.)
     pub(crate) fn row(
         &mut self,
         tc: &TurnCtx<'_>,
@@ -718,7 +739,8 @@ impl<'a> Done<'a> {
         c: Change,
     ) -> Result<(), String> {
         let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
-        if planned(&all, &c.task) || (c.from.is_some() && asked::is_act(tc, &all, &c.task)) {
+        let his = || !c.task.is_owners() && asked::is_act(tc, &all, &c.task);
+        if planned(&all, &c.task) || (c.from.is_some() && his()) {
             return Err(format!(
                 "task {} is the owner's, and is changed only by an act he is told of",
                 c.task.id
