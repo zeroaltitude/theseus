@@ -150,6 +150,7 @@ impl Rig {
         use std::io::Write;
         let mut c = Command::new("script");
         c.args(["-qec", &format!("{LSPD} {}", args.join(" ")), "/dev/null"])
+            .env_clear()
             .env("HOME", self.at("home"))
             .env(
                 "PATH",
@@ -159,9 +160,6 @@ impl Rig {
             .env("XDG_CONFIG_HOME", self.at("home/.config"))
             .env("FAKE", self.at("fake"))
             .env("THESEUS_TEST_SYSTEM_CONFIG", self.at("etc/theseus.toml"))
-            .env_remove("THESEUS_SESSION")
-            .env_remove("THESEUS_CONFIG")
-            .env_remove("THESEUS_STATE_DIR")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         let mut child = c.spawn().unwrap();
@@ -707,7 +705,9 @@ fn the_servers_for_theseuss_own_code_are_the_persons_yes_alone() {
         said.contains("Set those up too?") && said.contains("ready in a minute"),
         "{said}"
     );
-    assert!(r.runs(OWN) && r.runs(MOVER) && r.runs(UNIT), "{said}");
+    let on = (r.runs(OWN), r.runs(MOVER), r.runs(UNIT));
+    let log = r.read(&format!("fake/{OWN}.log"));
+    assert_eq!(on, (true, true, true), "{said}{log}");
     let lsp = r.read("home/.theseus/lsp/lsp.toml");
     assert!(lsp.contains("[lsp.servers.py-theseus]"), "{lsp}");
     assert_eq!(offered(&r), None);
