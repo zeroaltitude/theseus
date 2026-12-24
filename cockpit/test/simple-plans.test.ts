@@ -7,7 +7,7 @@ import type { PlanActParams } from '../src/protocol.gen/index.ts'
 import { DROP } from '../src/protocol.gen/PlanWords.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
-import { made } from './stand-in/data.ts'
+import { made, oneOfEach } from './stand-in/data.ts'
 import { standIn, type StandIn } from './stand-in/server.ts'
 
 const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).pathname
@@ -18,8 +18,8 @@ before(async () => { if (!skip) { b = await Browser.open(); await b.calm() } })
 after(async () => { await b?.close() })
 
 /** A page on a world of its own, and what it asked to change. */
-async function on(path: string, ready: string, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean] = [1440, 900, false]) {
-  s = await standIn(DIST, answersOf(made(Date.now())))
+async function on(path: string, ready: string, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean] = [1440, 900, false], more?: Parameters<typeof made>[1]) {
+  s = await standIn(DIST, answersOf(made(Date.now(), more)))
   try {
     await b.size(...size)
     await b.go(`http://127.0.0.1:${s.port}${path}`, ready)
@@ -188,3 +188,28 @@ test('on a phone every act is in reach of a thumb', { skip }, () => on('/work?vi
   const small = await b.eval<string[]>(`[...document.querySelectorAll('${ACTS} button')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 36 || r.right > innerWidth || r.left < 0 }).map((e) => e.textContent)`)
   assert.deepEqual(small, [])
 }, [390, 844, true]))
+
+test('whose move it is, and the answers under his hand: one press for his own, a sheet with the sum and the words for Theseus’s', { skip }, () => on('/work?view=inbox&sel=tsk_milk', `${ACTS} [data-answer]`, async (sent) => {
+  const line = () => text('[data-col="item"]')
+  assert.match(await line(), /With you/)
+  await press(ACTS, 'Have Theseus do it')
+  await b.until(`document.querySelector('${ACTS} .pl-start button[type=submit]:not(:disabled)')`)
+  assert.match(await text(`${ACTS} .pl-start`), /What Theseus is told[^]*Start, \$\d/)
+  assert.deepEqual(sent(), [], 'looking starts nothing')
+  await type(`${ACTS} .pl-start input`, 'Two litres')
+  await press(`${ACTS} .pl-start`, 'Start')
+  await b.until('/Ready/.test(document.querySelector("[data-col=item]").innerText)')
+  await b.go(`http://127.0.0.1:${s.port}/work?view=inbox&sel=tsk_flag`, `${ACTS} [data-answer]`)
+  assert.match(await line(), /Go on without it\?/)
+  await press(ACTS, 'Have Theseus do it')
+  await b.until(`document.querySelector('${ACTS} .pl-start button[type=submit]:not(:disabled)')`)
+  await press(`${ACTS} .pl-start`, 'Start')
+  await b.until(`!document.querySelector('${ACTS} .pl-start')`)
+  const [milk, flag] = sent() as Array<{ do: string; ids: string[]; budget_usd: number; say?: string; without?: string }>
+  assert.deepEqual([milk.do, milk.ids, milk.say, milk.without, milk.budget_usd > 0], ['start', ['tsk_milk'], 'Two litres', undefined, true])
+  assert.deepEqual([flag.ids, flag.without], [['tsk_flag'], 'tsk_pole'], 'the answer names what it goes on without')
+}, [1440, 900, false], (w) => {
+  oneOfEach(w)
+  w.record('pole', 'Raise the pole', { parent: 'tsk_inbox', state: 'abandoned' })
+  w.record('flag', 'Mend the flag', { parent: 'tsk_inbox', owner: 'theseus', deps: ['tsk_pole'] })
+}))

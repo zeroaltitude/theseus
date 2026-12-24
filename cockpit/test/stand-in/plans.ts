@@ -29,7 +29,7 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
       : ['waiting_human', 'proposed', 'blocked'].includes(r.state) ? say('blocked', r.state === 'blocked' ? 'Blocked: it is marked so, and nobody works on it' : 'Blocked: a change to it waits for your yes', rest, { asks: true })
       : r.state === 'suspended' ? say('paused', `Paused since ${day(r.updated_at_ms)}`, ['resume', 'done', 'drop'])
       : live ? live.state === 'waiting' ? say('blocked', 'Blocked: it asks you something', ['pause'], { asks: true, run: live.task_id }) : say('in_progress', 'In progress', ['pause'], { run: live.task_id })
-      : dep ? dep.state === 'abandoned' ? say('blocked', `Blocked: “${dep.title}” ${DROP.past}. Go on without it?`, rest, { asks: true }) : say('blocked', `Blocked by “${dep.title}”`, rest)
+      : dep ? dep.state === 'abandoned' ? say('blocked', `Blocked: “${dep.title}” ${DROP.past}. Go on without it?`, rest, { asks: true, without: dep.id }) : say('blocked', `Blocked by “${dep.title}”`, rest)
       : r.owner === 'theseus' ? say('ready', 'Ready, it starts as soon as a place is free', ['pause'])
       : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `With you since ${day(r.due_at_ms!)}` : 'With you', ['done', 'start', 'pause', 'drop'])
       : when && r.due_at_ms! > now ? say('scheduled', when, rest)
