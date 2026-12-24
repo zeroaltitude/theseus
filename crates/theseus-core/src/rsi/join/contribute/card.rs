@@ -1,19 +1,23 @@
-//! The cards of a change that is not joined to a main of the person's own (issue 160): send it, use it here, go on
-//! using it once it was declined, report a fault. Each is a question of the daemon's own, planned on the session the
-//! publish cards use, so a restart keeps it and nothing answers it by time. What a yes does is read from the
-//! question itself, never worked out again.
+//! The cards of a change (issues 160 and 172): send it, and merge it where the root is this install's own; use it here, go
+//! on using it once it was declined, report a fault. Each is a question of the daemon's own, planned on a session of
+//! theirs, so a restart keeps it and nothing answers it by time. What a yes does is read from the question itself, never
+//! worked out again.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_kernel::{Action, ActionState, RetryClass, TurnEnd, Wake};
 use theseus_protocol::grants::{GrantAnswer, GrantOffer};
-use theseus_protocol::{ConfirmRequest, PlainWords, Proposal};
+use theseus_protocol::{ConfirmRequest, PlainWords, Proposal, SessionOpenParams};
+use theseus_store::{kinds, NewRecord};
 
 use super::book::{self, Always, Said};
+use super::ours::{Installs, Joins};
 use super::sending::Sending;
+use super::PHASE;
 use crate::approval::{Answerer, Refusal, Surface};
 use crate::fact::answer::CallAnswered;
+use crate::fact::rsi_join::SelfJoinStopped;
 use crate::outbox::Closed;
 use crate::rpc::{Act, Core};
 use crate::session::SessionRecord;
@@ -21,28 +25,49 @@ use crate::turn::OPERATOR;
 
 /// The question's name.
 pub const ACK: &str = "self.contribute.ack";
+/// The name of the card a join asked before there was one road (issue 172). One that waits is ended at the first pass
+/// after the update, and the change is asked about anew: that card named other content.
+const OLD_ACK: &str = "self.publish.ack";
+/// The META key prefix of the question last asked of a branch, written in the frame that plans it.
+const ASKED: &str = "self.contribute.asked.";
+/// The meta key of the session the questions are planned on.
+const SESSION: &str = "self.publish.session";
 /// Who ends a question whose change moved on.
 const SUPERSEDED: &str = "superseded";
 /// What an agent's process is told when it says yes.
 pub const AGENT_REFUSAL: &str =
-    "an agent's process is not the owner, and this is the owner's own to allow: press it in the DM, or answer from \
+    "an agent's process is not the owner, and only the owner answers this: press it in the DM, or answer from \
      your own terminal";
-/// What an answer that is not the press in the DM is told, on a card that names guarded parts.
+/// What an answer that is not the press in the DM is told, on a card that names guarded parts: that press is the keel's
+/// acknowledgement (issue 111), and no other answer is.
 pub const NOT_THE_PRESS: &str =
-    "this change touches what is protected, so only your own press on its card in your DM answers it yes";
+    "this change touches what is protected, and your yes to it is the keel's acknowledgement for this commit: \
+     only your own press on its card in your DM answers it yes";
+
+/// Whether `tool` is one of these questions.
+pub fn is(tool: &str) -> bool {
+    tool == ACK || tool == OLD_ACK
+}
 
 /// What a card asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {
-    /// Send the change to the fork, and propose it to the root when `propose`.
+    /// Send the change: a branch where it goes, and a pull request on the root when `propose`.
     Send {
-        /// The GitHub account whose key sends it.
+        /// Who it is by: the GitHub account whose key sends it, or the name the clone of a root of our own commits by.
         login: String,
         root: String,
+        /// Where the branch goes: the fork, or the root itself.
         fork: String,
         propose: bool,
         sending: Sending,
+        /// The pull request's whole text.
+        #[serde(default)]
+        body: String,
+        /// Theseus merges it itself, on these terms: the root is this install's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joins: Option<Box<Joins>>,
     },
     /// Build it into this Theseus.
     Use { head: String },
@@ -58,11 +83,40 @@ pub enum Ask {
     },
 }
 
+impl Ask {
+    /// Whether what was agreed goes by `l`: the same places, the same way.
+    pub fn goes_by(&self, l: &super::road::Road) -> bool {
+        match self {
+            Self::Send {
+                root, fork, joins, ..
+            } => {
+                root.eq_ignore_ascii_case(l.root.as_deref().unwrap_or_default())
+                    && fork.eq_ignore_ascii_case(&l.home)
+                    && joins.is_some() == l.ours()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether it was agreed to go by `l` as `by`, as a commit that is still the one to send: its text and its files are
+    /// what they were, whatever a newer Theseus would write today.
+    pub fn still(&self, l: &super::road::Road, by: &(String, String)) -> bool {
+        let same = match self {
+            Self::Send { login, joins, .. } => {
+                *login == by.0 && joins.as_ref().is_none_or(|j| j.address == by.1)
+            }
+            _ => false,
+        };
+        same && self.goes_by(l)
+    }
+}
+
 /// A card, before it is asked.
 #[derive(Debug, Clone)]
 pub struct Card {
     pub ask: Ask,
     pub branch: String,
+    pub head: String,
     pub item: String,
     pub title: String,
     /// The whole words, as every surface shows them.
@@ -71,6 +125,20 @@ pub struct Card {
     pub protected: String,
     pub yes: String,
     pub no: String,
+}
+
+impl Card {
+    /// Where the question last asked of this kind for this branch is kept.
+    fn asked_key(&self) -> String {
+        let kind = match &self.ask {
+            Ask::Send { .. } => "send",
+            Ask::Use { .. } => "use",
+            Ask::Keep { .. } => "keep",
+            Ask::Setup { .. } => "setup",
+            Ask::Report { .. } => "report",
+        };
+        format!("{ASKED}{kind}.{}", self.branch)
+    }
 }
 
 /// How a question stands.
@@ -95,6 +163,7 @@ pub fn offer(a: &Action) -> Option<GrantOffer> {
             root,
             fork,
             propose,
+            joins: None,
             ..
         } => Some(GrantOffer::contribute(&root, &fork, propose)),
         _ => None,
@@ -102,6 +171,79 @@ pub fn offer(a: &Action) -> Option<GrantOffer> {
 }
 
 impl Core {
+    /// The questions' own session, opened at the first card and kept while it is open.
+    fn publish_session(&self) -> Result<SessionRecord> {
+        if let Some(id) = self.store.get_meta::<String>(SESSION)? {
+            if let Some(rec) = self.store.get_session::<SessionRecord>(&id)? {
+                let open = (rec.execution_id.as_deref())
+                    .and_then(|x| self.kernel.execution(x).ok().flatten())
+                    .is_some_and(|e| !e.state.is_terminal());
+                if open {
+                    return Ok(rec);
+                }
+            }
+        }
+        let rec = self.open_session(SessionOpenParams {
+            dir: None,
+            kind: None,
+            label: Some("self-publish: changes waiting on the owner's yes".into()),
+            opened_from: None,
+            persona: None,
+        })?;
+        self.store.put_meta(SESSION, &rec.session_id)?;
+        Ok(rec)
+    }
+
+    /// The question that asks `card` already, waiting or answered yes: one that was asked when Theseus stopped, before the
+    /// book had it.
+    pub(super) fn contribute_asked(&self, card: &Card) -> Result<Option<String>> {
+        let Some(id) = self.store.get_meta::<String>(&card.asked_key())? else {
+            return Ok(None);
+        };
+        let Some(a) = self.kernel.action(&id)? else {
+            return Ok(None);
+        };
+        let same = ask_of(&a).as_ref() == Some(&card.ask)
+            && (a.proposal.as_ref())
+                .is_some_and(|p| p.args["protected"] == card.protected.as_str());
+        let stands = self.contribute_stands(&id)?;
+        Ok((same && matches!(stands, Stands::Waiting | Stands::Yes(_))).then_some(id))
+    }
+
+    /// A card as a join asked it before there was one road, for the test of what becomes of it.
+    #[cfg(test)]
+    pub(super) fn contribute_plan_old(&self, branch: &str, head: &str) -> String {
+        let rec = self.publish_session().unwrap();
+        let exec = rec.execution_id.unwrap();
+        let proposal = Proposal {
+            tool: OLD_ACK.into(),
+            args: json!({"question": "Yes publishes this change to main.", "branch": branch, "head": head,
+                         "title": "Trim the sails", "protected": "", "installs": false}),
+            resource: None,
+            policy_context: json!({}),
+        };
+        let guard = self.kernel.admit_input(&exec).unwrap();
+        let a = (self.kernel)
+            .plan_confirm_with(&guard, &proposal, RetryClass::NonRepeatable, None, |_| {
+                Ok(vec![])
+            })
+            .unwrap();
+        self.kernel
+            .end_turn(guard, TurnEnd::Wait { wake: Wake::Input })
+            .unwrap();
+        a.correlation_id
+    }
+
+    /// End every card of the kind a join asked before there was one road.
+    pub(in crate::rsi::join) fn contribute_retire_old(&self) -> Result<()> {
+        let all = self.kernel.pending_confirms()?;
+        for a in all.iter().filter(|a| a.tool == OLD_ACK) {
+            let why = "Theseus's fixes go by another road now; a new card asks";
+            self.contribute_settle(a, false, Some(why), (SUPERSEDED, SUPERSEDED), None)?;
+        }
+        Ok(())
+    }
+
     /// Ask `card`: its question's id.
     pub(super) fn contribute_ask(&self, card: &Card) -> Result<String> {
         let rec = self.publish_session()?;
@@ -112,19 +254,23 @@ impl Core {
         let proposal = Proposal {
             tool: ACK.into(),
             args: json!({
-                "what": card.ask, "question": card.question, "branch": card.branch, "item": card.item,
+                "what": card.ask, "question": card.question, "branch": card.branch, "head": card.head, "item": card.item,
                 "title": card.title, "protected": card.protected, "yes": card.yes, "no": card.no,
             }),
             resource: Some(format!("self-contribute:{}", card.branch)),
             policy_context: json!({}),
         };
         let guard = self.kernel.admit_input(&exec)?;
+        let key = card.asked_key();
         let planned = self.kernel.plan_confirm_with(
             &guard,
             &proposal,
             RetryClass::NonRepeatable,
             None,
-            |_| Ok(vec![]),
+            |a| {
+                let asked = NewRecord::json(kinds::META, Some(&key), &a.correlation_id)?;
+                Ok(vec![asked])
+            },
         );
         let ended = self
             .kernel
@@ -141,7 +287,7 @@ impl Core {
     }
 
     /// How the question `id` stands.
-    pub(super) fn contribute_stands(&self, id: &str) -> Result<Stands> {
+    pub(in crate::rsi::join) fn contribute_stands(&self, id: &str) -> Result<Stands> {
         let Some(a) = self.kernel.action(id)? else {
             return Ok(Stands::Ended);
         };
@@ -206,6 +352,7 @@ impl Core {
                     root,
                     fork,
                     propose,
+                    joins: None,
                     ..
                 }),
             ) if g.pattern == o.pattern => Some(Always {
@@ -273,6 +420,23 @@ impl Core {
             rows.push(g.row()?);
         }
         let proposal = a.proposal.clone().unwrap_or_default();
+        // His no to a merge holds the head, in this frame, until his own `self retry`.
+        let joins =
+            a.tool == OLD_ACK || matches!(ask_of(a), Some(Ask::Send { joins: Some(_), .. }));
+        if joins && !approve && by != SUPERSEDED {
+            let text = |k: &str| proposal.args[k].as_str().unwrap_or_default().to_string();
+            let stop = SelfJoinStopped {
+                branch: text("branch"),
+                head: text("head"),
+                phase: PHASE.into(),
+                why: format!(
+                    "the owner said no to publishing it{}",
+                    note.map(|n| format!(": {n}")).unwrap_or_default()
+                ),
+                numbers: json!({"held": true, "question": corr}),
+            };
+            rows.push(crate::fact::row(&stop, None, None)?);
+        }
         self.kernel.frame(&[&a.execution_id], |k| {
             match approve {
                 true => k.bind_confirm(corr, OPERATOR, &proposal).map(drop)?,
@@ -320,6 +484,13 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
     let text = |k: &str| args[k].as_str().unwrap_or_default().to_string();
     let question = text("question");
     let (what, held) = match ask_of(a) {
+        Some(Ask::Send { joins: Some(j), .. }) => (
+            match j.installs {
+                Installs::Yes => format!("merge and install its own fix: {}", text("title")),
+                _ => format!("merge its own fix: {}", text("title")),
+            },
+            "it publishes a change of Theseus and moves main, so only you may allow it",
+        ),
         Some(Ask::Send {
             root,
             propose: true,

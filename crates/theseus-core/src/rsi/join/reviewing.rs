@@ -12,6 +12,8 @@ use serde_json::Value;
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 use theseus_store::NewRecord;
 
+use super::contribute::sending::Sending;
+use super::contribute::Kept;
 use super::planted::{self, Outcome};
 use super::review::Ask;
 use super::unreviewable::{self, HOLD_AFTER};
@@ -176,6 +178,10 @@ impl Run<'_> {
         let Some(target) = who.target.clone() else {
             return Ok(None);
         };
+        let public = match self.public_or_back().await? {
+            Ok(public) => public,
+            Err(ended) => return Ok(ended.map(str::to_string)),
+        };
         let Some(planted) = self.planted().await else {
             return Ok(None);
         };
@@ -196,8 +202,6 @@ impl Run<'_> {
             let p = place.clone();
             blocking(move || Ok(scratch::close(&p, &own)))
         };
-        self.public = None;
-        let public = self.public_text().await;
         let ask = match self.ask(&remote, target, &own.dir).await {
             Ok(a) => Ask {
                 proof: planted.ask_text(&a.scratch),
@@ -243,14 +247,7 @@ impl Run<'_> {
             model: r.model.clone(),
             ..said("", planted.name(), vec![], r.cost_usd)
         };
-        if !r.model.is_empty() && r.model != who.model {
-            tracing::warn!(
-                branch = %self.b.branch,
-                asked = %who.model,
-                ran = %r.model,
-                "self-review: the review ran on another model than it asked for"
-            );
-        }
+        self.ran_elsewhere(&who.model, &r.model);
         let builder = who.builder.as_deref().unwrap_or_default();
         if let Some(why) = not_independent(builder, &r.model) {
             self.verdict(Said {
@@ -268,6 +265,33 @@ impl Run<'_> {
             ..ran
         })?;
         Ok(Some(v.into()))
+    }
+
+    /// The log's word of a review that ran on another model than it asked for.
+    fn ran_elsewhere(&self, asked: &str, ran: &str) {
+        if !ran.is_empty() && ran != asked {
+            tracing::warn!(branch = %self.b.branch, %asked, %ran,
+                "self-review: the review ran on another model than it asked for");
+        }
+    }
+
+    /// What it would be in public, made and checked before anything is spent on its review. An error ends the review: with
+    /// a rejection when it holds what must not be public, whose builder is told what kind of thing and where.
+    async fn public_or_back(
+        &mut self,
+    ) -> Result<std::result::Result<Option<(Sending, String)>, Option<&'static str>>> {
+        self.public = None;
+        Ok(match self.public_text().await? {
+            Ok(public) => Ok(public),
+            Err(Kept::Holds(why)) => {
+                self.private(&why)?;
+                Err(Some("reject"))
+            }
+            Err(Kept::Unread(why)) => {
+                self.unread(&why);
+                Err(None)
+            }
+        })
     }
 
     /// A review that ends before its planted revert runs, its verdict written: no independent
@@ -490,7 +514,7 @@ impl Run<'_> {
 
     /// The verdict's row; a reject puts the item back on the backlog in its
     /// frame.
-    fn verdict(&mut self, v: Said) -> Result<()> {
+    pub(super) fn verdict(&mut self, v: Said) -> Result<()> {
         let reasons = v.reasons.clone();
         if v.verdict == "fix" {
             self.asked.clone_from(&reasons);

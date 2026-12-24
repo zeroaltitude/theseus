@@ -31,10 +31,9 @@ pub(super) fn has_call(a: &Action) -> bool {
         super::packs::PROMOTE,
         crate::config_change::ACK,
         crate::rsi::join::root_install::ACK,
-        crate::rsi::join::publish::ACK,
-        crate::rsi::join::contribute::card::ACK,
     ]
     .contains(&a.tool.as_str())
+        && !crate::rsi::join::contribute::card::is(&a.tool)
 }
 
 /// The resolution an expiry writes, before its reason (`Kernel::
@@ -114,11 +113,7 @@ impl Core {
                 a, session, ttl,
             ));
         }
-        if a.tool == crate::rsi::join::publish::ACK {
-            let ttl = self.kernel.config().confirm_ttl_ms;
-            return Some(crate::rsi::join::publish::confirm_request(a, session, ttl));
-        }
-        if a.tool == crate::rsi::join::contribute::card::ACK {
+        if crate::rsi::join::contribute::card::is(&a.tool) {
             let ttl = self.kernel.config().confirm_ttl_ms;
             return Some(crate::rsi::join::contribute::card::confirm_request(
                 a, session, ttl,
@@ -593,44 +588,9 @@ impl Core {
             self.admission.notify_waiters();
             return Ok(done);
         }
-        // A self change waiting to be published (issue 53): the answer is kept, and the join reads it when it comes
-        // to that head; nothing is sent from here.
-        if a.tool == crate::rsi::join::publish::ACK {
-            // An agent's process is not the owner at this card: only the owner's own hand publishes a self change.
-            // A card that names protected things is answered yes by his press in the DM alone (issue 111): that
-            // press is main's keel guard's acknowledgement for the head, and a socket's answer (the CLI, the web)
-            // is one a process of his own user could make.
-            let protected = (a.proposal.as_ref())
-                .and_then(|p| p.args["protected"].as_str())
-                .is_some_and(|t| !t.trim().is_empty());
-            let pressed = who.surface == crate::approval::Surface::Discord && via == "discord:dm";
-            let why = match (who.agent.is_some(), protected && !pressed) {
-                (true, _) => Some(crate::rsi::join::publish::AGENT_REFUSAL),
-                (false, true) => Some(crate::rsi::join::publish::NOT_THE_PRESS),
-                (false, false) => None,
-            };
-            if let Some(why) = why.filter(|_| approve) {
-                let r = Refusal {
-                    who: who.who(),
-                    via: who.via(),
-                    why: why.to_string(),
-                };
-                self.refused(
-                    Act::Answer {
-                        action: &a,
-                        approve,
-                    },
-                    &who,
-                    &r,
-                )?;
-                return Err(r.into());
-            }
-            let done = self.answer_publish(&a, approve, note, by, &via)?;
-            self.admission.notify_waiters();
-            return Ok(done);
-        }
-        // A change to contribute, to use here, or a fault to report (issue 160): kept, and read by the loop's next pass.
-        if a.tool == crate::rsi::join::contribute::card::ACK {
+        // A change of Theseus's own to send and merge, to use here, or a fault to report (issues 53, 160, 172): the answer
+        // is kept, and the loop's next pass reads it; nothing is sent from here.
+        if crate::rsi::join::contribute::card::is(&a.tool) {
             self.judge_contribute(&a, &who, approve)?;
             let done = self.answer_contribute(&a, approve, note, (by, &via), grant)?;
             self.admission.notify_waiters();
@@ -811,12 +771,8 @@ impl Core {
         let mut expired = 0;
         // A budget question holds until it is answered; so does a self change waiting to be
         // published (issue 53), and one to contribute (issue 160): nothing answers it by time.
-        let holds = [
-            BUDGET_TOOL,
-            crate::rsi::join::publish::ACK,
-            crate::rsi::join::contribute::card::ACK,
-        ];
-        for a in pending.iter().filter(|a| !holds.contains(&a.tool.as_str())) {
+        let holds = |t: &str| t == BUDGET_TOOL || crate::rsi::join::contribute::card::is(t);
+        for a in pending.iter().filter(|a| !holds(&a.tool)) {
             // A routine's run waits its run deadline, not the confirm lifetime
             // (theseus-52tut).
             let ttl = self.ask_ttl_ms(&a.session_id, self.is_task_session(&a.session_id));

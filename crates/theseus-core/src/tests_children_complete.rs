@@ -90,6 +90,10 @@ const BARE: &[(&str, &str)] = &[
         "test-only (`#[cfg(test)] mod fake`): the stand-in for GitHub's own git over its bare repositories, waited for",
     ),
     (
+        "theseus-core/src/rsi/join/contribute/tests_ours.rs",
+        "test-only: which git is on the path, asked of a shell and waited for",
+    ),
+    (
         "theseusd/src/self_setup/tests.rs",
         "test-only: git over a throwaway repository, waited for",
     ),

@@ -172,8 +172,7 @@ impl Core {
                 && (crate::approval::owners_alone_call(&c.tool, &c.input)
                     || c.tool == crate::config_change::ACK
                     || c.tool == crate::rsi::join::root_install::ACK
-                    || c.tool == crate::rsi::join::publish::ACK
-                    || c.tool == crate::rsi::join::contribute::card::ACK);
+                    || crate::rsi::join::contribute::card::is(&c.tool));
             c.may_answer = Some(may && !agent_barred);
         }
         Ok(theseus_protocol::ConfirmListResult { confirms })

@@ -1,7 +1,10 @@
-//! The one push of a contributed change (issue 160): one commit, by its full id, to a new branch of the person's
-//! fork. It runs in an empty repository made for it, which borrows the clone's objects and has no config, hook or
-//! remote of its own, in an environment that holds nothing but the key's header for that one address. So nothing the
-//! clone, the user or the system configured decides where it goes, and nothing else is ever given the key.
+//! The branch of a change (issues 160 and 172): one commit, by its full id, put on a new branch and taken off it again
+//! once its pull request has ended.
+//!
+//! To a person's fork it goes from an empty repository made for it, which borrows the clone's objects and has no config,
+//! hook or remote of its own, in an environment that holds nothing but the key's header for that one address. So nothing
+//! the clone, the user or the system configured decides where it goes, and nothing else is ever given the key. To a root
+//! that is this install's own it goes from the clone, to the address main is pushed to and as main is ([`To`]).
 
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -36,13 +39,26 @@ pub enum Pushed {
 impl Pushed {
     pub fn words(self) -> &'static str {
         match self {
-            Self::Done => "it is on the fork",
-            Self::Taken => "the fork has a branch of that name that holds something else",
+            Self::Done => "its branch is there",
+            Self::Taken => "there is a branch of that name that holds something else",
             Self::Refused => "GitHub refused the key",
-            Self::NotFound => "GitHub knows no such fork, or the key may not see it",
+            Self::NotFound => "GitHub knows no such repository, or the key may not see it",
             Self::NoAnswer => "GitHub did not answer",
         }
     }
+}
+
+/// Where a branch goes, and with whose credential.
+#[derive(Clone)]
+pub enum To {
+    /// The person's fork at `url`, with the key Theseus contributes with; `site` is a stand-in for GitHub's, or none.
+    Fork {
+        site: Option<String>,
+        url: String,
+        key: Secret,
+    },
+    /// The address the clone pushes main to, with whatever git itself uses there.
+    Own { url: String },
 }
 
 /// The push's own repository, gone when it is done.
@@ -105,11 +121,29 @@ pub fn root_main(p: &Place, url: &str, to: &str) -> Result<Option<String>> {
     Ok((got == at).then_some(at))
 }
 
-/// Push `s.commit` to `url`'s `s.branch`, which must not be there yet or hold that very commit.
-pub fn push(p: &Place, s: &Sending, base: Option<&str>, url: &str, key: &Secret) -> Result<Pushed> {
-    let env = git_env(base, key);
-    let dir = errand(p, &env)?;
-    let git = |args: &[&str]| run(&dir.0, args, &env);
+/// Put `s.commit` on `s.branch`, which must not be there yet or hold that very commit.
+pub fn push(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
+    moved(p, s, to, true)
+}
+
+/// Take `s.branch` away again, while it still holds `s.commit`: somebody else's work on it stays.
+pub fn take_away(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
+    moved(p, s, to, false)
+}
+
+/// `s.branch` at `to` made to hold `s.commit` (`put`), or made not to be there.
+fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
+    let (url, dir, env) = match to {
+        To::Fork { site, url, key } => {
+            let env = git_env(site.as_deref(), key);
+            (url, Some(errand(p, &env)?), env)
+        }
+        To::Own { url } => (url, None, vec![]),
+    };
+    let git = |args: &[&str]| match &dir {
+        Some(d) => run(&d.0, args, &env),
+        None => read(p.git_command(&p.repo, args)?),
+    };
     let name = format!("refs/heads/{}", s.branch);
     let there = || -> Result<Result<Option<String>, Pushed>> {
         let (ok, out, err) = git(&["ls-remote", "--refs", url, &name])?;
@@ -118,23 +152,45 @@ pub fn push(p: &Place, s: &Sending, base: Option<&str>, url: &str, key: &Secret)
             false => Err(class_of(&err)),
         })
     };
+    // Whether what is there is what is wanted; none when the push has to make it so.
+    let done = |at: &Option<String>| match (at.as_deref(), put) {
+        (Some(at), true) if at == s.commit => Some(Pushed::Done),
+        (None, false) => Some(Pushed::Done),
+        (Some(at), false) if at == s.commit => None,
+        (None, true) => None,
+        _ => Some(Pushed::Taken),
+    };
     match there()? {
         Err(why) => return Ok(why),
-        Ok(Some(at)) if at == s.commit => return Ok(Pushed::Done),
-        Ok(Some(_)) => return Ok(Pushed::Taken),
-        Ok(None) => {}
+        Ok(at) => {
+            if let Some(done) = done(&at) {
+                return Ok(done);
+            }
+        }
     }
-    // The empty lease: it is made only where there is still none.
-    let lease = format!("--force-with-lease={name}:");
-    let spec = format!("{}:{name}", s.commit);
-    let (ok, _, err) = git(&["push", "-q", "--no-verify", &lease, url, &spec])?;
+    // The lease: made only where there is still none, and taken away only while it is still ours.
+    let (held, from) = match put {
+        true => ("", s.commit.as_str()),
+        false => (s.commit.as_str(), ""),
+    };
+    let lease = format!("--force-with-lease={name}:{held}");
+    let spec = format!("{from}:{name}");
+    let args = [
+        "push",
+        "-q",
+        "--no-verify",
+        "--no-follow-tags",
+        &lease,
+        url,
+        &spec,
+    ];
+    let (ok, _, err) = git(&args)?;
     if !ok {
         return Ok(class_of(&err));
     }
     // Read back: a pull request takes whatever the branch holds.
     Ok(match there()? {
-        Ok(Some(at)) if at == s.commit => Pushed::Done,
-        Ok(_) => Pushed::Taken,
+        Ok(at) => done(&at).unwrap_or(Pushed::Taken),
         Err(why) => why,
     })
 }
@@ -156,6 +212,11 @@ fn run(dir: &Path, args: &[&str], env: &[(String, String)]) -> Result<(bool, Str
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    read(c)
+}
+
+/// `c` to its end: whether it succeeded, what it printed, and its errors.
+fn read(c: Command) -> Result<(bool, String, String)> {
     let out = within(c)?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     Ok((out.status.success(), text(&out.stdout), text(&out.stderr)))

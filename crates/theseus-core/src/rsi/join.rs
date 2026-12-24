@@ -5,8 +5,10 @@
 //! install and a notice that carries the one-click revert. The hard keel
 //! still stops at the owner's card. Nothing reaches the remote without the
 //! owner's yes (issue 53): the builder's branch and a fix at review stay on
-//! this machine, and the join is the one push of a self change, after the
-//! owner reads it and answers its card ([`publish`]).
+//! this machine. After it the change goes to GitHub as one commit made for
+//! sending, a branch and a pull request, and main moves by that road alone
+//! (issue 172; [`contribute`], where a contributor's fix goes the same way
+//! from a fork).
 //!
 //! [`Core::self_join_pass`] runs from the tender ([`tender`], only with
 //! `[self] mode = "act"`), and asks [`super::gate`] before it starts and
@@ -26,23 +28,15 @@
 //!    One `self.review.verdict` row; on a reject the branch stays and the
 //!    item goes back to the backlog (`proposed`, the reasons in its
 //!    evidence) in the row's frame.
-//! 2. **The keel check** ([`keel`]): a class posts the owner's card with the
-//!    diff's summary, writes `self.join.stopped` (phase `keel`) and waits;
-//!    that head is not tried again until the owner's `theseus self retry`
-//!    (`self.join.reopened`, [`joining`]): then the pass runs it as any
-//!    accepted branch, every check from this one on, and a head still in the
-//!    keel is held again with a new card. Nothing is remembered from the hold.
-//!    Then **the owner's yes** ([`publish`], issue 53): the join asks one card
-//!    for the branch's head, naming its commits, files and size and the
-//!    command that prints all of it, and parks (a `self.join.stopped` row,
-//!    phase `publish`, not held) until he answers. While it waits it is this
-//!    pass's join: no later branch joins before it, and the pass goes on
-//!    reviewing. A yes is that head's: the join goes on below. A no holds the
-//!    head (`numbers.held`) and nothing asks again. No answer waits, across
-//!    passes and restarts: nothing answers it by time, setting or retry. A
-//!    new head of the branch is a new card.
+//! 2. **The owner's yes** ([`contribute`], [`contribute::ours`]): what the change would be in public is made and
+//!    checked for anything of his own (before the review already), every protected thing it touches is named
+//!    ([`keel`]), and one card asks for all of it. The pass parks (a `self.join.stopped` row, phase `publish`, not
+//!    held) until he answers. While it waits it is this pass's join: no later branch joins before it, and the pass
+//!    goes on reviewing. A yes is that card's alone. A no holds the head (`numbers.held`) until his own `theseus
+//!    self retry` (`self.join.reopened`). No answer waits, across passes and restarts. After the yes its branch and
+//!    its pull request go up.
 //! 3. **The join**, one a pass, under the lock ([`lock`]): fetch, the dry
-//!    run on the remote's main (`merge-tree`), a plain `--no-ff` merge in a
+//!    run on the remote's main (`merge-tree`), a plain `--no-ff` merge of that commit in a
 //!    tree, main's count folded into it ([`stats`], issue 45; a failed count
 //!    goes on uncounted, unless its tree cannot be shown put back),
 //!    main's gate on it through the door with the benches, the
@@ -53,13 +47,14 @@
 //!    the backlog with a notice, as step 0 does (where the working copy cannot
 //!    be made, its tree is closed and the next build cuts a fresh branch from
 //!    the new main), and drops it at the third conflict. The
-//!    lock is released with its `done:` line. One `self.joined` row.
+//!    lock is released with its `done:` line. One `self.joined` row. The pull request
+//!    is told how it ended and the branch goes ([`contribute::offer`]).
 //! 4. **The install** ([`install`]), only with `[self] install = true`: the
 //!    build and the restart go to a transient `systemd-run --user` unit, and
 //!    the new daemon writes `self.installed` and the notice
 //!    ([`Core::self_installed_after_serving`]).
 //!
-//! The branch is read from `[self] repo` itself, never from the remote; the
+//! The builder's branch is read from `[self] repo` itself, never from the remote; the
 //! base is `[self] remote`'s main (`origin` when unset), and main is pushed
 //! there after the owner's yes.
 
@@ -78,7 +73,6 @@ pub mod lock;
 pub(crate) mod moved;
 pub mod planted;
 mod proof_check;
-pub mod publish;
 pub mod review;
 mod reviewing;
 pub mod root_install;
@@ -104,7 +98,7 @@ mod tests_installing;
 #[cfg(test)]
 mod tests_moved;
 #[cfg(test)]
-mod tests_notify;
+pub(crate) mod tests_notify;
 #[cfg(test)]
 mod tests_planted;
 #[cfg(test)]
@@ -120,7 +114,7 @@ pub(crate) mod tests_publish;
 #[cfg(test)]
 mod tests_reap;
 #[cfg(test)]
-mod tests_retry;
+pub(crate) mod tests_retry;
 #[cfg(test)]
 mod tests_safe_cut;
 #[cfg(test)]
@@ -214,8 +208,16 @@ pub struct Pass {
     pub joined: Vec<(String, String)>,
     /// `(branch, phase)` for each stop.
     pub stopped: Vec<(String, String)>,
-    /// `(branch, head)` of the join that waits for the owner's answer to its card (`publish`).
+    /// `(branch, head)` of the join that waits for the owner's answer to its card, or for GitHub (`contribute`).
     pub parked: Vec<(String, String)>,
+}
+
+impl Pass {
+    /// Whether it changed anything that another pass would see. One that waits, for the owner's answer or for GitHub, did
+    /// not: what it waits for wakes the pipeline itself (issue 173).
+    pub fn moved(&self) -> bool {
+        !self.reviewed.is_empty() || !self.joined.is_empty()
+    }
 }
 
 /// A green branch, as its `self.branch.built` row says it.
@@ -258,16 +260,71 @@ struct Prior {
 
 /// What the ledger holds of the joins so far.
 #[derive(Default)]
-struct Seen {
+pub(in crate::rsi) struct Seen {
     built: Vec<Built>,
     verdicts: Vec<Prior>,
     joined: Vec<String>,
-    /// `(branch, head)` held at the keel.
-    keel: Vec<(String, String)>,
+    /// What was joined as which merge, and what was taken back by which.
+    merges: Vec<Merged>,
+    /// `(branch, head)` of what a hand brought into main.
+    by_hand: Vec<(String, String)>,
+    /// The heads held for the owner, or sent back to be built again.
+    held: Vec<Held>,
     /// `(branch, head)` the owner's retry lifted a hold from (`self.join.reopened`).
     reopened: Vec<(String, String)>,
     /// Each head's stops since its last verdict or retry, oldest first (`unreviewable`).
     stops: Vec<(String, String, unreviewable::Stop)>,
+}
+
+/// A change that is on main: its branch and its head, and the merge that brought it there. Of a revert, the name its book
+/// entry has, the merge it takes back, and its own.
+struct Merged {
+    branch: String,
+    head: String,
+    merge: String,
+}
+
+impl Merged {
+    /// What the row of `kind` says was brought into main, if it does.
+    fn of(kind: &str, d: &Value) -> Option<Self> {
+        match kind {
+            "self.joined" => Some(Self {
+                branch: s(d, "branch"),
+                head: s(d, "head"),
+                merge: s(d, "merge"),
+            }),
+            "self.reverted" | "self.vetoed" => Some(Self {
+                branch: contribute::undoing(&s(d, "merge")),
+                head: s(d, "merge"),
+                merge: s(d, "revert"),
+            }),
+            _ => None,
+        }
+    }
+
+    fn is(&self, branch: &str, head: &str) -> bool {
+        self.branch == branch && self.head == head
+    }
+}
+
+/// A head that no pass joins again, unless his retry lifts it.
+struct Held {
+    branch: String,
+    head: String,
+    phase: String,
+    /// It conflicted with main, and its item is built again.
+    conflict: bool,
+}
+
+impl Held {
+    fn is(&self, branch: &str, head: &str) -> bool {
+        self.branch == branch && self.head == head
+    }
+}
+
+/// A commit's first twelve characters.
+pub fn short(c: &str) -> &str {
+    &c[..c.len().min(12)]
 }
 
 /// The rows that name a commit this loop built to install: a join's merge, and a line in use (issue 160).
@@ -312,7 +369,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 
-fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
+pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
     let Some(rows) = rows_of(
         store,
         &[
@@ -323,6 +380,8 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
             "self.join.stopped",
             "self.join.reopened",
             "self.fix.verdict",
+            "self.reverted",
+            "self.vetoed",
         ],
     )?
     else {
@@ -332,6 +391,7 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
     for r in rows {
         let d = &r.data;
         let head = (s(d, "branch"), s(d, "head"));
+        out.merges.extend(Merged::of(&r.kind, d));
         match r.kind.as_str() {
             "self.join.stopped" => out.stops.push((
                 head.0.clone(),
@@ -388,6 +448,7 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
             // (`joining`): done, so it is not joined, reviewed or held again.
             "self.join.stopped" if d["numbers"]["by_hand"] == true => {
                 out.joined.push(s(d, "branch"));
+                out.by_hand.push((s(d, "branch"), s(d, "head")));
             }
             // A head held at the keel, with no key or red on its merge waits
             // for the owner: never tried again. A conflict with main is held
@@ -400,14 +461,19 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
                 if d["numbers"]["held"] == true
                     && !(d["phase"] == "keel" && d["numbers"].get("classes").is_some()) =>
             {
-                out.keel.push((s(d, "branch"), s(d, "head")));
+                out.held.push(Held {
+                    branch: s(d, "branch"),
+                    head: s(d, "head"),
+                    phase: s(d, "phase"),
+                    conflict: d["numbers"]["conflict"] == true,
+                });
             }
             // The owner's retry lifts the hold as if it had never been made: the head is a
             // branch with its review, and the pass runs every check of the join on it. A stop
             // after this row holds it again.
             "self.join.reopened" => {
                 let key = (s(d, "branch"), s(d, "head"));
-                out.keel.retain(|k| *k != key);
+                out.held.retain(|h| !h.is(&key.0, &key.1));
                 out.reopened.push(key);
             }
             _ => {}
@@ -486,7 +552,40 @@ struct Run<'a> {
     keel: super::tree::KeelRange,
     /// The commit made for sending that this review was given whole (`contribute`, issue 160).
     public: Option<String>,
+    /// The change as it is on GitHub, once he said yes to it (`contribute::ours`).
+    put: Option<contribute::ours::Put>,
     pass: &'a mut Pass,
+}
+
+impl<'a> Run<'a> {
+    /// The run of `b`, with what the ledger holds of its head.
+    fn of(
+        core: &'a Arc<Core>,
+        seams: &'a Seams,
+        place: &Place,
+        b: &Built,
+        seen: &Seen,
+        pass: &'a mut Pass,
+    ) -> Self {
+        Self {
+            core,
+            seams,
+            place: place.clone(),
+            b: b.clone(),
+            reopened: seen.reopened.contains(&(b.branch.clone(), b.head.clone())),
+            earlier: seen
+                .stops
+                .iter()
+                .filter(|(sb, sh, _)| (sb, sh) == (&b.branch, &b.head))
+                .map(|(_, _, st)| st.clone())
+                .collect(),
+            asked: vec![],
+            keel: super::tree::KeelRange::Main,
+            public: None,
+            put: None,
+            pass,
+        }
+    }
 }
 
 impl Run<'_> {
@@ -566,10 +665,13 @@ impl Core {
             return Ok(pass);
         };
         let store = self.store.clone();
-        let Some(seen) = blocking(move || seen(&store)).await? else {
+        let Some(seen) = blocking(move || seen_in(&store)).await? else {
             return Ok(pass);
         };
         let place = self.tools.self_pr.place(&repo);
+        self.contribute_retire_old()?;
+        self.contribute_tidy(&seen, &place).await?;
+        let left = self.contribute_uninstalled(&seen.merges)?;
         let model = self
             .runner
             .resolve_target(
@@ -580,10 +682,16 @@ impl Core {
             )
             .map(|t| t.model)
             .unwrap_or_default();
+        for (branch, head, merge) in left {
+            let is = |b: &&Built| b.branch == branch && b.head == head;
+            if let Some(b) = seen.built.iter().rfind(is) {
+                let mut run = Run::of(self, seams, &place, b, &seen, &mut pass);
+                run.installs_left(&merge, &remote_of(&self.cfg)).await?;
+            }
+        }
         let mut joined_one = false;
         for b in &seen.built {
-            if seen.joined.contains(&b.branch)
-                || seen.keel.contains(&(b.branch.clone(), b.head.clone()))
+            if seen.joined.contains(&b.branch) || seen.held.iter().any(|h| h.is(&b.branch, &b.head))
             {
                 continue;
             }
@@ -593,30 +701,15 @@ impl Core {
                 .iter()
                 .filter(theirs)
                 .filter(|v| !unproven_accept(&v.verdict, &v.asked))
-                .find(|v| {
+                // The newest: a change accepted once may be sent back after, for what it holds (`contribute`).
+                .rfind(|v| {
                     v.model == model
                         || v.asked == model
                         || v.verdict == "accept"
                         || v.verdict == "reject"
                         || v.verdict == "fix"
                 });
-            let mut run = Run {
-                core: self,
-                seams,
-                place: place.clone(),
-                b: b.clone(),
-                reopened: seen.reopened.contains(&(b.branch.clone(), b.head.clone())),
-                earlier: seen
-                    .stops
-                    .iter()
-                    .filter(|(sb, sh, _)| (sb, sh) == (&b.branch, &b.head))
-                    .map(|(_, _, st)| st.clone())
-                    .collect(),
-                asked: vec![],
-                keel: super::tree::KeelRange::Main,
-                public: None,
-                pass: &mut pass,
-            };
+            let mut run = Run::of(self, seams, &place, b, &seen, &mut pass);
             let (verdict, asked) = match mine {
                 Some(v) => (v.verdict.clone(), v.reasons.clone()),
                 None => {
@@ -646,7 +739,7 @@ impl Core {
                 continue;
             }
             joined_one = true;
-            if !run.join(&remote_of(&self.cfg)).await? {
+            if !run.contribute(&remote_of(&self.cfg)).await? {
                 // Waiting for the owner's yes is no reason to stop reviewing the rest; no later
                 // branch joins before it (one join a pass, oldest first).
                 if pass_parked(run.pass, b) {
@@ -654,6 +747,11 @@ impl Core {
                 }
                 break;
             }
+        }
+        // What ended in this pass is told on GitHub now; what GitHub does not answer to, at the next one.
+        let store = self.store.clone();
+        if let Some(seen) = blocking(move || seen_in(&store)).await? {
+            self.contribute_tidy(&seen, &place).await?;
         }
         guard::assert_closed(&place, "at the end of the pass", true);
         Ok(pass)

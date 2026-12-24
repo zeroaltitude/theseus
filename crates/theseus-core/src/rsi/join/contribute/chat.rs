@@ -104,6 +104,7 @@ impl Core {
                 id: plan.id,
             },
             branch: "self-setup".into(),
+            head: String::new(),
             item: String::new(),
             title: "set up self-improvement".into(),
             question: format!(

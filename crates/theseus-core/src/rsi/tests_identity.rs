@@ -92,15 +92,16 @@ fn the_identity_is_the_repos_and_falls_back_to_theseus() {
     );
     git(&p.repo, &["config", "user.name", "The Owner"]);
     assert_eq!(p.identity(), ("The Owner".to_string(), OWNER.to_string()));
-    assert_eq!(
-        p.ident_args(),
+    // For the author and the committer too: a setting of theirs would go before the user's.
+    let all = ["user", "author", "committer"].map(|w| {
         [
             "-c".to_string(),
-            "user.name=The Owner".into(),
+            format!("{w}.name=The Owner"),
             "-c".into(),
-            format!("user.email={OWNER}")
+            format!("{w}.email={OWNER}"),
         ]
-    );
+    });
+    assert_eq!(p.ident_args(), all.concat());
 }
 
 /// The self-pr's commit, the self-join's merge and its signing amend each

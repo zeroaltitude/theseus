@@ -7,7 +7,7 @@
 
 use crate::routing::model::OPUS;
 use crate::rsi::join::tests_publish::PassYes as _;
-pub(super) use crate::rsi::tests_tree::git;
+pub(crate) use crate::rsi::tests_tree::git;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -360,7 +360,7 @@ impl Rig {
     /// reads the stops it is about. [`Self::rows_all`] has them all.
     pub(crate) fn rows(&self, kind: &str) -> Vec<Value> {
         let waits =
-            |d: &Value| d["phase"] == super::publish::PHASE && d["numbers"]["parked"] == true;
+            |d: &Value| d["phase"] == super::contribute::PHASE && d["numbers"]["parked"] == true;
         (self.rows_all(kind).into_iter())
             .filter(|d| kind != "self.join.stopped" || !waits(d))
             .collect()
@@ -397,11 +397,11 @@ impl Rig {
         core
     }
 
-    pub(super) fn upstream_main(&self) -> String {
+    pub(crate) fn upstream_main(&self) -> String {
         git(&self.f.upstream, &["rev-parse", "refs/heads/main"])
     }
 
-    pub(super) fn posts(&self) -> Vec<String> {
+    pub(crate) fn posts(&self) -> Vec<String> {
         crate::tests_day_ceiling::posts(&self.core, "self_join")
             .iter()
             .map(|b| b["text"].as_str().unwrap_or("").to_string())
@@ -521,7 +521,10 @@ async fn a_green_branch_is_reviewed_joined_signed_and_noticed_once() {
     let merge = r.upstream_main();
     assert_eq!(pass.joined, [(branch.clone(), merge.clone())]);
     let parents = git(&r.f.upstream, &["rev-list", "--parents", "-n", "1", &merge]);
-    assert_eq!(parents, format!("{merge} {base} {head}"));
+    let sent = git(&r.f.upstream, &["rev-parse", &format!("{merge}^2")]);
+    assert_eq!(parents, format!("{merge} {base} {sent}"));
+    let tree = |c: &str| git(&r.f.place.repo, &["rev-parse", &format!("{c}^{{tree}}")]);
+    assert_eq!(tree(&sent), tree(&head), "what was reviewed, as one commit");
     let raw = git(&r.f.upstream, &["cat-file", "commit", &merge]);
     assert!(
         raw.contains("gpgsig -----BEGIN PGP SIGNATURE-----"),
@@ -786,7 +789,9 @@ async fn a_keel_class_is_named_on_the_card_and_joins_on_the_press() {
     for _ in 0..6 {
         let pass = r.core.self_join_pass(&seams).await.unwrap();
         assert!(
-            pass.stopped.iter().all(|(_, p)| p == super::publish::PHASE),
+            pass.stopped
+                .iter()
+                .all(|(_, p)| p == super::contribute::PHASE),
             "no hold but the card's wait: {pass:?}"
         );
         for (branch, _) in &pass.joined {
@@ -1012,7 +1017,7 @@ async fn nothing_is_pushed_without_a_signature() {
     // An unsigned commit is refused at the push itself, too.
     let t = super::git::detached(&r.f.place, "probe", "self/probe", "origin/main").unwrap();
     let head = git(&t.dir, &["rev-parse", "HEAD"]);
-    let e = super::git::push_main(&r.f.place, &t, "origin", &head, &head).unwrap_err();
+    let e = super::git::push_main(&r.f.place, &t, ("origin", "origin"), &head, &head).unwrap_err();
     assert!(format!("{e:#}").contains("is not signed"), "{e:#}");
     crate::rsi::tree::close(&r.f.place, &t).unwrap();
 }
