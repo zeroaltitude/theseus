@@ -313,18 +313,16 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     if lines == ["no tasks"] {
         lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
     }
-    lines.extend(drawers_line(&every_task(conn).await));
+    lines.extend(every_task(conn).await.as_ref().and_then(drawers_line));
     for l in lines {
         println!("{l}");
     }
 }
 
 /// Every task and planned record, each with where it is listed.
-async fn every_task(conn: &mut Conn) -> TaskListResult {
+async fn every_task(conn: &mut Conn) -> Option<TaskListResult> {
     let v = conn.request(method::TASK_LIST, TaskListParams::default());
-    (v.await.ok())
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+    serde_json::from_value(v.await.ok()?).ok()
 }
 
 /// What is not shown, by drawer, each with how much is in it: `In drawers: Done 59 · Agents 12 (theseus tasks --show done)`.

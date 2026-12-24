@@ -26,7 +26,8 @@ thing in one place (`Group::shelf`): with what needs the owner when any of its t
 reported stays with it until it ends.
 
 A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
-Open, and Ops calls it "Started, nobody on it". A task he cancelled has ended: it is in Won't do, not among what is paused.
+Open, and reads "Started, nobody on it", with who had it and since when (`TaskRecord::left`): whoever begins a step holds it by a claim, and when that runs out the task's history says whose
+it was. A task he cancelled has ended: it is in Won't do, not among what is paused.
 
 The facts are read in one place too, `theseus-core/src/shelves.rs`: for an execution (a conversation, a task), for a planned record, and for the work board's other views. The
 days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet by the clock alone, so the work board looks for the ones whose days are over with each frame.
@@ -80,8 +81,11 @@ list of what was closed.
 | the chat's picker, the web's palette | with nothing typed | typing looks in all, and each find says which it is in | |
 | `theseus sessions`, `theseus tasks` | by default | `--show agents,quiet`; `--all` | |
 | `theseus status` | what needs him and works, less the agents' | `theseus tasks --show agents` | |
-| Discord | the board | `/tasks show:` | |
+| Work, web | the lists | the Inbox's own row: Done, Won't do | |
+| Discord | the board, `/tasks` | a button each under `/tasks`, or `/tasks show:`; "Back to now" | |
+
+Each has the numbers beside the names, but for Discord's board, which has the headline alone. What a list or a drawer holds is said in the same few words everywhere (`Shelf::says`).
 
 What finished does not vanish: Ops says "3 finished since you looked", the terminal's header and Discord's board count it, and each opens it.
 
-Work follows the same rule in build 280. As data (`--json`) a list is whole, and each row says where it is listed.
+As data (`--json`) a list is whole, and each row says where it is listed.
