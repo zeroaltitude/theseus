@@ -556,6 +556,7 @@ impl Run<'_> {
             verdict: "reject",
             planted: "not-run",
             checked: None,
+            tests: vec![],
             reasons: vec![format!(
                 "it is not sent, because this repository is public and {why}. Write it again in words of your own, about \
                  the fault and nothing else"

@@ -215,6 +215,7 @@ async fn a_reviewers_second_turn_after_a_restart_holds_its_claim_and_first_answe
         report: "REPORT-UNDER-REVIEW: the retry now backs off".into(),
         evidence: "three failed calls in a night".into(),
         proof: String::new(),
+        tests: vec![],
         target: c.runner.resolve_target(&live, None, None, None).unwrap(),
         built_ms: 1,
         scratch: scratch.to_string_lossy().into_owned(),

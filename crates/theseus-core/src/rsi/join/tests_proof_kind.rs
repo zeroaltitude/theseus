@@ -281,7 +281,11 @@ async fn any_other_end_stops_and_neither_proves_nor_rejects() {
 /// change proved some other way is told nothing.
 #[tokio::test]
 async fn the_proof_is_told_after_the_diff_whatever_its_length() {
-    let (_, asks, _) = joined_saying(&[Ran::Passed, Ran::BuildFailed], true, READ_IT).await;
+    let (_, asks, _) = joined_saying(
+        &[Ran::Passed, Ran::BuildFailed],
+        saying(true, Some(Checked::Reading), READ_IT),
+    )
+    .await;
     let mut ask = asks[0].clone();
     ask.diff = "+x\n".repeat(review::DIFF_CHARS);
     let said = review::prompt(&ask);
@@ -324,7 +328,7 @@ async fn a_proof_step_that_stops_the_same_way_three_times_holds_the_head() {
     r.seed("trim-the-sails", PROVED, SONNET);
     let runs = runs_that_stop(10);
     let seams = Seams {
-        reviewer: Keeps::saying(true, &["x"]),
+        reviewer: Arc::new(Keeps(Mutex::default(), saying(true, None, "x"))),
         tests: runs.clone(),
         ..r.seams()
     };
@@ -377,7 +381,7 @@ async fn another_head_starts_the_count_again() {
     r.seed("trim-the-sails", PROVED, SONNET);
     r.seed("mend-the-mast", PROVED, SONNET);
     let seams = Seams {
-        reviewer: Keeps::saying(true, &["x"]),
+        reviewer: Arc::new(Keeps(Mutex::default(), saying(true, None, "x"))),
         tests: runs_that_stop(10),
         ..r.seams()
     };
@@ -410,7 +414,7 @@ async fn a_stop_that_is_no_exit_of_the_tests_is_never_held() {
     let r = rig(SelfMode::Act);
     r.seed("trim-the-sails", PROVED, SONNET);
     let seams = Seams {
-        reviewer: Keeps::saying(true, &["x"]),
+        reviewer: Arc::new(Keeps(Mutex::default(), saying(true, None, "x"))),
         tests: Arc::new(Breaks),
         ..r.seams()
     };
