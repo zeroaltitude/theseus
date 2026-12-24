@@ -259,20 +259,7 @@ impl Core {
             .audit_reserve(request)
             .context("the model has no price in the catalog: a replay needs one to reserve")?;
         if let Some(l) = left.filter(|l| need > *l) {
-            // The owner is told once a day (theseus-3i6d1, D18): the figure is
-            // the call's worst case, the limit what the binding cap left
-            // (the day's `replay_day_usd` or one whole loop's `whole_usd`).
-            self.outbox.notify_rule(
-                None,
-                crate::rule_notice::Notice {
-                    rule: crate::rule_notice::Rule::D18,
-                    limit_usd: theseus_kernel::micros_to_usd(spent.saturating_add(l)),
-                    spent_usd: theseus_kernel::micros_to_usd(*spent),
-                    next_usd: theseus_kernel::micros_to_usd(need),
-                    scope: &crate::rule_notice::today(),
-                    ..crate::rule_notice::Notice::default()
-                },
-            );
+            // Who gave the cap tells the owner (theseus-3i6d1, D18): the day's is the sampler's, one replay's the whole loop's.
             return Err(CapReached { need, left: l }.into());
         }
         let hold = self

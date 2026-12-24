@@ -310,6 +310,11 @@ impl Core {
                 self.call_model(provider, &request, target, Some(allowed), &mut one),
             )
             .await;
+            // This replay's own limit, not the day's: it stops alone, and says so (D18).
+            let its_own = left.is_none_or(|l| room < l.saturating_sub(total));
+            if let Some(cap) = cap_of(&called).filter(|_| its_own) {
+                self.replay_stopped(p, (usd_cap, total, cap.need));
+            }
             let (resp, cost) = match called {
                 Err(_) => {
                     capped = Some("seconds".into());
@@ -373,7 +378,40 @@ impl Core {
     }
 }
 
+/// The limit a call was not made under, if that is why it was not.
+fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
+    match called {
+        Ok(Err(e)) => e.downcast_ref::<CapReached>().copied(),
+        _ => None,
+    }
+}
+
 impl Core {
+    /// The owner is told that one replay stopped at what a replay may cost: `(limit, spent, needed)`, in micros.
+    fn replay_stopped(&self, p: &TurnReplayParams, (limit, spent, need): (u64, u64, u64)) {
+        let usd = theseus_kernel::micros_to_usd;
+        let what = format!(
+            "{} of its {} is spent; the next step {}.",
+            crate::owner_note::money(usd(spent)),
+            crate::owner_note::money(usd(limit)),
+            crate::owner_note::could_cost(usd(need)),
+        );
+        self.outbox.notify_rule(
+            None,
+            crate::rule_notice::Notice {
+                rule: crate::rule_notice::Rule::D18,
+                scope: &format!("{}:{}", p.session, p.turn),
+                key: Some("[route_bench] whole_usd"),
+                said: Some((
+                    "A replay of a past turn stopped at what one replay may cost",
+                    &what,
+                    "The others are not affected. A higher limit lets one go further.",
+                )),
+                ..crate::rule_notice::Notice::default()
+            },
+        );
+    }
+
     /// The original turn, read on the blocking pool.
     async fn read_turn_blocking(
         self: &Arc<Self>,

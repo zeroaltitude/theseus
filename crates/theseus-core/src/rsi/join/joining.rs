@@ -872,7 +872,7 @@ pub(crate) fn unsigned_card(branch: &str, item: &str) -> String {
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         &format!("Theseus cannot sign its change {}", crate::owner_note::change_called(branch)),
-        "It passed its review and every test, but the repository has no signing key set, and nothing unsigned is joined.",
+        "It passed its review and the checks a change must pass, but the repository has no signing key set, and nothing unsigned is joined.",
         "Set a signing key for the repository, or join the change by hand.",
     );
     crate::owner_note::detailed(

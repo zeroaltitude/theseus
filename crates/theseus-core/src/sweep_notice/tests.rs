@@ -142,6 +142,18 @@ async fn a_stop_is_told_once_by_the_sweep_or_else_by_its_rule() {
         };
         stop();
         assert_eq!(told(), usize::from(!fails), "the sweep's own");
+        // He may have asked for it himself: an alert, as its rule's own would be, and no word that nothing of his was touched.
+        for a in r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET) {
+            let text = crate::outbox::body_of(&a)["text"].to_string();
+            assert!(
+                text.contains("⚠️ Alert · Theseus has stopped updating what it knows of you"),
+                "{text}"
+            );
+            assert!(
+                text.contains("If you asked for it just now, ask again then."),
+                "{text}"
+            );
+        }
         r.core.outbox.notify_rule(
             None,
             crate::rule_notice::Notice {

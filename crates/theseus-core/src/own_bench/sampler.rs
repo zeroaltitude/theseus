@@ -271,6 +271,21 @@ impl Core {
             }
             Err(e) => {
                 if let Some(cap) = e.downcast_ref::<CapReached>() {
+                    // The day's cap; a replay's own is told where it is (`whole/runloop.rs`).
+                    if cap.left == left {
+                        let day_usd = self.cfg.route_bench.replay_day_usd;
+                        self.outbox.notify_rule(
+                            None,
+                            crate::rule_notice::Notice {
+                                rule: crate::rule_notice::Rule::D18,
+                                limit_usd: day_usd,
+                                spent_usd: (day_usd - theseus_kernel::micros_to_usd(left)).max(0.0),
+                                next_usd: theseus_kernel::micros_to_usd(cap.need),
+                                scope: &crate::rule_notice::today(),
+                                ..crate::rule_notice::Notice::default()
+                            },
+                        );
+                    }
                     out.stopped = Some(cap.to_string());
                     return true;
                 }

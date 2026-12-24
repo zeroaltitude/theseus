@@ -93,8 +93,9 @@ const fn s(
     }
 }
 
-const TOMORROW: &str =
-    "Nothing you asked for is affected. It goes on tomorrow by itself; more a day is yours to give.";
+/// What follows a day's stop. Most of this work starts by itself, and he may have asked for it: both are told what holds.
+pub(crate) const TOMORROW: &str =
+    "It goes on tomorrow by itself; more a day is yours to give. If you asked for it just now, ask again then.";
 
 /// Every rule, once.
 pub const RULES: &[Spec] = &[
@@ -130,7 +131,7 @@ pub const RULES: &[Spec] = &[
         Rule::D4,
         "D4",
         "Theseus stopped making a tool: {}",
-        "It cost more than a new tool may. Nothing waits for you.",
+        "What one new tool may cost is used up. Nothing waits for you.",
         "[self.mint] usd",
     ),
     s(
@@ -214,7 +215,7 @@ pub const RULES: &[Spec] = &[
         Rule::D16,
         "D16",
         "Theseus stopped updating what it knows of you for today",
-        "The next step could have passed the day's money. It goes on tomorrow by itself.",
+        TOMORROW,
         "[card] day_usd",
     ),
     s(
@@ -229,7 +230,7 @@ pub const RULES: &[Spec] = &[
         "D18",
         "Theseus stopped trying cheaper models on past work for today",
         TOMORROW,
-        "[route_bench] replay_day_usd / whole_usd",
+        "[route_bench] replay_day_usd",
     ),
     s(
         Rule::F1,
@@ -314,8 +315,12 @@ pub fn text(n: &Notice<'_>) -> String {
     use crate::owner_note::{could_cost, detailed, money, note};
     let sp = n.rule.spec();
     let (period, limit) = (n.rule.period(), money(n.limit_usd));
+    let is = match n.or_held {
+        true => "is spent or set aside",
+        false => "is spent",
+    };
     let spent = match n.spent_usd {
-        s if s > 0.0 => format!("{} of {limit}{period} is spent", money(s)),
+        s if s > 0.0 => format!("{} of {limit}{period} {is}", money(s)),
         _ => format!("Nothing of its {limit}{period} is spent"),
     };
     let next = match n.next_usd {
@@ -340,7 +345,11 @@ pub fn text(n: &Notice<'_>) -> String {
     };
     detailed(
         &said,
-        &[&format!("rule {}", sp.id), &format!("`{}`", sp.key), n.ids],
+        &[
+            &format!("rule {}", sp.id),
+            &format!("`{}`", n.key.unwrap_or(sp.key)),
+            n.ids,
+        ],
     )
 }
 
@@ -368,12 +377,16 @@ pub struct Notice<'a> {
     pub rule: Rule,
     pub limit_usd: f64,
     pub spent_usd: f64,
+    /// `spent_usd` counts what is set aside for work that still runs, and may cost less.
+    pub or_held: bool,
     pub next_usd: f64,
     pub scope: &'a str,
     /// The name of what was stopped, as the owner knows it (`Spec::stopped`'s `{}`).
     pub name: &'a str,
     /// A sentence of this stop's own, before what follows from the rule.
     pub more: &'a str,
+    /// The setting that bound, where it is not the rule's own.
+    pub key: Option<&'a str>,
     /// An id, for the last line.
     pub ids: &'a str,
     /// The title, what happened and what to do, for a stop whose figures want words of their own.
@@ -745,5 +758,45 @@ mod tests {
         // A site nested in an impl, a closure and a macro is still found.
         let nested = "impl X { fn f(&self) { let g = || { m!(self.o.notify_rule(None, Notice { rule: Rule::D6 })) }; } }";
         assert_eq!(routed_by(nested), BTreeSet::from(["D6".to_string()]));
+    }
+
+    /// Money that is only held is not said to be spent, and a tool that used exactly what it may did not cost more than that.
+    #[test]
+    fn what_is_held_is_not_said_to_be_spent() {
+        let held = |rule, or_held| {
+            text(&Notice {
+                rule,
+                limit_usd: 10.0,
+                spent_usd: 6.0,
+                or_held,
+                next_usd: 6.0,
+                name: "self/tide",
+                ..Notice::default()
+            })
+        };
+        for rule in [Rule::D2, Rule::D3, Rule::D1] {
+            let t = held(rule, true);
+            assert!(
+                t.contains(" is spent or set aside; the next step could have cost up to $6.00."),
+                "{t}"
+            );
+        }
+        let t = held(Rule::D7, false);
+        assert!(t.contains("$6.00 of $10.00 a day is spent; "), "{t}");
+        assert!(
+            t.contains("If you asked for it just now, ask again then."),
+            "{t}"
+        );
+        let used = text(&Notice {
+            rule: Rule::D4,
+            limit_usd: 1.0,
+            spent_usd: 1.0,
+            name: "tide-check",
+            ..Notice::default()
+        });
+        assert!(
+            used.contains("$1.00 of $1.00 is spent.\nWhat one new tool may cost is used up."),
+            "{used}"
+        );
     }
 }

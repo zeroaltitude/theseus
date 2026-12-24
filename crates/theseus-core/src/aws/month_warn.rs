@@ -92,7 +92,7 @@ pub fn warning_text(account: &str, actual_cents: u64, warn_cents: u64, limit_cen
             d(warn_cents)
         ),
         &format!(
-            "Nothing is stopped yet. The month's budget is {}.",
+            "This only tells you, and stops nothing. The month's budget is {}.",
             d(limit_cents)
         ),
         "",
@@ -331,6 +331,32 @@ mod tests {
         assert!(
             stop["text"].as_str().unwrap_or("").contains("rule F1"),
             "the one that does not announce is the stop: {stop:?}"
+        );
+    }
+
+    /// The first read of a month can find the account past both lines: neither notice denies the other.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_read_past_the_budget_is_told_by_two_notices_that_agree() {
+        let text = warning_text("111122223333", 10_500, 8_000, 10_000);
+        assert!(!text.contains("Nothing is stopped"), "{text}");
+        assert!(
+            text.contains("This only tells you, and stops nothing. The month's budget is $100.00."),
+            "{text}"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let (c, a, _) = rig(dir.path());
+        c.aws_month_stopped(&a, &at(10_500));
+        let told = stopped_posts(&c);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("$105 of $100 a month is spent"),
+            "{}",
+            told[0]
+        );
+        assert!(
+            told[0].contains("Theseus does not see whether it did"),
+            "{}",
+            told[0]
         );
     }
 

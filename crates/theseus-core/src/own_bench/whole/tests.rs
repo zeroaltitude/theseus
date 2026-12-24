@@ -386,6 +386,21 @@ async fn the_cap_stops_a_long_replay() {
         "{err:#}"
     );
     assert_eq!(w.rig.model.requests().len(), calls, "the call was not made");
+    // He is told that this replay stopped at its own limit, not that the day's money is gone.
+    let told: Vec<String> = (w.rig.core.outbox)
+        .open_for(crate::outbox::OPERATOR_TARGET)
+        .iter()
+        .filter_map(|a| crate::outbox::body_of(a)["text"].as_str().map(String::from))
+        .filter(|t| t.contains("rule D18"))
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].contains("A replay of a past turn stopped at what one replay may cost")
+            && told[0].contains("`[route_bench] whole_usd`")
+            && !told[0].contains("for today"),
+        "{}",
+        told[0]
+    );
 }
 
 /// A tool the original called returns what the original got, and one it did

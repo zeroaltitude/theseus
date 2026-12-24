@@ -990,6 +990,7 @@ impl JudgeService {
                         rule: crate::rule_notice::Rule::D1,
                         limit_usd: theseus_kernel::micros_to_usd(*limit),
                         spent_usd: theseus_kernel::micros_to_usd(*spent),
+                        or_held: true,
                         next_usd: theseus_kernel::micros_to_usd(*needed),
                         scope: &format!("{day}:{class:?}"),
                         ids: &format!("the {class:?} class"),

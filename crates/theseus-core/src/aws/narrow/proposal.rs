@@ -191,8 +191,11 @@ impl Proposal {
         let body = w.split_once("\n\n").map_or(w.as_str(), |(_, b)| b);
         crate::owner_note::note(
             crate::owner_note::Kind::Decision,
-            &format!("Take away AWS rights that {} never uses?", self.role),
-            "It may do more at AWS than it ever does. Fewer rights are safer, and you can give them back in one step.",
+            &format!(
+                "Take away AWS rights that {} was not seen to use in {} days?",
+                self.role, self.days
+            ),
+            "It may do more at AWS than it did in that time. Fewer rights are safer, and you can give them back in one step.",
             body,
         )
     }

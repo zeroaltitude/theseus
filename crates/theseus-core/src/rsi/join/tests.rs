@@ -997,6 +997,7 @@ async fn nothing_is_pushed_without_a_signature() {
     assert_eq!(pass.stopped, [(branch, "sign".to_string())]);
     assert_eq!(r.upstream_main(), main);
     assert!(r.rows("self.joined").is_empty());
+    assert!(r.posts()[0].contains("It passed its review and the checks a change must pass"));
     assert!(r.posts()[0].contains("nothing unsigned is joined"));
     assert!(
         !super::lock_dir(&r.core.cfg).exists(),

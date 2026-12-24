@@ -284,6 +284,7 @@ impl Budget {
                 rule,
                 limit_usd: stopped.line_usd,
                 spent_usd: stopped.spent_usd,
+                or_held: true,
                 next_usd: stopped.asked_usd,
                 scope: &scope,
                 name: &scope,

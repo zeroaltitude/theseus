@@ -160,8 +160,14 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
         Stage::Near => format!("Theseus is about to stop {} for today", s.does),
         _ => format!("Theseus has stopped {} for today", s.does),
     };
+    // Its rule's own urgency: what he may have asked for himself is an alert (`Rule::background`).
+    let its_rule = crate::rule_notice::RULES.iter().find(|r| r.id == s.row);
+    let kind = match stage {
+        Stage::Stopped if its_rule.is_some_and(|r| !r.rule.background()) => Kind::Alert,
+        _ => Kind::Fyi,
+    };
     let said = note(
-        Kind::Fyi,
+        kind,
         &title,
         &format!(
             "{} of its {} a day is spent; the next step {}.",
@@ -172,7 +178,7 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
                 _ => could_cost(theseus_kernel::micros_to_usd(need)),
             }
         ),
-        "Nothing you asked for is affected. It goes on tomorrow by itself; more a day is yours to give.",
+        crate::rule_notice::TOMORROW,
     );
     detailed(
         &said,
