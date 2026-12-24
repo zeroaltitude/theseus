@@ -653,7 +653,7 @@ fn away(s: &Setup<'_>) -> Away {
                 None => format!("{} out", w.path),
             })
             .collect();
-        let does = format!("Settings in {}:\n{}", s.config.display(), lines.join("\n"));
+        let does = format!("settings in {}:\n{}", s.config.display(), lines.join("\n"));
         steps.push(Step::new("settings", does, State::ToDo).into());
     }
     for w in changed.iter().filter(|w| now(&w.path).is_some()) {
@@ -686,7 +686,7 @@ fn away(s: &Setup<'_>) -> Away {
             });
         }
         let named: Vec<String> = folders.iter().map(|d| d.display().to_string()).collect();
-        let does = format!("The clone: {}", named.join("\n"));
+        let does = format!("the clone: {}", named.join("\n"));
         steps.push(Step::new("clone", does, State::ToDo).into());
     }
     // What the loop built is the loop's, not this setup's: named, and left.

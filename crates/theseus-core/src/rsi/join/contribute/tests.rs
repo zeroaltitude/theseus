@@ -864,8 +864,19 @@ async fn an_older_fix_that_no_longer_fits_is_never_dropped_by_itself() {
         b.changes[0].in_line() && b.changes[1].built.is_none(),
         "{b:?}"
     );
-    let say = format!("theseus self revert {}", &first[..12]);
-    assert_eq!(p.told().matches(&say).count(), 1, "told once: {}", p.told());
+    let told = p.told();
+    assert_eq!(
+        told.matches("no longer fits the shared Theseus").count(),
+        1,
+        "told once: {told}"
+    );
+    assert!(
+        told.contains(&format!(
+            "take that one out: `theseus self revert {}`",
+            &first[..12]
+        )),
+        "{told}"
+    );
     let seams = crate::rsi::revert::Seams {
         installer: p.r.seams().installer,
         ..Default::default()

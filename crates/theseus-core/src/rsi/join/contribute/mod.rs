@@ -387,8 +387,9 @@ impl Run<'_> {
     /// What would be public of this change and its whole difference, for its review; none where changes are joined, or
     /// where it could not be made ready (its card then asks, whatever the standing yes).
     pub(super) async fn public_text(&self) -> Option<(Sending, String)> {
-        let hub = self.core.contribute_key().await.ok()?;
+        // Where changes are joined, GitHub is asked nothing.
         let l = Ladder::of(&self.core.cfg)?;
+        let hub = self.core.contribute_key().await.ok()?;
         let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &l.root);
         let p = sending::as_sent(&self.place);
         let main = blocking(move || sending::root_main(&p, &url)).await.ok()?;
