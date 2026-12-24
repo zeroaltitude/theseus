@@ -181,8 +181,10 @@ in the gate's admission by `toolrun/own_command.rs`. It is not the floor and tou
     project, `Core::project_detail`: objective and what is done when, the milestones and steps under it (20), the tasks involved (10), each title in the hand that wrote
     it). `routines` takes `routine` (its short id) and `runs` (5, 20 at most): the last runs, each with its state, start, length and cost, and every routine's line now
     says what it has spent this month of its limit. `config.history` takes `since` as well (the newest ten changes made then or after; older ones keep no copy).
-    A filter is refused unless its part is named in `what` (a call that omits `what` is never narrowed by one). The `since` of all three is one parser (`look::since_ms`,
-    the words `look.theseus`'s `log` takes).
+    A filter names its part: one given without its part adds that part to the ones named, and a call that names none gets the filters' parts alone and not the default
+    ones. `since` alone is the digest's, and with `scope: here` the tasks', since the digest is not tied to one conversation; beside a filter that asks for `tasks` it is
+    the search's. A blank string, `all: false` and `runs` without `routine` are read as left out. Each of these was refused, and the refusals were recorded as the tool's
+    invalid input: a model fills the fields a schema offers. The `since` of all three is one parser (`look::since_ms`, the words `look.theseus`'s `log` takes).
   - **The wall, and the cost the new lines carry (D5).** The wall is the whole tool's and is unchanged: the owner's own turn in a private place. The routine's month spend
     and a run's cost sit behind it, as a task's spend always did. The owner's ruling of 2026-12-08 that spend reports are readable in every place is carried by the
     spend report of the ledger lane (a read of its own, not a part of this tool); `look.work` is not moved by it.

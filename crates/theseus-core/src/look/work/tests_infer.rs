@@ -21,6 +21,16 @@ fn a_filter_with_no_what_gives_its_part_alone() {
     assert_eq!(parts(json!({"routine": "a1b2c3"})), ["routines"]);
     assert_eq!(parts(json!({"since": "2d"})), ["digest"]);
     assert_eq!(parts(json!({"since": "2d", "words": "reef"})), ["tasks"]);
+    // The digest is not tied to one conversation: for this one, `since` is the tasks'.
+    assert_eq!(parts(json!({"scope": "here", "since": "2d"})), ["tasks"]);
+    assert_eq!(
+        parts(json!({"scope": "here", "what": ["routines"], "since": "1d"})),
+        ["tasks", "routines"]
+    );
+    assert_eq!(
+        parts(json!({"scope": "here", "what": ["digest"], "since": "1d"})),
+        ["digest"]
+    );
     assert_eq!(
         parts(json!({"what": [], "routine": "a1b2c3", "words": "reef"})),
         ["tasks", "routines"]

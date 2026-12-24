@@ -29,7 +29,8 @@
 //!
 //! **A filter names its part.** A call that gives a filter and does not name its part is not refused: the part
 //! is added to the ones named, and a call that names none gets the filters' parts alone (`since` alone is the
-//! digest's). A blank string, `all: false` and `runs` with no `routine` ask for nothing, and are read as left
+//! digest's, and with `scope: here` the tasks': the digest is not tied to one conversation, and would answer
+//! only that). A blank string, `all: false` and `runs` with no `routine` ask for nothing, and are read as left
 //! out: a model fills the fields a schema offers.
 //!
 //! **The wall is the same for these, cost included.** A cost the new lines carry (a routine's month and a run's
@@ -241,12 +242,17 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     }
     let all = i.all.unwrap_or(false);
     // A filter names its part. `since` is the last: the tasks' search takes it when something else asks for
-    // `tasks`, and on its own it is the digest's. `ended: false` is what `tasks` lists anyway, and asks for no part.
+    // `tasks`, and on its own it is the digest's, or this conversation's tasks' when the scope is `here`, which
+    // leaves the digest out. `ended: false` is what `tasks` lists anyway, and asks for no part.
+    let since_of: &[&'static str] = match here {
+        true => &["digest", "tasks"],
+        false => &["tasks", "digest"],
+    };
     let filters: [(bool, &[&'static str]); 4] = [
         (words.is_some() || i.ended == Some(true), &["tasks"]),
         (all || project.is_some(), &["projects"]),
         (routine.is_some(), &["routines"]),
-        (since.is_some(), &["tasks", "digest"]),
+        (since.is_some(), since_of),
     ];
     for (given, of) in filters {
         if given && !of.iter().any(|p| parts.contains(p)) {

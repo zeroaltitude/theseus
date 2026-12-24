@@ -114,6 +114,10 @@ async fn a_filter_without_its_part_reads_it() {
     assert!(text.contains("Chart the outer reef"), "{text}");
     let text = said(&r, &here, json!({"what": ["tasks"], "words": " "})).await;
     assert!(text.contains("Chart the outer reef"), "{text}");
+    // `since` for this conversation alone is its tasks': the digest is tied to none, and would say only that.
+    let text = said(&r, &here, json!({"scope": "here", "since": "1d"})).await;
+    assert!(text.contains("Chart the outer reef"), "{text}");
+    assert!(!text.contains("not tied to one conversation"), "{text}");
     let text = refused(&r, &here, json!({"what": ["tasks"], "since": "whenever"})).await;
     assert!(text.contains("`since` is a duration"), "{text}");
 }
