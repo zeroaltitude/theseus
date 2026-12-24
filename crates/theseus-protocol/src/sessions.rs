@@ -82,6 +82,17 @@ pub struct SessionLink {
     pub place: Option<String>,
 }
 
+/// `session.watch`: this connection hears the session's events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SessionWatchParams {
+    pub session_id: String,
+    /// The connection is a terminal or a page a person has this session open in, not a board that follows it among
+    /// others (issue 165). The daemon counts it only when no agent is behind the connection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
+}
+
 /// The windows the state is derived with, as `session.list` names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateRule {

@@ -311,6 +311,13 @@ pub(super) fn schema() -> Value {
     })
 }
 
+/// The tasks part's search as a call in `session` with `ask` would answer it.
+#[cfg(test)]
+pub(crate) async fn found(core: &std::sync::Arc<Core>, session: &str, ask: &Value) -> String {
+    let (ask, cuts) = (ask_of(ask).unwrap(), Cuts::none());
+    find::found(core, &reader::Reader::new(core, session, &cuts), &ask).await
+}
+
 /// The words for each part asked for: Theseus's whole work, this conversation's first, and its own
 /// messages (`session`'s); and the messages the history part shows (what the result copies, `copies`): those
 /// some of whose words its own cuts leave in the answer ([`assembled`]). Every cut stops at the edge of a value

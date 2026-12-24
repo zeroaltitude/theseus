@@ -48,12 +48,13 @@ fn three() -> TaskListResult {
         records: vec![],
         details,
         apart: vec![],
+        shelves: Default::default(),
     }
 }
 
 #[test]
 fn the_list_is_a_line_a_task_with_its_end_its_money_and_its_report() {
-    let l = lines(&three(), NOW, 100, "ended tasks");
+    let l = lines(&three(), NOW, 100, "ended tasks", false);
     assert_eq!(
         l,
         [
@@ -64,13 +65,27 @@ fn the_list_is_a_line_a_task_with_its_end_its_money_and_its_report() {
     );
 }
 
+/// A search looks in every drawer, so each find says the one it is in, by the daemon's word and not by how it ended.
+#[test]
+fn a_find_says_which_drawer_it_is_in() {
+    let mut r = three();
+    for (t, s) in r.tasks.iter_mut().zip(["agents", "needs_you", "dropped"]) {
+        t.shelf = Shelf::parse(s);
+    }
+    r.tasks[2].state = "complete".into();
+    let l = lines(&r, NOW, 72, "tasks", true);
+    assert!(l[0].contains("done 30m ago · in Agents"), "{}", l[0]);
+    assert!(!l[1].contains(" · in "), "it is shown now: {}", l[1]);
+    assert!(l[2].contains(" · in Won't do"), "{}", l[2]);
+}
+
 #[test]
 fn the_report_gives_way_to_the_width() {
-    let l = lines(&three(), NOW, 80, "ended tasks");
+    let l = lines(&three(), NOW, 80, "ended tasks", false);
     assert!(l[0].ends_with('…'), "{}", l[0]);
     assert!(l[0].chars().count() <= 80, "{}", l[0]);
     // Too narrow for a useful report: the line stops at the money.
-    let l = lines(&three(), NOW, 60, "ended tasks");
+    let l = lines(&three(), NOW, 60, "ended tasks", false);
     assert!(l[0].ends_with("$0.40"), "{}", l[0]);
 }
 
@@ -81,9 +96,13 @@ fn an_empty_answer_says_so_in_words() {
         records: vec![],
         details: vec![],
         apart: vec![],
+        shelves: Default::default(),
     };
-    assert_eq!(lines(&none, NOW, 80, "ended tasks"), ["no ended tasks"]);
-    assert_eq!(lines(&none, NOW, 80, "tasks"), ["no tasks"]);
+    assert_eq!(
+        lines(&none, NOW, 80, "ended tasks", false),
+        ["no ended tasks"]
+    );
+    assert_eq!(lines(&none, NOW, 80, "tasks", false), ["no tasks"]);
 }
 
 #[test]
@@ -152,6 +171,7 @@ fn one(state: &str, pending: u32, paused: bool, report: Option<&str>) -> TaskLis
         ],
         details: vec![d],
         apart: vec![],
+        shelves: Default::default(),
     }
 }
 
@@ -224,6 +244,7 @@ fn show_of_a_step_with_no_task_is_refused_in_words() {
         records: vec![record("tsk_step001", "Scrape", TaskState::Done, None)],
         details: vec![],
         apart: vec![],
+        shelves: Default::default(),
     };
     let said = show(&r).unwrap_err().to_string();
     assert_eq!(said, "that is a step with no task: it has no run to show");
@@ -285,6 +306,7 @@ fn a_tasks_model_lines_are_its_brief_and_each_move() {
             records: one("running", 0, false, None).records,
             details: one("running", 0, false, None).details,
             apart: vec![],
+            shelves: Default::default(),
         },
         &model_lines(&rows),
     )

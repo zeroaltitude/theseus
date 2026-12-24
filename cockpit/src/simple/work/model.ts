@@ -2,7 +2,8 @@
 // `task.list` (its task records and its tasks) and the board's views (`work.watch`). It only reads. What it cannot know
 // it says: who started a task is "not known" unless the daemon says or marks it, when it ended is told only where there
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
-import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import { isDrawer } from '../../lib/shelf.ts'
 import type { Kind } from '../../lib/kinds.ts'
 import { DROP, placeOf } from '../../lib/plans.ts'
 import { bucketOf } from '../../ops/state.ts'
@@ -60,7 +61,7 @@ export interface Entry {
   /** When the owner reviewed it, where the daemon holds the mark. */
   reviewedMs?: number
   /** Where Theseus lists it: now, or a drawer (issue 166). Absent for what is told inside something else. */
-  shelf?: string
+  shelf?: Shelf
   /** Where it is: its project and what is right over it, or the Inbox. None for a project, and for a run of no task. */
   place?: PlanPlace
   /** Where a task came from: `you wrote it`, `from Harbour notes`. */
@@ -130,7 +131,7 @@ export interface BookInput {
   /** The runs the chosen project lists: they carry an end time the board may no longer hold. */
   involved?: readonly ProjectTask[]
   /** Where each planned record is listed, by its id: the daemon's one rule (issue 166). */
-  shelves?: Readonly<Record<string, string>>
+  shelves?: Readonly<Record<string, Shelf | undefined>>
   /** What the conversations are called, by their session. */
   talksBy?: ReadonlyMap<string, string>
   now?: number
@@ -162,7 +163,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     add({
       id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
-      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), shelf: (v as { shelf?: string } | undefined)?.shelf ?? (t as { shelf?: string }).shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
+      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
@@ -255,9 +256,8 @@ export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filt
  *  that run's work, and is not counted a second time. */
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => e.stand === 'working' && !e.waits && !(e.by && b.byId.get(e.by)?.stand === 'working'))
 
-/** Now, by the daemon's rule (`theseus_protocol::work::shelf`); a daemon that does not say is read by how it stands. */
-const DRAWERS: ReadonlySet<string> = new Set(['done', 'failed', 'dismissed', 'dropped', 'agents', 'quiet'])
-export const isNow = (e: Entry): boolean => (e.shelf ? !DRAWERS.has(e.shelf) : !isOver(e.stand))
+/** Now, by the daemon's rule (`theseus_protocol::work::shelf`), which every list on every surface asks. */
+export const isNow = (e: Entry): boolean => (e.shelf ? !isDrawer(e.shelf) : !isOver(e.stand))
 
 export interface InboxOf {
   /** What is open, each part after what it is part of, the newest first; how deep each lies. */

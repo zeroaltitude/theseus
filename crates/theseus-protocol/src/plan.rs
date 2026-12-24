@@ -414,6 +414,18 @@ pub fn in_a_project(records: &[TaskRecord], t: &TaskRecord) -> bool {
 pub struct Plans {
     pub records: Vec<TaskRecord>,
     pub apart: Vec<String>,
+    /// Where each is listed (`work::shelf`, issue 166): a drawer's are not in the Inbox unless they are asked for.
+    pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
+}
+
+impl From<crate::TaskListResult> for Plans {
+    fn from(l: crate::TaskListResult) -> Self {
+        Self {
+            records: l.records,
+            apart: l.apart,
+            shelves: l.shelves,
+        }
+    }
 }
 
 impl Plans {
@@ -424,10 +436,11 @@ impl Plans {
         v
     }
 
-    /// What is open and in no project, the newest first.
+    /// What is open, in no project and shown now, the newest first.
     pub fn inbox(&self) -> Vec<&TaskRecord> {
+        let now = |t: &TaskRecord| self.shelves.get(&t.id).is_none_or(|s| s.is_now());
         let mut v = self.open();
-        v.retain(|t| !in_a_project(&self.records, t));
+        v.retain(|t| now(t) && !in_a_project(&self.records, t));
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at_ms));
         v
     }

@@ -97,6 +97,7 @@ pub mod native;
 pub mod needs_you;
 pub mod node;
 pub mod node_cache;
+pub(crate) mod once;
 pub mod one_shot;
 pub mod ontology;
 pub mod outbound;
@@ -153,6 +154,7 @@ pub mod scrub;
 pub mod secrets;
 pub mod self_card;
 pub mod session;
+pub(crate) mod shelves;
 pub mod signing;
 pub mod standing;
 pub mod standing_ack;
@@ -749,6 +751,8 @@ mod tests_self_wide;
 mod tests_send_path;
 #[cfg(test)]
 mod tests_session_dir;
+#[cfg(test)]
+mod tests_shelves;
 #[cfg(test)]
 mod tests_signing;
 #[cfg(test)]

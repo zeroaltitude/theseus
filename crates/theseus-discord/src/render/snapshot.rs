@@ -11,6 +11,7 @@
 //!   last six). `new` is the first choice when nothing narrows it away.
 
 use serde_json::Value;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 
 use super::board_v2::{
@@ -42,6 +43,43 @@ pub enum Show {
     Done,
     /// What needs you and works, and the finished tasks from the store.
     All,
+    /// Another drawer (issue 166): failed, dismissed, won't do, or what no person takes part in, from the store.
+    Drawer(Shelf),
+}
+
+impl Show {
+    /// Whether it draws the board's part `s`: what needs the owner stands first whatever is shown (issue 166), and what no
+    /// person takes part in has its own running tasks, which stand where the others' do.
+    fn wants(self, s: Show) -> bool {
+        match self {
+            Show::Open | Show::All => true,
+            Show::Drawer(Shelf::Agents) => matches!(s, Show::NeedsYou | Show::Working),
+            Show::Drawer(_) | Show::Done => s == Show::NeedsYou || s == self,
+            _ => s == self,
+        }
+    }
+
+    fn heading(self) -> String {
+        match self {
+            Show::Drawer(d) => format!("Tasks here · {}", d.name()),
+            _ => "Tasks here".to_string(),
+        }
+    }
+
+    /// Whether it lists tasks from the store.
+    pub fn stored(self) -> bool {
+        matches!(self, Show::Done | Show::All | Show::Drawer(_))
+    }
+
+    /// Whether it lists an ended task the daemon placed there.
+    pub fn takes(self, shelf: Option<Shelf>) -> bool {
+        match self {
+            Show::All => true,
+            Show::Done => shelf.is_none_or(|s| s == Shelf::Done),
+            Show::Drawer(d) => shelf == Some(d),
+            _ => false,
+        }
+    }
 }
 
 impl Show {
@@ -52,7 +90,7 @@ impl Show {
             "needs_you" => Show::NeedsYou,
             "working" => Show::Working,
             "done" => Show::Done,
-            _ => return None,
+            d => Show::Drawer(Shelf::parse(d).filter(|s| !s.is_now())?),
         })
     }
 
@@ -63,6 +101,7 @@ impl Show {
             Show::NeedsYou => "needs_you",
             Show::Working => "working",
             Show::Done => "done",
+            Show::Drawer(d) => d.as_str(),
         }
     }
 }
@@ -79,8 +118,8 @@ pub struct Parts<'a> {
 }
 
 fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value> {
-    let stored = matches!(show, Show::Done | Show::All);
-    let want = |s: Show| matches!(show, Show::Open | Show::All) || show == s;
+    let stored = show.stored();
+    let want = |s: Show| show.wants(s);
     let (needs, working, done) = (
         if want(Show::NeedsYou) { p.needs } else { &[] },
         if want(Show::Working) { p.working } else { &[] },
@@ -104,7 +143,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
             _ => format!("{head} · {finished} finished"),
         };
     }
-    let mut inner = vec![text(format!("📋 **Tasks here** · {head}"))];
+    let mut inner = vec![text(format!("📋 **{}** · {head}", show.heading()))];
     let [cn, cw, cd] = caps;
     if !needs.is_empty() {
         inner.push(separator());
@@ -178,7 +217,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
 /// `/tasks`' message for `show`, within Discord's limits (the parts' tails
 /// fold as they do on the board).
 pub fn render(show: Show, p: &Parts<'_>, now_ms: u64) -> Vec<Value> {
-    let stored = matches!(show, Show::Done | Show::All);
+    let stored = show.stored();
     let mut caps = [7, 12, if stored { history::SHOWN } else { 8 }];
     loop {
         let c = build(show, p, caps, now_ms);
@@ -309,6 +348,7 @@ mod tests {
             data: None,
             panel: None,
             started: None,
+            shelf: None,
             card: None,
             cleared_at_ms: None,
         }
@@ -411,5 +451,17 @@ mod tests {
         assert_eq!(Show::parse("open"), Some(Show::Open));
         assert_eq!(Show::parse("needs_you"), Some(Show::NeedsYou));
         assert_eq!(Show::parse("nope"), None);
+    }
+
+    /// What needs the owner stands first in every drawer, and the agents' own running tasks are in theirs alone.
+    #[test]
+    fn a_drawer_never_leaves_out_what_needs_him() {
+        for d in Shelf::ALL.into_iter().filter(|s| !s.is_now()) {
+            let show = Show::parse(d.as_str()).unwrap();
+            assert!(show.wants(Show::NeedsYou) && show.stored(), "{d:?}");
+            assert_eq!(show.wants(Show::Working), d == Shelf::Agents, "{d:?}");
+            assert!(show.takes(Some(d)) && !show.takes(Some(Shelf::NeedsYou)));
+        }
+        assert_eq!(Show::parse("in_flight"), None);
     }
 }

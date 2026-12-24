@@ -67,6 +67,7 @@ fn view(id: &str, kind: WorkKind, title: &str, state: WorkState, level: Level) -
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }

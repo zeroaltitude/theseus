@@ -124,6 +124,7 @@ impl Core {
             older,
             live_window_ms: None,
             empty_grace_ms: None,
+            shelves: Default::default(),
         })
     }
 

@@ -81,6 +81,7 @@ pub(super) fn blank(id: &str, kind: WorkKind, at_ms: u64) -> WorkView {
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }

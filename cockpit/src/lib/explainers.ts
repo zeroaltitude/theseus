@@ -184,13 +184,13 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Next steps are the steps of a plan no one has begun, the ones that follow running work first; the line under each says what it comes after or which plan it is under. On the clock is work with a time set: wakes, routines, watches and deferred starts, soonest first. Paused is work you or Theseus put on hold.',
     'It tells you what will happen without your asking. A step you do not want, or a wake at the wrong time, is cheaper to change here than after it runs.'),
   'simple.ops.conversations': k(
-    'List the conversations that are open and at rest, so any of them can be picked up again.',
-    'One row is one conversation in which nothing is running right now, the one most recently active first. Under its title: the model it runs on and when it last changed. The list shows the first few; \u201cShow all\u201d opens the rest. Click a row to read it and to write to it.',
+    'List your own conversations of these days, so any of them can be picked up again.',
+    'One row is one conversation you wrote in, or have open, in which something happened in the last three days (a setting) and nothing is running right now, the one most recently active first. Older ones are in the drawer Quiet; those that only an agent or Theseus itself took part in are in Agents. The moment you write in one of those it is here, and it stays with you.',
     'This is how you start something from here: open the conversation it belongs in and say what you want. A message there starts a turn, which then shows under In flight.'),
-  'simple.ops.done': k(
-    'Show what finished today, and what finished before and still waits to be reviewed.',
-    'First is today: every piece of work that ended since midnight and is not marked reviewed yet, those of yours to review on top, each with how it ended. Its number is the one at the top of the page. A panel is one line. Below are the older ones you have not reviewed. The list shows the first few; \u201cShow all\u201d, or the number at the top, opens the rest. Click a row to read its report and its conversation.',
-    'A task that failed or was cancelled is here as well as the ones that worked. Read the report before you rely on the result.'),
+  'simple.ops.drawer': k(
+    'Show one of the drawers: what is not shown until you ask for it.',
+    'The page shows what matters now. Everything else is in a drawer, with its number on the button: Done, Failed, Dismissed and Won’t do hold what ended, the newest first; Agents holds what no person takes part in; Quiet holds your conversations in which nothing happened for three days. Press one or several to see them in place of the lists, and Now to go back. Keep open has it open with the page every time.',
+    'Nothing that waits for you is ever only in a drawer: a question or a failure is under Needs you, whoever started it.'),
   'simple.ops.details': e(
     'Show the facts and the controls of the piece of work whose conversation is open beside this.',
     'At the top is how it stands, then its controls: pause, stop, cancel, change the model or the mode, or run it again. Below are its facts and its record. On a screen with less room the same thing is the Details tab over the conversation.',

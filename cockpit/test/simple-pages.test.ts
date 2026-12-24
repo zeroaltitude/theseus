@@ -410,16 +410,15 @@ test('on Ops the keys act on what is looked at, words typed outlive the pane, an
 
 test('every number on Ops is the number of lines in the list it opens, by pointer and by keyboard', { skip }, async () => {
   // A list's lines: a row of work or an ask, and a panel once whatever it shows of its roles.
-  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
-  const today = () => b.eval<number>(`(() => { const old = document.querySelector('[data-list="older"]'); return [...document.querySelectorAll('#ops-done .op-row, #ops-done [data-testid="panel-group"]')].filter((e) => !e.parentElement.closest('[data-testid="panel-group"]') && (!old || old.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING)).length })()`)
+  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.closest('[data-context]') && !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
   for (const [w, h] of [[1920, 1080], [390, 844]]) for (const by of ['pointer', 'keyboard']) {
     await b.size(w, h)
     await b.go(url('/'), '#ops-needs .simple-row')
-    for (const [i, box] of [[0, '#ops-needs'], [1, '#ops-flight'], [2, '#ops-planned'], [3, '#ops-done']] as const) {
+    for (const [i, box] of [[0, '#ops-needs'], [1, '#ops-flight'], [2, '#ops-planned']] as const) {
       const n = await b.eval<number>(`Number(document.querySelectorAll('.sf-stats .simple-stat-n')[${i}].textContent)`)
       if (by === 'pointer') await b.click(`.sf-stats > :nth-child(${i + 1})`)
       else { await b.eval(`document.querySelectorAll('.sf-stats > button')[${i}].focus()`); await b.enter() }
-      const got = () => (i === 3 ? today() : lines(box))
+      const got = () => lines(box)
       for (let k = 0; k < 40 && (await got()) !== n; k++) await b.settle(50)
       assert.equal(await got(), n, `${w} ${by} ${box}`)
       assert.ok(n > 0, 'the made-up day has some of each')
@@ -434,6 +433,40 @@ test('every number on Ops is the number of lines in the list it opens, by pointe
         assert.equal(await got(), n, `${w} ${by} ${box}, again`)
       }
     }
+  }
+})
+
+test('what is not shown now is a drawer away on Ops, each with its number, and Now brings the lists back', { skip }, async () => {
+  const lines = (box: string) => b.eval<number>(`(() => { const top = (e) => !e.parentElement.closest('[data-testid="panel-group"]'); return [...document.querySelectorAll('${box} .op-row, ${box} [data-testid="panel-group"]')].filter(top).length })()`)
+  const text = (sel: string) => b.eval<string>(`document.querySelector('${sel}')?.textContent ?? ''`)
+  for (const [w, h] of [[1920, 1080], [390, 844]]) {
+    await b.size(w, h)
+    await b.go(url('/'), '#ops-needs .simple-row')
+    assert.ok(!(await text('#ops-talk')).includes('photographs'), 'an agent’s conversation is not among his')
+    assert.ok(!(await text('#ops-talk')).includes('lifeboat'), 'nor is a quiet one')
+    for (const d of ['agents', 'quiet', 'failed']) {
+      const n = await b.eval<number>(`Number(document.querySelector('[data-drawer="${d}"] .num').textContent)`)
+      await b.click(`[data-drawer="${d}"]`)
+      await b.settle(60)
+      assert.ok(n > 0 && await lines(`#ops-drawer-${d}`) === Math.min(n, 8), `${w} ${d}: ${n}`)
+      assert.ok(await lines('#ops-needs') > 0, 'what waits for him stands above it')
+      await b.click(`[data-drawer="${d}"]`)
+      await b.settle(40)
+    }
+    assert.ok((await text('[data-drawer="agents"]')).includes('1 working'))
+    // Several at once, in the address; Now closes them.
+    await b.click('[data-drawer="agents"]'); await b.click('[data-drawer="quiet"]')
+    await b.settle(60)
+    assert.equal(await b.eval('new URLSearchParams(location.search).get("show")'), 'agents,quiet')
+    assert.ok(await lines('#ops-flight') === 0)
+    await b.click('[data-testid="ops-drawers"] button')
+    await b.settle(60)
+    assert.ok(await lines('#ops-flight') > 0 && await lines('#ops-drawer-agents') === 0)
+    // What finished since he looked is one line, and it opens them.
+    await b.click('[data-testid="ops-unseen"]')
+    await b.settle(60)
+    const told = await b.eval<number>(`Number(document.querySelector('[data-testid="ops-unseen"]')?.textContent.match(/\\d+/)?.[0] ?? document.querySelectorAll('.sf-stats .simple-stat-n')[3].textContent)`)
+    assert.ok(told > 0 && await lines('[data-list="unseen"]') === told, `${w}: ${told}`)
   }
 })
 

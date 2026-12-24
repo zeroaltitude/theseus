@@ -40,7 +40,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const at = (ids: string[]) => [...new Map(ids.flatMap((id) => { const r = by.get(id); return r && r.kind !== 'project' ? [placeOf(r.parent, by)] : [] }).map((x) => [x.words, x])).values()]
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
-      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart }
+      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves }
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }

@@ -452,6 +452,7 @@ impl SessionRecord {
             dir: self.dir.clone(),
             started_on: None,
             started: None,
+            shelf: None,
             data: None,
             labels: Vec::new(),
             first_text: None,

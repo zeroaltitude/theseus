@@ -173,10 +173,7 @@ pub async fn inbox(conn: &mut Conn, json: bool) -> Result<()> {
         .request(method::TASK_LIST, TaskListParams::default())
         .await?;
     output(json, v, |l: TaskListResult| {
-        let plans = Plans {
-            records: l.records,
-            apart: l.apart,
-        };
+        let plans = Plans::from(l);
         for l in inbox_lines(&plans, theseus_protocol::now_unix_ms()) {
             println!("{l}");
         }
@@ -531,7 +528,7 @@ mod tests {
                 task("00part0", Some("tsk_00bell0"), 2),
                 task("00salt0", None, 0),
             ],
-            apart: vec![],
+            ..Default::default()
         };
         let l = inbox_lines(&plans, 100 * day);
         assert_eq!(l[0], "Inbox (3): tasks that are in no project yet.");

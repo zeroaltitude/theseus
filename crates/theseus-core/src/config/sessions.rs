@@ -6,6 +6,8 @@
 //! - `empty_grace_minutes`: a session opened and never used reads retired
 //!   (empty) this long after it opened (60), so one opened a moment ago
 //!   never flashes retired.
+//! - `quiet_after_days`: a person's conversation or a project in which nothing
+//!   happened for this long leaves the lists for the drawer Quiet (3; issue 166).
 //! - `retitle_within_turns`: the first prompt with substance among a
 //!   session's first this many becomes its title, once, keeping the old
 //!   one (3; 0 turns it off).
@@ -20,6 +22,8 @@ pub struct SessionsConfig {
     pub live_window_hours: f64,
     #[serde(default = "default_empty_grace_minutes")]
     pub empty_grace_minutes: f64,
+    #[serde(default = "default_quiet_after_days")]
+    pub quiet_after_days: f64,
     #[serde(default = "default_retitle_within_turns")]
     pub retitle_within_turns: u64,
 }
@@ -30,6 +34,9 @@ fn default_live_window_hours() -> f64 {
 fn default_empty_grace_minutes() -> f64 {
     60.0
 }
+fn default_quiet_after_days() -> f64 {
+    3.0
+}
 fn default_retitle_within_turns() -> u64 {
     3
 }
@@ -39,6 +46,7 @@ impl Default for SessionsConfig {
         Self {
             live_window_hours: default_live_window_hours(),
             empty_grace_minutes: default_empty_grace_minutes(),
+            quiet_after_days: default_quiet_after_days(),
             retitle_within_turns: default_retitle_within_turns(),
         }
     }
@@ -57,6 +65,11 @@ impl SessionsConfig {
         }
     }
 
+    /// How long after its last activity a conversation or a project is quiet.
+    pub fn quiet_after_ms(&self) -> u64 {
+        (self.quiet_after_days * 86_400_000.0) as u64
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if !(self.live_window_hours > 0.0 && self.live_window_hours.is_finite()) {
             bail!(
@@ -68,6 +81,12 @@ impl SessionsConfig {
             bail!(
                 "[sessions] empty_grace_minutes must be 0 or more, not {}",
                 self.empty_grace_minutes
+            );
+        }
+        if !(self.quiet_after_days > 0.0 && self.quiet_after_days.is_finite()) {
+            bail!(
+                "[sessions] quiet_after_days must be above 0, not {}",
+                self.quiet_after_days
             );
         }
         Ok(())

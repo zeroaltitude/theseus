@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs'
 import { allCounters, boardRows, columnsOf, spendToday, unaskedCards } from '../src/ops/board.ts'
 import { answerOf, queueOf } from '../src/ops/queue.ts'
 import { composerStep } from '../src/ops/composer.ts'
-import { workSetOf, type WorkSetInput } from '../src/simple/ops/workset.ts'
+import { orderOf, workSetOf, type WorkSetInput } from '../src/simple/ops/workset.ts'
+import { DRAWERS } from '../src/lib/shelf.ts'
 import { store } from './simple-ops-fixtures.ts'
 import { view } from './ops-fixtures.ts'
 
@@ -46,15 +47,18 @@ test('each list on the simple page holds what its number says, and its number is
   const w = workSetOf(i)
   assert.equal(w.flight.length, s.counts.working, 'in flight: the counted working cards')
   assert.equal(w.cols.scheduled.length, s.counts.still, 'on the clock: the Ship’s still-today counter')
+  assert.ok(w.cols.scheduled.every((r) => w.scheduled.includes(r)), 'and the list has them, with what comes later (issue 166)')
+  assert.deepEqual(w.paused.map((r) => r.id).filter((id) => !w.cols.paused.some((r) => r.id === id)), ['tsk_blk'], 'held, and what is blocked with it (issue 166)')
   assert.equal(w.cols.paused.length, s.counts.paused, 'paused: the Ship’s paused·queued counter')
   assert.equal(w.cols.done.length, s.counts.done, 'done today')
   // Needs you: the cards that wait, once each: the asks' cards, then the cards no ask names.
   const cards = new Set([...w.cols.needs.filter((r) => r.counted).map((r) => r.id)])
   assert.equal(cards.size, s.counts.needs, 'needs you: pieces of work that wait on the owner')
-  assert.equal(w.waiting.length, s.waiting.length)
+  assert.deepEqual(s.waiting.filter((r) => !w.waiting.some((x) => x.id === r.id)).map((r) => r.id), ['tsk_blk'])
   // Planned: the steps no one has begun, what is on the clock and what is held, each from the Ship's rows.
-  assert.equal(w.planned, s.rows.filter((r) => r.bucket === 'todo').length + s.counts.still + s.counts.paused)
-  assert.ok(w.next.length > 0 && w.next.every((r) => r.bucket === 'todo'), 'steps not begun')
+  assert.ok(s.rows.filter((r) => r.bucket === 'todo').every((r) => w.next.some((x) => x.id === r.id)))
+  assert.equal(w.planned, w.next.length + w.scheduled.length + w.paused.length)
+  assert.deepEqual(w.next.filter((r) => r.bucket !== 'todo').map((r) => r.id), ['tsk_plan'], 'steps not begun, and a plan that was begun and that no run works on')
 })
 
 test('a job is working on the Ship’s Board and is inside its card on the simple page, never a second count', () => {
@@ -70,7 +74,8 @@ test('a job is working on the Ship’s Board and is inside its card on the simpl
 
 test('a running job whose conversation is at rest is listed on its own: the counter is the Ship’s, and nothing the Board shows under Working is out of reach', () => {
   const i = store()
-  const bg: WorkSetInput = { ...i, views: [...i.views, view('act_bg', 'job', 'running', { session_id: 'ses_rest', title: 'a long build' })] }
+  // The daemon lists a job on its own once its turn is over.
+  const bg: WorkSetInput = { ...i, views: [...i.views, view('act_bg', 'job', 'running', { session_id: 'ses_rest', title: 'a long build', shelf: 'in_flight' })] }
   const s = ship(bg)
   const w = workSetOf(bg)
   assert.deepEqual(w.counts, s.counts, 'the job is no second count')
@@ -86,9 +91,10 @@ test('a running job whose conversation is at rest is listed on its own: the coun
 test('the order j and k walk is every entry of every list once, top to bottom', () => {
   const w = workSetOf(store())
   assert.equal(new Set(w.order).size, w.order.length, 'no entry twice')
-  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.cols.scheduled.map((r) => r.id), ...w.cols.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id), ...w.review.map((r) => r.id), ...w.rest.map((r) => r.id)]
+  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.scheduled.map((r) => r.id), ...w.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id)]
   assert.deepEqual(w.order, shown)
-  for (const r of w.cols.done) assert.ok(w.order.includes(r.id) || r.clearedMs != null, `${r.id} is in a list unless it was reviewed`)
+  const ended = orderOf(w, DRAWERS)
+  for (const r of w.cols.done) assert.ok(ended.includes(r.id) && !w.order.includes(r.id), `${r.id} ended: it is in a drawer, not in what is shown now`)
   assert.ok(w.resting.some((x) => x.session_id === 'ses_rest'), 'a conversation at rest is listed')
 })
 
@@ -99,7 +105,7 @@ test('each page still runs the steps this test runs: the simple page one work se
   assert.match(ops, /const counts = useMemo\(\(\) => allCounters\(rows, now, spend\.usd\)/)
   assert.match(ops, /const waiting = useMemo\(\(\) => unaskedCards\(rows\)/)
   const mine = src('simple/Ops.tsx')
-  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, confirms, history: history\.rows, now \}\)/)
+  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, confirms, history: history\.rows, now \}\)/)
   const code = mine.replace(/\/\/.*$/gm, '')
   for (const own of ['boardRows(', 'queueOf(', 'columnsOf(', 'allCounters(', 'spendToday(', 'unaskedCards(']) assert.ok(!code.includes(own), `the simple page builds no work set of its own: ${own}`)
   const set = src('simple/ops/workset.ts')

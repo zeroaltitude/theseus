@@ -62,6 +62,7 @@ export default function SimpleWork() {
   const projects = pl.data?.projects ?? NONE
   const records = tl.data?.records ?? NONE
   const apart = tl.data?.apart
+  const shelves = tl.data?.shelves
   const views = useMemo(() => Object.values(board.views), [board.views])
 
   // ---- where the page is
@@ -73,7 +74,7 @@ export default function SimpleWork() {
   // The last project's answer stands in while the next is read: never shown under the other's name.
   const show = project && chosen.data?.project.id === project ? chosen.data : undefined
 
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, shelves: (tl.data as { shelves?: Record<string, string> } | undefined)?.shelves, talksBy, now }), [tl.data, records, apart, views, projects, chosen.data, talksBy, now])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, shelves, talksBy, now }), [tl.data, shelves, records, apart, views, projects, chosen.data, talksBy, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -210,7 +211,7 @@ export default function SimpleWork() {
       <GoTo.Provider value={goTo}>
       <Columns page="work" handle={grid} level={level} className={b && more ? 'has-beside' : undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} counts={{ finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
+          <Rail projects={projects} shelves={shelves} counts={{ finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />

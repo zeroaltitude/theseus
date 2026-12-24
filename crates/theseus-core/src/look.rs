@@ -54,7 +54,7 @@ pub(crate) mod machine;
 mod theseus;
 mod vault;
 pub(crate) mod view;
-mod work;
+pub(crate) mod work;
 
 /// A `since` (a span such as `2h`, or a UTC time) as unix milliseconds: one parser for `look.theseus`, `look.work` and
 /// `config.history`.

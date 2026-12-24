@@ -183,6 +183,22 @@ impl Core {
             .map(|(e, to_kill, _)| (e, to_kill))
     }
 
+    /// The steps of its own that the run `id` has open, held for the frame that ends it (issue 164).
+    fn steps_ending(
+        &self,
+        id: &str,
+    ) -> Result<(
+        Vec<crate::store::SessionLock<'_>>,
+        crate::task_graph::tools::StepsEnd<'_>,
+    )> {
+        let session = self.kernel.execution(id)?.map(|e| e.session_id);
+        let store = &self.store;
+        Ok(crate::task_graph::tools::StepsEnd::hold(
+            store,
+            session.as_deref(),
+        ))
+    }
+
     /// `cancel_execution`, with how each call it stopped is known to have
     /// stopped (M4 18a), as `execution.cancel` and `task.cancel` answer.
     pub async fn cancel_execution_judged(
@@ -195,6 +211,8 @@ impl Core {
         // A pursuit's record closes in the cancel's frame, so its task's lock is taken first, as a turn's end
         // and `task_close` take it: never inside the frame (issue 73, Phase 2).
         let task_lock = self.pursuit_lock(id)?;
+        // So are those of the steps a stopped run leaves open, which end with it (issue 164).
+        let (step_locks, steps) = self.steps_ending(id)?;
         let cancel = self.kernel.cancel_execution_with(id, by, |end| {
             let (mut records, posts) =
                 crate::task::cancelled_reports(&self.outbox, &self.store, end.execution)?;
@@ -203,6 +221,7 @@ impl Core {
             let (ended, p) = crate::pursuit::abandoned(&self.store, end.execution, by)?;
             records.extend(ended);
             stopped_pursuit = p;
+            records.extend(steps.records(self.kernel.now_ms())?);
             if !end.turn_running {
                 records.extend(crate::toolrun::not_run_results(
                     &self.store,
@@ -212,7 +231,8 @@ impl Core {
             }
             Ok(records)
         })?;
-        drop(task_lock);
+        drop((step_locks, task_lock));
+        steps.end(self);
         // Marked: the next request on its client's lane may run (theseus-klo2).
         super::ordered::applied();
         for post in reports {

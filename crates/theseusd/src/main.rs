@@ -1367,6 +1367,8 @@ fn own_file_first_start(core: &Core) {
 /// own file's first start passes the store's barrier) would hold a fresh
 /// daemon's first message out of routing.
 fn serving_begins(core: &Arc<Core>, serving: u64) {
+    // What is done once for a store, a moment after this: old sessions and steps sorted (issues 164, 165).
+    core.once_after_serving();
     tracing::info!(serving_ms = serving / 1000, "serving");
     core.warm_ladder();
     core.announce_serving(serving);

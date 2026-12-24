@@ -316,6 +316,15 @@ impl TurnRunner {
         mark_record(&m).ok()
     }
 
+    /// The record that a person wrote in this session, to ride in his message's frame, where an agent or Theseus started it:
+    /// from then on it is with Humans (issue 165).
+    pub(super) fn person_with(
+        t: &Turn<'_>,
+        arrival: Option<&OwnerMark>,
+    ) -> Option<theseus_store::NewRecord> {
+        crate::started::person_wrote((t.tc.store, t.tc.kernel), t.tc.execution_id, arrival)
+    }
+
     /// A person's message, its node written: `arrival`, the mark its own
     /// submission carried (a steer's with it), is written beside it. The one
     /// that opens the turn is its ask; a steer joins the exchange's messages.

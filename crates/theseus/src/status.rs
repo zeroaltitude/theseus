@@ -389,7 +389,10 @@ impl Board {
     /// The views, those that need you first, the longest waiting first; then
     /// the failed; then the working.
     fn ordered(&self) -> Vec<&ExecutionView> {
-        let mut rows: Vec<&ExecutionView> = self.views.values().collect();
+        // What no person takes part in works in its drawer (issue 166): `theseus tasks --show agents`.
+        let agents = Some(theseus_protocol::work::shelf::Shelf::Agents);
+        let mut rows: Vec<&ExecutionView> =
+            self.views.values().filter(|v| v.shelf != agents).collect();
         rows.sort_by_key(|v| (group(v), v.attention.since_ms, v.execution_id.clone()));
         rows
     }

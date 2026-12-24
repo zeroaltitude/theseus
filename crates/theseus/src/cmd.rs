@@ -19,7 +19,7 @@ use theseus_protocol::{
     method, notify, CatalogListResult, ConfirmListResult, Event, HealthResult, LedgerTailParams,
     LedgerTailResult, Message, ProfileListResult, ProfileReleaseResult, ProfileUseParams,
     SessionHistoryParams, SessionHistoryResult, SessionListParams, SessionListResult,
-    SessionOpenParams, SessionRef, ToolListResult, TurnSubmitParams, TurnSubmitResult,
+    SessionOpenParams, ToolListResult, TurnSubmitParams, TurnSubmitResult,
 };
 
 use crate::pages::PageArgs;
@@ -38,6 +38,7 @@ pub(crate) const NEWEST: SessionListParams = SessionListParams {
     state: None,
     dir: None,
     with_text: false,
+    shelves: None,
 };
 
 /// The answer as the daemon sent it under `--json`; else `lines`, given it
@@ -411,8 +412,9 @@ pub async fn watch(
     };
     conn.request(
         method::SESSION_WATCH,
-        SessionRef {
+        theseus_protocol::sessions::SessionWatchParams {
             session_id: sid.clone(),
+            open: true,
         },
     )
     .await?;

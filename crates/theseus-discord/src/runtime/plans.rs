@@ -429,10 +429,7 @@ impl Shared {
         let l: TaskListResult = (self.rpc)
             .call(method::TASK_LIST, TaskListParams::default())
             .await?;
-        Ok(Plans {
-            records: l.records,
-            apart: l.apart,
-        })
+        Ok(l.into())
     }
 
     /// The choices of `task`, `ended` and `to` (`project_file::project_choices` has judged the place).

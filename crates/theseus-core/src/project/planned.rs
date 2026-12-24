@@ -16,6 +16,11 @@ pub(super) fn by_id<'a>(tasks: &'a [TaskRecord], id: &str) -> Option<&'a TaskRec
 
 /// Whether `t` is of what the owner plans (the module's first rule).
 pub fn planned(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
+    planned_of(t, &|id| by_id(tasks, id))
+}
+
+/// `planned`, with the records read by `get`.
+pub fn planned_of<'a>(t: &TaskRecord, get: &dyn Fn(&str) -> Option<&'a TaskRecord>) -> bool {
     let mut at = t;
     for _ in 0..64 {
         if at.session.is_some() {
@@ -26,7 +31,7 @@ pub fn planned(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
         }
         match at.parent.as_deref() {
             Some(INBOX) => return true,
-            Some(p) => match by_id(tasks, p) {
+            Some(p) => match get(p) {
                 Some(up) => at = up,
                 None => return false,
             },

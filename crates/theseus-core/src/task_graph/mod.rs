@@ -44,6 +44,7 @@ pub mod lease;
 pub mod place;
 pub mod plan;
 pub mod retitle;
+pub mod steps;
 pub mod tools;
 pub mod view;
 pub mod words;

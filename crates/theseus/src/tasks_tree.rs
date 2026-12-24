@@ -16,7 +16,9 @@ use theseus_client::render::task_history;
 use theseus_client::render::task_tree;
 use theseus_client::render::time::local_day_at;
 use theseus_client::Conn;
+use theseus_protocol::work::shelf::{self, Shelf};
 use theseus_protocol::work::WorkView;
+use theseus_protocol::TaskInfo;
 use theseus_protocol::{
     method, notify, Message, TaskListParams, TaskListResult, WorkWatchParams, WorkWatchResult,
 };
@@ -57,6 +59,10 @@ pub struct TasksArgs {
     /// its brief or its report's first line.
     #[arg(value_name = "QUERY", conflicts_with_all = ["watch", "graph"])]
     pub query: Vec<String>,
+    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `wont-do`, `agents`, several with
+    /// commas.
+    #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = crate::pages::drawer, conflicts_with_all = ["watch", "graph", "ended"])]
+    pub show: Vec<Shelf>,
 }
 
 /// How many tasks the history list shows unless `--limit` says.
@@ -65,7 +71,7 @@ const HISTORY_LIMIT: u32 = 50;
 impl TasksArgs {
     /// Whether this is a search of the store, not the board.
     fn history(&self) -> bool {
-        self.ended || self.since.is_some() || !self.query.is_empty()
+        self.ended || self.since.is_some() || !self.query.is_empty() || !self.show.is_empty()
     }
 }
 
@@ -85,7 +91,8 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
             .map(|s| task_history::since_ms(s, now))
             .transpose()?,
         query: (!a.query.is_empty()).then(|| a.query.join(" ")),
-        limit: Some(a.limit.unwrap_or(HISTORY_LIMIT)),
+        // A drawer is picked here, from every task.
+        limit: (a.show.is_empty()).then(|| a.limit.unwrap_or(HISTORY_LIMIT)),
         ..Default::default()
     };
     let v = conn
@@ -95,13 +102,79 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         println!("{}", serde_json::json!({"result": v}));
         return Ok(());
     }
-    let r: TaskListResult = serde_json::from_value(v)?;
-    let what = if a.ended { "ended tasks" } else { "tasks" };
+    let mut r: TaskListResult = serde_json::from_value(v)?;
+    let mut what = if a.ended { "ended tasks" } else { "tasks" }.to_string();
+    if !a.show.is_empty() {
+        r.tasks = drawer_tasks(r.tasks, &a.show, a.limit.unwrap_or(HISTORY_LIMIT) as usize);
+        let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
+        what = format!("tasks in {}", names.join(", "));
+    }
     let width = theseus_client::render::style::terminal_width();
-    for l in task_history::lines(&r, now, width, what) {
+    // A search looks in every drawer, and says which one each find is in; so do several drawers at once.
+    let find = a.show.len() > 1 || (a.show.is_empty() && !a.query.is_empty());
+    for l in task_history::lines(&r, now, width, &what, find) {
         println!("{l}");
     }
+    // What was planned and that no run worked on, and the projects: the records.
+    if !a.show.is_empty() || !a.query.is_empty() {
+        let every = Shelf::ALL;
+        let on = if a.show.is_empty() {
+            &every[..]
+        } else {
+            &a.show[..]
+        };
+        for l in planned_lines(&r, on, now, find) {
+            println!("{l}");
+        }
+    }
     Ok(())
+}
+
+/// The runs a drawer lists: what needs the owner first and all of it, whatever is shown, then the newest `most` of its own.
+fn drawer_tasks(all: Vec<TaskInfo>, show: &[Shelf], most: usize) -> Vec<TaskInfo> {
+    let needs = |t: &TaskInfo| t.shelf == Some(Shelf::NeedsYou);
+    let (mut first, mut rest): (Vec<_>, Vec<_>) = all.into_iter().partition(needs);
+    rest.retain(|t| t.shelf.is_some_and(|s| show.contains(&s)));
+    for of in [&mut first, &mut rest] {
+        of.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+    }
+    rest.truncate(most);
+    first.extend(rest);
+    first
+}
+
+/// The planned records on `show`, the newest first, a line each: its title, what it is, how it stands, its day and its id.
+fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Vec<String> {
+    use theseus_protocol::tasks::{TaskKind, TaskRecord};
+    let mut on: Vec<(&TaskRecord, Shelf)> = (r.records.iter())
+        .filter_map(|t| Some((t, *r.shelves.get(&t.id)?)))
+        .filter(|(_, s)| *s == Shelf::NeedsYou || show.contains(s))
+        .collect();
+    on.sort_by_key(|(t, s)| (*s != Shelf::NeedsYou, std::cmp::Reverse(t.updated_at_ms)));
+    let mut out = Vec::new();
+    if !on.is_empty() {
+        out.push(format!("── {} planned, with no run of its own", on.len()));
+    }
+    out.extend(on.into_iter().map(|(t, s)| {
+        let kind = match t.kind {
+            TaskKind::Item => "task",
+            k => k.as_str(),
+        };
+        let days = now.saturating_sub(t.updated_at_ms) / 86_400_000;
+        let since = match days {
+            0 => "today".to_string(),
+            1 => "yesterday".to_string(),
+            n => format!("{n} days ago"),
+        };
+        let stands = t.stands(s);
+        let place = task_history::in_drawer(find.then_some(s));
+        format!(
+            "  {} · {kind} · {stands}{place} · {since} · {}",
+            t.title,
+            t.short()
+        )
+    }));
+    out
 }
 
 /// How many tasks ended since this machine's midnight, for the bare `tasks` that finds nothing open.
@@ -218,10 +291,22 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
 /// The snapshot, drawn at the terminal's width.
 async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     let now = theseus_protocol::now_unix_ms();
-    let mut lines = board::lines(snap, now, theseus_client::render::style::terminal_width());
+    // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
+    let mut now_only = snap.clone();
+    now_only.views = shelf::drawn(&snap.views, &[]);
+    let away = snap
+        .views
+        .iter()
+        .filter(|v| v.parent.is_none() && !now_only.views.iter().any(|x| x.id == v.id));
+    let away = away.filter(|v| v.shelf == Some(Shelf::Agents)).count();
+    let width = theseus_client::render::style::terminal_width();
+    let mut lines = board::lines(&now_only, now, width);
     // A board with nothing on it says what ended today, so a finished task is not lost.
     if lines == ["no tasks"] {
         lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
+    }
+    if away > 0 {
+        lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
     for l in lines {
         println!("{l}");
@@ -254,6 +339,59 @@ mod tests {
             base[k] = x.clone();
         }
         serde_json::from_value(base).unwrap()
+    }
+
+    /// A drawer holds what was planned and never had a run, and what needs the owner stands above it.
+    #[test]
+    fn a_drawer_lists_the_planned_records_in_it() {
+        let t = |id: &str, title: &str, at: u64| {
+            json!({"id": id, "version": 1, "title": title, "state": "done", "owner": "agent",
+            "origin": {"session": "ses_1", "principal": "operator"}, "created_at_ms": 1, "updated_at_ms": at})
+        };
+        let day = 86_400_000u64;
+        let r: TaskListResult = serde_json::from_value(json!({"tasks": [],
+            "records": [t("tsk_aaaaaa", "Buy a chart", 9 * day), t("tsk_bbbbbb", "Paint the buoy", 7 * day), t("tsk_cccccc", "Still open", 9 * day), t("tsk_dddddd", "Matt or gloss?", day)],
+            "shelves": {"tsk_aaaaaa": "done", "tsk_bbbbbb": "done", "tsk_cccccc": "open", "tsk_dddddd": "needs_you"}}))
+        .unwrap();
+        assert_eq!(
+            planned_lines(&r, &[Shelf::Done], 9 * day, false),
+            [
+                "── 3 planned, with no run of its own",
+                "  Matt or gloss? · task · needs you · 8 days ago · dddddd",
+                "  Buy a chart · task · done · today · aaaaaa",
+                "  Paint the buoy · task · done · 2 days ago · bbbbbb",
+            ]
+        );
+        let found = planned_lines(&r, &Shelf::ALL, 9 * day, true).join("\n");
+        assert!(found.contains("Buy a chart · task · done · in Done · today"));
+        assert_eq!(
+            found.matches(" · in ").count(),
+            2,
+            "one that is open is in none: {found}"
+        );
+    }
+
+    /// A drawer's limit is its own: what needs the owner is never cut by it.
+    #[test]
+    fn what_needs_him_is_all_there_whatever_a_drawers_limit() {
+        let t = |id: &str, shelf: &str, at: u64| -> TaskInfo {
+            serde_json::from_value(json!({"task_id": id, "short": id, "execution_id": id, "parent_session_id": "", "parent_execution_id": "",
+                "state": "complete", "spent_usd": 0.0, "limit_usd": 1.0, "cost_usd": 0.0, "turns": 1, "pending_confirms": 0,
+                "created_at_ms": 1, "updated_at_ms": at, "wake_parent": false, "depth": 1, "shelf": shelf}))
+            .unwrap()
+        };
+        let all = vec![
+            t("a1", "agents", 9),
+            t("n1", "needs_you", 1),
+            t("a2", "agents", 8),
+            t("d1", "done", 7),
+            t("n2", "needs_you", 2),
+        ];
+        let ids: Vec<String> = drawer_tasks(all, &[Shelf::Agents], 1)
+            .into_iter()
+            .map(|t| t.task_id)
+            .collect();
+        assert_eq!(ids, ["n2", "n1", "a1"]);
     }
 
     /// The tree: roots by what they need, children under their parents in the

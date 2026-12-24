@@ -3,7 +3,7 @@
 // page's own ground, with no card round it, so that what is open is what is bright.
 import { useState, type Ref } from 'react'
 import { ChevronRight, CircleAlert, CircleCheck, CircleDot, Inbox, PencilLine, Plus, Search, X, type LucideIcon } from 'lucide-react'
-import type { ProjectInfo } from '@protocol'
+import type { ProjectInfo, TaskListResult } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
 import { Panel } from '@/components/ui'
@@ -22,15 +22,17 @@ export const VIEWS: Readonly<Record<View, { label: string; Icon: LucideIcon; ton
 }
 
 /** At rest, by the daemon's one rule (issue 166): open, and nothing in it is going on, waits or is still to do. */
-export const atRest = (p: ProjectInfo): boolean => (p as { shelf?: string }).shelf === 'quiet'
+const atRest = (p: ProjectInfo, shelves: Shelves): boolean => shelves[p.id] === 'quiet'
 export const isClosed = (p: ProjectInfo): boolean => ['done', 'failed', 'abandoned'].includes(p.state)
 
-export function Rail({ projects, counts, project, view, q, onQ, onProject, onView, onNew, making, now, box, reading }: {
-  projects: readonly ProjectInfo[]; counts: Readonly<Record<View, number>>; project: string | null; view: View | null; q: string; onQ: (q: string) => void
+type Shelves = NonNullable<TaskListResult['shelves']>
+
+export function Rail({ projects, shelves = {}, counts, project, view, q, onQ, onProject, onView, onNew, making, now, box, reading }: {
+  projects: readonly ProjectInfo[]; /** where each is listed: the daemon's one rule */ shelves?: Shelves; counts: Readonly<Record<View, number>>; project: string | null; view: View | null; q: string; onQ: (q: string) => void
   onProject: (id: string) => void; onView: (v: View) => void; onNew: () => void; making: boolean; now: number; box: Ref<HTMLInputElement>; reading: boolean
 }) {
-  const open = projects.filter((p) => !isClosed(p) && !atRest(p))
-  const rest = projects.filter((p) => !isClosed(p) && atRest(p))
+  const open = projects.filter((p) => !isClosed(p) && !atRest(p, shelves))
+  const rest = projects.filter((p) => !isClosed(p) && atRest(p, shelves))
   const closed = projects.filter(isClosed)
   const [shown, setShown] = useState(false)
   const all = shown || closed.some((p) => p.id === project)

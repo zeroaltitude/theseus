@@ -191,6 +191,8 @@ pub enum Mode {
     NewTask(Option<String>),
     /// `X`: the bulk clear's prompt, with the days typed so far (issue 139).
     Bulk(String),
+    /// `O`: the drawers, each opened and closed by its number (issue 166).
+    Drawers,
     /// `?`: the keys.
     Help,
     /// `l`: what Theseus changed about itself (theseus-pw1q.19).
@@ -1216,6 +1218,7 @@ impl App {
             Mode::Note(id) => self.note_key(k, &id),
             Mode::NewTask(home) => self.new_task_key(k, home),
             Mode::Bulk(days) => self.bulk_key(k, days),
+            Mode::Drawers => self.drawers_key(k),
             Mode::Normal => self.normal_key(k),
         }
     }
@@ -1345,7 +1348,7 @@ impl App {
             // Clearing rows from the list (issue 139).
             KeyCode::Char('x') => return self.clear_key(),
             KeyCode::Char('X') => self.bulk_prompt(),
-            KeyCode::Char('O') => self.board.own_only = !self.board.own_only,
+            KeyCode::Char('O') => self.mode = Mode::Drawers,
             KeyCode::Char('C') => self.only = Only::Cleared,
             KeyCode::Char('u') => return self.unclear_key(),
             // `a` and `e` take the card's grant when it offers one
@@ -1813,7 +1816,7 @@ impl App {
                 days.extend(text.chars().filter(char::is_ascii_digit).take(5))
             }
             // The self view takes no paste.
-            Mode::SelfView => {}
+            Mode::SelfView | Mode::Drawers => {}
             Mode::Normal | Mode::Help | Mode::Standing | Mode::Horizon | Mode::Armed(..) => {
                 if let Mode::Armed(arm, _) = self.mode {
                     let not = match arm {
