@@ -142,12 +142,16 @@ impl Tool for JobWait {
         "Wait for a background job to end and get its result, as proc_run gives a run that ends \
          in time; or, if it is still running when the wait ends, say so. It waits up to \
          timeout_secs (default: proc_run's own wait), and returns early when the job ends or a \
-         message arrives. With no job, it waits for this session's one running job."
+         message arrives."
     }
+    /// The schema asks for more than `plan` takes: `job`, and a wait of a
+    /// second or more. A wait that names its job is the call to make, and
+    /// the schema's words are in every request that carries the tool; a call
+    /// without `job`, or with 0 s, is answered all the same.
     fn input_schema(&self) -> Value {
-        json!({"type": "object", "additionalProperties": false,
+        json!({"type": "object", "required": ["job"], "additionalProperties": false,
         "properties": {
-            "job": {"type": "string", "description": "the job's id, as proc_run gave it (j1); omit it when only one job runs"},
+            "job": {"type": "string", "description": "the job's id, as proc_run gave it (j1)"},
             "timeout_secs": {"type": "integer", "minimum": 1}
         }})
     }
