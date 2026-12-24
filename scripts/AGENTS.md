@@ -637,7 +637,7 @@ it, takes the pin; the gate no longer relies on a start window to keep it from t
   `setup_script.rs`; a new step goes there first. `--apply` asks nothing, and does nothing under another ID or while a step
   of the person's comes first. With no config, no `--config` and no token file, a run ends after step 3: `theseus init`.
 - **An installed service is read first** (`unit_flag`): an update goes on with its config, state dir, socket and token
-  file, and leaves a root-owned program's service, or a vault note's, as it is (`KEPT`).
+  file, and leaves the service of a root-owned program, or of settings that are a note in 1Password, as it is (`KEPT`).
 - **Idempotent.** Binaries are compared with `cmp` and only a differing one is copied and renamed; a build whose stamp
   is this tree's (`is_built`) is not made again. The service step does nothing when the unit matches its plan
   (`theseusd install --user --check`), is active, and answers; it restarts when a binary changed; else it runs
