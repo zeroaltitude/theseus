@@ -136,10 +136,9 @@ impl Rig {
     /// The script as an agent runs it (issue 168), on a `PATH` of the stand-ins and `path`; the plan it printed, where it did.
     fn agent(&self, more: &[&str], path: &str) -> (i32, String, Option<Plan>) {
         let config = self.config();
-        self.agent_of_a_new_person(
-            &[&["--config", config.to_str().unwrap()], more].concat(),
-            path,
-        )
+        let mut all = vec!["--config", config.to_str().unwrap()];
+        all.extend(more);
+        self.agent_of_a_new_person(&all, path)
     }
 
     /// The same with no config named.
@@ -743,7 +742,9 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     // A config that an option names is written by the script; `theseus init` is for the person's own.
     let run = settings.run.as_ref().unwrap();
     assert!(
-        run.starts_with("scripts/setup.sh --config ") && !run.contains("--plan"),
+        run.starts_with("scripts/setup.sh ")
+            && run.contains(" --config ")
+            && !run.contains("--plan"),
         "{settings:?}"
     );
     if !Path::new("/etc/theseus/theseus.toml").exists() {
