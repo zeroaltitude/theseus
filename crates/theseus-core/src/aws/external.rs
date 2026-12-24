@@ -15,3 +15,25 @@ use theseus_tools::External;
 pub fn marker(url: &str) -> External {
     External { url: url.into() }
 }
+
+/// The operations whose answer is words others wrote, as `aws.call` makes them: what the typed reads mark.
+const DATA_PLANE: &[(&str, &[&str])] = &[
+    (
+        "logs",
+        &[
+            "FilterLogEvents",
+            "GetLogEvents",
+            "GetQueryResults",
+            "GetLogRecord",
+        ],
+    ),
+    ("s3", &["GetObject"]),
+    ("sqs", &["ReceiveMessage"]),
+    ("cloudtrail", &["LookupEvents"]),
+];
+
+/// The marker of an `aws.call`'s result, when its operation is one of those.
+pub fn of_call(service: &str, operation: &str) -> Option<External> {
+    let (_, ops) = DATA_PLANE.iter().find(|(s, _)| *s == service)?;
+    (ops.contains(&operation)).then(|| marker(&format!("{service}:{operation}")))
+}

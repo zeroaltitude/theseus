@@ -95,7 +95,12 @@ fn the_schemas_are_plain_and_the_plans_say_what_and_where() {
     let board = crate::secrets::SecretBoard::empty();
     let scrub = std::sync::Arc::new(crate::scrub::Scrubber::default());
     let acts = build(&cfg, &board, &scrub, true).unwrap();
-    let tools = acts.tools();
+    let mut tools = acts.tools();
+    let read = tools.remove(0);
+    assert_eq!(
+        (read.name(), read.class()),
+        (READ, theseus_tools::ToolClass::Read)
+    );
     let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
     assert_eq!(names, NAMES);
     for t in &tools {

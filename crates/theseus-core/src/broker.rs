@@ -17,7 +17,7 @@
 //!   a secret by a grant to git or gh has `core.hooksPath` and
 //!   `core.fsmonitor` pinned off in its environment, over every config
 //!   file, so neither a cloned project's hooks nor its fsmonitor program
-//!   gets the variable. What else a granted program runs on its own account
+//!   gets the variable (an option of the call's own still can turn one on). What else a granted program runs on its own account
 //!   still gets it: a credential helper or `core.sshCommand` its config
 //!   names, ssh's own config, and gh's.
 //! - **A native toollet** gets a secret through `secret_for_tool`, once the

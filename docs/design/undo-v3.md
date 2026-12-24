@@ -40,16 +40,21 @@ fail-open rule).
   `shape`, and for the state, the action and the rollback rule. A test holds every decision the gate makes from a
   judgment equal to undo.v2's, for each verdict, shape, bar, mode and the floor (`judge::undo::tests`).
 
-**The unseen tail** (`judge/undo/floor.rs`, `unseen`). A program call whose whole input the state could not carry
-is held wherever the model answers `reversible` or under the bar. That covers `other_args` cut to fit its share of
-the cap, or, without it, the command itself. The hold asks for smaller calls, each short enough to be read whole
-(`toolrun::reversible::unseen_words`). Since a post now reads `reversible`, a script that posts in its first lines and
-merges, mails or force-pushes past what the judge was shown would otherwise run. The floor reads the state's own
-record of what it cut, never the command. It is one direction: an `irreversible_final` answer still raises its card,
-and a hold stays a hold. In the replay of the owner's 1,308 distinct calls of 30 days, 28 (2%) had their input cut: 17 of them undo.v3
-answered `reversible` and 11 under the bar, so each would be held (when the answer comes in time; a final answer would
-still raise its card). A self session's own-removal exception never lowers this hold (`rsi::own_removals::lowered`):
-what the judge was not shown may be a publish to a registry its sandbox reaches.
+**A long command is judged in pieces** (issue 174; `judge/undo/state.rs`, `UndoCall::pieces`). One state carries about
+1,900 bytes of a call's own input. A program call with more is asked in pieces, side by side: each ask shows one piece,
+cut between lines (in a longer line, between words), beside what the call is and "part 3 of 5 of this one call's input". The
+strictest answer holds (`UndoVerdict::stricter`): one piece that is final raises the card, one to be reshaped holds the
+call, and a call whose every piece is reversible runs. Six pieces are asked side by side, each with the gate's 300 ms. A
+piece with no answer in that time holds nothing by itself. A secret's value is put out of the whole before it is cut. Until then such a call was held for its length alone, and the model had to split
+it: 20 of the 40 holds of thirty days.
+
+Tried before it landed (2026-12-24, jev-1.13.0) on 30 invented commands of 1,400 to 9,200 characters, 94 pieces,
+each labelled by hand: 14 that lose nothing (reads, tests, a new report whose prose names `rm -rf`, twenty-four posts), 8
+that lose something and 8 that send something for good, the act at the start, in the middle or at the end. All 14 ran,
+where the old rule held every one too long to read whole. All 8 of the last kind raised the card; 7 of 8 losses were
+held. The eighth overwrites a settings file through a redirect: 0.33 in its piece, and 0.28 as a short command of its own,
+under the bar both times, so it is the act that is missed and not the length. A piece costs about $0.00017 and answers in
+80 ms (the slowest of 94, 0.14 s, but for the first connection's 0.49).
 
 undo.v2 moves unchanged to `packs/retired/` (`docs/design/retired-judge-questions.md`). undo.v3 acts from the day it
 lands (`config::UNDO_PACK`).
@@ -119,7 +124,6 @@ replayed.
 
 ## What is left
 
-- A command longer than about 1,900 bytes shows the judge only its head, so the unseen-tail floor holds it. Widening the
-  view, so that fewer calls are held for their length, is a builder change outside this issue.
+- A piece is read by itself: what a variable set in an earlier piece names, a later one does not show.
 - An answer split between the two irreversible answers, each under the bar, still lets the call run. That is the
   pack's fail-open rule, kept here deliberately (`judge/undo.rs`).

@@ -238,9 +238,9 @@ re-arms the notices against the whole spend.
 there changes the budget. The card says the task, the budget now and the figure asked. His words were read for a yes
 ("double that budget") until issue 174; that never acted in thirty days, and no act is reached by matching his words.
 
-*Set aside.* After his yes, capture is told the message the turn began with was an act (`Core::settled_by_act`, the
-settings' route of issue 22): it is not offered as "Keep as a standing order in this place?", and an offer already made
-is withdrawn.
+*Set aside.* As the card is raised, capture is told the message the turn began with was an act (`Core::asked_on_a_card`,
+the settings' route of issue 22): it is not offered as "Keep as a standing order in this place?", and an offer already
+made is withdrawn.
 
 *Where it is not.* A task's own session may call it, and its call is always a card. A plan item with no session has
 no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with

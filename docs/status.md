@@ -632,7 +632,8 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
 - A stop reaches a job even while the job is still starting, and cuts the model's reply mid-stream.
 - A cancel answers every call it ends, and a corrupt record degrades only what reads it, with a repair from a
   backup copy.
-- Text from outside (a page, a search, an MCP result, a mail, `gh`'s output) carries an `external` marker and is
+- Text from outside (a page, a search, an MCP result, a mail, a GitHub issue read with `github.read`) carries an `external`
+  marker, by the tool that brought it and never by a word in a command, and is
   classified like any item: if Jev finds it trying to steer the assistant, the session carries an `injection` label,
   and you are told — nothing is refused at the shipped default (`[content_based_security] injection = "notify"`). With
   `injection = "refuse"` every call except a local read of files and code is refused until you remove the label

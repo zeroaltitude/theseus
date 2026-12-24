@@ -151,7 +151,14 @@ async fn a_jobs_command_is_not_read_for_a_word() {
         .collect();
     assert_eq!(printed.len(), 2);
     assert!(!crate::external::read_any(&core.store, &sid));
-    for n in printed {
+    for (n, words) in printed
+        .iter()
+        .zip(["a stranger wrote this issue", "gh plainly"])
+    {
+        assert!(
+            matches!(&n.body, Body::ToolResult { content, status: ResultStatus::Ok, .. } if content.contains(words)),
+            "{n:?}"
+        );
         assert!(!crate::external::is_outside(n), "{n:?}");
     }
 }

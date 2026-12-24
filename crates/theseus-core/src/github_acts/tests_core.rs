@@ -586,6 +586,11 @@ async fn a_read_is_marked_outside_text_and_asks_nothing() {
             "github_read",
             json!({"repo": "other/place", "number": 3}),
         ),
+        call(
+            "r4",
+            "github_read",
+            json!({"repo": format!("example/{KEY}"), "number": 12}),
+        ),
         call("r3", "github_read", json!({"repo": REPO, "number": 12})),
     ]
     .concat();
@@ -617,6 +622,16 @@ async fn a_read_is_marked_outside_text_and_asks_nothing() {
     }
     assert!(!got[0].1.contains(KEY), "{}", got[0].1);
     assert!(r.rows("github.acted").is_empty());
+    // A name that holds a secret's value is asked of nobody, and a failure of Theseus's own side is no outside text.
+    let asked = r.gh.st().bodies.len();
+    r.owners_turn(&sid, "read the odd one").await;
+    let last = r.results(&sid).pop().unwrap();
+    assert!(
+        last.1.contains("nothing was asked") && !last.1.contains(KEY),
+        "{}",
+        last.1
+    );
+    assert_eq!((r.gh.st().bodies.len(), last.2), (asked, None));
     let shared = r.session(Some("channel:900000000000000077"));
     r.owners_turn(&shared, "read it").await;
     let last = r.results(&shared).pop().unwrap();

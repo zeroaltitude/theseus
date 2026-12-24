@@ -492,12 +492,13 @@ impl Tool for CallTool {
                 m["secrets"] = json!(handles);
                 m["secret_rules"] = Value::Object(rules);
             }
+            let marked = super::external::of_call(&p.service, &p.operation);
             Ok((
                 ToolOutput {
                     text: call_text(&p, &out),
                     meta: m,
                 },
-                None,
+                marked,
             ))
         })
     }

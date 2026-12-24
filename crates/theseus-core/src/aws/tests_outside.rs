@@ -37,6 +37,11 @@ async fn each_data_plane_read_is_marked_and_a_file_is_not() {
             json!({"execution": "exe_test"}),
             "cloudtrail:us-west-2:LookupEvents",
         ),
+        (
+            "aws.call",
+            json!({"service": "logs", "operation": "FilterLogEvents", "input": {"logGroupName": "/example/app-a"}}),
+            "logs:FilterLogEvents",
+        ),
     ] {
         let (r, _, _) = call_in(&aws, name, input, plain_ctx()).await;
         let (_, marked) = r.expect(name);

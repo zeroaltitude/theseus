@@ -1,9 +1,8 @@
 //! A running task's budget, changed by `task.update { patch: { budget_usd } }`
 //! (issue 90): the owner's act, so it always takes his yes on the card, as every
 //! owner-only act does (`Plan::authority`). His words are not read for a yes
-//! (issue 174). Capture is told that the message the turn began with was an act
-//! asked, not a rule (`Core::settled_by_act`): it is not offered as "Keep as a
-//! standing order", and an offer already made is withdrawn.
+//! (issue 174). The card is the question, so the message the turn began with is
+//! not also offered as "Keep as a standing order" (`Core::asked_on_a_card`).
 //!
 //! **The change** is the kernel's (`Kernel::change_task_limit`): the task's
 //! limit, its parent's carve and one `budget.limit_changed` row with the old
@@ -218,7 +217,6 @@ fn follow_pursuit(
 /// Run the change (the harness's side), under the task's lock: the kernel's
 /// frame, and the open pursuit's budget in the call's.
 pub fn run<'a>(
-    core: Option<std::sync::Arc<crate::rpc::Core>>,
     tc: &TurnCtx<'a>,
     input: &Value,
     correlation_id: &str,
@@ -254,11 +252,6 @@ pub fn run<'a>(
         .kernel
         .change_task_limit(&exec, to, correlation_id)
         .map_err(|e| format!("Not changed: {e:#}"))?;
-    // The card was the question put to him for the message that began this turn, as a settings question is (issue 22),
-    // so those words are set aside.
-    if let Some((core, node)) = core.and_then(|c| c.turn_input(tc.turn_id).map(|n| (c, n))) {
-        core.settled_by_act(tc.session_id, &node);
-    }
     follow_pursuit(tc, &rec, to, &mut done)?;
     let past = past_note(tc, &exec, &changed);
     done.text = match (changed.unchanged, changed.to < changed.from) {

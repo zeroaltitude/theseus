@@ -79,12 +79,17 @@ impl Tool for Read {
         let (acts, input) = (self.0.clone(), input.clone());
         Box::pin(async move {
             let i = Input::of(&input).map_err(ToolFailure::new)?;
+            if acts.clean(&i.repo) != i.repo {
+                return Err(ToolFailure::new(format!(
+                    "{READ}: the repository's name holds the value of one of Theseus's secrets; nothing was asked"
+                )));
+            }
             let url = format!("github:{}#{}", i.repo.to_ascii_lowercase(), i.number);
             let (o, n) = i.repo.split_once('/').unwrap_or((&i.repo, ""));
             let vars = json!({"o": o, "n": n, "p": i.number});
             let data = acts.graphql(QUERY, vars).await.map_err(|f| ToolFailure {
                 message: acts.clean(&format!("{READ}: {}", f.message)),
-                meta: json!({"external": url}),
+                meta: json!({"external": f.mark(url.clone())}),
             })?;
             let at = &data["repository"]["issueOrPullRequest"];
             if !at.is_object() {

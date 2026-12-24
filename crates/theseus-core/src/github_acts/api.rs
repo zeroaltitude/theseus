@@ -24,6 +24,8 @@ pub struct Failed {
     /// token may not see, so this alone does not tell a wrong id from a token without access:
     /// [`super::run`] asks the repository to tell them apart.
     pub missing: bool,
+    /// The message quotes GitHub: outside text. A failure of Theseus's own side (no token, no answer) is not.
+    pub quotes: bool,
 }
 
 impl Failed {
@@ -32,7 +34,13 @@ impl Failed {
             message,
             unknown: false,
             missing: false,
+            quotes: false,
         }
+    }
+
+    /// What a failure's result is marked with: `at`, when it quotes GitHub.
+    pub(crate) fn mark(&self, at: String) -> Option<String> {
+        self.quotes.then_some(at)
     }
 }
 
@@ -79,7 +87,7 @@ impl Acts {
                         self.clean(&e.without_url().to_string())
                     ),
                     unknown,
-                    missing: false,
+                    ..Failed::before(String::new())
                 });
             }
         };
@@ -90,7 +98,7 @@ impl Acts {
                 self.clean(&e.to_string())
             ),
             unknown: true,
-            missing: false,
+            ..Failed::before(String::new())
         })?;
         if let Some(errs) = body
             .get("errors")
@@ -106,6 +114,7 @@ impl Acts {
             let message = format!("GitHub refused it ({status}): {}", said.join("; "));
             return Err(Failed {
                 missing: errs.iter().any(not_found),
+                quotes: true,
                 ..Failed::before(message)
             });
         }

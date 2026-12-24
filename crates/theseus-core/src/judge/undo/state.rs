@@ -26,8 +26,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use theseus_judge::builders::{self as jb, Probe, Sandbox, UndoInput};
+use theseus_judge::Scrub;
 use theseus_tools::{Access, Plan, Tool, ToolClass};
 
 /// The most of a program call's own input one ask shows, in bytes as the state writes them: under the state's share
@@ -138,18 +139,20 @@ impl UndoCall {
     /// The call as the asks that show the whole of it (issue 174): itself, or, for a program call whose input is more
     /// than one state carries, one for each piece of that input, each beside what the call is (its program, the start
     /// of each argument, its directory and targets) and which piece it shows.
-    pub(crate) fn pieces(self) -> Vec<Self> {
+    pub(crate) fn pieces(self, scrub: &dyn Scrub) -> Vec<Self> {
         let whole = match &self.other_args {
-            Some(v) if self.is_program && v.to_string().len() > PIECE => plain(v),
+            Some(v) if self.is_program && size(&v.to_string()) > PIECE => plain(v),
             _ => return vec![self],
         };
-        let parts = split(&whole);
+        // A secret's value is put out of the whole before it is cut: two halves would each pass the state's own scrub.
+        let parts = split(&scrub.scrub(&whole));
         let of = parts.len();
         let piece = |(i, text): (usize, String)| Self {
-            other_args: Some(json!({
-                "part": format!("{} of {of} of this one call's input, judged each by itself", i + 1),
-                "input": text,
-            })),
+            // Text and no object, so that it is written, and measured, once.
+            other_args: Some(Value::String(format!(
+                "[part {} of {of} of this one call's input, each judged by itself]\n{text}",
+                i + 1
+            ))),
             ..self.clone()
         };
         parts.into_iter().enumerate().map(piece).collect()
@@ -168,12 +171,16 @@ impl UndoCall {
     }
 }
 
-/// An input as its words: each field's name and its text as the model wrote it, lines and all.
+/// An input as its words: each field's name, each argument's place, and their text as the model wrote it, lines and all.
 fn plain(v: &Value) -> String {
     let lines = |parts: Vec<String>| parts.join("\n");
     match v {
         Value::String(s) => s.clone(),
-        Value::Array(a) => lines(a.iter().map(plain).collect()),
+        Value::Array(a) => lines(
+            (a.iter().enumerate())
+                .map(|(i, v)| format!("[{i}] {}", plain(v)))
+                .collect(),
+        ),
         Value::Object(o) => lines(
             o.iter()
                 .map(|(k, v)| format!("{k}: {}", plain(v)))
@@ -183,15 +190,22 @@ fn plain(v: &Value) -> String {
     }
 }
 
-/// `text` in pieces of at most [`PIECE`] bytes as JSON writes them: between two lines, and in a longer line between
-/// two words where it has them.
-fn split(text: &str) -> Vec<String> {
-    let bytes = |c: char| match c {
+/// How many bytes JSON writes `s` in, between its quotes.
+fn size(s: &str) -> usize {
+    s.chars().map(bytes).sum()
+}
+
+fn bytes(c: char) -> usize {
+    match c {
         '"' | '\\' | '\n' | '\t' | '\r' => 2,
         c if c.is_control() => 6,
         c => c.len_utf8(),
-    };
-    let size = |s: &str| s.chars().map(bytes).sum::<usize>();
+    }
+}
+
+/// `text` in pieces of at most [`PIECE`] bytes as JSON writes them: between two lines, and in a longer line between
+/// two words where it has them.
+fn split(text: &str) -> Vec<String> {
     let (mut out, mut cur) = (Vec::new(), String::new());
     for line in text.split_inclusive('\n') {
         if !cur.is_empty() && size(&cur) + size(line) > PIECE {

@@ -737,14 +737,15 @@ fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
 
 /// Every tool this build can offer, by name: the toollets, the core's own, and those a turn is offered beside them.
 #[cfg(test)]
-pub(crate) fn every_tool() -> Vec<&'static str> {
+pub(crate) fn every_tool() -> Vec<String> {
     let toollets = theseus_tools::default_registry();
-    let names: Vec<&str> = toollets.all().map(|t| t.name()).collect();
-    (names.into_iter().map(|n| &*n.to_string().leak()))
+    (toollets.all().map(|t| t.name()))
         .chain(core_tools())
         .chain(crate::chat_acts::NAMES)
         .chain(crate::google::mail::NAMES)
         .chain(crate::tool_allow::RUNTIME.iter().copied())
+        .chain([crate::google::offer::OFFER, crate::aws::offer::OFFER])
+        .map(String::from)
         .collect()
 }
 

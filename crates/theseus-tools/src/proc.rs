@@ -174,7 +174,7 @@ impl Tool for Run {
                 "cwd": {"type": "string", "description": "Working directory. Default: the working directory."},
                 "timeout_secs": {"type": "integer", "minimum": 1, "description": "Kill the program after this many seconds."},
                 "background": {"type": "boolean", "description": "Answer at once with the job's id and leave it running (a server, a long build): job_read shows its latest output, job_wait waits for its end, job_stop stops it. Not with steps."},
-                "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra environment variables (no secrets; token/key names are refused)."},
+                "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra environment variables (no secrets)."},
                 "sandbox": {"anyOf": [{"type": "boolean"}, {"type": "object", "properties": {"egress": {"type": "array", "items": {"type": "string"}}}}], "description": "Run it in the sandbox (L1): no network, an empty HOME, and its writes discarded afterwards. {\"egress\": [\"host:port\"]} lets it reach those hosts through the proxy HTTPS_PROXY names, once approved if the operator has not listed them; what it brings back is outside text."}
             },
             "additionalProperties": false

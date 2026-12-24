@@ -56,6 +56,7 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::UndoInput;
@@ -94,7 +95,7 @@ pub const FINAL: &str = "irreversible_final";
 /// rollback bar. A verdict later than this acts on nothing.
 pub const WAIT: Duration = Duration::from_millis(300);
 
-/// The pieces of one long command that Jev answers side by side: the wait is one [`WAIT`] for each such round.
+/// The most pieces of one long command that are asked side by side, each with its own [`WAIT`].
 const AT_ONCE: usize = 6;
 
 /// What a rig of the tests gave the wait instead of [`WAIT`], in milliseconds (0: nothing, the wait is [`WAIT`]).
@@ -360,8 +361,8 @@ impl JudgeService {
     }
 
     /// Ask the pack about one planned call, and wait at most [`WAIT`] for the
-    /// answer. A program call too long for one state is asked in pieces, at
-    /// once, and the strictest answer holds (issue 174); a piece with no answer
+    /// answer. A program call too long for one state is asked in pieces, a few at
+    /// a time, and the strictest answer holds (issue 174); a piece with no answer
     /// in its time holds nothing by itself. `None`: nothing was asked, Jev gave
     /// no answer in time, or every answer fails open. The asks are left to
     /// finish and be recorded either way.
@@ -372,14 +373,20 @@ impl JudgeService {
         }
         let pack = self.pack(&self.placed(PACK, &session))?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
-        let pieces = call.pieces();
-        let wait = wait() * pieces.len().div_ceil(AT_ONCE) as u32;
+        let pieces = call.pieces(&ScrubWith(self.scrubber.clone()));
         let asked = pieces.into_iter().map(|piece| {
-            let (tx, rx) = oneshot::channel();
-            rt.spawn(judge_one(self.me.clone(), pack.clone(), piece, tx));
-            tokio::time::timeout(wait, rx)
+            let (rt, me, pack) = (rt.clone(), self.me.clone(), pack.clone());
+            async move {
+                let (tx, rx) = oneshot::channel();
+                rt.spawn(judge_one(me, pack, piece, tx));
+                tokio::time::timeout(wait(), rx).await
+            }
         });
-        (futures_util::future::join_all(asked).await.into_iter())
+        let said: Vec<_> = futures_util::stream::iter(asked)
+            .buffered(AT_ONCE)
+            .collect()
+            .await;
+        (said.into_iter())
             .filter_map(|v| v.ok()?.ok())
             .reduce(UndoVerdict::stricter)
     }

@@ -448,8 +448,8 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # What the program does with it is the program's own: you named it, so nothing
 # reads its arguments or its kind to keep the value from it (issue 174). Grant to
 # a shell or an interpreter and whatever it runs gets the variable. A granted git,
-# and the git a granted gh runs, runs no hooks and no fsmonitor program (both
-# pinned off over every config file; git 2.31 or later).
+# and the git a granted gh runs, runs no hooks and no fsmonitor program of a
+# repository's (both pinned off over every config file; git 2.31 or later).
 # web.search is granted its key ([tools.web] search_key_secret) the same way,
 # so each search runs at no looser a posture than that secret's.
 # [broker.programs.gh]
@@ -599,7 +599,7 @@ parallel_reads = 32                     # the most reads of one response that ru
 parallel_writes = 16                    # the most writes, to different paths, of one response that run at once
 proc_timeout_secs = 3600                # default proc.run limit on silence, when a call names none: a job that has printed nothing this long is stopped, and one still printing is let run on (and told) until 24 times it
 proc_timeout_max_secs = 3600            # ceiling a call may ask for (its silence limit; the run's own ceiling is 24 times it)
-proc_env = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TZ", "CARGO_HOME", "RUSTUP_HOME", "SHELL", "LOGNAME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "VIRTUAL_ENV", "PYTHONPATH", "PYENV_ROOT", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "NVM_DIR", "NVM_BIN", "NODE_PATH", "NPM_CONFIG_PREFIX", "JAVA_HOME", "JDK_HOME", "MAVEN_HOME", "GRADLE_HOME", "GOPATH", "GOROOT", "PKG_CONFIG_PATH"]  # the ONLY variables a job sees (the toolchain's paths; a name that looks like a secret is dropped, and warned about)
+proc_env = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TZ", "CARGO_HOME", "RUSTUP_HOME", "SHELL", "LOGNAME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "VIRTUAL_ENV", "PYTHONPATH", "PYENV_ROOT", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "NVM_DIR", "NVM_BIN", "NODE_PATH", "NPM_CONFIG_PREFIX", "JAVA_HOME", "JDK_HOME", "MAVEN_HOME", "GRADLE_HOME", "GOPATH", "GOROOT", "PKG_CONFIG_PATH"]  # the ONLY variables a job sees (the toolchain's paths): a name you add reaches every job, a key's too; only the loader's (LD_*) and Theseus's own are dropped, and warned about
 job_output_max_bytes = 67108864         # a job's raw output file keeps at most this much (64 MiB); past it the job runs on, and its result says how much was dropped
 job_pids_max = 4096                     # the most processes and threads one L0 job may have at once, where the daemon's cgroup is delegated (its unit's Delegate=yes); past it a fork fails, and its result says so; 0: no cap
 max_jobs = 200                          # the most jobs in flight at once over the whole daemon; a call that would pass it is REFUSED with a named reason, never queued, and the refusal names this key; 0: no cap
@@ -2022,9 +2022,8 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # and nothing is refused (`injection = "notify"` below; write `injection = "refuse"` to have its
 # session's calls that act refused until you clear the label with
 # `theseus content remove <session> injection`, or the button on the message).
-# The injection question is never asked of your own messages. The
-# sensitive-names list above and a Google result (`[google]`) raise `confidential` the same way, with no
-# model call.
+# The injection question is never asked of your own messages. A Google result
+# (`[google]`) raises `confidential` with no model call.
 # `[policy] external_text` and `external_programs` were retired with the external-text hold, and a
 # config that names either fails to load, naming this table. What is left of that hold is `outside`
 # below: the looks, the settings read and the profile tools, after outside text or with the flag.

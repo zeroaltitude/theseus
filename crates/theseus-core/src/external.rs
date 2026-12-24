@@ -41,6 +41,8 @@ pub const PLACED: &[(&str, Source)] = &[
     ("gmail.search", S::People),
     ("gmail.*", S::Owner),
     ("calendar.events", S::People),
+    // It answers with the event as it stands, which another may have made.
+    ("calendar.put", S::People),
     ("calendar.*", S::Owner),
     ("drive.find", S::People),
     ("drive.read", S::People),
@@ -93,6 +95,8 @@ pub const PLACED: &[(&str, Source)] = &[
     ("project.*", S::Theseus),
     ("routine.*", S::Theseus),
     ("self.*", S::Theseus),
+    // Another run's own account of its work: always marked.
+    ("task.ask", S::People),
     ("task.*", S::Theseus),
     ("time.*", S::Theseus),
     ("tools.*", S::Theseus),
@@ -231,9 +235,9 @@ mod tests {
             assert!(source(tool).is_some(), "{tool} has no line in PLACED");
         }
         for (row, _) in PLACED.iter().filter(|(r, _)| *r != "mcp:*") {
-            let hit = |t: &&str| match row.strip_suffix('*') {
+            let hit = |t: &String| match row.strip_suffix('*') {
                 Some(f) => t.starts_with(f),
-                None => *t == *row,
+                None => t == row,
             };
             assert!(all.iter().any(hit), "{row} is no tool's");
         }
