@@ -222,7 +222,8 @@ fn script_of(words: &[String]) -> Option<String> {
     while let Some(word) = rest.next() {
         match word {
             "--" => return rest.next().map(str::to_string),
-            w if has(CODE, w) => return None,
+            // `--eval=…` too: what follows is the code's own.
+            w if has(CODE, w.split_once('=').map_or(w, |(option, _)| option)) => return None,
             w if has(VALUED, w) => {
                 rest.next();
             }
@@ -553,6 +554,7 @@ mod tests {
             ("node tool /srv/codex/x.js", Some("tool")),
             ("node --no-warnings tool /srv/codex/x.js", Some("tool")),
             ("nodejs --no-warnings codex", Some("codex")),
+            ("node --eval=1 /srv/codex/input.json", None),
             (
                 "node --env-file .env /srv/codex/dist/index.js",
                 Some("/srv/codex/dist/index.js"),
