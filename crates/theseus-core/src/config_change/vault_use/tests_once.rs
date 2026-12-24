@@ -688,6 +688,41 @@ async fn an_item_theseus_runs_on_keeps_its_card() {
     assert_eq!(counted(&o), [VALUE.len().to_string()]);
 }
 
+/// The key Theseus contributes with (issue 160) is in no use of one run: not from its own item, not from another that
+/// holds it, and nothing is said to be ready first.
+#[tokio::test]
+async fn the_key_theseus_contributes_with_is_not_made_ready_for_a_run() {
+    for (held_as, says) in [
+        (Some(VALUE), "holds the key Theseus contributes with"),
+        (None, "has not been read"),
+        (Some("another-made-up-key"), ""),
+    ] {
+        let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
+            c.contribute.fork = Some("sailor/yard".into());
+            c.contribute.root = Some("ship/yard".into());
+            c.secrets.insert(
+                crate::config::contribute::KEY.into(),
+                "op://Dock/Other/credential".into(),
+            );
+        });
+        let board = &o.r.core.secrets;
+        board.keep_apart(crate::config::contribute::KEY, Default::default());
+        board.pending(crate::config::contribute::KEY);
+        if let Some(v) = held_as {
+            let v = crate::secrets::Secret::new(v.into());
+            board.hold(crate::config::contribute::KEY, v);
+        }
+        let sid = o.r.session();
+        o.r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
+            .await;
+        let (status, text) = o.r.result(&sid);
+        let ready = says.is_empty();
+        assert_eq!(status == ResultStatus::Ok, ready, "{text}");
+        assert!(text.contains(says), "{text}");
+        assert_eq!(notes(&o.r).is_empty(), !ready);
+    }
+}
+
 /// The grant's row names the item as the vault listed it and marks the grant as one run's;
 /// never the value.
 #[tokio::test]

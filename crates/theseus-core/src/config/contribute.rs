@@ -309,6 +309,27 @@ mod tests {
         let refused = Config::parse(&format!("{f}{grant}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::parse(grant).is_ok());
+        // Nor does an attached server read it, by its own name or by another for the same reference.
+        for name in ["other", "github_contribute"] {
+            let server = format!(
+                "[mcp.servers.pier]\ncommand = [\"pier\"]\nenv = {{ T = \"{name}\" }}\n[secrets]\n\
+                 anthropic_api_key = \"env:MODEL\"\nother = \"op://a/b/c\"\ngithub_contribute = \"op://a/b/c\"\n"
+            );
+            Config::parse(&server).unwrap();
+            let refused = format!("{:#}", Config::parse(&format!("{f}{server}")).unwrap_err());
+            assert!(
+                refused.contains("the attached server `pier`") && refused.contains(name),
+                "{refused}"
+            );
+        }
+        // The board is told the name, and which others may read the same value.
+        let (c, _) = Config::parse(&format!(
+            "{f}[secrets]\nanthropic_api_key = \"env:MODEL\"\nother = \"op://A/B/d\"\n\
+             github_contribute = \"op://a/b/c\"\n"
+        ))
+        .unwrap();
+        let (key, alike) = c.contribute.key_apart(&c.secrets).unwrap();
+        assert_eq!((key, alike), (KEY, ["other".to_string()].into()));
         // One line of one note, however its label is written, and the note whole.
         assert!(in_one_note("op://a/b/note#GitHub", "op://a/b/note#github"));
         assert!(in_one_note("op://a/b/note#GitHub", "op://a/b/note"));
