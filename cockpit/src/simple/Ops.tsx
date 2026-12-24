@@ -62,7 +62,7 @@ const standOf = (r: OpsRow): { stand: Stand; word?: string } => {
   switch (r.bucket) {
     case 'needs': return { stand: 'needs' }
     case 'working': return { stand: 'working' }
-    case 'scheduled': return { stand: 'waiting', word: 'Scheduled' }
+    case 'scheduled': return { stand: 'scheduled' }
     case 'paused': return { stand: 'paused' }
     case 'todo': return { stand: 'open' }
     case 'rest': return { stand: 'open', word: 'At rest' }

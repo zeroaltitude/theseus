@@ -1678,9 +1678,10 @@ impl Desk<'_> {
         };
         self.records(&mut out);
         // A plain task's reminder follows its date, and whatever ends it, holds it or gives it to Theseus.
-        let had = |t: &TaskRecord| by_id(&self.was, &t.id).is_some_and(|w| w.due_at_ms.is_some());
+        let had_one =
+            |t: &TaskRecord| by_id(&self.was, &t.id).is_some_and(|w| w.due_at_ms.is_some());
         let dated = (out.changed.iter())
-            .filter(|(_, t, _)| !t.kind.is_item() || t.due_at_ms.is_some() || had(t));
+            .filter(|(_, t, _)| !t.kind.is_item() || t.due_at_ms.is_some() || had_one(t));
         let owed: BTreeMap<String, u64> =
             dated.map(|(_, t, _)| (t.id.clone(), t.version)).collect();
         if !owed.is_empty() {

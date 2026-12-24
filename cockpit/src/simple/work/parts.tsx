@@ -1,6 +1,6 @@
 // The Work page's few small pieces: a state's mark, a project's ring, a line of facts, the four answers of finished work.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Circle, CircleAlert, CircleCheck, CircleDot, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, CircleDot, CircleDotDashed, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
 import type { PlanPlace, TaskCard } from '@protocol'
 import { placeWords } from '@/lib/plans'
 import { usePlanSaid } from '@/plan/usePlan'
@@ -11,7 +11,7 @@ import type { Panel } from './outline'
 
 /** Each state's shape and tone: the shape always goes with the colour. */
 const LOOK: Readonly<Record<Stand, { Icon: LucideIcon; tone: string }>> = {
-  needs: { Icon: CircleAlert, tone: 'wait' }, working: { Icon: CircleDot, tone: 'live' }, paused: { Icon: CirclePause, tone: 'idle' }, waiting: { Icon: Clock, tone: 'think' },
+  needs: { Icon: CircleAlert, tone: 'wait' }, working: { Icon: CircleDot, tone: 'live' }, paused: { Icon: CirclePause, tone: 'idle' }, ready: { Icon: CircleDotDashed, tone: 'live' }, scheduled: { Icon: Clock, tone: 'think' },
   open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' },
   done: { Icon: CircleCheck, tone: 'ok' }, failed: { Icon: CircleX, tone: 'fault' }, stopped: { Icon: CircleMinus, tone: 'idle' },
 }

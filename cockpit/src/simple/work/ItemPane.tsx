@@ -48,7 +48,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
             {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.stand === 'needs' ? 'Answer it on Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
             {e.task && <Link to={`/session/${e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
           </p>
-          {e.record && !e.task && <TaskActs key={e.id} r={e.record} projects={projects} records={records} />}
+          {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} />}
         </header>
         <Body e={e} book={book} panel={panel} now={now} onPick={onPick} onBeside={onBeside} />
       </article>
@@ -95,10 +95,19 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
   const r = e.record
   const after = (r?.deps ?? []).map((d) => book.byRecord.get(d)).filter((d): d is Entry => !!d)
   const inside = r ? [...book.entries, ...(e.kind === 'project' ? book.holders : [])].filter((x) => x.record?.parent === r.id && !(panel && x.task?.panel?.id === panel.id)).sort((a, b) => (a.startedMs ?? 0) - (b.startedMs ?? 0)) : []
+  // What Theseus's run came to, or the one at work: over everything else, since that is what his answer is about.
+  const run = e.stage?.run ? book.byId.get(e.stage.run) : undefined
+  const came = run && isOver(run.stand) ? cardOf(run) : undefined
   const history = r ? [...r.evidence].sort((a, b) => b.at_ms - a.at_ms) : []
   return (
     <div className="wk-body">
       <div className="wk-body-a">
+        {run && (
+          <div className="wk-box" style={{ '--c': toneOf(run.stand) } as React.CSSProperties}>
+            {came ? <Answers c={came} large /> : <p className="wk-ask !mb-0">{isOver(run.stand) ? run.line ?? 'Its run ended.' : run.line ?? 'Theseus is on it.'}</p>}
+            <p className="wk-quiet !p-0"><button type="button" className="pl-link" onClick={() => onBeside(run.id)}>{isOver(run.stand) ? 'Its last run' : 'Its run'}</button> · <Link to={opsHref(run.id)} className="pl-link">{isOver(run.stand) ? 'on Ops' : 'answer, steer or stop it on Ops'}</Link></p>
+          </div>
+        )}
         {e.stand === 'needs' && (e.task || e.waits === CHANGE) && (
           <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
             <p className="wk-ask">{q?.prompt ?? e.line ?? 'It waits for you.'}</p>
@@ -135,7 +144,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
         <Section name="Facts">
           <dl className="wk-facts">
             {e.task && <Fact k="Who started it">{starterFact(e)}</Fact>}
-            {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner}</Fact>}
+            {r && r.owner !== 'agent' && <Fact k="Whose it is">{r.owner === 'theseus' ? 'Theseus’s' : r.owner === 'owner' ? 'Yours' : r.owner}</Fact>}
             {e.startedMs ? <Fact k={e.task ? 'Started' : 'Written down'}>{stamp(e.startedMs)}</Fact> : null}
             {e.had && <Fact k="Who had it">{e.had.by}, until {stamp(e.had.at)}</Fact>}
             {!e.task && e.from && <Fact k="Where it came from">{e.from[0].toUpperCase() + e.from.slice(1)}</Fact>}

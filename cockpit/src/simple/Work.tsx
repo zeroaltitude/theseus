@@ -63,6 +63,7 @@ export default function SimpleWork() {
   const records = tl.data?.records ?? NONE
   const apart = tl.data?.apart
   const shelves = tl.data?.shelves
+  const stages = tl.data?.stages
   const views = useMemo(() => Object.values(board.views), [board.views])
 
   // ---- where the page is
@@ -74,7 +75,7 @@ export default function SimpleWork() {
   // The last project's answer stands in while the next is read: never shown under the other's name.
   const show = project && chosen.data?.project.id === project ? chosen.data : undefined
 
-  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, shelves, talksBy, now }), [tl.data, shelves, records, apart, views, projects, chosen.data, talksBy, now])
+  const book = useMemo(() => bookOf({ tasks: tl.data?.tasks ?? NONE, records, apart, views, projects, involved: chosen.data?.tasks, shelves, stages, talksBy, now }), [tl.data, shelves, stages, records, apart, views, projects, chosen.data, talksBy, now])
 
   // ---- the lists
   const [q, setQ] = useState('')

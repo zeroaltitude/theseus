@@ -53,7 +53,17 @@ textarea.pl-field { resize: vertical; }
 .pl-list em { font-style: normal; font-size: 12px; color: var(--color-ink-faint); }
 .pl-none { padding: 6px 9px; }
 
-/* A proposal: whose, what, and his two answers. Amber, as everything that waits for him. */
+/* The answers come first and are read as one row; what is always there steps back under them. */
+.pl-rest .pl-btn { color: var(--color-ink-dim); }
+.pl-rest:empty { display: none; }
+.pl-start details { grid-column: 1 / -1; font-size: 12.5px; color: var(--color-ink-dim); }
+.pl-start summary { cursor: pointer; }
+.pl-told-brief { margin-top: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.pl-start .pl-hint { grid-column: 1 / -1; }
+/* Whose it is, asked of one line or of several: under its words, in sight, since it waits for him. */
+.pl-whose { padding: 4px 14px 10px; }
+.pl-whose[data-small] { padding: 0 14px 8px 48px; }
+.pl-whose .pl-sheet { margin-top: 8px; }
 
 /* One line that becomes a task. */
 .pl-add { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 4px 10px 4px 13px; color: var(--color-ink-faint); }

@@ -7,7 +7,8 @@ import { clock, cn, monthDay, span } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
-import { Said } from '@/plan/Acts'
+import { Said, Whose } from '@/plan/Acts'
+import { TaskLine } from './Inbox'
 import { usePlan } from '@/plan/usePlan'
 import { changeSaid, seenCall, undoCall } from '@/lib/plans'
 import { ago } from '@/lib/figures'
@@ -128,10 +129,17 @@ export function Working({ list, book, projects, now, sel, onPick, onBack }: Comm
 
 export function Waiting({ list, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
   const { label, Icon } = VIEWS.waiting
+  // Whose they are is asked about together: what nobody said of several is one question.
+  const unsaid = list.filter((e) => e.stage?.unsaid)
+  const rest = list.filter((e) => !e.stage?.unsaid)
+  const line = (e: Entry) => (e.record && !e.task && e.stage ? <TaskLine key={e.id} e={e} now={now} current={sel === e.id} onPick={onPick} /> : <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />)
   return (
     <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>
       {!list.length && <Empty icon={Icon}>Nothing waits for you.</Empty>}
-      <div className="wk-lines">{list.map((e) => <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />)}</div>
+      <Said except={[sel]} className="wk-said" />
+      <div className="wk-lines">{rest.map(line)}</div>
+      {unsaid.length > 1 && <div className="wk-unsaid"><h2 className="wk-when">Yours, or Theseus’s? <span className="num">{unsaid.length}</span></h2><p className="wk-quiet !px-[18px]">Nobody said whose these are to do. Answer for all of them, or for each.</p><Whose of={unsaid.flatMap((e) => (e.record ? [e.record] : []))} /></div>}
+      <div className="wk-lines">{unsaid.map(line)}</div>
     </Shell>
   )
 }

@@ -2,11 +2,11 @@
 // says and what to send. One call does them all, `project.act`; the daemon judges it and says what came of it, in the
 // words every surface shows. What was not done by his own hand is told him (`project.changes`), with Undo.
 // Pure: test/plans.test.ts.
-import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, TaskRecord } from '../protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
 
 /** The word for ending a task that is not done: the daemon's one line (`theseus_protocol::plan::DROP`). */
-import { DROP } from '../protocol.gen/PlanWords.ts'
-export { DROP }
+import { DROP, OFFER_WORD } from '../protocol.gen/PlanWords.ts'
+export { DROP, OFFER_WORD }
 
 /** The parent of a task in the Inbox: no record has it (`theseus_protocol::plan::INBOX`). */
 export const INBOX = 'tsk_inbox'
@@ -51,13 +51,33 @@ export function offersOf(r: TaskRecord): Offer[] {
   return r.kind === 'milestone' ? ['done', 'add', 'edit', 'drop'] : ['done', 'move', 'edit', 'drop', 'add']
 }
 
+/** The answers a task's stage offers first, in the daemon's order; without one, what a task has had before. */
+export const answersOf = (r: TaskRecord, stage: TaskStage | undefined): readonly StageOffer[] =>
+  r.session || (r.kind ?? 'item') === 'project' ? [] : stage?.offers ?? (isEnded(r) ? [] : ['done', 'drop'])
+
+/** What a press on an answer sends, for the ones that need nothing more. */
+export const answerAct = (o: Exclude<StageOffer, 'start' | 'drop'>, ids: string[]): PlanAct => ({ do: o, ids })
+export const startAct = (ids: string[], budget: number | undefined, say?: string): PlanAct => ({ do: 'start', ids, ...(budget ? { budget_usd: budget } : {}), ...(say?.trim() ? { say: say.trim() } : {}) })
+
+/** When a reminder is set for with one press, in this browser's days: this evening, tomorrow morning, Monday morning. */
+export function remindTimes(now: number): Array<{ label: string; at: string }> {
+  const day = (add: number, hour: number) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + add, hour) }
+  const monday = ((8 - new Date(now).getDay()) % 7) || 7
+  const words = (d: Date) => `${dateField(d.getTime())} ${String(d.getHours()).padStart(2, '0')}:00`
+  return [
+    ...(new Date(now).getHours() < 17 ? [{ label: 'This evening', at: words(day(0, 18)) }] : []),
+    { label: 'Tomorrow morning', at: words(day(1, 9)) },
+    ...(monday > 1 ? [{ label: 'Monday morning', at: words(day(monday, 9)) }] : []),
+  ]
+}
+
 /** The longest a title may be: the daemon's own limit. */
 export const TITLE_MAX = 200
 /** One line as the act that adds it; null for a line that says nothing, or more than a title may. */
-export function addAct(to: string, line: string, milestone = false): PlanAct | null {
+export function addAct(to: string, line: string, milestone = false, owner?: 'owner' | 'theseus'): PlanAct | null {
   const title = line.trim()
   if (!title || [...title].length > TITLE_MAX) return null
-  return { do: 'add', to, title, ...(milestone ? { milestone: true } : {}) } as unknown as PlanAct
+  return { do: 'add', to, title, ...(milestone ? { milestone: true } : {}), ...(owner ? { owner } : {}) } as unknown as PlanAct
 }
 
 /** The call for an act: with the version of each task it names as this page shows it, so that one that has moved on

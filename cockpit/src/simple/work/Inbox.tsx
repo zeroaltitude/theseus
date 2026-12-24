@@ -8,7 +8,7 @@ import { cn, monthDay } from '@/lib/format'
 import { ago } from '@/lib/figures'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
-import { AddLine, Bulk, QuickDone, Said } from '@/plan/Acts'
+import { AddLine, Bulk, QuickDone, Said, Whose } from '@/plan/Acts'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
 import { Shell } from './Lists'
@@ -67,11 +67,11 @@ export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; 
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
             {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && <span>{e.from}</span>}
             {isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}
-            {due != null && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
+            {due != null && e.stage?.stage !== 'scheduled' && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
           </span>
         </span>
       </button>
-      <QuickDone r={e.record} />
+      {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <QuickDone r={e.record} />}
     </div>
   )
 }

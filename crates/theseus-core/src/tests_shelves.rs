@@ -815,6 +815,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         let r = crate::shelves::Records {
             all: &crate::shelves::by_id(&all),
             agents: &|_| agents,
+            stages: &Default::default(),
             run: &|s| (s == "ses_tsk_run").then_some(of_run).flatten(),
         };
         r.every()
@@ -902,6 +903,7 @@ fn what_his_lists_show_and_what_is_told_him_are_one_set() {
                         let shelf = crate::shelves::Records {
                             all: &by,
                             agents: &agents,
+                            stages: &Default::default(),
                             run: &|_| None,
                         }
                         .of(&t);

@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use theseus_kernel::{usd, ExecState, Micros};
-use theseus_protocol::stage::{Left, Stage, ToDo, Why, THESEUS};
+use theseus_protocol::stage::{Left, ToDo, Why, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::acts::{Settled, LOCK};
@@ -336,11 +336,4 @@ pub fn brief(t: &TaskRecord, d: &Doing, now_ms: u64) -> String {
         day(t.created_at_ms, now_ms),
     ));
     out
-}
-
-/// Whether `t` stands where nobody but the owner or a clock moves it, or goes on: what a proof over a store asks of every
-/// task (`tests_drive`).
-#[cfg(test)]
-pub fn stands_for_nothing(why: &Why) -> bool {
-    !why.stage().has_ended() && why.mover().is_none() && why.stage() != Stage::Failed
 }

@@ -33,6 +33,7 @@ fn turn(turn: &str) -> Hand {
         his: false,
         turn: Some(("ses_talk".into(), format!("turn_{turn}"))),
         there: true,
+        ..Hand::default()
     }
 }
 
@@ -112,6 +113,7 @@ fn add(to: &str, title: &str) -> A {
         due: None,
         milestone: false,
         waits_for: vec![],
+        owner: None,
     }
 }
 
@@ -185,6 +187,8 @@ impl Rig {
             now_ms: NOW + self.n.get(),
             when: &when,
             alive: &alive,
+            // How a task stands is `tests_drive`'s to try, on a whole daemon.
+            stage: &|_, _, _| None,
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
             apart: Some("tsk_self".into()),
@@ -518,6 +522,7 @@ fn an_undo_leaves_what_still_holds_something() {
         due: None,
         milestone: false,
         waits_for: vec![],
+        owner: None,
     };
     let mine = r.act(add("Lit"), &theseus()).changed[0].1.id.clone();
     let other = r.act(add("Oil"), &theseus()).changed[0].1.id.clone();

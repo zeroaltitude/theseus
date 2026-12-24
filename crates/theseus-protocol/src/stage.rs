@@ -237,6 +237,7 @@ pub enum Mover {
 }
 
 impl Mover {
+    #[cfg(test)]
     fn words(self) -> &'static str {
         match self {
             Mover::HeIsAsked => "his answer: he is asked, under what waits for him",
@@ -439,6 +440,15 @@ pub enum StageOffer {
 }
 
 impl StageOffer {
+    pub const ALL: [StageOffer; 6] = [
+        StageOffer::Start,
+        StageOffer::Mine,
+        StageOffer::Done,
+        StageOffer::Pause,
+        StageOffer::Resume,
+        StageOffer::Drop,
+    ];
+
     /// What its button says, the same everywhere.
     pub fn word(self) -> &'static str {
         match self {
