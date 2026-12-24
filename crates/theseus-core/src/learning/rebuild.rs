@@ -269,6 +269,8 @@ pub fn loop_input(nodes: &[Node], end: &TurnEnd, task: bool) -> LoopInput {
         loops: end.loops,
         cost_usd: end.cost_usd,
         tool_calls: end.tool_calls,
+        // Whose yes was carried then is not kept.
+        agreed: None,
     };
     loop_end::input(&upto, &live, end.at_ms)
 }

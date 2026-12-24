@@ -633,7 +633,7 @@ mod tests {
         let off = on("reversibility = false");
         assert_eq!(off.mode_of(UNDO_PACK, live), PackMode::Shadow);
         assert_eq!(
-            off.mode_of(STOP_PACK, live),
+            off.mode_of(crate::judge::LOOP_PACK, live),
             live,
             "the undo pack's switch alone, and not the stop nudge's"
         );

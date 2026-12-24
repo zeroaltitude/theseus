@@ -120,6 +120,7 @@ pub(crate) fn loop_state(c: &Core, ask: &str) -> (StateRecord, String) {
         loops: 1,
         spend_usd: 0.01,
         minutes_since_ask: 2,
+        agreed: None,
     });
     let p = theseus_judge::prepare(&pack, &input, &NoScrub).unwrap();
     let blob = c.store.blobs().put(p.state.json.as_bytes()).unwrap();

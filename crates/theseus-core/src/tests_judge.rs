@@ -651,6 +651,7 @@ fn the_loop_input_reads_the_turns_calls_and_the_ask() {
         loops: 2,
         cost_usd: Some(0.01),
         tool_calls: 1,
+        agreed: None,
     };
     let i = crate::judge::loop_end::input(&[ask, call], &end, 5 * 60_000);
     assert_eq!(i.ask, "Read the file.");

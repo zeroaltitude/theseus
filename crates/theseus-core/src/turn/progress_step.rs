@@ -514,7 +514,7 @@ impl TurnRunner {
 fn rounds(t: &Turn<'_>, ids: &VecDeque<Vec<String>>) -> Result<StuckInput> {
     use crate::node::Body;
     let nodes = t.tc.store.transcript(t.tc.session_id)?;
-    let ask = crate::judge::loop_end::ask_of(nodes.iter().map(|(_, n)| n), t.tc.task.is_some());
+    let ask = crate::judge::loop_end::ask_of(nodes.iter().map(|(_, n)| &**n), t.tc.task.is_some());
     let ask = match ask.map(|n| &n.body) {
         Some(Body::UserMessage { text, .. }) => text.clone(),
         _ => String::new(),
