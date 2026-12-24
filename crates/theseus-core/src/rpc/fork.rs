@@ -27,7 +27,7 @@ use theseus_store::{kinds, NewRecord};
 
 use super::server::RpcFailure;
 use super::Core;
-use crate::approval::Surface;
+use crate::approval::{Answerer, Surface};
 use crate::compiler::{Compilation, Manifest, COMPILATION_SCHEMA};
 use crate::graph::{Edge, EdgeKind, VIA_FORK};
 use crate::ledger::LedgerRow;
@@ -61,11 +61,26 @@ fn unread_refused(e: anyhow::Error) -> RpcFailure {
 }
 
 impl Core {
-    /// `session.fork`.
+    /// [`Core::session_fork_by`] for a caller whose surface alone matters: a test's.
+    #[cfg(test)]
     pub(crate) fn session_fork(
         &self,
         p: SessionForkParams,
         surface: Surface,
+    ) -> Result<SessionForkResult, RpcFailure> {
+        let who = Answerer {
+            surface,
+            ..Answerer::from("test")
+        };
+        self.session_fork_by(p, &who)
+    }
+
+    /// `session.fork`, asked by `who`, whose the fork is: it carries its source's authority, which says nothing of who
+    /// made it, so its own frame says that (`started`).
+    pub(crate) fn session_fork_by(
+        &self,
+        p: SessionForkParams,
+        who: &Answerer,
     ) -> Result<SessionForkResult, RpcFailure> {
         let started = Instant::now();
         let source = self.session(&p.session)?;
@@ -78,7 +93,7 @@ impl Core {
             Some(id) => self.kernel.execution(id)?,
             None => None,
         };
-        self.fork_allowed(surface, &source, src_exec.as_ref())?;
+        self.fork_allowed(who.surface, &source, src_exec.as_ref())?;
         let (at_position, at_node) = self.fork_point(&source, &p.at)?;
         // Every item label the fork would carry reads, or it is refused before anything is written (issue 44).
         let mut scratch = crate::content::ContentFlags::default();
@@ -115,7 +130,7 @@ impl Core {
             &c,
             (&source, &at_node),
             base.as_ref(),
-            (authority, limit),
+            (authority, limit, who),
         )?;
         // Reconcile after publishing the fork edge: a concurrent landing either
         // sees this edge or is already present in the item records read here.
@@ -220,7 +235,7 @@ impl Core {
 
     /// The fork's one frame: its execution, its session record, its first
     /// compilation, the reverse entry into the source's session, the fork
-    /// edge, its row, and its source's self-loop role, if it has one. Returns
+    /// edge, its row, who made it, and its source's self-loop role, if it has one. Returns
     /// the execution and the frame's bytes.
     fn fork_frame(
         &self,
@@ -228,9 +243,14 @@ impl Core {
         c: &Compilation,
         (source, at): (&SessionRecord, &Node),
         base: Option<&Compilation>,
-        (authority, limit): (theseus_kernel::Authority, Option<theseus_kernel::Micros>),
+        (authority, limit, who): (
+            theseus_kernel::Authority,
+            Option<theseus_kernel::Micros>,
+            &Answerer,
+        ),
     ) -> Result<(theseus_kernel::Execution, u64), RpcFailure> {
         let role = self.fork_role(source, &authority)?;
+        let maker = crate::started::of_fork(who, &authority);
         let mut bytes = 0u64;
         let exec = self.kernel.frame(&[], |k| {
             let exec = k.open_execution(&rec.session_id, rec.kind, authority, limit, None)?;
@@ -248,6 +268,9 @@ impl Core {
             }
             if let Some(role) = role {
                 frame.push(role.record(&rec.session_id)?);
+            }
+            if let Some(s) = &maker {
+                frame.push(crate::started::record(&rec.session_id, s)?);
             }
             let row = LedgerRow::new(
                 LedgerKind::SessionForked,

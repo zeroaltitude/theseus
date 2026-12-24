@@ -45,6 +45,15 @@ pub(crate) fn by(who: &Answerer, job: bool) -> Option<Started> {
     }
 }
 
+/// Who made a fork: who asked for it, or the MCP client whose own conversation it forks (it may fork no other).
+pub(crate) fn of_fork(who: &Answerer, source: &theseus_kernel::Authority) -> Option<Started> {
+    let client = || {
+        let name = Some(source.principal.clone());
+        (who.surface == Surface::Mcp).then(|| Started::new(StartedBy::Agent, name))
+    };
+    by(who, false).or_else(client)
+}
+
 /// The record that says it, for the frame that opens `session`.
 pub(crate) fn record(session: &str, started: &Started) -> anyhow::Result<NewRecord> {
     NewRecord::json(kinds::META, Some(&key(session)), started)
@@ -129,15 +138,22 @@ fn is_connection(principal: &str) -> bool {
     })
 }
 
+/// Whether the session is a fork: its execution's principal is its source's, and says nothing of who made it.
+fn is_fork(store: &Store, session: &str) -> bool {
+    let rec = store.get_session::<SessionRecord>(session);
+    matches!(rec, Ok(Some(r)) if r.forked_from.is_some())
+}
+
 fn own(store: &Store, e: &Execution) -> Option<Started> {
     if let Ok(Some(s)) = store.get_meta::<Started>(&key(&e.session_id)) {
         return Some(s);
     }
     let said = |by| Some(Started::new(by, None));
     match e.authority.principal.as_str() {
-        crate::rsi::backlog::PRINCIPAL => return said(StartedBy::Theseus),
         crate::turn::OPERATOR => {}
         label if is_connection(label) => return None,
+        _ if is_fork(store, &e.session_id) => return None,
+        crate::rsi::backlog::PRINCIPAL => return said(StartedBy::Theseus),
         other => return Some(Started::new(StartedBy::Agent, Some(other.to_string()))),
     }
     if e.kind == SessionKind::Task {

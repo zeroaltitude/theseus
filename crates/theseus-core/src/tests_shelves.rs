@@ -249,6 +249,52 @@ async fn a_word_of_his_in_an_agents_task_makes_it_his() {
     }
 }
 
+/// A fork is its maker's, though it carries its source's authority: the owner's of a conversation of Theseus's own is with
+/// Humans with nobody looking at it, before and after he had it open, and on a board that is open; an agent's is with
+/// Agents. One from before this was written is not known, so nothing hides it.
+#[tokio::test]
+async fn a_fork_is_with_who_made_it() {
+    let r = quiet_rig();
+    let selfs = theseus_kernel::Authority {
+        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        ..Default::default()
+    };
+    let opened = r
+        .core
+        .open_session_as(SessionOpenParams::default(), selfs, None);
+    let source = opened.unwrap().session_id;
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "sock#8", Surface::Cli));
+    says(&mut a, &source, "count the boats").await;
+    assert!(others(&info(&mut me, &source).await), "Theseus's own");
+    me.call(method::WORK_WATCH, json!({})).await;
+
+    let p = json!({"session": source, "at": "@9999999999"});
+    let mine = me.call(method::SESSION_FORK, p.clone()).await;
+    let mine = mine["session_id"].as_str().unwrap().to_string();
+    let shelf = |i: &SessionInfo| (others(i), i.shelf);
+    let with_him = (false, Some(Shelf::Conversation));
+    assert_eq!(shelf(&info(&mut me, &mine).await), with_him);
+    for open in [true, false] {
+        let m = match open {
+            true => method::SESSION_WATCH,
+            false => method::SESSION_UNWATCH,
+        };
+        me.call(m, json!({"session_id": mine, "open": open})).await;
+        assert_eq!(shelf(&info(&mut me, &mine).await), with_him, "open {open}");
+    }
+
+    let its = a.call(method::SESSION_FORK, p).await;
+    let its = info(&mut me, its["session_id"].as_str().unwrap()).await;
+    assert_eq!(shelf(&its), (true, Some(Shelf::Agents)));
+
+    let key = format!("session.started.{mine}");
+    let none: Option<theseus_protocol::work::card::Started> = None;
+    let gone = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &none);
+    r.core.store.append(&[gone.unwrap()]).unwrap();
+    let old = info(&mut me, &mine).await;
+    assert_eq!((old.started.is_none(), shelf(&old)), (true, with_him));
+}
+
 /// A task he started himself is his, though it hangs under an agent's conversation, and with nobody looking at it.
 #[tokio::test]
 async fn a_task_he_started_under_an_agents_conversation_is_his() {
