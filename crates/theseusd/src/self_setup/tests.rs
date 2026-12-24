@@ -218,7 +218,7 @@ async fn doing_a_plan_that_moved_on_changes_nothing() {
     };
     let (code, p) = y.run(&args, &["y", "y"]).await;
     assert_eq!((code, p.asked.len()), (2, 0));
-    assert!(p.told.contains("The plan is another one now"), "{}", p.told);
+    assert!(p.told.contains("not the plan any more"), "{}", p.told);
     assert!(y.text() == before && !y.state().exists());
 }
 

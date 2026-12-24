@@ -27,19 +27,12 @@ pub fn plan(command: String, steps: Vec<Step>, found: &[String]) -> Plan {
         of.push('\n');
         of.push_str(f);
     }
-    Plan {
-        id: sum(of.as_bytes())[..12].to_string(),
-        command,
-        steps,
-    }
+    Plan::new(command, &sum(of.as_bytes())[..12], steps)
 }
 
 /// Print it; its exit status.
 pub fn print(p: &Plan, json: bool) -> Result<i32> {
-    match json {
-        true => println!("{}", serde_json::to_string_pretty(p)?),
-        false => print!("{}", p.text()),
-    }
+    print!("{}", p.shown(json));
     Ok(0)
 }
 
@@ -50,13 +43,10 @@ pub fn lines(p: &Plan) -> String {
 
 /// Refused where `id` is not this plan's: what was found has changed since it was shown.
 pub fn same(p: &Plan, id: Option<&str>) -> Result<()> {
-    if id == Some(p.id.as_str()) {
-        return Ok(());
+    match p.refuses(id.unwrap_or_default()) {
+        Some(why) => bail!(why),
+        None => Ok(()),
     }
-    bail!(
-        "that is not the plan any more: something it was made from has changed, and nothing was done. Look at it again: {} --plan",
-        p.command
-    )
 }
 
 /// A step for each server: there, or the person's to get, since it is software of somebody else's.
@@ -333,7 +323,7 @@ mod tests {
 
     #[test]
     fn a_plan_is_named_by_what_it_would_do() {
-        let step = |does: &str| vec![Step::new("a", does, State::ToDo)];
+        let step = |does: &str| vec![Step::new("program", does, State::ToDo)];
         let one = plan("theseus lsp setup".into(), step("x"), &["f 1".into()]);
         assert_eq!(
             one.id,
