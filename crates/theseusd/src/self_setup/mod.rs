@@ -80,8 +80,10 @@ pub struct SelfSetupArgs {
 
 /// What this setup made, beside the state: read for `--remove` and to go on after a stop. No secret.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(deny_unknown_fields)]
 pub struct Made {
+    /// What this file is: [`LIST`]. A file that does not say so is not this setup's.
+    pub list_of: String,
     /// The key's reference, and whether this setup made the 1Password item it names.
     pub key: Option<String>,
     pub key_item: bool,
@@ -91,7 +93,18 @@ pub struct Made {
     pub settings: Vec<Wrote>,
     pub proof: Option<Proof>,
     /// Folders of a step under way: a run that was cut left them, and the next one takes them away.
-    pub scratch: Vec<PathBuf>,
+    pub scratch: Vec<Scratch>,
+}
+
+/// What [`Made`]'s file says it is.
+const LIST: &str = "what theseus self setup made";
+
+/// A folder of a step under way, and which one it is: another folder that came to its name is not it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scratch {
+    pub at: PathBuf,
+    pub inode: u64,
+    pub device: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,17 +136,27 @@ impl Made {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(e).with_context(|| format!("reading {}", at.display())),
         };
-        serde_json::from_str(&text).with_context(|| {
-            format!(
-                "{} is this setup's list of what it made, and does not read",
-                at.display()
-            )
-        })
+        serde_json::from_str::<Self>(&text)
+            .map_err(anyhow::Error::from)
+            .and_then(|m| match m.list_of == LIST {
+                true => Ok(m),
+                false => bail!("it says it is something else"),
+            })
+            .with_context(|| {
+                format!(
+                    "{} is this setup's list of what it made, and does not read",
+                    at.display()
+                )
+            })
     }
 
     fn write(&self, state: &Path) -> Result<()> {
         let to = Self::path(state);
-        write::atomic(&to, &serde_json::to_string_pretty(self)?, Some(0o600))
+        let list = Self {
+            list_of: LIST.into(),
+            ..self.clone()
+        };
+        write::atomic(&to, &serde_json::to_string_pretty(&list)?, Some(0o600))
             .with_context(|| format!("writing {}", to.display()))
     }
 }
@@ -536,6 +559,15 @@ impl<'a> Setup<'a> {
         f
     }
 
+    /// How the switch of the store this config names stands. A socket or a state folder given apart from the other may be
+    /// another daemon's, whose word is not taken.
+    fn switch(&self) -> steps::Switch {
+        match self.named.state_dir.is_some() == self.named.socket.is_some() {
+            true => steps::switch(&self.cfg, &self.state),
+            false => steps::Switch::Unknown,
+        }
+    }
+
     /// Whether the clone this setup makes is there and whole.
     fn cloned(&self) -> bool {
         self.is_the_clone(&self.dir)
@@ -582,7 +614,7 @@ impl<'a> Setup<'a> {
     fn look_at_settings(&self, f: &mut Found, only_report: bool) {
         let key = f.key.as_ref().map(|k| k.0.clone());
         let differ = self.differ(&self.wants(only_report, key.as_deref(), f.who.as_ref()));
-        f.switch = steps::switch(&self.cfg, &self.state);
+        f.switch = self.switch();
         let config = self.config.display();
         let todo = f.key.is_none() || !differ.is_empty();
         if todo && f.switch == steps::Switch::Unknown {
@@ -950,9 +982,20 @@ impl<'a> Setup<'a> {
                 Part::Rust => steps::rust(ask).await?,
                 Part::Proof => self.prove(ask)?,
                 Part::Settings => {
-                    if f.switch == steps::Switch::Released {
-                        steps::halt(&self.cfg, &self.state)?;
-                        ask.say("Halted self-improvement, until you start it again.");
+                    // As it stands now, after what may have been a long build.
+                    match self.switch() {
+                        steps::Switch::Halted => {}
+                        steps::Switch::Released => {
+                            steps::halt(&self.cfg, &self.state)?;
+                            ask.say("Halted self-improvement, until you start it again.");
+                        }
+                        steps::Switch::Unknown => {
+                            ask.say(
+                                "The settings wait: Theseus does not answer, so whether self-improvement was let loose \
+                                 before is not known.",
+                            );
+                            continue;
+                        }
                     }
                     self.settings(ask, &f, only_report)?;
                 }

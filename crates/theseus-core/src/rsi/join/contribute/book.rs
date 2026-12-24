@@ -24,8 +24,10 @@ pub enum Step {
     Open,
     /// Its card waits: the question's id.
     Asked(String),
-    /// Yes, and not done yet (`by` a card, or the standing yes).
+    /// Yes, and not done yet (a card's, or the standing yes).
     Agreed,
+    /// Built, and handed to what installs it (its unit, the helper or its card): waiting for it to run.
+    Handed,
     /// Done.
     Done,
     /// The person said no.
@@ -76,6 +78,9 @@ pub struct Change {
     pub built: Option<String>,
     /// A commit with it that this Theseus has run.
     pub used: Option<String>,
+    /// How often its build was handed on and nothing came of it.
+    #[serde(default)]
+    pub tries: u32,
     /// The card that asks whether to go on using it, once it was declined.
     pub kept: Option<String>,
     /// Why it waits, as it was last written.
@@ -93,9 +98,9 @@ impl Change {
         !self.out && (self.used.is_some() || handed)
     }
 
-    /// The commit a person names it by.
+    /// The commit a person names it by: the build that brought it in, which is its own alone.
     pub fn commit(&self) -> Option<&str> {
-        self.used.as_deref().or(self.built.as_deref())
+        self.built.as_deref().or(self.used.as_deref())
     }
 }
 

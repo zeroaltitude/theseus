@@ -267,6 +267,11 @@ impl Core {
         crate::build().commit
     }
 
+    /// The commit this daemon runs.
+    pub(crate) fn runs_commit(&self) -> Option<String> {
+        Self::running_commit(&self.rsi.pipeline)
+    }
+
     /// Whether the loop is installing: the module's doc.
     pub(crate) fn self_install_state(&self) -> InstallState {
         if let Some(p) = self

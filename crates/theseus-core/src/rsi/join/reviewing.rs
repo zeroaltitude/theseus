@@ -197,7 +197,7 @@ impl Run<'_> {
             blocking(move || Ok(scratch::close(&p, &own)))
         };
         self.public = None;
-        let public = self.public_text(&remote).await;
+        let public = self.public_text().await;
         let ask = match self.ask(&remote, target, &own.dir).await {
             Ok(a) => Ask {
                 proof: planted.ask_text(&a.scratch),

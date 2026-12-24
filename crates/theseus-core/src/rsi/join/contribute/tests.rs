@@ -124,6 +124,21 @@ impl Port {
         Book::read(&self.r.core.store).unwrap()
     }
 
+    /// The newest build handed on is what runs from here: a restart onto it, as its new daemon finds itself.
+    fn runs_the_build(&self) -> String {
+        let built = self.r.rows("self.contributed").into_iter();
+        let built = built
+            .filter_map(|r| r["merge"].as_str().map(str::to_string))
+            .next_back()
+            .unwrap();
+        *self.r.core.rsi.pipeline.running.lock().unwrap() = Some(built.clone());
+        assert_eq!(
+            self.r.core.self_installed_as(&built).unwrap(),
+            Some(built.clone())
+        );
+        built
+    }
+
     fn told(&self) -> String {
         self.r.posts().join("\n---\n")
     }
@@ -465,11 +480,10 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     );
     assert_eq!(row["numbers"]["heads"], json!([one]));
 
+    // Nothing more is built while it waits to run: another pass finds it handed on.
     // The new daemon, built of that commit, knows it for its own and says so once.
-    let core = p.r.restarted();
-    assert_eq!(core.self_installed_as(&used).unwrap(), Some(used.clone()));
-    let told = crate::tests_day_ceiling::posts(&core, "self_join");
-    assert!(format!("{told:?}").contains("is in use here"), "{told:?}");
+    assert_eq!(p.runs_the_build(), used);
+    assert!(p.told().contains("is in use here"), "{}", p.told());
     assert_eq!(p.book().changes[0].used.as_ref(), Some(&used));
 
     p.answer("send", false);
@@ -482,7 +496,13 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     p.pass().await;
     p.answer("use", true);
     p.pass().await;
-    let both = p.book().changes[1].built.clone().unwrap();
+    let both = p.runs_the_build();
+    assert_eq!(p.book().changes[1].built.as_ref(), Some(&both));
+    assert_eq!(
+        p.book().changes[0].used.as_ref(),
+        Some(&both),
+        "it runs in this one too"
+    );
     for head in [&one, &second, &main] {
         git(&repo, &["merge-base", "--is-ancestor", head, &both]);
     }
@@ -512,6 +532,42 @@ async fn used_here_is_the_root_with_every_change_in_use() {
     };
     assert!(!has(&one) && has(&second));
     assert_eq!(p.r.upstream_main(), main);
+    // And the newest, by the build that brought it in, though both have run in that one.
+    let what = SelfRevertParams {
+        merge: both,
+        ..Default::default()
+    };
+    let back =
+        p.r.core
+            .self_revert(&what, &owner_in_dm(), &seams)
+            .await
+            .unwrap();
+    assert_eq!(back.revert, main, "the root's main alone");
+}
+
+/// A build that nothing took is made again, twice at most, and then said.
+#[tokio::test]
+async fn a_build_whose_install_does_not_take_is_said_and_ends() {
+    let p = port(|c| {
+        c.contribute.keep = Choice::No;
+        c.contribute.propose = Choice::No;
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    for _ in 0..3 {
+        assert_eq!(p.pass().await.parked.len(), 1);
+        assert!(!p.book().changes[0].ended);
+    }
+    p.pass().await;
+    let c = p.book().changes[0].clone();
+    assert!(c.ended && !c.in_line(), "{c:?}");
+    assert_eq!(
+        p.told().matches("its install did not take").count(),
+        1,
+        "{}",
+        p.told()
+    );
 }
 
 /// How a pull request ends: accepted is told, and the root's own copy takes the change's place; declined asks whether
@@ -527,11 +583,15 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
     let core: Arc<Core> = p.r.core.clone();
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
+    p.runs_the_build();
+    p.pass().await;
     let two = [
         ("fix.sh", "echo coiled\n"),
         ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
     ];
     p.r.seed("coil-the-ropes", &two, SONNET);
+    p.pass().await;
+    p.runs_the_build();
     p.pass().await;
     assert_eq!(p.hub.st().pulls.len(), 2, "{:?} {}", p.book(), p.told());
     // The root takes the first as a commit of its own, and declines the second.
@@ -760,7 +820,8 @@ async fn an_older_fix_that_no_longer_fits_is_never_dropped_by_itself() {
     .await;
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
-    let first = p.book().changes[0].built.clone().unwrap();
+    let first = p.runs_the_build();
+    p.pass().await;
     // The root's main takes another way with the same file.
     let repo = p.r.f.place.repo.clone();
     let wt = repo.parent().unwrap().join("theirs");
@@ -821,28 +882,58 @@ async fn an_older_fix_that_no_longer_fits_is_never_dropped_by_itself() {
     assert!(p.book().changes[1].built.is_some());
 }
 
-/// A checkout whose origin is not the root is no place to send from: what it calls main may be nobody's to read.
+/// What the checkout calls its origin's main decides nothing: a private commit under the change is part of what is shown
+/// and read, never a parent that goes along unseen.
 #[tokio::test]
-async fn an_origin_that_is_not_the_root_sends_nothing() {
+async fn a_private_main_under_the_change_does_not_go_along_unseen() {
     let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let repo = p.r.f.place.repo.clone();
+    let root = git(&repo, &["rev-parse", "origin/main"]);
+    // The checkout's origin becomes a mirror that is one private commit ahead.
+    let mirror = repo.parent().unwrap().join("mirror.git");
+    let up = p.r.f.upstream.to_str().unwrap();
     git(
-        &p.r.f.place.repo,
+        repo.parent().unwrap(),
+        &["clone", "-q", "--bare", up, mirror.to_str().unwrap()],
+    );
+    let wt = repo.parent().unwrap().join("ours");
+    git(
+        &repo,
         &[
-            "remote",
-            "set-url",
-            "origin",
-            p.r.f.upstream.to_str().unwrap(),
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            wt.to_str().unwrap(),
+            "origin/main",
         ],
     );
+    std::fs::write(wt.join("ours.txt"), "only for us\n").unwrap();
+    git(&wt, &["add", "-A"]);
+    git(&wt, &["commit", "-q", "-m", "a private commit"]);
+    git(
+        &wt,
+        &[
+            "push",
+            "-q",
+            mirror.to_str().unwrap(),
+            "HEAD:refs/heads/main",
+        ],
+    );
+    git(
+        &repo,
+        &["remote", "set-url", "origin", mirror.to_str().unwrap()],
+    );
+    git(&repo, &["fetch", "-q", "origin"]);
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
-    p.pass().await;
-    assert!(p.cards().is_empty() && p.fork_branches().is_empty());
-    let stops = p.r.rows("self.join.stopped");
-    let why = stops
-        .iter()
-        .filter(|r| r["why"].as_str().unwrap().contains("is not ship/yard"));
-    assert_eq!(why.count(), 1, "said once: {stops:?}");
+    let c = p.card("send");
+    assert_eq!(c.input["what"]["sending"]["base"], root.as_str());
+    assert!(
+        c.reason.contains("+only for us"),
+        "it is on the card: {}",
+        c.reason
+    );
 }
 
 /// A report whose sending was cut is not sent a second time by itself.

@@ -18,8 +18,8 @@ use theseus_protocol::setup::{State, Step};
 
 use super::machine::version_of;
 use super::{
-    channel, edits, fork_of, minutes, vault_of, yes, yours, Found, Made, Proof, Seen, Setup, FIELD,
-    ITEM,
+    channel, edits, fork_of, minutes, vault_of, yes, yours, Found, Made, Proof, Scratch, Seen,
+    Setup, FIELD, ITEM,
 };
 use crate::init::Ask;
 
@@ -240,32 +240,42 @@ pub(super) fn halt(cfg: &Config, state: &Path) -> Result<()> {
     }
 }
 
+/// Which folder stands at `at`, not followed.
+fn which(at: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let m = at.symlink_metadata()?;
+    Ok((m.ino(), m.dev()))
+}
+
 impl Setup<'_> {
-    /// A folder of a step's own, in the list before it is made, so a run that is cut leaves nothing nobody knows of.
+    /// A folder of a step's own: made here and nowhere else, then put in the list with which folder it is.
     fn scratch(&mut self, beside: &Path, name: &str) -> Result<PathBuf> {
         let at = beside.join(format!(
             "{name}-{}-{}",
             std::process::id(),
             theseus_protocol::now_unix_ms()
         ));
-        if at.symlink_metadata().is_ok() {
-            bail!("{} is there already", at.display());
-        }
-        self.made.scratch.push(at.clone());
+        std::fs::create_dir(&at).with_context(|| format!("making {}", at.display()))?;
+        let (inode, device) = which(&at)?;
+        self.made.scratch.push(Scratch {
+            at: at.clone(),
+            inode,
+            device,
+        });
         self.made.write(&self.state)?;
         Ok(at)
     }
 
-    /// Take away the folders of steps that are over, or that a cut run left.
+    /// Take away the folders of steps that are over, or that a cut run left. A folder that is another one by now is not
+    /// this setup's any more: it leaves the list, and stays.
     pub(super) fn sweep(&mut self) -> Result<()> {
         if self.made.scratch.is_empty() {
             return Ok(());
         }
-        for d in std::mem::take(&mut self.made.scratch) {
-            if let Err(e) = std::fs::remove_dir_all(&d) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    self.made.scratch.push(d);
-                }
+        for s in std::mem::take(&mut self.made.scratch) {
+            let same = which(&s.at).is_ok_and(|w| w == (s.inode, s.device));
+            if same && std::fs::remove_dir_all(&s.at).is_err() {
+                self.made.scratch.push(s);
             }
         }
         self.made.write(&self.state)
@@ -432,7 +442,7 @@ impl Setup<'_> {
         }
         std::fs::rename(&part, &self.dir)?;
         self.made.clone = Some(self.dir.clone());
-        self.made.scratch.retain(|d| *d != part);
+        self.made.scratch.retain(|s| s.at != part);
         self.made.write(&self.state)?;
         ask.say(&format!("The clone is in {}.", self.dir.display()));
         Ok(())
@@ -569,8 +579,8 @@ impl Setup<'_> {
         let text = edit::apply(&self.text, &edits(&wrote)?).map_err(|e| anyhow!(e))?;
         let (cfg, _) =
             Config::parse(&text).context("the settings would not load, so nothing was written")?;
-        self.as_read()?;
         let kept = keep_beside(&self.config, &self.text)?;
+        self.as_read()?;
         write::write_config(&self.config, &text)
             .with_context(|| format!("writing {} (nothing was changed)", self.config.display()))?;
         ask.say(&format!("Settings, in {}:", self.config.display()));
@@ -655,10 +665,7 @@ fn away(s: &Setup<'_>) -> Away {
     let mut folders = vec![];
     if let Some(c) = &clone {
         folders.push(c.clone());
-        // What the loop builds in for this clone: named, and only what is there.
-        let own = ["trees", "target", "packages", "builders"].map(|d| s.state.join("self").join(d));
-        folders.extend(own.into_iter().filter(|d| d.is_dir()));
-        let unsent = unsent(c, &s.state.join("self").join("trees"));
+        let unsent = unsent(c);
         if !unsent.is_empty() {
             let does = format!(
                 "The clone holds work that may be nowhere else: {}",
@@ -679,8 +686,27 @@ fn away(s: &Setup<'_>) -> Away {
             });
         }
         let named: Vec<String> = folders.iter().map(|d| d.display().to_string()).collect();
-        let does = format!("The clone and its build folders:\n{}", named.join("\n"));
+        let does = format!("The clone: {}", named.join("\n"));
         steps.push(Step::new("clone", does, State::ToDo).into());
+    }
+    // What the loop built is the loop's, not this setup's: named, and left.
+    let built: Vec<String> = (["trees", "target", "packages", "builders"].iter())
+        .map(|d| s.state.join("self").join(d))
+        .filter(|d| d.is_dir())
+        .map(|d| d.display().to_string())
+        .collect();
+    if !built.is_empty() && clone.is_some() {
+        let say = "What self-improvement built stands beside the clone and is not this setup's to take: look whether you want \
+                   any of it, then remove it yourself";
+        let run = format!("rm -r {}", built.join(" "));
+        let step = yours(
+            "built",
+            "What self-improvement built here",
+            say,
+            Some(&run),
+            "they are gone",
+        );
+        steps.push(step.into());
     }
     if let Some(key) = s.made.key.as_deref().filter(|_| s.made.key_item) {
         let say = format!(
@@ -743,11 +769,20 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let text = edit::apply(&s.text, &back).map_err(|e| anyhow!(e))?;
+        let mut text = edit::apply(&s.text, &back).map_err(|e| anyhow!(e))?;
+        // A section left with nothing in it goes with its last line: a bare header would say something.
+        let empty = toml::from_str::<toml::Table>(&text)?
+            .get("contribute")
+            .and_then(toml::Value::as_table)
+            .is_some_and(toml::Table::is_empty);
+        if empty {
+            let gone = edit::Change::Remove(vec!["contribute".into()]);
+            text = edit::apply(&text, &[gone]).map_err(|e| anyhow!(e))?;
+        }
         Config::parse(&text)
             .context("the config would not load without them, so nothing was changed")?;
-        s.as_read()?;
         let kept = keep_beside(&s.config, &s.text)?;
+        s.as_read()?;
         write::write_config(&s.config, &text)?;
         ask.say(&format!(
             "The settings are out. The file as it was: {}",
@@ -768,9 +803,9 @@ pub(super) fn remove(s: &mut Setup<'_>, ask: &mut dyn Ask) -> Result<i32> {
     Ok(0)
 }
 
-/// The work in the clone that may be nowhere else: branches the root's main does not hold, changed or new files, what is
-/// stashed, and builds under way. What cannot be read counts as work.
-fn unsent(clone: &Path, trees: &Path) -> Vec<String> {
+/// The work in the clone that may be nowhere else: branches and a commit the root's main does not hold, changed, new or
+/// ignored files, what is stashed, and other working copies of it. What cannot be read counts as work.
+fn unsent(clone: &Path) -> Vec<String> {
     let mut found = vec![];
     let ask = |args: &[&str]| {
         let o = Command::new("git")
@@ -791,13 +826,19 @@ fn unsent(clone: &Path, trees: &Path) -> Vec<String> {
         "origin/main",
         "refs/heads/",
     ];
-    let looks: [(&[&str], &str); 3] = [
+    let looks: [(&[&str], &str); 4] = [
         (&branches, "branches"),
         (
-            &["status", "--porcelain", "--untracked-files=all"],
-            "changed or new files",
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignored",
+            ],
+            "changed, new or ignored files",
         ),
         (&["stash", "list"], "stashed changes"),
+        (&["rev-list", "HEAD", "^origin/main"], "commits of its own"),
     ];
     for (args, what) in looks {
         match ask(args) {
@@ -807,9 +848,12 @@ fn unsent(clone: &Path, trees: &Path) -> Vec<String> {
             Some(t) => found.push(format!("{} {what}", t.lines().count())),
         }
     }
-    let open = std::fs::read_dir(trees).map_or(0, |d| d.flatten().count());
-    if open > 0 {
-        found.push(format!("{open} builds under way"));
+    let copies = ask(&["worktree", "list", "--porcelain"]);
+    let copies = copies.map_or(1, |t| {
+        t.lines().filter(|l| l.starts_with("worktree ")).count() - 1
+    });
+    if copies > 0 {
+        found.push(format!("{copies} other working copies of it"));
     }
     found
 }

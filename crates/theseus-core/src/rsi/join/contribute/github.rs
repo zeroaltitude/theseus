@@ -14,6 +14,8 @@ use crate::secrets::Secret;
 pub const API: &str = "https://api.github.com";
 /// Where git finds a repository, when no stand-in is named.
 pub const GIT: &str = "https://github.com";
+/// How a made-up key begins: the only kind a stand-in is ever sent.
+pub const MADE_UP: &str = "ghp_stand_in_";
 /// The one scope the key needs.
 pub const SCOPE: &str = "public_repo";
 
@@ -99,6 +101,11 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn new(key: Secret, endpoint: Option<&str>) -> Result<Self, Failed> {
+        if endpoint.is_some() && !key.expose().starts_with(MADE_UP) {
+            return Err(before(
+                "a stand-in for GitHub is named, and it is sent a made-up key only: this one was sent nowhere".into(),
+            ));
+        }
         let mut http = reqwest::Client::builder()
             .user_agent(format!("theseus/{}", crate::VERSION))
             .timeout(Duration::from_secs(20))
@@ -160,7 +167,8 @@ impl GitHub {
         Err(Failed {
             message: format!("GitHub answered {code}: {why}"),
             status: Some(code),
-            unknown: false,
+            // A gateway's answer says nothing of whether what stands behind it acted.
+            unknown: method != Method::GET && status.is_server_error(),
         })
     }
 

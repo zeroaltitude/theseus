@@ -478,11 +478,28 @@ async fn it_writes_over_nothing_it_did_not_make() {
     );
     assert!(y.text().ends_with("# one more word\n") && !y.text().contains("fork"));
 
+    // A folder that came to a scratch folder's name is not that folder.
+    let mut s = Setup::open(&args, y.named()).unwrap();
+    let theirs = y.dir.path().join("theirs");
+    std::fs::create_dir(&theirs).unwrap();
+    s.made.scratch.push(Scratch {
+        at: theirs.clone(),
+        inode: 1,
+        device: 1,
+    });
+    s.sweep().unwrap();
+    assert!(theirs.exists() && s.made.scratch.is_empty());
+
     let list = y.state().join("self/setup.json");
     std::fs::write(&list, "not a list").unwrap();
     let e = Setup::open(&args, y.named()).err().unwrap();
     assert!(format!("{e:#}").contains("does not read"), "{e:#}");
     assert_eq!(std::fs::read_to_string(&list).unwrap(), "not a list");
+    std::fs::write(&list, "{}").unwrap();
+    assert!(
+        Setup::open(&args, y.named()).is_err(),
+        "a list of something else"
+    );
 }
 
 /// A key is sent to GitHub or to a stand-in on this machine, never to an address somebody typed.
@@ -497,6 +514,49 @@ async fn a_key_goes_to_no_other_address() {
     assert!(
         format!("{e:#}").contains("not a stand-in on this machine"),
         "{e:#}"
+    );
+}
+
+/// A real key is never sent to a stand-in, whoever named it.
+#[tokio::test]
+async fn a_stand_in_is_sent_no_real_key() {
+    let y = Yard::new().await;
+    std::fs::write(y.dir.path().join("key"), "ghp_a_key_that_is_not_made_up").unwrap();
+    let args = y.args();
+    let s = Setup::open(&args, y.named()).unwrap();
+    let mut f = Found::default();
+    let e = s.look_at_github(&mut f, false).await.unwrap_err();
+    assert!(
+        format!("{e:#}").contains("this one was sent nowhere"),
+        "{e:#}"
+    );
+    assert!(y.hub.st().asked.is_empty());
+}
+
+/// Work that a branch list does not show is work all the same.
+#[tokio::test]
+async fn a_commit_of_no_branch_and_an_ignored_file_are_work() {
+    let y = Yard::new().await;
+    let args = y.args();
+    y.parts(&args, &[Part::Fork, Part::Clone, Part::Settings])
+        .await;
+    let clone = y.state().join("self/source");
+    std::fs::write(clone.join(".git/info/exclude"), "notes.txt\n").unwrap();
+    std::fs::write(clone.join("notes.txt"), "mine").unwrap();
+    git(&clone, &["checkout", "-q", "--detach"]);
+    git(&clone, &["commit", "-q", "--allow-empty", "-m", "a try"]);
+    let look = SelfSetupArgs {
+        plan: true,
+        json: true,
+        remove: true,
+        ..y.args()
+    };
+    let (_, p) = y.run(&look, &[]).await;
+    let plan: Plan = serde_json::from_str(&p.told).unwrap();
+    let does = &step(&plan, "unsent").does;
+    assert!(
+        does.contains("ignored files") && does.contains("commits of its own"),
+        "{does}"
     );
 }
 

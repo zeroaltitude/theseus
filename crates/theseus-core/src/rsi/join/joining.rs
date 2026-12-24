@@ -271,7 +271,7 @@ impl Run<'_> {
     /// The install's start, under way in the pipeline's view from here (issue 41: a quiet loop is not
     /// this) until it ends with no restart to come; once its unit is accepted, the state names it and
     /// follows it (`pipeline::installing`).
-    async fn start_install(
+    pub(super) async fn start_install(
         &self,
         merge: &str,
         start: impl FnOnce() -> anyhow::Result<Started> + Send + 'static,

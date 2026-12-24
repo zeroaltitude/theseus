@@ -71,6 +71,38 @@ pub fn template() -> String {
     text_of("", 0, "", "")
 }
 
+/// The ref the root's main is kept in, fetched from the root's own address and from nowhere else.
+const ROOT_REF: &str = "refs/theseus/root-main";
+
+/// The root's main of now, read from `url`: what the checkout calls its `origin` decides nothing of what is public.
+pub fn root_main(p: &Place, url: &str) -> Result<String> {
+    let to = format!("+refs/heads/main:{ROOT_REF}");
+    let from_url = p.git(
+        &p.repo,
+        &["fetch", "-q", "--no-tags", "--refmap=", url, &to],
+    )?;
+    if !from_url.status.success() {
+        bail!("the shared Theseus could not be read at {url}");
+    }
+    p.git_ok(
+        &p.repo,
+        &["rev-parse", "--verify", &format!("{ROOT_REF}^{{commit}}")],
+    )
+}
+
+/// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.
+fn exact(p: &Place, args: &[&str]) -> Result<String> {
+    let o = p.git(&p.repo, args)?;
+    if !o.status.success() {
+        bail!("git {} failed", args.first().unwrap_or(&""));
+    }
+    String::from_utf8(o.stdout).map_err(|_| {
+        anyhow::anyhow!(
+            "it holds a file that is not plain text, which cannot be read before it is sent"
+        )
+    })
+}
+
 /// The commit made for sending `head`, against the root's `main`, by `by`.
 pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Result<Sending> {
     let base = git::merge_base(p, main, head)?;
@@ -160,7 +192,7 @@ pub fn diff(p: &Place, s: &Sending, how: &[&str]) -> Result<String> {
     ];
     a.extend(how);
     a.extend([s.base.as_str(), s.commit.as_str()]);
-    p.git_ok(&p.repo, &a)
+    exact(p, &a)
 }
 
 /// Everything that leaves with `s`, in named parts, for the private check: the title, the text, the paths, and every
@@ -182,8 +214,8 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
     if numstat.lines().any(|l| l.starts_with("-\t-\t")) {
         bail!("it holds a file that is not text, which cannot be read before it is sent");
     }
-    let paths = p.git_ok(
-        &p.repo,
+    let paths = exact(
+        p,
         &[
             "-c",
             "core.quotePath=false",

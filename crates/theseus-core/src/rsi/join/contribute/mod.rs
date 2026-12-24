@@ -20,13 +20,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde_json::{json, Value};
 
 use self::book::{Always, Book, Change, Opened, PullState, Step};
 use self::card::{Ask, Card, Stands};
 use self::github::{Account, GitHub};
 use self::sending::Sending;
+use super::install::Started;
 use super::{blocking, git, keel, lock, lock_dir, publish, refused, Run};
 use crate::config::contribute::Choice;
 use crate::config::self_improve::SelfInstall;
@@ -197,7 +198,28 @@ impl Run<'_> {
                 }
             }
         };
-        let protected = keel::card_lines(&self.protected(remote).await?);
+        // His no is taken first: it needs no key, no network and no look at the change.
+        for step in [&mut c.send, &mut c.here] {
+            if let Step::Asked(q) = step {
+                if self.core.contribute_stands(q)? == Stands::No {
+                    *step = Step::No;
+                }
+            }
+        }
+        if let Step::Handed = c.here {
+            if !self.core.contribute_ran(&mut c)? {
+                self.keep(&c)?;
+                self.pass
+                    .parked
+                    .push((self.b.branch.clone(), self.b.head.clone()));
+                return Ok(false);
+            }
+        }
+        self.keep(&c)?;
+        let protected = match c.send.settled() && c.here.settled() {
+            true => String::new(),
+            false => keel::card_lines(&self.protected(remote).await?),
+        };
         let sent = match c.send.settled() {
             true => Went::On,
             false => self.send(&l, remote, &mut c, &protected).await?,
@@ -322,13 +344,6 @@ impl Run<'_> {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
             return Ok(Went::On);
         }
-        // His no needs no key and no network.
-        if let Step::Asked(q) = &c.send {
-            if self.core.contribute_stands(q)? == Stands::No {
-                c.send = Step::No;
-                return Ok(Went::On);
-            }
-        }
         if !protected.is_empty() {
             self.not_sent(
                 c,
@@ -341,19 +356,14 @@ impl Run<'_> {
             Ok(h) => h,
             Err(why) => return Ok(self.waits(c, PHASE, &why)),
         };
-        // What the checkout calls the root's main is public only if it is the root's.
+        // What is public is the root's main of now, read from the root's own address.
         let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &l.root);
-        let origin = self
-            .place
-            .git_ok(&self.place.repo, &["remote", "get-url", remote]);
-        if origin.ok().as_deref() != Some(url.as_str()) {
-            let why = format!(
-                "the checkout's {remote} is not {}: run `theseus self setup`, or point it at {url}",
-                l.root
-            );
+        let p = sending::as_sent(&self.place);
+        let Ok(main) = blocking(move || sending::root_main(&p, &url)).await else {
+            let why = format!("{} could not be read just now", l.root);
             return Ok(self.waits(c, PHASE, &why));
-        }
-        let s = match self.prepared(remote, &hub.who, c).await? {
+        };
+        let s = match self.prepared(&main, &hub.who, c).await? {
             Ok(s) => s,
             Err(why) => {
                 self.not_sent(c, &why, "Nothing was sent. You may still use it here.");
@@ -388,9 +398,12 @@ impl Run<'_> {
 
     /// What would be public of this change and its whole difference, for its review; none where changes are joined, or
     /// where it could not be made ready (its card then asks, whatever the standing yes).
-    pub(super) async fn public_text(&self, remote: &str) -> Option<(Sending, String)> {
-        Ladder::of(&self.core.cfg)?;
+    pub(super) async fn public_text(&self) -> Option<(Sending, String)> {
         let hub = self.core.contribute_key().await.ok()?;
+        let l = Ladder::of(&self.core.cfg)?;
+        let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &l.root);
+        let p = sending::as_sent(&self.place);
+        let main = blocking(move || sending::root_main(&p, &url)).await.ok()?;
         let c = Change {
             branch: self.b.branch.clone(),
             head: self.b.head.clone(),
@@ -398,7 +411,7 @@ impl Run<'_> {
             title: sending::title_of(&self.b.why, &self.b.item),
             ..Change::default()
         };
-        let s = self.prepared(remote, &hub.who, &c).await.ok()?.ok()?;
+        let s = self.prepared(&main, &hub.who, &c).await.ok()?.ok()?;
         let (p, sc) = (sending::as_sent(&self.place), s.clone());
         let diff = blocking(move || sending::diff(&p, &sc, &[])).await.ok()?;
         Some((s, diff))
@@ -407,16 +420,15 @@ impl Run<'_> {
     /// What would be sent, made and checked; or why it is not to be sent.
     async fn prepared(
         &self,
-        remote: &str,
+        main: &str,
         who: &Account,
         c: &Change,
     ) -> Result<Result<Sending, String>> {
         let p = sending::as_sent(&self.place);
-        let (r, c) = (remote.to_string(), c.clone());
+        let (main, c) = (main.to_string(), c.clone());
         let by = (who.login.clone(), who.no_reply());
         let core = self.core.clone();
         blocking(move || {
-            let main = git::main_of(&p, &r)?;
             let by = (by.0.as_str(), by.1.as_str());
             let s = match sending::make(&p, &main, &c.head, &c.title, by) {
                 Ok(s) => s,
@@ -476,8 +488,10 @@ impl Run<'_> {
         let shown = match whole {
             true => format!("The change, whole:\n\n```diff\n{diff}\n```"),
             false => format!(
-                "The change is long. Read it whole with:\n\ngit -C {} show {}",
+                "The change is long. Read it whole with:\n\ngit --no-replace-objects -C {} diff --no-ext-diff \
+                 --no-textconv {} {}",
                 self.place.repo.display(),
+                s.base,
                 s.commit
             ),
         };
@@ -669,11 +683,54 @@ impl Run<'_> {
                 false => Went::Waits,
             });
         };
-        // Until here a stop leaves it agreed, and it is built again. From here the build is handed on: the new daemon,
-        // the helper's card or the one step the owner was told finishes it, and what then runs says so.
-        self.installs(commit, true).await?;
-        c.here = Step::Done;
-        Ok(Went::On)
+        self.hand_on(c, commit).await
+    }
+
+    /// Give the build to what installs it: the administrator's helper, else the join's own unit. What then runs says
+    /// whether it took (`Core::contribute_ran`); a build nothing took is made again.
+    async fn hand_on(&mut self, c: &mut Change, commit: String) -> Result<Went> {
+        if !self.phase("install") {
+            return Ok(Went::Waits);
+        }
+        // Written before it is handed on, so a stop in between is found as a build nothing took.
+        c.here = Step::Handed;
+        self.keep(c)?;
+        if self.core.root_install_applies().await {
+            let (core, place) = (self.core.clone(), self.place.clone());
+            if core
+                .root_install_after_join(&place, &commit, &c.branch, &c.title)
+                .await
+            {
+                return Ok(Went::Waits);
+            }
+        }
+        let (p, i, m) = (
+            self.place.clone(),
+            self.seams.installer.clone(),
+            commit.clone(),
+        );
+        let started = self.start_install(&commit, move || i.start(&p, &m)).await;
+        match started {
+            Ok(Started::Unit(unit)) => {
+                tracing::info!(%unit, "self-contribute: the install is handed to its unit");
+                Ok(Went::Waits)
+            }
+            // The owner is told the one step that installs it: it is his now, and the next build has it too.
+            Ok(Started::NotInstalled(n)) => {
+                self.core
+                    .self_install_not_installed(&c.branch, &c.item, &commit, &n)?;
+                c.here = Step::Done;
+                Ok(Went::On)
+            }
+            Err(e) => {
+                self.stop(
+                    "install",
+                    &format!("the install did not start: {e:#}"),
+                    Value::Null,
+                );
+                Ok(Went::Waits)
+            }
+        }
     }
 
     async fn use_card(&self, c: &Change, protected: &str) -> Card {
@@ -902,6 +959,17 @@ impl Core {
         let mut sessions = std::collections::BTreeSet::new();
         for e in &t.evidence {
             k.words.extend(e.note.clone());
+            // Most evidence is a row of the ledger, which names the conversation it is of.
+            if let Some(at) =
+                (e.identity.strip_prefix("ledger:")).and_then(|p| p.parse::<u64>().ok())
+            {
+                let row = self
+                    .store
+                    .ledger_after::<crate::ledger::LedgerRow>(at.saturating_sub(1), 1)?;
+                let row = (row.into_iter().find(|(p, _)| *p == at))
+                    .with_context(|| format!("the row {at} it was made from is not there"))?;
+                sessions.extend(row.1.session_id);
+            }
             if let Some(n) = e.node.as_deref() {
                 sessions.extend(self.store.get_node(n)?.map(|(_, n)| n.session_id));
             }
@@ -918,25 +986,59 @@ impl Core {
                 continue;
             }
             for (_, n) in self.store.session_nodes_once(&s)? {
-                k.words.extend(said_in(&n.body));
+                k.words.extend(self.said_in(&n.body)?);
             }
         }
         Ok(k)
     }
 
-    /// The changes in what this Theseus runs or is about to, without `but`: a build whose install the owner declined at
-    /// the helper's card is in it no more.
-    fn contribute_line(&self, but: Option<&str>) -> Result<Vec<Change>> {
-        let helper = super::rows_of(&self.store, &["self.root_install"])?.unwrap_or_default();
-        let declined = |c: &Change| {
-            c.used.is_none()
-                && (helper.iter()).any(|r| {
-                    r.data["step"] == "declined" && r.data["merge"].as_str() == c.built.as_deref()
-                })
+    /// Whether the build `c` was handed on with has come to its end, and to which: it runs, the owner declined it at the
+    /// helper's card, or nothing took it. False while it is still under way.
+    fn contribute_ran(&self, c: &mut Change) -> Result<bool> {
+        let built = c.built.clone().unwrap_or_default();
+        let kinds = [
+            "self.root_install",
+            "self.install.not_installed",
+            "self.install.mismatch",
+        ];
+        let rows = super::rows_of(&self.store, &kinds)?;
+        let Some(rows) = rows else {
+            return Ok(false);
         };
+        let of = |kind: &str| {
+            let mine =
+                |r: &&crate::ledger::LedgerRow| r.kind == kind && r.data["merge"] == built.as_str();
+            rows.iter().rev().find(mine)
+        };
+        let helper = of("self.root_install").and_then(|r| r.data["step"].as_str());
+        if self.runs_commit().as_deref() == Some(built.as_str()) {
+            c.here = Step::Done;
+        } else if self.install_blocked().is_some() || matches!(helper, Some("asked" | "approved")) {
+            return Ok(false);
+        } else if matches!(helper, Some("declined" | "expired")) {
+            c.here = Step::No;
+        } else if of("self.install.not_installed").is_some() {
+            c.here = Step::Done;
+        } else if of("self.install.mismatch").is_some() || helper.is_some() || c.tries >= 2 {
+            c.here = Step::Stopped("it was built, and its install did not take".into());
+            self.contribute_tell(
+                crate::owner_note::Kind::Action,
+                &format!("Not used here: {}", c.title),
+                "it was built, and its install did not take",
+                "Your Theseus is as it was. `theseus self log` has what the install said.",
+            );
+        } else {
+            c.tries += 1;
+            c.here = Step::Agreed;
+        }
+        Ok(true)
+    }
+
+    /// The changes in what this Theseus runs or is about to, without `but`.
+    fn contribute_line(&self, but: Option<&str>) -> Result<Vec<Change>> {
         let all = Book::read(&self.store)?.changes.into_iter();
         Ok(all
-            .filter(|c| c.in_line() && !declined(c) && Some(c.head.as_str()) != but)
+            .filter(|c| c.in_line() && Some(c.head.as_str()) != but)
             .collect())
     }
 
@@ -1069,10 +1171,15 @@ impl Core {
         // Never beside a pass, which may be building the line this changes.
         let _one = self.rsi.pipeline.joins.lock().await;
         let book = Book::read(&self.store)?;
+        // By the build that brought it in, which is its own; a commit that ran may hold several.
         let is = |c: &Option<String>| c.as_deref().is_some_and(|u| u.starts_with(want));
-        let named: Vec<&Change> = (book.changes.iter())
-            .filter(|c| is(&c.used) || is(&c.built))
-            .collect();
+        let by = |of: fn(&Change) -> &Option<String>| -> Vec<&Change> {
+            book.changes.iter().filter(|c| is(of(c))).collect()
+        };
+        let mut named = by(|c| &c.built);
+        if named.is_empty() {
+            named = by(|c| &c.used);
+        }
         let c = match named.as_slice() {
             [c] => (*c).clone(),
             [] => {
@@ -1114,6 +1221,12 @@ impl Core {
         )
         .await?
         .map_err(anyhow::Error::msg)?;
+        // His word stands from here, whatever the build then says: two that are in each other's way go one after the other.
+        Book::update(&self.store, |b| {
+            if let Some(o) = b.of(&c.head) {
+                o.out = true;
+            }
+        })?;
         let done = self.without(&place, &c).await;
         let said = match &done {
             Ok(l) => format!("built {} without {}", l.commit, c.branch),
@@ -1122,15 +1235,16 @@ impl Core {
         if let Err(e) = held.release(&said) {
             tracing::warn!(error = %format!("{e:#}"), "self-contribute: the join lock was not released");
         }
-        let line = done?;
+        let line = done.with_context(|| {
+            format!(
+                "\"{}\" is out of every build from now on, and what runs is as it was, because no build without it could be \
+                 made yet",
+                c.title
+            )
+        })?;
         let revert = line.commit.clone();
         let result = answer(true, revert.clone());
         self.contribute_held(&line)?;
-        Book::update(&self.store, |b| {
-            if let Some(o) = b.of(&c.head) {
-                o.out = true;
-            }
-        })?;
         self.rec(None).record(&SelfContributed {
             item: c.item.clone(),
             branch: c.branch.clone(),
@@ -1203,16 +1317,36 @@ impl Core {
     }
 }
 
-/// What a node of a conversation says, whoever said it.
-fn said_in(body: &crate::node::Body) -> Vec<String> {
-    use crate::node::Body;
-    match body {
-        Body::UserMessage { text, .. } => vec![text.clone()],
-        Body::AssistantMessage { blocks, .. } => (blocks.iter())
-            .filter_map(|b| b["text"].as_str().map(str::to_string))
-            .collect(),
-        Body::ToolResult { content, .. } => vec![content.clone()],
-        _ => vec![],
+impl Core {
+    /// What a node of a conversation says, whoever said it, with what it relays of another.
+    fn said_in(&self, body: &crate::node::Body) -> Result<Vec<String>> {
+        use crate::node::Body;
+        use crate::quotes::Part;
+        Ok(match body {
+            Body::UserMessage { text, parts, .. } => {
+                let mut all = vec![text.clone()];
+                for p in parts {
+                    match p {
+                        Part::Code(t) => all.push(t.clone()),
+                        Part::Quote(q) => {
+                            // One level: what a relayed message itself relays is that conversation's.
+                            let of = self.store.get_node(&q.node)?.map(|(_, n)| n.body);
+                            if let Some(Body::UserMessage { text, .. }) = &of {
+                                all.push(text.clone());
+                            } else if let Some(b) = &of {
+                                all.extend(self.said_in(b)?);
+                            }
+                        }
+                    }
+                }
+                all
+            }
+            Body::AssistantMessage { blocks, .. } => (blocks.iter())
+                .filter_map(|b| b["text"].as_str().map(str::to_string))
+                .collect(),
+            Body::ToolResult { content, .. } => vec![content.clone()],
+            _ => vec![],
+        })
     }
 }
 

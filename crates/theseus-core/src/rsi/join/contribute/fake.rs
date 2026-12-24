@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
+/// Made up, and begins as a made-up one must (`github::MADE_UP`).
 pub const KEY: &str = "ghp_stand_in_key_0123456789abcdef";
 
 pub struct State {

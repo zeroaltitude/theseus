@@ -103,8 +103,17 @@ impl ContributeConfig {
                  1Password, or in a file only you can read (file:PATH)"
             );
         }
-        let same =
-            |name: &String| name == key || (reference.is_some() && secrets.get(name) == reference);
+        // One secret by two names: the same reference, or the same file however it is written.
+        let file = |r: &str| {
+            let at = super::expand(r.strip_prefix("file:")?);
+            Some(std::fs::canonicalize(&at).unwrap_or(at))
+        };
+        let same = |name: &String| {
+            let (Some(a), Some(b)) = (reference, secrets.get(name)) else {
+                return name == key;
+            };
+            name == key || a == b || file(a).is_some_and(|a| Some(a) == file(b))
+        };
         let handed = broker.secrets.keys().any(same)
             || (broker.programs.values()).any(|p| p.env.values().any(same));
         if handed {
@@ -141,13 +150,11 @@ impl ContributeConfig {
         self.key.as_deref().unwrap_or(KEY)
     }
 
-    /// A section that says something and names neither a fork nor `only_report` does not load. A bare header says
-    /// nothing, as one whose last line was taken out, and is no section.
+    /// A section that is there: one that names neither a fork nor `only_report` does not load, a bare header included, so
+    /// that only an install with no section at all is the root's own without saying so.
     pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let said = toml::Table::deserialize(d)?;
-        let nothing = said.is_empty();
-        let c: Self = said.try_into().map_err(serde::de::Error::custom)?;
-        match nothing || c.fork.is_some() || c.only_report {
+        let c = Self::deserialize(d)?;
+        match c.fork.is_some() || c.only_report {
             true => Ok(c),
             false => Err(serde::de::Error::custom(
                 "[contribute] names no fork, so where a fix goes is not known: run `theseus self setup`, or take the \
@@ -245,7 +252,10 @@ mod tests {
             e("[contribute]\npropose = \"ask\"\n").contains("names no fork"),
             "a default said is said"
         );
-        assert!(parse("[contribute]\n").unwrap().0.contribute.is_default());
+        assert!(
+            e("[contribute]\n").contains("names no fork"),
+            "a bare header too"
+        );
         assert!(e(&format!("{f}keep = \"no\"\n")).contains("leaves nothing to propose"));
         assert!(e(&format!("{f}endpoint = \"https://api.github.com\"\n")).contains("stand-in"));
         assert!(e(&format!("{f}git_base = \"https://github.com\"\n")).contains("stand-in"));
@@ -260,6 +270,13 @@ mod tests {
         let refused = Config::parse(&format!("{f}{grant}")).unwrap_err();
         assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::parse(grant).is_ok());
+        let by_file = grant.replacen("op://a/b/c", "file:/tmp/./k", 1).replacen(
+            "op://a/b/c",
+            "file:/tmp/k",
+            1,
+        );
+        let refused = Config::parse(&format!("{f}{by_file}")).unwrap_err();
+        assert!(format!("{refused:#}").contains("hands out the GitHub key"));
         assert!(Config::from_toml("[contribute]\npropose = \"always\"\n").is_err());
         assert!(parse(&format!("{f}keep = \"no\"\npropose = \"no\"\n")).is_ok());
         for k in ["root", "fork", "keep", "propose", "only_report"] {
