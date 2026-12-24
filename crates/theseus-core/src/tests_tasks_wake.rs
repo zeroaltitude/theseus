@@ -399,7 +399,8 @@ const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // Measured on the M1 Max: the DM's and the terminal's are now the same request.
 // And 11674 until the menu named task_message and task_panel (issue 148): 8 more. Measured on the M1 Max.
 // And 11682 until `project_attach` became a proposal that writes nothing, in other words (issue 157): 6 fewer.
-const DM_PERSON_TOKENS: u64 = 11676;
+// And 11676 until the menu said what the task tools are for (issue 167): 14 more.
+const DM_PERSON_TOKENS: u64 = 11690;
 const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -420,7 +421,8 @@ const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // `tools_find`, `tools_describe`, and the reminders this rig loads. Measured on the M1 Max.
 // And 11674 until the menu named task_message and task_panel (issue 148), as in the DM.
 // And 11682 until `project_attach` became a proposal (issue 157), as in the DM.
-const CLI_PERSON_TOKENS: u64 = 11676;
+// And 11676 until the menu said what the task tools are for (issue 167), as in the DM.
+const CLI_PERSON_TOKENS: u64 = 11690;
 
 /// The shipped default. Until issue 137 a person's turn in a private place carried the tasks family without
 /// asking for one (theseus-6su0y), which the rigs above turned off; since, `always_admitted_private` is empty, so

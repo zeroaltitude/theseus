@@ -42,7 +42,10 @@ fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
             let id = told_id(&first);
             let close = |outcome: &str, note: &str| {
                 let one = json!({"identity": "seen", "note": note});
-                let shown = json!([one, one]);
+                let shown = match outcome {
+                    "done" => json!([one, one]),
+                    _ => json!([one]),
+                };
                 let close = json!({"id": id, "version": 1, "outcome": outcome, "evidence": shown});
                 Scripted::tools("", &[("t_close", "task_close", close)])
             };
@@ -643,7 +646,6 @@ async fn a_larger_budget_is_his_to_name() {
         json!({"do": "edit", "id": id, "patch": {"due": "none"}}),
     )
     .await;
-    his(&r, json!({"do": "start", "ids": [id]})).await;
     until(&r, "it asks", || {
         stands(&r, &id).line == "Theseus is back: is it done?"
     })

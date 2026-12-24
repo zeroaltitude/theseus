@@ -307,7 +307,7 @@ impl Tool for TaskCreate {
          piece really is the whole work.\n\n\
          Every task is a record in the task graph, which you see each turn. Without `brief`, \
          the call writes a task down (`title`, `owner`, `due`, `acceptance`, `parent`, `deps`; no \
-         arrangement): what the person has to do, or wants done apart. Never only say you noted it. \
+         arrangement): what the person has to do, or wants done apart. Never just say \"noted\". \
          Edit with task_update, task_split, and task_close.\n\n\
          To check a task's work independently, start a check: `check_of` names a task this \
          conversation started that has reported. The check reads its brief, that task's \
@@ -394,7 +394,7 @@ impl Tool for TaskCreate {
                 "objective": {"type": "string", "description": "What the task is for, when no `objective` piece says it."},
                 "acceptance": {"type": "array", "items": {"type": "string"}, "description": "How to know it is done, one line each, beside any `acceptance` pieces."},
                 "parent": {"type": "string", "description": "What it goes under (tsk_…), or `inbox`."},
-                "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, who does it: the operator (\"buy milk\"), or a run of Theseus's own, on `due` if given, not you. Unclear: `parent` \"inbox\" alone, they are asked. Your own step: neither."},
+                "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, who does it: the operator (\"buy milk\"), or a run of Theseus's own, on `due` if given. Unclear: `parent` \"inbox\" alone. Your own step: neither."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
