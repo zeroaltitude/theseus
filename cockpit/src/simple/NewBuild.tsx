@@ -5,7 +5,10 @@ import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Health } from '@protocol'
 import { useRpc } from '@/lib/rpc'
-import { buildKey, hearBuild, STALE_TITLE, staleStep, wouldLose } from '@/lib/stale'
+import { reading, useComposing } from '@/lib/composing'
+import { useDrafts } from '@/lib/drafts'
+import { buildKey, hearBuild, holdsUnsent, STALE_TITLE, staleStep, wouldLose } from '@/lib/stale'
+import { useOpsUi } from '@/ops/ui'
 
 const TRIED = 'theseus.loaded.for'
 const load = (build: string) => { sessionStorage.setItem(TRIED, build); window.location.reload() }
@@ -22,8 +25,10 @@ export function NewBuild() {
     const on = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchmove'] as const
     for (const e of on) window.addEventListener(e, touched, { capture: true, passive: true })
     const step = () => {
-      const s = staleStep({ stale, loses: wouldLose(document), stillMs: Date.now() - last, build, tried: sessionStorage.getItem(TRIED) })
-      setSay(s === 'say')
+      const loses = wouldLose(document) || !!useOpsUi.getState().toast || holdsUnsent({ book: useComposing.getState().book, reads: reading.files, drafts: useDrafts.getState().drafts.length, picked: useOpsUi.getState().turnProfile })
+      const s = staleStep({ stale, loses, stillMs: Date.now() - last, build, tried: sessionStorage.getItem(TRIED) })
+      // While he uses the page it says so too, and loads once he rests.
+      setSay(s === 'say' || s === 'wait')
       if (s === 'load') load(build)
     }
     const t = setInterval(step, 500)

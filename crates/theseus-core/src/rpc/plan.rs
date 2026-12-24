@@ -408,6 +408,15 @@ impl Core {
         let by: std::collections::HashMap<&str, &TaskRecord> =
             tasks.iter().map(|t| (t.id.as_str(), t)).collect();
         let get = |id: &str| by.get(id).copied();
+        // Asked only where something has ended.
+        let shelves = std::cell::OnceCell::new();
+        let shelf = |t: &TaskRecord| match t.state.is_closed() {
+            true => (shelves
+                .get_or_init(|| self.record_shelves(&tasks, &[]))
+                .get(&t.id))
+            .copied(),
+            false => None,
+        };
         for c in &mut changes {
             let ids = c.lines.iter().flat_map(|l| &l.ids);
             // A project is where it is.
@@ -415,7 +424,7 @@ impl Core {
                 .filter_map(|id| get(id))
                 .filter(|t| !crate::project::is_project(t))
             {
-                let place = theseus_protocol::plan::PlanPlace::of(&get, t);
+                let place = theseus_protocol::plan::PlanPlace::of(&get, t, shelf(t));
                 if !c.places.contains(&place) {
                     c.places.push(place);
                 }

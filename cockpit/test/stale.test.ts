@@ -2,7 +2,7 @@
 // with its old code (issue 133's speed never showed in it), and the heartbeat bar offers a reload.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildKey, pageBuild, STILL_MS, staleStep } from '../src/lib/stale.ts'
+import { buildKey, holdsUnsent, pageBuild, STILL_MS, staleStep } from '../src/lib/stale.ts'
 
 const b258 = { version: '1.0.6', commit: '28821cbe96f660133b6ed3e0d8de109c71ed96ce' }
 const b260 = { version: '1.0.6', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' }
@@ -37,4 +37,17 @@ test('an older page loads itself once, when nothing would be lost and nobody tou
   assert.equal(staleStep({ ...at, tried: 'b1' }), 'load')
   assert.equal(staleStep({ ...at, stale: false }), 'none')
   assert.equal(staleStep({ ...at, build: null }), 'none')
+})
+
+test('what only the page’s memory holds is not thrown away: for any conversation, with its box drawn or not', () => {
+  const none = { book: {}, reads: 0, drafts: 0, picked: {} }
+  const one = (over: object) => ({ ...none, book: { ses_other: { text: '', files: [], cs: { kind: 'idle' }, ...over } } }) as never
+  assert.equal(holdsUnsent(none), false)
+  assert.equal(holdsUnsent(one({ cs: { kind: 'running' } })), false, 'a turn that runs is the daemon’s')
+  assert.equal(holdsUnsent(one({ text: 'half a tho' })), true)
+  assert.equal(holdsUnsent(one({ files: [{}] })), true, 'a file with no words')
+  assert.equal(holdsUnsent(one({ cs: { kind: 'queued', text: 'and the buoys' } })), true, 'a message held for the turn’s end')
+  assert.equal(holdsUnsent({ ...none, drafts: 1 }), true, 'a send that failed, or is on its way')
+  assert.equal(holdsUnsent({ ...none, reads: 1 }), true)
+  assert.equal(holdsUnsent({ ...none, picked: { ses_other: 'opus' } }), true)
 })

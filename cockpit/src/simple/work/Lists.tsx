@@ -2,7 +2,7 @@
 // what waits for the owner, what works, and what a search found (the Inbox is `Inbox.tsx`). And the last column of a very wide screen.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, CircleCheck, Search, Undo2 } from 'lucide-react'
-import type { PlanChange, ProjectInfo } from '@protocol'
+import type { PlanChange, PlanPlace, ProjectInfo } from '@protocol'
 import { clock, cn, monthDay, span } from '@/lib/format'
 import { lead, named, standing } from '@/lib/panel'
 import { Link } from 'react-router'
@@ -144,9 +144,13 @@ export function Waiting({ list, projects, now, sel, onPick, onBack }: Common & {
   )
 }
 
+/** The task of a change that lies in the place `p`, for a press on it: the first, where there are several. */
+const inPlace = (c: PlanChange, p: PlanPlace, book: Book): string | undefined =>
+  p.drawer && c.lines.flatMap((l) => l.ids).find((id) => { const at = book.byRecord.get(id)?.place; return at?.id === p.id && at.drawer === p.drawer })
+
 /** What Theseus changed with nobody there to tell: a line for each turn, with its Undo. It is not a queue: what he leaves
  *  as it is stays, and one press puts the lines away. */
-export function Changes({ list, talks, now, onPick, onBack }: { list: readonly PlanChange[]; talks: ReadonlyMap<string, string>; now: number; onPick: (id: string) => void; onBack: () => void }) {
+export function Changes({ list, book, talks, now, onPick, onBack }: { list: readonly PlanChange[]; book: Book; talks: ReadonlyMap<string, string>; now: number; onPick: (id: string) => void; onBack: () => void }) {
   const { act, busy } = usePlan()
   const { label, Icon } = VIEWS.changed
   return (
@@ -160,7 +164,7 @@ export function Changes({ list, talks, now, onPick, onBack }: { list: readonly P
             <button type="button" className="simple-row wk-line" data-id={c.lines[0]?.ids[0]} onClick={() => c.lines[0]?.ids[0] && onPick(c.lines[0].ids[0])}>
               <span className="min-w-0 flex-1">
                 <span className="block text-ink">{changeSaid(c)}</span>
-                <span className="simple-row-sub wk-line-f">{(c.places ?? []).slice(0, 3).map((p) => <At key={p.words} place={p} />)}<span>by {c.by}{c.session && talks.has(c.session) && <> in {talks.get(c.session)}</>}</span><time dateTime={new Date(c.at_ms).toISOString()}>{ago(c.at_ms, now)}</time></span>
+                <span className="simple-row-sub wk-line-f">{(c.places ?? []).slice(0, 3).map((p) => <At key={`${p.words} ${p.drawer ?? ''}`} place={p} of={inPlace(c, p, book)} />)}<span>by {c.by}{c.session && talks.has(c.session) && <> in {talks.get(c.session)}</>}</span><time dateTime={new Date(c.at_ms).toISOString()}>{ago(c.at_ms, now)}</time></span>
               </span>
             </button>
             <span className="pl-row" data-small=""><button type="button" className="pl-btn" disabled={busy} onClick={() => void act(undoCall(c))}><Undo2 size={13} aria-hidden /> Undo</button></span>

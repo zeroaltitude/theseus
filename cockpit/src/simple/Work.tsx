@@ -150,10 +150,10 @@ export default function SimpleWork() {
   const goTo = (p: PlanPlace, of?: string) => {
     const over = book.byRecord.get(p.id)
     // One that has ended is shown where it lies: in the project's finished ones, or in the Inbox's drawer.
-    if (p.drawer && of) {
+    if (p.drawer) {
       const in_ = over?.kind === 'project' ? over.id : over?.project ?? null
       reveal('main', 'item'); endSearch(); setQ('')
-      return go({ p: in_, view: in_ ? null : 'inbox', drawer: in_ ? null : p.drawer, week: null, sel: of, beside: null, new: null })
+      return go({ p: in_, view: in_ ? null : 'inbox', drawer: in_ ? null : p.drawer, week: null, sel: of ?? null, beside: null, new: null })
     }
     if (over?.kind === 'project') return onProject(p.id)
     reveal('main', 'item'); endSearch(); setQ('')
@@ -227,7 +227,7 @@ export default function SimpleWork() {
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
             : view === 'inbox' ? <Inbox key={params.get('drawer') ?? ''} drawer={params.get('drawer')} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
-            : view === 'changed' ? <Changes list={changed} talks={talksBy} now={now} onPick={open} onBack={back} />
+            : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />
             : view ? <Waiting list={waiting} {...common} />
             : show ? <Outline key={show.project.id} show={show} book={book} projects={projects} records={records} c={c} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}

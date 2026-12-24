@@ -6,6 +6,7 @@
 //
 // Pure, so `node --test` runs it (test/stale.test.ts).
 import type { Build } from '@protocol'
+import type { Composing } from './composing.ts'
 
 /** A build as one word, or null when health named none (a daemon before builds were named). */
 export function buildKey(b: Build | null | undefined): string | null {
@@ -31,13 +32,20 @@ export function hearBuild(now: Build | null | undefined): boolean {
   return seen.stale
 }
 
-/** What a page that loads itself anew would take from him: words typed and not sent, a choice or a sheet that is open, an Undo
- *  that stands on the page alone. */
+/** What a page that loads itself anew would take from him and that is on the page: words typed, a choice or a sheet that is
+ *  open, an Undo. */
 const OPEN = '[role="dialog"], dialog[open], [role="menu"], [role="listbox"], .pl-sheet, .wk-tick:checked, .pl-said button, .wk-said button'
 const TYPED = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="url"], input[type="password"]'
 export function wouldLose(root: Pick<ParentNode, 'querySelector' | 'querySelectorAll'>): boolean {
   if (root.querySelector(OPEN)) return true
   return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].some((e) => e.value.trim() !== '')
+}
+/** The same of what only the page's memory holds, whichever conversation it is for and whether its box is drawn or not:
+ *  words and files not sent, a message held for a turn's end, a file being read, a message that has not arrived or was
+ *  refused, a model picked for the next message. */
+export function holdsUnsent(m: { book: Readonly<Record<string, Composing>>; reads: number; drafts: number; picked: Readonly<Record<string, unknown>> }): boolean {
+  const kept = (c: Composing) => !!c.text.trim() || c.files.length > 0 || (c.cs.kind !== 'idle' && c.cs.kind !== 'running')
+  return m.reads > 0 || m.drafts > 0 || Object.keys(m.picked).length > 0 || Object.values(m.book).some(kept)
 }
 /** How long nobody must have touched the page before it does. */
 export const STILL_MS = 3000

@@ -202,3 +202,20 @@ test('a task that has ended says when, and where it came from, and a press there
   await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
   assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
 }))
+
+test('from what changed while he was away, a press on where a finished task came from opens its drawer, on it (issue 169)', { skip }, async () => {
+  const w = made(Date.now())
+  const done = w.records.find((r) => r.id === 'tsk_compass')!
+  done.state = 'done'
+  w.shelves!.tsk_compass = 'done'
+  w.changes = [{ id: 'und_1', by: 'Theseus', lines: [{ what: 'done', titles: [done.title], ids: [done.id] }], acts: 1, at_ms: Date.now() - 60_000, told: false }] as never
+  const own = await standIn(DIST, answersOf(w))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/work?view=changed`, '[data-change] .wk-at')
+    assert.equal(await text('[data-change] .wk-at'), 'from the Inbox')
+    await b.eval(`document.querySelector('[data-change] .wk-at').click()`)
+    await b.until(`document.querySelector('.wk-drawer[aria-expanded="true"]')?.textContent.startsWith('Done')`)
+    assert.equal(await b.eval(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current')`), 'true')
+  } finally { await own.close() }
+})

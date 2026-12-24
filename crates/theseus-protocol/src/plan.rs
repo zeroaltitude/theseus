@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::projects::{MilestoneSpec, ProjectEnd};
 use crate::tasks::TaskRecord;
+use crate::work::shelf::Shelf;
 
 /// The parent of a task that is in the owner's Inbox: no record has this id, so a reader that does not know it takes
 /// the task to be in no project, which it is.
@@ -292,27 +293,29 @@ pub struct PlanChange {
 pub struct PlanPlace {
     pub id: String,
     pub words: String,
-    /// Of a task that has ended: the drawer it lies in. It stands in no list of that place any more, and is said to come
-    /// from it.
+    /// Of a task that has ended: the drawer it lies in, as the daemon lists it. It stands in no list of that place any more,
+    /// and is said to come from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub drawer: Option<crate::work::shelf::Shelf>,
+    pub drawer: Option<Shelf>,
 }
 
+/// The drawers of what has ended.
+const ENDED: [Shelf; 4] = [Shelf::Done, Shelf::Failed, Shelf::Dismissed, Shelf::Dropped];
+
 impl PlanPlace {
-    /// Where `t` is, or was when it ended: the one thing every surface says it by.
-    pub fn of<'a>(get: &dyn Fn(&str) -> Option<&'a TaskRecord>, t: &TaskRecord) -> Self {
-        use crate::work::shelf::Shelf;
+    /// Where `t`, which is listed on `shelf`, is, or was when it ended: the one thing every surface says it by. One that
+    /// failed and asks for him still stands where it is.
+    pub fn of<'a>(
+        get: &dyn Fn(&str) -> Option<&'a TaskRecord>,
+        t: &TaskRecord,
+        shelf: Option<Shelf>,
+    ) -> Self {
         let parent = t.parent.as_deref();
         Self {
             id: (parent.filter(|p| get(p).is_some())).map_or(INBOX.into(), Into::into),
             words: place(get, parent),
-            drawer: match t.state {
-                TaskState::Done => Some(Shelf::Done),
-                TaskState::Failed => Some(Shelf::Failed),
-                TaskState::Abandoned => Some(Shelf::Dropped),
-                _ => None,
-            },
+            drawer: shelf.filter(|s| ENDED.contains(s) && t.state.is_closed()),
         }
     }
 
@@ -641,38 +644,34 @@ mod tests {
         ] {
             assert_eq!(place(&get, parent), words, "{parent:?}");
         }
-        // What has ended is in no list of its place any more: it comes from there, and lies in a drawer.
-        use crate::work::shelf::Shelf;
-        for (parent, state, said, drawer) in [
-            (Some(INBOX), TaskState::Accepted, "Inbox", None),
-            (
-                Some(INBOX),
-                TaskState::Done,
-                "from the Inbox",
-                Some(Shelf::Done),
-            ),
-            (
-                None,
-                TaskState::Abandoned,
-                "from the Inbox",
-                Some(Shelf::Dropped),
-            ),
+        // What has ended is in no list of its place any more: it comes from there, and lies in a drawer. A failure that asks
+        // for him stands where it is, and what is an agent's lies in no drawer of what ended.
+        use crate::tasks::TaskState::{Abandoned, Accepted, Done, Failed};
+        for (parent, state, shelf, said, drawer) in [
+            (Some(INBOX), Accepted, Shelf::Open, "Inbox", false),
+            (Some(INBOX), Done, Shelf::Done, "from the Inbox", true),
+            (None, Abandoned, Shelf::Dropped, "from the Inbox", true),
             (
                 Some("Bell"),
-                TaskState::Done,
+                Done,
+                Shelf::Done,
                 "from the Inbox \u{203a} Bell",
-                Some(Shelf::Done),
+                true,
             ),
             (
                 Some("Chart"),
-                TaskState::Failed,
+                Failed,
+                Shelf::Dismissed,
                 "from Harbour \u{203a} Chart",
-                Some(Shelf::Failed),
+                true,
             ),
+            (Some(INBOX), Failed, Shelf::NeedsYou, "Inbox", false),
+            (None, Done, Shelf::Agents, "Inbox", false),
         ] {
             let mut t = t("Rope", parent, TaskKind::Item);
             t.state = state;
-            let p = PlanPlace::of(&get, &t);
+            let p = PlanPlace::of(&get, &t, Some(shelf));
+            let drawer = drawer.then_some(shelf);
             assert_eq!((p.said().as_str(), p.drawer), (said, drawer), "{parent:?}");
         }
     }

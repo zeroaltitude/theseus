@@ -13,7 +13,7 @@ export const INBOX = 'tsk_inbox'
 
 /** **Where a task is**: its project and the milestone or the task right over it, else the Inbox, in the words every surface
  *  uses (`theseus_protocol::plan::place`, held to the same cases); and what a press on them opens. */
-export function placeOf(parent: string | null | undefined, by: ReadonlyMap<string, TaskRecord>, state?: string): PlanPlace {
+export function placeOf(parent: string | null | undefined, by: ReadonlyMap<string, TaskRecord>, r?: { state: string }, shelf?: Shelf): PlanPlace {
   const over = parent ? by.get(parent) : undefined
   let top = over
   for (let i = 0; top && top.kind !== 'project' && i < 64; i++) top = top.parent ? by.get(top.parent) : undefined
@@ -21,10 +21,11 @@ export function placeOf(parent: string | null | undefined, by: ReadonlyMap<strin
   const name = top?.title.trim() === 'Inbox' ? 'Inbox (a project)' : top?.title
   const names = [name ?? 'Inbox', ...(over && over !== top ? [over.title] : [])]
   // What has ended is in no list of its place any more: it lies in a drawer (`PlanPlace::of`).
-  const drawer = state && DRAWER_OF[state]
+  const drawer = r && isEnded(r) && shelf && LIES_IN.has(shelf) ? shelf : undefined
   return { id: over?.id ?? INBOX, words: names.join(' › '), ...(drawer ? { drawer } : {}) }
 }
-const DRAWER_OF: Readonly<Record<string, Shelf>> = { done: 'done', failed: 'failed', abandoned: 'dropped' }
+/** The drawers of what has ended. */
+const LIES_IN: ReadonlySet<Shelf> = new Set<Shelf>(['done', 'failed', 'dismissed', 'dropped'])
 /** As a line says it: `in Harbour survey › Drawings`, `Inbox`; of what has ended, `from Harbour survey`, `from the Inbox`. */
 export const placeWords = (p: Pick<PlanPlace, 'words' | 'drawer'>): string => {
   const inbox = /^Inbox( ›|$)/.test(p.words)
