@@ -276,6 +276,7 @@ const READERS: &[&str] = &[
     "rpc/info.rs 1 nodes shown through `quoted::shown`",
     "rpc/inspect.rs 1 nodes shown through `quoted::shown`",
     "rpc/publish.rs 1 the node shown through `quoted::shown`",
+    "rsi/join/contribute/mod.rs 1 what a change's evidence said, looked for in what would be sent; its parts are read beside it",
     "rsi/mine/read.rs 1 command results mined, no store: the fixed line for parts (`words_or_line`)",
     "rsi/mint/source.rs 1 command results read, rendered when they hold parts",
     "toolrun.rs 1 the writer",

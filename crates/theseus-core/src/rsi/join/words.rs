@@ -146,7 +146,11 @@ pub(crate) fn last_join_in(
     rows: &[LedgerRow],
     contained: &dyn Fn(&str) -> Option<Contained>,
 ) -> Option<LastJoin> {
-    let merge = rows.iter().rev().find(|r| r.kind == "self.joined")?.data["merge"]
+    let merge = rows
+        .iter()
+        .rev()
+        .find(|r| super::BUILT.contains(&r.kind.as_str()) && r.data["merge"].is_string())?
+        .data["merge"]
         .as_str()?
         .to_string();
     let of = |kind: &str| {
@@ -237,6 +241,7 @@ impl Core {
             &self.store,
             &[
                 "self.joined",
+                "self.contributed",
                 "self.installed",
                 "self.install.not_installed",
                 "self.install.mismatch",

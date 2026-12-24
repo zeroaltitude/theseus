@@ -282,6 +282,11 @@ fn at(store: &Store, q: &Quote, kind: u16, key: &str) -> Option<theseus_store::R
     (rec.kind == kind && rec.key.as_deref() == Some(key)).then_some(rec)
 }
 
+/// The whole of what `n` says, with the text of what came with it; none when its body has none.
+pub(crate) fn whole_of(n: &Node) -> Option<String> {
+    field_of(n, Field::Chunk)
+}
+
 /// `n`'s text in `field`; none when its body has no such text.
 fn field_of(n: &Node, field: Field) -> Option<String> {
     match (field, &n.body) {

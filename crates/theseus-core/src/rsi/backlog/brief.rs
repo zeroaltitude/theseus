@@ -75,13 +75,25 @@ pub const FIX_RULE: &str =
     "A small fault your gate or your review finds may be repaired in place by \
      another model, which is no reason to skip running your own tests.";
 
+/// The rule's last word where the root is somebody else's (issue 160): the change is offered to it in public.
+pub const PUBLIC_RULE: &str =
+    "This change is offered to a public project that anyone can read. Write your why, comments, tests and examples in words \
+     of your own, about the fault and nothing else: a change that repeats a conversation's words, or names a person, a \
+     project, a place, a machine or an id from one, is not sent. An example is made up, and plainly so. The parts of \
+     Theseus that are the project's alone (its approvals, budgets, keel, sandbox, secrets and checks) are not taken from \
+     here.";
+
 /// [`rules`] as a builder is told them under `cfg`: with [`FIX_RULE`] after them while `[self_fix]`
-/// is on.
+/// is on, and [`PUBLIC_RULE`] where the change is offered to somebody else's root.
 pub fn rules_now(cfg: &crate::Config, tries: u32) -> String {
-    match cfg.self_fix.on() {
-        true => format!("{}\n{FIX_RULE}", rules(tries)),
-        false => rules(tries),
+    let mut told = rules(tries);
+    let public = !cfg.contribute.joins_the_root();
+    for (on, rule) in [(cfg.self_fix.on(), FIX_RULE), (public, PUBLIC_RULE)] {
+        if on {
+            told = format!("{told}\n{rule}");
+        }
     }
+    told
 }
 
 /// What a builder is told when its change came back because main had moved (issue 20): its tree

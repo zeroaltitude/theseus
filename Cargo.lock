@@ -7093,6 +7093,7 @@ dependencies = [
  "libc",
  "mime_guess",
  "rust-embed",
+ "serde",
  "serde_json",
  "tempfile",
  "theseus-core",

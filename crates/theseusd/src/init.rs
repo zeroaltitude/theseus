@@ -17,7 +17,8 @@
 //! 6. **Written, then checked**: the config is loaded as a start loads it (`Config::parse`), the bindings file as the
 //!    binding does, and every `env:` or `file:` secret is read; what is missing is said with how to fix it. Then the
 //!    user service is offered (`theseusd install --user --apply`, which writes the unit and starts nothing), installed
-//!    only on a yes (`--install`, or yes at the question).
+//!    only on a yes (`--install`, or yes at the question). Before it, self-improvement is offered in one sentence
+//!    (issue 160): `theseus self setup` does the rest.
 //! 7. **Language servers** are offered in one sentence (issue 161): `theseus lsp setup` does the rest.
 
 use std::io::{BufRead as _, Write as _};
@@ -593,9 +594,36 @@ pub fn run(args: &InitArgs, ask: &mut dyn Ask) -> Result<i32> {
     for l in &c.missing {
         ask.say(&format!("  missing: {l}"));
     }
+    // Before the service, which is made for the settings as they end up (issue 160).
+    offer_self_improvement(ask, &config)?;
     let installed = offer_service(args, ask, &config, default_dir)?;
     offer_language_servers(ask, &dir)?;
     Ok(if installed { 0 } else { 3 })
+}
+
+/// Offer self-improvement in one sentence (issue 160): on a yes `theseusd self-setup` asks the rest itself. What comes
+/// of it is its own to say, and changes nothing of this setup.
+fn offer_self_improvement(ask: &mut dyn Ask, config: &Path) -> Result<()> {
+    let yes = ask
+        .line(
+            "Theseus can fix faults in its own code and offer you each fix, to use and to share. Set that up now \
+             (`theseus self setup`)? [y/N]",
+        )?
+        .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
+    if !yes {
+        ask.say("Self-improvement is off. `theseus self setup` sets it up, whenever you like.");
+        return Ok(());
+    }
+    let me = std::env::current_exe()?;
+    let done = std::process::Command::new(me)
+        .arg("--config")
+        .arg(config)
+        .arg("self-setup")
+        .status();
+    if let Err(e) = done {
+        ask.say(&format!("The setup did not run: {e}"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

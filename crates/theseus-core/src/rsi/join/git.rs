@@ -387,9 +387,17 @@ pub enum Pushed {
     Moved(String),
 }
 
+/// The clone's own word that its remote's main is somebody else's: `never`.
+pub const NO_MAIN_KEY: &str = "theseus.pushmain";
+
 /// Push the signed `merge` to `remote`'s main, never forced, after checking
 /// that main is still `base`. An unsigned commit never goes.
 pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> Result<Pushed> {
+    // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
+    let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
+    if told.stdout.starts_with(b"never") {
+        bail!("refused: this clone contributes from a fork, and the root's main is not pushed from it");
+    }
     if !signed(p, merge)? {
         bail!("refused: {merge} is not signed, and an unsigned merge never reaches main");
     }
@@ -408,8 +416,48 @@ pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> 
     if now != base {
         return Ok(Pushed::Moved(now));
     }
+    let said = String::from_utf8_lossy(&o.stderr);
     bail!(
-        "git refused the push of main: {}",
-        String::from_utf8_lossy(&o.stderr).trim()
+        "git refused the push of main: {}{}",
+        said.trim(),
+        not_yours(&said)
     )
+}
+
+/// What to do about a push that was refused because the repository is not this person's to push to (issue 160); nothing
+/// for any other refusal.
+fn not_yours(said: &str) -> &'static str {
+    let said = said.to_lowercase();
+    let why = [
+        "permission to",
+        "permission denied",
+        "error: 403",
+        "write access",
+    ];
+    match why.iter().any(|w| said.contains(w)) {
+        true => {
+            ". If this project is not yours to push to: take `repo` out of `[self]` in your settings and run \
+             `theseus self setup`. It makes a fork, and each fix is then offered to the project as a pull request"
+        }
+        false => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_yours;
+
+    #[test]
+    fn a_push_to_somebody_elses_project_says_how_a_fix_goes_there() {
+        let said = "remote: Permission to ship/yard.git denied to sailor.\nfatal: unable to access: The requested URL \
+                    returned error: 403";
+        assert!(not_yours(said).contains("`theseus self setup`"));
+        for other in [
+            "! [rejected] main -> main (fetch first)",
+            "Could not resolve host",
+            "",
+        ] {
+            assert_eq!(not_yours(other), "", "{other}");
+        }
+    }
 }

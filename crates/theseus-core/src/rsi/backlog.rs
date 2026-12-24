@@ -67,7 +67,7 @@ mod read;
 mod refusals;
 pub(crate) use read::plain_title;
 pub(crate) mod start;
-mod state;
+pub(crate) mod state;
 mod tender;
 #[cfg(test)]
 mod tests_attempts;
@@ -942,6 +942,12 @@ impl Core {
             return Ok(night);
         }
         self.backlog_sweep(&mut w);
+        // Nothing is built where faults are only reported (issue 160).
+        if self.cfg.contribute.only_report {
+            self.backlog_write(&mut w)?;
+            self.backlog_tell(&w, &night);
+            return Ok(night);
+        }
         // While the pipeline runs, it starts the items (theseus-pw1q.16).
         let starts = match self.rsi.pipeline.runs() {
             true => 0,

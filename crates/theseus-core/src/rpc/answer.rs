@@ -172,7 +172,8 @@ impl Core {
                 && (crate::approval::owners_alone_call(&c.tool, &c.input)
                     || c.tool == crate::config_change::ACK
                     || c.tool == crate::rsi::join::root_install::ACK
-                    || c.tool == crate::rsi::join::publish::ACK);
+                    || c.tool == crate::rsi::join::publish::ACK
+                    || c.tool == crate::rsi::join::contribute::card::ACK);
             c.may_answer = Some(may && !agent_barred);
         }
         Ok(theseus_protocol::ConfirmListResult { confirms })
@@ -502,6 +503,7 @@ impl Core {
                     ask: Some((&option, record)),
                     code: p.code.as_ref(),
                     typed: p.typed,
+                    grant: None,
                 },
             )
             .map_err(|e| match e.downcast::<Refusal>() {

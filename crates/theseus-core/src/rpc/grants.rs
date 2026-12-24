@@ -78,6 +78,14 @@ impl Core {
             .kernel
             .action(correlation_id)?
             .ok_or_else(|| anyhow!("no action {correlation_id}"))?;
+        // A change to contribute is a question of the daemon's own, no tool's call (issue 160).
+        if a.tool == crate::rsi::join::contribute::card::ACK {
+            let rides = super::confirms::Rides {
+                grant: Some(answer),
+                ..Default::default()
+            };
+            return self.confirm_action_with(correlation_id, true, note, who, rides);
+        }
         let rec = self
             .store
             .get_session::<SessionRecord>(&a.session_id)?

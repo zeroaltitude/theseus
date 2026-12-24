@@ -47,6 +47,19 @@ pub enum SelfCmd {
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
+    /// Set up what self-improvement needs (issue 160): a GitHub key, your fork, a clone, Rust, one proof build and the
+    /// settings. It looks first, shows what it would do, and does nothing before your yes; run it again to go on where
+    /// it stopped, or with --remove to take it away. It runs `theseusd self-setup`, found beside this binary.
+    #[command(disable_help_flag = true)]
+    Setup {
+        /// Passed on: --plan, --json, --apply, --remove, --key, --root, --dir, --only-report, --help.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "ARGS"
+        )]
+        args: Vec<String>,
+    },
     /// Halt all self-directed work at once. Anyone may; only the owner resumes.
     Halt {
         /// Why, in a few words.
@@ -181,6 +194,8 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: SelfCmd) -> Result<()> {
                 Ok(())
             })
         }
+        // It connects nothing: `main` made this process `theseusd self-setup` before any connection.
+        SelfCmd::Setup { .. } => anyhow::bail!("`theseus self setup` runs from a shell of its own"),
         SelfCmd::Halt { why } => {
             let why = why.join(" ");
             let p = SelfHaltParams {

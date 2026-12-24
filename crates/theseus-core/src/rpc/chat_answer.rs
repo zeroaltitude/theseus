@@ -167,6 +167,7 @@ impl Core {
                 ask: Some((&option, record)),
                 code: None,
                 typed: true,
+                grant: None,
             },
         )
         .map_err(|e| format!("the answer was not taken: {e:#}"))?;

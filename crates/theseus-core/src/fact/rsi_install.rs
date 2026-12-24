@@ -10,10 +10,44 @@ use theseus_protocol::NarrativePart::Approval;
 
 use super::{Fact, Say};
 
+/// What a build to install is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// A merge on the main the loop joins.
+    Main,
+    /// This Theseus's own line, with a fix that joined no main (issue 160).
+    Here,
+    /// That line, with a fix taken out of it.
+    Without,
+}
+
+impl Way {
+    /// Of the row that says the build was made.
+    pub fn of(row: &Value) -> Self {
+        if row["numbers"]["without"].is_string() {
+            Self::Without
+        } else if row.get("done").is_some() {
+            Self::Here
+        } else {
+            Self::Main
+        }
+    }
+
+    /// What became of `branch` in the build, after the branch's name.
+    pub fn did(self) -> &'static str {
+        match self {
+            Self::Main => "joined main as",
+            Self::Here => "is built for this Theseus alone, as",
+            Self::Without => "has no copy of its own in the build",
+        }
+    }
+}
+
 /// A joined build that was not installed: the loop does not write where the service runs.
 pub struct SelfInstallNotInstalled {
     pub merge: String,
     pub branch: String,
+    pub way: Way,
     /// Why, in the owner's words: the program, and whose directory it is in.
     pub why: String,
     /// Where the built programs wait.
@@ -31,8 +65,8 @@ impl Fact for SelfInstallNotInstalled {
                "what": match self.branch.is_empty() {
                    true => format!("a revert reached main as {} and is not installed",
                        short(&self.merge)),
-                   false => format!("self branch {} joined main as {} and is not installed",
-                       self.branch, short(&self.merge)),
+                   false => format!("self branch {} {} {} and is not installed",
+                       self.branch, self.way.did(), short(&self.merge)),
                },
                "why": self.why, "numbers": null, "undo": null})
     }
@@ -41,8 +75,9 @@ impl Fact for SelfInstallNotInstalled {
         say.line(
             Approval,
             format!(
-                "Self-join of {} joined main as {} but is not installed: {}.",
+                "Self-join of {} {} {} but is not installed: {}.",
                 self.branch,
+                self.way.did(),
                 short(&self.merge),
                 self.why
             ),

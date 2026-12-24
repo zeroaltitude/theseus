@@ -229,6 +229,7 @@ impl Rig {
             proof_check: None,
             reasons: vec![finding.into()],
             cost_usd: 0.5,
+            public: None,
         };
         let mut t = crate::task_graph::get(&self.core.store, item)
             .unwrap()

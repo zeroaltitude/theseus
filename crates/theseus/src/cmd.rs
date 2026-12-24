@@ -1916,10 +1916,16 @@ pub async fn shutdown(conn: &mut Conn, json: bool) -> Result<()> {
 /// The setup needs the Discord gateway, which the daemon's binary carries and this thin client does not. Returns
 /// only when the exec fails, saying where it looked.
 pub fn init(args: &[String]) -> Result<()> {
+    become_theseusd("init", args)
+}
+
+/// `theseus <what>` as `theseusd <what>`: the setups are the daemon's program's, and run before any daemon does.
+/// Returns only when the exec fails.
+pub fn become_theseusd(what: &str, args: &[String]) -> Result<()> {
     become_program(
         "theseusd",
-        std::iter::once("init".to_string()).chain(args.iter().cloned()),
-        "Install Theseus first (scripts/setup.sh from a checkout), then run `theseus init` again",
+        std::iter::once(what.to_string()).chain(args.iter().cloned()),
+        "Install Theseus first (scripts/setup.sh from a checkout), then run this again",
     )
 }
 

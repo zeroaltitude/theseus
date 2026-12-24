@@ -278,6 +278,7 @@ async fn a_branch_being_fixed_is_named_so_in_the_view() {
             proof_check: None,
             reasons: vec!["rename it".into()],
             cost_usd: 0.0,
+            public: None,
         });
     let m = crate::fact::rsi_fix::Moved::new("trim", "given to a fixer")
         .with("branch", branch)
@@ -325,6 +326,7 @@ fn asked_fix(r: &Rig, branch: &str, head: &str) {
             proof_check: None,
             reasons: vec!["rename it".into()],
             cost_usd: 0.0,
+            public: None,
         });
 }
 
@@ -411,6 +413,7 @@ async fn a_head_with_an_unapproved_fixers_commit_is_not_reviewed() {
         proof_check: None,
         reasons: vec!["an earlier reading".into()],
         cost_usd: 0.0,
+        public: None,
     };
     r.core.rec(None).record(&v);
     let t = crate::rsi::tree::reopen(&r.f.place, "trim", &branch, &head).unwrap();
@@ -521,6 +524,7 @@ async fn a_join_main_moved_under_says_how_often_its_gate_ran() {
             proof_check: None,
             reasons: vec![],
             cost_usd: 0.0,
+            public: None,
         });
     r.core
         .rec(None)

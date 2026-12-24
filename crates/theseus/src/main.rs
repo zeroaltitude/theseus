@@ -1539,6 +1539,15 @@ fn main() {
         eprintln!("theseus: {e:#}");
         std::process::exit(2);
     }
+    // Nor does `theseus self setup`: it becomes `theseusd self-setup` (issue 160).
+    if let Cmd::SelfImprove {
+        cmd: self_cmd::SelfCmd::Setup { args },
+    } = &cli.cmd
+    {
+        let e = cmd::become_theseusd("self-setup", args).unwrap_err();
+        eprintln!("theseus: {e:#}");
+        std::process::exit(2);
+    }
     // Nor does `theseus lsp`: it becomes `theseus-lspd` (issue 161).
     if let Cmd::Lsp { args } = &cli.cmd {
         let e = cmd::lsp(args).unwrap_err();

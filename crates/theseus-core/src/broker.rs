@@ -665,14 +665,14 @@ impl Broker {
                 ran_at.as_str()
             ));
         }
-        match self.board.states().get(name) {
+        match self.board.state_of(name) {
             Some(SecretState::Ready(v)) => {
                 self.count(&Grant {
                     to: tool.into(),
                     variable: None,
                     secret: name.into(),
                 });
-                Ok(v.clone())
+                Ok(v)
             }
             Some(SecretState::Failed(e)) => Err(format!("{name} did not resolve ({e})")),
             Some(SecretState::Resolving) => Err(format!("{name} is still resolving")),

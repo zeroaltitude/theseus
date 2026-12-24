@@ -298,7 +298,8 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
     let phase = core.startup_log.begin("discord.token", true, t0);
     let mut rx = core.secrets.subscribe();
     loop {
-        let state = rx.borrow_and_update().get(name).cloned();
+        drop(rx.borrow_and_update());
+        let state = core.secrets.state_of(name);
         match state {
             Some(SecretState::Ready(token)) => {
                 core.startup_log.end(
@@ -326,8 +327,11 @@ async fn bot_token(core: &Arc<Core>, name: &str, board: &Board) -> Option<String
                 board.state(
                     "failed",
                     Some(format!(
-                        "the secret {name} did not resolve ({why}); the binding connects when a \
-                         retry resolves it"
+                        "the secret {name} did not resolve ({why}); {}",
+                        theseus_core::secrets::apart::then(
+                            &why,
+                            "the binding connects when a retry resolves it"
+                        )
                     )),
                 );
                 core.startup_log.end(

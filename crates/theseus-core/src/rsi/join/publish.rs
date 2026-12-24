@@ -375,7 +375,7 @@ impl Core {
     }
 
     /// The questions' own session, opened at the first card and kept while it is open.
-    fn publish_session(&self) -> Result<SessionRecord> {
+    pub(super) fn publish_session(&self) -> Result<SessionRecord> {
         if let Some(id) = self.store.get_meta::<String>(SESSION)? {
             if let Some(rec) = self.store.get_session::<SessionRecord>(&id)? {
                 let open = (rec.execution_id.as_deref())

@@ -40,6 +40,7 @@ mod init;
 mod install;
 mod logq;
 mod mcp;
+mod self_setup;
 mod stdio;
 mod stop_wait;
 mod systemd;
@@ -112,6 +113,18 @@ struct Cli {
     cmd: Option<Cmd>,
 }
 
+impl Cli {
+    /// What the flags every command takes name, for a program of the person's own that serves nothing.
+    fn named(&self) -> self_setup::Named<'_> {
+        self_setup::Named {
+            config: self.config.as_deref(),
+            token_file: self.op_token_file.as_deref(),
+            state_dir: self.state_dir.as_deref(),
+            socket: self.socket.as_deref(),
+        }
+    }
+}
+
 #[derive(Subcommand, Debug)]
 enum Cmd {
     /// Print the annotated config template (every parameter, set or commented with its default) and exit.
@@ -136,6 +149,10 @@ enum Cmd {
     /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
     /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
     Init(init::InitArgs),
+    /// What self-improvement needs before it can fix Theseus's own code and offer the fixes to the shared Theseus
+    /// (issue 160): a GitHub key, a fork, a clone, Rust, a proof build and the settings. It looks, shows what it would
+    /// do, and does nothing before your yes. `theseus self setup` runs it.
+    SelfSetup(self_setup::SelfSetupArgs),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {
@@ -274,6 +291,7 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args),
+        Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
     if let Some(Cmd::JobWrapper { args }) = cli.cmd {
@@ -582,7 +600,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
 
     // Serve first (FAST, §2): the secrets resolve in the background while
     // the store opens and the socket binds.
-    let secrets = SecretBoard::for_config(&cfg.secrets, origin);
+    let secrets = SecretBoard::for_settings(&cfg, origin);
     // Health counts the daemon's own vault reads, and the retries keep the
     // day's ceiling over them (issue 44).
     secrets.count_from(op.reads());
@@ -1901,7 +1919,7 @@ async fn restore_s3(
     force: bool,
     (fetch, origin): (Arc<dyn theseus_core::secrets::Fetch>, Instant),
 ) -> Result<()> {
-    let secrets = SecretBoard::for_config(&cfg.secrets, origin);
+    let secrets = SecretBoard::for_settings(cfg, origin);
     tokio::spawn(theseus_core::secrets::resolve_into(
         secrets.clone(),
         cfg.secrets.clone(),

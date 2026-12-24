@@ -221,6 +221,7 @@ async fn a_reviewers_second_turn_after_a_restart_holds_its_claim_and_first_answe
         repo: String::new(),
         offer_fix: None,
         fixed: None,
+        public: None,
     };
     let review = CheckTurn.review(&c, &ask).await.unwrap();
     let session = review.session.expect("its session");

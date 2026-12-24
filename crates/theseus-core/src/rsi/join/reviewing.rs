@@ -196,9 +196,19 @@ impl Run<'_> {
             let p = place.clone();
             blocking(move || Ok(scratch::close(&p, &own)))
         };
+        self.public = None;
+        let public = self.public_text().await;
         let ask = match self.ask(&remote, target, &own.dir).await {
             Ok(a) => Ask {
                 proof: planted.ask_text(&a.scratch),
+                // Where the change would be public, the reviewer reads the very bytes that would be; and only a
+                // review that was given the whole of them counts for a standing yes.
+                diff: public.as_ref().map_or(a.diff, |(_, diff)| diff.clone()),
+                public: public.map(|(s, diff)| {
+                    let whole = diff.chars().count() <= super::review::DIFF_CHARS;
+                    self.public = whole.then_some(s.commit);
+                    (s.title, s.text)
+                }),
                 ..a
             },
             Err(e) => {
@@ -452,6 +462,7 @@ impl Run<'_> {
             offer_fix: (self.core.cfg.self_fix.on() && self.b.fixed.is_none())
                 .then_some((self.core.cfg.self_fix.lines, self.core.cfg.self_fix.files)),
             fixed: self.b.fixed.clone(),
+            public: None,
         })
     }
 
@@ -496,6 +507,7 @@ impl Run<'_> {
             proof_check: v.checked.map(Into::into),
             reasons: v.reasons,
             cost_usd: v.cost_usd,
+            public: self.public.clone(),
         };
         let rec = self.core.rec(None);
         let _one = self

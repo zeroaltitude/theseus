@@ -514,14 +514,7 @@ impl Place {
     fn speech_key(&self) -> Result<String, String> {
         use theseus_core::secrets::SecretState;
         let name = &self.shared.voice.cfg.key_secret;
-        let state = self
-            .shared
-            .core
-            .secrets
-            .subscribe()
-            .borrow()
-            .get(name)
-            .cloned();
+        let state = self.shared.core.secrets.state_of(name);
         match state {
             Some(SecretState::Ready(key)) => Ok(key.expose().to_string()),
             Some(SecretState::Resolving) => {

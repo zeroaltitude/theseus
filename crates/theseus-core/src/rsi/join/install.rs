@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use super::git;
 use super::layout::{self, Layout};
 use super::verify;
-use crate::fact::rsi_install::SelfInstallVerified;
+use crate::fact::rsi_install::{SelfInstallVerified, Way};
 use crate::fact::rsi_join::SelfInstalled;
 use crate::rpc::Core;
 use crate::rsi::launch::Job;
@@ -358,7 +358,12 @@ impl Core {
     fn self_installed_row(&self, commit: &str, verified: bool) -> Result<Option<String>> {
         let Some(rows) = super::rows_of(
             &self.store,
-            &["self.joined", "self.installed", "self.review.verdict"],
+            &[
+                "self.joined",
+                "self.contributed",
+                "self.installed",
+                "self.review.verdict",
+            ],
         )?
         else {
             anyhow::bail!("the ledger's index is still being built");
@@ -373,9 +378,14 @@ impl Core {
         if of("self.installed").any(|d| d["merge"] == commit) {
             return Ok(None);
         }
-        let Some(j) = of("self.joined").filter(|d| d["merge"] == commit).last() else {
+        let built = of("self.joined").chain(of("self.contributed"));
+        let Some(j) = built.filter(|d| d["merge"] == commit).last() else {
             return Ok(None);
         };
+        // A line in use (issue 160): from here every change in it is one this Theseus runs.
+        if j.get("done").is_some() {
+            self.contribute_runs(commit, j)?;
+        }
         let branch = j["branch"].as_str().unwrap_or("").to_string();
         let review = of("self.review.verdict")
             .filter(|d| d["branch"] == branch.as_str() && d["verdict"] == "accept")
@@ -385,6 +395,7 @@ impl Core {
             binaries: BINARIES.iter().map(|b| (*b).to_string()).collect(),
             version: crate::VERSION.into(),
             branch: branch.clone(),
+            way: Way::of(j),
         };
         let text = notice(j, review, commit);
         let (post, mut frame) = self
@@ -428,9 +439,33 @@ impl Core {
     }
 }
 
+/// The notice of a build that a fix was taken out of (issue 160): it is no change of its own, so it has no review, no cost
+/// and no way back. What went is this Theseus's own copy: the project may hold the fix by now, and the build with it.
+fn taken_out(branch: &str, merge: &str) -> String {
+    let said = crate::owner_note::note(
+        crate::owner_note::Kind::Fyi,
+        &format!(
+            "Theseus runs without your own copy of {}",
+            crate::owner_note::change_called(branch)
+        ),
+        "You asked for it to be taken out",
+        "What runs now is the shared Theseus with the fixes you still use, tested and installed. The shared one may have this \
+         fix too, if the project took it.",
+    );
+    let build = format!(
+        "no copy of branch {branch} in {}",
+        &merge[..merge.len().min(12)]
+    );
+    crate::owner_note::detailed(&said, &[&build])
+}
+
 /// The notice: what changed, why, the numbers, the cost, and the revert.
 pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("?").to_string();
+    let way = Way::of(j);
+    if way == Way::Without {
+        return taken_out(&s(j, "branch"), merge);
+    }
     let reviewed = review.map_or_else(
         || "no review row found".to_string(),
         |r| {
@@ -456,11 +491,16 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         &format!("Theseus changed itself: {}", s(j, "what")),
         &format!("Why: {}", s(j, "why")),
         &format!(
-            "It is {}, installed and running. It cost {}.",
+            "It is {}, installed and {}. It cost {}.",
             if review.is_some() {
                 "tested, reviewed"
             } else {
                 "tested (no review of it was found)"
+            },
+            // A line in use (issue 160) is this Theseus's own.
+            match way {
+                Way::Main => "running",
+                _ => "in use here",
             },
             crate::owner_note::money(build_usd + review_usd)
         ),

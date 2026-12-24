@@ -756,12 +756,12 @@ impl Account {
         let mut rx = self.board.subscribe();
         loop {
             {
-                let states = rx.borrow_and_update();
+                drop(rx.borrow_and_update());
                 let (a, b) = (
-                    states.get(&names.access_key_id),
-                    states.get(&names.secret_access_key),
+                    self.board.state_of(&names.access_key_id),
+                    self.board.state_of(&names.secret_access_key),
                 );
-                match (a, b) {
+                match (&a, &b) {
                     (Some(SecretState::Ready(a)), Some(SecretState::Ready(b))) => {
                         return Ok((a.clone(), b.clone()));
                     }
@@ -776,7 +776,8 @@ impl Account {
                             .into_iter()
                             .find_map(|(n, s)| match s {
                                 Some(SecretState::Failed(e)) => Some(format!(
-                                    "its secret {n} did not resolve ({e}); the vault is asked again"
+                                    "its secret {n} did not resolve ({e}); {}",
+                                    crate::secrets::apart::then(&e, "the vault is asked again")
                                 )),
                                 _ => None,
                             });

@@ -203,7 +203,7 @@ impl Rest {
     pub(super) fn of(core: &theseus_core::Core) -> Option<Self> {
         use theseus_core::secrets::SecretState;
         let cfg = &core.cfg.discord;
-        let token = match core.secrets.subscribe().borrow().get(&cfg.token_secret) {
+        let token = match core.secrets.state_of(&cfg.token_secret) {
             Some(SecretState::Ready(t)) => t.expose().to_string(),
             _ => return None,
         };

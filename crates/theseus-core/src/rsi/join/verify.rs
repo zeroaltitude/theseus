@@ -12,7 +12,7 @@ use anyhow::Result;
 use serde_json::json;
 
 use super::install::NotInstalled;
-use crate::fact::rsi_install::{SelfInstallMismatch, SelfInstallNotInstalled};
+use crate::fact::rsi_install::{SelfInstallMismatch, SelfInstallNotInstalled, Way};
 use crate::owner_note::{self, Kind};
 use crate::rpc::Core;
 use crate::rsi::tree::Place;
@@ -73,22 +73,23 @@ impl Core {
         if running == Some(merge.as_str()) {
             return Ok(None);
         }
-        let Some(rows) = super::rows_of(&self.store, &["self.joined"])? else {
+        let Some(rows) = super::rows_of(&self.store, &super::BUILT)? else {
             anyhow::bail!("the ledger's index is still being built");
         };
-        let branch = rows
+        let row = rows
             .iter()
             .rev()
-            .find(|r| r.data["merge"] == merge.as_str())
-            .and_then(|r| r.data["branch"].as_str())
+            .find(|r| r.data["merge"] == merge.as_str());
+        let branch = (row.and_then(|r| r.data["branch"].as_str()))
             .unwrap_or("")
             .to_string();
+        let way = row.map_or(Way::Main, |r| Way::of(&r.data));
         let fact = SelfInstallMismatch {
             merge: merge.clone(),
             branch: branch.clone(),
             running: running.map(str::to_string),
         };
-        let text = mismatch_notice(&branch, &merge, running);
+        let text = mismatch_notice(&branch, way, &merge, running);
         let (post, mut frame) = self
             .outbox
             .stage_to_operator(None, json!({"kind": "self_join", "text": text}))?;
@@ -99,6 +100,13 @@ impl Core {
         rec.announce(&fact);
         self.self_install_spent();
         Ok(Some(merge))
+    }
+
+    /// What the build `merge` is, by the row that says it was made.
+    pub(in crate::rsi::join) fn built_way(&self, merge: &str) -> Result<Way> {
+        let rows = super::rows_of(&self.store, &super::BUILT)?.unwrap_or_default();
+        let row = rows.iter().rev().find(|r| r.data["merge"] == merge);
+        Ok(row.map_or(Way::Main, |r| Way::of(&r.data)))
     }
 
     /// A joined build that was not installed: the row and the owner's notice in one frame, once
@@ -115,14 +123,16 @@ impl Core {
         if told {
             return Ok(false);
         }
+        let way = self.built_way(merge)?;
         let fact = SelfInstallNotInstalled {
             merge: merge.into(),
             branch: branch.into(),
+            way,
             why: n.why.clone(),
             target: n.target.display().to_string(),
             step: n.step.clone(),
         };
-        let text = not_installed_notice(branch, item, merge, n);
+        let text = not_installed_notice((branch, item, way), merge, n);
         let (post, mut frame) = self
             .outbox
             .stage_to_operator(None, json!({"kind": "self_join", "text": text}))?;
@@ -135,28 +145,33 @@ impl Core {
     }
 }
 
-/// What reached main, as the owner's notices say it: a join's branch (and item), which joined
-/// main, or a revert (which has neither), which reached it.
-fn change(branch: &str, item: &str) -> String {
+/// What was built, as the owner's notices say it: a branch (and its item) that joined main, or is in this Theseus's own
+/// line or out of it, or a revert (which has neither), which reached main.
+fn change(branch: &str, item: &str, way: Way) -> String {
+    let did = way.did();
     match (branch.is_empty(), item.is_empty()) {
-        (true, _) => "A revert reached main".to_string(),
-        (false, true) => format!("The change from self branch {branch} joined main"),
-        (false, false) => format!("The change from self branch {branch} ({item}) joined main"),
+        (true, _) => "A revert reached main as".to_string(),
+        (false, true) => format!("The change from self branch {branch} {did}"),
+        (false, false) => format!("The change from self branch {branch} ({item}) {did}"),
     }
 }
 
 /// The change by its name, as a title's first words.
-fn called(branch: &str) -> String {
-    match branch.is_empty() {
-        true => "Taking a change back".to_string(),
-        false => format!("Theseus's change {}", owner_note::change_called(branch)),
+fn called(branch: &str, way: Way) -> String {
+    match (branch.is_empty(), way) {
+        (true, _) => "Taking a change back".to_string(),
+        (_, Way::Without) => format!(
+            "Taking out your own copy of {}",
+            owner_note::change_called(branch)
+        ),
+        _ => format!("Theseus's change {}", owner_note::change_called(branch)),
     }
 }
 
 /// How to take a join back out of main: a join's own `self revert`. A revert has no such word (it
 /// would revert the revert), so it has none.
-fn undo(branch: &str, merge: &str) -> String {
-    if branch.is_empty() {
+fn undo(branch: &str, way: Way, merge: &str) -> String {
+    if branch.is_empty() || way == Way::Without {
         String::new()
     } else {
         format!("to take it back instead: `theseus self revert {merge}`")
@@ -166,14 +181,13 @@ fn undo(branch: &str, merge: &str) -> String {
 /// The owner's notice for a build on main that was not installed: an action, because it needs
 /// him. What happened, why, and the one step.
 pub(crate) fn not_installed_notice(
-    branch: &str,
-    item: &str,
+    (branch, item, way): (&str, &str, Way),
     merge: &str,
     n: &NotInstalled,
 ) -> String {
     let note = owner_note::note(
         Kind::Action,
-        &format!("{} is done, but not installed", called(branch)),
+        &format!("{} is done, but not installed", called(branch, way)),
         &format!("{}. Theseus still runs the build from before it, nothing was copied and nothing restarted.", owner_note::sentence(&n.why)),
         "It is built and waits for one step that needs the administrator's rights; the command is below. Theseus says so when it \
          runs.",
@@ -183,14 +197,19 @@ pub(crate) fn not_installed_notice(
         &[
             &format!("`{}`", n.step),
             &format!("built in {}/release", n.target.display()),
-            &format!("{} as {}", change(branch, item), short(merge)),
-            &undo(branch, merge),
+            &format!("{} {}", change(branch, item, way), short(merge)),
+            &undo(branch, way, merge),
         ],
     )
 }
 
 /// The owner's notice for an install whose service came back on another build.
-pub(crate) fn mismatch_notice(branch: &str, merge: &str, running: Option<&str>) -> String {
+pub(crate) fn mismatch_notice(
+    branch: &str,
+    way: Way,
+    merge: &str,
+    running: Option<&str>,
+) -> String {
     // A build that names no commit may be the new one: neither is claimed.
     let (title, now) = match running {
         Some(r) => (
@@ -204,16 +223,16 @@ pub(crate) fn mismatch_notice(branch: &str, merge: &str, running: Option<&str>) 
     };
     let note = owner_note::note(
         Kind::Alert,
-        &format!("{} was installed, and {title}", called(branch)),
+        &format!("{} was installed, and {title}", called(branch, way)),
         &now,
         "Something else may decide which build the service starts: look there, or ask Theseus to.",
     );
     owner_note::detailed(
         &note,
         &[
-            &format!("{} as {}", change(branch, ""), short(merge)),
+            &format!("{} {}", change(branch, "", way), short(merge)),
             "`systemctl --user cat theseusd.service`, its ExecStart line",
-            &undo(branch, merge),
+            &undo(branch, way, merge),
         ],
     )
 }
@@ -243,18 +262,31 @@ mod tests {
             target: "/t".into(),
             step: "s".into(),
         };
-        let revert = not_installed_notice("", "", merge, &n);
+        let revert = not_installed_notice(("", "", Way::Main), merge, &n);
         assert!(
             revert.contains("A revert reached main as 0123456789ab"),
             "{revert}"
         );
         assert!(!revert.contains("self revert"), "{revert}");
-        assert!(!mismatch_notice("", merge, None).contains("self revert"));
-        let join = not_installed_notice("b", "i", merge, &n);
+        assert!(!mismatch_notice("", Way::Main, merge, None).contains("self revert"));
+        let join = not_installed_notice(("b", "i", Way::Main), merge, &n);
         assert!(
             join.contains(&format!("`theseus self revert {merge}`")),
             "{join}"
         );
-        assert!(mismatch_notice("b", merge, None).contains("theseus self revert"));
+        assert!(mismatch_notice("b", Way::Main, merge, None).contains("theseus self revert"));
+        // A line of this Theseus's own joined no main, and says so; one with a fix taken out offers no way back to it.
+        for (way, says, back) in [
+            (Way::Here, "is built for this Theseus alone, as", true),
+            (Way::Without, "has no copy of its own in the build", false),
+        ] {
+            for said in [
+                not_installed_notice(("b", "i", way), merge, &n),
+                mismatch_notice("b", way, merge, None),
+            ] {
+                assert!(said.contains(says) && !said.contains("main"), "{said}");
+                assert_eq!(said.contains("self revert"), back, "{said}");
+            }
+        }
     }
 }

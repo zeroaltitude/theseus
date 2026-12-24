@@ -37,6 +37,8 @@
   Theseus uses (thread, mode, place, surface and the rest) as the code uses them.
 - **[defcon.md](defcon.md)**: DEFCON, the Theseus-wide alert that notifies only: its four levels, the signals that
   move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
+- **[self-improvement.md](self-improvement.md)**: fixes your Theseus makes to itself: the setup, what is asked for each fix,
+  what is never sent, and the GitHub key.
 - **[setup.md](setup.md)**: one command from a checkout to a running daemon (`scripts/setup.sh`): what it needs,
   what each step does, where the config lives and the order theseusd looks for it, a second daemon beside yours,
   and the same steps by hand.

@@ -135,6 +135,28 @@ impl OpReader {
         Ok(())
     }
 
+    /// A new item `item` in `vault` that holds `value` in one concealed field, read back and compared: its reference.
+    /// One that is there already is never touched (issue 160).
+    pub async fn make_item(
+        &self,
+        (vault, item, field): (&str, &str, &str),
+        value: &Secret,
+    ) -> Result<String, String> {
+        if self.has_item(vault, item).await? {
+            return Err(format!(
+                "1Password has an item called {item:?} in {vault} already, and it is not touched"
+            ));
+        }
+        self.put(vault, item, field, value.expose(), false).await?;
+        let reference = format!("op://{vault}/{item}/{field}");
+        let r = SecretRef::parse(&reference).map_err(|e| format!("{e:#}"))?;
+        let back = self.read_raw(r.op_ref()).await?;
+        match digest(&back) == digest(value.expose().trim()) {
+            true => Ok(reference),
+            false => Err("the stored value did not read back as written".into()),
+        }
+    }
+
     async fn put(
         &self,
         vault: &str,

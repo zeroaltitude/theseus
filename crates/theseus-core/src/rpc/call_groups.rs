@@ -123,6 +123,16 @@ impl Core {
                     }),
             );
         }
+        // The standing yes to contributing (issue 160), which holds until it is ended.
+        if let Ok(Some(a)) = crate::rsi::join::contribute::book::Always::read(&self.store) {
+            grants.push(StandingGrant {
+                id: a.id.clone(),
+                session_id: String::new(),
+                kind: theseus_protocol::grants::KIND_CONTRIBUTE.into(),
+                words: a.words(),
+                until_ms: 0,
+            });
+        }
         grants.sort_by(|a, b| a.until_ms.cmp(&b.until_ms).then(a.id.cmp(&b.id)));
         GrantsListResult { grants }
     }
@@ -133,6 +143,9 @@ impl Core {
         p: GrantsEndParams,
         conn: Conn<'_>,
     ) -> Result<GrantsEndResult, RpcFailure> {
+        if let Some(words) = self.contribute_end_always(&p.id) {
+            return Ok(GrantsEndResult { ended: true, words });
+        }
         let ended = self.end_grant(&p.id);
         let Some((session, kind, words)) = ended else {
             return Ok(GrantsEndResult {

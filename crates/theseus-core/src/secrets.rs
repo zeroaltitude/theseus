@@ -36,6 +36,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
+pub mod apart;
 pub mod look;
 pub mod pace;
 pub mod write;
@@ -748,12 +749,23 @@ pub struct SecretBoard {
     /// The daemon's vault reads, once `count_from` is given them: health's
     /// `vault_today`, and the day's ceiling the retries keep (issue 44).
     reads: OnceLock<Arc<VaultReads>>,
+    /// The one secret that is handed to nothing (issue 160).
+    apart: OnceLock<apart::Apart>,
 }
 
 impl SecretBoard {
     /// Every named secret resolving, each counted as the vault's.
     pub fn new(names: impl IntoIterator<Item = String>, origin: Instant) -> Arc<Self> {
         Self::with_outside(names, Vec::new(), origin)
+    }
+
+    /// The board of a config's secrets, with the key Theseus contributes with kept apart (issue 160).
+    pub fn for_settings(cfg: &crate::Config, origin: Instant) -> Arc<Self> {
+        let board = Self::for_config(&cfg.secrets, origin);
+        if let Some((name, alike)) = cfg.contribute.key_apart(&cfg.secrets) {
+            board.keep_apart(name, alike);
+        }
+        board
     }
 
     /// The config's `[secrets]` (name → entry), every one resolving, with
@@ -782,6 +794,7 @@ impl SecretBoard {
             progress: Mutex::default(),
             outside,
             reads: OnceLock::new(),
+            apart: OnceLock::new(),
         });
         let mut live = LIVE.lock().unwrap_or_else(|p| p.into_inner());
         live.retain(|b| b.strong_count() > 0);
@@ -804,14 +817,38 @@ impl SecretBoard {
 
     /// The value, if it is ready now.
     pub fn get(&self, name: &str) -> Option<Secret> {
-        match self.tx.borrow().get(name) {
-            Some(SecretState::Ready(s)) => Some(s.clone()),
+        match self.state_of(name) {
+            Some(SecretState::Ready(s)) => Some(s),
             _ => None,
         }
     }
 
+    /// Where one secret stands for whoever would use it: what is kept apart (`apart`) is not there for it, and why.
+    pub fn state_of(&self, name: &str) -> Option<SecretState> {
+        self.handed(&self.tx.borrow(), name)
+    }
+
+    /// Where one secret stands for a person who asks: the key that is kept apart is there, and what reads the same is
+    /// not, with why.
+    pub fn shown(&self, name: &str) -> Option<SecretState> {
+        self.shown_in(&self.tx.borrow(), name)
+    }
+
+    fn shown_in(&self, m: &BTreeMap<String, SecretState>, name: &str) -> Option<SecretState> {
+        match self.apart.get().is_some_and(|a| a.is(name)) {
+            true => m.get(name).cloned(),
+            false => self.handed(m, name),
+        }
+    }
+
+    fn handed(&self, m: &BTreeMap<String, SecretState>, name: &str) -> Option<SecretState> {
+        let why = self.apart.get().and_then(|a| a.withholds(m, name));
+        why.or_else(|| m.get(name).cloned())
+    }
+
     /// Every state, for a reader that must not hold it across an await
-    /// (the scrubber).
+    /// (the scrubber). A value that is kept apart is here too, so that it is masked: what uses a value reads
+    /// [`Self::state_of`].
     pub fn states(&self) -> watch::Ref<'_, BTreeMap<String, SecretState>> {
         self.tx.borrow()
     }
@@ -826,12 +863,12 @@ impl SecretBoard {
     pub async fn settle(&self, name: &str) -> Waited {
         let mut rx = self.tx.subscribe();
         let settled = rx
-            .wait_for(|m| !matches!(m.get(name), Some(SecretState::Resolving)))
+            .wait_for(|m| !matches!(self.handed(m, name), Some(SecretState::Resolving)))
             .await;
         match settled {
-            Ok(m) => match m.get(name) {
-                Some(SecretState::Ready(s)) => Waited::Ready(s.clone()),
-                Some(SecretState::Failed(e)) => Waited::Failed(e.clone()),
+            Ok(m) => match self.handed(&m, name) {
+                Some(SecretState::Ready(s)) => Waited::Ready(s),
+                Some(SecretState::Failed(e)) => Waited::Failed(e),
                 Some(SecretState::Resolving) => Waited::Resolving,
                 None => Waited::Absent,
             },
@@ -882,7 +919,9 @@ impl SecretBoard {
 
     /// The names whose values are ready.
     pub fn ready_names(&self) -> Vec<String> {
-        self.names_in(|s| matches!(s, SecretState::Ready(_)))
+        let m = self.tx.borrow();
+        let there = |n: &&String| matches!(self.shown_in(&m, n), Some(SecretState::Ready(_)));
+        m.keys().filter(there).cloned().collect()
     }
 
     /// When resolution began, if it has.
@@ -999,21 +1038,23 @@ impl SecretBoard {
     pub fn status(&self) -> SecretsStatus {
         let (mut ready, mut resolving, mut failed) = (vec![], vec![], vec![]);
         let mut unprotected = Vec::new();
-        for (name, s) in self.tx.borrow().iter() {
-            match s {
-                SecretState::Ready(value) => {
+        let states = self.tx.borrow();
+        for name in states.keys() {
+            match self.shown_in(&states, name) {
+                Some(SecretState::Ready(value)) => {
                     ready.push(name.clone());
                     if !crate::scrub::protectable(value.expose()) {
                         unprotected.push(name.clone());
                     }
                 }
-                SecretState::Resolving => resolving.push(name.clone()),
-                SecretState::Failed(e) => failed.push(SecretFailed {
+                Some(SecretState::Failed(error)) => failed.push(SecretFailed {
                     name: name.clone(),
-                    error: e.clone(),
+                    error,
                 }),
+                _ => resolving.push(name.clone()),
             }
         }
+        drop(states);
         let p = self.progress.lock().unwrap();
         let ms = |t: Instant| t.saturating_duration_since(self.origin).as_millis() as u64;
         let state = if !resolving.is_empty() {

@@ -153,6 +153,8 @@ const KEEP: usize = 4_096;
 /// What the pipeline holds in memory: nothing that must survive a restart.
 #[derive(Default)]
 pub struct Shared {
+    /// The program the setup's card runs (`join::contribute`), when a test stands in for the daemon's own.
+    pub(crate) setup_program: std::sync::Mutex<Option<std::path::PathBuf>>,
     /// One tick at a time.
     tick: tokio::sync::Mutex<()>,
     /// One self-join pass at a time, the pipeline's and the join tender's.
@@ -483,6 +485,10 @@ impl Core {
                 return Ok(tick);
             }
             Gate::Allowed => self.rsi.pipeline.halt_swept.store(false, Ordering::SeqCst),
+        }
+        // Nothing is built where faults are only reported (issue 160).
+        if self.cfg.contribute.only_report {
+            return Ok(tick);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return Ok(tick);

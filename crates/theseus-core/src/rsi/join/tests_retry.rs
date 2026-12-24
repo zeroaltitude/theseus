@@ -377,6 +377,7 @@ async fn a_head_on_main_with_no_retry_is_not_closed_by_the_loop() {
             proof_check: None,
             reasons: vec!["the stand-in accepts".into()],
             cost_usd: 0.5,
+            public: None,
         });
     r.joined_by_hand(&head);
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();

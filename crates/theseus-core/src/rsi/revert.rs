@@ -206,7 +206,8 @@ impl Core {
         let g = super::gate(&self.self_ctx());
         pass.gate = g.name().into();
         let hours = self.cfg.self_improve.revert_window_hours;
-        if g != Gate::Allowed || hours == 0 {
+        // Only a join that reached the root's main is watched and undone there (issue 160).
+        if g != Gate::Allowed || hours == 0 || !self.cfg.contribute.joins_the_root() {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
@@ -338,6 +339,10 @@ impl Core {
             return Err(
                 BadMerge("name the merge by at least its first 7 characters".into()).into(),
             );
+        }
+        // A root that is somebody else's: the change leaves what this Theseus runs, and no main is touched.
+        if !self.cfg.contribute.joins_the_root() {
+            return self.contribute_take_out(&want, seams).await;
         }
         let core = self.clone();
         let seen = blocking(move || seen(&core)).await?.ok_or_else(|| {

@@ -626,7 +626,7 @@ fn profiles(core: &Core, target: Option<&Target>) -> String {
 
 /// How a provider's key stands, from the board: never the value or why.
 fn key_state(core: &Core, secret: &str) -> &'static str {
-    match core.secrets.states().get(secret) {
+    match core.secrets.state_of(secret) {
         Some(SecretState::Ready(_)) => "ready",
         Some(SecretState::Resolving) => "still resolving",
         Some(SecretState::Failed(_)) => "not resolved",

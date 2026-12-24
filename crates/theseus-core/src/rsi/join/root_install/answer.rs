@@ -302,14 +302,19 @@ impl Core {
             .clone()
             .ok_or("this daemon has no [self] repo")?;
         let place = self.tools.self_pr.place(&repo);
-        let rows = rows_of(&self.store, &["self.joined"])
+        let rows = rows_of(&self.store, &crate::rsi::join::BUILT)
             .map_err(|e| format!("{e:#}"))?
             .ok_or("the ledger's index is still being built")?;
-        if !rows
-            .iter()
-            .any(|r| r.kind == "self.joined" && r.data["merge"] == go.merge.as_str())
-        {
+        if !rows.iter().any(|r| r.data["merge"] == go.merge.as_str()) {
             return Err("no join of this loop names that commit".into());
+        }
+        // A line in use is on no remote (issue 160): it is current while no later one was built.
+        if !self.cfg.contribute.joins_the_root() {
+            let last = rows.iter().rev().find_map(|r| r.data["merge"].as_str());
+            return match last == Some(go.merge.as_str()) {
+                true => Ok(()),
+                false => Err("a later build of your fixes took its place".into()),
+            };
         }
         let remote = remote_of(&self.cfg);
         let head = blocking(move || {
