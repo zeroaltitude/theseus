@@ -194,6 +194,11 @@ test('a task that has ended says when, and where it came from, and a press there
   await press(ACTS, 'Done')
   await b.until(`document.querySelector('.wk-kind')?.innerText.includes('from the Inbox')`)
   assert.match(await text('.wk-kind'), /^Task, done today, from the Inbox$/)
+  // At once, in the list where it still keeps its line: the press takes it to its drawer, and the Undo stays.
+  await b.eval(`document.querySelector('.wk-kind .wk-at').click()`)
+  await b.until(`document.querySelector('.wk-drawers [data-id="tsk_compass"]')?.getAttribute('aria-current') === 'true'`)
+  assert.equal(await b.eval(`document.querySelectorAll('[data-col="main"] [data-id="tsk_compass"]').length`), 1)
+  assert.equal(await b.eval(`!!document.querySelector('${ACTS} .pl-said button')`), true)
   // From another list, so that the drawer is shut when he comes.
   await b.eval(`[...document.querySelectorAll('[data-col="rail"] button')].find((x) => x.textContent.startsWith('Finished')).click()`)
   await b.eval(`history.replaceState(null, '', '/work?view=finished&sel=tsk_compass')`)

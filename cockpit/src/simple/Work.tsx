@@ -89,7 +89,10 @@ export default function SimpleWork() {
   const working = useMemo(() => panelsOnce(workingOf(book), book), [book])
   const touched = usePlanSaid((s) => s.touched)
   const leave = usePlanSaid((s) => s.leave)
-  const inbox = useMemo(() => inboxOf(book, records, apart, (id) => id in touched && view === 'inbox'), [book, records, apart, touched, view])
+  // The presses on where an ended task came from: each opens its drawer, and the task is told there from then on, not in the
+  // place it kept in the list while he stayed.
+  const [led, setLed] = useState<{ n: number; ids: ReadonlySet<string> }>({ n: 0, ids: new Set() })
+  const inbox = useMemo(() => inboxOf(book, records, apart, (id) => id in touched && !led.ids.has(id) && view === 'inbox'), [book, records, apart, touched, view, led])
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
   const lately = useMemo(() => lastWeek(once, now).length, [once, now])
@@ -147,12 +150,11 @@ export default function SimpleWork() {
   const onNew = () => { reveal('main'); endSearch(); setQ(''); go({ new: '1', p: null, view: null, week: null, sel: null, beside: null }) }
   const onView = (v: View, week = false) => { reveal('main'); endSearch(); setQ(''); go({ view: v, week: week ? '1' : null, p: null, sel: null, beside: null, new: null }) }
   // A place on a task's line leads there: the Inbox, a project, or what is right over the task in either.
-  const [led, setLed] = useState(0)
   const goTo = (p: PlanPlace, of?: string) => {
     const over = book.byRecord.get(p.id)
     // One that has ended is shown where it lies: in the project's finished ones, or in the Inbox's drawer.
     if (p.drawer) {
-      setLed((n) => n + 1)
+      setLed((l) => ({ n: l.n + 1, ids: of ? new Set(l.ids).add(of) : l.ids }))
       const in_ = over?.kind === 'project' ? over.id : over?.project ?? null
       reveal('main', 'item'); endSearch(); setQ('')
       return go({ p: in_, view: in_ ? null : 'inbox', drawer: in_ ? null : p.drawer, week: null, sel: of ?? null, beside: null, new: null })
@@ -228,7 +230,7 @@ export default function SimpleWork() {
             : making ? <Panel help="simple.work.project" title="New project" className="sf-fill" bodyClassName="sf-scroll"><NewProject onMade={onProject} onClose={home} /><Said ids={['new']} className="wk-said" /></Panel>
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
-            : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
+            : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led.n} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
             : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />
             : view ? <Waiting list={waiting} {...common} />
             : show ? <Outline key={show.project.id} show={show} book={book} projects={projects} records={records} c={c} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
