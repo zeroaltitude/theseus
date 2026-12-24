@@ -10,7 +10,6 @@ use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 use theseus_protocol::{ExecutionView, Level, SessionKind, WaitingOn};
 
 use crate::project::planned::{self, Whose};
-use crate::rsi::backlog::filed_by_loop;
 
 /// What an execution's own view does not say of it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -104,7 +103,7 @@ impl Records<'_> {
         let whose = planned::whose(t, &|id| self.all.get(id).copied(), self.agents);
         let part = whose == Whose::Runs;
         shelf(&Facts {
-            asks: self.waits(t) && !(part && t.state == TaskState::Failed),
+            asks: planned::waits(t, self.agents) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
             agents: whose == Whose::Agents,
@@ -134,7 +133,7 @@ impl Records<'_> {
             }
         }
         for t in self.all.values().filter(is_project) {
-            let asks = self.waits(t);
+            let asks = planned::waits(t, self.agents);
             let mut of = under.remove(t.id.as_str()).unwrap_or_default();
             of.extend(asks.then_some(Shelf::NeedsYou));
             let end = ended(t.state).filter(|_| !asks);
@@ -144,20 +143,6 @@ impl Records<'_> {
             );
         }
         out
-    }
-
-    /// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person,
-    /// or it failed. The self loop files its items as proposed to itself, and tries what failed again; so does a session of
-    /// its own, which is with Agents. A conversation of his that carries the loop's principal, a fork, does neither.
-    fn waits(&self, t: &TaskRecord) -> bool {
-        let to_itself = || {
-            filed_by_loop(t)
-                || (t.origin.principal == crate::rsi::SELF_PRINCIPAL
-                    && (self.agents)(&t.origin.session))
-        };
-        t.proposal.is_some()
-            || t.state == TaskState::WaitingHuman
-            || (matches!(t.state, TaskState::Proposed | TaskState::Failed) && !to_itself())
     }
 
     /// The project `t` is part of, at any depth.

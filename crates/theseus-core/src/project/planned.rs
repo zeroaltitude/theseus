@@ -7,7 +7,7 @@
 //! planned: it stands in his Inbox, and in that conversation's checklist too.
 
 use theseus_protocol::plan::INBOX;
-use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskRecord};
+use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskRecord, TaskState};
 
 use crate::rsi::backlog::filed_by_loop;
 use crate::task_graph::{steps::own_step, AGENT};
@@ -26,8 +26,21 @@ pub enum Whose {
     His,
     /// A run, or a step a run wrote for itself, which its card tells.
     Runs,
-    /// No person's: what the self loop filed, and what an agent's conversation noted for itself.
+    /// No person's: what the self loop filed, and what an agent's conversation noted for itself and that asks him nothing.
     Agents,
+}
+
+/// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person,
+/// or it failed. The self loop files its items as proposed to itself, and tries what failed again; so does a session of
+/// its own, which is with Agents. A conversation of his that carries the loop's principal, a fork, does neither.
+pub fn waits(t: &TaskRecord, agents: &dyn Fn(&str) -> bool) -> bool {
+    let to_itself = || {
+        filed_by_loop(t)
+            || (t.origin.principal == crate::rsi::SELF_PRINCIPAL && agents(&t.origin.session))
+    };
+    t.proposal.is_some()
+        || t.state == TaskState::WaitingHuman
+        || (matches!(t.state, TaskState::Proposed | TaskState::Failed) && !to_itself())
 }
 
 /// **Whose `t` is.** `get` reads the records above it; `agents` says whether a session is with Agents (`started::of`).
@@ -47,7 +60,11 @@ pub fn whose<'a>(
     };
     // One he took over is his to do, whoever wrote it.
     let nobodys = t.owner == AGENT
-        && (filed() || (t.origin.by_model && !planned_of(t, get) && agents(&t.origin.session)));
+        && (filed()
+            || (t.origin.by_model
+                && !planned_of(t, get)
+                && agents(&t.origin.session)
+                && !waits(t, agents)));
     match nobodys {
         true => Whose::Agents,
         false => Whose::His,
