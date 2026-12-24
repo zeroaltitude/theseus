@@ -238,7 +238,7 @@ impl Reads<'_> {
         let live = |r: &&&TaskRecord| self.exec_of(r).is_some_and(|e| !e.state.is_terminal());
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
             .or_else(|| doing.and_then(|d| d.run))
-            .or_else(|| runs.last().and_then(|r| r.session.clone()));
+            .or_else(|| runs.clone().last().and_then(|r| r.session.clone()));
         // What is held with its run is let go with it, and ended when that has.
         if v.stage == Stage::Paused && runs.clone().any(|r| live(&r)) {
             v.offers.retain(|o| *o == StageOffer::Resume);

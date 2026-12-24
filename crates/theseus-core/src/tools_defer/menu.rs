@@ -69,6 +69,10 @@ pub const GLOSS: &[&str] = &[
 /// The sentence that heads the menu.
 pub const SENTENCE: &str = "Other tools you may use here, by group, are not loaded yet: name one to tools_find (names) or tools_describe and it loads for this conversation, to call in your next step.";
 
+/// What stands after the task tools' names (issue 167): a real model answered "I need to buy milk" with "Noted", and had
+/// written nothing down. The tools are out of its sight until it asks for them, so their line says when to.
+const TASKS: &str = ". What the person has to do or be reminded of, or asks you to see to on its own, goes there with task_create (`title`, `owner`, `due`): never only say that you noted it";
+
 /// The menu's lines for `defs` (a place's catalog), leaving out the `shown` groups (loaded in full, or listed in
 /// brief); `gloss` gives a glossed name its ten words. Empty when nothing is left to list.
 pub fn lines(
@@ -97,7 +101,11 @@ pub fn lines(
     let mut out = format!("\n- {SENTENCE}");
     for (fam, mut tools) in by {
         tools.sort();
-        out.push_str(&format!("\n  {fam}: {}", tools.join(", ")));
+        let says = match tools.iter().any(|t| t == "task_create") {
+            true => TASKS,
+            false => "",
+        };
+        out.push_str(&format!("\n  {fam}: {}{says}", tools.join(", ")));
     }
     out
 }

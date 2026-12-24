@@ -306,9 +306,9 @@ impl Tool for TaskCreate {
          single piece fails too: attach the design, or say `fidelity_ack: true` if the one \
          piece really is the whole work.\n\n\
          Every task is a record in the task graph, which you see each turn. Without `brief`, \
-         the call records a plan item (a `title`, and `objective`, `acceptance`, `parent`, and \
-         `deps` if you have them): no session works on it, and it needs no arrangement. Edit \
-         the graph with task_update, task_split, and task_close.\n\n\
+         the call writes a task down (`title`, `owner`, and `due`, `acceptance`, `parent` or \
+         `deps` if known; no arrangement): what the person has to do or be reminded of, or asks \
+         you to see to on its own. Do that rather than say you noted it. Edit the graph with task_update, task_split, and task_close.\n\n\
          To check a task's work independently, start a check: `check_of` names a task this \
          conversation started that has reported. The check reads its brief, that task's \
          objective and acceptance pieces, and its report as a claim, and nothing else of its \
