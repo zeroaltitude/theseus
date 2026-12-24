@@ -26,7 +26,7 @@ pub enum Whose {
     His,
     /// A run, or a step a run wrote for itself, which its card tells.
     Runs,
-    /// No person's: what the self loop filed, and what an agent's conversation noted for itself and that asks him nothing.
+    /// No person's: the self loop's list (also where it asks him something, on a card of its own), and what an agent's conversation noted for itself and that asks him nothing.
     Agents,
 }
 
@@ -58,10 +58,14 @@ pub fn whose<'a>(
             .take(64)
             .any(filed_by_loop)
     };
-    // One he took over is his to do, whoever wrote it, and what asks him something is his to answer.
+    // One he took over is his to do, whoever wrote it. What an agent's own asks him is his to answer; what the self loop's
+    // asks him is answered on the loop's own card, and the loop keeps its list.
     let nobodys = t.owner == AGENT
-        && !waits(t, agents)
-        && (filed() || (t.origin.by_model && !planned_of(t, get) && agents(&t.origin.session)));
+        && (filed()
+            || (t.origin.by_model
+                && !planned_of(t, get)
+                && agents(&t.origin.session)
+                && !waits(t, agents)));
     match nobodys {
         true => Whose::Agents,
         false => Whose::His,

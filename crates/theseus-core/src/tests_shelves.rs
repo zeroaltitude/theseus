@@ -906,6 +906,12 @@ fn what_his_lists_show_and_what_is_told_him_are_one_set() {
                         }
                         .of(&t);
                         let whose = whose(&t, &|id| by.get(id).copied(), &agents);
+                        // What the loop's list asks him is answered on a card of the loop's own.
+                        let loops = whose == Whose::Agents && shelf == Some(Shelf::NeedsYou);
+                        if loops {
+                            assert_eq!(parent, Some("tsk_loop"), "{t:?}");
+                            continue;
+                        }
                         let listed = shelf.is_some_and(|s| s != Shelf::Agents);
                         assert_eq!(listed, whose == Whose::His, "{shelf:?} {whose:?}: {t:?}");
                         *seen.entry(format!("{whose:?}")).or_insert(0) += 1;

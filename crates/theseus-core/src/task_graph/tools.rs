@@ -739,8 +739,10 @@ impl<'a> Done<'a> {
         c: Change,
     ) -> Result<(), String> {
         let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
-        let his = || !c.task.is_owners() && asked::is_act(tc, &all, &c.task);
-        if planned(&all, &c.task) || (c.from.is_some() && his()) {
+        // As it stood before this change: what the change itself puts in it says nothing of whose it was.
+        let was = (all.iter()).find(|t| c.from.is_some() && t.id == c.task.id);
+        let his = |t: &TaskRecord| !waits_for_him(&all, t) && asked::is_act(tc, &all, t);
+        if planned(&all, &c.task) || was.is_some_and(his) {
             return Err(format!(
                 "task {} is the owner's, and is changed only by an act he is told of",
                 c.task.id

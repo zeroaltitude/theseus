@@ -267,8 +267,8 @@ test('a line of the Working list that ends shows how it ended for a moment, and 
     await b.go(`http://127.0.0.1:${live.port}/work?view=working`, '[data-id="ses_loads"]')
     const t = w.tasks.find((x) => x.task_id === 'ses_loads')!
     const v = w.views.find((x) => x.session_id === 'ses_loads')!
-    Object.assign(t, { state: 'complete' })
-    Object.assign(v, { state: 'done', ended_at_ms: Date.now(), at_ms: Date.now(), position: 9000, doing: undefined, report: { outcome: 'done', first_line: 'The third circuit carries most.' }, attention: { level: 'ready', label: 'done', since_ms: Date.now() } })
+    Object.assign(t, { state: 'complete', shelf: 'done' })
+    Object.assign(v, { state: 'done', shelf: 'done', ended_at_ms: Date.now(), at_ms: Date.now(), position: 9000, doing: undefined, report: { outcome: 'done', first_line: 'The third circuit carries most.' }, attention: { level: 'ready', label: 'done', since_ms: Date.now() } })
     live.push('work.changed', { position: 9000, at_ms: Date.now(), views: [v] })
     live.push('task.changed', {})
     await b.until('document.querySelector("[data-id=ses_loads]")?.innerText.includes("The third circuit carries most.")')

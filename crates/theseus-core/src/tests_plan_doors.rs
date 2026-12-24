@@ -395,6 +395,53 @@ async fn each_tool_tells_him_of_a_conversations_own_task_too() {
     assert_eq!(on(), Shelf::Open);
 }
 
+/// A run's own step that another conversation closes is the run's still: it is closed as before, what shows it is kept, and
+/// it is no news, since no list of his held it. What is his goes no other way than by the act.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runs_own_step_is_closed_from_elsewhere_as_before() {
+    let r = rig();
+    let s = session(&r.core);
+    let hold = |on| {
+        let held = &r.model.hold_tasks;
+        held.store(on, std::sync::atomic::Ordering::SeqCst);
+    };
+    hold(true);
+    let quote = crate::tests_task_graph::QUOTE;
+    let start = json!({"brief": "Chart every buoy of the outer harbour and report the depths.",
+                       "title": "Chart the harbour",
+                       "arrangement": {"pieces": [{"quote": quote, "role": "objective"}]}});
+    r.calls(&[("task_create", start)]);
+    turn(&r.core, &s, crate::tests_task_graph::ASK).await;
+    let run = r.by_title("Chart the harbour");
+    let step = crate::task_graph::NewTask {
+        id: "tsk_step01".into(),
+        title: "Sound the bar",
+        objective: String::new(),
+        acceptance: vec![],
+        parent: Some(run.id.clone()),
+        deps: vec![],
+        session: None,
+        origin: theseus_protocol::tasks::TaskOrigin {
+            session: run.session.clone().unwrap(),
+            principal: "operator".into(),
+            by_model: true,
+            ..Default::default()
+        },
+        state: TaskState::Accepted,
+    }
+    .build(1);
+    let step = crate::task_graph::record(&step).unwrap();
+    r.core.store.append(&[step]).unwrap();
+    r.calls(&[close(&r, "Sound the bar", "done")]);
+    turn(&r.core, &s, "a wake").await;
+    let (_, text) = results(&r.core, &s, "task.close").pop().unwrap();
+    let step = r.by_title("Sound the bar");
+    assert_eq!(step.state, TaskState::Done, "{text}");
+    assert_eq!(step.evidence.len(), 1);
+    assert!(news(&r).is_empty());
+    hold(false);
+}
+
 /// KEY: what no list of his shows goes its own quiet way: an agent's conversation's own checklist. The moment he has that
 /// conversation open its tasks stand in his lists, and he is told of what is done to them.
 #[tokio::test(flavor = "multi_thread")]
