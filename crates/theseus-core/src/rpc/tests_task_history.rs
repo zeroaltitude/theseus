@@ -108,7 +108,7 @@ async fn the_default_call_answers_what_it_always_did() {
     let v = serde_json::to_value(list(&r, TaskListParams::default())).unwrap();
     let keys =
         |v: &serde_json::Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
-    assert_eq!(keys(&v), ["records", "tasks"]);
+    assert_eq!(keys(&v), ["records", "start_usd", "tasks"]);
     assert_eq!(keys(&v["tasks"][0]), PINNED_TASK_KEYS);
     assert_eq!(v["tasks"].as_array().unwrap().len(), 3);
     assert!(v.get("details").is_none());

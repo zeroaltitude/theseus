@@ -394,7 +394,7 @@ impl Tool for TaskCreate {
                 "objective": {"type": "string", "description": "What the task is for, when no `objective` piece says it."},
                 "acceptance": {"type": "array", "items": {"type": "string"}, "description": "How to know it is done, one line each, beside any `acceptance` pieces."},
                 "parent": {"type": "string", "description": "What it goes under (tsk_…), or `inbox`."},
-                "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, whose it is to do: the operator's (what only they can do, or said they will: \"buy milk\"), or Theseus's (its own run starts by itself, on `due` if given: do not do it here too). Not clear: leave it out, and they are asked. A step of your own work now: neither this nor `parent`."},
+                "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, whose to do: the operator's (\"buy milk\"), or Theseus's: its own run does it, on `due` if given, not you. Unclear: leave out, they are asked. Your own step: no `owner`, no `parent`."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
