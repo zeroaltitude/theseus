@@ -408,10 +408,10 @@ pub(super) async fn run(
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
-            "Theseus used \"{}\" from your vault, for one run of {program}",
+            "Theseus made \"{}\" from your vault ready for one run of {program}",
             checked.item
         ),
-        "It ends with that run, and nothing was written to the settings.",
+        "It ends with that run, or with this turn if it does not run. Nothing was written to the settings.",
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );
     let note = crate::owner_note::detailed(

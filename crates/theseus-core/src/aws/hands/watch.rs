@@ -75,11 +75,11 @@ pub(crate) fn words(a: &HourAlert<'_>) -> String {
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
-            "AWS work has cost {} this hour, more than the {} you set",
+            "AWS work this hour: {} spent or set aside, more than the {} you set",
             usd(a.micros),
             usd(a.line_micros)
         ),
-        "That is what is spent and what is set aside for what runs now. Nothing was refused.",
+        "What is set aside is for work that still runs, and may cost less. Nothing was refused.",
         "",
     );
     crate::owner_note::detailed(

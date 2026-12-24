@@ -34,7 +34,7 @@ only where neither reaches him. A background job that stops for the day says so 
 
 **A failed task's report has two buttons**: Try again (with more money, where its budget is what stopped it: `one_call::more_for`)
 and Let it go. A budget too small for one call of the model is refused where it is typed (`one_call`), with the least that would
-do. How many of each kind he was sent in the last day is a line of the digest (`rpc/digest_told.rs`).
+do. How many of each kind reached him in the last day is a line of the digest (`rpc/digest_told.rs`).
 
 ## Which place gets them (issue 122)
 

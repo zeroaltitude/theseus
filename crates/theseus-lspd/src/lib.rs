@@ -389,15 +389,6 @@ impl Clients {
             h => self.later.push_back(h),
         }
     }
-
-    /// Answers the questions that still wait with `why`: a server that has read half its project would answer with half. What is
-    /// no question keeps its place.
-    fn answer_waiting(&mut self, state: &mut State, why: &str) {
-        self.later.retain(|h| match h {
-            Heard::Client(conn, v) => !state.refused(*conn, v, why),
-            _ => true,
-        });
-    }
 }
 
 /// Each new connection, for its first message. It never ends.
@@ -452,7 +443,10 @@ impl Lives {
         state.reopened();
         loaded(cfg, state, n, heard, clients).await?;
         if !state.is_ready() {
-            clients.answer_waiting(state, &format!("the server was started again and had not read the project after {} s: ask again", load_within(cfg).as_secs()));
+            state.not_read(format!(
+                "the server was started again and has not read the project after {} s: ask again later",
+                load_within(cfg).as_secs()
+            ));
         }
         eprintln!(
             "theseus-lspd: {}: the old server gone after {:.1} s, the new one {} after {:.1} s",

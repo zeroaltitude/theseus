@@ -1121,23 +1121,27 @@ async fn a_new_server_that_never_gets_ready_answers_nothing_from_half_a_project(
     let uri = theseus_lsp::uri::from_path(&f).unwrap();
     let (mut raw, _) = r.attached().await;
     until("the new server", || started.load(Ordering::SeqCst) == 1).await;
-    let hover =
-        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
-    raw.send(jsonrpc::request(10, "textDocument/hover", hover))
-        .await;
-    let answer = loop {
-        let v = raw.next().await.expect("the client is kept");
-        if v["id"] == 10 {
-            break v;
+    // The one that waited, the same asked again as it says, and a new client's: none goes to the server.
+    for (id, anew) in [(10, false), (11, false), (12, true)] {
+        if anew {
+            drop(raw);
+            raw = r.attached_once_free().await;
         }
-    };
-    assert_eq!(
-        answer["error"]["code"],
-        jsonrpc::code::REQUEST_FAILED,
-        "{answer}"
-    );
-    let why = answer["error"]["message"].as_str().unwrap();
-    assert!(why.contains("had not read the project after 5 s"), "{why}");
+        let hover =
+            json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+        raw.send(jsonrpc::request(id, "textDocument/hover", hover))
+            .await;
+        let answer = loop {
+            let v = raw.next().await.expect("the client is kept");
+            if v["id"] == id {
+                break v;
+            }
+        };
+        let e = &answer["error"];
+        assert_eq!(e["code"], jsonrpc::code::REQUEST_FAILED, "{answer}");
+        let why = e["message"].as_str().unwrap();
+        assert!(why.contains("has not read the project after 5 s"), "{why}");
+    }
     assert!(!r.status().await.ready);
 }
 

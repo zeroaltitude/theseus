@@ -68,58 +68,138 @@ pub struct Proc {
 }
 
 /// The runtimes whose first plain word is the program they run.
-const RUNTIMES: [&str; 6] = ["node", "nodejs", "bun", "deno", "python", "ruby"];
+const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "python", "ruby"];
 
-/// Their options whose value is the next word, where that value may look like a script; a word of code (`-e`) is no script.
-const VALUED: [&str; 14] = [
-    "-r",
-    "--require",
-    "--import",
-    "--preload",
-    "--loader",
-    "--experimental-loader",
-    "--env-file",
-    "--env-file-if-exists",
-    "--openssl-config",
-    "--diagnostic-dir",
-    "--redirect-warnings",
-    "--config",
-    "-W",
-    "-X",
+/// Their options that take the next word as their value, as each one's own help lists them: that word is not the script. An
+/// option that is not here takes none, or takes it after `=`.
+const VALUED: &[(&str, &[&str])] = &[
+    (
+        "node",
+        &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--experimental-loader",
+            "-C",
+            "--conditions",
+            "--input-type",
+            "--title",
+            "--openssl-config",
+            "--icu-data-dir",
+            "--diagnostic-dir",
+            "--redirect-warnings",
+            "--disable-warning",
+            "--unhandled-rejections",
+            "--max-http-header-size",
+            "--dns-result-order",
+            "--trace-event-categories",
+            "--trace-event-file-pattern",
+            "--heapsnapshot-signal",
+            "--cpu-prof-dir",
+            "--cpu-prof-name",
+            "--heap-prof-dir",
+            "--heap-prof-name",
+            "--report-dir",
+            "--report-directory",
+            "--report-filename",
+            "--report-signal",
+            "--secure-heap",
+            "--secure-heap-min",
+            "--tls-cipher-list",
+            "--tls-keylog",
+            "--localstorage-file",
+            "--watch-path",
+            "--test-name-pattern",
+            "--test-reporter",
+            "--test-reporter-destination",
+        ],
+    ),
+    (
+        "bun",
+        &[
+            "-r",
+            "--preload",
+            "--require",
+            "--import",
+            "-c",
+            "--config",
+            "--cwd",
+            "--env-file",
+            "--tsconfig-override",
+            "-d",
+            "--define",
+            "-l",
+            "--loader",
+            "--conditions",
+            "--port",
+            "--title",
+        ],
+    ),
+    (
+        "deno",
+        &[
+            "-c",
+            "--config",
+            "--import-map",
+            "--lock",
+            "--cert",
+            "--location",
+            "--seed",
+            "-L",
+            "--log-level",
+            "--ext",
+            "--preload",
+            "--conditions",
+        ],
+    ),
+    ("python", &["-W", "-X", "--check-hash-based-pycs"]),
+    ("ruby", &["-r", "-I", "-C", "-E", "--encoding"]),
 ];
-const CODE: [&str; 4] = ["-e", "-p", "--eval", "--print"];
+/// Their options after which a word of code comes, or the program is read from elsewhere: there is no script.
+const CODE: &[(&str, &[&str])] = &[
+    ("node", &["-e", "--eval", "-p", "--print", "-pe"]),
+    ("bun", &["-e", "--eval", "-p", "--print"]),
+    ("python", &["-c", "-"]),
+    ("ruby", &["-e", "-"]),
+];
 
 /// The script a command line `words` runs, if its program is a language's runtime: its first word that is no option and no
-/// option's value. A module (`python -m aider`) is read as its package's own file.
+/// option's value; what comes after it is the script's own. A module (`python -m aider`) is read as its package's own file.
+///
+/// It is what the command line says: a program may write another there, and a script named without its folder, started in it, is
+/// known by its own name alone. This tells the owner's programs from an agent's; it is no wall against one that hides.
 fn script_of(words: &[String]) -> Option<String> {
     let (program, rest) = words.split_first()?;
     let program = program.rsplit('/').next()?.to_ascii_lowercase();
-    // `python3.12` is python.
-    let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    // `python3.12` is python, `nodejs` is node.
+    let program = match program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+        "nodejs" => "node",
+        p => p,
+    };
     if !RUNTIMES.contains(&program) {
         return None;
     }
+    let has = |table: &[(&str, &[&str])], word: &str| {
+        (table.iter()).any(|(p, options)| *p == program && options.contains(&word))
+    };
     let mut rest = rest.iter().map(String::as_str);
-    let mut after_option = false;
     while let Some(word) = rest.next() {
-        let option = word.starts_with('-');
         match word {
-            w if CODE.contains(&w) || (w == "-c" && program == "python") => return None,
-            w if VALUED.contains(&w) => {
+            "--" => return rest.next().map(str::to_string),
+            w if has(CODE, w) => return None,
+            w if has(VALUED, w) => {
                 rest.next();
             }
             "-m" if program == "python" => {
-                return rest
-                    .next()
-                    .map(|m| format!("{}/__main__.py", m.replace('.', "/")))
+                let file = |m: &str| format!("{}/__main__.py", m.replace('.', "/"));
+                return rest.next().map(file);
             }
             // `bun run x.ts`, `deno run x.ts`.
             "run" if matches!(program, "bun" | "deno") => {}
-            // A bare word after an option this list does not know is that option's value (`--conditions development`).
-            w if option || (after_option && !w.contains(['/', '.'])) => {}
+            w if w.starts_with('-') => {}
             w => return Some(w.to_string()),
         }
-        after_option = option && !word.contains('=');
     }
     None
 }
@@ -384,6 +464,7 @@ mod tests {
             "/opt/node/bin/node --max-old-space-size=4096 /srv/apps/codex/dist/index.js serve",
             "node --no-warnings /usr/bin/codex",
             "node --conditions development /srv/codex/dist/index.js",
+            "node --no-warnings codex",
         ] {
             let words: Vec<_> = host.split(' ').collect();
             let read = |pid| match pid {
@@ -434,6 +515,14 @@ mod tests {
             ),
             ("node server.js --open /srv/codex/x.js", Some("server.js")),
             ("node tool /srv/codex/x.js", Some("tool")),
+            ("node --no-warnings tool /srv/codex/x.js", Some("tool")),
+            ("nodejs --no-warnings codex", Some("codex")),
+            ("node --inspect -- codex", Some("codex")),
+            ("python -c print() /srv/codex/x.py", None),
+            (
+                "deno run -c deno.json /srv/codex/x.ts",
+                Some("/srv/codex/x.ts"),
+            ),
             ("vim /srv/codex/index.js", None),
         ] {
             assert_eq!(script(line).as_deref(), want, "{line}");
