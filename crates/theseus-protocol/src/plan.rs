@@ -111,6 +111,10 @@ pub enum PlanAct {
         milestone: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         waits_for: Vec<String>,
+        /// Whose it is to do: `owner` or `theseus`; left out, he is asked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        owner: Option<String>,
     },
     Edit {
         id: String,
@@ -130,6 +134,30 @@ pub enum PlanAct {
         with_parts: bool,
     },
     Reopen {
+        ids: Vec<String>,
+    },
+    /// "I'll do it": his own to do from now on. What it waited for that will not be done is taken away.
+    Mine {
+        ids: Vec<String>,
+    },
+    /// "Have Theseus do it": Theseus's from now on. It is ready at once, unless Theseus must ask first or it waits for
+    /// something; a task that failed is tried again.
+    Start {
+        ids: Vec<String>,
+        /// The budget of each, in dollars; none is what a run of it gets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        budget_usd: Option<f64>,
+        /// A line of his to go with it: the answer to what it needed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        say: Option<String>,
+    },
+    /// Held until he resumes it, with its run. By his own hand alone, both ways.
+    Pause {
+        ids: Vec<String>,
+    },
+    Resume {
         ids: Vec<String>,
     },
     Move {
@@ -182,7 +210,7 @@ pub struct PlanActParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub key: Option<String>,
-    /// Say what a close would end, and do nothing.
+    /// Say what a close would end, or what a start would tell its run, and do nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -223,6 +251,10 @@ pub struct PlanActResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub ends: Option<PlanEnds>,
+    /// For a start that is only looked at (`look`): what the run will be told, whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub brief: Option<String>,
 }
 
 /// A task in a list that is shown before an act.

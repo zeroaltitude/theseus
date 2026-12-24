@@ -113,6 +113,7 @@ pub mod sessions;
 pub mod setup;
 pub mod signals;
 mod speed;
+pub mod stage;
 pub mod standing;
 pub mod standing_proposals;
 mod status;

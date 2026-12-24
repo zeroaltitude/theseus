@@ -1,0 +1,304 @@
+//! The table of stages, tried whole: every combination of the facts, every step, and the page written from both.
+
+use super::*;
+
+/// Every combination of what is read of a task, some tens of thousands.
+fn every() -> Vec<StageFacts> {
+    let at = || "Fri 25 Dec, 09:00".to_string();
+    let runs = [
+        None,
+        Some(RunAt::Asks),
+        Some(RunAt::Paused(at())),
+        Some(RunAt::Works),
+        Some(RunAt::Queued(2)),
+        Some(RunAt::Asleep(at())),
+    ];
+    let waits = [
+        None,
+        Some(None),
+        Some(Some(Stage::WontDo)),
+        Some(Some(Stage::Failed)),
+    ];
+    let left = [
+        None,
+        Some(Left::Needs("the key".into())),
+        Some(Left::Unsaid),
+        Some(Left::Stopped),
+    ];
+    let mut out = Vec::new();
+    for state in TaskState::ALL {
+        for run in &runs {
+            for w in waits {
+                for l in &left {
+                    for whose in [ToDo::Unsaid, ToDo::His, ToDo::Theseus] {
+                        for own in [None, Some(false), Some(true)] {
+                            for due in [None, Some(false), Some(true)] {
+                                for b in 0..8u32 {
+                                    let on = |i: u32| b & (1 << i) != 0;
+                                    out.push(StageFacts {
+                                        state,
+                                        why: at(),
+                                        change_waits: on(0),
+                                        run: run.clone(),
+                                        held: on(1).then(|| "Harbour notes".into()),
+                                        waits: w.map(|ended| Waits {
+                                            title: "Chart".into(),
+                                            ended,
+                                        }),
+                                        left: l.clone(),
+                                        whose,
+                                        first: on(2).then(|| "Shall Theseus do this?".into()),
+                                        own: own.map(|left| ("Harbour notes".into(), left)),
+                                        due: due.map(|past| (at(), past)),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// KEY: no task stands for ever. Whatever is true of it, it has one stage; what has not ended has something that moves it,
+/// and a step out by it; what only he can move, and is not his own to do, asks him.
+#[test]
+fn whatever_is_true_of_a_task_something_moves_it() {
+    let all = every();
+    assert!(all.len() > 50_000, "{}", all.len());
+    for f in &all {
+        let why = Why::of(f);
+        let v = why.view();
+        assert_eq!(v.stage.has_ended(), f.state.is_closed(), "{f:?}");
+        assert!(!v.line.is_empty() && !v.line.contains('\n'));
+        assert!(
+            v.line != Stage::Blocked.word(),
+            "a block says what it waits for: {f:?}"
+        );
+        let Some(mover) = why.mover() else {
+            assert!(v.stage.has_ended(), "nothing moves {why:?}");
+            continue;
+        };
+        if v.asks {
+            assert!(matches!(v.stage, Stage::Blocked | Stage::Failed), "{why:?}");
+            assert!(
+                !v.offers.is_empty(),
+                "he is asked and can answer nothing: {why:?}"
+            );
+        }
+        let who = match mover {
+            Mover::He | Mover::HeIsAsked => Some(Who::Owner),
+            Mover::Engine => Some(Who::Engine),
+            _ => None,
+        };
+        let by = |s: &Step| match who {
+            Some(w) => s.who.contains(&w),
+            // Its run opens, then waits its turn: the same stage.
+            None => s.who.is_empty() || s.who == ENGINE,
+        };
+        let out = STEPS
+            .iter()
+            .any(|s| s.from.contains(&v.stage) && s.to != [v.stage] && by(s));
+        assert!(out, "nothing takes it out of {why:?}");
+    }
+}
+
+/// Every stage is reached, and from every stage that has not ended an end is reached.
+#[test]
+fn every_stage_is_reached_and_ends() {
+    let mut seen: Vec<Stage> = (STEPS.iter().filter(|s| s.from.is_empty()))
+        .flat_map(|s| s.to)
+        .copied()
+        .collect();
+    for _ in 0..Stage::ALL.len() {
+        for s in STEPS {
+            if s.from.iter().any(|f| seen.contains(f)) {
+                seen.extend(s.to);
+            }
+        }
+    }
+    for s in Stage::ALL {
+        assert!(seen.contains(&s), "nothing leads to {s:?}");
+        if !s.has_ended() {
+            assert!(may_step(Some(s), Stage::Done, Who::Owner), "{s:?}");
+            assert!(may_step(Some(s), Stage::WontDo, Who::Owner), "{s:?}");
+        }
+    }
+}
+
+/// KEY: he alone pauses, and he alone lets go; nobody's act says that a run is at work.
+#[test]
+fn he_alone_pauses_and_resumes() {
+    for s in Stage::ALL {
+        for who in [Who::Theseus, Who::Engine] {
+            assert!(s == Stage::Paused || !may_step(Some(s), Stage::Paused, who));
+            let ends = s == Stage::Paused || s.has_ended();
+            assert!(ends || !may_step(Some(Stage::Paused), s, who), "{s:?}");
+        }
+        let there = matches!(s, Stage::InProgress | Stage::Paused);
+        assert!(there || !may_step(Some(s), Stage::InProgress, Who::Theseus));
+    }
+    assert!(!may_step(None, Stage::Done, Who::Owner));
+    assert!(!may_step(None, Stage::InProgress, Who::Owner));
+}
+
+/// The words, one for each reason.
+#[test]
+fn the_lines_say_what_ends_the_wait() {
+    let line = |n| {
+        Why::of(&StageFacts {
+            run: Some(RunAt::Queued(n)),
+            ..Default::default()
+        })
+        .line()
+    };
+    assert_eq!(line(1), "Ready, next in line");
+    assert_eq!(line(2), "Ready, 2nd in line");
+    assert_eq!(line(13), "Ready, 13th in line");
+    assert_eq!(line(23), "Ready, 23rd in line");
+    // Of a date: Theseus's and his wait for it, and what nobody said is asked about when it has come.
+    let due = |whose, past| StageFacts {
+        whose,
+        due: Some(("Fri 25 Dec, 09:00".into(), past)),
+        ..Default::default()
+    };
+    for (whose, before, after) in [
+        (ToDo::Theseus, Stage::Scheduled, Stage::Ready),
+        (ToDo::His, Stage::Scheduled, Stage::WithYou),
+        (ToDo::Unsaid, Stage::Scheduled, Stage::Blocked),
+    ] {
+        assert_eq!(Why::of(&due(whose, false)).stage(), before);
+        assert_eq!(Why::of(&due(whose, true)).stage(), after);
+    }
+}
+
+// ---------------------------------------------------------------- the page
+
+fn words(l: &[Stage]) -> String {
+    l.iter().map(|s| s.word()).collect::<Vec<_>>().join(", ")
+}
+
+/// One of each reason, as the page lists them.
+fn rows() -> Vec<Why> {
+    let (chart, at) = ("Chart the moorings".to_string(), "Fri 25 Dec, 09:00");
+    vec![
+        Why::RunWorks,
+        Why::Held("Harbour notes".into()),
+        Why::OwnList("Harbour notes".into()),
+        Why::Queued(2),
+        Why::Starting,
+        Why::RunAsks,
+        Why::ChangeWaits,
+        Why::Marked,
+        Why::WaitsFor(chart.clone()),
+        Why::DeadWait(chart, Stage::WontDo),
+        Why::Needs("the key to the boathouse".into()),
+        Why::Stopped,
+        Why::Back,
+        Why::AsksFirst("Shall Theseus do this?".into()),
+        Why::Unsaid,
+        Why::Asleep(at.into()),
+        Why::Dated(at.into()),
+        Why::Paused("Fri 18 Dec".into()),
+        Why::His,
+        Why::DatePassed("Fri 18 Dec".into()),
+        Why::Ended(Stage::Done, String::new()),
+        Why::Ended(
+            Stage::Failed,
+            "the harbour's site did not answer, twice".into(),
+        ),
+        Why::Ended(Stage::WontDo, String::new()),
+    ]
+}
+
+fn page() -> String {
+    let mut out = String::from(
+        "# The stages of a task\n\n\
+         Written from `crates/theseus-protocol/src/stage.rs` by its test. Do not edit this file by hand: \
+         `THESEUS_WRITE_DOCS=1` writes it.\n\n\
+         How a task stands is worked out in one place from what is stored, and every surface shows that answer. Three families, \
+         and nothing outside them: *working* goes on until it has ended, *waiting* names what ends the wait, *ended* stays as it \
+         is unless it is opened again.\n\n\
+         ## Where a task stands, and what moves it\n\n\
+         | family | stage | its line | what moves it on |\n|---|---|---|---|\n",
+    );
+    for why in rows() {
+        let family = match why.stage().family() {
+            Family::Working => "Working",
+            Family::Waiting => "Waiting",
+            Family::Ended => "Ended",
+        };
+        let moves = why.mover().map_or("he opens it again", Mover::words);
+        let (stage, line) = (why.stage().word(), why.line());
+        out.push_str(&format!("| {family} | {stage} | {line} | {moves} |\n"));
+    }
+    out.push_str(
+        "\n## Every step\n\nWhat is not here cannot happen: the one place that changes what the owner plans refuses it.\n\n\
+         | from | to | what fires it | whose act |\n|---|---|---|---|\n",
+    );
+    for s in STEPS {
+        let from = match s.from {
+            [] => "(new)".to_string(),
+            f => words(f),
+        };
+        let who = match s.who {
+            [] => "nobody's: it happens",
+            [Who::Owner] => "his alone",
+            [Who::Theseus] => "Theseus's",
+            [Who::Engine] => "Theseus's engine: he is told of an end",
+            _ => "his, or Theseus's for him, with Undo",
+        };
+        out.push_str(&format!(
+            "| {from} | {} | {} | {who} |\n",
+            words(s.to),
+            s.by
+        ));
+    }
+    out.push_str("\n## The picture\n\n```mermaid\nstateDiagram-v2\n");
+    let id = |s: Stage| s.word().replace([' ', '\''], "");
+    for (name, family) in [
+        ("Working", Family::Working),
+        ("Waiting", Family::Waiting),
+        ("Ended", Family::Ended),
+    ] {
+        out.push_str(&format!("  state {name} {{\n"));
+        for s in Stage::ALL.into_iter().filter(|s| s.family() == family) {
+            out.push_str(&format!("    {}: {}\n", id(s), s.word()));
+        }
+        out.push_str("  }\n");
+    }
+    let mut drawn = std::collections::BTreeSet::new();
+    for s in STEPS {
+        for to in s.to {
+            if s.from.is_empty() {
+                drawn.insert(format!("  [*] --> {}\n", id(*to)));
+            }
+            for from in s.from.iter().filter(|f| *f != to) {
+                drawn.insert(format!("  {} --> {}\n", id(*from), id(*to)));
+            }
+        }
+    }
+    out.extend(drawn);
+    out.push_str("```\n");
+    out
+}
+
+/// The page is what the table says.
+#[test]
+fn the_page_is_written_from_the_table() {
+    let at = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/design/task-stages.md"
+    );
+    let text = page();
+    if std::env::var_os("THESEUS_WRITE_DOCS").is_some() {
+        std::fs::write(at, &text).unwrap();
+    }
+    let kept = std::fs::read_to_string(at).unwrap_or_default();
+    assert!(
+        kept == text,
+        "docs/design/task-stages.md is not what the table says: run this test with THESEUS_WRITE_DOCS=1"
+    );
+}

@@ -1,0 +1,656 @@
+//! **The stages of a task** (issue 167): the owner's three families, *working*, *waiting* and *ended*, and nothing outside
+//! them. One type ([`Stage`]), one answer ([`Why`]: which stage, what the line says, whether it asks him, and what moves
+//! it), one table of steps ([`STEPS`]).
+//!
+//! The daemon works the answer out from what is stored (`theseus_core::project::stage`) and sends it with each task
+//! ([`TaskStage`]); every surface shows that. Nothing here is stored: a record keeps `tasks::TaskState`, whose names stay
+//! what they are and are no words that he reads.
+//!
+//! `docs/design/task-stages.md` is written from here (the test at the end), so that it cannot say another thing.
+
+use serde::{Deserialize, Serialize};
+
+use crate::plan::DROP;
+use crate::tasks::TaskState;
+
+/// What a stage promises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// It goes on until it has ended.
+    Working,
+    /// Something named ends the wait.
+    Waiting,
+    /// Nothing more happens, unless it is opened again.
+    Ended,
+}
+
+/// How a task stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    InProgress,
+    /// Its run stands in the queue: Theseus takes it as soon as a place is free.
+    Ready,
+    /// It needs an answer, a yes or another task, and says which.
+    Blocked,
+    Scheduled,
+    /// The owner holds it: he alone pauses, and he alone resumes.
+    Paused,
+    /// The owner's own to do.
+    WithYou,
+    Done,
+    Failed,
+    WontDo,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 9] = [
+        Stage::InProgress,
+        Stage::Ready,
+        Stage::Blocked,
+        Stage::Scheduled,
+        Stage::Paused,
+        Stage::WithYou,
+        Stage::Done,
+        Stage::Failed,
+        Stage::WontDo,
+    ];
+
+    pub fn family(self) -> Family {
+        match self {
+            Stage::InProgress | Stage::Ready => Family::Working,
+            Stage::Blocked | Stage::Scheduled | Stage::Paused | Stage::WithYou => Family::Waiting,
+            Stage::Done | Stage::Failed | Stage::WontDo => Family::Ended,
+        }
+    }
+
+    pub fn has_ended(self) -> bool {
+        self.family() == Family::Ended
+    }
+
+    /// The word he reads, the same everywhere.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stage::InProgress => "In progress",
+            Stage::Ready => "Ready",
+            Stage::Blocked => "Blocked",
+            Stage::Scheduled => "Scheduled",
+            Stage::Paused => "Paused",
+            Stage::WithYou => "With you",
+            Stage::Done => "Done",
+            Stage::Failed => "Failed",
+            Stage::WontDo => DROP.name,
+        }
+    }
+
+    /// How a stored state that has ended reads; none for one that has not.
+    pub fn ended(s: TaskState) -> Option<Stage> {
+        match s {
+            TaskState::Done => Some(Stage::Done),
+            TaskState::Failed => Some(Stage::Failed),
+            TaskState::Abandoned => Some(Stage::WontDo),
+            _ => None,
+        }
+    }
+}
+
+/// Whose a task is to do (`TaskRecord::owner`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToDo {
+    /// Nobody said: a record's `agent`, which every record had before.
+    #[default]
+    Unsaid,
+    His,
+    Theseus,
+}
+
+/// `owner` of a task that is the owner's own to do.
+pub const HIS: &str = "owner";
+/// `owner` of a task that Theseus does.
+pub const THESEUS: &str = "theseus";
+
+impl ToDo {
+    pub fn of(owner: &str) -> ToDo {
+        match owner {
+            THESEUS => ToDo::Theseus,
+            "agent" | "" => ToDo::Unsaid,
+            // His own mark, or a person's name.
+            _ => ToDo::His,
+        }
+    }
+}
+
+/// How the run stands that works on a task, or would.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunAt {
+    /// It asks the owner for something, or waits for a word of his.
+    Asks,
+    /// He holds it: since when, in words.
+    Paused(String),
+    Works,
+    /// It has never begun, and is this far from the front: 1 is next.
+    Queued(usize),
+    /// It sleeps until then, in words.
+    Asleep(String),
+}
+
+/// What a task waits for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waits {
+    pub title: String,
+    /// How it ended, if it ended and was not done.
+    pub ended: Option<Stage>,
+}
+
+/// What Theseus's last run at a task left, where the task has not ended with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Left {
+    /// It named what only the owner can give.
+    Needs(String),
+    /// It ended, and did not say how the task stands.
+    Unsaid,
+    /// He stopped it.
+    Stopped,
+}
+
+/// What is read of one task. The words in it (a title, a time) are the daemon's to make: it knows the clock and the names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StageFacts {
+    pub state: TaskState,
+    /// Why it failed, or since when he holds it, in words.
+    pub why: String,
+    /// A change to it waits for his yes.
+    pub change_waits: bool,
+    /// The most pressing run at work under it.
+    pub run: Option<RunAt>,
+    /// A conversation holds it: its name, empty where it has none.
+    pub held: Option<String>,
+    /// The first thing it waits for that is not done.
+    pub waits: Option<Waits>,
+    pub left: Option<Left>,
+    pub whose: ToDo,
+    /// Theseus's, and it must ask before it starts: the question (`asks_first`).
+    pub first: Option<String>,
+    /// It is on a conversation's own list: that one's name; and whether nobody has touched it for a day.
+    pub own: Option<(String, bool)>,
+    /// Its date, in words, and whether it has passed.
+    pub due: Option<(String, bool)>,
+}
+
+/// Why a task stands as it does: a line of the table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    Ended(Stage, String),
+    Paused(String),
+    RunWorks,
+    Held(String),
+    /// On a conversation's own list, while that is at it.
+    OwnList(String),
+    Queued(usize),
+    /// Theseus's, and nothing holds it: its run opens now.
+    Starting,
+    RunAsks,
+    /// A change to it waits for his yes, or an old record is marked as waiting for him.
+    ChangeWaits,
+    /// An old record is marked as blocked.
+    Marked,
+    WaitsFor(String),
+    DeadWait(String, Stage),
+    Needs(String),
+    Stopped,
+    Back,
+    AsksFirst(String),
+    /// Nobody said whose it is.
+    Unsaid,
+    Asleep(String),
+    Dated(String),
+    DatePassed(String),
+    His,
+}
+
+/// What moves a task on from where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mover {
+    /// He does, and he is asked: it stands under what waits for him.
+    HeIsAsked,
+    /// He does, in his own time.
+    He,
+    /// The kernel, when a place is free.
+    Queue,
+    /// Theseus's engine, at once.
+    Engine,
+    RunEnds,
+    /// What it waits for ends.
+    OtherEnds,
+    Clock,
+}
+
+impl Mover {
+    fn words(self) -> &'static str {
+        match self {
+            Mover::HeIsAsked => "his answer: he is asked, under what waits for him",
+            Mover::He => "he does",
+            Mover::Queue => "a place is free",
+            Mover::Engine => "Theseus opens its run, at once",
+            Mover::RunEnds => "the run asks, sleeps or ends",
+            Mover::OtherEnds => "that task ends",
+            Mover::Clock => "the clock",
+        }
+    }
+}
+
+/// A place in a line: `next in line`, `3rd in line`.
+fn nth(n: usize) -> String {
+    match n {
+        0 | 1 => return "next in line".into(),
+        11..=13 => return format!("{n}th in line"),
+        _ => {}
+    }
+    let end = match n % 10 {
+        1 => "st",
+        2 => "nd",
+        3 => "rd",
+        _ => "th",
+    };
+    format!("{n}{end} in line")
+}
+
+fn quoted(t: &str) -> String {
+    format!("\u{201c}{t}\u{201d}")
+}
+
+impl Why {
+    /// **The rule**: the first that holds.
+    pub fn of(f: &StageFacts) -> Why {
+        if let Some(s) = Stage::ended(f.state) {
+            return Why::Ended(s, f.why.clone());
+        }
+        if f.state == TaskState::Suspended {
+            return Why::Paused(f.why.clone());
+        }
+        match &f.run {
+            Some(RunAt::Asks) => return Why::RunAsks,
+            Some(RunAt::Paused(since)) => return Why::Paused(since.clone()),
+            Some(RunAt::Works) => return Why::RunWorks,
+            Some(RunAt::Queued(n)) => return Why::Queued(*n),
+            Some(RunAt::Asleep(until)) => return Why::Asleep(until.clone()),
+            None => {}
+        }
+        match f.state {
+            _ if f.change_waits => return Why::ChangeWaits,
+            TaskState::Proposed | TaskState::WaitingHuman => return Why::ChangeWaits,
+            TaskState::Blocked => return Why::Marked,
+            _ => {}
+        }
+        if let Some(by) = &f.held {
+            return Why::Held(by.clone());
+        }
+        if let Some(w) = &f.waits {
+            return match w.ended {
+                Some(ended) => Why::DeadWait(w.title.clone(), ended),
+                None => Why::WaitsFor(w.title.clone()),
+            };
+        }
+        let dated = |f: &StageFacts| match &f.due {
+            Some((at, false)) => Some(Why::Dated(at.clone())),
+            _ => None,
+        };
+        match (&f.left, f.whose) {
+            (Some(Left::Needs(what)), ToDo::Theseus) => Why::Needs(what.clone()),
+            (Some(Left::Stopped), ToDo::Theseus) => Why::Stopped,
+            (Some(Left::Unsaid), ToDo::Theseus) => Why::Back,
+            (None, ToDo::Theseus) => match &f.first {
+                Some(asks) => Why::AsksFirst(asks.clone()),
+                None => dated(f).unwrap_or(Why::Starting),
+            },
+            (_, ToDo::His) => match &f.due {
+                Some((at, true)) => Why::DatePassed(at.clone()),
+                _ => dated(f).unwrap_or(Why::His),
+            },
+            (_, ToDo::Unsaid) => match &f.own {
+                Some((of, false)) => Why::OwnList(of.clone()),
+                Some((_, true)) => Why::Unsaid,
+                // He is reminded then, and asked if it is still open.
+                None => dated(f).unwrap_or(Why::Unsaid),
+            },
+        }
+    }
+
+    pub fn stage(&self) -> Stage {
+        match self {
+            Why::Ended(s, _) => *s,
+            Why::Paused(_) => Stage::Paused,
+            Why::RunWorks | Why::Held(_) | Why::OwnList(_) => Stage::InProgress,
+            Why::Queued(_) | Why::Starting => Stage::Ready,
+            Why::RunAsks
+            | Why::ChangeWaits
+            | Why::Marked
+            | Why::WaitsFor(_)
+            | Why::DeadWait(..)
+            | Why::Needs(_)
+            | Why::Stopped
+            | Why::Back
+            | Why::AsksFirst(_)
+            | Why::Unsaid => Stage::Blocked,
+            Why::Asleep(_) | Why::Dated(_) => Stage::Scheduled,
+            Why::DatePassed(_) | Why::His => Stage::WithYou,
+        }
+    }
+
+    /// What moves it on: every stage that has not ended has something, and a failure waits for his word on it.
+    pub fn mover(&self) -> Option<Mover> {
+        Some(match self {
+            Why::Ended(Stage::Failed, _) => Mover::HeIsAsked,
+            Why::Ended(..) => return None,
+            Why::RunAsks
+            | Why::ChangeWaits
+            | Why::Marked
+            | Why::DeadWait(..)
+            | Why::Needs(_)
+            | Why::Stopped
+            | Why::Back
+            | Why::AsksFirst(_)
+            | Why::Unsaid => Mover::HeIsAsked,
+            Why::Paused(_) | Why::DatePassed(_) | Why::His => Mover::He,
+            Why::Queued(_) => Mover::Queue,
+            Why::Starting => Mover::Engine,
+            Why::RunWorks => Mover::RunEnds,
+            Why::WaitsFor(_) => Mover::OtherEnds,
+            // A claim has a lease; a list is left after a day; a date comes.
+            Why::Held(_) | Why::OwnList(_) | Why::Asleep(_) | Why::Dated(_) => Mover::Clock,
+        })
+    }
+
+    /// Whether it stands under what waits for him.
+    pub fn asks(&self) -> bool {
+        self.mover() == Some(Mover::HeIsAsked)
+    }
+
+    /// What its line says, whole.
+    pub fn line(&self) -> String {
+        let word = self.stage().word();
+        let with = |sep: &str, what: &str| match what.is_empty() {
+            true => word.to_string(),
+            false => format!("{word}{sep}{what}"),
+        };
+        match self {
+            Why::Ended(_, why) => with(": ", why),
+            Why::Paused(since) => with(" since ", since),
+            Why::RunWorks | Why::His => word.into(),
+            Why::Held(by) if by.is_empty() => word.into(),
+            Why::Held(by) => format!("{word}, in {}", quoted(by)),
+            Why::OwnList(of) if of.is_empty() => format!("{word}, on a conversation's list"),
+            Why::OwnList(of) => format!("{word}, on the list of {}", quoted(of)),
+            Why::Queued(n) => format!("{word}, {}", nth(*n)),
+            Why::Starting => format!("{word}, it starts now"),
+            Why::RunAsks => format!("{word}: it asks you something"),
+            Why::ChangeWaits => format!("{word}: a change to it waits for your yes"),
+            Why::Marked => format!("{word}: it is marked so, and nobody works on it"),
+            Why::WaitsFor(title) => format!("{word} by {}", quoted(title)),
+            Why::DeadWait(title, ended) => {
+                let how = match ended {
+                    Stage::Failed => "failed",
+                    _ => DROP.past,
+                };
+                format!("{word}: {} {how}. Go on without it?", quoted(title))
+            }
+            Why::Needs(what) => format!("{word}: it needs {what}"),
+            Why::Stopped => "Its run was stopped. Go on with it?".into(),
+            Why::Back => "Theseus is back: is it done?".into(),
+            Why::AsksFirst(asks) => asks.clone(),
+            Why::Unsaid => "Yours to do, or Theseus's?".into(),
+            Why::Asleep(at) | Why::Dated(at) => at.clone(),
+            Why::DatePassed(at) => format!("{word} since {at}"),
+        }
+    }
+
+    /// The first buttons.
+    pub fn offers(&self) -> Vec<StageOffer> {
+        use StageOffer as O;
+        match self {
+            Why::Ended(Stage::Failed, _) => vec![O::Start, O::Mine, O::Drop],
+            Why::Ended(..) => vec![],
+            Why::Paused(_) => vec![O::Resume, O::Done, O::Drop],
+            Why::RunWorks | Why::RunAsks | Why::Queued(_) | Why::Starting | Why::Asleep(_) => {
+                vec![O::Mine, O::Done, O::Pause, O::Drop]
+            }
+            Why::Back => vec![O::Done, O::Start, O::Mine, O::Pause, O::Drop],
+            Why::His | Why::DatePassed(_) => vec![O::Done, O::Start, O::Pause, O::Drop],
+            _ => vec![O::Start, O::Mine, O::Done, O::Pause, O::Drop],
+        }
+    }
+
+    pub fn view(&self) -> TaskStage {
+        TaskStage {
+            stage: self.stage(),
+            line: self.line(),
+            asks: self.asks(),
+            unsaid: *self == Why::Unsaid,
+            run: None,
+            offers: self.offers(),
+        }
+    }
+}
+
+/// What he can answer where a task stands, in the order it is offered; what is always there (its words, its place) is not
+/// in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum StageOffer {
+    /// Have Theseus do it.
+    Start,
+    /// I'll do it.
+    Mine,
+    Done,
+    Pause,
+    Resume,
+    Drop,
+}
+
+impl StageOffer {
+    /// What its button says, the same everywhere.
+    pub fn word(self) -> &'static str {
+        match self {
+            StageOffer::Start => "Have Theseus do it",
+            StageOffer::Mine => "I'll do it",
+            StageOffer::Done => "Done",
+            StageOffer::Pause => "Pause",
+            StageOffer::Resume => "Resume",
+            StageOffer::Drop => DROP.act,
+        }
+    }
+}
+
+/// How a task stands, as the daemon says it of each: every list, page and board shows this and works nothing out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskStage {
+    pub stage: Stage,
+    /// Its line, whole: `Ready, 2nd in line`, `Blocked by “Chart the moorings”`.
+    pub line: String,
+    /// It stands under what waits for him.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
+    /// Nobody said whose it is: such tasks are asked about together.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsaid: bool,
+    /// The run it is about: the one at work, or the one that came back (its session).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub run: Option<String>,
+    /// The first buttons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<StageOffer>,
+}
+
+// ---------------------------------------------------------------- the steps
+
+/// Whose act a step is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    /// By his own hand.
+    Owner,
+    /// Theseus, or an agent, for him: he is told, with Undo.
+    Theseus,
+    /// Theseus's engine (`project/drive.rs`), a run's end among what it settles.
+    Engine,
+}
+
+/// A step from one stage to another: what fires it, and who may, where it is somebody's act.
+#[derive(Debug)]
+pub struct Step {
+    /// Empty: it is new.
+    pub from: &'static [Stage],
+    pub to: &'static [Stage],
+    pub by: &'static str,
+    /// Empty: nobody's act (a clock, the queue, a run at work).
+    pub who: &'static [Who],
+}
+
+const BOTH: &[Who] = &[Who::Owner, Who::Theseus];
+const HIS_ALONE: &[Who] = &[Who::Owner];
+const THESEUS_ALONE: &[Who] = &[Who::Theseus];
+const ENGINE: &[Who] = &[Who::Engine];
+const NOBODY: &[Who] = &[];
+/// Every stage that has not ended.
+const OPEN: &[Stage] = &[
+    Stage::InProgress,
+    Stage::Ready,
+    Stage::Blocked,
+    Stage::Scheduled,
+    Stage::Paused,
+    Stage::WithYou,
+];
+/// The same, but for what he holds: that he alone lets go.
+const UNPAUSED: &[Stage] = &[
+    Stage::InProgress,
+    Stage::Ready,
+    Stage::Blocked,
+    Stage::Scheduled,
+    Stage::WithYou,
+];
+const ENDS: &[Stage] = &[Stage::Done, Stage::Failed, Stage::WontDo];
+
+/// **Every step there is.** What is not here is refused by the one place that writes (`project::acts::write`).
+pub const STEPS: &[Step] = &[
+    Step {
+        from: &[],
+        to: &[Stage::Ready, Stage::WithYou, Stage::Scheduled, Stage::Blocked],
+        by: "it is written down: Theseus's; his; with a date; asked about first, or waiting for another",
+        who: BOTH,
+    },
+    Step {
+        from: &[],
+        to: &[Stage::InProgress],
+        by: "a conversation notes a step on its own list",
+        who: THESEUS_ALONE,
+    },
+    Step {
+        from: &[Stage::Blocked, Stage::WithYou, Stage::Scheduled],
+        to: &[Stage::Ready],
+        by: "\u{201c}Have Theseus do it\u{201d}, or his answer",
+        who: BOTH,
+    },
+    Step {
+        from: &[Stage::Blocked, Stage::Scheduled],
+        to: &[Stage::Ready],
+        by: "what it waited for is done, or its time has come",
+        who: ENGINE,
+    },
+    Step {
+        from: &[Stage::Ready],
+        to: &[Stage::InProgress],
+        by: "a place is free",
+        who: NOBODY,
+    },
+    Step {
+        from: &[Stage::Ready],
+        to: &[Stage::Blocked],
+        by: "it must ask first after all",
+        who: ENGINE,
+    },
+    Step {
+        from: &[Stage::InProgress],
+        to: &[Stage::Ready, Stage::Scheduled, Stage::Blocked],
+        by: "its run waits its turn again, sleeps until a time, or asks; or the conversation left the step",
+        who: NOBODY,
+    },
+    Step {
+        from: &[Stage::Blocked, Stage::Scheduled],
+        to: &[Stage::InProgress],
+        by: "its run goes on: he answered, or the time has come",
+        who: NOBODY,
+    },
+    Step {
+        from: &[Stage::InProgress],
+        to: &[Stage::Done, Stage::Blocked],
+        by: "its run closes it with what shows it, or names what is missing",
+        who: THESEUS_ALONE,
+    },
+    Step {
+        from: &[Stage::InProgress, Stage::Ready, Stage::Blocked],
+        to: &[Stage::Ready, Stage::Blocked, Stage::Failed],
+        by: "its run ended without it: tried again, asked about, or failed when no try is left",
+        who: ENGINE,
+    },
+    Step {
+        from: &[Stage::Scheduled],
+        to: &[Stage::WithYou, Stage::Blocked],
+        by: "its time has come: he is reminded, and asked where nobody said whose it is",
+        who: NOBODY,
+    },
+    Step {
+        from: UNPAUSED,
+        to: &[Stage::WithYou, Stage::Scheduled, Stage::Blocked],
+        by: "\u{201c}I'll do it\u{201d}; it is given a date; it waits for another now; it is edited or moved",
+        who: BOTH,
+    },
+    Step {
+        from: UNPAUSED,
+        to: &[Stage::Paused],
+        by: "he pauses it",
+        who: HIS_ALONE,
+    },
+    Step {
+        from: &[Stage::Paused],
+        to: UNPAUSED,
+        by: "he resumes it: it stands as it stood",
+        who: HIS_ALONE,
+    },
+    Step {
+        from: OPEN,
+        to: &[Stage::Done, Stage::WontDo],
+        by: "it is said to be so, or what it is part of ends that way",
+        who: BOTH,
+    },
+    Step {
+        from: &[Stage::Failed],
+        to: &[Stage::WontDo],
+        by: "he leaves it",
+        who: BOTH,
+    },
+    Step {
+        from: ENDS,
+        to: &[Stage::Ready, Stage::WithYou, Stage::Scheduled, Stage::Blocked],
+        by: "it is opened again or tried again, or its end is taken back",
+        who: BOTH,
+    },
+];
+
+/// Whether `who` may take a task from `from` (none: it is new) to `to`. Staying is no step.
+pub fn may_step(from: Option<Stage>, to: Stage, who: Who) -> bool {
+    from == Some(to)
+        || STEPS.iter().any(|s| {
+            let starts = match from {
+                None => s.from.is_empty(),
+                Some(f) => s.from.contains(&f),
+            };
+            starts && s.to.contains(&to) && s.who.contains(&who)
+        })
+}
+
+#[cfg(test)]
+#[path = "tests_stage.rs"]
+mod tests;

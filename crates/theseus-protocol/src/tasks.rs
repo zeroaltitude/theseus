@@ -424,6 +424,13 @@ pub struct TaskListResult {
     /// for a run's own step, which its card tells.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
+    /// How each of the same stands (issue 167), by its id: its stage, its line and its first answers.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
+    /// The budget "Have Theseus do it" gives where he says nothing else, in dollars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start_usd: Option<f64>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).
