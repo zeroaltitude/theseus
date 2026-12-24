@@ -4,8 +4,9 @@
 
 use std::path::Path;
 
+use super::mine::{self, token_reference};
 use super::{
-    bindings_text, check, config_text, may_replace, token_reference, Answers, Ask, InitArgs,
+    bindings_text, check, config_text, may_replace, Answers, Ask, InitArgs, Place, MODEL_SECRET,
 };
 
 /// Invented.
@@ -35,24 +36,34 @@ fn answers(dir: &Path, default_dir: bool) -> Answers {
     Answers {
         dir: dir.to_path_buf(),
         default_dir,
-        token: format!("file:{}/secrets/discord-bot-token", dir.display()),
+        token: Some(format!("file:{}/secrets/discord-bot-token", dir.display())),
         model_key: "env:THESEUS_INIT_TEST_KEY_UNSET".into(),
         name: "Ana Quill".into(),
-        user: ANA,
+        user: Some(ANA),
+        auto: Some(false),
     }
+}
+
+/// The template a new setup starts from, as this machine can run it.
+fn template() -> String {
+    theseus_core::sandbox::new_install::this_host().0
+}
+
+fn bindings(a: &Answers) -> String {
+    bindings_text(a.user.unwrap(), &a.name, "2026-12-13 00:00 UTC")
 }
 
 #[test]
 fn the_files_load_name_secrets_by_reference_and_fill_the_owner_from_one_answer() {
     let dir = tempfile::tempdir().unwrap();
     let a = answers(dir.path(), false);
-    let config = config_text(&a, "2026-12-13 00:00 UTC");
+    let config = config_text(&a, "2026-12-13 00:00 UTC", &template()).unwrap();
     let (cfg, _) = theseus_core::Config::parse(&config).unwrap();
-    assert_eq!(cfg.secrets["discord_bot_token"], a.token);
+    assert_eq!(cfg.secrets["discord_bot_token"], *a.token.as_ref().unwrap());
     assert_eq!(cfg.secrets["anthropic_api_key"], a.model_key);
     assert_eq!(cfg.places.owner, Some(vec![format!("discord:{ANA}")]));
     assert_eq!(cfg.server.state_dir, dir.path().display().to_string());
-    let bindings = bindings_text(&a, "2026-12-13 00:00 UTC");
+    let bindings = bindings(&a);
     let b = theseus_discord::bindings::Bindings::parse(&bindings).unwrap();
     assert_eq!(b.dm.len(), 1);
     assert_eq!(b.dm[0].user, ANA.to_string());
@@ -86,8 +97,52 @@ fn the_files_load_name_secrets_by_reference_and_fill_the_owner_from_one_answer()
     );
     assert_eq!(cfg.discord.notify_channel, "theseus-notify");
     // At the daemon's own place, nothing about where it lives is written: the defaults say it.
-    let home = config_text(&answers(dir.path(), true), "x");
+    let home = config_text(&answers(dir.path(), true), "x", &template()).unwrap();
     assert!(!home.contains("[server]"), "{home}");
+}
+
+/// A new install keeps what the template gives one (the sandbox where it runs, the projects' folder), names no key nobody gave,
+/// no provider and no model such a key is for, and asks before a task starts until the person says otherwise. Discord can wait.
+#[test]
+fn a_new_config_is_the_template_with_the_keys_there_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let with = "[sandbox]\ndefault = \"l1\"\n";
+    let sandboxed = match template()
+        .parse::<toml::Table>()
+        .unwrap()
+        .contains_key("sandbox")
+    {
+        true => template(),
+        false => format!("{}\n{with}", template()),
+    };
+    let mut a = answers(dir.path(), true);
+    (a.token, a.user) = (None, None);
+    let text = config_text(&a, "x", &sandboxed).unwrap();
+    let (cfg, _) = theseus_core::Config::parse(&text).unwrap();
+    assert_eq!(cfg.secrets.keys().collect::<Vec<_>>(), [MODEL_SECRET]);
+    assert_eq!(cfg.tools.projects_dir, "~/projects");
+    assert_eq!(cfg.places.owner, None);
+    let written: toml::Table = text.parse().unwrap();
+    assert_eq!(written["tasks"]["start"].as_str(), Some("ask"));
+    assert!(!written.contains_key("providers"), "{text}");
+    for (name, p) in written
+        .get("profiles")
+        .and_then(|p| p.as_table())
+        .into_iter()
+        .flatten()
+    {
+        assert!(p.get("provider").is_none(), "{name}: {text}");
+    }
+    let of = |t: &str| t.parse::<toml::Table>().unwrap().get("sandbox").cloned();
+    assert_eq!(of(&text), of(&sandboxed), "the sandbox is the template's");
+    a.auto = Some(true);
+    assert!(config_text(&a, "x", &sandboxed)
+        .unwrap()
+        .contains("start = \"auto\""));
+    a.auto = None;
+    assert!(!config_text(&a, "x", &sandboxed)
+        .unwrap()
+        .contains("[tasks]"));
 }
 
 #[test]
@@ -97,7 +152,9 @@ fn a_pasted_token_goes_to_a_private_file_and_a_flag_never_takes_a_value() {
         answers: vec![Some("MTIz.fake-token-value".into())],
         ..Script::default()
     };
-    let r = token_reference(&InitArgs::default(), dir.path(), &mut s).unwrap();
+    let r = token_reference(&InitArgs::default(), dir.path(), &mut s)
+        .unwrap()
+        .unwrap();
     let path = dir.path().join("secrets/discord-bot-token");
     assert_eq!(r, format!("file:{}", path.display()));
     use std::os::unix::fs::PermissionsExt as _;
@@ -116,8 +173,19 @@ fn a_pasted_token_goes_to_a_private_file_and_a_flag_never_takes_a_value() {
         ..InitArgs::default()
     };
     assert_eq!(
-        token_reference(&args, dir.path(), &mut none).unwrap(),
-        "env:DISCORD_TOKEN"
+        token_reference(&args, dir.path(), &mut none)
+            .unwrap()
+            .as_deref(),
+        Some("env:DISCORD_TOKEN")
+    );
+    // Enter alone is no Discord for now.
+    let mut enter = Script {
+        answers: vec![Some(String::new())],
+        ..Script::default()
+    };
+    assert_eq!(
+        token_reference(&InitArgs::default(), dir.path(), &mut enter).unwrap(),
+        None
     );
     let raw = InitArgs {
         token: Some("MTIz.fake-token-value".into()),
@@ -172,13 +240,11 @@ fn the_check_says_what_is_missing_and_how_to_fix_it() {
     let a = answers(dir.path(), false);
     std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
     super::write_private(&dir.path().join("secrets/discord-bot-token"), "fake-token").unwrap();
-    let (config, bindings) = (
-        dir.path().join("theseus.toml"),
-        dir.path().join("bindings.toml"),
-    );
-    std::fs::write(&config, config_text(&a, "x")).unwrap();
-    std::fs::write(&bindings, bindings_text(&a, "x")).unwrap();
-    let c = check(&config, &bindings);
+    let at = Place::at(dir.path().to_path_buf(), false);
+    let config = at.config.clone();
+    std::fs::write(&config, config_text(&a, "x", &template()).unwrap()).unwrap();
+    std::fs::write(&at.bindings, bindings(&a)).unwrap();
+    let c = check(&config, Some(&at.bindings));
     assert!(c.ok.iter().any(|l| l.contains("loads")), "{c:?}");
     assert!(
         c.ok.iter()
@@ -205,4 +271,134 @@ fn the_check_says_what_is_missing_and_how_to_fix_it() {
     assert!(!std::fs::read_to_string(&config)
         .unwrap()
         .contains("fake-token\""));
+}
+
+/// A provider that answers each request with the next of `statuses`, the last one for ever.
+fn provider(statuses: &[&'static str]) -> String {
+    use std::io::{Read as _, Write as _};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let mut statuses = statuses.to_vec();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let (mut s, mut got, mut b) = (s.unwrap(), Vec::new(), [0u8; 4096]);
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut b) {
+                    Ok(n) if n > 0 => got.extend_from_slice(&b[..n]),
+                    _ => break,
+                }
+            }
+            let status = match statuses.len() {
+                1 => statuses[0],
+                _ => statuses.remove(0),
+            };
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+            );
+        }
+    });
+    base
+}
+
+fn script(answers: &[&str]) -> Script {
+    Script {
+        answers: answers.iter().map(|a| Some((*a).to_string())).collect(),
+        ..Script::default()
+    }
+}
+
+/// A pasted key is tried, asked for again while the provider does not take it, and kept in a file of the person's own. It is
+/// never said back.
+#[test]
+fn a_pasted_model_key_is_tried_and_kept_in_a_private_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = Place::at(dir.path().to_path_buf(), true);
+    let base = provider(&["401 Unauthorized", "200 OK"]);
+    let mut s = script(&["", "sk-made-up-cut", "sk-made-up-whole", "", "n", ""]);
+    let a = mine::all(&InitArgs::default(), &at, &base, &mut s).unwrap();
+    let file = dir.path().join("secrets/anthropic-api-key");
+    assert_eq!(a.model_key, format!("file:{}", file.display()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "sk-made-up-whole");
+    assert_eq!((a.token, a.user, a.auto), (None, None, Some(false)));
+    let said = s.said.join("\n");
+    assert!(
+        said.contains("Anthropic does not take that key")
+            && said.contains("Anthropic takes the key"),
+        "{said}"
+    );
+    assert!(!said.contains("sk-made-up"), "a key was said back: {said}");
+    // Three that are not one: nothing is written.
+    let none = tempfile::tempdir().unwrap();
+    let at = Place::at(none.path().to_path_buf(), true);
+    let mut s = script(&["a-made-up", "b-made-up", "c-made-up"]);
+    let e = mine::all(
+        &InitArgs::default(),
+        &at,
+        &provider(&["401 Unauthorized"]),
+        &mut s,
+    );
+    assert!(e.unwrap_err().to_string().contains("nothing was written"));
+    assert!(!none.path().join("secrets").exists());
+}
+
+/// The person's part again, on settings that are there: Enter keeps everything, another key takes the old one's place, and
+/// whatever else they wrote stays as it is, to the letter.
+#[test]
+fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = Place::at(dir.path().to_path_buf(), true);
+    let old = dir.path().join("mine");
+    super::write_private(&old, "sk-made-up-old").unwrap();
+    let base = provider(&["200 OK"]);
+    let text = format!(
+        "# my own words\n[model]\napi_base = \"{base}\" # and here\n\n[tasks]\nstart = \"auto\"\n\n[secrets]\n\
+         anthropic_api_key = \"file:{}\"\n",
+        old.display()
+    );
+    std::fs::write(&at.config, &text).unwrap();
+    let args = InitArgs {
+        keys: true,
+        ..InitArgs::default()
+    };
+    // Enter twice: the key stays, and there is still no Discord.
+    let mut s = script(&["", ""]);
+    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), text);
+    assert!(
+        s.said.join("\n").contains("Anthropic takes it"),
+        "{:?}",
+        s.said
+    );
+    assert!(s.answers.is_empty(), "it asked for less: {:?}", s.answers);
+    // Another key: only its line changes, and the old settings are kept beside the new ones.
+    let mut s = script(&["sk-made-up-new", ""]);
+    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    let new = dir.path().join("secrets/anthropic-api-key");
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "sk-made-up-new");
+    assert_eq!(
+        std::fs::read_to_string(&at.config).unwrap(),
+        text.replace(&old.display().to_string(), &new.display().to_string())
+    );
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "sk-made-up-old");
+    assert!(
+        s.said.iter().any(|l| l.starts_with("Kept the old")),
+        "{:?}",
+        s.said
+    );
+    // One in 1Password is changed there, and is neither read nor asked for here.
+    let vault = "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n";
+    std::fs::write(&at.config, vault).unwrap();
+    let mut s = script(&["", "n"]);
+    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    assert!(
+        s.said.join("\n").contains("change it there"),
+        "{:?}",
+        s.said
+    );
+    let now = std::fs::read_to_string(&at.config).unwrap();
+    assert!(
+        now.starts_with(vault) && now.contains("start = \"ask\""),
+        "{now}"
+    );
 }
