@@ -1001,11 +1001,11 @@ fn title_of(s: &SessionRecord, task: Option<&TaskRecord>) -> String {
 impl WorkBoard {
     /// Executions: the board's changed views, and the records of the
     /// executions whose views did not change in what a surface shows.
-    /// `sort_again` of `id`, and of what hangs under it where that moved: a task is with its conversation.
+    /// `sort_again` of `id`, and of what goes with it where that moved: the tasks under it, and the steps it planned.
     fn sort_tree(&mut self, core: &Core, id: &str, d: &mut Dirty) {
-        let mut todo = vec![id.to_string()];
+        let (mut todo, mut seen) = (vec![id.to_string()], HashSet::new());
         while let Some(at) = todo.pop() {
-            if !self.sort_again(core, &at) || !d.execs.insert(at.clone()) {
+            if !seen.insert(at.clone()) || !self.sort_again(core, &at) {
                 continue;
             }
             let under = self
@@ -1013,6 +1013,12 @@ impl WorkBoard {
                 .iter()
                 .filter(|(_, e)| e.parent.as_deref() == Some(&at));
             todo.extend(under.map(|(id, _)| id.clone()));
+            if let Some(e) = self.execs.get(&at) {
+                let session = e.x.session_id.as_str();
+                let planned = self.steps.values().filter(|t| t.origin.session == session);
+                d.steps.extend(planned.map(|t| t.id.clone()));
+            }
+            d.execs.insert(at);
         }
     }
 
@@ -1147,7 +1153,7 @@ impl WorkBoard {
                 }
             }
         }
-        self.sort_again(core, &id);
+        self.sort_tree(core, &id, d);
         self.ensure_forecast(core, &id);
         self.note_ended(core, &id);
         // A rested execution is no longer the wake's turn.

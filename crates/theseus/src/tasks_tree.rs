@@ -18,6 +18,7 @@ use theseus_client::render::time::local_day_at;
 use theseus_client::Conn;
 use theseus_protocol::work::shelf::{self, Shelf};
 use theseus_protocol::work::WorkView;
+use theseus_protocol::TaskInfo;
 use theseus_protocol::{
     method, notify, Message, TaskListParams, TaskListResult, WorkWatchParams, WorkWatchResult,
 };
@@ -104,13 +105,7 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
     let mut r: TaskListResult = serde_json::from_value(v)?;
     let mut what = if a.ended { "ended tasks" } else { "tasks" }.to_string();
     if !a.show.is_empty() {
-        // What needs the owner stands first whatever is shown.
-        let needs = |s: Option<Shelf>| s == Some(Shelf::NeedsYou);
-        let on = |s: Option<Shelf>| needs(s) || s.is_some_and(|s| a.show.contains(&s));
-        r.tasks.retain(|t| on(t.shelf));
-        r.tasks
-            .sort_by_key(|t| (!needs(t.shelf), std::cmp::Reverse(t.updated_at_ms)));
-        r.tasks.truncate(a.limit.unwrap_or(HISTORY_LIMIT) as usize);
+        r.tasks = drawer_tasks(r.tasks, &a.show, a.limit.unwrap_or(HISTORY_LIMIT) as usize);
         let names: Vec<&str> = a.show.iter().map(|s| s.name()).collect();
         what = format!("tasks in {}", names.join(", "));
     }
@@ -132,6 +127,19 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The runs a drawer lists: what needs the owner first and all of it, whatever is shown, then the newest `most` of its own.
+fn drawer_tasks(all: Vec<TaskInfo>, show: &[Shelf], most: usize) -> Vec<TaskInfo> {
+    let needs = |t: &TaskInfo| t.shelf == Some(Shelf::NeedsYou);
+    let (mut first, mut rest): (Vec<_>, Vec<_>) = all.into_iter().partition(needs);
+    rest.retain(|t| t.shelf.is_some_and(|s| show.contains(&s)));
+    for of in [&mut first, &mut rest] {
+        of.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+    }
+    rest.truncate(most);
+    first.extend(rest);
+    first
 }
 
 /// The planned records on `show`, the newest first, a line each: its title, what it is, how it stands, its day and its id.
@@ -352,6 +360,29 @@ mod tests {
                 "  Paint the buoy · task · done · 2 days ago · bbbbbb",
             ]
         );
+    }
+
+    /// A drawer's limit is its own: what needs the owner is never cut by it.
+    #[test]
+    fn what_needs_him_is_all_there_whatever_a_drawers_limit() {
+        let t = |id: &str, shelf: &str, at: u64| -> TaskInfo {
+            serde_json::from_value(json!({"task_id": id, "short": id, "execution_id": id, "parent_session_id": "", "parent_execution_id": "",
+                "state": "complete", "spent_usd": 0.0, "limit_usd": 1.0, "cost_usd": 0.0, "turns": 1, "pending_confirms": 0,
+                "created_at_ms": 1, "updated_at_ms": at, "wake_parent": false, "depth": 1, "shelf": shelf}))
+            .unwrap()
+        };
+        let all = vec![
+            t("a1", "agents", 9),
+            t("n1", "needs_you", 1),
+            t("a2", "agents", 8),
+            t("d1", "done", 7),
+            t("n2", "needs_you", 2),
+        ];
+        let ids: Vec<String> = drawer_tasks(all, &[Shelf::Agents], 1)
+            .into_iter()
+            .map(|t| t.task_id)
+            .collect();
+        assert_eq!(ids, ["n2", "n1", "a1"]);
     }
 
     /// The tree: roots by what they need, children under their parents in the

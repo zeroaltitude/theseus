@@ -338,6 +338,41 @@ async fn a_change_of_whose_it_is_reaches_a_board_that_is_open() {
     }
 }
 
+/// What a conversation planned goes with it on a board that is open, to and from Agents, as `task.list` says it.
+#[tokio::test]
+async fn the_steps_a_conversation_planned_go_with_it() {
+    let r = quiet_rig();
+    let (mut a, mut me) = (agent(&r.core), his(&r.core, "sock#8", Surface::Cli));
+    let talk = opened_by(&mut a).await;
+    says(&mut a, &talk, "count the boats").await;
+    let by = TaskOrigin {
+        session: talk.clone(),
+        principal: "operator".into(),
+        by_model: true,
+        ..Default::default()
+    };
+    let step = planned("tsk_step", "Paint the buoy", None, by);
+    r.core.store.append(&[g::record(&step).unwrap()]).unwrap();
+    me.call(method::WORK_WATCH, json!({})).await;
+    let open = json!({"session_id": talk, "open": true});
+    for (m, want) in [
+        ("", Shelf::Agents),
+        (method::SESSION_WATCH, Shelf::Open),
+        (method::SESSION_UNWATCH, Shelf::Agents),
+        (method::TURN_SUBMIT, Shelf::Open),
+    ] {
+        match m {
+            "" => {}
+            method::TURN_SUBMIT => says(&mut me, &talk, "and the buoys").await,
+            _ => drop(me.call(m, open.clone()).await),
+        }
+        let listed = || r.core.task_list(Default::default()).unwrap().shelves;
+        assert_eq!(listed().get("tsk_step"), Some(&want), "after {m:?}");
+        let held = || r.core.push.work_all().get("tsk_step").and_then(|v| v.shelf);
+        until("the board says the same", || held() == Some(want)).await;
+    }
+}
+
 /// The conversations a project can be given to, which Discord and Work list, are his: an agent's is found by its name.
 #[tokio::test]
 async fn the_conversations_a_project_is_offered_to_are_his() {
@@ -350,7 +385,7 @@ async fn the_conversations_a_project_is_offered_to_are_his() {
     let ids = |v: Value| -> Vec<String> {
         let l = v["conversations"].as_array().unwrap().clone();
         l.iter()
-            .map(|c| c["session_id"].as_str().unwrap().to_string())
+            .map(|c| c["session"].as_str().unwrap().to_string())
             .collect()
     };
     let all = me.call(method::PROJECT_ATTACHMENTS, json!({})).await;
