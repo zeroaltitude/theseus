@@ -485,6 +485,7 @@ fn hand(tc: &TurnCtx<'_>, planned: bool, call: &str) -> Result<Hand, String> {
     let read = (nodes.iter()).any(|(_, n)| here(n) && crate::external::is_outside(n));
     Ok(Hand {
         engine: false,
+        dm: false,
         outside: read || !asked_here,
         by: THESEUS.into(),
         his: false,

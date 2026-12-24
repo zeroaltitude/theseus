@@ -897,13 +897,13 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// What a task of Theseus's waits for in vain is no other hand's to strike out: "Go on without it?" is asked of him.
+    /// What a planned task waits for in vain is no other hand's to strike out: "Go on without it?" is asked of him.
     fn keeps_dead(&self, id: &str, p: &PlanPatch) -> Result<(), No> {
         let t = self.get(id)?;
         let asks = match ToDo::of(&t.owner) {
             ToDo::Theseus => true,
-            ToDo::Unsaid => planned_under(&self.now, id),
-            ToDo::His => false,
+            // It may be given to Theseus next.
+            ToDo::Unsaid | ToDo::His => planned_under(&self.now, id),
         };
         let Some(deps) = p.waits_for.as_ref().filter(|_| asks && !self.hand.his) else {
             return Ok(());
@@ -1749,7 +1749,8 @@ impl Desk<'_> {
         for id in &u.again {
             let said = (lines.iter())
                 .any(|l| l.ids.contains(id) && l.what.contains(super::kept::THESEUS_DOES));
-            let still = by_id(&self.now, id).filter(|t| ToDo::of(&t.owner) == ToDo::Theseus);
+            let still = by_id(&self.now, id)
+                .filter(|t| ToDo::of(&t.owner) == ToDo::Theseus && !t.state.is_closed());
             if let (false, Some(t)) = (said, still) {
                 lines.push(wire::PlanLine {
                     what: format!("Theseus's to do, told again{}", more(id, false)),

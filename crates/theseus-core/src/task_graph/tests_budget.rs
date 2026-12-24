@@ -115,3 +115,28 @@ fn a_replayed_change_reads_his_words_against_the_figure_he_heard() {
     assert_eq!(read_against(12 * D, 18 * D, Some((9 * D, 18 * D))), 12 * D);
     assert_eq!(read_against(18 * D, 36 * D, Some((9 * D, 18 * D))), 18 * D);
 }
+
+/// KEY (issue 167): a sum is a bound on the work only where a word right beside it says so.
+#[test]
+fn a_price_he_talks_about_is_no_budget() {
+    for his in [
+        "dredge the harbour, for $40 at most",
+        "you may spend $40 on it",
+        "up to $40, please",
+        "a budget of $40",
+        "max 40 dollars",
+        "$40 tops",
+    ] {
+        assert!(caps(his, 40 * D), "{his}");
+    }
+    for his in [
+        "investigate the charge for $40",
+        "which $40 charge matters most?",
+        "for $5, not $40 at most",
+        "check it twice",
+        "up to $41",
+        "at most $40, or $50",
+    ] {
+        assert!(!caps(his, 40 * D), "{his}");
+    }
+}

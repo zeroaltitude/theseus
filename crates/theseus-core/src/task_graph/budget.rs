@@ -461,21 +461,38 @@ pub fn names(his: &str, to: Micros, now: Micros) -> bool {
     }
 }
 
-/// Whether `his` says that a piece of work may cost `to`: one figure and no other, no refusal, and beside it a word that
-/// makes it a bound or a price. "The $40 charge" is a thing he talks about, and "twice" is a number of times.
+/// Whether `his` says that a piece of work may cost `to`: one figure and no other, no refusal, and right beside it a word
+/// that makes it a bound ("for $40 at most", "up to $40", "a budget of $40"). "The $40 charge" is a thing he talks about.
 pub fn caps(his: &str, to: Micros) -> bool {
+    let [f] = figures(his)[..] else { return false };
+    if usd_to_micros(f) != to || negated(his) {
+        return false;
+    }
     let low = his.to_lowercase();
-    let bound = low.split(|c: char| !c.is_alphanumeric()).any(|w| {
+    let w: Vec<&str> = (low.split_whitespace())
+        .map(|x| x.trim_matches(|c: char| !(c.is_alphanumeric() || c == '$')))
+        .collect();
+    let bounds = |x: &&str| {
         matches!(
-            w,
-            "budget" | "spend" | "most" | "max" | "maximum" | "limit" | "cap"
+            *x,
+            "most" | "max" | "maximum" | "budget" | "limit" | "cap" | "spend" | "tops" | "under"
         )
-    });
-    let bound = bound
-        || ["for $", "up to $", "under $"]
-            .iter()
-            .any(|p| low.contains(p));
-    bound && figures(his).len() == 1 && names(his, to, to)
+    };
+    w.iter().enumerate().any(|(at, x)| {
+        let digits = x.trim_start_matches('$');
+        let bare = digits.len() == x.len();
+        let unit = |u: &&str| matches!(*u, "dollars" | "dollar" | "usd" | "bucks");
+        let end = at + 1 + usize::from(bare);
+        if !digits.starts_with(|c: char| c.is_ascii_digit())
+            || (bare && !w.get(at + 1).is_some_and(unit))
+        {
+            return false;
+        }
+        let before = &w[at.saturating_sub(2)..at];
+        before == ["up", "to"]
+            || before.iter().any(bounds)
+            || w.iter().skip(end).take(2).any(bounds)
+    })
 }
 
 /// Whether a message refuses anything: a negation, a stop, a swap.

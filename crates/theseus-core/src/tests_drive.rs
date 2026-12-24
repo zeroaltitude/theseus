@@ -649,7 +649,8 @@ async fn a_larger_budget_is_his_to_name() {
     for words in [
         "dredge the harbour",
         "dredge the harbour for $5, not $40",
-        "dredge the harbour, and look into the $40 charge",
+        "dredge the harbour, and look into the charge for $40",
+        "dredge the harbour; which $40 charge matters most?",
     ] {
         he_says(&r, &s, words).await;
         assert!(find().is_none(), "{words}: no task at that price");
