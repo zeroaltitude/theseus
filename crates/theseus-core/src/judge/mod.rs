@@ -385,8 +385,7 @@ pub struct JudgeService {
     /// them, or is refused, and never asks the same exchange again. An
     /// entry goes once its id has left `pending`: its row is written.
     history_unwritten: Mutex<std::collections::HashMap<String, String>>,
-    /// A test's wait for a stop's and a stall's answer, so a loaded host loses no verdict.
-    #[cfg(test)]
+    /// A test's wait for a stop's and a stall's answer, so a loaded host loses no verdict; else unset.
     pub(crate) stop_wait: OnceLock<Duration>,
     /// A test's shorter bounds for the sink's waits.
     #[cfg(test)]
@@ -404,11 +403,7 @@ pub struct JudgeService {
 impl JudgeService {
     /// The most a turn waits at a stop or a stall for the judge's answer (`stop::WAIT`).
     pub(crate) fn stop_wait(&self) -> Duration {
-        #[cfg(test)]
-        if let Some(d) = self.stop_wait.get() {
-            return *d;
-        }
-        stop::WAIT
+        self.stop_wait.get().copied().unwrap_or(stop::WAIT)
     }
 
     /// How long `model`'s prompt cache lives, for the route facts (route.v13).
@@ -531,7 +526,6 @@ impl JudgeService {
             queue: Arc::default(),
             history: tokio::sync::Mutex::new(()),
             history_unwritten: Mutex::default(),
-            #[cfg(test)]
             stop_wait: OnceLock::new(),
             #[cfg(test)]
             sink_timing: OnceLock::new(),
