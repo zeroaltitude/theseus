@@ -590,6 +590,7 @@ impl Shared {
                 milestone: false,
                 waits_for: vec![],
                 owner: get("whose"),
+                budget_usd: None,
             },
             "task do" => {
                 let budget = get("budget").map(|b| b.trim_start_matches('$').parse::<f64>());

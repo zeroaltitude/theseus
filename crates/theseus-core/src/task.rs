@@ -209,8 +209,9 @@ fn parse_kind(i: &Input) -> Result<theseus_protocol::tasks::TaskKind, String> {
     if kind != TaskKind::Project && (!i.milestones.is_empty() || i.review.is_some()) {
         return Err("`milestones` and `review` belong to `kind: project`".into());
     }
-    if kind == TaskKind::Item && i.due.is_some() {
-        return Err("`due` belongs to a milestone or a project (`kind`)".into());
+    // A step of the conversation's own list has no date: a task that is somebody's, or in the plan, has.
+    if kind == TaskKind::Item && i.due.is_some() && i.owner.is_none() && i.parent.is_none() {
+        return Err("a task with a date is somebody's: say whose in `owner`".into());
     }
     Ok(kind)
 }
@@ -626,6 +627,7 @@ pub fn create<'a>(
                 acceptance: &i.acceptance,
                 parent: i.parent.as_deref(),
                 owner: i.owner.as_deref(),
+                budget_usd: i.budget_usd,
                 deps: &i.deps,
                 arrangement: i.arrangement.as_ref(),
                 own: Some(&own),
@@ -633,6 +635,11 @@ pub fn create<'a>(
             call_id,
         );
     };
+    // The run of a task that is Theseus's does it itself, out of the one budget the task has.
+    let all = crate::task_graph::all(tc.store).map_err(|e| format!("{e:#}"))?;
+    if crate::project::drive::task_of(&all, tc.store, tc.session_id).is_some() {
+        return Err("Not started: this run does its task itself, out of the one budget that has: do the work here".into());
+    }
     let parent = tc
         .kernel
         .execution(tc.execution_id)

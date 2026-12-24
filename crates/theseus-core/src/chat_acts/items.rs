@@ -323,6 +323,7 @@ impl Board {
             milestone: false,
             waits_for: vec![],
             owner: None,
+            budget_usd: None,
         };
         self::act(tc, act, Asked::default(), call).map_err(|e| format!("nothing was added: {e}"))
     }

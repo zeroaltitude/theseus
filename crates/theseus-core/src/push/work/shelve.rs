@@ -8,6 +8,9 @@ use theseus_protocol::work::{WorkKind, WorkView};
 use super::{Dirty, WorkBoard};
 use crate::shelves::{self, Beside};
 
+/// How old a reading of the planned tasks may grow while frames come: a date passes with none of its own.
+const STAGED_MS: u64 = 60_000;
+
 impl WorkBoard {
     /// How the planned tasks here stand, read again where one of them changed or a run under one did, by the one reading
     /// that every list asks; and those that stand otherwise now are drawn again.
@@ -17,9 +20,11 @@ impl WorkBoard {
             .filter(|p| self.steps.contains_key(p));
         let over: Vec<String> = over.collect();
         d.steps.extend(over);
-        if self.steps.is_empty() || d.steps.is_empty() {
+        let old = self.now_ms.saturating_sub(self.staged_ms) >= STAGED_MS;
+        if self.steps.is_empty() || (d.steps.is_empty() && !old) {
             return;
         }
+        self.staged_ms = self.now_ms;
         let Ok(records) = core.task_records(None) else {
             return;
         };

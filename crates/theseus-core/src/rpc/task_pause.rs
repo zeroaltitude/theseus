@@ -72,6 +72,7 @@ impl Core {
     ) -> Result<Value, RpcFailure> {
         route(params, |p: TaskPauseParams| {
             let who = conn.answerer(p.author.clone(), p.discord.clone());
+            self.plan_held(&p.task, m == method::TASK_PAUSE, &who)?;
             self.task_hold(&p.task, m == method::TASK_PAUSE, &who)
                 .map_err(|e| match e.downcast::<crate::task::NoSuchTask>() {
                     Ok(n) => RpcFailure::new(error_code::NOT_FOUND, n.0),
@@ -131,6 +132,31 @@ impl Core {
             paused: on,
             changed,
         })
+    }
+
+    /// A hold on the run of a task that is Theseus's is a pause of that task, and so is its end: his own act, made first.
+    fn plan_held(&self, name: &str, on: bool, who: &Answerer) -> Result<(), RpcFailure> {
+        use theseus_protocol::plan::{PlanAct, PlanActParams};
+        let all = crate::task_graph::all(&self.store)?;
+        let runs = self.kernel.tasks(None)?;
+        let Ok(run) = crate::task::resolve(&runs, name) else {
+            return Ok(());
+        };
+        let of = crate::project::drive::task_of(&all, &self.store, &run.session_id);
+        let Some(t) = of.and_then(|id| all.iter().find(|t| t.id == id)) else {
+            return Ok(());
+        };
+        if (t.state == theseus_protocol::tasks::TaskState::Suspended) == on {
+            return Ok(());
+        }
+        let ids = vec![t.id.clone()];
+        let act = match on {
+            true => PlanAct::Pause { ids },
+            false => PlanAct::Resume { ids },
+        };
+        let hand = self.plan_hand(who, method::TASK_PAUSE, "a pause of a task")?;
+        self.plan_act(&PlanActParams::of(act), (&hand, who))
+            .map(|_| ())
     }
 
     /// Hold (`on`) or let go the run in `session`, with the task it is of (`project/drive.rs`).

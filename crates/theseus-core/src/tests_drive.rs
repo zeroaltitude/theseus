@@ -236,7 +236,7 @@ async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {
         news(&r)
     );
     let d = doing::get(&r.core.store, &id).unwrap().unwrap();
-    assert_eq!((d.tries, d.budget_micros), (2, 4_000_000));
+    assert_eq!((d.tries, d.budget_micros), (2, Some(4_000_000)));
     // The second run was told what went wrong with the first.
     let briefs: Vec<String> = (r.model.requests.lock().unwrap().iter())
         .map(first_user)
@@ -513,4 +513,139 @@ async fn a_dated_task_of_his_reminds_him() {
     // Theseus's is when it starts, and reminds nobody.
     his(&r, json!({"do": "start", "ids": [id]})).await;
     assert!(wake(&id).is_none());
+}
+
+/// KEY: a date said in chat waits for its day; what is shown before a start is what starts, and nothing else does; and while a
+/// run works, its task stays what it was told.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_agreed_is_what_runs() {
+    let asks = json!({"title": "Ring the harbour office", "owner": "theseus", "due": "in 3d",
+                      "budget_usd": 0.25, "acceptance": ["they answered"]});
+    let r = carrying(true, asks, says("done"));
+    let s = parent_session(&r.core);
+    he_says(
+        &r,
+        &s,
+        "on Saturday, ring the harbour office, for a quarter at most",
+    )
+    .await;
+    let all = graph::all(&r.core.store).unwrap();
+    let ring = all
+        .iter()
+        .find(|t| t.title == "Ring the harbour office")
+        .expect("written down");
+    assert_eq!(
+        (runs(&r, &ring.id), stands(&r, &ring.id).stage),
+        (0, Stage::Scheduled)
+    );
+    let kept = doing::get(&r.core.store, &ring.id).unwrap().unwrap();
+    assert_eq!(kept.budget_micros, Some(250_000), "the figure he named");
+    // Shown at one version, changed, and pressed: nothing starts.
+    let t = written(&r, "Tar the hull").await;
+    let look = json!({"act": {"do": "start", "ids": [t.id]}, "look": true});
+    let look: PlanActParams = serde_json::from_value(look).unwrap();
+    let shown = r.core.project_act(&look, cli()).await.unwrap();
+    assert!(shown.brief.unwrap().contains("# Tar the hull"));
+    assert_eq!(task(&r, &t.id).version, t.version, "a look changes nothing");
+    his(
+        &r,
+        json!({"do": "edit", "id": t.id, "patch": {"title": "Sink the hull"}}),
+    )
+    .await;
+    let mut press =
+        PlanActParams::of(serde_json::from_value(json!({"do": "start", "ids": [t.id]})).unwrap());
+    press.versions = shown
+        .changed
+        .iter()
+        .map(|x| (x.id.clone(), x.version))
+        .collect();
+    let said = r.core.project_act(&press, cli()).await.unwrap_err().message;
+    assert!(said.contains("changed since you looked"), "{said}");
+    // At work, it is changed by nobody, given to nobody, and its start is not taken back.
+    *r.model.hold.lock().unwrap() = Some("Carry this task".into());
+    let started = his(&r, json!({"do": "start", "ids": [t.id]})).await;
+    until(&r, "its run is at work", || {
+        stands(&r, &t.id).stage == Stage::InProgress
+    })
+    .await;
+    for a in [
+        json!({"do": "edit", "id": t.id, "patch": {"title": "Raise the hull"}}),
+        json!({"do": "mine", "ids": [t.id]}),
+        json!({"do": "done", "ids": [t.id]}),
+        json!({"do": "undo", "id": started.undo.unwrap()}),
+    ] {
+        assert!(act(&r, a.clone()).await.is_err(), "{a}");
+    }
+    assert_eq!(task(&r, &t.id).owner, "theseus");
+    // A hold on its run, from wherever, is a pause of the task, and so is its end.
+    let run = doing::get(&r.core.store, &t.id)
+        .unwrap()
+        .unwrap()
+        .run
+        .unwrap();
+    for (method, state) in [
+        (method::TASK_PAUSE, TaskState::Suspended),
+        (method::TASK_RESUME, TaskState::Accepted),
+    ] {
+        let at_desk = crate::tests_m3::surface("sock#1", Surface::Cli)
+            .behind(crate::peer_proc::Behind::Owner);
+        let p = json!({"task": run});
+        crate::tests_m3::rpc_as(&r.core, at_desk, method, p)
+            .await
+            .unwrap();
+        assert_eq!(task(&r, &t.id).state, state, "{method}");
+        assert_eq!(
+            r.core.runner.task_paused(&run),
+            state == TaskState::Suspended
+        );
+    }
+    r.model.gate.add_permits(100);
+}
+
+/// A step a conversation left is paused, given away and taken by one press each; and what the run of a task writes or starts is
+/// named in no place that others read, wherever it hangs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loose_step_takes_every_answer_and_a_runs_words_stay_private() {
+    let r = carrying(true, json!({"title": "Sound the bell"}), says("done"));
+    let s = parent_session(&r.core);
+    crate::tests_tasks::turn(&r.core, &s, "a wake").await;
+    let all = graph::all(&r.core.store).unwrap();
+    let bell = all
+        .iter()
+        .find(|t| t.title == "Sound the bell")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        stands(&r, &bell).stage,
+        Stage::InProgress,
+        "its conversation is at it"
+    );
+    for (a, stage) in [
+        ("pause", Stage::Paused),
+        ("resume", Stage::Blocked),
+        ("mine", Stage::WithYou),
+    ] {
+        his(&r, json!({"do": a, "ids": [bell]})).await;
+        assert_eq!(stands(&r, &bell).stage, stage, "{a}");
+    }
+    his(&r, json!({"do": "start", "ids": [bell]})).await;
+    until(&r, "it is done", || {
+        task(&r, &bell).state == TaskState::Done || runs(&r, &bell) > 0
+    })
+    .await;
+    let all = graph::all(&r.core.store).unwrap();
+    let run = all
+        .iter()
+        .find(|t| t.session.is_some() && t.parent.as_deref() == Some(&bell))
+        .unwrap();
+    let mut step = all.iter().find(|t| t.id == bell).unwrap().clone();
+    step.id = "tsk_step".into();
+    step.parent = None;
+    step.origin.session = run.session.clone().unwrap();
+    let seen = crate::project::planned::unplanned(all.iter().cloned().chain([step]).collect());
+    assert!(
+        seen.iter().all(|t| t.id != "tsk_step" && t.id != run.id),
+        "{seen:?}"
+    );
 }

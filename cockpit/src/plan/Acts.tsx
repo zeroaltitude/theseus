@@ -10,6 +10,7 @@ import { KindTile } from '@/components/KindTile'
 import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
 import { CloseProject } from './Close'
 import { usePlan, usePlanSaid } from './usePlan'
+import { wordsOf } from '@/ops/refusal'
 import './plan.css'
 
 /** The sentence an act came to, with its Undo. `ids`: only where it is about one of these. */
@@ -34,9 +35,13 @@ const OFFER_ICON: Readonly<Record<StageOffer, LucideIcon>> = { start: Sailboat, 
 
 /** "Have Theseus do it": what the run is told, whole; what it may cost, which he can write over; a line of his to go with
  *  it; and one button that says both. */
-function Start({ of, busy, onStart, onClose }: { of: readonly TaskRecord[]; busy: boolean; onStart: (budget: number, say: string) => void; onClose: () => void }) {
-  const ids = of.map((r) => r.id)
-  const { data } = useRpc<PlanActResult>('project.act', { act: startAct(ids.slice(0, 1), undefined), look: true }, 0)
+function Start({ of, busy, onStart, onClose }: { of: readonly TaskRecord[]; busy: boolean; onStart: (budget: number, say: string, seen: readonly TaskRecord[]) => void; onClose: () => void }) {
+  // What is shown is what starts: these tasks, at the versions the words were read from. One that changes before he presses
+  // is refused, and a list that grows meanwhile does not grow this.
+  const [ids] = useState(() => of.map((r) => r.id))
+  const [data, setData] = useState<PlanActResult | null>(null)
+  const [bad, setBad] = useState<string | null>(null)
+  useEffect(() => { void call<PlanActResult>('project.act', { act: startAct(ids, undefined), look: true }).then(setData, (e) => setBad(wordsOf(e))) }, [ids])
   const { data: list } = useRpc<{ start_usd?: number }>('task.list', {}, 0)
   const [budget, setBudget] = useState<string | null>(null)
   const [say, setSay] = useState('')
@@ -45,12 +50,12 @@ function Start({ of, busy, onStart, onClose }: { of: readonly TaskRecord[]; busy
   const usd = Number(shown.replace(/^\$/, ''))
   const good = Number.isFinite(usd) && usd > 0
   return (
-    <form className="pl-sheet pl-form pl-start" onSubmit={(e) => { e.preventDefault(); if (good) onStart(usd, say) }}>
+    <form className="pl-sheet pl-form pl-start" onSubmit={(e) => { e.preventDefault(); if (good && data) onStart(usd, say, data.changed) }}>
       <label htmlFor={`${id}s`}>Say something with it <span>if it needs an answer</span></label><input id={`${id}s`} autoFocus className="pl-field" value={say} onChange={(e) => setSay(e.target.value)} maxLength={400} />
       <label htmlFor={`${id}b`}>Budget <span>for all its tries</span></label><span className="pl-date"><span aria-hidden>$</span><input id={`${id}b`} inputMode="decimal" className="pl-field" value={shown} onChange={(e) => setBudget(e.target.value)} /></span>
-      <details><summary>What Theseus is told</summary><p className="pl-told-brief">{data?.brief ?? 'Reading…'}</p></details>
+      <details><summary>What Theseus is told</summary><p className="pl-told-brief">{data?.brief ?? bad ?? 'Reading…'}</p></details>
       <p className="pl-hint">What spends, sends, publishes or deletes asks you first, as always.</p>
-      <div className="pl-row"><button type="submit" className="pl-btn" data-lead="" disabled={busy || !good}><Sailboat size={14} aria-hidden /> Start{of.length > 1 ? ` all ${of.length}` : ''}{good && `, $${usd.toFixed(2)}${of.length > 1 ? ' each' : ''}`}</button><button type="button" className="pl-btn" onClick={onClose}>Leave it</button></div>
+      <div className="pl-row"><button type="submit" className="pl-btn" data-lead="" disabled={busy || !good || !data}><Sailboat size={14} aria-hidden /> Start{ids.length > 1 ? ` all ${ids.length}` : ''}{good && `, $${usd.toFixed(2)}${ids.length > 1 ? ' each' : ''}`}</button><button type="button" className="pl-btn" onClick={onClose}>Leave it</button></div>
     </form>
   )
 }
@@ -82,7 +87,7 @@ export function Whose({ of, small }: { of: readonly TaskRecord[]; small?: boolea
         <button type="button" className="pl-btn" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}><Sailboat size={13} aria-hidden /> {OFFER_WORD.start}…</button>
         <button type="button" className="pl-btn" disabled={busy} onClick={() => void act({ do: 'mine', ids }, of)}><Hand size={13} aria-hidden /> {OFFER_WORD.mine}</button>
       </div>
-      {open && <Start of={of} busy={busy} onClose={() => setOpen(false)} onStart={(usd, say) => { setOpen(false); void act(startAct(ids, usd, say), of) }} />}
+      {open && <Start of={of} busy={busy} onClose={() => setOpen(false)} onStart={(usd, say, seen) => { setOpen(false); void act(startAct(seen.map((r) => r.id), usd, say), seen) }} />}
     </div>
   )
 }
@@ -120,7 +125,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
-      {open === 'start' && <Start of={[r]} busy={busy} onClose={shut} onStart={(usd, say) => { setOpen(null); void act(startAct([r.id], usd, say), [r]) }} />}
+      {open === 'start' && <Start of={[r]} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say), seen) }} />}
       {open === 'remind' && <Remind r={r} busy={busy} onPick={(due) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { due } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}

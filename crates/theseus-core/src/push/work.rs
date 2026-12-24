@@ -247,6 +247,8 @@ pub(super) struct WorkBoard {
     steps: HashMap<String, TaskRecord>,
     /// How each of those stands (`project::stage`), as every other list says it.
     stages: std::collections::BTreeMap<String, theseus_protocol::stage::TaskStage>,
+    /// When they were read last: some stages change by the clock alone.
+    staged_ms: u64,
     /// Task records with a session, by their execution: a task's title and
     /// its report.
     task_of_exec: HashMap<String, TaskRecord>,

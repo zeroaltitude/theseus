@@ -323,7 +323,14 @@ impl Copy {
             .parent
             .as_deref()
             .and_then(|p| tasks.iter().find(|t| t.id == p));
-        if let Some(t) = of.filter(|t| t.owner == theseus_protocol::stage::THESEUS) {
+        let managed = |t: &&crate::task_graph::TaskRecord| {
+            let d = crate::project::doing::get(&core.store, &t.id)
+                .ok()
+                .flatten();
+            t.owner == theseus_protocol::stage::THESEUS
+                || d.is_some_and(|d| d.run.is_some() && d.run == g.session)
+        };
+        if let Some(t) = of.filter(managed) {
             anyhow::bail!(
                 "it was a run of the task \u{201c}{}\u{201d}: have Theseus do that again (`theseus project task do {}`)",
                 t.title,

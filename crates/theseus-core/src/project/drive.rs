@@ -33,6 +33,7 @@ use crate::task_graph as graph;
 const LOOK_MS: u64 = 60_000;
 /// The most steps of one look: a bound for a fault, far over what a plan asks for.
 const STEPS: usize = 200;
+const CENT: Micros = 10_000;
 /// The most a run is given where nobody named a budget, in micros of a dollar.
 pub const BUDGET: Micros = 5_000_000;
 
@@ -76,12 +77,8 @@ enum Step {
 enum One {
     /// Its run is opened, in the frame that says so.
     Opened,
-    /// Its run ended, and is to be worked in.
-    Ended {
-        run: String,
-        how: Settled,
-        spent: Micros,
-    },
+    /// Its run, which is over and is to be worked in.
+    Ended(String),
     /// Nothing, until then where a time is known.
     Rests(u64),
 }
@@ -145,9 +142,9 @@ impl Core {
                     continue;
                 }
                 Ok(One::Opened) => Ok(()),
-                Ok(One::Ended { run, how, spent }) => {
+                Ok(One::Ended(run)) => {
                     drop(plan);
-                    self.drive_settle((t, &run), &how, spent)
+                    self.plan_settle(&t.id, &run)
                 }
                 Err(e) => Err(e),
             };
@@ -172,18 +169,14 @@ impl Core {
             return Ok(One::Rests(NEVER));
         };
         if let Some(run) = d.at_work() {
-            let Some((how, spent)) = self.left_by(run, t, &d)? else {
+            if self.left_by(run, t, &d)?.is_none() {
                 self.hold_agrees(run, t);
                 return Ok(One::Rests(now + LOOK_MS));
-            };
+            }
             // What he holds stands as it is, its run's end too, until he lets it go on.
             return Ok(match t.state {
                 TaskState::Suspended => One::Rests(NEVER),
-                _ => One::Ended {
-                    run: run.to_string(),
-                    how,
-                    spent,
-                },
+                _ => One::Ended(run.to_string()),
             });
         }
         if t.state.is_closed() {
@@ -199,22 +192,8 @@ impl Core {
         }
     }
 
-    /// The end of `t`'s run worked in. One the plan does not allow (a part of the task is open still) is his to settle.
-    fn drive_settle(
-        &self,
-        (t, run): (&TaskRecord, &str),
-        how: &Settled,
-        spent: Micros,
-    ) -> Result<()> {
-        let Err(e) = self.plan_settle((&t.id, run), how, spent) else {
-            return Ok(());
-        };
-        tracing::info!(error = %format!("{e:#}"), task = %t.id, "a run's word on its task was not taken: he is asked");
-        self.plan_settle((&t.id, run), &Settled::Left(Left::Unsaid), spent)
-    }
-
     /// What the run in `session` left of `t`, and what it spent; none while it is at work.
-    fn left_by(
+    pub(crate) fn left_by(
         &self,
         session: &str,
         t: &TaskRecord,
@@ -230,13 +209,13 @@ impl Core {
         if !e.state.is_terminal() {
             return Ok(None);
         }
-        let spent = e.budget.spent_micros;
+        // What a call of its own was still holding may have been spent.
+        let spent = (e.budget.spent_micros).saturating_add(e.budget.reserved_micros);
         if t.state.is_closed() || ToDo::of(&t.owner) != ToDo::Theseus {
             return Ok(Some((Settled::Over, spent)));
         }
-        let left = d
-            .budget_micros
-            .saturating_sub(d.spent_micros.saturating_add(spent));
+        let budget = d.budget_micros.unwrap_or(0);
+        let left = budget.saturating_sub(d.spent_micros.saturating_add(spent));
         let how = match (&d.said, e.state) {
             // What it showed holds, however its own turn ended after that.
             (Some(Verdict::Done(shown)), _) => Settled::Done(shown.clone()),
@@ -249,9 +228,9 @@ impl Core {
                     _ => (e.ended_reason).unwrap_or_else(|| "its run ended without it".into()),
                 };
                 match () {
-                    // Too little is left of it for another.
-                    () if left < d.budget_micros / 10 => {
-                        let spent = usd(d.budget_micros);
+                    // Not a cent is left of it for another.
+                    () if left < CENT => {
+                        let spent = usd(budget);
                         Settled::Failed(format!("{why} (its budget of {spent} is spent)"))
                     }
                     () if d.tries >= TRIES => Settled::Failed(why),
@@ -262,13 +241,15 @@ impl Core {
         Ok(Some((how, spent)))
     }
 
-    /// That the run of a task he paused is held, whatever came between the two.
+    /// That the run of a task is held where he paused the task, and goes on where he did not, whatever came between the
+    /// two: a hold on the run itself is a pause of its task (`rpc/task_pause.rs`), so the record says which.
     fn hold_agrees(&self, run: &str, t: &TaskRecord) {
-        if t.state != TaskState::Suspended || self.runner.task_paused(run) {
+        let on = t.state == TaskState::Suspended;
+        if self.runner.task_paused(run) == on {
             return;
         }
-        if let Err(e) = self.run_held(run, true, "the owner") {
-            tracing::warn!(error = %format!("{e:#}"), task = %t.id, "the run of a paused task is not held yet");
+        if let Err(e) = self.run_held(run, on, "the owner") {
+            tracing::warn!(error = %format!("{e:#}"), task = %t.id, on, "a task and its run are not held alike yet");
         }
     }
 
@@ -280,10 +261,9 @@ impl Core {
         all: &[TaskRecord],
         home: &crate::wake_home::Home,
     ) -> Result<()> {
-        if d.budget_micros == 0 {
-            d.budget_micros = self.start_budget(home);
-        }
-        let budget = d.budget_micros.saturating_sub(d.spent_micros);
+        let whole = d.budget_micros.unwrap_or_else(|| self.start_budget(home));
+        d.budget_micros = Some(whole);
+        let budget = whole.saturating_sub(d.spent_micros);
         d.tries += 1;
         (d.said, d.left, d.settled) = (None, None, false);
         let brief = brief(t, &d, self.kernel.now_ms());
@@ -312,15 +292,11 @@ impl Core {
         let Err(why) = opened else {
             return Ok(());
         };
-        // It is asked, and not tried again by itself.
+        // He is asked, and it is not tried again by itself.
         let why = why
             .trim_start_matches("Not started: ")
             .trim_end_matches('.');
-        d.tries -= 1;
-        d.settled = true;
-        d.first = Some(format!("{} It could not start: {why}", doing::SHALL_IT));
-        self.store.append(&[doing::record(&t.id, &d)?])?;
-        Ok(())
+        self.plan_not_opened(&t.id, why)
     }
 
     /// What a run gets that nobody named a budget for: what one gets today, and at most [`BUDGET`].
@@ -342,7 +318,8 @@ pub fn spent(store: &crate::store::Store, session: &str, spent: Micros) -> bool 
     let task = run.ok().flatten().and_then(|r| r.parent);
     let kept = task.and_then(|t| doing::get(store, &t).ok().flatten());
     kept.is_some_and(|d| {
-        d.at_work() == Some(session) && d.spent_micros.saturating_add(spent) >= d.budget_micros
+        d.at_work() == Some(session)
+            && d.spent_micros.saturating_add(spent) >= d.budget_micros.unwrap_or(0)
     })
 }
 

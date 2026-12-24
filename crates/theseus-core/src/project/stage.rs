@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use theseus_kernel::{ExecState, Execution, Wake};
-use theseus_protocol::stage::{RunAt, Stage, StageFacts, TaskStage, ToDo, Waits, Why};
+use theseus_protocol::stage::{RunAt, Stage, StageFacts, StageOffer, TaskStage, ToDo, Waits, Why};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::doing::Doing;
@@ -239,6 +239,10 @@ impl Reads<'_> {
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
             .or_else(|| doing.and_then(|d| d.run))
             .or_else(|| runs.last().and_then(|r| r.session.clone()));
+        // What is held with its run is let go with it, and ended when that has.
+        if v.stage == Stage::Paused && runs.clone().any(|r| live(&r)) {
+            v.offers.retain(|o| *o == StageOffer::Resume);
+        }
         v
     }
 }

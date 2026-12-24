@@ -406,6 +406,8 @@ impl Why {
             // Its run is stopped first, where it is shown.
             Why::RunWorks | Why::RunAsks | Why::Queued | Why::Asleep(_) => vec![O::Pause],
             Why::Back => vec![O::Done, O::Start, O::Mine, O::Pause, O::Drop],
+            // It waits for his answer, which a pause would lose.
+            Why::ChangeWaits | Why::Marked => vec![O::Start, O::Mine, O::Done, O::Drop],
             Why::His | Why::DatePassed(_) => vec![O::Done, O::Start, O::Pause, O::Drop],
             _ => vec![O::Start, O::Mine, O::Done, O::Pause, O::Drop],
         }
@@ -568,6 +570,23 @@ pub const STEPS: &[Step] = &[
         to: &[Stage::InProgress],
         by: "a place is free",
         who: NOBODY,
+    },
+    Step {
+        from: &[Stage::Blocked],
+        to: &[Stage::WithYou, Stage::Scheduled],
+        by: "what it waited for is done, and it is his, or has a date",
+        who: NOBODY,
+    },
+    Step {
+        from: &[
+            Stage::Blocked,
+            Stage::WithYou,
+            Stage::Scheduled,
+            Stage::Ready,
+        ],
+        to: &[Stage::InProgress],
+        by: "a conversation takes it and holds it",
+        who: THESEUS_ALONE,
     },
     Step {
         from: &[Stage::Ready],

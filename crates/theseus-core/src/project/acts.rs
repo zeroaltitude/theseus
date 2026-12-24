@@ -335,6 +335,8 @@ pub enum Settled {
     Failed(String),
     /// It has ended, and he is asked.
     Left(Left),
+    /// No run was opened, for this reason: he is asked.
+    NotOpened(String),
     /// It has ended, and the task had before it, or is his by now.
     Over,
 }
@@ -354,6 +356,13 @@ pub fn settle(
     let mut shown = vec![];
     let entry = match how {
         Settled::Said(s) => {
+            let done = |v: &Option<Verdict>| matches!(v, Some(Verdict::Done(_)));
+            // What it did may not be done again: a second word does not take the first back.
+            if done(&kept.said) && !done(&Some(s.clone())) {
+                return no(
+                    "this run said already that the task is done: say in its report what is not so",
+                );
+            }
             kept.said = Some(s.clone());
             match s {
                 Verdict::Done(_) => Some(d.note("said to hold", None)),
@@ -368,6 +377,10 @@ pub fn settle(
         Settled::Left(left) => {
             kept.left = Some(left.clone());
             Some(d.note("its run ended", None))
+        }
+        Settled::NotOpened(why) => {
+            kept.first = Some(format!("{} It could not start: {why}", doing::SHALL_IT));
+            Some(d.note("not started", Some(why)))
         }
         Settled::Done(of) => {
             shown.clone_from(of);
@@ -714,6 +727,7 @@ impl Desk<'_> {
             milestone,
             waits_for,
             owner,
+            budget_usd,
         } = a
         else {
             unreachable!("asked for Add alone")
@@ -753,7 +767,7 @@ impl Desk<'_> {
             Some(ToDo::His) => t.owner = stage::HIS.into(),
             Some(ToDo::Theseus) => {
                 t.owner = stage::THESEUS.into();
-                self.doing.insert(t.id.clone(), self.word(None));
+                self.doing.insert(t.id.clone(), self.word(*budget_usd)?);
             }
             _ => {}
         }
@@ -765,15 +779,74 @@ impl Desk<'_> {
 
     /// What is kept of a task that this hand has Theseus do: whether it is the owner's own word, and what he is asked
     /// where it is not.
-    fn word(&self, budget_usd: Option<f64>) -> Doing {
-        Doing {
+    fn word(&self, budget_usd: Option<f64>) -> Result<Doing, No> {
+        // Under a cent is nobody's meaning, and would read as none said.
+        if budget_usd.is_some_and(|b| !(b.is_finite() && b >= 0.01)) {
+            return no("a budget is at least one cent");
+        }
+        Ok(Doing {
+            turn: self.hand.turn.as_ref().map(|(_, t)| t.clone()),
             at_ms: self.w.now_ms,
             pressed: self.hand.his,
             first: (!self.hand.is_his_word()).then(|| doing::SHALL_IT.to_string()),
-            budget_micros: budget_usd.map_or(0, theseus_kernel::usd_to_micros),
+            budget_micros: budget_usd.map(theseus_kernel::usd_to_micros),
             settled: true,
             ..Doing::default()
+        })
+    }
+
+    /// That no run of Theseus's works on `id`, or has just ended and is not worked in yet: until it is, the task stays what
+    /// that run was told, and nobody else's.
+    fn free_of_run(&self, id: &str) -> Result<(), No> {
+        let t = self.get(id)?;
+        if let Some(run) = self.at_work(t) {
+            return no(works_on(run, t));
         }
+        match self.kept(id)?.at_work() {
+            Some(run) if ToDo::of(&t.owner) == ToDo::Theseus => no(format!(
+                "Theseus's run (…{}) works on {}: stop it first (`theseus cancel {}`), or let it finish. Nothing changed.",
+                crate::task::short(run),
+                named(t),
+                crate::task::short(run)
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether `id` can never be done, for one that waits for it: it is gone, it ended otherwise, its run was cancelled, or it
+    /// waits for `by` itself.
+    fn dead_for(&self, id: &str, by: &str) -> bool {
+        let Some(t) = by_id(&self.now, id) else {
+            return true;
+        };
+        let over = |t: &TaskRecord| graph::execution_of(t).is_some_and(|e| !(self.w.alive)(&e));
+        let ended = match t.state.is_closed() {
+            true => t.state != TaskState::Done,
+            false => t.session.is_some() && over(t),
+        };
+        ended || self.reaches(id, by)
+    }
+
+    /// Whether what `id` needs comes to `to`.
+    fn reaches(&self, id: &str, to: &str) -> bool {
+        let (mut seen, mut next) = (BTreeSet::new(), self.needs(id));
+        while let Some(at) = next.pop() {
+            if at == to {
+                return true;
+            }
+            if seen.insert(at.clone()) {
+                next.extend(self.needs(&at));
+            }
+        }
+        false
+    }
+
+    fn needs(&self, id: &str) -> Vec<String> {
+        let deps = by_id(&self.now, id).map(|t| t.deps.clone());
+        (graph::children(&self.now, id).into_iter())
+            .map(|c| c.id.clone())
+            .chain(deps.unwrap_or_default())
+            .collect()
     }
 
     /// What is kept of `id`, as this act has it so far.
@@ -808,11 +881,10 @@ impl Desk<'_> {
 
     /// No task that has ended is waited for in vain: what will not be done is waited for no more.
     fn free(&mut self, id: &str) -> Result<(), No> {
-        let dead = |d: &String| {
-            by_id(&self.now, d).is_none_or(|t| t.state.is_closed() && t.state != TaskState::Done)
-        };
         let deps = self.get(id)?.deps.clone();
-        let kept: Vec<String> = deps.into_iter().filter(|d| !dead(d)).collect();
+        let kept: Vec<String> = (deps.into_iter())
+            .filter(|d| !self.dead_for(d, id))
+            .collect();
         self.at(id)?.deps = kept;
         Ok(())
     }
@@ -823,9 +895,7 @@ impl Desk<'_> {
         if t.kind != TaskKind::Item {
             return no("a task is somebody's to do; a milestone and a project are not");
         }
-        if let Some(run) = self.at_work(t) {
-            return no(works_on(run, t));
-        }
+        self.free_of_run(id)?;
         if t.state == TaskState::Suspended && !self.hand.his {
             return Err(No::NotHis(format!(
                 "{} is paused by the owner, and he alone lets it go on. Nothing changed.",
@@ -834,10 +904,11 @@ impl Desk<'_> {
         }
         // A conversation that holds it works on it: two would do it twice.
         let own = self.hand.turn.as_ref().map(|(s, _)| s.as_str());
-        let held = t
-            .claim_at(self.w.now_ms)
-            .filter(|c| Some(c.session.as_str()) != own);
-        if let Some(c) = held.filter(|_| !t.state.is_closed()) {
+        let under = graph::subtree(&self.now, id).into_iter();
+        let held = (under.filter(|x| !x.state.is_closed()))
+            .filter_map(|x| x.claim_at(self.w.now_ms))
+            .find(|c| Some(c.session.as_str()) != own);
+        if let Some(c) = held {
             return no(format!(
                 "a conversation (…{}) works on {} and holds it until {}. Nothing changed.",
                 c.session_short(),
@@ -851,6 +922,8 @@ impl Desk<'_> {
         let his = self.hand.his;
         let t = self.at(id)?;
         t.state = TaskState::Accepted;
+        // Who hands it on lets it go.
+        t.claim = None;
         // Whose it is answers whatever an old record waited for.
         if his {
             t.proposal = None;
@@ -877,14 +950,11 @@ impl Desk<'_> {
         else {
             unreachable!("asked for Start alone")
         };
-        if budget_usd.is_some_and(|b| !(b.is_finite() && b > 0.0)) {
-            return no("a budget is more than $0");
-        }
         let had = self.kept(id)?;
         self.taken(id, "Theseus's to do")?;
         let again = ToDo::of(&self.get(id)?.owner) == ToDo::Theseus;
         self.at(id)?.owner = stage::THESEUS.into();
-        let mut d = self.word(*budget_usd);
+        let mut d = self.word(*budget_usd)?;
         d.say = say
             .as_deref()
             .map(text)
@@ -892,10 +962,7 @@ impl Desk<'_> {
             .filter(|s| !s.is_empty());
         // Asked again, it keeps its budget, and the next run knows what went wrong.
         if again {
-            d.budget_micros = match budget_usd {
-                Some(_) => d.budget_micros,
-                None => had.budget_micros,
-            };
+            d.budget_micros = d.budget_micros.or(had.budget_micros);
             d.wrong = had.wrong;
             d.run = had.run;
         }
@@ -915,6 +982,14 @@ impl Desk<'_> {
             self.open(id)?;
             if self.get(id)?.kind != TaskKind::Item {
                 return no("a task is paused; a milestone and a project are not");
+            }
+            // An old record that waits for his answer would lose what it waits for.
+            use TaskState::{Blocked, Proposed, WaitingHuman};
+            if on && matches!(self.get(id)?.state, Blocked | Proposed | WaitingHuman) {
+                return no(format!(
+                    "{} waits for your answer: say whose it is, or that it is done, first",
+                    named(self.get(id)?)
+                ));
             }
             if (self.get(id)?.state == TaskState::Suspended) == on {
                 let is = if on { "paused already" } else { "not paused" };
@@ -990,10 +1065,22 @@ impl Desk<'_> {
             return no("say what to change");
         }
         self.open(id)?;
-        // What a run of Theseus's works on stays what it was told: what comes of it is the answer to that.
-        let theseus = ToDo::of(&self.get(id)?.owner) == ToDo::Theseus;
-        if let Some(run) = self.at_work(self.get(id)?).filter(|_| theseus) {
-            return no(works_on(run, self.get(id)?));
+        // What a run of Theseus's works on stays what it was told: what comes of it is the answer to that. Its own run may
+        // say what done means, once, where nobody has.
+        if ToDo::of(&self.get(id)?.owner) == ToDo::Theseus {
+            let own = self.hand.turn.as_ref().map(|(s, _)| s.as_str());
+            let its = self.kept(id)?.at_work().is_some_and(|run| Some(run) == own);
+            let first = self.get(id)?.acceptance.is_empty()
+                && *p
+                    == PlanPatch {
+                        acceptance: p.acceptance.clone(),
+                        ..PlanPatch::default()
+                    };
+            match its {
+                true if first => {}
+                true => return no("a run writes only what done means of its own task, and only where nobody has said it"),
+                false => self.free_of_run(id)?,
+            }
         }
         self.take_in_person(id)?;
         let words = self.hand.words();
@@ -1153,6 +1240,12 @@ impl Desk<'_> {
                 id if stays.contains(id) => Some(&mut holds),
                 id if shut.contains(id) => Some(&mut over),
                 id if !same.contains_key(id) => Some(&mut left),
+                // Theseus's run works on it: that comes first, and is worked in.
+                id if self.kept(id)?.at_work().is_some()
+                    && self.get(id)?.owner == stage::THESEUS =>
+                {
+                    Some(&mut left)
+                }
                 _ => None,
             };
             if let Some(kept) = kept {
@@ -1410,8 +1503,7 @@ impl Desk<'_> {
         };
         let stored = doing::get(self.w.store, &t.id).map_err(broken)?;
         let was = by_id(&self.was, &t.id);
-        // One of a conversation's own list was in that one's hands: it is taken up, and is new here.
-        let from = was.and_then(|w| stage(&self.was, w, stored.as_ref()));
+        let from = was.and_then(|w| (self.w.stage)(&self.was, w, stored.as_ref()));
         let d = self.doing.get(&t.id).or(stored.as_ref());
         let Some(to) = stage(&self.now, t, d) else {
             return Ok(());
@@ -1546,27 +1638,7 @@ impl Desk<'_> {
 
     /// Whether `id` comes round to itself by what it needs: its open parts, and what it waits for.
     fn circle(&self, id: &str) -> bool {
-        let needs = |id: &str| -> Vec<String> {
-            let deps = by_id(&self.now, id)
-                .map(|t| t.deps.clone())
-                .unwrap_or_default();
-            graph::children(&self.now, id)
-                .into_iter()
-                .map(|c| c.id.clone())
-                .chain(deps)
-                .collect()
-        };
-        let mut seen = std::collections::HashSet::new();
-        let mut next = needs(id);
-        while let Some(at) = next.pop() {
-            if at == id {
-                return true;
-            }
-            if seen.insert(at.clone()) {
-                next.extend(needs(&at));
-            }
-        }
-        false
+        self.reaches(id, id)
     }
 
     // -------------------------------------------------- what is written

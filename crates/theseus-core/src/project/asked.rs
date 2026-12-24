@@ -169,6 +169,7 @@ pub fn of_edit(
                 milestone: false,
                 waits_for: vec![],
                 owner: None,
+                budget_usd: None,
             };
             seen.touches = Some(t.id.clone());
             (i.version, i.into.into_iter().map(add).collect())
@@ -217,12 +218,33 @@ fn verdict(
                 }
             };
             Ok(match i.outcome {
-                tools::Outcome::Done => Some(Verdict::Done(shown)),
+                tools::Outcome::Done => {
+                    let lines = means(tc, input)?;
+                    if shown.len() < lines {
+                        return Err(format!(
+                            "what done means has {lines} lines: show each, a piece of evidence for a line"
+                        ));
+                    }
+                    Some(Verdict::Done(shown))
+                }
                 tools::Outcome::Failed => Some(Verdict::Failed(why())),
                 tools::Outcome::Abandoned => None,
             })
         }
         _ => Ok(None),
+    }
+}
+
+/// How many lines say what done means of the task that `input` names; none is refused: a run says it before it says done.
+fn means(tc: &TurnCtx<'_>, input: &Value) -> Result<usize, String> {
+    let all = tools::nameable(tc)?;
+    let t = graph::resolve(&all, input["id"].as_str().unwrap_or_default())?;
+    match t.acceptance.len() {
+        0 => Err(format!(
+            "task {} does not say what done means: write that first (`task_update`, `acceptance`), then close it",
+            t.id
+        )),
+        n => Ok(n),
     }
 }
 
@@ -312,7 +334,11 @@ pub fn of_create(
         _ => true,
     };
     if !here {
-        return Ok(None);
+        // Somebody's task goes where the plan is.
+        return match (owner, item.due) {
+            (None, None) => Ok(None),
+            _ => Err("a task that is somebody's, or has a date, goes to `inbox`, a project or a task there: leave `parent` out".into()),
+        };
     }
     let (title, objective) = (title.to_string(), Some(objective.to_string()));
     let (acceptance, due) = (acceptance.to_vec(), item.due.map(str::to_string));
@@ -342,6 +368,7 @@ pub fn of_create(
             milestone: kind == TaskKind::Milestone,
             waits_for: item.deps.to_vec(),
             owner: item.owner.map(str::to_string),
+            budget_usd: item.budget_usd,
         },
         (TaskKind::Item, None) => return Ok(None),
     }))

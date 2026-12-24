@@ -90,7 +90,9 @@ pub fn says(
     let tasks = crate::task_graph::all(store)?;
     let of = |t: &&TaskRecord| due_id(&t.id) == w.id || overdue_id(&t.id) == w.id;
     if let Some(t) = tasks.iter().filter(|t| t.kind == TaskKind::Item).find(of) {
-        return Ok(t.due_at_ms.and_then(|_| task_note(t)));
+        // One whose date was moved a moment ago says nothing: the new date has a wake of its own.
+        let come = t.due_at_ms.is_some_and(|d| d <= now);
+        return Ok(task_note(t).filter(|_| come));
     }
     let Some(m) = (tasks.iter())
         .filter(|t| t.kind == TaskKind::Milestone)

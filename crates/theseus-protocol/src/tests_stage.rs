@@ -123,7 +123,11 @@ fn every_stage_is_reached_and_ends() {
     }
 }
 
-/// KEY: he alone pauses, and he alone lets go; nobody's act says that a run is at work.
+fn ends_or_paused(s: Stage) -> bool {
+    s.has_ended() || s == Stage::Paused
+}
+
+/// KEY: he alone pauses, and he alone lets go; a conversation takes nothing that he holds.
 #[test]
 fn he_alone_pauses_and_resumes() {
     for s in Stage::ALL {
@@ -132,8 +136,9 @@ fn he_alone_pauses_and_resumes() {
             let ends = s == Stage::Paused || s.has_ended();
             assert!(ends || !may_step(Some(Stage::Paused), s, who), "{s:?}");
         }
-        let there = matches!(s, Stage::InProgress | Stage::Paused);
-        assert!(there || !may_step(Some(s), Stage::InProgress, Who::Theseus));
+        // What he paused and what has ended is nobody's to take.
+        let taken = may_step(Some(s), Stage::InProgress, Who::Theseus);
+        assert_eq!(taken, !ends_or_paused(s), "{s:?}");
     }
     assert!(!may_step(None, Stage::Done, Who::Owner));
     assert!(!may_step(None, Stage::InProgress, Who::Owner));

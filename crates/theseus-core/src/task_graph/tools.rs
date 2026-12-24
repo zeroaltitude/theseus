@@ -1244,6 +1244,8 @@ fn close<'a>(
 pub struct Item<'i> {
     /// Whose it is to do: `owner` or `theseus`.
     pub owner: Option<&'i str>,
+    /// The budget of one that is Theseus's, in dollars.
+    pub budget_usd: Option<f64>,
     /// `project` or `milestone` (theseus-n5ui2); an item by default.
     pub kind: theseus_protocol::tasks::TaskKind,
     /// A milestone's or project's date, in `wake.at`'s words.

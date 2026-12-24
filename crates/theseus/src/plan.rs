@@ -152,6 +152,7 @@ impl TaskCmd {
                     (_, true) => Some(THESEUS.into()),
                     _ => None,
                 },
+                budget_usd: None,
             },
             TaskCmd::Done { ids } => PlanAct::Done { ids, note: None },
             TaskCmd::Drop { ids, with_parts } => PlanAct::Drop { ids, with_parts },
@@ -199,6 +200,13 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
     else {
         unreachable!("asked for a start alone")
     };
+    // Exactly what is shown now is what starts: one that changes before the answer is refused.
+    *ids = r.changed.iter().map(|t| t.id.clone()).collect();
+    let versions = r
+        .changed
+        .iter()
+        .map(|t| (t.id.clone(), t.version))
+        .collect();
     if budget_usd.is_none() {
         let l = conn
             .request(method::TASK_LIST, TaskListParams::default())
@@ -218,7 +226,9 @@ async fn start(conn: &mut Conn, json: bool, mut asked: PlanAct) -> Result<()> {
         println!("left as it is");
         return Ok(());
     }
-    act(conn, json, asked).await
+    let mut p = PlanActParams::of(asked);
+    p.versions = versions;
+    said_of(conn, json, p).await
 }
 
 pub async fn edit(
@@ -236,9 +246,11 @@ pub async fn undo(conn: &mut Conn, json: bool, id: String) -> Result<()> {
 
 /// One act, and what came of it.
 async fn act(conn: &mut Conn, json: bool, act: PlanAct) -> Result<()> {
-    let v = conn
-        .request(method::PROJECT_ACT, PlanActParams::of(act))
-        .await?;
+    said_of(conn, json, PlanActParams::of(act)).await
+}
+
+async fn said_of(conn: &mut Conn, json: bool, p: PlanActParams) -> Result<()> {
+    let v = conn.request(method::PROJECT_ACT, p).await?;
     output(json, v, |r: PlanActResult| {
         for l in act_lines(&r) {
             println!("{l}");

@@ -133,13 +133,24 @@ pub fn under_a_plan(tasks: &[TaskRecord], run: &TaskRecord) -> bool {
 
 /// `tasks` without what is planned: what a place that others read may name.
 pub fn unplanned(tasks: Vec<TaskRecord>) -> Vec<TaskRecord> {
-    let hidden: std::collections::HashSet<String> = tasks
-        .iter()
-        .filter(|t| planned(&tasks, t) || under_a_plan(&tasks, t))
-        .map(|t| t.id.clone())
-        .collect();
-    tasks
-        .into_iter()
+    use std::collections::HashSet;
+    // A run of the plan was told his words, and so was whatever it wrote or started, wherever that hangs.
+    let mut runs: HashSet<String> = HashSet::new();
+    let mut hidden: HashSet<String> = HashSet::new();
+    loop {
+        let known = hidden.len();
+        for t in &tasks {
+            let of_one = runs.contains(&t.origin.session);
+            if of_one || planned(&tasks, t) || under_a_plan(&tasks, t) {
+                hidden.insert(t.id.clone());
+                runs.extend(t.session.clone());
+            }
+        }
+        if hidden.len() == known {
+            break;
+        }
+    }
+    (tasks.into_iter())
         .filter(|t| !hidden.contains(&t.id))
         .collect()
 }

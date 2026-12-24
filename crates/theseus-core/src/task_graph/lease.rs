@@ -344,6 +344,8 @@ impl Core {
         ];
         self.store.append(&records)?;
         drop(lock);
+        // What it held may be Theseus's to go on with.
+        self.tools.drive.poke();
         self.tools.leases.note(&rec);
         crate::fact::task_graph::announce(&to, "lease_expired", &c);
         Ok(true)

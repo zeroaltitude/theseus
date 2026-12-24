@@ -114,6 +114,7 @@ fn add(to: &str, title: &str) -> A {
         milestone: false,
         waits_for: vec![],
         owner: None,
+        budget_usd: None,
     }
 }
 
@@ -524,6 +525,7 @@ fn an_undo_leaves_what_still_holds_something() {
         milestone: false,
         waits_for: vec![],
         owner: None,
+        budget_usd: None,
     };
     let mine = r.act(add("Lit"), &theseus()).changed[0].1.id.clone();
     let other = r.act(add("Oil"), &theseus()).changed[0].1.id.clone();

@@ -13,7 +13,7 @@ use theseus_protocol::plan::{
     ChangesParams, ChangesResult, PlanAct, PlanActParams, PlanActResult, INBOX,
 };
 use theseus_protocol::routines::RoutineNameParams;
-use theseus_protocol::tasks::{TaskOrigin, TaskRecord};
+use theseus_protocol::tasks::{TaskOrigin, TaskRecord, TaskState};
 use theseus_protocol::{error_code, method};
 
 use super::confirms::Act;
@@ -39,6 +39,11 @@ impl From<No> for RpcFailure {
         RpcFailure::new(code, n.words())
     }
 }
+
+/// What the plan does not allow the engine, in words.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Refused(String);
 
 /// An act's frame, about to be written: the locks it is written under, and what it says.
 pub(super) struct Ready<'a> {
@@ -206,49 +211,79 @@ impl Core {
         })
     }
 
-    /// What the run in `run` left of `task`, worked in by the engine, unless that was done meanwhile; he is told of an end.
-    pub(crate) fn plan_settle(
-        &self,
-        (task, run): (&str, &str),
-        how: &acts::Settled,
-        spent: u64,
-    ) -> anyhow::Result<()> {
+    /// What the run in `run` left of `task`, worked in by the engine; he is told of an end. Read again under the locks it is
+    /// written under: one that he paused or that was worked in meanwhile is left as it is. An end the plan does not allow (a
+    /// part of the task is open still) is his to settle.
+    pub(crate) fn plan_settle(&self, task: &str, run: &str) -> anyhow::Result<()> {
         let home = self.home()?.session_id;
         let plan = self.store.lock_task(acts::LOCK);
-        let _own = self.store.lock_task(task);
-        let bound = doing::get(&self.store, task)?;
-        if bound.is_none_or(|d| d.at_work() != Some(run)) {
+        let own = self.store.lock_task(task);
+        let (Some(t), Some(d)) = (
+            graph::get(&self.store, task)?,
+            doing::get(&self.store, task)?,
+        ) else {
+            return Ok(());
+        };
+        if d.at_work() != Some(run) || t.state == TaskState::Suspended {
             return Ok(());
         }
+        let Some((how, spent)) = self.left_by(run, &t, &d)? else {
+            return Ok(());
+        };
+        // Its own key, so that what it came to is one line for him however often this is asked.
+        let key = format!("act_{}", crate::task::short(run));
+        let changes = match self.engine_writes(&home, key.clone(), (task, &how, spent)) {
+            Err(e) if e.downcast_ref::<Refused>().is_some() => {
+                tracing::info!(error = %format!("{e:#}"), task, "a run's word on its task was not taken: he is asked");
+                let asks = acts::Settled::Left(theseus_protocol::stage::Left::Unsaid);
+                self.engine_writes(&home, key, (task, &asks, spent))?
+            }
+            other => other?,
+        };
+        drop(own);
+        drop(plan);
+        self.engine_wrote(&home, &changes);
+        Ok(())
+    }
+
+    /// Why `task`'s run was not opened, for him. The caller holds the plan's lock.
+    pub(crate) fn plan_not_opened(&self, task: &str, why: &str) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let how = acts::Settled::NotOpened(why.to_string());
+        let changes = self.engine_writes(&home, theseus_kernel::new_id("act"), (task, &how, 0))?;
+        self.engine_wrote(&home, &changes);
+        Ok(())
+    }
+
+    /// One frame of the engine's, under the plan's lock.
+    fn engine_writes(
+        &self,
+        home: &str,
+        key: String,
+        what: (&str, &acts::Settled, u64),
+    ) -> anyhow::Result<Vec<(&'static str, crate::fact::task_graph::Change)>> {
         let hand = Hand {
             by: "Theseus".into(),
             engine: true,
             ..Hand::default()
         };
-        // Its own key, so that what it came to is one line for him however often this is asked.
-        let key = format!("act_{}", crate::task::short(run));
         let tasks = graph::all(&self.store)?;
         let out = self
-            .with_world(&home, key, false, |w| {
-                acts::settle(w, tasks, (task, how, spent), &hand)
-            })
-            .map_err(|n| anyhow::anyhow!("{}", n.words()))?;
-        let rec = self.session_rec(&home);
-        let (records, changes) = out.frame(&rec, &home, &json!({"by": "Theseus", "run": run}))?;
+            .with_world(home, key, false, |w| acts::settle(w, tasks, what, &hand))
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let (records, changes) =
+            out.frame(&self.session_rec(home), home, &json!({"by": "Theseus"}))?;
         self.store.append(&records)?;
-        drop(_own);
-        drop(plan);
-        for (verb, c) in &changes {
-            crate::fact::task_graph::announce(&rec, verb, c);
-        }
-        self.plan_followed_by(&changes);
-        Ok(())
+        Ok(changes)
     }
 
-    /// The reminders of the dated tasks in `changes`, as they are now.
-    fn plan_followed_by(&self, changes: &[(&'static str, crate::fact::task_graph::Change)]) {
-        for (_, c) in changes {
-            self.reminders_follow(&c.task, "Theseus");
+    fn engine_wrote(
+        &self,
+        home: &str,
+        changes: &[(&'static str, crate::fact::task_graph::Change)],
+    ) {
+        for (verb, c) in changes {
+            crate::fact::task_graph::announce(&self.session_rec(home), verb, c);
         }
     }
 
@@ -476,13 +511,17 @@ impl Core {
     /// What "Have Theseus do it" would tell the run of the first of `ids`: a read.
     fn start_looked(&self, ids: &[String], say: Option<&str>) -> Result<PlanActResult, RpcFailure> {
         let tasks = graph::all(&self.store)?;
-        let name = ids.first().map(String::as_str).unwrap_or_default();
-        let t = graph::resolve(&tasks, name).map_err(No::Words)?;
+        // All of them, as they are now: what is started is these, at these versions, or nothing.
+        let named = (ids.iter()).map(|id| graph::resolve(&tasks, id).map_err(No::Words));
+        let named: Vec<TaskRecord> = named.map(|t| t.cloned()).collect::<Result<_, No>>()?;
+        let Some(t) = named.first() else {
+            return Err(No::Words("say which task".into()).into());
+        };
         let mut d = doing::get(&self.store, &t.id)?.unwrap_or_default();
         d.say = say.map(str::to_string).filter(|s| !s.trim().is_empty());
         Ok(PlanActResult {
             brief: Some(crate::project::drive::brief(t, &d, self.kernel.now_ms())),
-            changed: vec![t.clone()],
+            changed: named,
             ..Default::default()
         })
     }

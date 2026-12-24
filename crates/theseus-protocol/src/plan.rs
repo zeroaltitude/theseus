@@ -115,6 +115,10 @@ pub enum PlanAct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         owner: Option<String>,
+        /// The budget of one that is Theseus's, in dollars, for all its tries.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        budget_usd: Option<f64>,
     },
     Edit {
         id: String,

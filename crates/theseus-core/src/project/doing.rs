@@ -45,9 +45,12 @@ pub struct Doing {
     /// He is asked this before it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<String>,
-    /// The budget, for all its tries; 0 is what a run gets that names none.
-    #[serde(default)]
-    pub budget_micros: u64,
+    /// The turn whose words asked for it, where it was no press.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
+    /// The budget, for all its tries: none until its first run where nobody named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_micros: Option<u64>,
     /// What he said with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub say: Option<String>,
