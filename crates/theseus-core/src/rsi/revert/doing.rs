@@ -28,7 +28,7 @@ use crate::rpc::Core;
 use crate::rsi::join::contribute::book::{Book, Change, Opened, Step, Tried};
 use crate::rsi::join::contribute::card::Ask;
 use crate::rsi::join::contribute::offer::{self, End, Up};
-use crate::rsi::join::contribute::ours::{Installs, Joins, Put};
+use crate::rsi::join::contribute::ours::{Installs, Joins, Put, Undoing};
 use crate::rsi::join::contribute::road::Road;
 use crate::rsi::join::contribute::sending::{self, Sending};
 use crate::rsi::join::contribute::undoing;
@@ -106,14 +106,27 @@ impl Core {
         }
         // His word of now lifts what held it before, for every reader: the join's own pass would close it again else.
         if fresh {
-            self.rec(None).record(&SelfJoinReopened {
+            let rec = self.rec(None);
+            let lifts = SelfJoinReopened {
                 item: j.item.clone(),
                 branch: undoing(&j.merge),
                 head: j.merge.clone(),
                 by: "the owner".into(),
-            });
+            };
+            self.store.append(&[rec.row(&lifts)?])?;
         }
         let done = self.reverting(seams, &place, &remote, j, cause).await;
+        // Its pull request and its branch are cleared under the lock: nobody else's look at it could be of before now.
+        // GitHub shows a pull request merged a little after main moved.
+        for wait in [0, 2, 4] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            self.contribute_tidy_undos(&place).await?;
+            let open = |u: &Undoing| u.merge == j.merge && !u.gone;
+            let ended = matches!(&done, Ok(Done::Reverted(_)));
+            if !ended || !self.contribute_undoing()?.iter().any(open) {
+                break;
+            }
+        }
         let said = match &done {
             Ok(Done::Reverted(r)) => format!("reverted {} as {r}", short(&j.merge)),
             Ok(Done::Held { phase, .. }) => {
@@ -196,7 +209,6 @@ impl Core {
                 Ok(Undo::There(t)) => {
                     let secs = t.numbers["gate_secs"].as_u64().unwrap_or(0);
                     self.revert_recorded(j, cause, &t.commit, &secs.to_string())?;
-                    self.undo_told(place, &put, &t.commit).await?;
                     return Ok(Done::Reverted(t.commit));
                 }
                 Ok(Undo::Commit(s)) => {
@@ -272,8 +284,6 @@ impl Core {
     ) -> Result<Option<Done>> {
         let is = matches!(&put.c.agreed, Some(a @ Ask::Send { sending, .. })
             if *sending == s && a.still(&put.l, &put.w.by));
-        // One that was closed, and is here again, was lifted by his word since.
-        let again = is && put.c.was_closed();
         let ask = if is {
             put.c.agreed.clone()
         } else {
@@ -308,13 +318,11 @@ impl Core {
         Book::update(&self.store, |b| b.pass(&put.c))?;
         let known = put.c.pull.as_ref().map(|p| p.number);
         let what = (&put.s, put.s.text.as_str());
-        let up = offer::put_up(&put.l, &put.w, place, what, (known, again)).await?;
+        let up = offer::put_up(&put.l, &put.w, place, what, (known, put.c.again)).await?;
         let why = match up {
             Up::There(p) => {
                 let root = put.l.root.clone().unwrap_or_default();
-                put.c.pull = p.map(|p| Opened::of(&root, &p));
-                put.c.send = Step::Done;
-                put.c.waits = None;
+                put.c.is_up(p.map(|p| Opened::of(&root, &p)));
                 Book::update(&self.store, |b| b.pass(&put.c))?;
                 return Ok(None);
             }
@@ -382,6 +390,11 @@ impl Core {
             None => match offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await {
                 Ok((None, now)) => {
                     put.c.pull = now.or(put.c.pull.take());
+                    // Merged by a hand while the gate ran: the next try finds how.
+                    if put.c.by_hand().is_some() {
+                        let _ = tree::close(place, &t);
+                        return Ok(None);
+                    }
                     None
                 }
                 Ok((Some(why), _)) => Some(self.revert_held(j, "push", &why, true)),
@@ -406,7 +419,6 @@ impl Core {
         Ok(match pushed {
             Ok(git::Pushed::Done) => {
                 self.revert_recorded(j, cause, &signed, &secs.to_string())?;
-                self.undo_told(place, put, &signed).await?;
                 Some(Done::Reverted(signed))
             }
             Ok(git::Pushed::Moved(_)) => None,
@@ -587,20 +599,39 @@ impl Core {
         Ok(())
     }
 
-    /// The pull request of an undo that main holds, told so, and its branch gone: here, since with self-improvement off no
-    /// pass comes after it. GitHub shows a pull request merged a little after main moved.
-    async fn undo_told(&self, place: &Place, put: &Put, revert: &str) -> Result<()> {
-        let end = End::In(revert.to_string());
-        for wait in [0, 2, 4] {
-            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-            if self
-                .contribute_ended(&put.l, &put.w, place, &put.c, &end)
-                .await?
-            {
-                break;
+    /// What is left of an undo that came to its end (`revert`, or empty for one that is held): its pull request, its branch
+    /// and its install, under the lock. Nothing when another holds that: whoever does clears it.
+    pub(super) async fn undo_finished(
+        self: &Arc<Self>,
+        seams: &Seams,
+        j: &Joined,
+        revert: &str,
+    ) -> Result<()> {
+        let Some(u) = (self.contribute_undoing()?.into_iter()).find(|u| u.merge == j.merge) else {
+            return Ok(());
+        };
+        let Some(repo) = self.cfg.self_improve.repo.clone() else {
+            return Ok(());
+        };
+        if !u.gone {
+            let holder = format!(
+                "theseusd self-revert {} (pid {})",
+                short(&j.merge),
+                std::process::id()
+            );
+            let dir = lock_dir(&self.cfg);
+            if let Ok(held) = blocking(move || lock::try_take(&dir, &holder)).await? {
+                let done = self
+                    .contribute_tidy_undos(&self.tools.self_pr.place(&repo))
+                    .await;
+                held.release("what was left of it was cleared")?;
+                done?;
             }
         }
-        Ok(())
+        match u.installs && !revert.is_empty() {
+            true => self.undo_installed(seams, j, revert, &u.cause).await,
+            false => Ok(()),
+        }
     }
 
     /// Hand the undo `revert` to its install, when the setting has it and it is not there yet: while it is main's head, is
@@ -629,7 +660,16 @@ impl Core {
         let runs = self.runs_commit().as_deref() == Some(revert);
         if newest && !runs && self.cfg.self_improve.install.standing_ok() {
             let (p, i, r) = (place, seams.installer.clone(), revert.to_string());
-            match blocking(move || i.start(&p, &r)).await {
+            let what = crate::rsi::pipeline::Installing {
+                item: j.item.clone(),
+                title: format!("the undo of {}", short(&j.merge)),
+                branch: undoing(&j.merge),
+                merge: revert.to_string(),
+                since_ms: theseus_protocol::now_unix_ms(),
+                unit: None,
+                root_helper: false,
+            };
+            match self.install_started(what, move || i.start(&p, &r)).await {
                 Ok(Started::Unit(_)) => {}
                 // The service runs a build the loop cannot replace: the revert is on main and
                 // is not what runs, and the owner is told so, with the one step.
@@ -707,8 +747,23 @@ fn undo_of(
             short(undone.trim())
         )));
     }
-    if let Some(Ask::Send { sending: s, .. }) = &put.c.agreed {
-        if git::known(p, &s.commit)? && git::dry_run(p, &base, &s.commit)?.is_ok() {
+    // The one that is up, where it is up: what it stands on is part of what is sent, so main holds that, or it is made anew.
+    let up = put.c.agreed.as_ref().filter(|a| a.still(&put.l, &put.w.by));
+    let stands = |s: &Sending| -> Result<bool> {
+        Ok(git::known(p, &s.base)? && git::holds(p, &base, &s.base)?)
+    };
+    if let Some(Ask::Send { sending: s, .. }) = up {
+        if let Some(m) = put.c.by_hand() {
+            if git::known(p, &m)? && git::holds(p, &base, &m)? {
+                return Ok(Ok(Undo::There(Tried {
+                    commit: m,
+                    gate: "not known here: it was merged by hand".into(),
+                    numbers: Value::Null,
+                })));
+            }
+            bail!("GitHub says it was merged as {m}, which main does not hold yet");
+        }
+        if git::known(p, &s.commit)? && stands(s)? && git::dry_run(p, &base, &s.commit)?.is_ok() {
             return Ok(Ok(Undo::Commit(s.clone())));
         }
     }

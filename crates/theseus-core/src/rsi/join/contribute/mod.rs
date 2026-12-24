@@ -213,7 +213,10 @@ impl Run<'_> {
         self.keep(&c)?;
         let protected = match c.send.settled() && (under_way || c.here.settled()) {
             true => String::new(),
-            false => keel::card_lines(&self.protected(remote, &self.b.head.clone()).await?),
+            false => {
+                let main = self.main_now(remote).await?;
+                keel::card_lines(&self.protected(&main, &self.b.head.clone()).await?)
+            }
         };
         let sent = match c.send.settled() {
             true => Went::On,
@@ -515,6 +518,8 @@ impl Run<'_> {
             };
             let s = match sending::make(&p, &main, &of) {
                 Ok(s) => s,
+                // A git that failed says nothing of the change: the next pass asks again.
+                Err(e) if ours && !e.is::<sending::NotText>() => return Err(e),
                 Err(e) => return Ok(Err(Kept::of(&e))),
             };
             let who = (b.branch.as_str(), b.head.as_str(), b.item.as_str());
@@ -1250,14 +1255,18 @@ impl Core {
         }
         self.contribute_kept_or_not()?;
         let book = Book::read(&self.store)?;
-        if book.open_pulls() == 0 || now_ms.saturating_sub(book.asked_ms) < FOLLOW_EVERY_MS {
+        let by_hand = book.changes.iter().any(Change::opened_by_hand);
+        if (book.open_pulls() == 0 && !by_hand)
+            || now_ms.saturating_sub(book.asked_ms) < FOLLOW_EVERY_MS
+        {
             return Ok(());
         }
         Book::update(&self.store, |b| b.asked_ms = now_ms)?;
         let Ok((hub, ..)) = self.contribute_key().await else {
             return Ok(());
         };
-        for c in book.changes {
+        for mut c in book.changes {
+            found_by_hand(&hub, &mut c).await;
             let Some(p) = c.pull.clone().filter(|p| p.state == PullState::Open) else {
                 continue;
             };
@@ -1266,7 +1275,12 @@ impl Core {
             };
             let state = match (now.open, now.merged) {
                 (_, Some(m)) => PullState::Accepted(m),
-                (true, None) => continue,
+                (true, None) => {
+                    Book::update(&self.store, |b| {
+                        b.of(&c.head).map(|o| o.pull = c.pull.clone())
+                    })?;
+                    continue;
+                }
                 (false, None) => PullState::Declined,
             };
             let accepted = matches!(state, PullState::Accepted(_));
@@ -1524,6 +1538,29 @@ impl Core {
             _ => {}
         }
         Ok(all)
+    }
+}
+
+/// The pull request of a change whose last press was left to the person, on GitHub's own page, once they made it.
+async fn found_by_hand(hub: &github::GitHub, c: &mut Change) {
+    if !c.opened_by_hand() {
+        return;
+    }
+    let Some(Ask::Send {
+        root,
+        fork,
+        sending,
+        ..
+    }) = &c.agreed
+    else {
+        return;
+    };
+    let owner = fork.split_once('/').map_or("", |(o, _)| o);
+    if let Ok(Some(p)) = hub.pull_from(root, owner, &sending.branch).await {
+        c.pull = Some(Opened {
+            state: PullState::Open,
+            ..Opened::of(root, &p)
+        });
     }
 }
 

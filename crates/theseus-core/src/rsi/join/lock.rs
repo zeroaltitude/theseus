@@ -230,11 +230,11 @@ fn gone(text: &str) -> bool {
 /// Whether a lock left at `dir` is free to take over.
 fn stale(dir: &Path) -> bool {
     match std::fs::read_to_string(owner(dir)) {
-        Ok(t) => {
+        Ok(t) if !t.trim().is_empty() => {
             let last = t.lines().rev().find(|l| !l.trim().is_empty());
             last.is_some_and(|l| l.starts_with("done:")) || gone(&t)
         }
-        Err(_) => std::fs::metadata(dir)
+        _ => std::fs::metadata(dir)
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.elapsed().ok())
@@ -256,13 +256,10 @@ pub fn try_take(dir: &Path, holder: &str) -> Result<Result<Held, Busy>> {
         match std::fs::create_dir(dir) {
             Ok(()) => {
                 let mut f = std::fs::File::create(owner(dir))?;
-                writeln!(f, "{holder}")?;
-                writeln!(f, "pid: {}", std::process::id())?;
-                writeln!(
-                    f,
-                    "started: {}",
-                    crate::arrangement::utc(theseus_protocol::now_unix_ms())
-                )?;
+                // In one write: a holder that dies here leaves all of it, or a file with nothing in it.
+                let at = crate::arrangement::utc(theseus_protocol::now_unix_ms());
+                let pid = std::process::id();
+                f.write_all(format!("{holder}\npid: {pid}\nstarted: {at}\n").as_bytes())?;
                 f.sync_all()?;
                 let held = Held {
                     dir: dir.into(),

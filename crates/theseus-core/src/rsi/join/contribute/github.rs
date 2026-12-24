@@ -322,17 +322,22 @@ fn repo_of(v: &Value, asked: &str) -> Repo {
     }
 }
 
+/// A pull request as GitHub tells of it; none when it lacks anything that is decided on.
 fn pull_of(v: &Value) -> Option<Pull> {
     // A list names when it was merged; one asked by number says `merged` too.
     let merged = v["merged"].as_bool() == Some(true) || v["merged_at"].is_string();
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
     Some(Pull {
         number: v["number"].as_u64()?,
-        url: v["html_url"].as_str()?.to_string(),
-        open: v["state"] == "open",
-        head: v["head"]["sha"].as_str().unwrap_or("").to_string(),
-        base: v["base"]["ref"].as_str().unwrap_or("").to_string(),
-        from: v["head"]["label"].as_str().unwrap_or("").to_string(),
-        merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
+        url: text(&v["html_url"])?,
+        open: text(&v["state"])? == "open",
+        head: text(&v["head"]["sha"])?,
+        base: text(&v["base"]["ref"])?,
+        from: text(&v["head"]["label"])?,
+        merged: match merged {
+            true => Some(text(&v["merge_commit_sha"])?),
+            false => None,
+        },
     })
 }
 

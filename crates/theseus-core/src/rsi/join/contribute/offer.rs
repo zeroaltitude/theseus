@@ -80,8 +80,12 @@ pub async fn put_up(
     let pull = match found {
         Some(p) if p.open => Ok(p),
         Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
-            // It may not be opened any more: a new one takes its place.
-            Err(e) if e.status == Some(422) => hub.open_pull(root, from, &s.title, body).await,
+            // It may not be opened any more: a new one takes its place, unless one did already.
+            Err(e) if e.status == Some(422) => match hub.pull_from(root, from.0, from.1).await {
+                Ok(Some(p)) if p.open && p.is_of(l, s) => Ok(p),
+                Ok(_) => hub.open_pull(root, from, &s.title, body).await,
+                Err(e) => return Ok(Up::Unknown(e)),
+            },
             opened => opened,
         },
         None => hub.open_pull(root, from, &s.title, body).await,
@@ -122,8 +126,11 @@ pub async fn stands(
 impl Pull {
     /// Whether it asks for `s` and nothing else to come into main.
     fn is_of(&self, l: &Road, s: &Sending) -> bool {
-        let from = format!("{}:{}", l.owner(), s.branch);
-        self.head == s.commit && self.base == "main" && self.from.eq_ignore_ascii_case(&from)
+        let (owner, branch) = self.from.split_once(':').unwrap_or_default();
+        self.head == s.commit
+            && self.base == "main"
+            && owner.eq_ignore_ascii_case(l.owner())
+            && branch == s.branch
     }
 }
 
@@ -148,6 +155,8 @@ impl Opened {
 pub enum End {
     /// Main holds it, by this merge.
     In(String),
+    /// Main holds it by a hand's merge: GitHub says so itself.
+    Hand,
     /// It is not merged, and why, in a sentence that may be public.
     Out(&'static str),
 }
@@ -160,6 +169,7 @@ impl End {
                 "Merged into main as {}. The project's gate accepted the merge first.",
                 short(merge)
             ),
+            Self::Hand => String::new(),
             Self::Out(why) => format!("Not merged: {why}. Main is as it was."),
         }
     }
@@ -185,12 +195,11 @@ pub fn ends() -> String {
     let phases = ["gate", "keel", "sign", "push", PHASE, "", "conflict"];
     let mut all = vec![End::In("(the commit)".into()).line()];
     all.extend(phases.map(|p| End::stopped(p, p == "conflict").line()));
-    all.extend([REPLACED, ASKED_AGAIN, BY_HAND].map(|why| End::Out(why).line()));
+    all.extend([REPLACED, ASKED_AGAIN].map(|why| End::Out(why).line()));
     all.iter().map(|l| format!("- {l}\n")).collect()
 }
 
 pub const REPLACED: &str = "the change was made again, and a new pull request takes its place";
-const BY_HAND: &str = "main holds it already";
 pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is asked again";
 
 /// What became of `c`, as the ledger and the book say; none while it is on its way.
@@ -210,7 +219,7 @@ fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
         return Some(End::In(m.merge.clone()));
     }
     if seen.by_hand.iter().any(|(ob, oh)| (ob, oh) == (b, h)) {
-        return Some(End::Out(BY_HAND));
+        return Some(End::Hand);
     }
     if let Some(held) = seen.held.iter().find(|x| x.is(b, h)) {
         return Some(End::stopped(&held.phase, held.conflict));
@@ -223,9 +232,22 @@ impl Core {
     /// Every change that was put up and has ended: its pull request told so and its branch gone, once each. What GitHub
     /// does not answer to is tried again at the next pass.
     pub(in crate::rsi::join) async fn contribute_tidy(&self, seen: &Seen, p: &Place) -> Result<()> {
+        self.contribute_tidied(seen, p, false).await
+    }
+
+    /// The same of the undos, which are cleared by whoever holds the join lock for one: another's look could be of before
+    /// the owner's word lifted what held it.
+    pub(in crate::rsi) async fn contribute_tidy_undos(&self, p: &Place) -> Result<()> {
+        match crate::rsi::join::seen_in(&self.store)? {
+            Some(seen) => self.contribute_tidied(&seen, p, true).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn contribute_tidied(&self, seen: &Seen, p: &Place, undos: bool) -> Result<()> {
         let book = Book::read(&self.store)?;
         let ended: Vec<(Change, End)> = (book.changes.iter())
-            .filter(|c| !c.gone && c.agreed.is_some())
+            .filter(|c| !c.gone && c.agreed.is_some() && c.undo.is_some() == undos)
             .filter_map(|c| Some((c.clone(), end_of(seen, &book, c)?)))
             .collect();
         if ended.is_empty() {
@@ -265,18 +287,12 @@ impl Core {
         // The settings name another place by now: nothing of this change is looked for there, and nothing is written to
         // what stands there under the same number. What was left where it went is his to clear, and he is told once.
         if !c.agreed.as_ref().is_some_and(|a| a.goes_by(l)) {
-            Book::update(&self.store, |b| b.of(&c.head).map(|o| o.gone = true))?;
             let left = c
                 .pull
                 .as_ref()
-                .map_or_else(|| s.branch.clone(), |p| p.url.clone());
-            self.contribute_tell(
-                crate::owner_note::Kind::Action,
-                &format!("Left where it was: {}", c.title),
-                "your settings name another place for Theseus's fixes now",
-                &format!("What was put up before is not followed any more: {left}. Close it there if you want it gone."),
-            );
-            return Ok(true);
+                .map_or(s.branch.as_str(), |p| p.url.as_str());
+            let why = "your settings name another place for Theseus's fixes now";
+            return self.contribute_left(c, left, why);
         }
         let mut pull = c.pull.clone();
         if let (true, Some(hub), Some(root)) = (l.ours(), &w.hub, &l.root) {
@@ -289,11 +305,20 @@ impl Core {
                 Ok(now) => now,
                 Err(_) => return Ok(false),
             };
-            if let Some(now) = now.filter(|p| p.is_of(l, s)) {
+            // Another's by now, or to go elsewhere than into main: it and its branch are whoever's did that.
+            if let Some(now) = now.as_ref().filter(|p| !p.is_of(l, s)) {
+                return self.contribute_left(
+                    c,
+                    &now.url,
+                    "somebody changed what its pull request is of",
+                );
+            }
+            if let Some(now) = now {
                 let text = format!("{body}\n\n---\n\n{}", end.line());
                 let told = match end {
                     // GitHub shows it merged a little after main moved. A branch that goes before that would close it.
-                    End::In(_) if now.open => return Ok(false),
+                    End::In(_) | End::Hand if now.open => return Ok(false),
+                    End::Hand => Ok(now),
                     End::In(_) => hub.set_pull(root, now.number, &text, None).await,
                     End::Out(_) if now.open => {
                         hub.set_pull(root, now.number, &text, Some(false)).await
@@ -318,5 +343,17 @@ impl Core {
             }
         })?;
         Ok(gone)
+    }
+
+    /// What `c` put up is not followed any more, `why`: said once, with where it is.
+    fn contribute_left(&self, c: &Change, left: &str, why: &str) -> Result<bool> {
+        Book::update(&self.store, |b| b.of(&c.head).map(|o| o.gone = true))?;
+        self.contribute_tell(
+            crate::owner_note::Kind::Action,
+            &format!("Left where it was: {}", c.title),
+            why,
+            &format!("What was put up before is not followed any more: {left}. Close it there if you want it gone."),
+        );
+        Ok(true)
     }
 }

@@ -53,6 +53,13 @@ impl Road {
                  place: give the clone's remote {remote} one address"
             );
         }
+        // A folder named from the clone's own is that folder, wherever a git runs.
+        let url = match url.contains(':') || url.starts_with('/') {
+            true => url,
+            false => std::fs::canonicalize(p.repo.join(&url))?
+                .to_string_lossy()
+                .into_owned(),
+        };
         let root = match c.git_base.as_deref() {
             Some(base) => (url.strip_prefix(base))
                 .map(|s| s.trim_matches('/').trim_end_matches(".git").to_string()),

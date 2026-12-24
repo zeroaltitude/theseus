@@ -2,13 +2,12 @@
 //! check, the lock, then each try's dry run and merge, main's gate on it,
 //! the signature and the push; the install after.
 
-use std::sync::PoisonError;
-
 use anyhow::Result;
 use serde_json::{json, Value};
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 
-use super::contribute::book::{PullState, Tried};
+use super::contribute::book::Tried;
+use super::contribute::ours::Still;
 use super::install::Started;
 use super::{blocking, dependencies, git, keel, lock, lock_dir, moved, refused, stats, Run, TRIES};
 use crate::fact::rsi_join::SelfJoinAgain;
@@ -83,11 +82,18 @@ impl Run<'_> {
         let Some(merge) = done? else {
             return Ok(false);
         };
-        let standing = self.core.cfg.self_improve.install.standing_ok();
-        if self.installs(merge, standing).await? {
-            self.core.contribute_installed(&self.b.head)?;
-        }
+        self.installs_left(&merge, remote).await?;
         Ok(true)
+    }
+
+    /// The remote's main of now.
+    pub(super) async fn main_now(&self, remote: &str) -> Result<String> {
+        let (p, r) = (self.place.clone(), remote.to_string());
+        blocking(move || {
+            git::fetch(&p, &r)?;
+            git::main_of(&p, &r)
+        })
+        .await
     }
 
     /// The install of `merge`, when the setting or the owner's word (`standing`) has it. False when it could not be begun
@@ -128,16 +134,14 @@ impl Run<'_> {
     /// store format and config defaults, its packages, and main's keel guard over the branch from where
     /// it left main. Nothing is held for any of them (issue 111): they are the card's to name. A guard
     /// that could not run is named too, in its own words.
-    pub(super) async fn protected(&mut self, remote: &str, commit: &str) -> Result<Vec<keel::Hit>> {
-        let (p, r, h, b) = (
+    pub(super) async fn protected(&mut self, main: &str, commit: &str) -> Result<Vec<keel::Hit>> {
+        let (p, main, h, b) = (
             self.place.clone(),
-            remote.to_string(),
+            main.to_string(),
             commit.to_string(),
             self.b.branch.clone(),
         );
         blocking(move || {
-            git::fetch(&p, &r)?;
-            let main = git::main_of(&p, &r)?;
             // Every reading here is of what the branch itself changed, from where it left
             // main: the paths and the diff by git's own three dots, the guard by that commit.
             let from = git::merge_base(&p, &main, &h)?;
@@ -216,15 +220,7 @@ impl Run<'_> {
             unit: None,
             root_helper: false,
         };
-        let installing = &self.core.rsi.pipeline.installing;
-        *installing.lock().unwrap_or_else(PoisonError::into_inner) = Some(under_way);
-        let started = blocking(start).await;
-        match &started {
-            // From here systemd says whether it still runs (`pipeline::installing`).
-            Ok(Started::Unit(unit)) => self.core.install_handed_to(unit),
-            _ => *installing.lock().unwrap_or_else(PoisonError::into_inner) = None,
-        }
-        started
+        self.core.install_started(under_way, start).await
     }
 
     /// Under the lock: the tries. The merge when it reached main.
@@ -246,10 +242,15 @@ impl Run<'_> {
 
     /// One try: the dry run and the merge, the gate, the signature, the push.
     async fn attempt(&mut self, remote: &str, message: &str, attempt: u32) -> Result<Try> {
-        if !self.phase("merge") || !self.still_named(remote).await? {
+        if !self.phase("merge") || self.still_agreed().await? == Still::Ended {
             return Ok(Try::Stopped);
         }
-        let m = match self.merge(remote, message).await? {
+        // One main for the guard that names what it touches and for the merge that his press is for.
+        let main = self.main_now(remote).await?;
+        if !self.still_named(&main).await? {
+            return Ok(Try::Stopped);
+        }
+        let m = match self.merge(remote, &main, message).await? {
             Ok(m) => m,
             Err(()) => return Ok(Try::Stopped),
         };
@@ -272,9 +273,14 @@ impl Run<'_> {
         if let Some(f) = &self.seams.before_push {
             f(attempt);
         }
-        if !self.still_agreed().await? {
+        // Merged by a hand while the gate ran: the next try finds how, and makes nothing more of it.
+        let still = self.still_agreed().await?;
+        if still != Still::Open {
             close(self);
-            return Ok(Try::Stopped);
+            return Ok(match still {
+                Still::Merged => Try::Moved,
+                _ => Try::Stopped,
+            });
         }
         let tried = tried(&m, &signed, (&run, &reran, &known), attempt);
         self.tried(&tried)?;
@@ -296,7 +302,7 @@ impl Run<'_> {
             Ok(git::Pushed::Done) => {
                 let pull = self.put.as_ref().and_then(|p| p.c.pull.as_ref());
                 let pull = pull.map(|p| p.url.clone());
-                Ok(Try::Joined(self.joined_as(&tried, pull)))
+                Ok(Try::Joined(self.joined_as(&tried, pull)?))
             }
             Ok(git::Pushed::Moved(now)) => {
                 tracing::info!(branch = %self.b.branch, main = %now, attempt, "self-join: main moved; the dry run again");
@@ -350,14 +356,15 @@ impl Run<'_> {
     async fn merge(
         &mut self,
         remote: &str,
+        main: &str,
         message: &str,
     ) -> Result<std::result::Result<Merged, ()>> {
         let Some(put) = self.put.clone() else {
             return Ok(Err(()));
         };
-        let (p, r, h, b, m, limit, after_fold) = (
+        let (p, base, h, b, m, limit, after_fold) = (
             self.place.clone(),
-            remote.to_string(),
+            main.to_string(),
             put.s.commit.clone(),
             self.b.branch.clone(),
             message.to_string(),
@@ -365,14 +372,9 @@ impl Run<'_> {
             self.seams.after_fold.clone(),
         );
         // Merged on GitHub by a hand: as this commit, which need not hold ours (a squash).
-        let by_hand = match put.c.pull.map(|p| p.state) {
-            Some(PullState::Accepted(m)) => Some(m),
-            _ => None,
-        };
+        let by_hand = put.c.by_hand();
         let cuts = self.core.tools.scrubber.cuts();
         let merged = blocking(move || {
-            git::fetch(&p, &r)?;
-            let base = git::main_of(&p, &r)?;
             if git::holds(&p, &base, &h)? {
                 return Ok(Err(Refused::OnMain));
             }

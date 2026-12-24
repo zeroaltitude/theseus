@@ -212,6 +212,14 @@ pub struct Pass {
     pub parked: Vec<(String, String)>,
 }
 
+impl Pass {
+    /// Whether it changed anything that another pass would see. One that waits, for the owner's answer or for GitHub, did
+    /// not: what it waits for wakes the pipeline itself (issue 173).
+    pub fn moved(&self) -> bool {
+        !self.reviewed.is_empty() || !self.joined.is_empty()
+    }
+}
+
 /// A green branch, as its `self.branch.built` row says it.
 #[derive(Debug, Clone)]
 struct Built {
@@ -252,7 +260,7 @@ struct Prior {
 
 /// What the ledger holds of the joins so far.
 #[derive(Default)]
-struct Seen {
+pub(in crate::rsi) struct Seen {
     built: Vec<Built>,
     verdicts: Vec<Prior>,
     joined: Vec<String>,
@@ -361,7 +369,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 
-fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
+pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
     let Some(rows) = rows_of(
         store,
         &[

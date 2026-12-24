@@ -10,7 +10,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::book::{Book, Change, Opened, Step, Tried};
+use super::book::{Book, Change, Opened, PullState, Step, Tried};
 use super::card::{Ask, Stands};
 use super::offer::{self, End, Up};
 use super::push::Pushed;
@@ -75,6 +75,10 @@ pub struct Joins {
     pub installs: Installs,
 }
 
+/// What the card says of the check for the person's own things, which it came through or was never asked.
+const CHECKED: &str = "Checked first: it holds no secret of yours, no name, id or address of yours or of somebody you know, and \
+                       no eight words in a row from what the fix was made from.";
+
 impl Joins {
     /// The card's first words, its last, and what a yes does in one line.
     pub(super) fn words(&self, l: &Road, s: &Sending) -> (String, String, String) {
@@ -96,7 +100,7 @@ impl Joins {
             true => "It touches nothing protected.".to_string(),
         };
         let first = format!(
-            "{}\n{touches}\n\nMerge this fix into main? {}\n\nYes: {at}, once the project's gate has accepted the \
+            "{}\n{touches}\n{CHECKED}\n\nMerge this fix into main? {}\n\nYes: {at}, once the project's gate has accepted the \
              merge. No: nothing is sent, and you are not asked again. This answer is for this commit only.",
             self.installs.first(),
             s.title
@@ -146,6 +150,17 @@ pub(in crate::rsi) struct Put {
     pub c: Change,
 }
 
+/// How a change that is up stands, asked again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::rsi::join) enum Still {
+    /// As he agreed to it.
+    Open,
+    /// A hand merged it: main says how.
+    Merged,
+    /// It ended, or cannot be said just now; that is written.
+    Ended,
+}
+
 impl Put {
     /// The merge commit's message: nothing in it that was not on the card.
     pub fn message(&self) -> String {
@@ -174,7 +189,7 @@ impl Run<'_> {
         // is written before anything is asked of anybody.
         if let Some(t) = self.landed_before(&c, remote).await? {
             let pull = c.pull.as_ref().map(|p| p.url.clone());
-            self.joined_as(&t, pull);
+            self.joined_as(&t, pull)?;
             self.installs_left(&t.commit, remote).await?;
             return Ok(true);
         }
@@ -218,11 +233,9 @@ impl Run<'_> {
                 });
             }
         }
-        // Closed once, for a stop he has lifted since: the same pull request goes on.
-        let again = c.was_closed();
         c.agree(ask);
         self.keep(&c)?;
-        match self.ours_up(l, &w, &mut c, again).await? {
+        match self.ours_up(l, &w, &mut c).await? {
             Some(s) => {
                 let put = Put {
                     l: l.clone(),
@@ -297,7 +310,8 @@ impl Run<'_> {
             }
         };
         // The guard reads the commit that is sent: what the builder's own commits acknowledged does not go along.
-        let protected = keel::card_lines(&self.protected(remote, &s.commit).await?);
+        let main = self.main_now(remote).await?;
+        let protected = keel::card_lines(&self.protected(&main, &s.commit).await?);
         let mut ask = self.ask_of(l, w, &s, &protected).await?;
         if let (Some(was), Ask::Send { body, .. }) = (body, &mut ask) {
             *body = was;
@@ -336,13 +350,7 @@ impl Run<'_> {
     }
 
     /// Its branch and its pull request, as agreed. What is to be merged; none when it waits or is held.
-    async fn ours_up(
-        &mut self,
-        l: &Road,
-        w: &Way,
-        c: &mut Change,
-        again: bool,
-    ) -> Result<Option<Sending>> {
+    async fn ours_up(&mut self, l: &Road, w: &Way, c: &mut Change) -> Result<Option<Sending>> {
         let Some(Ask::Send {
             sending: s, body, ..
         }) = c.agreed.clone()
@@ -353,13 +361,11 @@ impl Run<'_> {
             return Ok(None);
         }
         let known = c.pull.as_ref().map(|p| p.number);
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, again)).await?;
+        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, c.again)).await?;
         let root = l.root.clone().unwrap_or_default();
         let held = match up {
             Up::There(p) => {
-                c.pull = p.map(|p| Opened::of(&root, &p));
-                c.send = Step::Done;
-                c.waits = None;
+                c.is_up(p.map(|p| Opened::of(&root, &p)));
                 self.keep(c)?;
                 return Ok(Some(s));
             }
@@ -407,30 +413,34 @@ impl Run<'_> {
         Ok(None)
     }
 
-    /// Whether all he agreed to still is so, asked again once the gate is done and before main is pushed: somebody may have
-    /// closed the pull request meanwhile, and the merge must be by the name his card showed.
-    pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<bool> {
+    /// Whether all he agreed to still is so, asked under the lock before the merge is made and again once its gate is done:
+    /// somebody may have closed the pull request meanwhile, or merged it, and the merge must be by the name his card showed.
+    pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<Still> {
         let Some(put) = &self.put else {
-            return Ok(false);
+            return Ok(Still::Ended);
         };
         let (p, by) = (self.place.clone(), put.w.by.clone());
         let named = blocking(move || Ok(p.identity() == by));
         if !named.await? {
             let why = "the clone's name changed while the gate ran, so its merge is made again";
             self.stop("sign", why, Value::Null);
-            return Ok(false);
+            return Ok(Still::Ended);
         }
         let stands = offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await;
         match stands {
             Ok((None, now)) => {
+                let merged = matches!(&now, Some(p) if matches!(p.state, PullState::Accepted(_)));
                 if let (Some(put), Some(now)) = (&mut self.put, now) {
                     put.c.pull = Some(now);
                 }
-                Ok(true)
+                Ok(match merged {
+                    true => Still::Merged,
+                    false => Still::Open,
+                })
             }
             Ok((Some(why), _)) => {
                 self.hold(PHASE, &why, Value::Null);
-                Ok(false)
+                Ok(Still::Ended)
             }
             Err(e) => {
                 let why = format!(
@@ -438,13 +448,14 @@ impl Run<'_> {
                     e.message
                 );
                 self.stop("push", &why, Value::Null);
-                Ok(false)
+                Ok(Still::Ended)
             }
         }
     }
 
-    /// Whether what the commit touches on main of now is what his card named: main's guard may have learned more since.
-    pub(in crate::rsi::join) async fn still_named(&mut self, remote: &str) -> Result<bool> {
+    /// Whether what the commit touches is what his card named, by the guard of the `main` it is to be merged on: that may
+    /// have learned more since.
+    pub(in crate::rsi::join) async fn still_named(&mut self, main: &str) -> Result<bool> {
         let Some((commit, named)) = self.put.as_ref().and_then(|p| match &p.c.agreed {
             Some(Ask::Send { joins: Some(j), .. }) => {
                 Some((p.s.commit.clone(), j.protected.clone()))
@@ -453,7 +464,7 @@ impl Run<'_> {
         }) else {
             return Ok(false);
         };
-        let now = keel::card_lines(&self.protected(remote, &commit).await?);
+        let now = keel::card_lines(&self.protected(main, &commit).await?);
         if now != named {
             let why =
                 "main names other protected things in it than his card did, so he is asked again";
@@ -472,13 +483,17 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The row of a join: main holds `t`.
-    pub(in crate::rsi::join) fn joined_as(&mut self, t: &Tried, pull: Option<String>) -> String {
+    /// The row of a join: main holds `t`. Nothing is announced or installed that is not written.
+    pub(in crate::rsi::join) fn joined_as(
+        &mut self,
+        t: &Tried,
+        pull: Option<String>,
+    ) -> Result<String> {
         let mut numbers = t.numbers.clone();
         if let Some(url) = pull {
             numbers["pull"] = json!(url);
         }
-        self.core.rec(None).record(&SelfJoined {
+        let fact = SelfJoined {
             item: self.b.item.clone(),
             branch: self.b.branch.clone(),
             head: self.b.head.clone(),
@@ -487,22 +502,34 @@ impl Run<'_> {
             cost_usd: self.b.cost_usd,
             why: self.b.why.clone(),
             numbers,
-        });
+        };
+        let rec = self.core.rec(None);
+        self.core.store.append(&[rec.row(&fact)?])?;
+        rec.announce(&fact);
         self.pass
             .joined
             .push((self.b.branch.clone(), t.commit.clone()));
-        t.commit.clone()
+        Ok(t.commit.clone())
     }
 
-    /// The install of a join that was cut off before it: made now, if his card said that it would be, while `merge` is still
-    /// main's head, is not what runs, and nothing asks about it already. A later one holds it, whatever becomes of this.
+    /// The install of a join, right after it or by a later pass when it was cut off: made if his card said that it would be,
+    /// while `merge` is main's head, is not what runs, and nothing asks about it already. A later one holds it, whatever
+    /// becomes of this. Where his card said that a second one would ask, nothing is installed without one.
     pub(in crate::rsi::join) async fn installs_left(
         &mut self,
         merge: &str,
         remote: &str,
     ) -> Result<()> {
         let c = self.change()?;
-        let agreed = matches!(&c.agreed, Some(Ask::Send { joins: Some(j), .. }) if j.installs != Installs::No);
+        let agreed = match &c.agreed {
+            Some(Ask::Send { joins: Some(j), .. }) => j.installs,
+            _ => Installs::No,
+        };
+        let agreed = match agreed {
+            Installs::Yes => true,
+            Installs::Asks => self.core.root_install_applies().await,
+            Installs::No => false,
+        };
         let (p, r, m) = (self.place.clone(), remote.to_string(), merge.to_string());
         let newest = blocking(move || {
             git::fetch(&p, &r)?;
@@ -511,7 +538,6 @@ impl Run<'_> {
         .await?;
         let runs = self.core.runs_commit().as_deref() == Some(merge);
         if agreed && newest && !runs && !self.core.helper_asks(merge)? {
-            tracing::info!(%merge, "self-join: its install was cut off, and is made now");
             let standing = self.core.cfg.self_improve.install.standing_ok();
             if !self.installs(merge.to_string(), standing).await? {
                 return Ok(());
@@ -546,11 +572,13 @@ impl Run<'_> {
     }
 }
 
-/// An undo that was begun: the merge it takes back, whose word it was, and whether its install is still to come.
+/// An undo that was begun: the merge it takes back, whose word it was, and what is still to come.
 pub(in crate::rsi) struct Undoing {
     pub merge: String,
     pub cause: crate::rsi::revert::Cause,
     pub installs: bool,
+    /// Its branch is gone, and its pull request was told.
+    pub gone: bool,
 }
 
 impl Core {
@@ -570,6 +598,7 @@ impl Core {
             .filter_map(|c| {
                 Some(Undoing {
                     installs: c.here == Step::Agreed,
+                    gone: c.gone || c.agreed.is_none(),
                     merge: c.head,
                     cause: c.undo?,
                 })

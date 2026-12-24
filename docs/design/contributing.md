@@ -38,10 +38,13 @@ reviewer's sentences stay here too: it is given what the fix was made from.
 that very commit: never forced, and refused if anybody moved main meanwhile. Before it, the merge is written in the book with its
 gate (`book.rs::Tried`), so a stop or a lost answer after it is found for what it is: main holds that merge, and the join is written
 as it was. Main that holds the commit by another merge was moved by hand: the item is done, and nothing is claimed or installed.
+GitHub is asked how the pull request stands before the merge is made and again after its gate; one that somebody merged there,
+squashed or not, or closed, is their word. A join lock whose Theseus was killed is taken over (`lock.rs::gone`).
 
 **A revert** (`rsi/revert/doing.rs`) goes the same road with no card: `git revert -m 1` as one commit, `put_up`, a merge, the gate, the signature,
 the push. One undo for one merge, kept in the book by that merge; `undo_left` takes one up again that was cut off or that GitHub did
-not answer. There is no way round GitHub for it: it waits, and the owner is told once how to do it by hand.
+not answer; what is left of one that ended (its pull request, its branch, its install) is cleared under the join lock. There is no
+way round GitHub for it: it waits, and the owner is told once how to do it by hand.
 
 **Use here** (`line.rs`), for a contributor: the line in use is worked out each time, the root's main of now, then each change in use. No
 private main is kept. A change in use that no longer fits stops the build and is the person's to take out; none is dropped.

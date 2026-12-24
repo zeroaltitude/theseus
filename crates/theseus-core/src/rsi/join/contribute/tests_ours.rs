@@ -191,6 +191,7 @@ async fn nothing_is_on_github_before_the_yes_and_exactly_the_card_after_it() {
         body.as_str(),
         at.as_str(),
         "Theseus <theseus@localhost>",
+        "Checked first: it holds no secret of yours",
         "- Not merged: the gate was red on the merge with main. Main is as it was.",
         "(pull request #(its number)): Trim the sails before the wind.",
     ] {
@@ -526,6 +527,39 @@ async fn one_that_was_squashed_by_hand_is_done_too() {
         .contains("Merged into main as"));
 }
 
+/// The same while the gate of its merge runs: that merge is thrown away, and nothing is built over his.
+#[tokio::test]
+async fn one_that_was_squashed_while_its_gate_ran_is_done_too() {
+    let p = own(|c| c.self_improve.install = SelfInstall::Auto).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    let (_, commit) = p.agreed().await;
+    let (hub, repo) = (p.hub.state.clone(), p.r.f.place.repo.clone());
+    let up = p.r.f.upstream.to_str().unwrap().to_string();
+    let seams = Seams {
+        before_push: Some(Arc::new(move |_| {
+            let tree = git(&repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
+            let squash = ["commit-tree", &tree, "-p", "origin/main", "-m", "by hand"];
+            let squashed = git(&repo, &squash);
+            git(
+                &repo,
+                &["push", "-q", &up, &format!("{squashed}:refs/heads/main")],
+            );
+            let mut st = hub.lock().unwrap();
+            st.pulls[0]["state"] = json!("closed");
+            st.pulls[0]["merged"] = json!(true);
+            st.pulls[0]["merge_commit_sha"] = json!(squashed);
+        })),
+        ..p.r.seams()
+    };
+    let pass = p.pass_with(&seams).await;
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    let subject = git(&p.r.f.upstream, &["log", "-1", "--format=%s", "main"]);
+    assert_eq!((subject.as_str(), p.heads().as_str()), ("by hand", "main"));
+    assert_eq!(task(&p.r, &id).state, TaskState::Done);
+    assert!(p.r.rows("self.joined").is_empty());
+}
+
 /// He closes the pull request again after a retry had opened it: that is a no, and the retry of before is no yes to it.
 #[tokio::test]
 async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
@@ -575,14 +609,11 @@ async fn a_yes_is_for_one_repository_and_no_other_is_written_to() {
         &other,
         &["update-ref", "refs/heads/work", "refs/heads/main"],
     );
-    git(
+    let left = git(
         &other,
-        &[
-            "for-each-ref",
-            "--format=delete %(refname)",
-            "refs/heads/self/",
-        ],
+        &["for-each-ref", "--format=%(refname)", "refs/heads/self/"],
     );
+    git(&other, &["update-ref", "-d", &left]);
     let theirs = json!({"root": "ship/dock", "from": "ship:work", "number": 7, "state": "open", "merged": false,
                         "html_url": "https://github.com/ship/dock/pull/7", "title": "Somebody's", "body": "somebody's",
                         "head": {"sha": "0", "label": "ship:work"}, "base": {"ref": "main"}});
@@ -613,6 +644,15 @@ async fn a_yes_is_for_one_repository_and_no_other_is_written_to() {
         "{}",
         p.told()
     );
+    // His yes to that one goes there, under a number of its own.
+    p.answer("send", true);
+    let pass = p.pass().await;
+    assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    assert_eq!(git(&other, &["rev-parse", "main"]), pass.joined[0].1);
+    assert_eq!(p.r.upstream_main(), before, "and nothing more to the first");
+    let st = p.hub.st();
+    assert_eq!((st.pulls.len(), &st.pulls[2]["number"]), (3, &json!(8)));
+    assert_eq!(st.pulls[1]["body"], "somebody's");
 }
 
 /// A hand moves main after the last look and before the push arrives: GitHub refuses the push, and what is there then is

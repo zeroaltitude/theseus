@@ -38,7 +38,7 @@ mod tender;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -87,9 +87,9 @@ impl Cause {
     }
 }
 
-/// The watch's name for the undo of `merge`, whatever signal began it.
-fn undo_key(merge: &str) -> String {
-    format!("undo:{merge}")
+/// The watch's name for the undo of `merge`, whatever signal began it, since the owner's last word of it.
+fn undo_key(seen: &Seen, merge: &str) -> String {
+    format!("undo:{merge}:{}", seen.lifted.get(merge).unwrap_or(&0))
 }
 
 /// What the watch and the revert reach outside the core.
@@ -170,6 +170,8 @@ struct Seen {
     undone: Vec<(String, String)>,
     /// Merges whose revert stopped for the owner.
     held: HashSet<String>,
+    /// How often his word lifted that, or began one, for each merge: each time it is tried anew.
+    lifted: HashMap<String, usize>,
 }
 
 fn seen(core: &Core) -> Result<Option<Seen>> {
@@ -191,6 +193,7 @@ fn seen(core: &Core) -> Result<Option<Seen>> {
         joined: Vec::new(),
         undone: Vec::new(),
         held: HashSet::new(),
+        lifted: HashMap::new(),
     };
     for r in rows {
         let d = &r.data;
@@ -211,6 +214,7 @@ fn seen(core: &Core) -> Result<Option<Seen>> {
             // His own word, again: what held it before holds it no more (`doing`).
             "self.join.reopened" => {
                 out.held.remove(&s(d, "head"));
+                *out.lifted.entry(s(d, "head")).or_default() += 1;
             }
             _ => {}
         }
@@ -308,7 +312,14 @@ impl Core {
                         }
                         Ok(Done::Held { phase, why, card }) => {
                             let of = (key, red.signal);
-                            self.red_held(&mut pass, known, of, j.merge, (phase, why, card))?;
+                            let undo = undo_key(&seen, &j.merge);
+                            self.red_held(
+                                &mut pass,
+                                known,
+                                of,
+                                (j.merge, undo),
+                                (phase, why, card),
+                            )?;
                         }
                     }
                     break;
@@ -332,12 +343,11 @@ impl Core {
         pass: &mut Pass,
         known: &mut Known,
         (key, signal): (String, &str),
-        merge: String,
+        (merge, undo): (String, String),
         (phase, why, card): (String, String, bool),
     ) -> Result<()> {
         let begun = self.contribute_undoing()?.iter().any(|u| u.merge == merge);
         let waits = phase == doing::WAITS;
-        let undo = undo_key(&merge);
         pass.stopped.push((merge, phase));
         match (card, waits) {
             (true, _) => known.settle(key),
@@ -359,17 +369,20 @@ impl Core {
         let mut begun = HashSet::new();
         for u in self.contribute_undoing()? {
             begun.insert(u.merge.clone());
-            let key = undo_key(&u.merge);
+            let key = undo_key(seen, &u.merge);
             let Some(j) = seen.joined.iter().find(|j| j.merge == u.merge) else {
                 continue;
             };
             if let Some((_, revert)) = seen.undone.iter().find(|(m, _)| *m == u.merge) {
-                if u.installs {
-                    self.undo_installed(seams, j, revert, &u.cause).await?;
+                if u.installs || !u.gone {
+                    self.undo_finished(seams, j, revert).await?;
                 }
                 continue;
             }
             if seen.held.contains(&u.merge) || known.skips(&key) {
+                if seen.held.contains(&u.merge) && !u.gone {
+                    self.undo_finished(seams, j, "").await?;
+                }
                 continue;
             }
             match self.revert_join(seams, j, &u.cause, false).await? {
@@ -463,6 +476,8 @@ impl Core {
             }
         };
         if let Some((_, revert)) = seen.undone.iter().find(|(m, _)| *m == j.merge) {
+            // Done before; what of it was cut off is made now, since with self-improvement off nothing else would.
+            self.undo_finished(seams, &j, revert).await?;
             return Ok(SelfRevertResult {
                 merge: j.merge,
                 revert: revert.clone(),
