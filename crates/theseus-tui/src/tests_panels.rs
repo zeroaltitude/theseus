@@ -182,39 +182,161 @@ fn a_paused_or_failed_task_under_a_folded_row_is_in_the_list() {
     }
 }
 
-/// `O` leaves out an agent's rows, and never one that waits for the owner.
+/// The list shows what is now; an agent's row and a quiet one are in their drawers, which `O` opens by number and `0` closes;
+/// a row that waits for the owner and one he paused show whatever is open.
 #[test]
 fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {
     let mut app = app();
-    let by = json!({"by": "agent", "name": "claude", "others": true});
-    tell(
-        &mut app,
-        conv(1, "ses_mine01", "waiting", input(), 0.1),
-        json!({"state": "ready"}),
+    let shelved = |mut v: theseus_protocol::ExecutionView, s: &str| {
+        v.shelf = serde_json::from_value(json!(s)).unwrap();
+        v
+    };
+    for (n, sid, shelf) in [
+        (1, "ses_mine01", "conversation"),
+        (2, "ses_agen01", "agents"),
+        (3, "ses_quie01", "quiet"),
+        (4, "ses_unsaid", ""),
+    ] {
+        let mut v = conv(n, sid, "waiting", input(), 0.1);
+        if !shelf.is_empty() {
+            v = shelved(v, shelf);
+        }
+        tell(&mut app, v, json!({"state": "ready"}));
+    }
+    let failed = task(5, "ses_fail01", "ses_agen01", "failed", 0.1);
+    tell(&mut app, shelved(failed, "needs_you"), json!({}));
+    let ids = |app: &App| -> Vec<String> { app.rows().into_iter().map(|r| r.session_id).collect() };
+    let shows = |app: &App, want: &[&str]| {
+        for id in [
+            "ses_mine01",
+            "ses_agen01",
+            "ses_quie01",
+            "ses_unsaid",
+            "ses_fail01",
+        ] {
+            assert_eq!(
+                ids(app).iter().any(|x| x == id),
+                want.contains(&id),
+                "{id} in {:?}",
+                ids(app)
+            );
+        }
+    };
+    // One he paused himself is his to let go on, whoever started it.
+    let mut held = task(6, "ses_held01", "ses_agen01", "waiting", 0.1);
+    held.attention.level = theseus_protocol::Level::Idle;
+    tell(&mut app, shelved(held, "paused"), json!({"paused": true}));
+    assert!(ids(&app).iter().any(|x| x == "ses_held01"));
+    // Its agent's conversation is above the failure, so it shows with it.
+    shows(
+        &app,
+        &["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"],
     );
-    for (n, sid) in [(2, "ses_agen01"), (3, "ses_agen02")] {
+    app.key(KeyEvent::from(KeyCode::Char('O')));
+    assert!(
+        app.drawer_words().contains("5 Agents 1 · 6 Quiet 1"),
+        "{}",
+        app.drawer_words()
+    );
+    app.key(KeyEvent::from(KeyCode::Char('6')));
+    shows(
+        &app,
+        &["ses_agen01", "ses_quie01", "ses_unsaid", "ses_fail01"],
+    );
+    app.key(KeyEvent::from(KeyCode::Char('0')));
+    let now = ["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"];
+    shows(&app, &now);
+    // A filter from before leaves nothing out of a drawer he opens after it, nor of now when he goes back.
+    for before in ['w', 'r'] {
+        app.key(KeyEvent::from(KeyCode::Char(before)));
+        assert!(!ids(&app).iter().any(|x| x == "ses_fail01"), "{before}");
+        app.key(KeyEvent::from(KeyCode::Char('O')));
+        app.key(KeyEvent::from(KeyCode::Char('6')));
+        shows(
+            &app,
+            &["ses_agen01", "ses_quie01", "ses_unsaid", "ses_fail01"],
+        );
+        app.key(KeyEvent::from(KeyCode::Esc));
+        app.key(KeyEvent::from(KeyCode::Char(before)));
+        app.key(KeyEvent::from(KeyCode::Char('O')));
+        app.key(KeyEvent::from(KeyCode::Char('0')));
+        shows(&app, &now);
+    }
+    // `d` is the drawer Done in one key, so what waits for him is there too.
+    app.only = Only::Done;
+    assert!(ids(&app).iter().any(|x| x == "ses_fail01"));
+}
+
+/// A panel is one in its drawer, whatever its rounds and whether he reviewed it: the number is what opening it draws, under a
+/// conversation that is itself listed elsewhere; and one that ended in two ways is in one drawer.
+#[test]
+fn a_panel_is_one_in_the_number_of_its_drawer() {
+    let shelved = |mut v: ExecutionView, s: &str| {
+        v.shelf = serde_json::from_value(json!(s)).unwrap();
+        v
+    };
+    for reviewed in [false, true] {
+        let mut app = app();
+        let home = conv(1, HOME, "waiting", input(), 0.1);
         tell(
             &mut app,
-            conv(n, sid, "waiting", input(), 0.1),
-            json!({"state": "ready", "started": by}),
+            shelved(home, "conversation"),
+            json!({"state": "ready", "shelf": "conversation"}),
         );
+        let mut run = |n: u64, sid: &str, how: (&str, &str), panel: Option<Value>| {
+            let mut v = shelved(task(n, sid, HOME, how.0, 0.1), how.1);
+            v.cleared_at_ms = reviewed.then_some(T0);
+            let mut w = json!({"shelf": how.1, "cleared_at_ms": v.cleared_at_ms});
+            if let Some(p) = panel {
+                w["panel"] = p;
+            }
+            tell(&mut app, v, w);
+        };
+        let done = ("complete", "done");
+        run(2, "ses_arch01", done, Some(part("architect", 0, 1, true)));
+        run(3, "ses_writ01", done, Some(part("writer", 1, 1, true)));
+        run(4, "ses_writ02", done, Some(part("writer", 1, 2, true)));
+        run(5, "ses_alone1", done, None);
+        let mut other = part("pilot", 0, 1, true);
+        other["id"] = json!("pnl_2");
+        run(6, "ses_pilo01", done, Some(other.clone()));
+        other["role"] = json!("mate");
+        run(7, "ses_mate01", ("cancelled", "dropped"), Some(other));
+        let n = |app: &App, d: usize| app.board.drawers()[d].1;
+        assert_eq!(
+            (n(&app, 0), n(&app, 3)),
+            (2, 1),
+            "done, dropped; reviewed {reviewed}"
+        );
+        for (key, want) in [
+            ('1', ["panel:pnl_1", "ses_alone1"].as_slice()),
+            ('4', &["panel:pnl_2"]),
+        ] {
+            app.key(KeyEvent::from(KeyCode::Char('O')));
+            app.key(KeyEvent::from(KeyCode::Char(key)));
+            let mut rows: Vec<String> = app.rows().into_iter().map(|r| r.session_id).collect();
+            assert_eq!(
+                rows.remove(0),
+                HOME,
+                "what they hang under stands above them"
+            );
+            rows.sort();
+            assert_eq!(rows, want, "{key}, reviewed {reviewed}");
+            app.key(KeyEvent::from(KeyCode::Char('0')));
+        }
+        // A search finds a panel as one, by any role and reviewed or not, and says which drawer that is.
+        for (sid, panel, place) in [
+            ("ses_mate01", "panel:pnl_2", " · in Won't do"),
+            ("ses_pilo01", "panel:pnl_2", " · in Won't do"),
+            ("ses_arch01", "panel:pnl_1", " · in Done"),
+        ] {
+            app.filter = sid.into();
+            let head = app.rows().remove(0);
+            assert_eq!(head.session_id, panel, "{sid}, reviewed {reviewed}");
+            assert!(head.label.ends_with(place), "{sid}: {}", head.label);
+            assert!(app.board.panel_of_row(panel).is_some(), "enter opens it");
+        }
     }
-    tell(
-        &mut app,
-        task(4, "ses_fail01", "ses_agen02", "failed", 0.1),
-        json!({"started": by}),
-    );
-    // One he paused himself is his to let go on.
-    let mut held = task(5, "ses_held01", "ses_agen02", "waiting", 0.1);
-    held.attention.level = theseus_protocol::Level::Idle;
-    tell(&mut app, held, json!({"started": by, "paused": true}));
-    app.board.own_only = true;
-    let ids: Vec<String> = app.rows().into_iter().map(|r| r.session_id).collect();
-    let has = |id: &str| ids.iter().any(|x| x == id);
-    assert!(
-        has("ses_mine01") && has("ses_fail01") && has("ses_held01") && !has("ses_agen01"),
-        "{ids:?}"
-    );
 }
 
 /// The first digit typed replaces the 7, and the line says what stays and why.

@@ -250,6 +250,11 @@ impl Book {
     }
 }
 
+/// The routine whose conversation `session` is, deleted or not, by its own record.
+pub(crate) fn spec_of(store: &Store, session: &str) -> Option<RoutineSpec> {
+    store.get_meta(&format!("{KEY_PREFIX}{session}")).ok()?
+}
+
 /// How people name a routine: the last six characters of its id.
 pub fn short(id: &str) -> String {
     crate::task::short(id)

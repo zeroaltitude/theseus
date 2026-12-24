@@ -486,6 +486,7 @@ fn view_of(f: &Face, created_ms: u64, now_ms: u64) -> WorkView {
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }

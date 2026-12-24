@@ -2,6 +2,7 @@
 // resolved against (`simple-ops-keys.test.ts`). Every id and title is made up.
 import type { ConfirmRequest, WorkView } from '../src/protocol.gen/index.ts'
 import type { WorkSetInput } from '../src/simple/ops/workset.ts'
+import { shelved } from './shelve.ts'
 import { board, confirm, HOUR, MIN, NOW, record, session, view } from './ops-fixtures.ts'
 
 /** The invented board of the Ship's tests, with plans and steps under it, a job, a loose approval (in a conversation
@@ -31,6 +32,6 @@ export function store(): WorkSetInput {
     { kind: 'provider.call', at_unix_ms: NOW - 30 * HOUR, session_id: 'ses_home', data: { cost_usd: 9 } },
     { kind: 'provider.call', at_unix_ms: NOW - 2 * HOUR, session_id: 'ses_home', data: { cost_usd: 0.4 } },
   ]
-  return { views, tasks: b.tasks, sessions, records, confirms, history, now: NOW }
+  return { ...shelved({ views, tasks: b.tasks, sessions, records, now: NOW }), confirms, history }
 }
 

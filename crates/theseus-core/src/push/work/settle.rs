@@ -36,6 +36,7 @@ pub(super) fn same_work(a: &WorkView, b: &WorkView) -> bool {
         && a.forecast == b.forecast
         && a.below == b.below
         && a.why == b.why
+        && a.shelf == b.shelf
         && a.report == b.report
         && a.woke == b.woke
         && a.flagged == b.flagged
@@ -82,7 +83,14 @@ impl WorkBoard {
     /// Build the dirty entities, and settle: the frame's changed views
     /// (children before their parents' rollups), the ones that left, and the
     /// notices.
-    pub(super) fn settle(&mut self, f: &Frame, d: Dirty) -> Out {
+    pub(super) fn settle(&mut self, f: &Frame, mut d: Dirty) -> Out {
+        self.gone_quiet(f.at_ms, &mut d);
+        // An open job is told inside its turn, and on its own once that turn is over: it is listed again with it.
+        for id in &d.execs {
+            let acts = self.acts_by_exec.get(id).into_iter().flatten();
+            let open = |c: &&String| self.acts.get(*c).is_some_and(|a| !a.a.state.is_settled());
+            d.acts.extend(acts.filter(open).cloned());
+        }
         let mut before: HashMap<String, Option<WorkView>> = HashMap::new();
         let mut changed: BTreeSet<String> = BTreeSet::new();
         let mut gone: Vec<(String, String)> = Vec::new();
@@ -257,6 +265,11 @@ impl WorkBoard {
             }
         }
         new.attention = attention_of(&new);
+        new.shelf = self.shelf_of(&new, f.at_ms);
+        let exec = matches!(new.kind, WorkKind::Conversation | WorkKind::Task);
+        if exec && old.as_ref().is_some_and(|o| o.shelf != new.shelf) {
+            self.shelf_moved.push(new.id.clone());
+        }
         if let Some(o) = &old {
             if same_work(o, &new) {
                 return false;

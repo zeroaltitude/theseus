@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use theseus_protocol::work::card::StartedBy;
 use theseus_protocol::work::panel::{self, GroupState};
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{ExecutionView, Level, SessionKind};
 
 use crate::board::{Board, Row};
@@ -24,6 +25,8 @@ pub struct Panel {
     pub id: String,
     pub words: String,
     pub state: GroupState,
+    /// Where it is listed, as one (issue 166).
+    pub shelf: Option<Shelf>,
     pub spent_usd: f64,
     pub roles: Vec<Line>,
     /// Each round in a line: the reviews' verdicts, and what a later round changed.
@@ -78,9 +81,28 @@ pub(crate) struct Drawn<'a> {
 impl Board {
     /// The panels the work board tells of, the ones cleared as one left out.
     pub fn panels(&self) -> Vec<Panel> {
+        // An open drawer shows what is in it, reviewed or not.
+        self.panels_with(!self.open.is_empty())
+    }
+
+    /// Where each panel's runs are drawn, by session: where the panel is listed, as one (`Group::shelf`).
+    pub(crate) fn panel_shelves(&self) -> std::collections::HashMap<String, Shelf> {
+        let mut out = std::collections::HashMap::new();
+        for g in panel::groups(self.work.all()) {
+            if let Some(s) = g.shelf() {
+                let runs = g.tasks().filter_map(|v| v.session_id.clone());
+                out.extend(runs.map(|r| (r, s)));
+            }
+        }
+        out
+    }
+
+    /// The panels, those he cleared whole among them when `all` says so.
+    pub(crate) fn panels_with(&self, all: bool) -> Vec<Panel> {
         panel::groups(self.work.all())
             .into_iter()
             .filter_map(|g| {
+                let shelf = g.shelf();
                 let sid = |v: &theseus_protocol::work::WorkView| {
                     v.session_id.clone().filter(|s| self.view(s).is_some())
                 };
@@ -116,7 +138,8 @@ impl Board {
                     .filter_map(|v| Some((sid(v)?, v.id.clone())))
                     .collect();
                 let cleared = |s: &str| self.view(s).is_some_and(|v| v.cleared_at_ms.is_some());
-                let gone = g.state != GroupState::NeedsYou
+                let gone = !all
+                    && g.state != GroupState::NeedsYou
                     && g.state != GroupState::Working
                     && tasks.iter().all(|(s, _)| cleared(s));
                 (!roles.is_empty() && !gone).then(|| Panel {
@@ -131,6 +154,7 @@ impl Board {
                     rounds: g.rounds_told().iter().map(panel::Round::line).collect(),
                     failed: g.failures(),
                     state: g.state,
+                    shelf,
                     spent_usd: g.spent_usd,
                     roles,
                     tasks,
@@ -140,10 +164,10 @@ impl Board {
             .collect()
     }
 
-    /// The panel whose heading is `row`.
+    /// The panel whose heading is `row`, a reviewed one too: a search and a drawer show it.
     pub fn panel_of_row(&self, row: &str) -> Option<Panel> {
         let id = row.strip_prefix(HEAD)?;
-        self.panels().into_iter().find(|p| p.id == id)
+        self.panels_with(true).into_iter().find(|p| p.id == id)
     }
 
     /// The panel the session `sid` is a role of.
@@ -151,8 +175,13 @@ impl Board {
         (self.panels().into_iter()).find(|p| p.tasks.iter().any(|(s, _)| s == sid))
     }
 
-    pub(crate) fn drawn<'a>(&self, done: &'a dyn Fn(&ExecutionView) -> bool) -> Drawn<'a> {
-        let panels = self.panels();
+    /// The panels of the rows to be drawn; `all` for a list that holds reviewed ones too, as a search and a drawer do.
+    pub(crate) fn drawn<'a>(
+        &self,
+        done: &'a dyn Fn(&ExecutionView) -> bool,
+        all: bool,
+    ) -> Drawn<'a> {
+        let panels = self.panels_with(all || !self.open.is_empty());
         let mut of = HashMap::new();
         for (n, p) in panels.iter().enumerate() {
             of.extend(p.tasks.iter().map(|(s, _)| (s.clone(), n)));

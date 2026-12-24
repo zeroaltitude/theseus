@@ -105,6 +105,7 @@ fn exec(
         dismissed: false,
         retry_of: None,
         cleared_at_ms: None,
+        shelf: None,
         attention: Attention {
             level: Level::Idle,
             label: String::new(),

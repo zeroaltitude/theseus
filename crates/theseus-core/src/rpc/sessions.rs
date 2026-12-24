@@ -48,7 +48,9 @@ impl Core {
             method::SESSION_RETIRE => route(params, |p| self.rpc_session_retire(p, conn)),
             method::SESSION_TYPING => route(params, |p| Ok(self.session_typing(p, conn))),
             method::SESSION_NUDGE => route(params, |p| self.session_nudge(p)),
-            method::SESSION_FORK => route(params, |p| self.session_fork(p, conn.surface)),
+            method::SESSION_FORK => route(params, |p| {
+                self.session_fork_by(p, &conn.answerer(None, None))
+            }),
             method::FILES_CHANGES => route(params, |p| self.files_changes(p, conn)),
             method::FILES_RESTORE => route(params, |p| self.files_restore(p, conn)),
             method::SESSION_MODE => route(params, |p| self.session_mode(p, conn)),

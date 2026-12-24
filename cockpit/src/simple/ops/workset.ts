@@ -2,19 +2,21 @@
 // `boardRows`, `columnsOf`, `allCounters`, `spendToday`) over what the page has read, and nothing of its own but the
 // lists' order and the conversations at rest. `test/simple-ops-parity.test.ts` runs it and the Ship's pipeline over the
 // same fixtures and holds that every number here is the Ship's. Pure: `npm test` runs it.
-import type { ConfirmRequest, SessionInfo, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
-import { allCounters, boardRows, byFamily, columnsOf, othersRow, rowGroups, spendToday, toReview, unaskedCards, unreviewed, type AllCounters, type BoardColumns, type OpsRow, type RowGroup } from '../../ops/board.ts'
+import type { ConfirmRequest, SessionInfo, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import { allCounters, boardRows, byFamily, columnsOf, rowGroups, spendToday, toReview, unaskedCards, type AllCounters, type BoardColumns, type OpsRow, type RowGroup } from '../../ops/board.ts'
 import { families, walked } from '../../ops/family.ts'
 import { queueOf, type QueueItem } from '../../ops/queue.ts'
 import { rowFor } from '../../ops/sections.ts'
-import { folds, tasksOf } from '../../lib/panel.ts'
-import { stateOf } from '../../lib/sessionState.ts'
+import { folds, shelfOfPanel, tasksOf } from '../../lib/panel.ts'
+import { DRAWERS } from '../../lib/shelf.ts'
 
 export interface WorkSetInput {
   views: readonly WorkView[]
   tasks: readonly TaskInfo[]
   sessions: readonly SessionInfo[]
   records: readonly TaskRecord[]
+  /** Where each planned record is listed (`task.list`'s `shelves`). */
+  shelves?: Readonly<Record<string, Shelf | undefined>>
   confirms: readonly ConfirmRequest[]
   /** The ledger's rows, for today's spend. */
   history: ReadonlyArray<{ kind: string; at_unix_ms: number; session_id?: string | null; data?: unknown }>
@@ -29,32 +31,41 @@ export interface WorkSet {
   spendUsd: number
   /** Cards that wait on the owner with no ask to answer, listed after the asks. */
   waiting: OpsRow[]
-  /** In flight: the counted working cards, so the list is the counter. A job, or a step an agent already counted, is
-   *  working too, and is one click inside the card that carries it. */
+  /** In flight: what runs or waits on its own work, whose the owner's or a person's. A job, or a step an agent already
+   *  counts, is working too, and is one click inside the card that carries it. */
   flight: OpsRow[]
-  /** Working rows the counter leaves out (a job, a step an agent already counts) whose carrying card is not itself in
-   *  flight, such as a background job under a conversation at rest: listed after `flight`, so nothing the Ship's Board
-   *  shows under Working is out of reach of this page. */
+  /** A job of a turn that has ended, whose card is not in flight: listed after `flight`, so it is not out of reach. */
   loose: OpsRow[]
   /** Planned and not started: the steps no one has begun, those under running work first. */
   next: OpsRow[]
-  /** The conversations at rest, the most recently active first. */
+  /** What is on the clock, the soonest first, and what is held. */
+  scheduled: OpsRow[]
+  paused: OpsRow[]
+  /** A person's conversations in which something happened lately and nothing runs, the most recently active first. */
   resting: SessionInfo[]
+  /** What each drawer holds (issue 166), the newest first: pieces of work, and conversations. */
+  drawers: Readonly<Partial<Record<Shelf, Drawer>>>
   /** Planned: the steps not begun, what is on the clock, what is held. */
   planned: number
   /** The panels, each a group (issue 156). */
   groups: RowGroup[]
-  /** Those that live, those that ended and wait to be reviewed, and the others that ended today: each group in one. */
+  /** Those that live, and those that ended and wait to be reviewed. */
   liveGroups: RowGroup[]
+  /** Those that ended with a failure that still asks him: drawn under it, and no line of its own. */
+  needsGroups: RowGroup[]
+  /** Those that wait for nothing but to be let go on: with what is paused. */
+  pausedGroups: RowGroup[]
   reviewGroups: RowGroup[]
-  restGroups: RowGroup[]
+  /** What finished and he has not looked at, by the drawer it is in: the lines "n finished since you looked" counts. */
+  unseen: { n: number; drawers: Shelf[]; has: (r: OpsRow) => boolean; hasGroup: (g: RowGroup) => boolean }
   /** Finished work of the owner's he has not reviewed, the newest first: one short list. */
   review: OpsRow[]
-  /** The rest of what finished today and he has not cleared: a conversation, a job, another's task. */
-  rest: OpsRow[]
   /** What the lists show, top to bottom: the cursor `j` and `k` walk. A queue item's key, a row's id, a session's id. */
   order: string[]
 }
+
+/** One drawer's content. */
+export interface Drawer { rows: OpsRow[]; sessions: SessionInfo[]; groups: RowGroup[]; /** its number: a panel is one */ n: number; /** how many of them run now */ working: number }
 
 /** The rows a panel's group draws, top to bottom: each role's newest round, and the earlier ones that stay in sight. */
 export const rolesOf = (of: readonly RowGroup[]): OpsRow[] => of.flatMap((g) => g.roles.flatMap((r) => [r.newest.row, ...r.inSight.map((t) => t.row)]))
@@ -62,43 +73,66 @@ export const rolesOf = (of: readonly RowGroup[]): OpsRow[] => of.flatMap((g) => 
 export function workSetOf(i: WorkSetInput): WorkSet {
   const titleOf = (sid: string) => { const s = i.sessions.find((x) => x.session_id === sid); return s?.title || s?.label || sid.slice(-6) }
   const queue = queueOf({ confirms: [...i.confirms], views: [...i.views], records: [...i.records], tasks: [...i.tasks], past: false, titleOf })
-  const rows = boardRows({ views: [...i.views], tasks: [...i.tasks], sessions: [...i.sessions], records: [...i.records], queue, now: i.now, past: false })
+  const rows = boardRows({ views: [...i.views], tasks: [...i.tasks], sessions: [...i.sessions], records: [...i.records], shelves: i.shelves, queue, now: i.now, past: false })
   const cols = columnsOf(rows, i.now)
   const spendUsd = spendToday(i.history, i.now).usd
   const counts = allCounters(rows, i.now, spendUsd)
-  const waiting = unaskedCards(rows)
-  const flight = byFamily(cols.working.filter((r) => r.counted), rows)
-  // A working row inside a card that is in flight is one click inside that card; one whose card is not in flight (a job
-  // started by a conversation whose turn has ended) has no card to be inside, so it is listed on its own.
-  const carried = new Set(flight.map((r) => r.id))
-  const hostOf = (r: OpsRow): OpsRow | undefined => (r.carrier && rowFor(rows, r.carrier)) || (r.parent && rowFor(rows, r.parent)) || undefined
-  const loose = cols.working.filter((r) => !r.counted && !carried.has(hostOf(r)?.id ?? ''))
-  // Planned and not yet started: the steps no one has begun, those whose plan is in flight first (the nodes that
-  // come after the running ones in the graph), then the rest, newest first.
+  // What is blocked is shown with what is paused, and says what it waits for (issue 166).
+  // Everything the daemon says needs him is here: an ask, or its card.
+  const cards = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
+  const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))]
+  // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
+  const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
+  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job'), rows)
+  // A job of a turn that has ended has no card in flight to be inside, so it is listed on its own.
+  const loose = on('in_flight').filter((r) => r.kind === 'job')
+  // Planned and not yet started: those whose plan is in flight first (the nodes that come after the running ones in the
+  // graph), then the rest, newest first.
   const inFlight = new Set(cols.working.map((r) => r.id))
   const after = (r: OpsRow) => (r.carrier && inFlight.has(r.carrier)) || (r.parent && inFlight.has(rowFor(rows, r.parent)?.id ?? '')) ? 0 : 1
-  const next = rows.filter((r) => r.bucket === 'todo').sort((a, b) => after(a) - after(b) || b.activityMs - a.activityMs || (a.id < b.id ? -1 : 1))
-  // The conversations at rest: nothing runs in them, and any can be talked to. The board holds only work, so these are
-  // `session.list`'s, less the ones a list above already shows.
-  const listed = new Set(rows.filter((r) => r.column != null && r.column !== 'done').map((r) => r.sessionId ?? r.id))
-  const resting = i.sessions.filter((x) => x.kind === 'conversation' && stateOf(x) !== 'retired' && !listed.has(x.session_id))
-    .sort((a, b) => b.last_active_ms - a.last_active_ms || (a.session_id < b.session_id ? -1 : 1))
-  const planned = next.length + cols.scheduled.length + cols.paused.length
+  const next = on('open').sort((a, b) => after(a) - after(b) || b.activityMs - a.activityMs || (a.id < b.id ? -1 : 1))
+  const due = (r: OpsRow) => r.dueMs ?? r.record?.due_at_ms ?? Infinity
+  const scheduled = on('scheduled').sort((a, b) => due(a) - due(b) || (a.id < b.id ? -1 : 1))
   const groups = rowGroups(rows, i.views)
-  const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && !othersRow(r))
-  // The walk is what the page draws, top to bottom: a panel's roles where its group stands, an ended panel's at its heading.
   const member = new Set(groups.flatMap((g) => tasksOf(g).map((t) => t.row)))
   const alone = (r: OpsRow) => !member.has(r)
   const some = (g: RowGroup, is: (r: OpsRow) => boolean) => tasksOf(g).some((t) => is(t.row))
-  const liveGroups = groups.filter((g) => !folds(g) && some(g, (r) => r.clearedMs == null))
+  const paused = on('paused').filter(alone)
+  // The conversations: `session.list`'s, less the ones a list above already shows.
+  const listed = new Set([...queue.map((q) => q.sessionId), ...waiting.map((r) => r.sessionId ?? r.id), ...flight.map((r) => r.sessionId ?? r.id)])
+  const byLast = (a: SessionInfo, b: SessionInfo) => b.last_active_ms - a.last_active_ms || (a.session_id < b.session_id ? -1 : 1)
+  const talks = i.sessions.filter((x) => x.kind === 'conversation')
+  const resting = talks.filter((x) => x.shelf === 'conversation' && !listed.has(x.session_id)).sort(byLast)
+  const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && r.shelf !== 'agents')
+  const place = (g: RowGroup) => shelfOfPanel(g, (t) => t.row.shelf)
+  // One that ended with a failure he has not dismissed is no work under way: it stands with its failure.
+  const needsGroups = groups.filter((g) => place(g) === 'needs_you' && !!g.ended && g.works.length === 0)
+  const liveGroups = groups.filter((g) => !folds(g) && (place(g) === 'in_flight' || place(g) === 'needs_you') && !needsGroups.includes(g) && some(g, (r) => r.clearedMs == null))
+  const pausedGroups = groups.filter((g) => place(g) === 'paused')
+  const planned = next.length + scheduled.length + pausedGroups.length + paused.length
   const reviewGroups = groups.filter((g) => folds(g) && some(g, (r) => review.includes(r)))
-  // Over today, not cleared, and not the owner's to review (an agent's own panel): it is still told, with the rest of today.
-  const restGroups = groups.filter((g) => folds(g) && !reviewGroups.includes(g) && some(g, (r) => r.clearedMs == null && cols.done.includes(r)))
-  const roles = rolesOf
-  const rest = unreviewed(cols).done.filter((r) => alone(r) && !review.includes(r))
-  const order = [...queue.map((q) => q.key), ...waiting.map((r) => r.id), ...[...roles(liveGroups), ...walked(families([...flight.filter(alone), ...loose], rows)), ...next, ...cols.scheduled, ...cols.paused.filter(alone)].map((r) => r.id),
-    ...resting.map((s) => s.session_id), ...[...roles(reviewGroups), ...review.filter(alone), ...roles(restGroups), ...rest].map((r) => r.id)]
-  return { queue, rows, cols, counts, spendUsd, waiting, flight, loose, next, resting, planned, groups, liveGroups, reviewGroups, restGroups, review, rest, order }
+  const drawers = Object.fromEntries(DRAWERS.map((d) => [d, drawerOf(d, { rows: on(d).filter(alone), talks: talks.filter((x) => x.shelf === d).sort(byLast), groups: groups.filter((g) => place(g) === d) })]))
+  const fresh = new Set(review.filter(alone))
+  const freshGroups = new Set(reviewGroups)
+  const unseen = { n: fresh.size + freshGroups.size, drawers: DRAWERS.filter((d) => [...fresh].some((r) => r.shelf === d) || reviewGroups.some((g) => place(g) === d)), has: (r: OpsRow) => fresh.has(r), hasGroup: (g: RowGroup) => freshGroups.has(g) }
+  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, needsGroups, liveGroups, pausedGroups, reviewGroups, review, unseen }
+  return { ...w, order: orderOf(w, []) }
+}
+
+const RUNS = new Set(['running', 'queued'])
+function drawerOf(d: Shelf, of: { rows: OpsRow[]; talks: SessionInfo[]; groups: RowGroup[] }): Drawer {
+  // A conversation is `session.list`'s, once: the board's own row of it is left out.
+  const rows = of.rows.filter((r) => r.kind !== 'conversation').sort((a, b) => (b.endedMs ?? b.activityMs) - (a.endedMs ?? a.activityMs) || (a.id < b.id ? -1 : 1))
+  const working = rows.filter((r) => r.bucket === 'working').length + of.groups.filter((g) => !folds(g)).length + of.talks.filter((x) => RUNS.has(x.execution_state ?? '')).length
+  return { rows, sessions: of.talks, groups: of.groups, n: rows.length + of.talks.length + of.groups.length, working: d === 'agents' ? working : 0 }
+}
+
+/** What the page draws, top to bottom: what waits for him always, then what is shown now, or the drawers that are open. */
+export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[]): string[] {
+  const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...rolesOf(w.needsGroups).map((r) => r.id)]
+  const ids = (rs: readonly OpsRow[]) => rs.map((r) => r.id)
+  if (open.length) return [...needs, ...open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] })]
+  return [...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.resting.map((s) => s.session_id)]
 }
 
 /** What an address's `sel` names: a queue item, else a row of the work set, else a conversation at rest. */

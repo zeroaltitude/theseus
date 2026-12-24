@@ -71,6 +71,7 @@ fn view(kind: WorkKind, state: WorkState) -> WorkView {
         data: None,
         panel: None,
         started: None,
+        shelf: None,
         card: None,
         cleared_at_ms: None,
     }

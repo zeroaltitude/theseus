@@ -31,7 +31,8 @@ import { foldKey, foldRepeats, STRIP_KEY, stripOpen, type Fold, type StripLine }
 import { TimeMachine } from './TimeMachine'
 import { StateBadge } from './SessionLife'
 import { entered, groupOf, isOpen, NAV_GROUPS, parseChoices, pressed } from '@/lib/navgroups'
-import { paletteOrder, searchText, stateOf } from '@/lib/sessionState'
+import { SHELF_NAME, isDrawer } from '@/lib/shelf'
+import { paletteFinds, searchText, stateOf } from '@/lib/sessionState'
 import { OpsPalette } from '@/ops/PaletteGroups'
 import { useOpsPalette } from '@/ops/paletteStore'
 
@@ -420,7 +421,8 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
   const item = 'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-ink data-[selected=true]:bg-live/10'
   const group = 'text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5'
   const running = (el?.executions ?? []).filter((e) => e.state === 'running' || e.state === 'queued')
-  const sessions = useMemo(() => paletteOrder(data?.sessions ?? []), [data])
+  const [typed, setTyped] = useState('')
+  const sessions = useMemo(() => paletteFinds(data?.sessions ?? [], typed), [data, typed])
   // On the Operations page ⇥ changes the scope of its verbs (theseus-jid7t.6).
   const opsOn = useOpsPalette((s) => s.feed !== null)
   const cycle = useOpsPalette((s) => s.cycle)
@@ -436,6 +438,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
     >
       <Command.Input
         placeholder="Jump to a view, fly to a session or a call, act…"
+        value={typed} onValueChange={setTyped}
         className="w-full border-b border-line bg-transparent px-4 py-3.5 text-[15px] text-ink outline-none placeholder:text-ink-faint"
       />
       <Command.List className="max-h-[420px] overflow-auto p-2">
@@ -523,7 +526,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
             >
               <Radio size={14} style={{ color: toneHex[stateTone(s.execution_state)] }} />
               <span className="truncate">{s.title || s.label || 'untitled'}</span>
-              <span className="num ml-auto text-[11px] text-ink-faint">{short(s.session_id)} · {s.turns} turns · {usd(s.cost_usd)}</span>
+              <span className="num ml-auto text-[11px] text-ink-faint">{isDrawer(s.shelf) && `in ${SHELF_NAME[s.shelf!]} · `}{short(s.session_id)} · {s.turns} turns · {usd(s.cost_usd)}</span>
             </Command.Item>
           ))}
         </Command.Group>

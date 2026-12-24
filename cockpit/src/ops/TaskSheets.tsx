@@ -16,7 +16,7 @@ export function RehomeSheet({ task, title, home, onClose }: { task: string; titl
   const say = useOpsUi((s) => s.say)
   const { data } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const [to, setTo] = useState('')
-  const open = (data?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && s.session_id !== home)
+  const open = (data?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && s.shelf !== 'agents' && s.session_id !== home)
   const parent = (data?.sessions ?? []).find((s) => s.session_id === home)
   const go = async () => {
     try {

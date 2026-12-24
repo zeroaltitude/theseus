@@ -187,6 +187,11 @@ pub struct ExecutionView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub cleared_at_ms: Option<u64>,
+    /// Where it is listed: now, or which drawer (issue 166), as the work board says it when the view goes out. None: it does
+    /// not hold it, and `session.list` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shelf: Option<crate::work::shelf::Shelf>,
     pub attention: Attention,
 }
 
@@ -297,6 +302,10 @@ pub struct SessionListParams {
     /// message (`first_text`, `last_text`), for a picker's search.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub with_text: bool,
+    /// Only the sessions listed so (issue 166): what is shown now, or the drawers named. With `n`, a page of those alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shelves: Option<Vec<crate::work::shelf::Shelf>>,
 }
 
 /// What `session.wait` waits for (design `stage2` §2.6).
@@ -659,6 +668,7 @@ mod tests {
             dismissed: false,
             retry_of: None,
             cleared_at_ms: None,
+            shelf: None,
             attention: Attention {
                 level: Level::Idle,
                 label: String::new(),

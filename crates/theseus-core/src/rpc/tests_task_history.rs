@@ -74,8 +74,8 @@ async fn three() -> (Rig, [u64; 2]) {
 
 /// The keys of a task in the answer to a plain `task.list`, as read before the
 /// filters were added (a pinned copy of what it always said), with who started
-/// it and an ended one's card (issue 156).
-const PINNED_TASK_KEYS: [&str; 21] = [
+/// it and an ended one's card (issue 156), and where it is listed (issue 166).
+const PINNED_TASK_KEYS: [&str; 22] = [
     "arrangement",
     "attention",
     "card",
@@ -88,6 +88,7 @@ const PINNED_TASK_KEYS: [&str; 21] = [
     "parent_execution_id",
     "parent_session_id",
     "pending_confirms",
+    "shelf",
     "short",
     "spent_usd",
     "started",

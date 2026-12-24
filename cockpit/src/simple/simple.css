@@ -229,3 +229,13 @@ button.simple-stat:hover { background: color-mix(in srgb, var(--color-ink) 5%, t
 
 /* The pane that talks to a session sits under a card that already names it: its own "join" label is put away. */
 html.simple:root [data-testid="join-pane"] > div:first-child > .panel-title { display: none; }
+
+/* What is not shown now (issue 166): a row of drawers, each with how much is in it. It wraps in a narrow column. */
+.ops-drawers { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+.ops-drawers button { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; color: var(--color-ink-dim); box-shadow: inset 0 0 0 1px var(--color-line); }
+.ops-drawers button:hover { color: var(--color-ink); }
+.ops-drawers button[aria-pressed='true'] { color: var(--color-ink); background: color-mix(in srgb, var(--color-live) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-live) 45%, transparent); }
+.ops-drawers .num { font-size: 11px; color: var(--color-ink-faint); }
+.ops-drawers em { font-style: normal; font-size: 11px; color: var(--color-live); }
+.ops-unseen { display: flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 7px 12px; border-radius: 10px; font-size: 12.5px; text-align: left; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line); }
+.ops-unseen:hover { background: color-mix(in srgb, var(--color-live) 8%, transparent); }

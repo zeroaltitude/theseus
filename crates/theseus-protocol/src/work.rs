@@ -22,6 +22,7 @@ pub mod kinds;
 pub mod panel;
 pub mod panel_show;
 pub mod progress_line;
+pub mod shelf;
 pub mod undo;
 
 use crate::push::clip;
@@ -290,6 +291,10 @@ pub struct WorkView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<ProjectView>,
+    /// Where it is listed: now, or which drawer (issue 166). None: it is told inside something else, or the daemon is older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shelf: Option<shelf::Shelf>,
     /// What its data may reach, as the floor reads it (a conversation's or a task's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -910,6 +915,7 @@ impl WorkView {
             data: None,
             panel: None,
             started: None,
+            shelf: None,
             card: None,
             cleared_at_ms: x.cleared_at_ms,
         }

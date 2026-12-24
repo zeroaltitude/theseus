@@ -1461,21 +1461,111 @@ pub fn lock_for_answer<'a>(
 pub struct Closing<'a> {
     store: &'a crate::store::Store,
     closed: std::sync::Mutex<Option<Change>>,
+    /// The steps of its own it leaves open.
+    steps: StepsEnd<'a>,
+}
+
+/// The steps of its own that a run leaves open, for the frame that ends it (issue 164), and the changes to announce once it
+/// is written.
+pub struct StepsEnd<'a> {
+    store: &'a crate::store::Store,
+    session: Option<String>,
+    /// The steps it holds the locks of: one made since is the next pass's.
+    ids: Vec<String>,
+    changes: std::sync::Mutex<Vec<Change>>,
+}
+
+impl<'a> StepsEnd<'a> {
+    /// With their locks, taken in the order of their ids: the caller lets them go once the frame is written (they are apart
+    /// from the rest because a lock may not be kept over an await). A read that fails holds none: the run ends all the same, and its steps stay open.
+    pub fn hold(
+        store: &'a crate::store::Store,
+        session: Option<&str>,
+    ) -> (Vec<SessionLock<'a>>, Self) {
+        let all = session.map(|_| super::all(store).unwrap_or_default());
+        let open = |s| super::steps::open_of(all.as_deref().unwrap_or_default(), s);
+        let mut ids: Vec<&str> = (session.map(open).into_iter().flatten())
+            .map(|t| t.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        let me = Self {
+            store,
+            session: session.map(str::to_string),
+            ids: ids.iter().map(|id| id.to_string()).collect(),
+            changes: std::sync::Mutex::default(),
+        };
+        (ids.iter().map(|id| store.lock_task(id)).collect(), me)
+    }
+
+    /// The records that close them, and their rows.
+    pub fn records(&self, now_ms: u64) -> anyhow::Result<Vec<NewRecord>> {
+        let (Some(session), false) = (&self.session, self.ids.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let (mut records, mut changes) = (Vec::new(), Vec::new());
+        // As it is now: it may have been closed, or taken over, while its lock was waited for.
+        let open = |t: &TaskRecord| !t.state.is_closed() && super::steps::wrote_itself(t, session);
+        for id in &self.ids {
+            let Some(t) = get(self.store, id)?.filter(open) else {
+                continue;
+            };
+            let task = super::steps::left_open(&t, now_ms);
+            let c = Change {
+                session_id: session.clone(),
+                from: Some(t.version),
+                detail: json!({"added": 1, "by": "run", "evidence": task.evidence}),
+                task,
+            };
+            records.push(record(&c.task)?);
+            records.push(crate::fact::row(
+                &facts::TaskClosed(&c),
+                Some(session),
+                None,
+            )?);
+            changes.push(c);
+        }
+        records.extend(super::steps::left_record(session, &changes)?);
+        *self
+            .changes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = changes;
+        Ok(records)
+    }
+
+    /// The changes, once their frame is written.
+    pub fn into_changes(self) -> Vec<Change> {
+        self.changes
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The same, announced.
+    pub fn end(self, core: &crate::Core) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        announce_closed(&core.session_rec(&session), self.into_changes());
+    }
 }
 
 impl<'a> Closing<'a> {
-    /// The lock, for a task session's turn, and the slot.
+    /// The locks, for a task session's turn, and the slot.
     pub fn new(
         store: &'a crate::store::Store,
         task: Option<&crate::session::TaskOf>,
         sink: &crate::bus::EventSink,
-    ) -> (Option<SessionLock<'a>>, Self) {
-        let lock = task.map(|_| store.lock_task(&super::of_session(&sink.session_id)));
+    ) -> (Vec<SessionLock<'a>>, Self) {
+        let mut locks: Vec<SessionLock<'a>> = (task.iter())
+            .map(|_| store.lock_task(&super::of_session(&sink.session_id)))
+            .collect();
+        let (held, steps) = StepsEnd::hold(store, task.map(|_| sink.session_id.as_str()));
+        locks.extend(held);
         let me = Self {
             store,
             closed: std::sync::Mutex::new(None),
+            steps,
         };
-        (lock, me)
+        (locks, me)
     }
 
     /// The record closed `done` or `failed`, and its `task.closed` row, for
@@ -1486,8 +1576,12 @@ impl<'a> Closing<'a> {
         e: &theseus_kernel::Execution,
         report_node: Option<&str>,
     ) -> anyhow::Result<Vec<NewRecord>> {
+        let mut records = match e.state.is_terminal() {
+            true => self.steps.records(theseus_protocol::now_unix_ms())?,
+            false => Vec::new(),
+        };
         let Some(rec) = super::closed_by_report(self.store, e, report_node)? else {
-            return Ok(vec![]);
+            return Ok(records);
         };
         let c = Change {
             session_id: e.session_id.clone(),
@@ -1500,20 +1594,25 @@ impl<'a> Closing<'a> {
             .closed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(c);
-        Ok(vec![record(&rec)?, row])
+        records.extend([record(&rec)?, row]);
+        Ok(records)
     }
 
-    /// The change, once its frame is written.
-    pub fn end(self) -> Option<Change> {
-        self.closed
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The changes, once their frame is written.
+    pub fn end(self) -> Vec<Change> {
+        let mut all = self.steps.into_changes();
+        all.extend(
+            self.closed
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        all
     }
 }
 
 /// Announce a report's close, once its frame is written.
-pub fn announce_closed(rec: &crate::fact::Rec<'_>, c: Option<Change>) {
-    if let Some(c) = c {
+pub fn announce_closed(rec: &crate::fact::Rec<'_>, closed: Vec<Change>) {
+    for c in closed {
         facts::announce(rec, "closed", &c);
     }
 }

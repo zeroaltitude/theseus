@@ -110,6 +110,7 @@ impl TurnRunner {
             node.surface.clone_from(&m.surface);
             records.push(node.record()?);
             records.extend(Self::mark_with(&node, m.arrival.as_deref(), sid));
+            records.extend(Self::person_with(t, m.arrival.as_deref()));
             if let Some(id) = &m.reply_to {
                 records.extend(crate::recall::cite::origin_record(&node.id, "discord", id));
                 t.reply_to = Some(id.clone());
