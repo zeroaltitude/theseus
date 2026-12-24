@@ -54,7 +54,7 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   newest first, one line each with how it ended, when, what it spent and its report's first line; `theseus tasks WORDS`
   searches every task (title, brief and report line, all the words, any case). With nothing open, `theseus tasks` says
   how many ended today. `--show agents` (or `done`, `failed`, `dismissed`,
-  `dropped`) lists a drawer in place of what is shown now.
+  `wont-do`) lists a drawer in place of what is shown now.
 - **`task`**: start a task from your word with no model turn. `theseus task start "write the changelog" --in-time 2h`.
   `theseus task show ID` prints one task whole (its brief, plan, children, spend, times, its whole report, and the
   commands that act on it now); `theseus task pause ID` holds a running task at its next loop and `theseus task resume ID`

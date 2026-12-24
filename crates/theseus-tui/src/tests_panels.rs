@@ -244,10 +244,27 @@ fn only_yours_hides_an_agents_rows_but_not_one_that_waits_for_you() {
         &["ses_agen01", "ses_quie01", "ses_unsaid", "ses_fail01"],
     );
     app.key(KeyEvent::from(KeyCode::Char('0')));
-    shows(
-        &app,
-        &["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"],
-    );
+    let now = ["ses_mine01", "ses_agen01", "ses_unsaid", "ses_fail01"];
+    shows(&app, &now);
+    // A filter from before leaves nothing out of a drawer he opens after it, nor of now when he goes back.
+    for before in ['w', 'r'] {
+        app.key(KeyEvent::from(KeyCode::Char(before)));
+        assert!(!ids(&app).iter().any(|x| x == "ses_fail01"), "{before}");
+        app.key(KeyEvent::from(KeyCode::Char('O')));
+        app.key(KeyEvent::from(KeyCode::Char('6')));
+        shows(
+            &app,
+            &["ses_agen01", "ses_quie01", "ses_unsaid", "ses_fail01"],
+        );
+        app.key(KeyEvent::from(KeyCode::Esc));
+        app.key(KeyEvent::from(KeyCode::Char(before)));
+        app.key(KeyEvent::from(KeyCode::Char('O')));
+        app.key(KeyEvent::from(KeyCode::Char('0')));
+        shows(&app, &now);
+    }
+    // `d` is the drawer Done in one key, so what waits for him is there too.
+    app.only = Only::Done;
+    assert!(ids(&app).iter().any(|x| x == "ses_fail01"));
 }
 
 /// A panel is one in its drawer, whatever its rounds and whether he reviewed it: the number is what opening it draws, under a

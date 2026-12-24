@@ -11,7 +11,7 @@ export const isDrawer = (s: Shelf | undefined): boolean => !!s && DRAWERS.includ
 /** What is in each drawer, in a sentence, for the button that opens it. */
 export const DRAWER_SAYS: Readonly<Record<string, string>> = {
   done: 'what ended well, the newest first', failed: 'what ended badly and asks nothing of you', dismissed: 'failures you dismissed',
-  dropped: 'what was cancelled or dropped', agents: 'conversations and tasks no person takes part in', quiet: 'your conversations with nothing in the last days',
+  dropped: 'what was cancelled, or won’t be done', agents: 'conversations and tasks no person takes part in', quiet: 'your conversations with nothing in the last days',
 }
 
 /** The drawers an address or a pin names, in the order they are offered; a word that names none is left out. */

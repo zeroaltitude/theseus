@@ -36,6 +36,13 @@ impl App {
         }
     }
 
+    /// A drawer opens on all it holds, and `0` goes back to all of now: a filter from before (`w`, `/`) would leave out what
+    /// waits for him.
+    fn unfilter(&mut self) {
+        self.only = crate::board::Only::All;
+        self.filter.clear();
+    }
+
     pub(crate) fn drawers_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
         let KeyCode::Char(c) = k.code else {
             self.mode = Mode::Normal;
@@ -44,10 +51,12 @@ impl App {
         match c.to_digit(10).map(|n| n as usize) {
             Some(0) => {
                 self.board.open.clear();
+                self.unfilter();
                 self.mode = Mode::Normal;
             }
             Some(n) => {
                 if let Some((d, _)) = self.board.drawers().get(n - 1).copied() {
+                    self.unfilter();
                     if !self.board.open.remove(&d) {
                         self.board.open.insert(d);
                     }

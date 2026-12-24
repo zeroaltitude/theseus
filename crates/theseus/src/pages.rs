@@ -34,7 +34,7 @@ pub struct PageArgs {
     /// Each session's execution instead: its state, turns, outstanding actions and budget.
     #[arg(long)]
     pub state: bool,
-    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `dropped`, `agents`, `quiet`,
+    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `wont-do`, `agents`, `quiet`,
     /// several with commas. `--all` lists every one, whichever it is in.
     #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = drawer, conflicts_with_all = ["all", "state"])]
     pub show: Vec<Shelf>,
@@ -44,7 +44,7 @@ pub struct PageArgs {
 pub fn drawer(s: &str) -> Result<Shelf, String> {
     let names = || {
         let all = Shelf::ALL.into_iter().filter(|s| !s.is_now());
-        all.map(Shelf::as_str).collect::<Vec<_>>().join(", ")
+        all.map(Shelf::typed).collect::<Vec<_>>().join(", ")
     };
     (Shelf::parse(s).filter(|s| !s.is_now())).ok_or_else(|| format!("the drawers are {}", names()))
 }
@@ -140,11 +140,14 @@ mod tests {
     #[test]
     fn a_word_that_names_no_drawer_is_refused_with_the_names() {
         assert_eq!(drawer("Agents"), Ok(Shelf::Agents));
+        for said in ["wont-do", "Won't do", "dropped"] {
+            assert_eq!(drawer(said), Ok(Shelf::Dropped));
+        }
         for none in ["open", "needs_you", "attic"] {
             let said = drawer(none).unwrap_err();
             assert_eq!(
                 said,
-                "the drawers are done, failed, dismissed, dropped, agents, quiet"
+                "the drawers are done, failed, dismissed, wont-do, agents, quiet"
             );
         }
     }

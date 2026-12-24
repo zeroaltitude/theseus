@@ -187,7 +187,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'This is how you start something from here: open the conversation it belongs in and say what you want. A message there starts a turn, which then shows under In flight.'),
   'simple.ops.drawer': k(
     'Show one of the drawers: what is not shown until you ask for it.',
-    'The page shows what matters now. Everything else is in a drawer, with its number on the button: Done, Failed, Dismissed and Dropped hold what ended, the newest first; Agents holds what no person takes part in; Quiet holds your conversations in which nothing happened for three days. Press one or several to see them in place of the lists, and Now to go back. Keep open has it open with the page every time.',
+    'The page shows what matters now. Everything else is in a drawer, with its number on the button: Done, Failed, Dismissed and Won’t do hold what ended, the newest first; Agents holds what no person takes part in; Quiet holds your conversations in which nothing happened for three days. Press one or several to see them in place of the lists, and Now to go back. Keep open has it open with the page every time.',
     'Nothing that waits for you is ever only in a drawer: a question or a failure is under Needs you, whoever started it.'),
   'simple.ops.details': e(
     'Show the facts and the controls of the piece of work whose conversation is open beside this.',

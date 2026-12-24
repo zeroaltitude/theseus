@@ -59,7 +59,7 @@ pub struct TasksArgs {
     /// its brief or its report's first line.
     #[arg(value_name = "QUERY", conflicts_with_all = ["watch", "graph"])]
     pub query: Vec<String>,
-    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `dropped`, `agents`, several with
+    /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `wont-do`, `agents`, several with
     /// commas.
     #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = crate::pages::drawer, conflicts_with_all = ["watch", "graph", "ended"])]
     pub show: Vec<Shelf>,

@@ -63,7 +63,14 @@ fn write_expiring_tools(dir: &Path) {
 /// The lists and the drawers by name, a value too (issue 166): every surface names them from the one table.
 fn write_shelves(dir: &Path) {
     use crate::work::shelf::Shelf;
-    let named = |s: Shelf| format!("{}: '{}'", s.as_str(), s.name());
+    let quoted = |n: &str| {
+        if n.contains('\'') {
+            format!("\"{n}\"")
+        } else {
+            format!("'{n}'")
+        }
+    };
+    let named = |s: Shelf| format!("{}: {}", s.as_str(), quoted(s.name()));
     let drawers: Vec<String> = (Shelf::ALL.into_iter().filter(|s| !s.is_now()))
         .map(|s| format!("'{}'", s.as_str()))
         .collect();

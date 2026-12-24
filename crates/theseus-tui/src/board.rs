@@ -523,7 +523,8 @@ impl Board {
                         Only::NeedsYou => shown && v.attention.level == Level::NeedsYou,
                         Only::Working => shown && !d && v.attention.level == Level::Working,
                         Only::Ready => shown && !d && v.attention.level == Level::Ready,
-                        Only::Done => shown && d,
+                        // A drawer, as `O` opens them: what waits for him stands above it.
+                        Only::Done => shown && (d || v.attention.level == Level::NeedsYou),
                         Only::Cleared => v.cleared_at_ms.is_some(),
                     };
                     level_ok && (text.is_empty() || self.matches(v, &text))

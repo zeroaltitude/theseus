@@ -14,7 +14,7 @@ board works it out again: one that did would show another number. The first line
 | it is part of something else: a run's own step, a job inside a turn, a wake that fired | nowhere | what it is part of tells it |
 | it is held, or blocked | **Paused** | |
 | no person takes part in it | Agents | whether it runs or has ended |
-| it ended | Dismissed, Failed, Dropped, Done | |
+| it ended | Dismissed, Failed, Won't do, Done | |
 | it runs, or waits on its own calls | **In flight** | |
 | it has a time | **Scheduled** | |
 | it is planned, and no run works on it | **Open** | |
@@ -26,7 +26,7 @@ thing in one place (`Group::shelf`): with what needs the owner when any of its t
 reported stays with it until it ends.
 
 A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
-Open, and Ops calls it "Started, nobody on it". A task he cancelled has ended: it is in Dropped, not among what is paused.
+Open, and Ops calls it "Started, nobody on it". A task he cancelled has ended: it is in Won't do, not among what is paused.
 
 The facts are read in one place too, `theseus-core/src/shelves.rs`: for an execution (a conversation, a task), for a planned record, and for the work board's other views. The
 days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet by the clock alone, so the work board looks for the ones whose days are over with each frame.

@@ -43,7 +43,7 @@ pub enum Show {
     Done,
     /// What needs you and works, and the finished tasks from the store.
     All,
-    /// Another drawer (issue 166): failed, dismissed, dropped, or what no person takes part in, from the store.
+    /// Another drawer (issue 166): failed, dismissed, won't do, or what no person takes part in, from the store.
     Drawer(Shelf),
 }
 

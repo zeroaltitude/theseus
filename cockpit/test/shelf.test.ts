@@ -84,7 +84,7 @@ test('what finished since he looked opens the drawers it is in, and they show ex
   const t = (id: string, state: 'done' | 'cancelled', over = {}) => view(`exe_${id}`, 'task', state, { session_id: `ses_${id}`, title: id, ended_at_ms: NOW - 60_000, ...over })
   const set = (views: ReturnType<typeof t>[]) => workSetOf({ ...shelved({ views, tasks: [], sessions: [], records: [], now: NOW }), confirms: [], history: [] })
   const lone = set([t('stopped', 'cancelled')])
-  assert.deepEqual([lone.unseen.n, lone.unseen.drawers], [1, ['dropped']], 'a lone cancelled task is in Dropped, not in Done')
+  assert.deepEqual([lone.unseen.n, lone.unseen.drawers], [1, ['dropped']], 'a lone cancelled task is in Won’t do, not in Done')
   const w = set([t('old', 'done', { cleared_at_ms: NOW, ended_at_ms: NOW - 1000 }), t('new', 'done'), t('stopped', 'cancelled')])
   assert.deepEqual([w.unseen.n, w.unseen.drawers], [2, ['done', 'dropped']])
   assert.deepEqual(orderOf(w, ['done']), ['ses_new', 'ses_old'], 'the one he has not looked at stands first')

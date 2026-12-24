@@ -30,7 +30,7 @@ pub enum Shelf {
     Failed,
     /// A drawer: a failure the owner dismissed.
     Dismissed,
-    /// A drawer: cancelled, abandoned, or never answered.
+    /// A drawer: cancelled, abandoned, or never answered. A person reads "Won't do" (the owner's word, 2026-12-23).
     Dropped,
     /// A drawer: no person takes part in it (issue 165).
     Agents,
@@ -71,7 +71,7 @@ impl Shelf {
             Shelf::Done => "Done",
             Shelf::Failed => "Failed",
             Shelf::Dismissed => "Dismissed",
-            Shelf::Dropped => "Dropped",
+            Shelf::Dropped => "Won't do",
             Shelf::Agents => "Agents",
             Shelf::Quiet => "Quiet",
         }
@@ -94,9 +94,26 @@ impl Shelf {
         }
     }
 
+    /// What a person types for it, one word: its name, plain.
+    pub fn typed(self) -> &'static str {
+        match self {
+            Shelf::Dropped => "wont-do",
+            s => s.as_str(),
+        }
+    }
+
+    /// The shelf a person names: as it is shown, as it is typed, or as the wire says it.
     pub fn parse(s: &str) -> Option<Shelf> {
-        let s = s.trim().to_ascii_lowercase().replace([' ', '-'], "_");
-        Self::ALL.into_iter().find(|x| x.as_str() == s)
+        let plain = |s: &str| {
+            let s = s
+                .trim()
+                .to_ascii_lowercase()
+                .replace(['\'', '\u{2019}'], "");
+            s.replace([' ', '-'], "_")
+        };
+        let said = plain(s);
+        let names = |x: &Shelf| [x.as_str(), x.typed(), x.name()].map(plain).contains(&said);
+        Self::ALL.into_iter().find(names)
     }
 }
 
