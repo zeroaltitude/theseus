@@ -258,8 +258,9 @@ impl Tool for LookWork {
     }
 
     fn description(&self) -> &str {
-        "Theseus's work, whole: what runs, tasks, what waits on the owner, projects, routines, reminders; `scope: \
-         here` for this conversation's. Messages: this one's only (another's: `theseus history SESSION`). \
+        "All there is to do and what goes on: the owner's own tasks (his projects and Inbox, with the id and version an \
+         edit names), what runs, what waits on him, routines, reminders. `scope: here`: this conversation's. \
+         Messages: this one's only (another's: `theseus history SESSION`). \
          `digest` (named): changes since `since`. tasks: words, since, ended; projects: all, id; routines: \
          routine, runs. Owner only, private place."
     }

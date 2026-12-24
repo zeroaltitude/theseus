@@ -18,12 +18,22 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
 - `src/hub.rs`: `--hub` (issue 144): a broker started per (language, workspace root) at a client's ask, under the
   folders its own file serves, within a memory budget, stopped when it idles; as transient units (`systemd-run --user`)
   or its own children (`launch = "direct"`, for tests). Its rust-analyzer must say build scripts and macros off.
-- `src/main.rs`: `[--hub] --config FILE [--check | --status]`, `--version`.
+- `src/setup/` (issue 161): `theseus lsp setup`, `--remove` and `update`, which `theseus lsp` execs this program for. `machine.rs`
+  looks (and runs nothing), `hub_file.rs` writes the hub's settings, `own_code.rs` has the always-on servers of this repository
+  (`deploy/lsp`, built in), `files.rs` keeps the list of what was written, `place.rs` its few places and what Theseus's settings say,
+  `units.rs` asks systemd, `proof.rs` asks one question, `mod.rs` is the order of it all.
+- `src/main.rs`: `[--hub] --config FILE [--check | --status]`, `setup`, `update`, `--version`.
 
 ## Invariants
 
 - **The version is this crate's own** (`Cargo.toml`), not the workspace's. **Raise it with any change to what the broker
-  does**: an operator copies the binary again only when it moved, and `docs/lsp-service.md` names the current one.
+  does**: `update` replaces the copy the services run only when it is higher, and `docs/lsp-service.md` names the current one.
+- **The setup writes and removes only what is its own**: at a place of `place.rs` or `own_code::places`, on its list, a plain file, byte
+  for byte as written (`files::Whose::Ours`). A unit is its own only if systemd reads it from such a file with no drop-in but the
+  setup's. Nothing is run before the yes. Theseus's settings are never written: `<state>/lsp/lsp.toml` is
+  (theseus-core's `lsp::own` reads it where the settings have no `[lsp]`).
+- **The hub never needs a restart**: it reads its file again when it changed (`read_again`), and becomes a new program in place when it holds
+  no server (`newer`: the listening socket is handed over by `exec`).
 - **The socket exists only while the server is up**: made (0600) after `initialize` is answered, removed at the end.
 - **One client at a time.** Every connection's first message is read by `door`; only an `initialize` for this root
   attaches; a status request is answered beside the client.
@@ -45,7 +55,8 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
 ## Tests
 
 `tests/broker.rs`: the broker in this process before theseus-lsp's fake, raw messages on a real socket. `tests/deploy.rs`:
-the example configs (the hub's in `deploy/lsp/hub/`) and the served-checkout script. `src/hub.rs`'s own tests: the folders
+the example configs and the served-checkout script. `tests/setup.rs`: the setup on a made-up home with a stand-in service manager that runs
+what it starts. `tests/takeover.rs`: a hub whose program is replaced. `src/hub.rs`'s own tests: the folders
 it serves and refuses, and its refusal of a rust-analyzer that would build. End to end, with the real binaries and a real daemon:
 `crates/theseusd/tests/lsp.rs`.
 

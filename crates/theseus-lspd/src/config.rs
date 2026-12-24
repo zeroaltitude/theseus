@@ -51,6 +51,43 @@ fn meminfo() -> PathBuf {
     "/proc/meminfo".into()
 }
 
+/// The figure `name` of what the machine says of its memory (`/proc/meminfo`), in MiB.
+pub fn memory_mib(meminfo: &Path, name: &str) -> Option<u64> {
+    let text = std::fs::read_to_string(meminfo).ok()?;
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
+    let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    Some(kib / 1024)
+}
+
+impl Rest {
+    /// What a file that says nothing of it gets (issue 161): half an hour, grown past 2.5 GB, and the machine short of memory:
+    /// less than half of what it has is available. It is not warmed again: what that takes only the file can say.
+    fn by_default() -> Self {
+        let meminfo = meminfo();
+        Self {
+            idle_secs: 1800,
+            over_mib: 2500,
+            keep_free_mib: memory_mib(&meminfo, "MemTotal").unwrap_or(0) / 2,
+            warm_mib: None,
+            meminfo,
+        }
+    }
+
+    /// From the file's `rest`: a table, `false` (never), or nothing, which is the default.
+    fn read(v: Option<toml::Value>) -> Result<Option<Self>> {
+        match v {
+            None => Ok(Some(Self::by_default())),
+            Some(toml::Value::Boolean(false)) => Ok(None),
+            Some(v @ toml::Value::Table(_)) => Ok(Some(v.try_into()?)),
+            Some(v) => {
+                bail!("rest = {v}: a table [rest], or false for a server that is held for good")
+            }
+        }
+    }
+}
+
 /// The file as written.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,9 +131,9 @@ struct File {
     initialize_from: Option<String>,
     #[serde(default)]
     settings: Option<toml::Value>,
-    /// When it gives its memory back; none: never.
+    /// When it gives its memory back ([`Rest::read`]).
     #[serde(default)]
-    rest: Option<Rest>,
+    rest: Option<toml::Value>,
 }
 
 fn start_timeout() -> u64 {
@@ -149,7 +186,8 @@ impl Config {
 
     /// [`Config::load`] of `text`.
     pub fn parse(name: &str, text: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
-        let f: File = toml::from_str(text)?;
+        let f: File = toml::from_str(text).map_err(|e| not_toml(text, &e))?;
+        let rest = Rest::read(f.rest)?;
         if name.is_empty() || name.contains('/') {
             bail!("the file's name gives the service its name, and {name:?} is none");
         }
@@ -172,7 +210,7 @@ impl Config {
         if f.check_token.as_deref() == Some("") {
             bail!("check_token is empty: leave it out for a server that runs no check");
         }
-        if f.start_timeout_secs == 0 || f.rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
+        if f.start_timeout_secs == 0 || rest.as_ref().is_some_and(|r| r.idle_secs == 0) {
             bail!("start_timeout_secs and [rest] idle_secs are over 0");
         }
         let root = PathBuf::from(expand(&f.root, var)?);
@@ -245,7 +283,7 @@ impl Config {
                 .collect::<Result<_>>()?,
             initialization_options,
             settings,
-            rest: f.rest,
+            rest,
         })
     }
 
@@ -284,13 +322,37 @@ fn as_json(v: Option<toml::Value>) -> Result<Value> {
     Ok(v.map_or(Ok(Value::Null), serde_json::to_value)?)
 }
 
-/// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value; a name with no value is an
-/// error, never an empty path.
+/// What is wrong with `text`, which is no such TOML: the line and the kind of fault, never what the file says there, which may
+/// be a key.
+pub fn not_toml(text: &str, e: &toml::de::Error) -> anyhow::Error {
+    let line = e.span().map_or(0, |s| {
+        text.as_bytes()[..s.start.min(text.len())]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+            + 1
+    });
+    let kind = e.message().split([',', '`']).next().unwrap_or("").trim();
+    let kind = match kind.starts_with("invalid type") || kind.starts_with("invalid value") {
+        true => "a value of another kind belongs there",
+        false if kind == "unknown field" => e.message(),
+        false => kind,
+    };
+    anyhow::anyhow!("line {line}: {kind}")
+}
+
+/// `s` as [`expand`] gives it back unchanged: a `$` in a path is a character of it.
+pub fn plain(s: &str) -> String {
+    s.replace('$', "$$")
+}
+
+/// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value, and `$$` as a `$`; a name with no value is
+/// an error, never an empty path.
 pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<String> {
     let value = |name: &str| {
         var(name)
             .filter(|v| !v.is_empty())
-            .with_context(|| format!("{s:?} names ${name}, which is not set"))
+            .with_context(|| format!("a value names ${name}, which is not set"))
     };
     let mut out = String::new();
     let mut rest = s;
@@ -301,11 +363,14 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
     while let Some(at) = rest.find('$') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
+        if let Some(more) = after.strip_prefix('$') {
+            out.push('$');
+            rest = more;
+            continue;
+        }
         let (name, used) = match after.strip_prefix('{') {
             Some(b) => {
-                let end = b
-                    .find('}')
-                    .with_context(|| format!("{s:?} has a ${{ with no }}"))?;
+                let end = b.find('}').context("a value has a ${ with no }")?;
                 (&b[..end], end + 2)
             }
             None => {
@@ -316,7 +381,7 @@ pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<St
             }
         };
         if name.is_empty() {
-            bail!("{s:?} has a $ with no name");
+            bail!("a value has a $ with no name: a $ of its own is written $$");
         }
         out.push_str(&value(name)?);
         rest = &after[used..];
@@ -377,6 +442,50 @@ mod tests {
         assert_ne!(c.settings_hash(), other.settings_hash());
     }
 
+    /// Every server rests but one whose file says it is held (issue 161).
+    #[test]
+    fn a_server_rests_unless_its_file_says_no() {
+        let d = tempfile::tempdir().unwrap();
+        let rest = |more: &str| parse(d.path(), more).unwrap().rest;
+        let by_default = rest("").unwrap();
+        assert_eq!((by_default.idle_secs, by_default.over_mib), (1800, 2500));
+        assert_eq!(by_default.warm_mib, None);
+        let total = memory_mib(&by_default.meminfo, "MemTotal").unwrap();
+        assert_eq!(by_default.keep_free_mib, total / 2);
+        assert_eq!(rest("rest = false"), None);
+        assert_eq!(rest("[rest]\nidle_secs = 5").unwrap().over_mib, 0);
+    }
+
+    #[test]
+    fn a_dollar_in_a_path_is_written_twice() {
+        for p in ["/p/code$2026", "/p/$", "/p/a$$b", "/p/${x}"] {
+            assert_eq!(expand(&plain(p), &vars).unwrap(), p);
+        }
+        assert_eq!(expand("$HOME/a$$b", &vars).unwrap(), "/home/someone/a$b");
+    }
+
+    /// What is wrong is said by its line, never by what the file has there.
+    #[test]
+    fn a_fault_is_said_without_what_the_file_says() {
+        #[derive(Debug, Deserialize)]
+        struct One {
+            on: bool,
+        }
+        assert!(toml::from_str::<One>("on = true").unwrap().on);
+        for text in [
+            "a = 1\non = \"sk-made-up\"",
+            "a = 1\nkey = sk-made-up",
+            "a = 1\nkey = \"sk-made-up",
+        ] {
+            let e = toml::from_str::<One>(text).unwrap_err();
+            let said = format!("{:#}", not_toml(text, &e));
+            assert!(
+                said.starts_with("line 2: ") && !said.contains("made-up"),
+                "{said}"
+            );
+        }
+    }
+
     #[test]
     fn a_wrong_file_is_refused_saying_what_is_wrong() {
         let d = tempfile::tempdir().unwrap();
@@ -388,6 +497,7 @@ mod tests {
             ("socket = \"here.sock\"", "must be absolute"),
             ("[rest]\nidle_secs = 0", "idle_secs are over 0"),
             ("[rest]\nidle_secs = 5\nwhen = 1", "unknown field"),
+            ("rest = true", "or false for a server"),
             ("socket = \"$NOWHERE/a.sock\"", "$NOWHERE, which is not set"),
             ("initialize_from = \"x\"", "has no \"x\""),
         ] {

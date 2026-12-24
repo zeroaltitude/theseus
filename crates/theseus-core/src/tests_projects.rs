@@ -54,6 +54,7 @@ fn spec(extra: Value) -> Value {
         "objective": "Chart every mooring in the outer harbour",
         "acceptance": ["every mooring has a depth"],
         "milestones": MS.iter().map(|(t, d)| json!({"title": t, "due": d})).collect::<Vec<_>>(),
+        "review": "mon 08:00",
     });
     for (k, v) in extra.as_object().unwrap() {
         p[k] = v.clone();
@@ -155,6 +156,11 @@ async fn a_project_is_made_with_its_milestones_a_review_and_their_reminders() {
     .await
     .unwrap();
     assert!(bare["project"]["review"].is_null(), "{bare}");
+    // Nor does one of which nothing is said (issue 157): it costs, so it is asked for.
+    let bare = rpc(&r.core, "project.create", json!({"title": "Quieter"}))
+        .await
+        .unwrap();
+    assert!(bare["project"]["review"].is_null(), "{bare}");
 }
 
 /// A moved date moves the reminder (it does not make a second), and closing
@@ -204,23 +210,93 @@ async fn a_moved_date_moves_its_reminder_and_a_close_cancels_it() {
     assert_eq!(list["projects"][0]["next_title"], "Chart the channel");
 }
 
+/// A notice says what is so when it is said: by the names there are now, and nothing of a date that has not come or of a
+/// milestone that is over. One he moved himself is said when he moved it to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_wake_says_what_is_so_now() {
+    use crate::project::remind::{due_id, overdue_id, says};
+    let r = rig();
+    let p = made(&r, json!({"review": "none"})).await;
+    let m = milestone(&r, &p, 1);
+    let due = r.task(&m).due_at_ms.unwrap();
+    let wake = |id: String| {
+        let all = r.core.kernel.pending_wakes().unwrap();
+        all.into_iter().find(|(_, w)| w.id == id).unwrap().1
+    };
+    let (first, late) = (wake(due_id(&m)), wake(overdue_id(&m)));
+    let act = |act: Value| rpc(&r.core, "project.act", json!({"act": act}));
+    act(json!({"do": "edit", "id": m, "patch": {"title": "Sound the bay"}}))
+        .await
+        .unwrap();
+    let said = |w, now| says(&r.core.store, w, now, 1_000).unwrap();
+    let now = "⚑ due today: Harbour survey, milestone 1: Sound the bay";
+    assert_eq!(said(&first, due).as_deref(), Some(now));
+    assert_eq!(said(&first, due + 3_600_000).as_deref(), Some(now));
+    assert_eq!(said(&first, due - 1).as_deref(), Some(now), "he moved it");
+    // While it has still to follow an act, its own time says nothing.
+    let owed = |ids: &[&str]| {
+        let all = ids.iter().map(|id| ((*id).to_string(), 9)).collect();
+        let all = crate::project::kept::owed_record(&all).unwrap();
+        r.core.store.append(&[all]).unwrap();
+    };
+    owed(&[&m]);
+    assert_eq!(said(&first, due - 1), None, "its date was moved ahead");
+    assert_eq!(said(&late, due + 999), None, "its grace is not over");
+    owed(&[]);
+    assert!(said(&late, due + 1_000).is_some_and(|n| n.contains("overdue")));
+    act(json!({"do": "done", "ids": [m]})).await.unwrap();
+    assert_eq!(said(&first, due), None);
+}
+
+/// A start puts right only what an act left undone: a reminder he cancelled himself stays cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_brings_back_no_reminder_he_cancelled() {
+    use crate::project::{kept, remind::due_id};
+    let r = rig();
+    let p = made(&r, json!({"review": "none"})).await;
+    let (id, m) = (milestone(&r, &p, 1), milestone(&r, &p, 2));
+    assert!(kept::owed(&r.core.store).unwrap().is_empty());
+    let home = r.core.home().unwrap().execution_id;
+    for m in [&id, &m] {
+        (r.core.kernel)
+            .cancel_wake(&home, &due_id(m), "the owner")
+            .unwrap();
+    }
+    r.core.plans_settled().await;
+    assert_eq!(reminders(&r.core).len(), 4);
+    // An act on one that a stop cut off: that one's is set again.
+    let owed = std::iter::once((m.clone(), r.task(&m).version)).collect();
+    let owed = kept::owed_record(&owed).unwrap();
+    r.core.store.append(&[owed]).unwrap();
+    r.core.plans_settled().await;
+    let left = reminders(&r.core);
+    let has = |m: &str| left.iter().any(|(w, _, _)| *w == due_id(m));
+    assert!(has(&m) && !has(&id), "{left:?}");
+    assert!(kept::owed(&r.core.store).unwrap().is_empty());
+}
+
+/// A review made before Theseus could change what a project is for is told what is so; other words of a brief stay.
+#[test]
+fn an_older_reviews_brief_says_what_is_so() {
+    use crate::project::review::{as_it_is, brief};
+    let now = brief("tsk_1", "Harbour");
+    let was = now.replace("are what the project is for:", "are the owner's:");
+    assert!(was != now && as_it_is(&was) == now);
+    assert_eq!(as_it_is("Count the buoys."), "Count the buoys.");
+}
+
 /// A closed project takes its milestones' reminders with it, open
 /// milestones included (reviewer D's planted revert, a project's state not
 /// read, passed every test until this one).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_closed_project_cancels_every_milestones_reminders() {
     let r = rig();
-    let s = session(&r.core);
     let p = made(&r, json!({"review": "none"})).await;
     let id = p["project"]["id"].as_str().unwrap().to_string();
     assert_eq!(reminders(&r.core).len(), 6);
-    let version = r.task(&id).version;
-    r.calls(&[(
-        "task_close",
-        json!({"id": id, "version": version, "outcome": "done",
-               "evidence": [{"identity": "report:harbour"}]}),
-    )]);
-    turn(&r.core, &s, "the harbour survey is done").await;
+    rpc(&r.core, "project.close", json!({"project": id}))
+        .await
+        .unwrap();
     assert!(r.task(&id).state.is_closed());
     let left = reminders(&r.core);
     assert!(left.is_empty(), "{left:?}");
@@ -414,38 +490,59 @@ async fn the_review_runs_and_lands_in_the_projects_log() {
     assert!(brief.contains("Decisions for you"), "{brief}");
 }
 
-/// Layer 1 still guards the owner's goal: an agent's edit of the acceptance of
-/// a project the owner made waits for the owner and changes nothing.
+/// Theseus changes the plan where he asks or it helps, the goal's own words too: it is done at once, nothing holds the
+/// turn, he is told of it all in one line until it has reached him, and one press takes it back, with whose words they
+/// were.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_edit_of_the_owners_acceptance_is_refused() {
+async fn a_models_change_of_the_plan_is_done_and_he_can_take_it_back() {
     let r = rig_with_posture();
     let s = session(&r.core);
     let p = made(&r, json!({"review": "none"})).await;
     let id = p["project"]["id"].as_str().unwrap().to_string();
-    // The agent's own plan edits apply at once: a milestone's date is its plan.
     let m1 = milestone(&r, &p, 1);
-    r.calls(&[(
-        "task_update",
-        json!({"id": m1, "version": 1, "patch": {"due": "4h"}}),
-    )]);
-    turn(&r.core, &s, "move the first milestone").await;
-    assert_eq!(r.task(&m1).version, 2);
-    r.calls(&[(
-        "task_update",
-        json!({"id": id, "version": 1,
-               "patch": {"acceptance": ["any mooring will do"]}}),
-    )]);
-    turn(&r.core, &s, "loosen the acceptance").await;
-    let rec = r.task(&id);
-    assert_eq!(
-        rec.acceptance,
-        ["every mooring has a depth"],
-        "unchanged until the owner answers"
-    );
+    let was = r.task(&m1).due_at_ms;
+    r.calls(&[
+        (
+            "task_update",
+            json!({"id": m1, "version": 1, "patch": {"due": "4h"}}),
+        ),
+        (
+            "task_update",
+            json!({"id": id, "version": 1, "patch": {"acceptance": ["any mooring will do"]}}),
+        ),
+    ]);
+    turn(&r.core, &s, "move the first milestone, loosen the goal").await;
+    assert_ne!(r.task(&m1).due_at_ms, was);
+    assert_eq!(r.task(&id).acceptance, ["any mooring will do"]);
+    assert!(r.core.confirm_list().unwrap().is_empty(), "nobody is asked");
+    let (_, text) = results(&r.core, &s, "task.update").pop().unwrap();
+    assert!(text.contains("is changed in what done means"), "{text}");
+    let hand = |r: &Rig| {
+        crate::project::kept::goal_hands(&r.core.store, &r.task(&id))
+            .unwrap()
+            .1
+    };
+    assert!(matches!(hand(&r), crate::content::Hand::Model(by) if by == s));
+    let news = |r: &Rig| r.core.project_changes(&Default::default()).unwrap().changes;
+    let told = news(&r);
+    assert_eq!(told.len(), 1, "one line for the turn: {told:?}");
+    assert_eq!((told[0].acts, told[0].lines.len()), (2, 2));
+    assert_eq!(told[0].session.as_deref(), Some(s.as_str()));
+    let back = rpc(
+        &r.core,
+        "project.act",
+        json!({"act": {"do": "undo", "id": told[0].undo()}}),
+    )
+    .await
+    .unwrap();
     assert!(
-        rec.proposal.is_some(),
-        "the change waits as a proposal: {rec:?}"
+        back["said"].as_str().unwrap().starts_with("Undone."),
+        "{back}"
     );
+    assert_eq!(r.task(&m1).due_at_ms, was);
+    assert_eq!(r.task(&id).acceptance, ["every mooring has a depth"]);
+    assert!(matches!(hand(&r), crate::content::Hand::Owner));
+    assert!(news(&r).is_empty());
 }
 
 fn rig_with_posture() -> Rig {
@@ -525,6 +622,7 @@ async fn the_models_project_waits_on_one_card_and_a_yes_makes_it_with_its_review
         "title": "Harbour survey", "kind": "project",
         "objective": "Chart every mooring in the outer harbour",
         "milestones": [{"title": "Survey the moorings", "due": "1h"}, {"title": "Chart the channel", "due": "2h"}],
+        "review": "mon 08:00",
     });
     r.calls(&[("task_create", input.clone())]);
     turn(&r.core, &s, "plan a harbour survey project").await;
@@ -696,7 +794,7 @@ async fn a_projects_items_are_added_listed_closed_and_shown() {
     let again = rpc(&r.core, "project.item.close", json!({"item": first}))
         .await
         .unwrap_err();
-    assert!(again.contains("closed already"), "{again}");
+    assert!(again.contains("is done already"), "{again}");
     let not_item = rpc(&r.core, "project.item.close", json!({"item": milestone}))
         .await
         .unwrap_err();

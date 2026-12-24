@@ -38,7 +38,7 @@ export function sightOf(id: string, arr: Arrangement): string[] {
   switch (id) {
     case 'work': return ['.wk-search input', ...(phone ? ['.wk-project'] : ['[data-col="main"] [data-id]']), ...(phone || arr === 'compact' ? [] : ['[data-col="item"] .wk-open-h'])]
     case 'work-finished': return ['[data-col="main"] .wk-card', ...(phone ? [] : ['.wk-search input'])]
-    case 'work-open': case 'work-beside': return ['[data-col="item"] .wk-doors a', ...(id === 'work-beside' && arr === 'extra' ? ['[data-col="beside"] .wk-doors a'] : []), ...(phone ? ['[data-col="item"] .sf-back'] : ['[data-col="main"] [data-id]'])]
+    case 'work-open': case 'work-beside': return ['[data-col="item"] :is(.wk-doors a, .pl-acts .pl-btn)', ...(id === 'work-beside' && arr === 'extra' ? ['[data-col="beside"] .wk-doors a'] : []), ...(phone ? ['[data-col="item"] .sf-back'] : ['[data-col="main"] [data-id]'])]
     case 'work-project': return ['.wk-title', '.wk-facts3']
     case 'session': case 'session-role': return ['[data-turn]', '.sf-composer textarea', '.sf-shead h1', ...(phone ? ['.sf-steps button'] : ['[data-col="about"] [role="tab"]']), ...(arr === 'wide' || arr === 'extra' || arr === 'tall' ? ['[data-col="side"] .wk-row'] : [])]
     case 'ops': return phone ? ['.sf-stats', '#ops-needs .simple-row'] : ['.sf-stats', '#ops-needs .simple-row', '[data-col="open"] textarea']

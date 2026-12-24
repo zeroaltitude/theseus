@@ -87,6 +87,11 @@ fn the_person_who_sends_the_code_is_bound_and_the_files_load() {
     );
     assert!(rest.contains("missing: anthropic_api_key"), "{rest}");
     assert!(rest.contains("Not installed."), "{rest}");
+    assert!(
+        rest.contains("Code questions are better with language servers")
+            && rest.contains("`theseus lsp setup`"),
+        "{rest}"
+    );
     let state = dir.path().join("state");
     let config = std::fs::read_to_string(state.join("theseus.toml")).unwrap();
     let bindings = std::fs::read_to_string(state.join("bindings.toml")).unwrap();

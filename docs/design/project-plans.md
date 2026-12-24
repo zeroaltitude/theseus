@@ -1,0 +1,63 @@
+# What the owner plans, and how it changes (issue 157, step 2)
+
+He manages his tasks and projects from the web, his direct messages and the terminal, and Theseus changes them too, where
+he asks or it helps. There is one way for all of it.
+
+## Three kinds of task record
+
+- **Planned**: a project, a milestone, or a task with no run of its own whose way up reaches a project or the Inbox and
+  meets no run (`project/planned.rs`).
+- **Loose**: a task a conversation noted for itself, in no project. It is that conversation's own list until somebody
+  edits, moves or reopens it, or puts something under it: then it is *taken up*, with an entry in its history, and keeps
+  its place in the conversation's checklist, so that a step's number never comes to mean another step.
+- **Runs**, their own steps, and the self loop's list: never planned.
+
+The **Inbox** is no record. A task in it has the parent `tsk_inbox`, which nothing else has, so a reader that does not
+know it takes the task to be in no project, which it is.
+
+## The one rule
+
+`project/acts.rs`, `write(act, hand)`: **the act is done, whoever may do it at all; and what was not done by the owner's
+own hand, he is told, and can take back.**
+
+- An act (`theseus_protocol::plan::PlanAct`) is New, Add, Edit, Done, Drop (he reads "Won't do": `plan::DROP`),
+  Reopen, Move, Close or Undo. It is worked out on a copy of the records, and the *result* is judged: nothing ended over an open part, no circle over "part of" and
+  "waits for", eight deep at most, no run at work under what ends. No act has rules of its own about these.
+- The frame holds the changed records, what gives them back, and, for another's hand, his line. There is no way to write
+  the first and not the last.
+- **Undo** is one record a turn (`plan.undo:und_<turn>`): for each task what it was before the turn's first change and what
+  it is after its last. A press gives back exactly what these acts changed, task by task: one that somebody changed since
+  stays as it is and is named, and where he changed a task between two acts of a turn, it goes back to what he made of it.
+  What it would end over something still open stays and is named. A task whose old place has ended goes to the Inbox. A taken-up task stays in the Inbox.
+- **Told** (`plan.changes`): what each task has become since the turn began, in one line; what a turn did and took back
+  itself is not in it. In a turn his own message began in his direct messages, one message says it, with Undo, and a later
+  act writes the same message again; it counts as told when that message's own receipt says it was sent, and not before.
+  In a web conversation the line stands over the box he writes in. Everything else is in *Changed since you looked*, on
+  Work, in `theseus project` and in `/project inbox`, until he has seen it as it is.
+- **Asked first**: a turn he did not begin closes no project and drops no more than three tasks. What costs keeps the
+  approval it had: a project's weekly review, which is made only where it is asked for, in one frame with the project.
+
+## The doors
+
+`project.act` is the surfaces' call, and `project.create`, `.item.add`, `.item.close` and `.close` are the same act
+written out (`rpc/plan.rs`). A model's tools (`task.update`, `.split`, `.close`, `.create` without a brief, `plan_step`,
+the chat's item tools) ask one thing first, whether what they change or where they put something is planned
+(`project/asked.rs`); if so it is an act, and their old code does not run. One lock, `plan`, is held over the question and
+the frame. `Done::row` refuses to write a planned record any other way, and `tests_plan_doors` keeps the list of the files
+that write a task's record at all, each with why it is no other door.
+
+Private words stay private: in a turn whose words go where others read, planned tasks are taken out of the list before any
+name is looked up. The commands and the message are his direct messages' alone.
+
+## What is stored
+
+No record changed its shape. New META keys: `plan.undo:<id>`; `plan.changes`, the lines (all he has still to be told, all of
+the last three weeks, and 300 at the least); `plan.owed`: the projects and milestones whose reminders have still to follow
+an act, so that a start finishes what a stop cut off and touches no other reminder; and `plan.marks:<task>`: how many acts have changed the task, so that an undo
+knows whether the plan is as it left it also where somebody changed it and changed it back, and whose words its goal and
+what done means are, apart.
+
+## Not here
+
+Order by hand, pausing, starting a task's run from the plan, reminders for a plain task's date, and a posture on a task
+(issue 167): the free place at the right of its line is for that.

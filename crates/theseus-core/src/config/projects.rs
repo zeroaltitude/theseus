@@ -1,7 +1,7 @@
 //! `[projects]` (theseus-n5ui2): long-term work on the task graph. Every key
 //! has a default, so an owner's config names none unless it differs.
 //!
-//! - `review_schedule`: when a project's weekly review runs when its creator
+//! - `review_schedule`: when a project's weekly review runs, where one is asked for (`weekly`) and its creator
 //!   names none, in a routine's schedule words (`mon 08:00`: Monday morning).
 //! - `review_run_usd` / `review_month_usd`: a review run's budget, and the
 //!   review routine's month.

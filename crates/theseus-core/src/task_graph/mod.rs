@@ -75,8 +75,8 @@ pub const PLAN_NOTE: &str = "For work of more than two steps, list them first as
 
 /// The META key family that says which session's model last retitled a task (`task.update { title }`).
 /// A title is not layer 1, so a model retitles any task without the owner's yes, and the record's
-/// `origin` does not move: `by_model` says who wrote its objective, not its title. The owner has no
-/// verb that retitles. Written in the frame of the edit; absent for a title nobody has changed.
+/// `origin` does not move: `by_model` says who wrote its objective, not its title. It says `owner` for the owner's own
+/// edit (issue 157), and is empty where an undo gave back a title nobody had changed. Written in the frame of the edit.
 pub const TITLE_BY: &str = "task.title_by:";
 
 pub fn title_by_key(task: &str) -> String {
@@ -106,11 +106,14 @@ pub fn title_hands(store: &Store, recs: &[&TaskRecord]) -> Result<Vec<crate::con
     let mut out: Vec<Option<Hand>> = Vec::with_capacity(recs.len());
     let mut unmarked = std::collections::BTreeSet::new();
     for rec in recs {
-        let mark = store.get_meta::<String>(&title_by_key(&rec.id))?;
+        let mark = (store.get_meta::<String>(&title_by_key(&rec.id))?).filter(|m| !m.is_empty());
         if mark.is_none() && rec.version > 1 {
             unmarked.insert(rec.id.as_str());
         }
-        out.push(mark.map(Hand::Model));
+        out.push(mark.map(|m| match m.as_str() {
+            crate::project::kept::HIS => Hand::Owner,
+            _ => Hand::Model(m),
+        }));
     }
     let walk = match unmarked.is_empty() {
         true => retitle::Walk::default(),
@@ -370,6 +373,10 @@ pub fn filed(tasks: Vec<TaskRecord>, project: Option<&str>) -> Vec<TaskRecord> {
             if crate::project::is_project(at) {
                 return Some(at.id.as_str()) != project;
             }
+            // The Inbox is no conversation's.
+            if at.parent.as_deref() == Some(theseus_protocol::plan::INBOX) {
+                return true;
+            }
             match at.parent.as_deref().and_then(|p| by_id.get(p)) {
                 Some(p) => at = p,
                 None => return false,
@@ -391,6 +398,9 @@ pub fn home(tasks: &[TaskRecord], t: &TaskRecord) -> String {
     let mut at = t;
     for _ in 0..32 {
         let root = root_of(tasks, at);
+        if nowhere(root) {
+            return String::new();
+        }
         let s = &root.origin.session;
         match tasks.iter().find(|r| r.session.as_deref() == Some(s)) {
             Some(own) if own.id != root.id => at = own,
@@ -398,6 +408,13 @@ pub fn home(tasks: &[TaskRecord], t: &TaskRecord) -> String {
         }
     }
     at.origin.session.clone()
+}
+
+/// Whether what hangs under `root` shows on no place's board: the owner's Inbox, and a project a model began, wherever
+/// that was, since he has worded what is in them since. A project of his own began in Home.
+pub fn nowhere(root: &TaskRecord) -> bool {
+    root.parent.as_deref() == Some(theseus_protocol::plan::INBOX)
+        || (!root.kind.is_item() && root.origin.by_model)
 }
 
 /// A task's root: the topmost task above it that `tasks` holds.
@@ -442,8 +459,14 @@ pub fn depth(tasks: &[&TaskRecord], t: &TaskRecord) -> usize {
 pub const OWNERS_MARK: &str = "the operator's objective";
 
 /// One task on one line: id, title, state, owner, the owner's mark, deps, a
-/// line of acceptance, and version.
+/// line of acceptance, and version. For a run's record, or one an agent wrote.
 pub fn line(t: &TaskRecord) -> String {
+    line_in(&[], t)
+}
+
+/// `line`, of any task among `tasks`: what is planned has no such mark, for a change to it is made and told,
+/// and nothing of it waits (`project/acts.rs`).
+pub fn line_in(tasks: &[TaskRecord], t: &TaskRecord) -> String {
     let mut out = format!(
         "{} \"{}\" [{}] owner {}",
         t.id,
@@ -451,7 +474,7 @@ pub fn line(t: &TaskRecord) -> String {
         t.state.as_str(),
         t.owner
     );
-    if t.is_owners() {
+    if t.is_owners() && !crate::project::planned::planned(tasks, t) {
         out.push_str(&format!(", {OWNERS_MARK}"));
     }
     if !t.deps.is_empty() {

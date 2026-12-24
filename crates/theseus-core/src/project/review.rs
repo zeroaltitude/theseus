@@ -1,5 +1,5 @@
-//! The weekly review (theseus-n5ui2; the owner's decision D-H12: Monday 08:00
-//! unless the project says otherwise): a routine made with the project, whose
+//! The weekly review (theseus-n5ui2): a routine made with the project where he asks for one (issue 157: off unless he
+//! does; it spends), whose
 //! runs are fresh tasks. Its run log (`routine.runs`) is the project's
 //! history, and the project's `review` field names its routine.
 
@@ -7,6 +7,15 @@ use theseus_protocol::routines::RoutineSpec;
 
 use crate::config::ProjectsConfig;
 use crate::routine::{self, Book, NewRoutine};
+
+/// Whether a weekly review is asked for: by its schedule, said. Nothing said is no review, and so is `none`.
+pub fn asked(schedule: &str) -> bool {
+    !matches!(schedule.trim(), "" | "none")
+}
+
+/// What another agent that asks for one is told; Theseus asks him on a card (`ASKS_REVIEW`).
+pub const HIS_ALONE: &str =
+    "a weekly review spends money on a schedule, so only the owner adds one";
 
 /// The routine's title.
 pub fn title(project_title: &str) -> String {
@@ -20,8 +29,7 @@ pub fn brief(project: &str, project_title: &str) -> String {
     format!(
         "You are the weekly review of the project {project} (\"{project_title}\"). Do these in \
          order, then report.\n\
-         1. Read the project: run `theseus project show {project}`. Its goal and acceptance are \
-         the owner's: never change them. Its milestones and their dates are the plan.\n\
+         1. Read the project: run `theseus project show {project}`. {IS} Its milestones and their dates are the plan.\n\
          2. Read the week: what closed (`theseus tasks`, the project's steps and milestones that \
          changed state since the last run), the reports that came in, and your last run's report.\n\
          3. Say what slipped: each overdue or moved milestone, what it cost (the dollars a step \
@@ -38,16 +46,33 @@ pub fn brief(project: &str, project_title: &str) -> String {
     )
 }
 
+/// What a stored brief said before what Theseus changes of a project was his to change: whose the goal is, which may not be
+/// so any more.
+const OPENS: &str = "You are the weekly review of the project ";
+const WAS: &str = "Its goal and acceptance are the owner's: never change them.";
+const IS: &str = "Its goal and acceptance are what the project is for: never change them.";
+
+/// A stored brief as a run of it reads it.
+pub fn as_it_is(brief: &str) -> String {
+    match brief.starts_with(OPENS) {
+        true => brief.replace(WAS, IS),
+        false => brief.to_string(),
+    }
+}
+
 /// The request for `project`'s review: its routine's words.
 pub fn request(
     cfg: &ProjectsConfig,
     (project, project_title): (&str, &str),
-    schedule: Option<&str>,
+    schedule: &str,
     usd: Option<f64>,
 ) -> NewRoutine {
     NewRoutine {
         title: title(project_title),
-        schedule: schedule.unwrap_or(&cfg.review_schedule).to_string(),
+        schedule: match schedule.trim() {
+            "weekly" | "yes" => cfg.review_schedule.clone(),
+            s => s.to_string(),
+        },
         brief: brief(project, project_title),
         budget_usd: Some(usd.unwrap_or(cfg.review_run_usd)),
         month_usd: Some(cfg.review_month_usd.max(usd.unwrap_or(0.0))),
@@ -61,16 +86,41 @@ pub fn request(
     }
 }
 
-/// Make the review routine (the same functions the routine verbs call).
-pub fn make(
-    kernel: &theseus_kernel::Kernel,
-    store: &crate::store::Store,
-    book: &Book,
+/// Make the review routine and the project it serves, `frame`, in one: the project's own record is written with the
+/// review's name in it.
+pub fn with_project(
+    (kernel, store, book): (&theseus_kernel::Kernel, &crate::store::Store, &Book),
     new: &NewRoutine,
-    (by, created_in): (&str, Option<&str>),
+    by: &str,
+    project: &theseus_protocol::tasks::TaskRecord,
+    frame: Vec<theseus_store::NewRecord>,
 ) -> Result<RoutineSpec, String> {
-    let prepared = routine::prepare(kernel, &book.cfg, new, by, created_in)?;
-    routine::create(kernel, store, book, prepared, by).map_err(|e| format!("{e:#}"))
+    let prepared = routine::prepare(kernel, &book.cfg, new, by, None)?;
+    routine::create_with(kernel, store, book, prepared, by, |s| {
+        let mut named = project.clone();
+        named.review = Some(s.session_id.clone());
+        let mut out = vec![crate::task_graph::record(&named)?];
+        out.extend(frame.into_iter().filter(|r| {
+            r.kind != theseus_store::kinds::TASK || r.key.as_deref() != Some(&project.id)
+        }));
+        Ok(out)
+    })
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// Whether `routine` is a project's weekly review.
+pub fn of_a_project(store: &crate::store::Store, routine: &str) -> anyhow::Result<bool> {
+    Ok(crate::task_graph::all(store)?
+        .iter()
+        .any(|t| t.review.as_deref() == Some(routine)))
+}
+
+/// Whether `routine` is the weekly review of a project that has ended: then it runs no more, though a close that was cut
+/// off has not deleted it yet.
+pub fn over(store: &crate::store::Store, routine: &str) -> anyhow::Result<bool> {
+    Ok(crate::task_graph::all(store)?
+        .iter()
+        .any(|t| t.review.as_deref() == Some(routine) && t.state.is_closed()))
 }
 
 #[test]

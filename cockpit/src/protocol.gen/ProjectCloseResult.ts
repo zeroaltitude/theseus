@@ -5,11 +5,19 @@ import type { ProjectInfo } from "./ProjectInfo";
 /**
  * What a close did: the project as it now reads, and what ended and what stopped with it.
  */
-export type ProjectCloseResult = { project: ProjectInfo, how: ProjectEnd, items_ended: number, milestones_ended: number, 
+export type ProjectCloseResult = { project: ProjectInfo, how: ProjectEnd, items_ended: number, 
+/**
+ * Open tasks that went to the Inbox.
+ */
+items_moved?: number, milestones_ended: number, 
 /**
  * The weekly review's routine that was ended (`ses_…`), when the project had a live one.
  */
 review_stopped?: string, 
+/**
+ * It had one, and it could not be ended with it.
+ */
+review_left?: boolean, 
 /**
  * Milestone reminders that were cancelled.
  */

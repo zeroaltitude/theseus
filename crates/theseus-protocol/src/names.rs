@@ -139,6 +139,8 @@ pub mod method {
         PROJECT_ITEM_ADD = "project.item.add", PROJECT_ITEM_CLOSE = "project.item.close", PROJECT_ITEM_LIST = "project.item.list",
         /// The end of a project (issue 37): its open items, its review and its reminders end with it.
         PROJECT_CLOSE = "project.close",
+        /// What he plans, changed (issue 157, `plan.rs`): one act, done when it is his in person, else kept as proposed; and what waits for his Keep or No.
+        PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes",
         /// The owner's own instruction file (`own_file.rs`): what is accepted and what is on disk, with the change (a
         /// read), and the accept of what is on disk, by the digest the owner was shown. The accept is the owner's, at
         /// their own terminal alone.

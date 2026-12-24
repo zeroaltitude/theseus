@@ -235,6 +235,9 @@ pub struct Config {
     /// `[lsp]`: the language servers its tools ask (L2; issue 143), off by default, in `config/lsp.rs`.
     #[serde(default, skip_serializing_if = "LspConfig::is_default")]
     pub lsp: LspConfig,
+    /// Neither the settings nor `theseus lsp setup` said anything of `[lsp]` (issue 161): set by the daemon, never by a file.
+    #[serde(skip)]
+    pub lsp_unsaid: bool,
     /// `[sessions]`: the state windows and the re-title (theseus-emqx).
     #[serde(default, skip_serializing_if = "SessionsConfig::is_default")]
     pub sessions: SessionsConfig,

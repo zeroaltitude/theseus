@@ -1171,7 +1171,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   characters, and the chain of short ids and titles; about 560 characters at depth 10 with short titles), and a proposed brief
   equal after trimming to an ancestor task's brief is refused as a cycle (`cycle_refusal`, exact comparison, no model). The owner's
   `task.start` still refuses a task as `home`. A task at any depth may propose a routine, and a project's weekly review: the
-  owner's yes on its card makes it (`routine_tool.rs`, `project/create.rs`; `tests_routine_task.rs`). Tests:
+  owner's yes on its card makes it (`routine_tool.rs`, `project/asked.rs`; `tests_routine_task.rs`). Tests:
   `tests_task_lineage.rs`, the kernel's `tests_tasks.rs`. A carve is a quarter of what is left by default, so a deep tree's
   tasks need a `budget_usd`: the fourth level of a $100 session holds under $2.
 - **Surfaces of the record**: `push.rs` (the board), `outbox.rs`, `narrative.rs`, `ledger.rs`, `trace.rs`, and
@@ -2745,24 +2745,26 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   slice: the goal, the open milestones with dates, the next steps, within `MAX_TOKENS` (300) of the task view's 1,500,
   built from the records in memory every loop and attached after the commitments' block, so the request ends with it and
   no compaction can take it; a conversation with no project adds nothing and reads nothing), `remind.rs` (each open dated
-  milestone holds two notice wakes in Home, or in the conversation whose call set them: `⚑ due today: <project>, milestone
+  milestone holds two notice wakes in Home: `⚑ due today: <project>, milestone
   N: <title>` at the date and `⚑ overdue: …` a grace later, `[projects] overdue_after_minutes`; their ids are made from the
   milestone's, so `sync_milestone` finds them again, moves them with the date, and cancels them when the milestone or its
   project closes; a date already past sets none), `create.rs` (the project and its milestones as records in one frame,
-  deterministic ids from the call's), `review.rs` (the weekly review, a routine made with the project, `[projects]
-  review_schedule` `mon 08:00` by default; its brief names the project by id and asks for a report with next week's steps
+  deterministic ids from the call's), `review.rs` (the weekly review, a routine made in one frame with the project, only where
+  it is asked for; its brief names the project by id and asks for a report with next week's steps
   as plan items and `Decisions for you`, because `owner_ask` is not on main yet), `info.rs` (a list row). The owner's verbs
   are `rpc/projects.rs` (`project.create|list|show`) and `rpc/project_attach.rs` (`project.attach`, his in person, naming what it
   replaces; `project.attachments`, the read);
   the model's are `task_create { kind: project|milestone, due, milestones, review }` (a project with a review waits on one
   card, as `routine.create` does: `task_create`'s plan names the authority, `authority_for` keeps it) and `project.attach`
   (`project_tool.rs`; a proposal: it writes nothing). `task_update`'s patch takes
-  `due`. The goal is the owner's layer when the owner sets it (a project made by `project.create` has `by_model` false, so
-  an agent's edit of its objective or acceptance waits for a yes); a milestone's date is the agent's plan. Reminders are
-  synced after the call's frame (`remind::after`, in `harness_done`) and after the owner's verb; a plain item costs a kind
+  `due`, `parent` and `reopen`. **All of what is planned changes by one rule** (issue 157; `project/acts.rs`,
+  `docs/design/project-plans.md`): the act is done, whoever may do it, and what was not done by the owner's own hand he is told,
+  with one undo for the turn (`plan.changes`, `plan.undo:<id>`, `plan.marks:<task>`); a tool comes by `project/asked.rs`, his surfaces by
+  `rpc/plan.rs` (`project.act`), and `Done::row` refuses a planned record any other way (`tests_plan_doors.rs` lists the files
+  that write a task's record). Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
   test. `context.compiled.project` names the slice (`theseus why` prints it). Tests: `project/tests.rs` (pure, and the
   slice's bench), `tests_projects.rs` (the owner's create, a moved date and a close, a date firing, an overdue notice with no
-  sound, the review's run in its log, the layer-1 guard, the model's card, and three compactions), `tests_layouts.rs`.
+  sound, the review's run in its log, a model's change and its undo, the model's card, and three compactions), `tests_layouts.rs`.
 - **Deferred tasks** (theseus-rcgph): `task.create { start_at | start_after }` opens a task asleep (`task_start.rs`):
   `Kernel::open_task_at` writes it `Waiting{DueAt}` in the open's one frame with its carve held (the parent's
   remaining shows it), the due scan queues it, and its first turn's catch-up writes the node `Deferred task, set <when>

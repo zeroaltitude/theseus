@@ -41,6 +41,23 @@ struct SessionTotals {
 }
 
 impl Core {
+    /// Health's word where nobody has said anything of language servers (issue 161): looked for at the first health, kept.
+    fn lsp_offer(&self) -> Option<String> {
+        let of = || crate::lsp::own::offer(self.cfg.tools.projects_dir.as_deref());
+        let said = self.cfg.lsp_unsaid && self.cfg.tools.enabled;
+        said.then(|| self.tools.lsp_offer.get_or_init(of).clone())
+            .flatten()
+    }
+
+    /// Each binding with its outbox.
+    fn bindings_health(&self) -> Vec<theseus_protocol::BindingStatus> {
+        let mut all = self.bindings.all();
+        for b in &mut all {
+            b.outbox = Some(self.outbox.status(&b.kind));
+        }
+        all
+    }
+
     pub fn health(&self) -> HealthResult {
         let (profile, _) = self.live_profile();
         let prof = self.cfg.all_profiles().get(&profile).cloned();
@@ -89,15 +106,7 @@ impl Core {
             harness_only: Some(crate::broker::harness_only(&self.cfg, &self.tools.broker)),
             cost_usd_total: totals.cost_usd,
             catalog_version: self.catalog.version.clone(),
-            bindings: self
-                .bindings
-                .all()
-                .into_iter()
-                .map(|mut b| {
-                    b.outbox = Some(self.outbox.status(&b.kind));
-                    b
-                })
-                .collect(),
+            bindings: self.bindings_health(),
             narrative: self.narrator.on(),
             context: self.context_status(),
             tightenings: self.tools.tightened.all(),
@@ -132,6 +141,7 @@ impl Core {
             terminals_left: self.tools.terms.left_info(),
             mcp_server: self.mcp_server.health(self.cfg.mcp_server.enabled),
             lsp: self.tools.lsp.as_ref().map(|b| b.health()),
+            lsp_offer: self.lsp_offer(),
             memory: self.runner.memory.on().then(|| self.memory_health()),
             day_spend: Some(super::budgets::day_ceiling(&self.kernel))
                 .filter(|d| d.past || d.reached),

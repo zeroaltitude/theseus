@@ -71,7 +71,7 @@ impl Shelf {
             Shelf::Done => "Done",
             Shelf::Failed => "Failed",
             Shelf::Dismissed => "Dismissed",
-            Shelf::Dropped => "Won't do",
+            Shelf::Dropped => crate::plan::DROP.name,
             Shelf::Agents => "Agents",
             Shelf::Quiet => "Quiet",
         }

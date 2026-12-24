@@ -389,12 +389,12 @@ impl Tool for TaskCreate {
                 "title": {"type": "string", "description": "Its title in the task graph (default: the brief's first line)."},
                 "objective": {"type": "string", "description": "What the task is for, when no `objective` piece says it."},
                 "acceptance": {"type": "array", "items": {"type": "string"}, "description": "How to know it is done, one line each, beside any `acceptance` pieces."},
-                "parent": {"type": "string", "description": "The task it goes under (tsk_…)."},
+                "parent": {"type": "string", "description": "What it goes under (tsk_…), or `inbox`."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
                 "start_after": {"type": "string", "description": "Start this long from now: 2h, 1d (1 second to 365 days)."},
-                "kind": {"type": "string", "enum": ["item", "project", "milestone"], "description": "Without `brief`: `project` (`objective`, `milestones`, a weekly `review` or `none`, which waits for the owner's yes) or `milestone` (`parent` a project, `due`; the owner is reminded)."},
+                "kind": {"type": "string", "enum": ["item", "project", "milestone"], "description": "Without `brief`: `project` (`objective`, `milestones`, a weekly `review` if asked, which waits for the owner's yes) or `milestone` (`parent` a project, `due`; the owner is reminded)."},
                 "due": {"type": "string", "description": "A date: `2026-11-03`, `fri 09:00`, `in 3d`."},
                 "milestones": {"type": "array", "maxItems": 32, "items": {"type": "object", "properties": {"title": {"type": "string"}, "due": {"type": "string"}}, "required": ["title"]}},
                 "review": {"type": "string"},
@@ -427,13 +427,12 @@ impl Tool for TaskCreate {
         let i = input_of(input)?;
         let Some(brief) = &i.brief else {
             let title = i.title.as_deref().unwrap_or_default().trim().to_string();
-            if parse_kind(&i)? == theseus_protocol::tasks::TaskKind::Project
-                && i.review.as_deref().map(str::trim) != Some("none")
+            parse_kind(&i)?;
+            if let Some(review) = (i.review.as_deref()).filter(|r| crate::project::review::asked(r))
             {
-                // A review is a routine, which spends money on a schedule:
-                // the call waits for the owner's yes (`ASKS_REVIEW`).
+                // A review is a routine, which spends money on a schedule: the call waits for the owner's yes.
                 return Ok(Plan {
-                    summary: crate::project::card(&title, i.milestones.len(), i.review.as_deref()),
+                    summary: crate::project::card(&title, i.milestones.len(), review),
                     authority: Some(crate::project::ASKS_REVIEW.into()),
                     ..Default::default()
                 });
@@ -711,6 +710,8 @@ pub fn create<'a>(
     let text = brief_text_in(&task_session, tc.session_id, brief, Some(&lineage));
     // Its record (39a), written with its session: its objective and
     // acceptance are the arrangement's pieces when they say them.
+    // What it goes under is read, and the run opened, under the lock a plan is ended under (issue 157).
+    let plan_lock = tc.store.lock_task(crate::project::acts::LOCK);
     let graph = graph_record(tc, &i, &own, &pieces, &title, &task_session)?;
     let pursuit = yes.map(|yes| crate::pursuit::Pursuit {
         session: task_session.clone(),
@@ -896,6 +897,7 @@ pub fn create<'a>(
             });
         }
     };
+    drop(plan_lock);
     let task = &opened.task;
     let s = short(&task.session_id);
     let limit = task.budget.limit_micros;
@@ -1099,9 +1101,13 @@ fn graph_record(
     task_session: &str,
 ) -> Result<crate::task_graph::TaskRecord, String> {
     use crate::task_graph as g;
-    let all = g::all(tc.store).map_err(|e| format!("Not started: {e:#}"))?;
+    let all = g::tools::nameable(tc)?;
     let parent = match i.parent.as_deref() {
-        Some(p) => Some(g::resolve(&all, p)?.id.clone()),
+        Some(p) => Some(
+            crate::project::planned::takes_a_run(g::resolve(&all, p)?)?
+                .id
+                .clone(),
+        ),
         None => None,
     };
     for d in &i.deps {

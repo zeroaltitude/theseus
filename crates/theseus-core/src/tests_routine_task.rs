@@ -145,7 +145,7 @@ async fn a_task_s_project_review_is_made_by_the_owners_yes() {
                     &[(
                         "t_project",
                         "task_create",
-                        json!({"kind": "project", "title": "Harbour survey"}),
+                        json!({"kind": "project", "title": "Harbour survey", "review": "mon 08:00"}),
                     )],
                 );
             }

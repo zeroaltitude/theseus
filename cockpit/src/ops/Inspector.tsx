@@ -17,7 +17,7 @@ import { cn, usd } from '@/lib/format'
 import { rowGroups, type OpsRow } from './board'
 import { reviewOf } from './review'
 import { Told } from './TaskGroup'
-import { canCloseProject, cardFacts, lifeWords, reportFacts, type CardFacts } from './facts'
+import { cardFacts, lifeWords, reportFacts, type CardFacts } from './facts'
 import { reportTextOf } from '@/lib/taskboard'
 import type { QueueItem } from './queue'
 import { Answers } from './Queue'
@@ -33,12 +33,12 @@ import { bodyOf, carriedWords, dismissOf, jobFacts, jobStoppable, NONE_KEYS, NON
 import type { Bucket } from './address'
 import { StickyChip } from './ModelMenu'
 import { BudgetSheet, RehomeSheet, RescheduleSheet } from './TaskSheets'
-import { CloseProjectSheet } from './CloseProjectSheet'
 import { targetOf, verbEntries } from './palette'
 import { isRunning } from './state'
 import { useRunEntry } from './useRunEntry'
 import { Horizon } from '../simple/ops/Horizon'
 import { ProjectTasks } from '../simple/ops/ProjectTasks'
+import { TaskActs } from '../plan/Acts'
 
 /** What the inspector needs of the page beyond the selection. */
 export interface InspectorCx {
@@ -222,7 +222,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
 }
 
 /** A step or a plan (a task record): its noun and state, where it hangs, what is in it, its words and history, and the
- *  task that carries it. No verb is a record's own (the model's); the owner's act through the attached task. */
+ *  task that carries it. What the owner does to it is what he does to it on Work, with the same buttons (issue 157). */
 function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonly ConfirmRequest[]; past: number | null; now: number; cx: InspectorCx }) {
   const v = stepView(r, cx.rows, past ?? now)
   const rec = recordFacts(r.record ?? cx.records.find((t) => t.id === r.recordId), now)
@@ -230,7 +230,8 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
   const select = cx.onParent // the page's `pick`: a plan's child, a breadcrumb or a dependency
   // A project is a long-horizon task: its plan, next steps and what it waits on, with the change the daemon offers (issue 17).
   const proj = r.record?.kind === 'project' ? r.record : cx.records.find((t) => t.id === r.recordId && t.kind === 'project')
-  const [closing, setClosing] = useState(false)
+  const mine = r.record ?? cx.records.find((t) => t.id === r.recordId)
+  const projects = cx.records.filter((t) => t.kind === 'project')
   const life = lifeWords(r, now)
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-step">
@@ -241,6 +242,7 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
       <div className="text-[14px] font-semibold text-ink">{r.title}</div>
       {life && <div className="num text-[11px] text-ink-faint" data-testid="inspector-life">{life}</div>}
       {v.crumbs.length > 0 && <nav aria-label="where it hangs" className="flex flex-wrap items-center gap-1 text-[11.5px] text-ink-faint">{v.crumbs.map((c, i) => <Fragment key={`${c.id ?? c.title}${i}`}>{i > 0 && <span>›</span>}{c.id ? <button type="button" onClick={() => select(c.id!)} className="text-live hover:underline">{c.title}</button> : <span>{c.title}</span>}</Fragment>)}</nav>}
+      {mine && past === null && <TaskActs r={mine} projects={projects} records={cx.records} />}
       {v.progress && (
         <Section title={`${v.progress.n} of ${v.progress.m} closed`}>
           <ul className="flex flex-col gap-0.5 text-[12px]">{v.children.map((c) => <li key={c.id}><button type="button" onClick={() => select(c.id)} className={cn('flex w-full items-baseline gap-2 text-left hover:underline', c.closed ? 'text-ink-faint' : 'text-ink')}><span aria-hidden>{c.glyph}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><span className="num text-[10.5px] text-ink-faint">{c.stateWord}</span></button></li>)}</ul>
@@ -248,8 +250,6 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
       )}
       {proj && <Horizon project={proj.id} now={now} onPick={select} />}
       {proj && <ProjectTasks project={proj.id} now={now} onPick={select} />}
-      {proj && canCloseProject(proj) && <div className="flex gap-1.5"><ActBtn verb="project_close" on={on} tone="idle" onClick={() => setClosing(true)} title="end the project and stop its review and reminders (asks)">Close project…</ActBtn></div>}
-      {closing && proj && <CloseProjectSheet project={proj.id} title={r.title} onClose={() => setClosing(false)} />}
       {rec && <Section title="Record"><RecordBlock f={rec} /></Section>}
       {r.record?.deps.length ? <Section title="Waits on"><ul className="flex flex-wrap gap-1.5 text-[11.5px]">{r.record.deps.map((d) => <li key={d}><button type="button" onClick={() => select(d)} className="num text-live hover:underline">{d}</button></li>)}</ul></Section> : null}
       {v.history.length > 0 && <Section title="History" hint={v.ledger && <Link className="text-live" to={v.ledger}>its ledger rows</Link>}><Facts lines={v.history} /></Section>}

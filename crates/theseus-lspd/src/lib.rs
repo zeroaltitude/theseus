@@ -19,9 +19,13 @@
 pub mod config;
 pub mod hub;
 pub mod packages;
+pub mod setup;
 pub mod state;
 pub mod view;
 pub mod watch;
+
+/// The broker's own version, which moves only when the broker changes.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -496,17 +500,6 @@ async fn loaded(
     Ok(())
 }
 
-/// What the machine has available, in MiB, as `/proc/meminfo` says it.
-fn available_mib(meminfo: &Path) -> Option<u64> {
-    let text = std::fs::read_to_string(meminfo).ok()?;
-    let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    line.split_whitespace()
-        .nth(1)?
-        .parse::<u64>()
-        .ok()
-        .map(|k| k / 1024)
-}
-
 /// `initialize`, and whatever the server says before it answers.
 async fn handshake(
     cfg: &Config,
@@ -612,7 +605,7 @@ async fn idle(
     clients: &mut Clients,
 ) -> Result<()> {
     let held = state.hello().memory_kib.unwrap_or(0) / 1024;
-    let free = available_mib(&rest.meminfo);
+    let free = config::memory_mib(&rest.meminfo, "MemAvailable");
     let now = theseus_protocol::now_unix_ms();
     match state.look_idle(rest, now, held, free) {
         state::Look::Nothing => {}
@@ -764,6 +757,27 @@ impl Socket {
             .with_context(|| path.display().to_string())?;
         Ok(Self {
             listener,
+            path: path.to_path_buf(),
+            inode: std::fs::metadata(path).ok().map(|m| m.ino()),
+        })
+    }
+
+    /// The socket at `path` as the program before this one in the same process handed it over, already listening at `fd`.
+    pub(crate) fn handed(path: &Path, fd: std::os::fd::RawFd) -> Result<Self> {
+        use std::os::fd::FromRawFd;
+        // SAFETY: a plain question of a number: whether it is an open file of this process.
+        if fd <= 2 || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+            bail!("no socket was handed over at {fd}");
+        }
+        // SAFETY: open, and this program's alone: the one before it left it for this.
+        let l = unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd) };
+        let at = l
+            .local_addr()
+            .context("what was handed over is no socket")?;
+        l.set_nonblocking(true)?;
+        eprintln!("theseus-lspd: listening on, as {at:?}");
+        Ok(Self {
+            listener: UnixListener::from_std(l)?,
             path: path.to_path_buf(),
             inode: std::fs::metadata(path).ok().map(|m| m.ino()),
         })

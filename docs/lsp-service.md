@@ -1,114 +1,117 @@
-# Running the language servers
+# Language servers
 
-Theseus's code tools (`code_read`, `lsp_references`, the errors after an edit, ...) ask a language server. Theseus starts
-none. Each one is a service of the machine's: a language server on one project, held warm by `theseus-lspd` behind a unix
-socket, across every restart of Theseus. This page sets one up. Why it is built so:
+Theseus's code tools (`code_read`, `lsp_references`, the errors after an edit, ...) ask a language server: who uses this,
+where does it come from, what does this edit break. Without one they are off, and Theseus reads and greps as before.
+Theseus starts none itself: they are services of your own user, and it connects to them. Why it is built so:
 [`design/language-servers.md`](design/language-servers.md).
 
-The files named here are in [`deploy/lsp/`](../deploy/lsp). Everything runs as your own user; nothing needs root.
-
-## Once per machine
+## One command
 
 ```bash
-mkdir -p ~/.local/lib/theseus-lsp ~/.config/theseus-lsp ~/.config/systemd/user ~/.local/share/theseus-lsp/served
-# The broker, from a release build (scripts/build.sh builds it; no install of Theseus copies it).
-install -m 755 target/release/theseus-lspd ~/.local/lib/theseus-lsp/theseus-lspd
-install -m 755 deploy/lsp/served-checkout.sh ~/.local/lib/theseus-lsp/
-cp deploy/lsp/theseus-lsp@.service deploy/lsp/theseus-lsp-served@.service deploy/lsp/theseus-lsp-served@.timer \
-   ~/.config/systemd/user/
-systemctl --user daemon-reload
-loginctl enable-linger "$USER"      # so user services start at boot, with nobody logged in
+theseus lsp setup
 ```
 
-**The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
-the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.5.0** (1.1.0 added the hub, below; 1.2.0 mended it; 1.3.0 serves Python and TypeScript as
-well as Rust: views, a worktree's packages, no `npm install` of the server's own; 1.4.0 has an idle server give its memory
-back, below, and an older one refuses a file that says `[rest]`; 1.5.0 rests in seconds and answers its status meanwhile). Compare `theseus-lspd --version` of a new build with the `version` a running one
-gives (below); if they are the same, leave it.
+It looks at the machine, says which servers you have and how to get the ones you lack, asks which folders hold your projects,
+shows what it will write, and does it on your yes; then it asks one question about a project of yours, to see that it works.
+`theseus init` offers it. It installs no server itself, runs nothing as root, and never writes Theseus's settings file.
 
-## The served checkout
+| language | server | how to get it |
+|---|---|---|
+| Rust | rust-analyzer, a rustup toolchain's own | `rustup component add rust-analyzer rust-src` |
+| Python | ty | `uv tool install ty` |
+| TypeScript and JavaScript | `tsc` 7 or later, and Node 20 or later to run it | `npm install --prefix ~/.local/share/theseus-lsp/typescript typescript@7` |
 
-A server answers for the checkout it was started on, and for every other checkout of the same repository: a lane, a
-worktree, a self build's tree. Theseus knows them by git (a working tree that holds the served checkout's first commit),
-with no config, and lays each one's changed files over the server for its question (`design/language-servers.md`). So
-give it a checkout nobody edits, kept at main:
+Get another one later and run setup again: it is added, and nothing that runs is stopped.
+
+`--folder DIR` names a folder (again for each more). It needs Linux with your user's systemd (`systemctl --user`), as Theseus's own service does; for the servers to run while
+nobody is logged in, `loginctl enable-linger "$USER"`, which Theseus's setup has done.
+
+### Without questions, or by the agent you already have
 
 ```bash
-git clone --single-branch --branch main https://github.com/zeroaltitude/theseus.git \
-  ~/.local/share/theseus-lsp/served/theseus
-systemctl --user enable --now theseus-lsp-served@theseus.timer    # every 5 minutes: fetch, move to origin/main
+theseus lsp setup --plan          # each step, and whether it is done, to do, or yours; changes nothing
+theseus lsp setup --plan --json   # the same for a program to read
+theseus lsp setup --apply ID      # do that plan and ask nothing
 ```
 
-The script never forces: a checkout that holds an edit or a commit of its own is left as it is, and the unit's log says
-so. **Serve only code you have reviewed**: rust-analyzer runs the project's build scripts and macros.
+`--apply` takes the id the plan was shown with, and does nothing when what it was made from has changed since. The same flags go with `--remove`
+and `--folder`. A step that is **yours** is never done for you: getting a language's server, the always-on servers for Theseus's own code (they
+cost memory all day), a restart of Theseus. The plan has the words to pass on, the command you run, and how to see that it is done. With no
+terminal and none of these flags the plan is shown and nothing is done.
 
-## One service
+### What it writes
 
-A config file, a memory limit, and the unit:
+| file | what it is |
+|---|---|
+| `~/.config/theseus-lsp/hub.toml` | the settings: which folders, how much memory, each language's server |
+| `~/.config/systemd/user/theseus-lsp-hub.service` | the service: the hub, which starts a server for a project at its first question and stops it when nobody asks |
+| `~/.local/lib/theseus-lsp/theseus-lspd` | the program it runs, a copy of the one beside `theseus`: an install of Theseus replaces that folder, and a warm server is not to be lost for it |
+| `~/.theseus/lsp/lsp.toml` | the `[lsp]` lines that tell Theseus where the hub is; read only while Theseus's own settings have no `[lsp]` |
+| `~/.theseus/lsp/setup.sums` | what the command wrote, in `sha256sum`'s own form |
 
-```bash
-cp deploy/lsp/rust-theseus.toml ~/.config/theseus-lsp/
-theseus-lspd() { ~/.local/lib/theseus-lsp/theseus-lspd "$@"; }
-theseus-lspd --config ~/.config/theseus-lsp/rust-theseus.toml --check     # reads the file, says what it would serve
-mkdir -p ~/.config/systemd/user/theseus-lsp@rust-theseus.service.d
-cp deploy/lsp/memory.conf ~/.config/systemd/user/theseus-lsp@rust-theseus.service.d/
-systemctl --user daemon-reload
-systemctl --user enable --now theseus-lsp@rust-theseus
-```
+**A file is the command's only while it is on that list and exactly as it was written.** One you made or changed is yours: it is
+never written again and never removed; the command says what it would add, and you put it in. So a hub you set up by hand is
+recognised and left alone.
 
-`py-theseus.toml` (ty) and `ts-theseus.toml` (TypeScript 7) are the same, with `MemoryMax=1G` in their drop-ins. The
-service's name is the file's; its socket is `$XDG_RUNTIME_DIR/theseus-lsp/<name>.sock`.
+`theseus lsp setup --remove` stops the servers and takes the files away. What is yours stays, and is named. A service you changed is not stopped,
+and while it stands nothing is taken away. A setup or a removal that fails at some step puts back what it did before it.
 
-The file's keys: `command`, `root` and `languages` are required. `ready = "status"` for rust-analyzer, which says when it
-has loaded. `check_token` only for a server that runs a check after a save: naming it makes every edit wait for that
-check. `watch` lists the extensions the broker watches for a server that does not watch files itself. `[settings]` is what
-the server reads, and `initialize_from` names the section it is started with. `view = true`, for the Python and TypeScript
-services, has the server read a tree of the broker's own (hard links, in `~/.cache/theseus-lsp/views/<name>-<hash>`, or
-`view_dir`), where another checkout's new files are there and its removed ones are not; without it, a changed Python or
-TypeScript file in a lane is refused.
+**An update of Theseus** brings the program with it: `scripts/setup.sh` puts the new one in place, and so does Theseus at its start
+after it installed itself (`theseus lsp update` is the command they run). Servers that are warm go on. The hub becomes the new
+program by itself once none runs, in the same process and on the same socket, so no question goes unanswered.
 
-**rust-analyzer's `diagnostics.experimental.enable`**, on in the example, has it report more of rustc's errors by its own
-analysis: a call with the wrong arguments, a name or a field that is not there, a missing struct field. Without it Theseus
-said "no errors" of an edit that broke a caller (issue 162). On a clean main of this repository it called 170 correct lines
-wrong, all of two kinds, so `diagnostics.disabled` turns those two off (E0277, E0282) and none is left. A moved value and a
-borrow only the compiler finds; the answers say so.
+### By `[lsp]` in Theseus's settings
 
-**A Python or TypeScript project's packages** are looked for at the start, with nothing to configure: a `.venv` or `venv`, or a
-`node_modules`, in the project or above it in its checkout; else, in a git worktree, the main checkout's. `--status` and
-`theseus health` say so when they are not the project's own. A `.venv` made while the server runs is found at its next
-start. What the file's own `[settings]` says goes before what the broker finds.
-
-## Tell Theseus
-
-In its config (then restart it):
+Whatever Theseus's settings say of `[lsp]` goes before the command's file: `enabled = false` turns the tools off, and your own
+lines take its place.
 
 ```toml
 [lsp]
 enabled = true
+hub = "/run/user/1000/theseus-lsp/hub.sock"
 
-[lsp.servers.rust-theseus]
+[lsp.servers.mine]                 # a service of your own, below
 extensions = ["rs"]
-root = "~/.local/share/theseus-lsp/served/theseus"
-connect = "/run/user/1000/theseus-lsp/rust-theseus.sock"
+root = "~/served/mine"
+connect = "/run/user/1000/theseus-lsp/mine.sock"
 ```
 
-Every git checkout of the same repository is then served too, its edits included. `mirrors = [...]` still names more
-folders by hand (a copy that is no git checkout is answered only where a file is the same as main).
+Every git checkout of the same repository as a service's `root` is served too, its edits included. `mirrors = [...]` names more folders
+by hand (a copy that is no git checkout is answered only where a file is the same).
 
-Install the build that knows `root`, `connect` and `mirrors` first: an older one refuses the file. The keys that told
-Theseus how to run a server itself (`command`, `start_on_edit`, `max_servers`, ...) are read, named in a warning, and
-ignored.
+## Another language
+
+Any server that speaks LSP over its input and output can be added: a table at the end of `hub.toml`. Go, for example, whose server
+is got with `go install golang.org/x/tools/gopls@latest`:
+
+```toml
+[languages.go]
+command = ["~/go/bin/gopls"]
+extensions = ["go"]
+root_files = ["go.work", "go.mod"]   # what marks a project: the nearest folder with the first of them, else with the second, ...
+
+[languages.go.env]
+PATH = "/usr/local/go/bin:/usr/bin:/bin"   # gopls runs go
+GOTOOLCHAIN = "local"                      # a project cannot have it fetch another Go
+GOPROXY = "off"                            # nor packages: `go mod download` in the project gets them
+```
+
+The hub goes by it within half a minute, and neither it nor Theseus needs a restart. `memory_max_mib` is 2048 where it is not said, and
+`watch` (the files the server is told of when they change) the extensions of the files above. A file LSP has no name for is opened under the
+table's name, or under the first of its `languages`. **A server of your own choosing runs what it likes on your projects**, as it does in
+your editor: the keys and Theseus's own files are hidden from it, the network is not closed.
 
 ## Is it well?
 
 ```bash
 theseus health | grep lsp:                            # each server: ready, still loading, absent since when, not asked yet
-theseus-lspd --config ~/.config/theseus-lsp/rust-theseus.toml --status   # version, ready, since when, requests, memory
-systemctl --user status theseus-lsp@rust-theseus
-journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the server's own words
+systemctl --user status theseus-lsp-hub
+journalctl --user -u theseus-lsp-hub -n 50            # the hub's own words
+~/.local/lib/theseus-lsp/theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --status   # its servers, when each was last used
+~/.local/lib/theseus-lsp/theseus-lspd --config ~/.config/theseus-lsp/NAME.toml --status        # a service of its own: ready, requests, memory
 ```
 
+- **"off. Code questions about ... would be better with language servers"**: nobody has set any up, and there is code here they know.
 - **Absent**: Theseus asked, and nothing answered. It does not ask again until it restarts. Start the service, then
   restart Theseus.
 - **Resting**: it was idle and the machine short of memory, so it was started again small (below). It answers; the next answer
@@ -125,26 +128,12 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
   whose main checkout lacks them too, or no environment at all. Install them there (`uv sync`, `npm ci`), then restart the
   server (the hub's: `systemctl --user stop 'theseus-lsp-hub-*'`; the next question starts it).
 
-## Every other workspace: the hub
+## The hub, and what its servers may do
 
-A workspace no service covers (`~/projects/game`, say) gets a server at its first code question from the hub, which starts
-a broker for it and stops it when it idles. Theseus starts nothing; it asks the hub.
-
-```bash
-cp deploy/lsp/hub/hub.toml ~/.config/theseus-lsp/hub.toml      # which folders, the budget, the idle time, each language
-cp deploy/lsp/theseus-lsp-hub.service ~/.config/systemd/user/
-~/.local/lib/theseus-lsp/theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --check
-systemctl --user daemon-reload
-systemctl --user enable --now theseus-lsp-hub
-```
-
-and in Theseus's config, then restart it:
-
-```toml
-[lsp]
-hub = "/run/user/1000/theseus-lsp/hub.sock"
-```
-
+- **Its file**: `serves`, the folders whose projects it serves; `never`, folders in them that it does not; `memory_budget_mib`, all its
+  servers together; `idle_secs`; and a table for each language. A change is read within half a minute. A server that runs stays as
+  it was started; one whose folder or language is no longer served is stopped, and all are when `never` grows. A file that does not read
+  is said in the journal, and the last one stays. A `$` in a path is written `$$`, since `$NAME` is a variable. `--check` in place of `--status` above reads a file and says what it would do.
 - **What it serves**: a workspace under one of `serves`, never one under the keys, Theseus's state or a system folder. The
   workspace is found from the file as its build tool finds it (the outermost Cargo, uv, npm, yarn or pnpm workspace, else the
   nearest `pyproject.toml`, `tsconfig.json` or `package.json`, else the git checkout).
@@ -168,13 +157,63 @@ hub = "/run/user/1000/theseus-lsp/hub.sock"
   units and reads their journal with it. A path a broker needs that is among the keys is refused when the file is read.
 - **See it**: `theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --status` (its servers, when each was last used);
   `systemctl --user list-units 'theseus-lsp-hub-*'`; `theseus health | grep lsp:` (the hub, and each server it was asked for).
-- **"not a folder this hub serves"**: said once, and kept until Theseus restarts; health shows it `refused` with the hub's
+- **"not a folder this hub serves"**: said once, and kept until the hub has read its file again or Theseus restarts; health shows it `refused` with the hub's
   reason.
 - **A server that does not start** (its binary missing, say): the hub says so at once, with its unit's end and the first
   lines of its journal, and forgets it; the question gets those words, health shows that workspace `failed` (the hub stays
   reachable), and Theseus asks the hub for it again two minutes later.
 
+## Theseus's own code
+
+The hub does not serve Theseus's own Rust (the repository names its toolchain), and it is large. Where one of your folders holds a checkout of
+it, setup offers servers for it that are always on, as a question of its own in your terminal, which `--apply` never answers: a clean clone of the
+repository's main in `~/.local/share/theseus-lsp/served/theseus`, which a timer moves every five minutes; `theseus-lsp@rust-theseus`, and
+`py-` and `ts-theseus` where you have those servers. They answer for every checkout of the repository: a lane, a worktree, a self build's tree
+(`design/language-servers.md`). The Rust one waits until the toolchain the repository names is installed (`rustup toolchain install` in your checkout). **rust-analyzer runs that main's build scripts and macros there**; it is reviewed code, and no other is served so.
+
+The timer's script never forces: a clone that holds an edit or a commit of its own is left as it is, and the unit's log says so. For the types of the
+cockpit's packages, `npm ci` in the clone's `cockpit/`. Its files are those of [`deploy/lsp`](../deploy/lsp), fitted to the machine. `--remove`
+takes the services and their files away; the clone stays, since there may be work of yours in it, and the command that deletes it is said.
+
+### A service of your own
+
+A project you want held warm for good can have the same: `~/.config/theseus-lsp/NAME.toml`, a limit, the unit of `deploy/lsp`
+(`theseus-lsp@.service`), and the lines above in Theseus's settings.
+
+```bash
+theseus-lspd() { ~/.local/lib/theseus-lsp/theseus-lspd "$@"; }
+theseus-lspd --config ~/.config/theseus-lsp/NAME.toml --check     # reads the file, says what it would serve
+mkdir -p ~/.config/systemd/user/theseus-lsp@NAME.service.d
+cp deploy/lsp/theseus-lsp@.service ~/.config/systemd/user/
+cp deploy/lsp/memory.conf ~/.config/systemd/user/theseus-lsp@NAME.service.d/
+systemctl --user daemon-reload
+systemctl --user enable --now theseus-lsp@NAME
+```
+
+Its keys: `command`, `root` and `languages` are required. `ready = "status"` for rust-analyzer, which says when it
+has loaded. `check_token` only for a server that runs a check after a save: naming it makes every edit wait for that
+check. `watch` lists the extensions the broker watches for a server that does not watch files itself. `[settings]` is what
+the server reads, and `initialize_from` names the section it is started with. `view = true`, for the Python and TypeScript
+services, has the server read a tree of the broker's own (hard links, in `~/.cache/theseus-lsp/views/<name>-<hash>`, or
+`view_dir`), where another checkout's new files are there and its removed ones are not; without it, a changed Python or
+TypeScript file in a lane is refused.
+
+**rust-analyzer's `diagnostics.experimental.enable`**, on in the example, has it report more of rustc's errors by its own
+analysis: a call with the wrong arguments, a name or a field that is not there, a missing struct field. Without it Theseus
+said "no errors" of an edit that broke a caller (issue 162). On a clean main of this repository it called 170 correct lines
+wrong, all of two kinds, so `diagnostics.disabled` turns those two off (E0277, E0282) and none is left. A moved value and a
+borrow only the compiler finds; the answers say so.
+
+**A Python or TypeScript project's packages** are looked for at the start, with nothing to configure: a `.venv` or `venv`, or a
+`node_modules`, in the project or above it in its checkout; else, in a git worktree, the main checkout's. `--status` and
+`theseus health` say so when they are not the project's own. A `.venv` made while the server runs is found at its next
+start. What the file's own `[settings]` says goes before what the broker finds.
+
 ## Memory
+
+Setup gives all the hub's servers together two fifths of the machine's memory: 3 GB of 8, 6 of 16, 9 of 24, 25 of 64. One Rust server may have
+6 GB of that, or half where that is more; TypeScript 3 GB or a quarter; Python 1 GB. A server past its limit is ended and starts again at the
+next question.
 
 rust-analyzer on this repository, with its build scripts and macros on, behind the broker (measured on a 10-core machine):
 
@@ -219,8 +258,9 @@ then gives its memory back object by object on one thread: 2.9 s for 5.8 GB on a
 nothing left to save. So the broker gives it one second after that answer (since 1.5.0), and the system takes the memory back in
 a quarter of one. `stop_grace_secs` is for a server that does not answer.
 `theseus health` and `--status` say that it rests until somebody asks. Every number but `idle_secs` may be left out: `over_mib`
-and `keep_free_mib` then do not matter, and without `warm_mib` it stays small until it is asked. Without `[rest]` a server is
-held for good, as before. The two others stay on: ty and TypeScript 7 hold less than what rests here. The hub's servers are
+and `keep_free_mib` then do not matter, and without `warm_mib` it stays small until it is asked. **A file with no `[rest]` rests too** (broker
+1.6.0): idle for half an hour, over 2,500 MB, and less than half of the machine's memory available. `rest = false` holds a server for good.
+ty and TypeScript 7 stay on: they hold less than what rests here. The hub's servers are
 stopped when they idle (`idle_secs` in `hub.toml`).
 
 Why small, and only when memory is wanted (measured on this repository, 10 cores):
@@ -243,5 +283,10 @@ With 8G the service then ends and starts again more often; 12G holds more of a d
 
 ## Stop, change, remove
 
-- A change of the config file: `systemctl --user restart theseus-lsp@<name>`.
-- Stop for good: `systemctl --user disable --now theseus-lsp@<name>`, and remove its entry from Theseus's config.
+- All of it: `theseus lsp setup --remove`.
+- The hub's file: change it; nothing needs a restart. A service of your own: `systemctl --user restart theseus-lsp@NAME` after a change.
+- Off for a while: `systemctl --user stop theseus-lsp-hub`, and `[lsp] enabled = false` in Theseus's settings if it is to offer no code tools.
+
+The broker has a version of its own, now **1.6.0** (1.1.0 added the hub; 1.3.0 Python and TypeScript as well as Rust; 1.4.0 has an idle server give its
+memory back; 1.5.0 answers during that, and ends a server that is done at once; 1.6.0 sets itself up, reads the hub's file again when it changed, takes a
+new program over in place, and serves any language).

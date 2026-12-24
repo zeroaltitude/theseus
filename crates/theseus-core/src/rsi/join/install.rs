@@ -39,6 +39,10 @@ use crate::rsi::tree::{self, Place, Tree};
 /// The binaries an install swaps in (`scripts/build.sh --installed`):
 /// theseus-sim is built, never installed (theseus-rwpbg.5).
 pub const BINARIES: &[&str] = &["theseusd", "theseus", "theseus-tui", "theseus-index"];
+/// The language-server broker (`theseus-lspd`, issue 161), which the same build makes: it goes in beside them where the folder
+/// is the person's own, for `theseus lsp`. Not one of [`BINARIES`]: the root helper installs exactly those, and a helper is
+/// older than the build it is handed.
+pub const BROKER: &str = "theseus-lspd";
 /// The service the restart names (`scripts/user-service.sh`'s default unit).
 pub const SERVICE: &str = "theseusd.service";
 
@@ -78,7 +82,9 @@ pub fn script(target: &Path, prefix: &Path, marker: &Path, merge: &str) -> Strin
          restart. The build ran in L1.\nset -euo pipefail\ntarget={target}\n\
          prefix={prefix}\nmarker={marker}\nfor b in {names}; do\n  \
          cp \"$target/release/$b\" \"$prefix/.$b.new\" && mv -f \"$prefix/.$b.new\" \"$prefix/$b\"\n\
-         done\nprintf '%s\\n' {merge} > \"$marker.new\" && mv -f \"$marker.new\" \"$marker\"\n\
+         done\nb={BROKER}\nif [ -f \"$target/release/$b\" ]; then\n  \
+         cp \"$target/release/$b\" \"$prefix/.$b.new\" && mv -f \"$prefix/.$b.new\" \"$prefix/$b\"\n\
+         fi\nprintf '%s\\n' {merge} > \"$marker.new\" && mv -f \"$marker.new\" \"$marker\"\n\
          systemctl --user restart {SERVICE}\n",
         target = shell(&target.to_string_lossy()),
         prefix = shell(&prefix.to_string_lossy()),
@@ -582,6 +588,7 @@ mod tests {
         for d in [&out, &home.join(".local/bin"), &bin] {
             std::fs::create_dir_all(d).unwrap();
         }
+        std::fs::write(out.join(BROKER), "fake broker").unwrap();
         for b in BINARIES {
             std::fs::write(out.join(b), format!("fake {b}")).unwrap();
             std::fs::write(home.join(".local/bin").join(b), "old").unwrap();
@@ -620,6 +627,8 @@ mod tests {
             assert_eq!(got, format!("fake {b}"), "{b} is the build's");
             assert!(!home.join(".local/bin").join(format!(".{b}.new")).exists());
         }
+        let broker = std::fs::read_to_string(home.join(".local/bin").join(BROKER)).unwrap();
+        assert_eq!(broker, "fake broker", "beside them, for `theseus lsp`");
         assert_eq!(
             std::fs::read_to_string(&calls).unwrap(),
             format!("--user restart {SERVICE}\n"),

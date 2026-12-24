@@ -58,7 +58,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its five reads, and the frame's own. */
-const READS = new Set(['project.list', 'project.show', 'project.attachments', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['project.list', 'project.show', 'project.attachments', 'project.changes', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -73,7 +73,7 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
   await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
   await b.click('[data-col="item"] .wk-ref')
   await b.until('document.querySelector("[data-col=beside] .wk-open-h h2")?.textContent.includes("paper")')
-  for (const n of [1, 2, 3]) { await b.click(`.wk-views button:nth-child(${n})`); await b.settle(60) }
+  for (const n of [1, 2, 3, 4, 5]) { await b.click(`.wk-views button:nth-child(${n})`); await b.settle(60) }
   await b.key('/')
   await b.send('Input.insertText', { text: 'lens' })
   await b.until('document.querySelector("[data-col=main] .wk-lines [data-id]")')
@@ -309,7 +309,7 @@ test('a number opens all it counts, however many, whatever was hidden or filled 
       if (i === 2) assert.ok(await seen(q) >= n, 'every card of the week is drawn')
     }
     // The first column's Finished: with those marked reviewed left out, then with them.
-    const rail = '.wk-views button:nth-child(3)'
+    const rail = '.wk-views button:last-child'
     assert.match(await b.eval<string>(`document.querySelector('${rail}').innerText`), /Finished/)
     for (const flip of [false, true]) {
       await b.click(rail)
@@ -551,16 +551,15 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
   } finally { await own.close() }
 })
 
-test('with no work outside a project the list says what it leaves out, and a search finds that', { skip }, async () => {
+test('an empty Inbox says so, and a search still finds the self loop’s own list', { skip }, async () => {
   const w = made(Date.now())
-  const loose = new Set(['tsk_compass'])
-  w.records = w.records.filter((r) => !loose.has(r.id))
+  w.records = w.records.filter((r) => r.parent || r.kind === 'project' || r.session || w.apart.includes(r.id)).filter((r) => r.parent !== 'tsk_inbox' && r.id !== 'tsk_bellask')
   w.tasks = w.tasks.filter((t) => !['ses_rope', 'ses_bread', 'ses_letters'].includes(t.task_id))
   const filed = await standIn(DIST, answersOf(w))
   try {
     await b.size(1920, 1080)
-    await b.go(`http://127.0.0.1:${filed.port}/work?view=loose`, '[data-col="main"] .wk-empty')
-    assert.match(await b.eval<string>('document.querySelector("[data-col=main]").innerText'), /list for improving itself is kept apart/)
+    await b.go(`http://127.0.0.1:${filed.port}/work?view=inbox`, '[data-col="main"] .wk-empty')
+    assert.match(await b.eval<string>('document.querySelector("[data-col=main]").innerText'), /Nothing is waiting here/)
     await b.key('/')
     await b.send('Input.insertText', { text: 'start-up words' })
     await b.until('document.querySelector("[data-col=main] [data-id=tsk_selfitem]")')

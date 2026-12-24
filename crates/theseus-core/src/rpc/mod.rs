@@ -111,6 +111,7 @@ mod persona;
 mod persona_import;
 mod persona_view;
 mod persona_write;
+mod plan;
 mod planning;
 mod policy;
 mod profile_pins;

@@ -27,6 +27,7 @@ async fn project(r: &Rig) -> String {
         "project.create",
         json!({
             "title": "Harbour survey",
+            "review": "mon 08:00",
             "milestones": [
                 {"title": "Survey the moorings", "due": "1h"},
                 {"title": "Chart the channel", "due": "2h"},
@@ -145,18 +146,44 @@ async fn the_owner_drops_a_project_and_everything_it_set_going_stops() {
     assert!(r.core.projects_upto(10).unwrap().0.is_empty());
 }
 
-/// Done writes `done` to the same records.
+/// A project is not done over open tasks until he says where they go, and they are never done because it is: to the
+/// Inbox, or dropped. Its milestones that were not reached end as dropped.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_owner_marks_a_project_done() {
-    let r = rig();
-    let id = project(&r).await;
-    let said = rpc(&r.core, "project.close", json!({"project": id}))
+async fn the_owner_marks_a_project_done_and_says_where_its_tasks_go() {
+    for (open, state, moved) in [
+        ("inbox", TaskState::Accepted, 2),
+        ("drop", TaskState::Abandoned, 0),
+    ] {
+        let r = rig();
+        let id = project(&r).await;
+        let e = rpc(&r.core, "project.close", json!({"project": id}))
+            .await
+            .unwrap_err();
+        assert!(e.contains("2 tasks are open"), "{e}");
+        assert_eq!(r.task(&id).state, TaskState::Accepted);
+        assert_eq!((reminders(&r.core), routines(&r.core).await), (4, 1));
+        let said = rpc(
+            &r.core,
+            "project.close",
+            json!({"project": id, "open": open}),
+        )
         .await
         .unwrap();
-    assert_eq!(said["how"], "done");
-    assert_eq!(r.task(&id).state, TaskState::Done);
-    assert!(below(&r, &id).iter().all(|k| k.state == TaskState::Done));
-    assert_eq!((reminders(&r.core), routines(&r.core).await), (0, 0));
+        assert_eq!(said["how"], "done");
+        assert_eq!(said["items_moved"].as_u64().unwrap_or(0), moved);
+        assert_eq!(r.task(&id).state, TaskState::Done);
+        let items: Vec<_> = (r.tasks().into_iter())
+            .filter(|t| t.kind == TaskKind::Item)
+            .collect();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|t| t.state == state), "{items:?}");
+        let stones = below(&r, &id);
+        assert!(stones
+            .iter()
+            .filter(|t| t.kind == TaskKind::Milestone)
+            .all(|k| k.state == TaskState::Abandoned));
+        assert_eq!((reminders(&r.core), routines(&r.core).await), (0, 0));
+    }
 }
 
 /// A task that is running under the project stops the close, named, and nothing ends or stops; once it is
@@ -187,9 +214,13 @@ async fn a_task_that_carries_part_of_the_project_stops_the_close() {
     )
     .await
     .unwrap();
-    rpc(&r.core, "project.close", json!({"project": id}))
-        .await
-        .unwrap();
+    rpc(
+        &r.core,
+        "project.close",
+        json!({"project": id, "open": "drop"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.task(&id).state, TaskState::Done);
 }
 
@@ -235,9 +266,13 @@ async fn a_task_that_holds_a_claim_on_a_step_stops_the_close() {
     rpc(&r.core, "task.cancel", json!({"task": session}))
         .await
         .unwrap();
-    rpc(&r.core, "project.close", json!({"project": id}))
-        .await
-        .unwrap();
+    rpc(
+        &r.core,
+        "project.close",
+        json!({"project": id, "open": "drop"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.task(&id).state, TaskState::Done);
     assert!(r.task(&step.id).claim.is_none());
 }
@@ -298,9 +333,13 @@ async fn a_conversation_that_holds_a_claim_is_told_when_it_frees() {
         .store
         .append(&[graph::record(&step).unwrap()])
         .unwrap();
-    rpc(&r.core, "project.close", json!({"project": id}))
-        .await
-        .unwrap();
+    rpc(
+        &r.core,
+        "project.close",
+        json!({"project": id, "open": "drop"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.task(&id).state, TaskState::Done);
 }
 
@@ -364,9 +403,13 @@ async fn an_mcp_client_cannot_close_a_project() {
 async fn a_closed_project_is_refused_a_second_close() {
     let r = rig();
     let id = project(&r).await;
-    rpc(&r.core, "project.close", json!({"project": id}))
-        .await
-        .unwrap();
+    rpc(
+        &r.core,
+        "project.close",
+        json!({"project": id, "open": "drop"}),
+    )
+    .await
+    .unwrap();
     let e = rpc(
         &r.core,
         "project.close",

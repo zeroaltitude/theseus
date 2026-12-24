@@ -15,10 +15,8 @@
 //! or was set too late to mean anything). Each is one kernel frame under the
 //! execution's lock, so a plain turn, which has no milestone, writes none.
 //!
-//! The wakes live in the owner's Home when the owner's verb sets them
-//! (`Core::project_place`), else in the conversation whose call changed the
-//! milestone: a reminder reaches the owner wherever its conversation posts,
-//! and Home's DM when it posts nowhere (`wake_home.rs`).
+//! The wakes live in the owner's Home, whoever changed the milestone (`acts.rs`); one a conversation set before that rule
+//! moves there at the next change.
 
 use anyhow::Result;
 use theseus_kernel::{wake_id, Kernel, NewWake, Purpose, WakeRun};
@@ -28,6 +26,9 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use super::progress::milestones;
 use super::project_of;
 use crate::wake::MAX_NOTE_CHARS;
+
+/// The lock a milestone's reminders are read and set under; taken with no other held.
+pub const LOCK: &str = "plan.reminders";
 
 /// Where a sync sets a wake that does not exist yet: an execution, and the
 /// place its note posts to (`Outbox::target`), when it has one.
@@ -50,6 +51,45 @@ pub fn overdue_id(milestone: &str) -> String {
 
 fn tail(id: &str) -> &str {
     id.split_once('_').map_or(id, |(_, t)| t)
+}
+
+/// Whether a notice is a milestone's.
+pub fn is_milestones(w: &theseus_kernel::PendingWake) -> bool {
+    w.note.starts_with(MILESTONE_MARK) || w.note.starts_with(OVERDUE_MARK)
+}
+
+/// What a due notice says at `now`, or none when it is not so any more: a milestone's says it of a milestone and a project
+/// that are open, and by the names they have now. Any other notice says its own words.
+/// A date that was moved or a close that was written a moment ago may not have reached its wake yet, so the caller holds
+/// the plan's lock until what it posts is written.
+pub fn says(
+    store: &crate::store::Store,
+    w: &theseus_kernel::PendingWake,
+    now: u64,
+    overdue_after_ms: u64,
+) -> Result<Option<String>> {
+    if !is_milestones(w) {
+        return Ok(Some(w.note.clone()));
+    }
+    let tasks = crate::task_graph::all(store)?;
+    let of = |t: &&TaskRecord| due_id(&t.id) == w.id || overdue_id(&t.id) == w.id;
+    let Some(m) = (tasks.iter())
+        .filter(|t| t.kind == TaskKind::Milestone)
+        .find(of)
+    else {
+        return Ok(Some(w.note.clone()));
+    };
+    let late = overdue_id(&m.id) == w.id;
+    let open = |t: &TaskRecord| !t.state.is_closed();
+    let grace = if late { overdue_after_ms } else { 0 };
+    let come = m.due_at_ms.is_some_and(|d| d + grace <= now);
+    let Some(p) = project_of(&tasks, m).filter(|p| open(p) && open(m)) else {
+        return Ok(None);
+    };
+    // Where the wake has followed the plan, its time is right, also one that he has moved himself.
+    let owed = super::kept::owed(store)?;
+    let follows = !owed.contains_key(&m.id) && !owed.contains_key(&p.id);
+    Ok((follows || come).then(|| note(&tasks, p, m, late)))
 }
 
 /// A reminder's note: `⚑ due today: …` or `⚑ overdue: …`. The milestone's
@@ -104,7 +144,8 @@ pub fn sync_milestone(
         };
         match (existing, want) {
             (Some((e, w)), Some((at, text))) => {
-                if w.note != text {
+                // One a conversation set, wherever that is read, moves to the place given: the words are his.
+                if w.note != text || e.id != place.execution_id {
                     kernel.cancel_wake(&e.id, &id, by)?;
                     set(kernel, place, (&id, at, &text), by)?;
                     done.moved += 1;
@@ -193,37 +234,4 @@ pub fn sync_after(
         }
     }
     Ok(total)
-}
-
-/// After a call's frame: sync the milestones the call changed, in the
-/// calling conversation (the owner's verbs set theirs in Home). A plain item
-/// costs a kind test.
-pub fn after(
-    rt: &crate::toolrun::ToolRuntime,
-    tc: &crate::toolrun::TurnCtx<'_>,
-    changes: &[(&'static str, crate::fact::task_graph::Change)],
-) {
-    let mut long = changes
-        .iter()
-        .filter(|(_, c)| c.task.kind != TaskKind::Item)
-        .peekable();
-    if long.peek().is_none() {
-        return;
-    }
-    let place = Place {
-        execution_id: tc.execution_id.to_string(),
-        target: tc.outbox.target(tc.session_id),
-    };
-    let by = format!("model:{}", tc.session_id);
-    for (_, c) in long {
-        if let Err(e) = sync_after(
-            tc.kernel,
-            tc.store,
-            &c.task,
-            (&place, &by),
-            rt.projects.overdue_after_ms(),
-        ) {
-            tracing::warn!(error = %format!("{e:#}"), task = %c.task.id, "a milestone's reminder was not synced");
-        }
-    }
 }

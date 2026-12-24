@@ -67,4 +67,4 @@ changes nothing.
 
 ## Not here
 
-New, Add, Edit, Done, close, move, pause and the weekly review are later slices. No stored record changed its shape.
+New, Add, Edit, Done, close and move are [project-plans.md](project-plans.md). No stored record changed its shape.

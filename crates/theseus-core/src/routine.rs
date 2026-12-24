@@ -736,6 +736,19 @@ pub fn create(
     p: Prepared,
     by: &str,
 ) -> Result<RoutineSpec> {
+    create_with(kernel, store, book, p, by, |_| Ok(vec![]))
+}
+
+/// [`create`], with what `with` adds to the frame that sets its wake: what must not be there without it, nor it without
+/// that (a project and its weekly review, issue 157).
+pub fn create_with(
+    kernel: &Kernel,
+    store: &Store,
+    book: &Book,
+    p: Prepared,
+    by: &str,
+    with: impl FnOnce(&RoutineSpec) -> Result<Vec<NewRecord>>,
+) -> Result<RoutineSpec> {
     let live = book.all(store)?.len();
     if live >= book.cfg.max_routines {
         bail!(
@@ -789,13 +802,9 @@ pub fn create(
             tools: p.grant,
         }),
     };
-    kernel.create_wake_with(
-        &exec.id,
-        Some(spec.wake_id.clone()),
-        new,
-        by,
-        vec![spec_record(&spec)?, row],
-    )?;
+    let mut records = vec![spec_record(&spec)?, row];
+    records.extend(with(&spec)?);
+    kernel.create_wake_with(&exec.id, Some(spec.wake_id.clone()), new, by, records)?;
     book.set(&spec);
     Ok(spec)
 }
@@ -976,6 +985,10 @@ fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> 
             return skipped("stopped", None, next);
         }
     }
+    // The weekly review of a project that has ended (issue 157): the project's record decides.
+    if crate::project::review::over(env.store, &spec.session_id)? {
+        return skipped("stopped", None, spec.clone());
+    }
     let month = month_key(&env.kernel.config().zone, due.now_ms);
     let reset = spec.month != month;
     match held_back(env, spec, due, reset)? {
@@ -1116,7 +1129,7 @@ fn run_plan(
     }
     next.last_task = Some(due.task_id.clone());
     let run_no = if trial { 0 } else { next.runs };
-    let mut brief = spec.brief.clone();
+    let mut brief = crate::project::review::as_it_is(&spec.brief);
     if spec.speak == Speak::WhenNotable {
         brief.push_str(&format!(
             "\n\nIf there is nothing new to report, end your report with exactly {NOTHING_NEW} on \

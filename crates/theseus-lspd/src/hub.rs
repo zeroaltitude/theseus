@@ -20,6 +20,12 @@
 //!   directory, its server's binary, toolchain and `PATH`): such a folder is hidden entry by entry, the entries that lead
 //!   to what it needs left whole. Its unit runs with `PrivateUsers=yes`, without which a user manager does not enforce
 //!   any of it (systemd 249, measured).
+//! - **Which languages** (issue 161): the three known by name, and any a person adds: a table of its file with the
+//!   `extensions` of its files and the `root_files` that mark a project. The hub writes what it has beside its socket
+//!   (`theseus_lsp::known`), where Theseus looks when it meets an extension it does not know.
+//! - **A new program** ([`Program`], issue 161): when its program's file is another than the one it started from, and it holds
+//!   no server, the hub becomes the new one in place: the same process and the same listening socket, so no ask is lost
+//!   and no warm server is stopped for it.
 //! - **A start that fails is said at once** ([`HUB_FAILED`], issue 145): the broker's end (its unit's or its process's
 //!   exit, and the first lines of its journal or its error output), with its record gone from the status and the
 //!   budget; never a wait for the client's bound.
@@ -39,6 +45,7 @@ use theseus_lsp::broker::{
 };
 use theseus_lsp::framing;
 use theseus_lsp::jsonrpc::{self, Incoming};
+use theseus_lsp::known::{file_beside, known, Language, KNOWN};
 use tokio::io::BufReader;
 use tokio::net::UnixStream;
 
@@ -82,7 +89,15 @@ fn look_default() -> u64 {
 #[serde(deny_unknown_fields)]
 struct LangFile {
     command: Vec<String>,
-    memory_max_mib: u64,
+    /// [`MEMORY_MAX_MIB`] by default, or the whole budget where that is less.
+    #[serde(default)]
+    memory_max_mib: Option<u64>,
+    /// The extensions of its files, without the dot: for a language not known by name.
+    #[serde(default)]
+    extensions: Vec<String>,
+    /// The files that mark a project's root, the first found going up: for a language not known by name.
+    #[serde(default)]
+    root_files: Vec<String>,
     /// The LSP language ids it serves; the language's name by default.
     #[serde(default)]
     languages: Vec<String>,
@@ -100,6 +115,9 @@ struct LangFile {
     settings: toml::Table,
 }
 
+/// A server's memory limit where its language names none.
+const MEMORY_MAX_MIB: u64 = 2048;
+
 /// How the hub starts a broker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
@@ -114,6 +132,8 @@ pub enum Launch {
 pub struct Lang {
     pub command: Vec<String>,
     pub memory_max_mib: u64,
+    /// Its files, and what marks a project of it, as a client is told ([`theseus_lsp::known`]).
+    pub files: Language,
     languages: Vec<String>,
     ready: Option<String>,
     initialize_from: Option<String>,
@@ -126,6 +146,10 @@ pub struct Lang {
     /// What its broker must read beyond the hub's own (issue 145): its command's binary, as named and as it resolves, its
     /// toolchain, and each folder of its `PATH`.
     needs: Vec<PathBuf>,
+    /// Whether its command is a rust-analyzer, under whatever name.
+    analyzer: bool,
+    /// Whether it is held to the rules for Rust: by its name, its languages or its command.
+    rust: bool,
 }
 
 impl Lang {
@@ -139,9 +163,61 @@ impl Lang {
         if l.command.is_empty() {
             bail!("languages.{name}.command is empty");
         }
-        if l.memory_max_mib == 0 || l.memory_max_mib > budget {
+        // It is part of a unit's name and of a file's.
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+        {
+            bail!("languages.{name:?}: a language's name is letters, digits, '-' and '_'");
+        }
+        let memory_max_mib = l.memory_max_mib.unwrap_or(MEMORY_MAX_MIB.min(budget));
+        if memory_max_mib == 0 || memory_max_mib > budget {
             bail!("languages.{name}.memory_max_mib must be within memory_budget_mib");
         }
+        let plain = |s: &String| !(s.is_empty() || s.starts_with('.') || s.contains('/'));
+        if let Some(e) = l.extensions.iter().find(|e| !plain(e)) {
+            bail!("languages.{name}.extensions: {e:?} must be an extension without its dot");
+        }
+        let taken = |e: &&String| KNOWN.iter().any(|k| k.extensions.contains(&e.as_str()));
+        if let Some(e) = l
+            .extensions
+            .iter()
+            .find(taken)
+            .filter(|_| known(name).is_none())
+        {
+            bail!("languages.{name}.extensions: {e:?} is a language's this knows by name: change that one's table");
+        }
+        if let Some(f) = l
+            .root_files
+            .iter()
+            .find(|f| f.is_empty() || f.contains('/'))
+        {
+            bail!("languages.{name}.root_files: {f:?} must be a file's name");
+        }
+        let (files, watch) = match known(name) {
+            Some(_) if !(l.extensions.is_empty() && l.root_files.is_empty()) => bail!(
+                "languages.{name}: its files and its projects are known: leave out extensions and root_files"
+            ),
+            Some(k) => (k.language(), l.watch),
+            // One a person added: its server is told of its files and of what marks its projects, if the entry says no other.
+            None => {
+                let ends = |f: &String| Some(f.rsplit_once('.')?.1.to_string());
+                let mut watch = l.watch;
+                if watch.is_empty() {
+                    watch = l.extensions.clone();
+                    watch.extend(l.root_files.iter().filter_map(ends));
+                    watch.sort();
+                    watch.dedup();
+                }
+                let files = Language {
+                    name: name.to_string(),
+                    extensions: l.extensions,
+                    root_files: l.root_files,
+                };
+                (files, watch)
+            }
+        };
         let command = l
             .command
             .iter()
@@ -162,13 +238,22 @@ impl Lang {
         if let Some(path) = l.env.get("PATH") {
             needs.extend(path.split(':').filter_map(|d| expand(d).ok()));
         }
+        let named = |p: &Path| p.to_string_lossy().contains("rust-analyzer");
+        let analyzer = command.iter().any(|c| named(Path::new(c)))
+            || Path::new(&command[0])
+                .canonicalize()
+                .is_ok_and(|p| named(&p));
+        let rust = analyzer || name == "rust" || languages.iter().any(|l| l == "rust");
         Ok(Self {
+            analyzer,
+            rust,
             command,
-            memory_max_mib: l.memory_max_mib,
+            memory_max_mib,
+            files,
             languages,
             ready: l.ready,
             initialize_from: l.initialize_from,
-            watch: l.watch,
+            watch,
             start_timeout_secs: l.start_timeout_secs,
             env: l.env,
             settings: l.settings,
@@ -177,11 +262,10 @@ impl Lang {
         })
     }
 
-    /// Whether it is rust-analyzer: by its language's name or its command (review r1, B2: a wrapper of another name is
-    /// still held to the rules).
+    /// Whether it is rust-analyzer: by its language's name or its command, a link to one included (review r1, B2: a wrapper of
+    /// another name is still held to the rules).
     fn is_rust(&self) -> bool {
-        self.languages.iter().any(|l| l == "rust")
-            || self.command.iter().any(|c| c.contains("rust-analyzer"))
+        self.rust
     }
 }
 
@@ -204,6 +288,45 @@ pub struct HubConfig {
     pub home: PathBuf,
     /// The start of its brokers' unit names.
     pub unit_prefix: String,
+    /// The file it was read from; empty for one read from a text.
+    pub file: PathBuf,
+}
+
+/// This process's program, by the name it was started from: once its file is replaced, the system knows it no more.
+fn own_program() -> Result<PathBuf> {
+    static AT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    AT.get_or_init(|| std::env::current_exe().ok())
+        .clone()
+        .context("the hub's own binary")
+}
+
+/// Why no hub serves projects in `dir`, or none: a system folder, a folder that holds the whole home `home`, or one of those it never
+/// serves. Judged as it resolves.
+pub fn never_serves(home: &Path, never: &[PathBuf], dir: &Path) -> Option<String> {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let at = canon(dir);
+    if canon(home).starts_with(&at) {
+        return Some(format!(
+            "{} is too much: name the folders in it that hold your projects",
+            dir.display()
+        ));
+    }
+    if SYSTEM.iter().skip(1).any(|s| at.starts_with(s)) {
+        return Some(format!("{} is a system folder", at.display()));
+    }
+    let of_home = NEVER_HOME.iter().map(|n| home.join(n));
+    let kept = never
+        .iter()
+        .cloned()
+        .chain(of_home)
+        .find(|n| at.starts_with(canon(n)));
+    kept.map(|n| {
+        format!(
+            "{} is in {}, where keys and settings are",
+            dir.display(),
+            n.display()
+        )
+    })
 }
 
 /// Folders a hub never serves, whatever its file says: system folders.
@@ -273,7 +396,16 @@ impl HubConfig {
     /// Read the hub's file at `path`, `$NAME` expanded by `env` and `~/` by `HOME`.
     pub fn load(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
-        let f: File = toml::from_str(&text).with_context(|| path.display().to_string())?;
+        let c = Self::parse(&text, env).with_context(|| path.display().to_string())?;
+        Ok(Self {
+            file: path.to_path_buf(),
+            ..c
+        })
+    }
+
+    /// [`HubConfig::load`] of `text`.
+    pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let f: File = toml::from_str(text).map_err(|e| crate::config::not_toml(text, &e))?;
         let home = env("HOME").context("HOME is not set")?;
         let expand = |s: &str| -> Result<PathBuf> {
             let p = PathBuf::from(crate::config::expand(s, env)?);
@@ -307,7 +439,7 @@ impl HubConfig {
         };
         let lspd = match &f.lspd {
             Some(s) => expand(s)?,
-            None => std::env::current_exe().context("the hub's own binary")?,
+            None => own_program()?,
         };
         let unit_prefix = f.unit_prefix.unwrap_or_else(|| UNIT_PREFIX.to_string());
         let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -323,6 +455,14 @@ impl HubConfig {
             languages.insert(name, lang);
         }
         held_to_nothing(&languages)?;
+        let mut of = BTreeMap::new();
+        for (name, l) in &languages {
+            for e in &l.files.extensions {
+                if let Some(other) = of.insert(e.clone(), name).filter(|o| *o != name) {
+                    bail!("languages.{name}.extensions: {e:?} is {other}'s already");
+                }
+            }
+        }
         let dir = socket
             .parent()
             .context("the socket has no directory")?
@@ -342,6 +482,7 @@ impl HubConfig {
             languages,
             home,
             unit_prefix,
+            file: PathBuf::new(),
         })
     }
 
@@ -366,6 +507,20 @@ impl HubConfig {
         let all = out.clone();
         out.retain(|p| !all.iter().any(|q| q != p && p.starts_with(q)));
         out
+    }
+
+    /// Whether a hub of this file is reached and starts its brokers as one of `other`.
+    fn starts_as(&self, other: &Self) -> bool {
+        let of = |c: &Self| (c.socket.clone(), c.launch.clone(), c.unit_prefix.clone());
+        of(self) == of(other)
+    }
+
+    /// Why a server started under `old` on `root` does not go on under this file: it is not served any more, or more is hidden now, and
+    /// what a unit may see is fixed at its start.
+    fn ends(&self, old: &Self, language: &str, root: &Path) -> Option<String> {
+        let more = self.never.iter().any(|n| !old.never.contains(n));
+        self.refuses(language, root)
+            .or_else(|| more.then(|| "a folder is not to be seen any more".into()))
     }
 
     /// Why the hub refuses `root` for `language`, or none: a language it has, a directory under a folder it serves and
@@ -484,12 +639,13 @@ impl HubConfig {
     /// The broker's config file's text: the language's command, settings and limits, on `root`, at `socket`.
     fn broker_file(lang: &Lang, language: &str, root: &Path, socket: &Path) -> String {
         let mut t = toml::Table::new();
-        t.insert("command".into(), toml::Value::from(lang.command.clone()));
-        t.insert("root".into(), toml::Value::from(root.display().to_string()));
-        t.insert(
-            "socket".into(),
-            toml::Value::from(socket.display().to_string()),
-        );
+        // The broker reads `$` as the start of a name: a path's own is written so that it stays.
+        let path = |p: &Path| crate::config::plain(&p.display().to_string());
+        let mut command = lang.command.clone();
+        command[0] = path(Path::new(&command[0]));
+        t.insert("command".into(), toml::Value::from(command));
+        t.insert("root".into(), toml::Value::from(path(root)));
+        t.insert("socket".into(), toml::Value::from(path(socket)));
         let _ = language;
         t.insert(
             "languages".into(),
@@ -530,21 +686,23 @@ impl HubConfig {
                 ("CARGO_NET_OFFLINE", "true".into()),
             ];
             if let Some((dir, name)) = &lang.toolchain {
-                let rustc = dir.join("bin/rustc").display().to_string();
+                let rustc = path(&dir.join("bin/rustc"));
                 guard.push(("RUSTC", rustc.clone()));
                 guard.push(("CARGO_BUILD_RUSTC", rustc));
                 guard.push(("RUSTUP_TOOLCHAIN", name.clone()));
-                let path = env
+                let rest = env
                     .get("PATH")
                     .and_then(toml::Value::as_str)
                     .unwrap_or("/usr/bin:/bin")
                     .to_string();
-                guard.push(("PATH", format!("{}:{path}", dir.join("bin").display())));
+                guard.push(("PATH", format!("{}:{rest}", path(&dir.join("bin")))));
             }
             for (k, v) in guard {
                 env.insert(k.into(), toml::Value::from(v));
             }
         }
+        // The hub stops it when nobody asks: it does not rest on its own as well.
+        t.insert("rest".into(), toml::Value::from(false));
         if !env.is_empty() {
             t.insert("env".into(), toml::Value::Table(env));
         }
@@ -567,7 +725,7 @@ fn held_to_nothing(languages: &BTreeMap<String, Lang>) -> Result<()> {
                 "languages.{name}: a hub's rust-analyzer watches through the broker: files.watcher = \"client\""
             );
         }
-        if l.command.iter().any(|c| c.contains("rust-analyzer")) && l.toolchain.is_none() {
+        if l.analyzer && l.toolchain.is_none() {
             bail!(
                 "languages.{name}.command: a toolchain's own rust-analyzer (.../toolchains/<name>/bin/rust-analyzer), \
                  so its cargo and rustc are that toolchain's"
@@ -620,6 +778,10 @@ struct Broker {
     info: HubBroker,
     /// Its requests when last looked at.
     requests: u64,
+    /// Whether it is a rust-analyzer: held to more, whatever the file says since.
+    rust: bool,
+    /// Why it is to end, where it could not be stopped yet: it serves nobody new, and every look tries again.
+    ending: Option<String>,
     /// Its process, when it is the hub's own child.
     child: Option<tokio::process::Child>,
 }
@@ -650,10 +812,13 @@ impl NotServed {
 
 /// The hub's state, shared by its connections and its idle check.
 pub struct Hub {
-    cfg: HubConfig,
+    /// Its file as last read ([`Hub::read_again`]).
+    cfg: Mutex<Arc<HubConfig>>,
     brokers: Mutex<BTreeMap<String, Broker>>,
     /// One start at a time.
     starting: tokio::sync::Mutex<()>,
+    /// Connections being answered now.
+    answering: std::sync::atomic::AtomicUsize,
 }
 
 fn now_ms() -> u64 {
@@ -663,10 +828,64 @@ fn now_ms() -> u64 {
 impl Hub {
     pub fn new(cfg: HubConfig) -> Arc<Self> {
         Arc::new(Self {
-            cfg,
+            cfg: Mutex::new(Arc::new(cfg)),
             brokers: Mutex::default(),
             starting: tokio::sync::Mutex::new(()),
+            answering: std::sync::atomic::AtomicUsize::new(0),
         })
+    }
+
+    fn cfg(&self) -> Arc<HubConfig> {
+        let c = self.cfg.lock();
+        c.unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// Its file, read again because it changed (issue 161): what is asked next goes by it. A running server stays as it was
+    /// started, but one of a language or a folder that is no longer served is stopped, and all are when `never` has grown; one that is being
+    /// started then is looked at when it is up ([`Hub::serve`]). Where the hub is reached and how it starts its brokers stay as they were until it
+    /// is started again. A file that does not read changes nothing.
+    async fn read_again(&self) {
+        let old = self.cfg();
+        let read = match HubConfig::load(&old.file, &|n| std::env::var(n).ok()) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!(
+                    "theseus-lspd hub: its file changed and is not used, the last one stays: {e:#}"
+                );
+                return;
+            }
+        };
+        if !read.starts_as(&old) {
+            eprintln!("theseus-lspd hub: where it is reached, or how it starts its servers, changes when it is started again");
+        }
+        let new = Arc::new(HubConfig {
+            socket: old.socket.clone(),
+            dir: old.dir.clone(),
+            launch: old.launch.clone(),
+            unit_prefix: old.unit_prefix.clone(),
+            ..read
+        });
+        *self
+            .cfg
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = new.clone();
+        // Said once it holds: a client asks again about what was refused before.
+        if let Err(e) = say_languages(&new) {
+            eprintln!("theseus-lspd hub: its languages could not be said: {e:#}");
+        }
+        let names: Vec<&str> = new.languages.keys().map(String::as_str).collect();
+        eprintln!("theseus-lspd hub: its file changed: {}", names.join(", "));
+        let gone: Vec<(String, String)> = (self.brokers().values())
+            .filter_map(|b| {
+                Some((
+                    b.info.name.clone(),
+                    new.ends(&old, &b.info.language, &b.info.root)?,
+                ))
+            })
+            .collect();
+        for (name, why) in gone {
+            self.stop(&name, &why).await;
+        }
     }
 
     fn brokers(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Broker>> {
@@ -679,56 +898,70 @@ impl Hub {
     pub fn status(&self) -> HubStatus {
         HubStatus {
             version: env!("CARGO_PKG_VERSION").into(),
-            serves: self.cfg.serves.clone(),
-            memory_budget_mib: self.cfg.memory_budget_mib,
-            idle_secs: self.cfg.idle.as_secs(),
+            serves: self.cfg().serves.clone(),
+            memory_budget_mib: self.cfg().memory_budget_mib,
+            idle_secs: self.cfg().idle.as_secs(),
             brokers: self.brokers().values().map(|b| b.info.clone()).collect(),
         }
     }
 
-    /// The broker for `ask`, started if none runs: its socket, or why not, in words.
+    /// The broker for `ask`, started if none runs: its socket, or why not, in words. Its file may be read again while one starts: what was
+    /// started then goes on only if it still may, and the ask is judged anew.
     pub async fn serve(&self, ask: HubAsk) -> std::result::Result<Served, NotServed> {
-        let root = self
-            .cfg
-            .admit(&ask.language, &ask.root)
-            .map_err(NotServed::Refused)?;
-        let name = HubConfig::name(&ask.language, &root);
-        let socket = self.cfg.dir.join(format!("{name}.sock"));
-        // A running one is answered at once, never behind another's start (review r1, S4); a record is forgotten only
-        // under the lock, never one that is starting (review r2, S1).
-        if self.running_now(&name, &socket) {
-            return Ok(Served {
-                socket,
-                name,
-                started: false,
-            });
+        loop {
+            let cfg = self.cfg();
+            let root = cfg
+                .admit(&ask.language, &ask.root)
+                .map_err(NotServed::Refused)?;
+            let name = HubConfig::name(&ask.language, &root);
+            let socket = cfg.dir.join(format!("{name}.sock"));
+            let served = |started| Served {
+                socket: socket.clone(),
+                name: name.clone(),
+                started,
+            };
+            // A running one is answered at once, never behind another's start (review r1, S4); a record is forgotten only
+            // under the lock, never one that is starting (review r2, S1).
+            if self.running_now(&name, &socket) {
+                return Ok(served(false));
+            }
+            let _one = self.starting.lock().await;
+            if !Arc::ptr_eq(&cfg, &self.cfg()) {
+                continue;
+            }
+            let ending = self.brokers().get(&name).and_then(|b| b.ending.clone());
+            if let Some(why) = ending {
+                if !self.stop(&name, &why).await {
+                    return Err(NotServed::Failed(format!(
+                        "the last server for {} is to end ({why}) and could not be stopped",
+                        root.display()
+                    )));
+                }
+            }
+            if self.running(&name, &socket) {
+                return Ok(served(false));
+            }
+            let lang = &cfg.languages[&ask.language];
+            self.make_room(&cfg, lang.memory_max_mib, &name)
+                .await
+                .map_err(NotServed::Refused)?;
+            self.start(&cfg, &name, &ask.language, &root, &socket)
+                .await
+                .map_err(NotServed::Failed)?;
+            let now = self.cfg();
+            match now.ends(&cfg, &ask.language, &root) {
+                Some(why) if !Arc::ptr_eq(&cfg, &now) => {
+                    self.stop(&name, &why).await;
+                }
+                _ => return Ok(served(true)),
+            }
         }
-        let _one = self.starting.lock().await;
-        if self.running(&name, &socket) {
-            return Ok(Served {
-                socket,
-                name,
-                started: false,
-            });
-        }
-        let lang = self.cfg.languages[&ask.language].clone();
-        self.make_room(lang.memory_max_mib, &name)
-            .await
-            .map_err(NotServed::Refused)?;
-        self.start(&name, &ask.language, &lang, &root, &socket)
-            .await
-            .map_err(NotServed::Failed)?;
-        Ok(Served {
-            socket,
-            name,
-            started: true,
-        })
     }
 
     /// Whether the broker `name` runs and answers now, a use being activity; nothing is forgotten here.
     fn running_now(&self, name: &str, socket: &Path) -> bool {
         let mut all = self.brokers();
-        let Some(b) = all.get_mut(name) else {
+        let Some(b) = all.get_mut(name).filter(|b| b.ending.is_none()) else {
             return false;
         };
         let alive = b
@@ -763,7 +996,12 @@ impl Hub {
     }
 
     /// Stop the brokers idle longest until `want` MiB more fit the budget; refused when they cannot.
-    async fn make_room(&self, want: u64, name: &str) -> std::result::Result<(), String> {
+    async fn make_room(
+        &self,
+        cfg: &HubConfig,
+        want: u64,
+        name: &str,
+    ) -> std::result::Result<(), String> {
         loop {
             let (used, oldest) = {
                 let all = self.brokers();
@@ -775,18 +1013,20 @@ impl Hub {
                     .map(|b| b.info.name.clone());
                 (used, oldest)
             };
-            if used + want <= self.cfg.memory_budget_mib {
+            if used + want <= cfg.memory_budget_mib {
                 return Ok(());
             }
             match oldest {
                 Some(o) => {
-                    self.stop(&o, "to make room within the hub's memory budget")
-                        .await
+                    let why = "to make room within the hub's memory budget";
+                    if !self.stop(&o, why).await {
+                        return Err(format!("{o} could not be stopped {why}"));
+                    }
                 }
                 None => {
                     return Err(format!(
                         "starting it ({want} MiB) would pass the hub's memory budget of {} MiB",
-                        self.cfg.memory_budget_mib
+                        cfg.memory_budget_mib
                     ));
                 }
             }
@@ -797,20 +1037,21 @@ impl Hub {
     /// at once, with how it ended, and forgotten (issue 145).
     async fn start(
         &self,
+        cfg: &HubConfig,
         name: &str,
         language: &str,
-        lang: &Lang,
         root: &Path,
         socket: &Path,
     ) -> std::result::Result<(), String> {
+        let lang = &cfg.languages[language];
         // A socket a dead broker left is no sign of a new one (review r2, S5).
         if std::os::unix::net::UnixStream::connect(socket).is_err() {
             let _ = std::fs::remove_file(socket);
         }
-        let file = self.write_file(name, lang, language, root, socket)?;
+        let file = Self::write_file(cfg, name, language, root, socket)?;
         let since = now_ms();
-        let (child, said) = self.launch(name, language, lang, &file).await?;
-        let unit = format!("{}{name}", self.cfg.unit_prefix);
+        let (child, said) = Self::launch(cfg, name, language, &file).await?;
+        let unit = format!("{}{name}", cfg.unit_prefix);
         let info = HubBroker {
             name: name.to_string(),
             language: language.to_string(),
@@ -825,6 +1066,8 @@ impl Hub {
             Broker {
                 info,
                 requests: 0,
+                rust: lang.is_rust(),
+                ending: None,
                 child,
             },
         );
@@ -859,15 +1102,14 @@ impl Hub {
 
     /// The broker's config file, written anew under the hub's own directory (0700), mode 0600.
     fn write_file(
-        &self,
+        cfg: &HubConfig,
         name: &str,
-        lang: &Lang,
         language: &str,
         root: &Path,
         socket: &Path,
     ) -> std::result::Result<PathBuf, String> {
         use std::io::Write;
-        let dir = &self.cfg.dir;
+        let (dir, lang) = (&cfg.dir, &cfg.languages[language]);
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -919,15 +1161,15 @@ impl Hub {
     /// nothing of [`HubConfig::hidden_for`] and runs in a user namespace of its own (without which a user manager does
     /// not hide anything, issue 145). With what the child says on its error output, as it says it.
     async fn launch(
-        &self,
+        cfg: &HubConfig,
         name: &str,
         language: &str,
-        lang: &Lang,
         file: &Path,
     ) -> std::result::Result<(Option<tokio::process::Child>, Said), String> {
-        let lspd = self.cfg.lspd.display().to_string();
+        let lspd = cfg.lspd.display().to_string();
+        let memory = cfg.languages[language].memory_max_mib;
         let said: Said = Arc::default();
-        if self.cfg.launch == Launch::Direct {
+        if cfg.launch == Launch::Direct {
             let mut c = tokio::process::Command::new(&lspd);
             c.arg("--config")
                 .arg(file)
@@ -940,10 +1182,10 @@ impl Hub {
             }
             return Ok((Some(child), said));
         }
-        let unit = format!("{}{name}", self.cfg.unit_prefix);
+        let unit = format!("{}{name}", cfg.unit_prefix);
         let mut c = tokio::process::Command::new("systemd-run");
         c.args(["--user", "--collect", "--quiet", "--unit", &unit])
-            .arg(format!("--property=MemoryMax={}M", lang.memory_max_mib))
+            .arg(format!("--property=MemoryMax={memory}M"))
             .args([
                 "--property=MemorySwapMax=0",
                 "--property=OOMPolicy=stop",
@@ -953,8 +1195,7 @@ impl Hub {
                 "--property=PrivateUsers=yes",
             ])
             .args(
-                self.cfg
-                    .hidden_for(language)
+                cfg.hidden_for(language)
                     .iter()
                     .map(|p| format!("--property=InaccessiblePaths=\"-{}\"", p.display())),
             )
@@ -972,10 +1213,11 @@ impl Hub {
         Ok((None, said))
     }
 
-    /// Stop the broker `name`, which this hub started, and forget it.
-    async fn stop(&self, name: &str, why: &str) {
+    /// Stop the broker `name`, which this hub started, and forget it; false where it could not be stopped, and it is kept, to be
+    /// tried again at the next look.
+    async fn stop(&self, name: &str, why: &str) -> bool {
         let Some(mut b) = self.brokers().remove(name) else {
-            return;
+            return true;
         };
         match b.child.as_mut() {
             Some(c) => {
@@ -995,37 +1237,39 @@ impl Hub {
                 }
             }
             None => {
-                let unit = format!("{}{name}.service", self.cfg.unit_prefix);
-                let _ = tokio::process::Command::new("systemctl")
-                    .args(["--user", "stop", &unit])
-                    .output()
-                    .await;
+                let unit = format!("{}{name}.service", self.cfg().unit_prefix);
+                if !unit_stopped(&unit).await {
+                    eprintln!("theseus-lspd hub: {name} could not be stopped ({why})");
+                    b.ending = Some(why.to_string());
+                    self.brokers().insert(name.to_string(), b);
+                    return false;
+                }
             }
         }
-        let _ = std::fs::remove_file(self.cfg.dir.join(format!("{name}.toml")));
+        let _ = std::fs::remove_file(self.cfg().dir.join(format!("{name}.toml")));
         eprintln!("theseus-lspd hub: stopped {name} ({why})");
+        true
     }
 
     /// One look at every broker: a request since the last look is activity; one idle past the limit is stopped, as is
     /// one whose process ended.
     pub async fn look(&self) {
-        let names: Vec<(String, PathBuf, String, PathBuf)> = self
+        let names: Vec<(String, PathBuf, bool, PathBuf)> = self
             .brokers()
             .values()
             .map(|b| {
                 let i = &b.info;
-                (
-                    i.name.clone(),
-                    i.socket.clone(),
-                    i.language.clone(),
-                    i.root.clone(),
-                )
+                (i.name.clone(), i.socket.clone(), b.rust, i.root.clone())
             })
             .collect();
-        for (name, socket, language, root) in names {
+        for (name, socket, rust, root) in names {
+            let ending = self.brokers().get(&name).and_then(|b| b.ending.clone());
+            if let Some(why) = ending {
+                self.stop(&name, &why).await;
+                continue;
+            }
             // A Rust workspace that has gained a file naming programs since its start is no longer served.
-            let rust = self.cfg.languages.get(&language).is_some_and(Lang::is_rust);
-            if let Some(f) = rust.then(|| self.cfg.names_programs(&root)).flatten() {
+            if let Some(f) = rust.then(|| self.cfg().names_programs(&root)).flatten() {
                 self.stop(&name, &format!("{} appeared", f.display())).await;
                 continue;
             }
@@ -1048,7 +1292,7 @@ impl Hub {
                     && !starting
                     && std::os::unix::net::UnixStream::connect(&socket).is_err();
                 let quiet = now_ms().saturating_sub(b.info.active_at_ms)
-                    >= self.cfg.idle.as_millis() as u64;
+                    >= self.cfg().idle.as_millis() as u64;
                 dead || quiet
             };
             if idle {
@@ -1112,7 +1356,7 @@ impl Hub {
     /// What an earlier run of the hub left (it ended without stopping its brokers: a kill, a crash): each broker config
     /// in its directory is a broker it no longer counts, so its unit is stopped and its files go. The budget stays true.
     pub async fn clean_left(&self) {
-        let Ok(dir) = std::fs::read_dir(&self.cfg.dir) else {
+        let Ok(dir) = std::fs::read_dir(&self.cfg().dir) else {
             return;
         };
         for e in dir.flatten() {
@@ -1123,8 +1367,8 @@ impl Hub {
             let Some(name) = p.file_stem().and_then(|n| n.to_str()).map(String::from) else {
                 continue;
             };
-            if self.cfg.launch == Launch::Systemd {
-                let unit = format!("{}{name}.service", self.cfg.unit_prefix);
+            if self.cfg().launch == Launch::Systemd {
+                let unit = format!("{}{name}.service", self.cfg().unit_prefix);
                 let _ = tokio::process::Command::new("systemctl")
                     .args(["--user", "stop", &unit])
                     .output()
@@ -1139,7 +1383,7 @@ impl Hub {
                 let _ = crate::view::reclaim(&dir);
             }
             let _ = std::fs::remove_file(&p);
-            let _ = std::fs::remove_file(self.cfg.dir.join(format!("{name}.sock")));
+            let _ = std::fs::remove_file(self.cfg().dir.join(format!("{name}.sock")));
             eprintln!("theseus-lspd hub: stopped {name}, left by an earlier run");
         }
     }
@@ -1151,6 +1395,26 @@ impl Hub {
             self.stop(&n, "the hub stops").await;
         }
     }
+}
+
+/// Stop the unit `unit`; whether it is known to be stopped then, one the manager has not included.
+async fn unit_stopped(unit: &str) -> bool {
+    let ask = |args: &[&str]| {
+        let mut c = tokio::process::Command::new("systemctl");
+        c.arg("--user").args(args).arg(unit);
+        async move { c.output().await.ok().filter(|o| o.status.success()) }
+    };
+    if ask(&["stop"]).await.is_some() {
+        return true;
+    }
+    // A manager that does not answer has not said that it is gone.
+    let state = ask(&["show", "-p", "ActiveState", "--value"]).await;
+    state.is_some_and(|o| {
+        matches!(
+            String::from_utf8_lossy(&o.stdout).trim(),
+            "inactive" | "failed"
+        )
+    })
 }
 
 /// A child's exit, in words.
@@ -1357,9 +1621,159 @@ fn split(wall: &Path, needs: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// The variable that hands the listening socket to the program that takes this one's place ([`Program`]).
+const LISTENING: &str = "THESEUS_LSPD_LISTENING";
+
+/// Which program and which settings a look at the hub's program was of.
+type Seen = ((u64, u64), Option<(u64, i64, i64, u64)>);
+
+/// The hub's program as it was when it started: its file, and which file that is.
+struct Program {
+    path: PathBuf,
+    was: (u64, u64),
+    /// The last new one that was asked whether it reads this hub's file, and what came of it once it is known. It is asked beside the
+    /// hub, which goes on answering meanwhile.
+    asked: Option<(
+        Seen,
+        tokio::sync::oneshot::Receiver<std::result::Result<(), String>>,
+    )>,
+    /// One that does, and one that does not, which is not asked again.
+    reads: Option<Seen>,
+    refused: Option<Seen>,
+}
+
+/// How long a new program has to read the hub's file.
+const READS_WITHIN: Duration = Duration::from_secs(20);
+
+impl Program {
+    fn at_start() -> Option<Self> {
+        let path = own_program().ok()?;
+        let was = Self::which(&path)?;
+        Some(Self {
+            path,
+            was,
+            asked: None,
+            reads: None,
+            refused: None,
+        })
+    }
+
+    fn which(path: &Path) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+    }
+
+    /// Whether another program is in its place now that reads the hub's `file`, asked at one look and known at a later one.
+    fn is_newer(&mut self, file: &Path) -> bool {
+        let Some(at) = Self::which(&self.path).filter(|now| *now != self.was) else {
+            return false;
+        };
+        let now = (at, stamp(file));
+        if let Some((seen, mut answer)) = self.asked.take() {
+            match answer.try_recv() {
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    self.asked = Some((seen, answer));
+                    return false;
+                }
+                Ok(Ok(())) => self.reads = Some(seen),
+                Ok(Err(why)) => self.refuse(seen, &why),
+                Err(_) => {}
+            }
+        }
+        if self.reads != Some(now) && self.refused != Some(now) {
+            let (say, answer) = tokio::sync::oneshot::channel();
+            let path = self.path.clone();
+            tokio::spawn(async move { say.send(reads(&path).await) });
+            self.asked = Some((now, answer));
+        }
+        self.reads == Some(now)
+    }
+
+    fn refuse(&mut self, seen: Seen, why: &str) {
+        self.refused = Some(seen);
+        eprintln!(
+            "theseus-lspd hub: the new program at {} is not used: {why}",
+            self.path.display()
+        );
+    }
+
+    /// Become it: the process and the listening socket stay, so what connects meanwhile is answered by the new one. Called only
+    /// while the hub holds no server and answers nobody. It returns when that fails.
+    fn take_over(&mut self, socket: &crate::Socket) {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+        let fd = socket.listener.as_raw_fd();
+        // SAFETY: a flag of this process's own open socket: it stays open in the program that takes over.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
+        eprintln!("theseus-lspd hub: its program is a new one: it takes over");
+        let e = std::process::Command::new(&self.path)
+            .args(std::env::args_os().skip(1))
+            .env(LISTENING, fd.to_string())
+            .exec();
+        // SAFETY: as above: closed again to what this hub starts.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        if let Some(seen) = self.reads.take() {
+            self.refuse(seen, &e.to_string());
+        }
+    }
+}
+
+/// Whether the program at `path` reads this hub's file, or why not.
+async fn reads(path: &Path) -> std::result::Result<(), String> {
+    let ran = tokio::process::Command::new(path)
+        .args(std::env::args_os().skip(1))
+        .arg("--check")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    match tokio::time::timeout(READS_WITHIN, ran).await {
+        Ok(Ok(s)) if s.success() => Ok(()),
+        Ok(Ok(s)) => Err(format!("its --check ended with {s}")),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("its --check did not end".into()),
+    }
+}
+
+/// Which file is at `p`, as it was last written.
+fn stamp(p: &Path) -> Option<(u64, i64, i64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.ino(), m.mtime(), m.mtime_nsec(), m.size()))
+}
+
+/// Say beside the socket which languages the hub has, for a client that meets a file it does not know (issue 161).
+fn say_languages(cfg: &HubConfig) -> Result<()> {
+    let file = file_beside(&cfg.socket);
+    let all: Vec<&Language> = cfg.languages.values().map(|l| &l.files).collect();
+    let made = file.with_extension(format!("{}.new", std::process::id()));
+    let _ = std::fs::remove_file(&made);
+    let text = serde_json::to_vec(&all)?;
+    let write = || -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&made)?;
+        f.write_all(&text)?;
+        std::fs::rename(&made, &file)
+    };
+    write().with_context(|| file.display().to_string())
+}
+
 /// Serve the hub until `stop` ends: its socket, its connections, and its look at its brokers every `look`.
 pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) -> Result<()> {
-    let socket = crate::Socket::open(&cfg.socket)?;
+    use std::sync::atomic::Ordering::SeqCst;
+    let mut program = Program::at_start();
+    let handed = std::env::var(LISTENING).ok().and_then(|v| v.parse().ok());
+    // Not for what this hub starts.
+    std::env::remove_var(LISTENING);
+    let socket = match handed {
+        Some(fd) => crate::Socket::handed(&cfg.socket, fd)?,
+        None => crate::Socket::open(&cfg.socket)?,
+    };
+    say_languages(&cfg)?;
     eprintln!(
         "theseus-lspd {} hub: serves {} at {}",
         env!("CARGO_PKG_VERSION"),
@@ -1371,6 +1785,7 @@ pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) ->
         cfg.socket.display()
     );
     let every = cfg.look;
+    let mut read = stamp(&cfg.file);
     let hub = Hub::new(cfg);
     hub.clean_left().await;
     let mut tick = tokio::time::interval(every);
@@ -1378,11 +1793,33 @@ pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) ->
     loop {
         tokio::select! {
             _ = &mut stop => break,
-            _ = tick.tick() => hub.look().await,
+            _ = tick.tick() => {
+                let now = stamp(&hub.cfg().file);
+                if now.is_some() && now != read {
+                    read = now;
+                    hub.read_again().await;
+                }
+                hub.look().await;
+                if let Some(p) = program.as_mut() {
+                    let cfg = hub.cfg();
+                    let newer = p.is_newer(&cfg.file);
+                    // Nothing is awaited between this and the new program: nobody's ask is cut. One whose file now names another
+                    // socket would listen where nobody asked it to: that takes a start.
+                    if newer && hub.brokers().is_empty() && hub.answering.load(SeqCst) == 0
+                        && HubConfig::load(&cfg.file, &|n| std::env::var(n).ok()).is_ok_and(|c| c.starts_as(&cfg))
+                    {
+                        p.take_over(&socket);
+                    }
+                }
+            }
             got = socket.listener.accept() => {
                 if let Ok((s, _)) = got {
                     let h = hub.clone();
-                    tokio::spawn(async move { h.answer(s).await });
+                    h.answering.fetch_add(1, SeqCst);
+                    tokio::spawn(async move {
+                        h.answer(s).await;
+                        h.answering.fetch_sub(1, SeqCst);
+                    });
                 }
             }
         }
@@ -1555,6 +1992,75 @@ mod tests {
             HubConfig::name("rust", Path::new("/a")),
             HubConfig::name("rust", Path::new("/b"))
         );
+    }
+
+    /// A language of a person's own (issue 161): its files and what marks its projects are said, its server is told of both,
+    /// its memory has a default, and it is no way around the rules for Rust.
+    #[test]
+    fn a_language_of_the_persons_own_is_read_from_a_short_entry() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path().canonicalize().unwrap();
+        let go = "[languages.go]\ncommand = [\"/bin/gopls\"]\nextensions = [\"go\"]\nroot_files = [\"go.work\", \"go.mod\"]\n";
+        let c = cfg(&d, go).unwrap();
+        let l = &c.languages["go"];
+        assert_eq!(l.memory_max_mib, MEMORY_MAX_MIB);
+        assert_eq!(l.watch, ["go", "mod", "work"]);
+        assert_eq!(l.files.root_files, ["go.work", "go.mod"]);
+        assert_eq!(c.languages["python"].files.extensions, ["py", "pyi"]);
+        say_languages(&HubConfig {
+            socket: d.join("hub.sock"),
+            ..c.clone()
+        })
+        .unwrap();
+        let of = |f: &str| theseus_lsp::known::language_of(Path::new(f), &d.join("hub.sock"));
+        assert_eq!(of("/p/a.go"), Some(l.files.clone()));
+        let text = HubConfig::broker_file(l, "go", &d, &d.join("g.sock"));
+        let b = crate::config::Config::parse("go", &text, &|_| Some("/h".into())).unwrap();
+        assert_eq!((b.languages, b.rest), (vec!["go".to_string()], None));
+
+        for (entry, says) in [
+            ("[languages.\"g o\"]\ncommand = [\"/bin/g\"]", "letters, digits"),
+            ("[languages.go]\ncommand = [\"/bin/g\"]\nextensions = [\".go\"]", "without its dot"),
+            ("[languages.go]\ncommand = [\"/bin/g\"]\nextensions = [\"rs\"]", "knows by name"),
+            ("[languages.go]\ncommand = [\"/bin/g\"]\nroot_files = [\"../go.mod\"]", "a file's name"),
+            ("[languages.typescript]\ncommand = [\"/bin/g\"]\nextensions = [\"vue\"]", "leave out"),
+            (
+                "[languages.mine]\ncommand = [\"/t/toolchains/x/bin/rust-analyzer\"]\nextensions = [\"rsx\"]",
+                "watches through the broker",
+            ),
+        ] {
+            let e = format!("{:#}", cfg(&d, entry).unwrap_err());
+            assert!(e.contains(says), "{entry}: {e}");
+        }
+    }
+
+    /// Its file read again while it runs (issue 161): a language added is served, a folder taken out is not, and a file that
+    /// does not read changes nothing.
+    #[tokio::test]
+    async fn the_hub_goes_by_its_file_as_it_is_now() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path().canonicalize().unwrap();
+        std::fs::create_dir_all(d.join("projects/game")).unwrap();
+        std::fs::create_dir_all(d.join("run")).unwrap();
+        let hub = Hub::new(cfg(&d, "").unwrap());
+        let why = |l: &str| hub.cfg().refuses(l, &d.join("projects/game"));
+        assert!(why("go").unwrap().contains("no server for go"));
+        cfg(
+            &d,
+            "[languages.go]\ncommand = [\"/bin/gopls\"]\nextensions = [\"go\"]\n",
+        )
+        .unwrap();
+        hub.read_again().await;
+        assert_eq!(why("go"), None);
+        assert!(theseus_lsp::known::language_of(Path::new("a.go"), &hub.cfg().socket).is_some());
+        let file = d.join("hub.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, "nothing = 1").unwrap();
+        hub.read_again().await;
+        assert_eq!(why("go"), None, "the last one stays");
+        std::fs::write(&file, text.replace("/projects\"]", "/other\"]")).unwrap();
+        hub.read_again().await;
+        assert!(why("go").unwrap().contains("not a folder this hub serves"));
     }
 
     /// The operator's layout (docs/lsp-service.md): the broker binary in `~/.local/lib/theseus-lsp`, the TypeScript server

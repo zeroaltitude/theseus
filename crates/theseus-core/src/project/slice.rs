@@ -10,7 +10,7 @@
 //! plain turn's request, its token count and its frames are unchanged.
 
 use theseus_protocol::projects::ProjectSliceSummary;
-use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::progress::{milestones, progress};
 use crate::task_graph::{subtree, view::BYTES_PER_TOKEN};
@@ -92,7 +92,7 @@ fn headline(p: &TaskRecord, n: &theseus_protocol::projects::ProjectProgress) -> 
         head.push_str(&format!(", {} overdue", n.overdue));
     }
     head.push_str(&format!(
-        ". Its goal is the owner's; plan its steps as task_create items under {}.]",
+        ". Plan its steps as task_create items under {}.]",
         crate::task::short(&p.id)
     ));
     head
@@ -124,14 +124,12 @@ pub fn render(
     }
     let steps: Vec<&TaskRecord> = subtree(tasks, &p.id)
         .into_iter()
-        .filter(|t| t.kind == TaskKind::Item && !t.state.is_closed() && t.id != p.id)
+        .filter(|t| t.kind == TaskKind::Item && !t.state.is_closed())
+        .filter(|t| super::planned::planned(tasks, t))
+        // What it waits for is done, or gone. One that was dropped did not happen: the task is his to look at.
         .filter(|t| {
-            t.deps.iter().all(|d| {
-                tasks
-                    .iter()
-                    .find(|x| &x.id == d)
-                    .is_none_or(|x| x.state.is_closed())
-            })
+            let of = |d: &String| tasks.iter().find(|x| &x.id == d);
+            (t.deps.iter()).all(|d| of(d).is_none_or(|x| x.state == TaskState::Done))
         })
         .collect();
     for t in steps.iter().take(MAX_STEPS) {

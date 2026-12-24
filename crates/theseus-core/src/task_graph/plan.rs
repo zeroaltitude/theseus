@@ -18,6 +18,7 @@ use theseus_protocol::modes::{checklist, plan_line, PlanItem, PlanState};
 
 use super::tools::{change, locked, Done};
 use super::{id_from, principal_of, NewTask, TaskEvidence, TaskOrigin, TaskRecord, TaskState};
+use crate::project::planned::{planned, taken_up, was_a_step};
 use crate::store::Store;
 use crate::toolrun::TurnCtx;
 
@@ -27,11 +28,12 @@ pub const MAX_STEPS: usize = 20;
 pub const MAX_STEP_CHARS: usize = 200;
 
 /// The conversation's plan items, in the order they were listed: the records
-/// its calls made that no session works on and no task holds.
+/// its calls made that no session works on and no task holds. One the owner took up keeps its place (issue 157), so a
+/// step's number never comes to mean another step.
 pub fn items_of(store: &Store, session_id: &str) -> Result<Vec<TaskRecord>> {
     Ok(super::all(store)?
         .into_iter()
-        .filter(|t| t.session.is_none() && t.parent.is_none() && t.origin.session == session_id)
+        .filter(|t| is_item(t) && t.origin.session == session_id)
         .collect())
 }
 
@@ -39,7 +41,11 @@ pub fn items_of(store: &Store, session_id: &str) -> Result<Vec<TaskRecord>> {
 pub fn item_of(t: &TaskRecord) -> PlanItem {
     PlanItem {
         id: t.id.clone(),
-        title: t.title.clone(),
+        // His words for it are his: a list that others may read says only that he has it.
+        title: match taken_up(t) {
+            true => "(a step the owner took up)".into(),
+            false => t.title.clone(),
+        },
         state: PlanState::of_task(t.state),
     }
 }
@@ -53,7 +59,7 @@ pub fn view(store: &Store, session_id: &str) -> Vec<PlanItem> {
 
 /// Whether a record is an item of a conversation's plan.
 pub fn is_item(t: &TaskRecord) -> bool {
-    t.session.is_none() && t.parent.is_none()
+    t.session.is_none() && t.kind.is_item() && (t.parent.is_none() || was_a_step(t))
 }
 
 /// Record the approved steps as plan items, one record each, a millisecond
@@ -114,7 +120,13 @@ pub fn create<'a>(
 
 /// Move the plan's `index`th item (1 is the first) to `state`: a write of its
 /// record, versioned as any edit, in the frame that settles the call.
-pub fn step<'a>(tc: &TurnCtx<'a>, index: usize, state: PlanState) -> Result<Done<'a>, String> {
+pub fn step<'a>(
+    tc: &TurnCtx<'a>,
+    index: usize,
+    state: PlanState,
+    correlation_id: &str,
+) -> Result<Done<'a>, String> {
+    let plan_lock = tc.store.lock_task(crate::project::acts::LOCK);
     let items = items_of(tc.store, tc.session_id).map_err(|e| format!("{e:#}"))?;
     if items.is_empty() {
         return Err("No plan is recorded: present one with plan_present first.".into());
@@ -125,9 +137,16 @@ pub fn step<'a>(tc: &TurnCtx<'a>, index: usize, state: PlanState) -> Result<Done
             items.len()
         ));
     };
+    let all = super::all(tc.store).map_err(|e| format!("{e:#}"))?;
+    if planned(&all, target) {
+        let mut done = crate::project::asked::of_step(tc, target, state, index, correlation_id)?;
+        done.locks.push(plan_lock);
+        return Ok(done);
+    }
     let mut done = Done::default();
     let (lock, mut rec) = locked(tc, &target.id)?;
     done.locks.push(lock);
+    done.locks.push(plan_lock);
     if rec.state.is_closed() {
         return Err(format!(
             "Step {index} is {} already: a closed step stays as it is.",

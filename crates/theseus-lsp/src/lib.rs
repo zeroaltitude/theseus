@@ -21,6 +21,7 @@
 //!   symbol's text, made a UTF-16 LSP position.
 //! - [`broker`]: what a client and the broker that holds a warm server
 //!   (`theseus-lspd`, issue 143) say to each other beside ordinary LSP.
+//! - [`known`]: the languages a hub is asked for, by a file's extension.
 //! - [`fake`]: a scripted fake server, in this process or as
 //!   `theseus-lsp-fake`.
 //!
@@ -34,6 +35,7 @@ mod docs;
 pub mod fake;
 pub mod framing;
 pub mod jsonrpc;
+pub mod known;
 mod nav;
 pub mod position;
 pub mod spawn;

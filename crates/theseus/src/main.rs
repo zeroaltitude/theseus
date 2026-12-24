@@ -71,6 +71,7 @@ mod packs;
 mod pages;
 mod panel_cmd;
 mod persona_cmd;
+mod plan;
 mod policy_explain;
 mod postmortem;
 mod print;
@@ -475,6 +476,19 @@ enum Cmd {
     #[command(display_order = 20)]
     Init {
         /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "ARGS"
+        )]
+        args: Vec<String>,
+    },
+    /// Language servers, for questions about your code: `theseus lsp setup` sets them up on this machine, and
+    /// `--remove` takes them away. It runs `theseus-lspd`, found beside this binary or else on PATH.
+    #[command(hide = true)]
+    #[command(disable_help_flag = true)]
+    Lsp {
+        /// Passed to theseus-lspd: setup [--folder DIR] [--remove] [--plan [--json] | --apply ID], update, --help.
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,
@@ -1534,6 +1548,12 @@ fn main() {
         eprintln!("theseus: {e:#}");
         std::process::exit(2);
     }
+    // Nor does `theseus lsp`: it becomes `theseus-lspd` (issue 161).
+    if let Cmd::Lsp { args } = &cli.cmd {
+        let e = cmd::lsp(args).unwrap_err();
+        eprintln!("theseus: {e:#}");
+        std::process::exit(2);
+    }
     // `theseus tui` and `theseus chat` connect nothing: they become `theseus-tui` (10f).
     let result = match chat_cmd::exec_tui(&cli.cmd, &cli.socket, cli.spawn.is_some(), cli.json) {
         Some(r) => r,
@@ -1660,6 +1680,15 @@ async fn turn_reads(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     }
 }
 
+/// `theseus memory` and `theseus judge`.
+async fn memory_or_judge(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
+    match cmd {
+        Cmd::Memory { cmd } => cmd::memory(c, json, cmd).await,
+        Cmd::Judge { cmd } => cmd::judge(c, json, cmd).await,
+        _ => unreachable!("the caller names the two"),
+    }
+}
+
 #[expect(clippy::cognitive_complexity, reason = "shape budget: split it")]
 async fn run(cli: Cli) -> Result<()> {
     // `theseus status` connects within 100 ms, and `--short` stays silent when it cannot.
@@ -1732,6 +1761,7 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Postmortem(_)
         | Cmd::Tui { .. }
         | Cmd::Init { .. }
+        | Cmd::Lsp { .. }
         | Cmd::Rex { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
         cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
@@ -1741,8 +1771,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Profile { cmd } => cmd::profile(c, json, cmd.unwrap_or(ProfileCmd::List)).await,
         l @ Cmd::Ledger { .. } => ledger_cmd(c, json, l).await,
         Cmd::Herdr { cmd } => herdr_sync::run(c, json, cmd, (!spawned).then(|| &*cli.socket)).await,
-        Cmd::Memory { cmd } => cmd::memory(c, json, cmd).await,
-        Cmd::Judge { cmd } => cmd::judge(c, json, cmd).await,
+        cmd @ (Cmd::Memory { .. } | Cmd::Judge { .. }) => memory_or_judge(c, json, cmd).await,
         Cmd::Packs { cmd } => packs::run(c, json, cmd.unwrap_or(packs::PacksCmd::List)).await,
         Cmd::Import { cmd } => import::run(c, json, cmd.unwrap_or(import::ImportCmd::List)).await,
         Cmd::Mcp { cmd } => mcp::run(c, json, cmd).await,

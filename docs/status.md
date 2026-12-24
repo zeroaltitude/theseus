@@ -477,7 +477,8 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   where a file is the same ([how to run one](lsp-service.md)). Since build 268 (issue 144) it answers for every git
   checkout of its repository with no config, that checkout's changed files laid over it for the question, edits' errors
   included; the served checkout's own results are shown; and a hub starts a server for any other workspace at its first
-  question and stops it when it idles. Terminals
+  question and stops it when it idles. Since build 282 (issue 161) `theseus lsp setup` sets the hub up on anyone's machine,
+  sized to it, `--remove` takes it away, and a language of one's own is a short entry. Terminals
   as tools: `term.open`, `term.send`, `term.read` and `term.close` (Item 109). `proc.run` takes up
   to 16 steps as one batch, judged as the strictest and run in turn to the first failure, and `fs.patch` recounts a
   hunk's header from its body (Item 175).

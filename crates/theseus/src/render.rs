@@ -1885,6 +1885,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         .into_iter()
         .chain(cgroup)
         .chain(h.lsp.as_deref().map(lsp_line))
+        .chain(h.lsp_offer.as_ref().map(|o| format!("lsp: {o}")))
     {
         push(o, Tag::Plain, &line);
     }

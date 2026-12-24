@@ -1396,6 +1396,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # node_cache_mb = 64                      # MB of the nodes' records it keeps; 0 turns it off
 
 # ---------------------------------------------------------------- lsp
+# `theseus lsp setup` sets the language servers up and needs nothing here: what it
+# writes is read while this file has no [lsp]. Any [lsp] here goes before it.
 # Language servers (L2): the lsp and code tools ask a project's language server
 # where a symbol is defined, who uses it, what it is, a file's outline, its
 # errors, and a rename's edit. Off by default. Theseus starts no server: each is

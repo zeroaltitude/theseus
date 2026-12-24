@@ -100,13 +100,16 @@ impl Records<'_> {
             return None;
         }
         let part = crate::task_graph::steps::run_of(t, self.all).is_some();
+        // What is planned is the owner's, whoever wrote it down (issue 157).
+        let his = crate::project::planned::planned_of(t, &|id| self.all.get(id).copied());
         shelf(&Facts {
             asks: self.waits(t) && !(part && t.state == TaskState::Failed),
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
             // One he took over is his to do, whoever wrote it.
             agents: t.owner == crate::task_graph::AGENT
-                && (filed_by_loop(t) || (t.origin.by_model && (self.agents)(&t.origin.session))),
+                && (filed_by_loop(t)
+                    || (!his && t.origin.by_model && (self.agents)(&t.origin.session))),
             ended: ended(t.state),
             // Somebody holds it and has begun: it is at work, as its holder is. One that was begun and that nobody holds is
             // planned still. A claim past its lease is no claim (`task_graph::shown`).

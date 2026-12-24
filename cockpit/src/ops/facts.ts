@@ -24,11 +24,6 @@ export function lifeWords(r: OpsRow, now: number): string | undefined {
   return `made ${ago(made, now)} · last changed ${ago(changed, now)}`
 }
 
-/** Whether the owner may close this record from its panel: a project that has not ended. */
-export function canCloseProject(rec: { kind?: string; state: string } | undefined): boolean {
-  return rec?.kind === 'project' && !['done', 'failed', 'abandoned'].includes(rec.state)
-}
-
 /** A board card: every field of the Tasks page's card (`TaskCard`), and the model chip. A field the row has no data
  *  for is absent. */
 export interface CardFacts {

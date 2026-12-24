@@ -7,6 +7,7 @@
 //! theseus-lspd --config FILE --status   ask the broker that serves it how it is
 //! theseus-lspd --hub --config FILE      the hub: a server for any workspace it serves, started at need (issue 144)
 //! theseus-lspd --hub --config FILE --check | --status
+//! theseus-lspd setup [...] | update     what `theseus lsp ...` runs (issue 161)
 //! theseus-lspd --version
 //! ```
 
@@ -65,6 +66,11 @@ async fn hub_of(file: PathBuf, what: Do) -> Result<()> {
                     "its own children"
                 }
             );
+            for (name, l) in &cfg.languages {
+                if l.files.extensions.is_empty() {
+                    println!("{name}: its entry names no extensions, so Theseus never asks for it");
+                }
+            }
             // What each language's broker may not see (issue 145), as its unit is given it.
             if cfg.launch == theseus_lspd::hub::Launch::Systemd {
                 for name in cfg.languages.keys() {
@@ -146,8 +152,13 @@ async fn main_of() -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("theseus-lspd {}", env!("CARGO_PKG_VERSION"));
+        println!("theseus-lspd {}", theseus_lspd::VERSION);
         return ExitCode::SUCCESS;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some("setup" | "update" | "help" | "--help" | "-h") = args.first().map(String::as_str) {
+        let code = theseus_lspd::setup::main(&args).await;
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
     match main_of().await {
         Ok(()) => ExitCode::SUCCESS,

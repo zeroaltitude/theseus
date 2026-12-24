@@ -33,8 +33,8 @@ on the WSL host.
   target directory) to a fixed one, and sets `SOURCE_DATE_EPOCH` to the commit's time. It builds **the six binaries that
   ship**, `theseusd`, `theseus`, `theseus-tui`, `theseus-sim`, `theseus-index`, and `theseus-lspd`, and what they link, and not
   the crates still waiting for their rows (theseus-o8nk; the gate's `features` phase reads the list). A `-p`, `--package`,
-  `--workspace`, or `--all` of your own replaces the six. An install copies four (`--installed` prints them): `theseus-lspd` is a service's
-  (`docs/lsp-service.md`), and `theseus-sim`
+  `--workspace`, or `--all` of your own replaces the six. An install copies four (`--installed` prints them), and `scripts/setup.sh`
+  `theseus-lspd` beside them, for `theseus lsp` (`docs/lsp-service.md`); `theseus-sim`
   is built for the size check and the benches, which run the copy in `target/`. It adds `-C force-unwind-tables=no` (no
   `.eh_frame`; the profiles abort on panic and are stripped; theseus-rwpbg.5). Measured on 2026-10-03 (cold, no compile cache, `-j 4`,
   `release-thin`): 1,139 CPU-seconds, about 4 min 50 s, against 1,395 and 5 min 55 s for the whole workspace with the
