@@ -37,11 +37,11 @@ fn at<'h>(all: &'h mut [Habit], kind: &str) -> Option<&'h mut Habit> {
     all.iter_mut().find(|h| h.kind.to_lowercase() == want)
 }
 
-/// What the judge is offered: the kinds he was asked about last, `k0` the latest, each with examples; and what each key
-/// means.
+/// What the judge is offered: the kinds that something is assumed for, what he set himself first, then those he was asked
+/// about last, each with examples; and what each key means.
 pub fn offered(all: &[Habit]) -> (Vec<HelpOption>, Vec<String>) {
     let mut newest: Vec<&Habit> = all.iter().collect();
-    newest.sort_by_key(|h| std::cmp::Reverse(h.at_ms));
+    newest.sort_by_key(|h| std::cmp::Reverse((h.set, h.assumed.is_some(), h.at_ms)));
     newest.truncate(HELP_KINDS);
     let options = newest.iter().enumerate().map(|(n, h)| {
         let examples: Vec<String> = (h.titles.iter().rev().take(3))
@@ -125,6 +125,7 @@ pub fn taken_back(all: &mut [Habit], kind: &str) -> bool {
 /// He sets what is assumed for `kind`, or, with none, that he is asked. The kind must be one there is.
 pub fn set(all: &mut [Habit], kind: &str, to: Option<HabitAnswer>) -> Result<(), String> {
     let known: Vec<String> = all.iter().map(|h| h.kind.clone()).collect();
+    let set = all.iter().filter(|h| h.set).count();
     let Some(h) = at(all, kind) else {
         return Err(match known.is_empty() {
             true => "nothing is assumed yet".into(),
@@ -135,6 +136,12 @@ pub fn set(all: &mut [Habit], kind: &str, to: Option<HabitAnswer>) -> Result<(),
             ),
         });
     };
+    // One more would never be looked at (`offered`).
+    if to.is_some() && !h.set && set >= HELP_KINDS {
+        return Err(format!(
+            "{HELP_KINDS} kinds are set already, and no more are looked at: have yourself asked again about one of them first"
+        ));
+    }
     h.set = to.is_some();
     h.assumed = to;
     if to.is_none() {
@@ -275,5 +282,27 @@ mod tests {
         assert_eq!(options.len(), HELP_KINDS);
         assert_eq!(kinds[0], format!("kind {}", KINDS + 4));
         assert_eq!(options[0].key, "k0");
+    }
+
+    /// KEY (review 9): what he set for a kind he was not asked about for long is still looked at; and one that would not be is
+    /// refused, not confirmed.
+    #[test]
+    fn what_he_set_is_always_looked_at() {
+        let mut all = vec![];
+        for n in 0..(HELP_KINDS + 5) {
+            answered(&mut all, &format!("kind {n}"), "t", KEEP, n as u64);
+        }
+        set(&mut all, "kind 0", Some(EVENING)).unwrap();
+        assert_eq!(offered(&all).1[0], "kind 0");
+        for n in 1..HELP_KINDS {
+            set(&mut all, &format!("kind {n}"), Some(KEEP)).unwrap();
+        }
+        let next = format!("kind {HELP_KINDS}");
+        let no = set(&mut all, &next, Some(KEEP)).unwrap_err();
+        assert!(no.contains("asked again about one"), "{no}");
+        set(&mut all, "kind 0", Some(KEEP)).unwrap();
+        set(&mut all, "kind 1", None).unwrap();
+        set(&mut all, &next, Some(KEEP)).unwrap();
+        assert!(offered(&all).1.contains(&next));
     }
 }

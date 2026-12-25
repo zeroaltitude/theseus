@@ -5,7 +5,7 @@
 
 use super::*;
 
-/// The most kinds that are offered: the ones he was asked about last.
+/// The most kinds that are offered: what is assumed first, then the ones he was asked about last.
 pub const HELP_KINDS: usize = 12;
 const TIMES: usize = 6;
 const THING_CHARS: usize = 300;

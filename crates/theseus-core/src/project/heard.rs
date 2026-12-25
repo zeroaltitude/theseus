@@ -24,7 +24,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use theseus_judge::builders::HelpInput;
+use theseus_judge::builders::{HelpInput, HelpOption};
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
 use theseus_kernel::WakeRun;
 use theseus_protocol::help::{Help, HelpBy, HelpHow, RemindAt, Slot};
@@ -314,29 +314,7 @@ impl Core {
         let things = self.items(read, &worded.things);
         let (options, kinds) = habits::offered(&known);
         let now = self.kernel.now_ms();
-        let mut asked: Vec<HelpInput> = Vec::new();
-        for i in &things {
-            let one = HelpInput {
-                message: read.message.clone(),
-                reply: read.reply.clone(),
-                thing: i.title.clone(),
-                date: i.due.map(|(ms, _)| at(ms, read.said_ms)),
-                remind_at: i.remind.map(|(ms, _)| at(ms, read.said_ms)),
-                there: i.there.as_ref().map(|x| x.words.clone()),
-                times: offer::for_judge(&i.times, now),
-                kinds: options.clone(),
-            };
-            // What the call did not find on his list may stand there all the same.
-            let near = i.near.iter().map(|there| HelpInput {
-                there: Some(there.words.clone()),
-                times: vec![],
-                kinds: vec![],
-                ..one.clone()
-            });
-            let near: Vec<HelpInput> = near.collect();
-            asked.push(one);
-            asked.extend(near);
-        }
+        let asked = inputs(read, &things, &options, now);
         let judged = self.runner.judge.judge_help(&h.session, asked).await;
         let judged: Option<Vec<Judged>> = judged.into_iter().collect();
         let mut judged = judged.ok_or(Not::Now("no_judgment"))?.into_iter();
@@ -803,12 +781,7 @@ impl Core {
                     // That time may have passed today, or it has no date of its own.
                     HelpHow::Remind => {
                         let slot = a.slot.unwrap_or(Slot::Then);
-                        let ms = offer::time_of(slot, now, due, &kc.zone)?;
-                        // At its time is at its date, whatever that is by then.
-                        let r = match slot {
-                            Slot::Then => RemindAt::Due,
-                            _ => RemindAt::At(ms),
-                        };
+                        let r = offer::remind_at(slot, now, due, &kc.zone)?;
                         Some(help(Some(r), false, HelpBy::Assumed))
                     }
                     HelpHow::Do => None,
@@ -955,6 +928,34 @@ impl Worded {
         };
         crate::fact::row(&f, Some(&h.session), Some(&h.turn))
     }
+}
+
+/// What the judge is asked: each thing as it was named, and then beside each that it may be already, in this order.
+fn inputs(read: &Read, things: &[Item], options: &[HelpOption], now: u64) -> Vec<HelpInput> {
+    let mut asked: Vec<HelpInput> = Vec::new();
+    for i in things {
+        let one = HelpInput {
+            message: read.message.clone(),
+            reply: read.reply.clone(),
+            thing: i.title.clone(),
+            date: i.due.map(|(ms, _)| at(ms, read.said_ms)),
+            remind_at: i.remind.map(|(ms, _)| at(ms, read.said_ms)),
+            there: i.there.as_ref().map(|x| x.words.clone()),
+            times: offer::for_judge(&i.times, now),
+            kinds: options.to_vec(),
+        };
+        // What the call did not find on his list may stand there all the same.
+        let near = i.near.iter().map(|there| HelpInput {
+            there: Some(there.words.clone()),
+            times: vec![],
+            kinds: vec![],
+            ..one.clone()
+        });
+        let near: Vec<HelpInput> = near.collect();
+        asked.push(one);
+        asked.extend(near);
+    }
+    asked
 }
 
 /// Whether `t` stands on his list, open or ended.

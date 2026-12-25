@@ -15,8 +15,20 @@ const MORNING: &str = "09:00";
 /// The most answers of one question, "Just keep it" among them: with Undo they are one row of buttons.
 const CHOICES: usize = 4;
 
-/// The times a reminder of a thing can be offered at, from `now_ms`; `due`: its date, and whether that names an hour.
+/// The times a reminder of a thing can be offered at, each once, from `now_ms`; `due`: its date, and whether that names an
+/// hour.
 pub fn times(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u64)> {
+    let mut out: Vec<(Slot, u64)> = Vec::new();
+    for (s, ms) in slots(now_ms, due, zone) {
+        if !out.iter().any(|(_, x)| *x == ms) {
+            out.push((s, ms));
+        }
+    }
+    out
+}
+
+/// Every kind of time that is still ahead: two of them may be one time, as tomorrow is Saturday on a Friday.
+fn slots(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u64)> {
     let on = |words: &str| {
         theseus_kernel::when::parse_calendar(words, now_ms, zone).and_then(Result::ok)
     };
@@ -27,14 +39,10 @@ pub fn times(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slo
     // A minute from now is no time to be reminded at.
     let ahead = |t: &(Slot, u64)| t.1 > now_ms + 10 * 60_000;
     let of = |all: Vec<(Slot, Option<u64>)>| -> Vec<(Slot, u64)> {
-        let mut out: Vec<(Slot, u64)> = Vec::new();
-        for (s, ms) in all {
-            if let Some(ms) = ms.filter(|ms| !out.iter().any(|(_, x)| x == ms)) {
-                out.push((s, ms));
-            }
-        }
-        out.retain(ahead);
-        out
+        (all.into_iter())
+            .filter_map(|(s, ms)| Some((s, ms?)))
+            .filter(ahead)
+            .collect()
     };
     match due {
         Some((due, hour)) => {
@@ -55,9 +63,23 @@ pub fn times(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slo
 }
 
 /// The time of `slot` for a thing with this date, where it is still ahead.
-pub fn time_of(slot: Slot, now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Option<u64> {
-    let all = times(now_ms, due, zone);
+fn time_of(slot: Slot, now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Option<u64> {
+    let all = slots(now_ms, due, zone);
     all.into_iter().find(|(s, _)| *s == slot).map(|(_, ms)| ms)
+}
+
+/// A reminder at `slot`, where that is still ahead. At its time is at its date, whatever that is by then.
+pub fn remind_at(
+    slot: Slot,
+    now_ms: u64,
+    due: Option<(u64, bool)>,
+    zone: &TimeZone,
+) -> Option<RemindAt> {
+    let ms = time_of(slot, now_ms, due, zone)?;
+    Some(match slot {
+        Slot::Then => RemindAt::Due,
+        _ => RemindAt::At(ms),
+    })
 }
 
 /// As the judge reads them.
@@ -236,5 +258,23 @@ mod tests {
             .map(|(s, _)| s)
             .collect();
         assert!(!late.contains(&Slot::ThisEvening), "{late:?}");
+    }
+
+    /// KEY (review 9): two kinds of time may be one time: it is offered once, and what he always answers finds it by either.
+    #[test]
+    fn a_kind_of_time_is_there_though_another_is_the_same_time() {
+        let zone = theseus_kernel::KernelConfig::default().zone;
+        for (now, one, other) in [
+            // A Friday, then a Sunday.
+            ("2026-10-16 10:00", Slot::Tomorrow, Slot::Weekend),
+            ("2026-10-18 10:00", Slot::Tomorrow, Slot::NextWeek),
+        ] {
+            let now = theseus_kernel::when::parse_calendar(now, 0, &zone);
+            let now = now.unwrap().unwrap();
+            let all = times(now, None, &zone);
+            let at = time_of(one, now, None, &zone).unwrap();
+            assert_eq!(all.iter().filter(|(_, ms)| *ms == at).count(), 1);
+            assert_eq!(time_of(other, now, None, &zone), Some(at));
+        }
     }
 }

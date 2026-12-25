@@ -278,10 +278,13 @@ pub(in crate::project) fn became(
     }
     let mut out = Vec::new();
     if let Some(ms) = h.reminds_at(due) {
-        out.push(format!(
-            "to be reminded of on {}",
-            at(ms, theseus_protocol::now_unix_ms())
-        ));
+        let then = at(ms, theseus_protocol::now_unix_ms());
+        let beside = if h.apart {
+            ", beside what a conversation had set"
+        } else {
+            ""
+        };
+        out.push(format!("to be reminded of on {then}{beside}"));
     }
     // Each look is a run of its own, and is said as one.
     match was.help.as_ref().map_or(0, |w| w.looks) {
@@ -291,8 +294,11 @@ pub(in crate::project) fn became(
     }
     let had = was.help.as_ref().is_some_and(|w| w.remind.is_some())
         || (was.help.is_none() && due.is_some());
-    if h.apart {
-        out.push("reminded of by what is set already, and not at its date".into());
+    if h.apart && h.remind.is_none() {
+        out.push(match was.help.as_ref().is_some_and(|w| w.apart) {
+            true => "with no reminder but what a conversation had set".into(),
+            false => "reminded of by what is set already, and not at its date".into(),
+        });
     } else if h.keeps() && !theseus {
         out.push("only kept now, with nothing said of it".into());
     } else if had && h.remind.is_none() {
@@ -333,16 +339,18 @@ impl Desk<'_> {
         Ok(Some(w.clone()))
     }
 
-    /// `id` has its reminder in a conversation: it says nothing itself, not at its date either. One that he gave a time stays.
+    /// `id` has a reminder in a conversation: it says nothing itself, not at its date either. A time that he gave it stays
+    /// beside that.
     fn reminded_apart(&mut self, id: &str) -> Result<(), No> {
         let t = by_id(&self.now, id).filter(|t| !t.state.is_closed());
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
         let named = matches!(h.remind, Some(RemindAt::At(_)));
-        if t.is_none() || named || !self.hand.is_his_word() {
+        if t.is_none() || !self.hand.is_his_word() {
             return Ok(());
         }
-        (h.remind, h.apart, h.by) = (None, true, HelpBy::Owner);
+        h.remind = h.remind.filter(|_| named);
+        (h.apart, h.by) = (true, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
@@ -501,7 +509,7 @@ impl Desk<'_> {
                             named(self.get(id)?)
                         ))
                     }
-                    HelpHow::Remind => (h.remind, h.apart) = (remind, false),
+                    HelpHow::Remind => h.remind = remind,
                     HelpHow::Look if whose == ToDo::Theseus => {
                         return no(format!(
                             "{} is Theseus's to do: it finds out what it needs",
@@ -551,7 +559,7 @@ impl Desk<'_> {
         }
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
-        (h.remind, h.says, h.apart, h.by) = (None, None, false, HelpBy::Owner);
+        (h.remind, h.says, h.by) = (None, None, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
