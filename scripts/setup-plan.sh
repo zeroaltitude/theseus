@@ -37,9 +37,15 @@ packages_command() {
 # The model memory finds things by their meaning with, its files and their sums: as crates/theseus-index/src/embedder.rs names them,
 # which checks them again each time it reads them. A file is put in its place only once it has its sum, so one that is there is whole.
 model_says() { sed -n "s/^ *$1: \"\([^\"]*\)\".*/\1/p" "$ROOT/crates/theseus-index/src/embedder.rs" | head -n 1; }
+# Its folder, by the settings; nothing where they can't be read here, have no index, or name it with a variable.
 model_dir() {
   local d=""
-  [ ! -r "$CONFIG" ] || d=$(flat "$CONFIG" | sed -n 's/^\[index\] weights_dir\t"\([^"]*\)".*/\1/p')
+  case $UNIT_CONFIG in op://*) [ $CONFIG_NAMED = 1 ] || return ;; esac
+  if [ -r "$CONFIG" ]; then
+    flat "$CONFIG" | grep -c '^\[index\] enabled.false' >/dev/null && return
+    d=$(flat "$CONFIG" | sed -n "s/^\[index\] weights_dir\t[\"']\([^\"']*\)[\"'].*/\1/p")
+  fi
+  case $d in *\$*) return ;; esac
   printf '%s/%s' "$(absolute "${d:-~/.cache/theseus/models}")" "$(model_says name)"
 }
 has_model() { [ -s "$MODEL_DIR/model.safetensors" ] && [ -s "$MODEL_DIR/tokenizer.json" ]; }
@@ -103,6 +109,7 @@ machine_lacks() {
 MODEL_LACKS=0 MODEL_DIR=""
 BUILD_TAKES="20 to 30 minutes"
 [ "$(nproc)" -ge 8 ] || BUILD_TAKES="longer than half an hour on $(nproc) cores"
+[ ! -e "$TARGET/theseusd" ] || BUILD_TAKES="a few minutes to half an hour, by how much has changed"
 
 NAMES=() STATES=() DOES=() SAYS=() RUNS=() CHECKS=()
 BLOCKED=0 # 1: something of the person's own comes before anything can be done
@@ -143,9 +150,8 @@ make_plan() {
   else plan_step build done "built from this checkout"; fi
   if [ $placed = 1 ]; then plan_step programs done "theseus, theseusd and what goes with them are in $PREFIX"
   else plan_step programs to_do "put theseus, theseusd and what goes with them into $PREFIX"; fi
-  # A service that is kept has settings this script does not read, and with them its own place for the model.
-  if [ -z "$KEPT" ] && ! { [ -r "$CONFIG" ] && flat "$CONFIG" | grep -c '^\[index\] enabled.false' >/dev/null; }; then
-    MODEL_DIR=$(model_dir)
+  MODEL_DIR=$(model_dir)
+  if [ -n "$MODEL_DIR" ]; then
     if has_model; then plan_step memory done "the model memory finds things by their meaning with is in $MODEL_DIR"
     else
       MODEL_LACKS=1
@@ -165,7 +171,7 @@ make_plan() {
   elif [ ! -e "$CONFIG" ]; then
     # Asked of the person once the programs are there: before, there is nothing to run.
     [ $placed = 0 ] || plan_step settings yours "Theseus has no settings yet: theseus init makes them, and starts it" \
-      "Theseus is built. What is left for you is one command in your own terminal: it asks for the model's key and, if you want Discord, for your bot's token, and shows nothing of either." \
+      "Theseus is built. What is left for you is one command in your own terminal: it asks for the model's key, whether a task may start without asking you, and, if you want Discord, for your bot's token; then you send your bot the code it shows. It shows no key." \
       "$theseus init --keys" "$theseus init --plan"
   else
     lacks=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /</ { print $1 }' | paste -sd' ')
@@ -183,17 +189,17 @@ make_plan() {
         "Theseus reads its keys from 1Password with a service account's token. Put that token in a file only you can read (docs/user-service.md shows how), and tell me the file's name, not what is in it." \
         "" "scripts/setup.sh$GIVEN --op-token-file FILE --plan"
       BLOCKED=1
-    elif [ $placed = 1 ] && [ $MODEL_LACKS = 0 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
+    elif [ $placed = 1 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
     else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and $(linger_on && echo "with the machine" || echo "at every login; it goes on when you log out where the system lets it"), its unit written again where it differs"; fi
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({
-    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "$STATE_DIR" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
+    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "${STATE_DIR:-${THESEUS_STATE_DIR:-}}" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
     "$ROOT/scripts/tree-stamp.sh" 2>/dev/null
     cat "$CONFIG" "$UNIT_FILE" 2>/dev/null
   } | sha256sum | cut -c1-12)
   # Said of the first thing to do, and no part of the plan's name: it is another number of minutes at every look.
-  [ "$RUNS" = 0 ] && runs_now || return 0
+  [ "$PHASE" = 0 ] && runs_now && [ "$(cat "$RUN_DIR/of")" = "$ROOT$GIVEN" ] || return 0
   UNDER_WAY=1
   for i in "${!NAMES[@]}"; do
     [ "${STATES[$i]}" = to_do ] || continue
@@ -262,7 +268,7 @@ get_model() {
     case $f in tokenizer.json) sum=$(model_says tokenizer_sha256) ;; *) sum=$(model_says weights_sha256) ;; esac
     [ ! -s "$MODEL_DIR/$f" ] || continue
     say "getting $f from huggingface.co"
-    curl -fsSL --proto '=https' --retry 3 -C - -o "$MODEL_DIR/$f.part" "$from/$f"
+    curl -fsSL --proto '=https' --retry 3 --speed-limit 1000 --speed-time 60 -C - -o "$MODEL_DIR/$f.part" "$from/$f"
     got=$?
     if [ "$(sha256sum "$MODEL_DIR/$f.part" 2>/dev/null | cut -d' ' -f1)" != "$sum" ]; then
       # A whole file that is not the one: thrown away. A part of it: kept for the next time.

@@ -49,8 +49,9 @@ pub(crate) fn command_line(mine: &Mine, h: &HealthResult) -> Option<String> {
     let c8 = |c: &str| c.get(..8).unwrap_or(c).to_string();
     let dir = Path::new(&h.binary.path).parent()?;
     let mend = if mine.program.parent() == Some(dir) {
-        "The service has not started again since its programs changed: `systemctl --user restart theseusd`".to_string()
-    } else if mine.links.is_empty() {
+        "What runs has not started again since its programs changed: `systemctl --user restart theseusd`, where it is the service"
+            .to_string()
+    } else if mine.links.iter().all(|l| l.parent() == Some(dir)) {
         format!("The service's own is {}", dir.join("theseus").display())
     } else {
         let to = |link: &PathBuf| dir.join(link.file_name().unwrap_or_default());
@@ -125,7 +126,7 @@ mod tests {
         let beside = old.join("theseusd").display().to_string();
         let line = command_line(&mine, &health(Some(&b), &beside)).unwrap();
         assert!(
-            line.ends_with("`systemctl --user restart theseusd`"),
+            line.contains("`systemctl --user restart theseusd`"),
             "{line}"
         );
         let own = Mine::at(&a, top.join("target/theseus"), &bin);

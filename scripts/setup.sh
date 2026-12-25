@@ -86,8 +86,8 @@ PLAN=0
 JSON=0
 APPLY=""
 WAITS=0
-RUNS=${THESEUS_SETUP_RUNS:-0} # 1: started by --apply, in the background; 2: the work itself
-unset THESEUS_SETUP_RUNS
+PHASE=${THESEUS_SETUP_PHASE:-0} # 1: started by --apply, in the background; 2: the work itself
+unset THESEUS_SETUP_PHASE
 ARGS=("$@")
 PREFIX=$HOME/.local/bin
 CONFIG=$DEFAULT_CONFIG_FILE
@@ -341,11 +341,12 @@ export PATH="$PREFIX:$PATH"
 
 . "$ROOT/scripts/setup-plan.sh"
 . "$ROOT/scripts/setup-run.sh"
-[ "$RUNS" != 1 ] || run_whole "${ARGS[@]}"
+[ "$PHASE" != 1 ] || run_whole "${ARGS[@]}"
 [ "$WAITS" = 0 ] || [ -n "$APPLY" ] || run_wait
+# One at a time, however it was started: two would build into one folder.
+[ "$PHASE" = 2 ] || [ $((PLAN + DRY)) != 0 ] || ! runs_now || run_is_on
 use_node
 if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
-  [ -z "$APPLY" ] || [ "$RUNS" = 2 ] || ! runs_now || run_is_on
   make_plan
   if [ "$PLAN" = 1 ]; then
     if [ "$JSON" = 1 ]; then plan_json; else plan_text; fi
@@ -361,7 +362,7 @@ if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
     case " ${STATES[*]} " in *" yours "*) stop_here 3 "Nothing else to do here." ;; esac
     stop_here 0 "Nothing to do here." ;;
   esac
-  if [ "$RUNS" = 0 ]; then
+  if [ "$PHASE" = 0 ]; then
     run_start "${ARGS[@]}"
     [ "$WAITS" = 0 ] || run_wait
     stop_here 0 "It works in the background now$([ $built = 1 ] || echo "; the build takes $BUILD_TAKES"). Its log, with a line a minute: $RUN_DIR/log" \
@@ -601,10 +602,8 @@ if [ -z "$APPLY" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 # What memory finds things by their meaning with: the plan's own step. Theseus works without it, so a download that fails stops nothing.
-BROUGHT=0
 if [ "$MODEL_LACKS" = 1 ] && [ -n "$APPLY" ]; then
   if get_model; then
-    BROUGHT=1
     ok "memory's model is in $MODEL_DIR"
   else
     warn "memory's model did not come, so memory finds things by their words alone. $AGAIN has it as to do, for another day"
@@ -822,10 +821,10 @@ else
   state=$(systemctl --user is-active "$UNIT" 2>/dev/null)
   answers=0
   timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health >/dev/null 2>&1 && answers=1
-  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ] && [ $BROUGHT = 0 ] && ! runs_old; then
+  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ] && ! runs_old; then
     ok "the unit matches the plan, is active, and its daemon answers on $SOCKET: nothing to do"
   elif [ $matches = 1 ] && [ "$state" = active ]; then
-    info "the unit matches the plan and is active, and its programs or its model changed, or it does not answer: a restart runs the new ones"
+    info "the unit matches the plan and is active, and its programs changed or it does not answer: a restart runs the new ones"
     run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   else
     # A service that runs and hangs does not answer it: the restart below is what it needs, once its unit is written.

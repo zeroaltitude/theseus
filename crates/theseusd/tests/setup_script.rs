@@ -791,7 +791,9 @@ fn an_apply_works_in_the_background_and_waiting_says_how_it_ended() {
     let (code, out, _) = ask(&["--wait"]);
     assert_eq!(code, 3, "the settings are the person's: {out}");
     assert!(
-        out.contains("It ended at ") && out.contains("There are no settings at "),
+        out.contains("It ended on ")
+            && out.contains("WARN  memory's model did not come")
+            && out.contains("There are no settings at "),
         "{out}"
     );
     let log = std::fs::read_to_string(r.at("home/.cache/theseus/setup/log")).unwrap();
@@ -805,6 +807,24 @@ fn an_apply_works_in_the_background_and_waiting_says_how_it_ended() {
     assert_eq!(memory(), State::Done);
 }
 
+/// What the installed service names is part of the plan, and the work in the background finds the plan the same.
+#[test]
+fn an_update_of_a_service_with_a_state_dir_is_the_plan_that_was_shown() {
+    let r = rig!();
+    r.has_model();
+    write_exe(
+        &r.at("bin/systemctl"),
+        &STANDIN.replace(
+            "systemctl) ",
+            "systemctl) [[ $* == *ExecStart* ]] && echo '{ path=/x/theseusd ; argv[]=/x/theseusd --state-dir /srv/t ; }'; ",
+        ),
+    );
+    let ask = |a: &[&str]| r.agent(&[&["--no-build"], a].concat(), "/usr/bin:/bin");
+    let id = ask(&["--plan", "--json"]).2.unwrap().id;
+    let (code, out, _) = ask(&["--apply", &id, "--wait"]);
+    assert!(code == 3 && r.at("prefix/theseusd").is_file(), "{out}");
+}
+
 /// One setup at a time: while one works, a plan says so and a second is refused, and one that was cut off is said to be.
 #[test]
 fn a_setup_under_way_is_said_and_no_second_one_begins() {
@@ -813,15 +833,31 @@ fn a_setup_under_way_is_said_and_no_second_one_begins() {
     let ask = |a: &[&str]| r.agent(&[&["--no-build"], a].concat(), system);
     let (_, _, plan) = ask(&["--plan", "--json"]);
     let id = plan.unwrap().id;
-    // A stand-in for the work: a process whose command line names the script, as the real one's does.
+    // A stand-in for the work: a process, its number and the moment it began.
     let mut work = Command::new("bash")
-        .args(["-c", "read -r _", "scripts/setup.sh"])
+        .args(["-c", "read -r _"])
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
     let at = r.at("home/.cache/theseus/setup");
     std::fs::create_dir_all(&at).unwrap();
-    std::fs::write(at.join("pid"), format!("{}\n", work.id())).unwrap();
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", work.id())).unwrap();
+    let began = stat
+        .rsplit(") ")
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(19)
+        .unwrap();
+    let checkout = std::fs::canonicalize(script()).unwrap();
+    let checkout = checkout.ancestors().nth(2).unwrap().display();
+    let given = format!(
+        "--prefix {} --config {}",
+        r.at("prefix").display(),
+        r.config().display()
+    );
+    std::fs::write(at.join("of"), format!("{checkout} {given} --no-build")).unwrap();
+    std::fs::write(at.join("pid"), format!("{} {began}\n", work.id())).unwrap();
     std::fs::write(at.join("log"), "== 2. build\n").unwrap();
     let (_, out, plan) = ask(&["--plan", "--json"]);
     let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
@@ -835,6 +871,12 @@ fn a_setup_under_way_is_said_and_no_second_one_begins() {
     );
     let (code, out, _) = ask(&["--apply", &id]);
     assert!(code == 2 && out.contains("nothing was started"), "{out}");
+    // Another setup, of a second daemon say, is not the one under way; it has to wait all the same.
+    let elsewhere = ["--no-build", "--state-dir", "/x", "--plan"];
+    assert!(!r.agent(&elsewhere, system).1.contains("being done now"));
+    // The number of a process that began at another moment is nobody's.
+    std::fs::write(at.join("pid"), format!("{} 1\n", work.id())).unwrap();
+    assert!(ask(&["--plan"]).1.contains("To do it: "));
     drop(work.stdin.take());
     work.wait().unwrap();
     let (code, out, _) = ask(&["--wait"]);

@@ -58,6 +58,11 @@ impl Core {
             return;
         };
         if !matches!(p.stage, Stage::Restarting | Stage::Started) {
+            // Confirmed in the moment the restart gave it up: the build from before runs, and its commands are the terminal's.
+            let me = std::env::current_exe().unwrap_or_default();
+            if p.stage == Stage::Confirmed && me == Path::new(&p.old_program) {
+                self.root_commands(&p.old_program);
+            }
             return;
         }
         if running == Some(p.merge.as_str()) {

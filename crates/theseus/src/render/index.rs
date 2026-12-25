@@ -35,8 +35,8 @@ pub fn tender_words(t: &theseus_protocol::TenderStatus) -> String {
 fn mode_words(s: &theseus_protocol::index::IndexStatus) -> String {
     match s.vectors.as_ref().filter(|v| v.model == "no_weights") {
         Some(v) => format!(
-            "{} (expected without the model's files{}: it finds things by their words and not by their meaning; `scripts/setup.sh \
-             --plan` in Theseus's checkout has the step that brings them)",
+            "{} (expected without the model's files{}: it finds things by their words and not by their meaning; docs/setup.md, \
+             \"Memory's model\", says how they come)",
             s.mode,
             (v.weights_dir.as_ref()).map_or(String::new(), |d| format!(" in {d}"))
         ),
@@ -416,7 +416,7 @@ mod tests {
         let line = of("no_weights");
         assert!(
             line.contains("bm25_only (expected without the model's files in /w:")
-                && line.contains("scripts/setup.sh --plan"),
+                && line.contains("docs/setup.md"),
             "{line}"
         );
         assert!(!of("refused").contains("expected"));

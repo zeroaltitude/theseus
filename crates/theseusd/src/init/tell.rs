@@ -31,14 +31,16 @@ pub(super) fn how_to_judge(config: &Path, dir: &Path) -> String {
 /// What is said of commands: `no_sandbox` is why this machine can't run one, where it can't.
 fn commands(cfg: &Config, no_sandbox: Option<&str>) -> String {
     if cfg.sandbox.default.as_str() == "l1" {
-        return "The commands it runs are in a sandbox: an empty home folder, and none of your keys.".into();
+        return "The commands it runs are in a sandbox, with an empty home folder and none of your keys. A program it opens in a \
+                terminal is not, and neither are the files it reads and writes itself."
+            .into();
     }
     let why = match no_sandbox {
         Some(why) => format!("this machine can't give it one ({why})"),
         None => "its settings say so ([sandbox] default)".into(),
     };
     format!(
-        "The commands it runs are NOT in a sandbox: {why}. They can do whatever you can do here."
+        "The commands it runs are NOT in a sandbox: {why}. They can do nearly all you can do here."
     )
 }
 
@@ -50,11 +52,17 @@ pub(super) fn lines(
     no_sandbox: Option<&str>,
 ) -> Vec<String> {
     let mut out = vec![commands(cfg, no_sandbox)];
-    out.push(match cfg.policy.enforcement {
-        Posture::Approve => "It asks you before it does something, but for reading.".into(),
-        _ => "It does not ask before it acts, in ~/projects or anywhere else you can reach on this machine. A command as root it \
-              always asks for."
-            .into(),
+    let sandboxed = cfg.sandbox.default.as_str() == "l1";
+    out.push(match (cfg.policy.enforcement, sandboxed) {
+        (Posture::Approve, false) => "In general it asks you before it acts; to read, it does not.".into(),
+        (Posture::Approve, true) => {
+            "In general it asks you before it acts; to read, or to run a command in the sandbox, it does not.".into()
+        }
+        _ => format!(
+            "In general it does not ask before it acts, in {} or anywhere else you can reach on this machine. A command as root it \
+             always asks for.",
+            cfg.tools.projects_dir.as_deref().unwrap_or("your projects")
+        ),
     });
     out.push(match cfg.tasks.start {
         Start::Ask => "A task you give it waits for your yes before it starts.".into(),
@@ -106,7 +114,7 @@ mod tests {
         );
         for part in [
             "NOT in a sandbox: this machine can't give it one (no namespaces here)",
-            "does not ask before it acts",
+            "does not ask before it acts, in your projects or",
             "waits for your yes",
             "Nothing checks whether what it does can be undone",
             "`jev_api_key = \"file:/h/.theseus/secrets/jev-api-key\"` under [secrets] in /h/t.toml",
@@ -129,7 +137,8 @@ mod tests {
         assert!(
             other.contains("are in a sandbox")
                 && other.contains("starts by itself")
-                && other.contains("asks you before")
+                && other.contains("A program it opens in a terminal is not")
+                && other.contains("asks you before it acts; to read, or to run a command in the sandbox, it does not")
                 && !other.contains("Jev"),
             "{other}"
         );

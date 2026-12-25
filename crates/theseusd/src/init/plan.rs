@@ -244,9 +244,9 @@ fn another_service(at: &Place, unit: &Unit) -> Option<Seen> {
 
 /// When a service of theirs runs: with the machine where services go on without a login.
 fn kept_on() -> &'static str {
-    match service::lingers() {
-        true => "now and with the machine, logged in or not",
-        false => "now and at every login",
+    match service::linger().as_deref() {
+        Some("yes") => "now and with the machine, logged in or not",
+        _ => "now and at every login",
     }
 }
 
@@ -394,9 +394,11 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
         service::write_unit(&unit, &named)?;
         service::start(cfg)?;
         ask.say(&format!("Theseus runs, with {}.", at.config.display()));
-        service::answers(cfg, ask)?;
+        // An answer that does not come takes nothing from what the person has to hear: it runs all the same.
+        let answered = service::answers(cfg, ask);
         ask.say(&talk(cfg));
         ask.say(&tell::said(cfg, &at.config, &at.dir));
+        answered?;
     }
     // What is left is looked at again: a start may have settled it, or not.
     let left = look(args, &at, &named, &Unit::installed()?)?.plan();

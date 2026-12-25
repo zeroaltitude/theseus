@@ -20,7 +20,8 @@ minutes (longer on fewer than eight cores), 20 GB of disk and 8 GB of memory. Yo
 Each looks first and changes nothing (`--plan`), then does exactly the plan it showed (`--apply ID`), and asks nothing.
 Every step has a `state`: `done`, `to_do` (`--apply` does it) or `yours`. When something has changed in between, the ID is
 refused and nothing is done: look again. Write nothing into the checkout, a log neither: a changed checkout is another plan.
-`--apply` ends with 0 when nothing is left, and with 3 when something is your person's.
+`theseus init --apply` and `scripts/setup.sh --wait` end with 0 when nothing is left, and with 3 when something is your person's;
+`scripts/setup.sh --apply` ends with 0 as soon as the work has begun.
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
@@ -36,7 +37,7 @@ scripts/setup.sh --wait         # waits for its end, and says how it ended and w
 ```
 
 Tell your person how long the build takes when you give them the line with sudo, and that you will come back to them after it.
-Give `--wait` the longest time limit your tool has. It comes back after nine minutes at most, with 4 when the build is not over:
+Give `--wait` the longest time limit your tool has. It comes back after nine minutes, with 4, when the build is not over:
 give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal.
 
 `theseus init --keys` asks your person for their Anthropic API key, whether a task may start by itself, and for their
@@ -65,8 +66,8 @@ theirs, if anything is. Promise nothing about its safety that does not stand the
 
 ## Later, or undone
 
-- **A newer Theseus:** `git pull` in the checkout, then `scripts/setup.sh --plan` and `--apply ID`. It builds, and starts
-  the service again.
+- **A newer Theseus:** `git pull` in the checkout, then `scripts/setup.sh --plan`, `--apply ID` and `--wait`. It builds, and
+  starts the service again.
 - **Taken away:** `PATH=~/.local/bin:$PATH scripts/user-service.sh uninstall --yes`, in the checkout, stops the service and
   removes it. The programs are the `theseus*` files in `~/.local/bin`. Settings, keys and everything it remembers are in
   `~/.theseus`: ask before you delete that.

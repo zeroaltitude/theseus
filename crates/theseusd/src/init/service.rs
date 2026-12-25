@@ -181,11 +181,16 @@ pub(super) fn active() -> bool {
     run(&mut systemctl(&["is-active", UNIT])).is_ok_and(|o| o.status.success())
 }
 
-/// Whether the person's services go on when they log out; not known is yes, so that nobody is asked for nothing.
-pub(super) fn lingers() -> bool {
+/// Whether the person's services go on when they log out: `yes` or `no`, where the system says.
+pub(super) fn linger() -> Option<String> {
     let me = std::env::var("USER").unwrap_or_default();
     let o = run(Command::new("loginctl").args(["show-user", &me, "--property=Linger", "--value"]));
-    !o.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "no")
+    Some(String::from_utf8_lossy(&o.ok()?.stdout).trim().to_string())
+}
+
+/// The same; not known is yes, so that nobody is asked for nothing.
+pub(super) fn lingers() -> bool {
+    linger().as_deref() != Some("no")
 }
 
 /// The unit for the settings `named` is of, or why it was not written. One that is there is left as it is, but where its program is
