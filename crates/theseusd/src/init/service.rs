@@ -253,9 +253,13 @@ pub(super) fn start(cfg: &Config) -> Result<()> {
 /// One question asked of it, and what it answered.
 pub(super) fn answers(cfg: &Config, ask: &mut dyn Ask) -> Result<()> {
     let since = Instant::now();
-    let starts = |h: serde_json::Value| h["index"]["state"] == "starting";
+    // `down` too: so it is called in the moment before its start is even planned.
+    let comes = |h: serde_json::Value| {
+        let state = h["index"]["state"].as_str();
+        matches!(state, Some("starting" | "down" | "backfilling"))
+    };
     while since.elapsed() < INDEXED
-        && crate::self_setup::theseus(cfg, &["health"]).is_some_and(starts)
+        && crate::self_setup::theseus(cfg, &["health"]).is_some_and(comes)
     {
         std::thread::sleep(Duration::from_millis(500));
     }
