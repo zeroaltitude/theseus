@@ -186,6 +186,18 @@ impl Core {
             Ok(_) => bail!("this install moves no main, so there is none to revert on"),
             Err(e) => return self.undo_waits(j, &mut c, &format!("{e:#}")),
         };
+        // Nobody is asked about an undo, so it goes where his yes sent the change, and nowhere the clone was led to since.
+        let joined = Book::read(&self.store)?;
+        let joined = joined
+            .find(&j.branch, &j.head)
+            .and_then(|c| c.agreed.as_ref());
+        if joined.is_some_and(|a| !a.goes_by(&l)) {
+            let why = format!(
+                "the change was joined to another place than {}, which main is pushed to now",
+                l.home
+            );
+            return self.undo_waits(j, &mut c, &why);
+        }
         let w = match self.contribute_way(&l, place).await {
             Ok(w) => w,
             Err(no) => return self.undo_waits(j, &mut c, &no.why),
