@@ -246,21 +246,20 @@ impl Core {
             crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
         };
         let looks = crate::project::look::all(&self.store).unwrap_or_default();
-        // Asked of every task that is listed: read once. One that he has paused by itself is not promised.
-        type Set = std::collections::HashMap<String, (u64, bool)>;
-        let set = std::cell::OnceCell::<Set>::new();
-        let wake = |id: &str| {
-            let read = || {
+        // Asked of every task that is listed: read once.
+        let set = std::cell::OnceCell::<std::collections::HashMap<String, (u64, bool)>>::new();
+        let pending = |id: &str| {
+            let all = set.get_or_init(|| {
                 let all = self.kernel.pending_wakes().unwrap_or_default();
-                let of = |w: theseus_kernel::PendingWake| {
-                    (w.id, (w.due_at_ms, w.paused_at_ms.is_some()))
-                };
-                all.into_iter().map(|(_, w)| of(w)).collect()
-            };
-            set.get_or_init(read).get(id).copied()
+                let how = |w: theseus_kernel::PendingWake| (w.due_at_ms, w.paused_at_ms.is_some());
+                all.into_iter()
+                    .map(|(_, w)| (w.id.clone(), how(w)))
+                    .collect()
+            });
+            all.get(id).copied()
         };
-        let pending = |id: &str| wake(id).filter(|w| !w.1).map(|w| w.0);
-        let silent = |task: &str| wake(&crate::project::remind::due_id(task)).is_some_and(|w| w.1);
+        let silent =
+            |task: &str| pending(&crate::project::remind::due_id(task)).is_some_and(|w| w.1);
         let help = |task: &str| {
             let mut h = crate::project::look::helping(&self.store, &looks, &pending, task);
             h.silent = h.more.as_ref().is_some_and(|m| m.remind.is_some()) && silent(task);

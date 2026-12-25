@@ -121,8 +121,8 @@ pub struct World<'a> {
     pub now_ms: u64,
     /// A date's words to unix ms.
     pub when: &'a dyn Fn(&str) -> Result<u64, String>,
-    /// When a reminder comes, by its id, where it is still to come (`remind::pending`).
-    pub pending: &'a dyn Fn(&str) -> Option<u64>,
+    /// How a reminder stands, by its id (`remind::pending`).
+    pub pending: &'a dyn Fn(&str) -> Option<(u64, bool)>,
     /// Whether an execution still runs or waits.
     pub alive: &'a dyn Fn(&str) -> bool,
     /// What a task of Theseus's gets for all its tries where nobody names a budget (`drive::BUDGET`), in micros.

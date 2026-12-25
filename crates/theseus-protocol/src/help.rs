@@ -89,6 +89,9 @@ pub enum HelpBy {
 pub struct Apart {
     pub wake: String,
     pub at_ms: u64,
+    /// He has paused it there: it does not come until he resumes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// What Theseus does about a task: with neither of the two it is kept.

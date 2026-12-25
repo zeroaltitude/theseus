@@ -215,18 +215,17 @@ pub fn sync_milestone(
     Ok(done)
 }
 
-/// When the reminder `id` comes, where it is still to come.
-pub fn pending(kernel: &Kernel, id: &str) -> Option<u64> {
+/// When the reminder `id` comes, and whether he has paused it; none where it is not to come any more.
+pub fn pending(kernel: &Kernel, id: &str) -> Option<(u64, bool)> {
     let all = kernel.pending_wakes().ok()?;
-    all.into_iter()
-        .find(|(_, w)| w.id == id)
-        .map(|(_, w)| w.due_at_ms)
+    let (_, w) = all.into_iter().find(|(_, w)| w.id == id)?;
+    Some((w.due_at_ms, w.paused_at_ms.is_some()))
 }
 
 /// A conversation's reminder as it stands now; none where it has come, or was cancelled.
-pub fn still(a: Apart, pending: &dyn Fn(&str) -> Option<u64>) -> Option<Apart> {
-    let at_ms = pending(&a.wake)?;
-    Some(Apart { at_ms, ..a })
+pub fn still(a: Apart, pending: &dyn Fn(&str) -> Option<(u64, bool)>) -> Option<Apart> {
+    let (at_ms, held) = pending(&a.wake)?;
+    Some(Apart { at_ms, held, ..a })
 }
 
 /// Make a plain task's wake match its record. A date that came while nobody could set the wake (a stop between the act and

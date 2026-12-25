@@ -300,7 +300,13 @@ pub(in crate::project) fn became(
     if let (Some(a), None) = (&h.apart, h.remind) {
         let ms = on(a.at_ms);
         out.push(
-            match was.help.as_ref().and_then(|w| w.apart.as_ref()) == Some(a) {
+            // By its id: one that he has moved is the same one.
+            match was
+                .help
+                .as_ref()
+                .and_then(|w| Some(&w.apart.as_ref()?.wake))
+                == Some(&a.wake)
+            {
                 true => format!("with no reminder but what a conversation had set for {ms}"),
                 false if due == Some(a.at_ms) => {
                     format!("reminded of on {ms} by what is set already")
@@ -327,7 +333,7 @@ pub(super) const APART_STAYS: &str =
 /// Whether a conversation's reminder became known on the task with the change from `was`, none for a new task, to `after`; it
 /// may have known of an earlier one.
 pub(super) fn newly_apart(was: Option<&Side>, after: &Side) -> bool {
-    let apart = |s: &Side| s.more.help.as_ref().and_then(|h| h.apart.clone());
+    let apart = |s: &Side| Some(s.more.help.as_ref()?.apart.as_ref()?.wake.clone());
     apart(after).is_some() && was.and_then(apart) != apart(after)
 }
 
@@ -561,8 +567,13 @@ impl Desk<'_> {
                         due,
                     );
                     if let Some(a) = h.apart.as_ref().filter(|a| Some(a.at_ms) == then) {
+                        let held = if a.held {
+                            ", and it is paused: resume it where your reminders are listed"
+                        } else {
+                            ""
+                        };
                         return no(format!(
-                            "{} has a reminder on {} already: a conversation has set it",
+                            "{} has a reminder on {} already: a conversation has set it{held}",
                             named(self.get(id)?),
                             at(a.at_ms, self.w.now_ms)
                         ));

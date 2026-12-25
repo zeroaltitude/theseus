@@ -45,19 +45,27 @@ impl Helping {
                 out.push("Its reminder is paused".into());
             }
             // One that a conversation set is a reminder of it all the same.
-            let both = [h.apart.as_ref().map(|a| a.at_ms), own.filter(|_| !silent)];
+            let apart = h.apart.as_ref();
+            let both = [
+                apart.filter(|a| !a.held).map(|a| a.at_ms),
+                own.filter(|_| !silent),
+            ];
             let mut ahead: Vec<u64> = (both.into_iter().flatten())
                 .filter(|ms| *ms > now_ms)
                 .collect();
             ahead.sort_unstable();
             ahead.dedup();
             let ahead: Vec<String> = ahead.into_iter().map(|ms| at(ms, now_ms)).collect();
+            if let Some(a) = apart.filter(|a| a.held) {
+                out.push(format!("Its reminder on {} is paused", at(a.at_ms, now_ms)));
+            }
             match own {
                 _ if !ahead.is_empty() => {
                     out.push(format!("Theseus reminds you {}", ahead.join(" and ")))
                 }
                 Some(_) => {}
-                None if h.keeps()
+                None if apart.is_none()
+                    && h.keeps()
                     && ToDo::of(&t.owner) != ToDo::Theseus
                     && self.looks.is_none()
                     && !self.found =>

@@ -442,6 +442,7 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
             apart: Some(Apart {
                 wake,
                 at_ms: MON + at * HOUR,
+                held: id == "quiet",
             }),
             ..Default::default()
         };

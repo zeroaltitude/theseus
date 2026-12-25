@@ -471,6 +471,7 @@ impl Core {
                     comes: Some(Apart {
                         wake: w.id.clone(),
                         at_ms: w.due_at_ms,
+                        held: false,
                     }),
                     // One that takes a turn of its own does more than remind, and stays what it is.
                     wake: (w.run == WakeRun::Notice && w.repeat.is_none()).then(|| Wake {

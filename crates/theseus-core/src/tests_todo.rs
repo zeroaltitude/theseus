@@ -690,22 +690,22 @@ async fn a_conversations_reminder_is_on_the_task_and_is_not_set_twice() {
     he_says(&r, &s, "I have a call that day at three. Remind me then.").await;
     until(&r, "it is on his list", || planned(&r).len() == 1).await;
     let t = planned(&r).remove(0);
-    let line = || {
-        let more = |id: &str| {
-            let pending = |w: &str| crate::project::remind::pending(&r.core.kernel, w);
-            crate::project::look::helping(&r.core.store, &Default::default(), &pending, id).more
-        };
-        more(&t.id).unwrap().apart
-    };
-    assert_eq!(line().map(|a| a.at_ms), t.due_at_ms);
+    let line = || stands(&r, &t.id).helps.unwrap_or_default();
+    assert!(line().starts_with("Theseus reminds you"), "{}", line());
     let at_its_date =
         json!({"do": "edit", "id": t.id, "patch": {"help": "remind", "remind": "due"}});
     let no = act(&r, at_its_date.clone()).await.unwrap_err();
     assert!(no.contains("a conversation has set it"), "{no}");
     assert_eq!(reminders(&r), ["Your call."]);
     let (e, w) = r.core.kernel.pending_wakes().unwrap().remove(0);
-    r.core.kernel.cancel_wake(&e.id, &w.id, "operator").unwrap();
-    assert_eq!(line(), None);
+    // He pauses it where reminders are listed: it is not promised, and he is told how it stands (review 17).
+    let k = &r.core.kernel;
+    k.pause_wake(&e.id, &w.id, None, "operator").unwrap();
+    assert!(line().ends_with("is paused"), "{}", line());
+    let no = act(&r, at_its_date.clone()).await.unwrap_err();
+    assert!(no.contains("resume it where your reminders are"), "{no}");
+    k.cancel_wake(&e.id, &w.id, "operator").unwrap();
+    assert_eq!(line(), "");
     his(&r, at_its_date).await;
     assert_eq!(reminders(&r), ["⚑ A call"]);
 }

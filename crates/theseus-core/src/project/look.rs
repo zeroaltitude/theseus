@@ -126,11 +126,11 @@ impl crate::turn::TurnRunner {
     }
 }
 
-/// What `task`'s page and lines say of it; `pending`: when a reminder comes, by its id, where it is still to come.
+/// What `task`'s page and lines say of it; `pending`: how a reminder stands, by its id (`remind::pending`).
 pub fn helping(
     store: &Store,
     looks: &Looks,
-    pending: &dyn Fn(&str) -> Option<u64>,
+    pending: &dyn Fn(&str) -> Option<(u64, bool)>,
     task: &str,
 ) -> super::stage::Helping {
     let m = super::more::get(store, task).unwrap_or_default();

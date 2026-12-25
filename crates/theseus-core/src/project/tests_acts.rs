@@ -193,7 +193,7 @@ impl Rig {
             when: &when,
             alive: &alive,
             // `w9000` comes then.
-            pending: &|w| Some(NOW + w.strip_prefix('w')?.parse::<u64>().ok()?),
+            pending: &|w| Some((NOW + w.strip_prefix('w')?.parse::<u64>().ok()?, false)),
             // How a task stands is `tests_drive`'s to try, on a whole daemon.
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
