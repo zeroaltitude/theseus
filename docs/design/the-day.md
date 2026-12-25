@@ -20,6 +20,9 @@ act a button sends: `move` onto a project, a milestone, the Inbox or another tas
 - Where no project is in sight (a phone, Ops), a bar of places comes while a task is held.
 - **Without dragging**: Alt with the arrows and Home, *Up*, *Down* and *To the top* on the task's page, and *Move to…*.
 
+On a line are its priority, its dates and what Theseus does about it; under the pointer or by keyboard how soon, when, *Look into
+it* and *Done* are one press each (`Quick.tsx`), and on its page all of it.
+
 The lists draw the daemon's one order (`next`). A line that an act has just ended is in that order no more, and keeps its place
 while the page is open (`keepPlaces`).
 
@@ -32,7 +35,9 @@ task comes with its stage and what Theseus does about it, in a few words. It ask
 
 - **Each thing once**: a dated task's reminder is the task; an event that is in two calendars is one line, two of one calendar
   are two. A task that starts and is due on one day is one line with both times, and from its start on that it is due.
-- **A start is no reminder**: Theseus reminds him when a task is due; a task of his that starts says that it is his.
+- **What Theseus does is what he answered** (`PlanMore::help`, [project-plans.md](project-plans.md)): a task is also on the day he
+  is reminded of it, one that is looked into is worked on, and one he only keeps is on its day and never late. A start is no
+  reminder.
 - **A calendar that could not be read** says so and gives no events, also not those it knew before.
 - Drawn by Work (*Today*, with the week), `theseus project today`, `/project today`, and the morning note.
 - In chat it is two reads the model has already, the tracker's and the calendar tool's, each with its own marks on whose words
@@ -46,13 +51,15 @@ failed; on a day that has nothing else to say, none is asked.
 
 - **It comes** for an event of today, a task or milestone whose day it is, or what is late or stuck and was not said before
   (`project/told.rs`: once each, and one a day of what has stood untouched for a month). What goes on, what asks him and what was
-  late before do not bring one; they stand in one that comes anyway, what is late as a number.
+  late before do not bring one; they stand in one that comes anyway, what is late as a number. Of what he only keeps it says
+  nothing at all.
 - **It is that day's look** at what is late or stuck: the note marks it with itself, and no message of its own follows. Where no
   note can go (a persona that sends none, or a day whose note failed), that message goes when the note's hours are over.
 - **Once a day**: the day's mark is in the post's own frame. From `[initiative] morning_hour` for six hours, so that a machine
   that slept still tells the day, and an evening does not.
 - The lines are read after the model has spoken; what is over, has gone off or is paused is not in them.
-- **It fits one message**: titles are cut, then lines are left out from the end and counted.
+- **It fits one message** (`fitted`): the night's own lines, each with its Undo, go first; then the day; the starts and ends of
+  builds have what room is left, and what had none is in the next note. Titles are cut, and lines that are left out are counted.
 - It goes to his direct messages wherever his notices go, and its text is in no ledger row and no receipt
   (`outbox::PRIVATE_KEY`).
 
