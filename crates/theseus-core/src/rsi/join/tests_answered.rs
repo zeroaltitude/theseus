@@ -92,7 +92,10 @@ async fn an_answer_for_a_changed_test_stands_on_the_owners_card() {
 
 #[tokio::test]
 async fn an_accept_that_leaves_a_changed_test_out_or_calls_it_weaker_is_a_reject() {
-    for (answers, says) in [(vec![], "no answer"), (answer(false), "not right")] {
+    for (answers, says) in [
+        (vec![], "one answer, with why, for each of T1"),
+        (answer(false), "not right"),
+    ] {
         let (v, cards) = reviewed_by(Arc::new(Answers(answers))).await;
         assert_eq!(v["verdict"], "reject", "{v}");
         let reasons = v["reasons"].to_string();

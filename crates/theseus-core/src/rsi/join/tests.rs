@@ -764,7 +764,7 @@ async fn a_branch_without_tests_is_rejected() {
 #[tokio::test]
 async fn a_keel_class_is_named_on_the_card_and_joins_on_the_press() {
     let r = rig(SelfMode::Act);
-    let guard = "import sys, os\nif os.path.exists(os.path.join(sys.argv[sys.argv.index('--repo') + 1], 'erosion.txt')):\n    print('tests/fix.sh:1: test-removed: a -> b')\n    sys.exit(1)\n";
+    let guard = "import sys, os\nprint('keel: tests named: 0')\nif os.path.exists(os.path.join(sys.argv[sys.argv.index('--repo') + 1], 'erosion.txt')):\n    print('tests/fix.sh:1: test-removed: a -> b')\n    sys.exit(1)\n";
     let root = r.f.place.state.parent().unwrap().to_path_buf();
     let other = root.join("guard");
     git(

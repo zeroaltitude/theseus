@@ -1284,8 +1284,8 @@ async fn a_stall_in_a_shared_place_is_asked_about_by_nobody() {
     let r = rig_with(
         |root| {
             let mut s = vec![write_to(root, "w1", "tide.py")];
-            s.extend((0..7).map(|n| red(root, &format!("c{n}"), "alpha")));
-            s.push(Scripted::text("Seven failures, all the same."));
+            s.extend((0..7).map(|n| red(root, &format!("c{n}"), &format!("alpha{n}"))));
+            s.push(Scripted::text("Seven failures."));
             s
         },
         |c| {

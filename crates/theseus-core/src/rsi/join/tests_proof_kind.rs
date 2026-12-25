@@ -253,7 +253,7 @@ fn an_accept_answers_for_each_changed_test_by_name() {
     assert_eq!(falls_short(&failed, &[], &with(vec![])), None);
     let why = falls_short(&failed, &asked, &with(vec![answer(0, true)])).expect("one is left out");
     assert!(
-        why.contains("the_card_fits") && why.contains("gave no answer"),
+        why.contains("the_card_fits") && why.contains("one answer, with why, for each of T2"),
         "{why}"
     );
     let both = with(vec![answer(1, false), answer(0, true)]);
