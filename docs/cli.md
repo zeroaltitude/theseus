@@ -302,6 +302,12 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   did and prints `project undo ID`, which takes it back. `project changed` lists what Theseus changed since you looked.
   Whose move it is: `project task do ID` has Theseus do it (`--budget 5`, `--say "the key is under the mat"`; it shows
   first what the run is told), `project task mine ID` keeps it for you, and `pause` and `resume` hold it and let it go.
+  What Theseus does about one of yours: `project task remind ID [--at "sat 9:00"]` (without a time, at its date), `project
+  task look ID` (it looks into it: it only reads, for $0.50 at most, and what it found is on the task) and `project task
+  keep ID` (just kept: nothing is said of it). What you mention in a conversation as something to do is written down for you
+  by itself, and you are asked once what to do about it; `project changed` shows that too. After three equal answers for a
+  kind of thing it is done without asking: `project assumes` lists what is assumed, and `project assumes KIND
+  ask|keep|look`, or `KIND remind --time weekend`, changes it.
   `project task add` takes `--mine` or `--theseus`; with neither you are asked whose it is. A date starts Theseus's and
   reminds you of yours. `theseus tasks` says of each how it stands.
   `project task edit ID` also takes `--priority first|normal|later|none`, `--start` (not before), `--after-task ID` (what it
