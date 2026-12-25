@@ -13,8 +13,9 @@ use std::collections::BTreeMap;
 use theseus_protocol::calendar::{CalendarEvent, CalendarStatus, CalendarWindow};
 use theseus_protocol::help::{self, Help};
 use theseus_protocol::plan::PlanPlace;
+use theseus_protocol::plan_more::PlanMore;
 use theseus_protocol::stage::{Family, Stage, TaskStage, ToDo};
-use theseus_protocol::tasks::{TaskKind, TaskListResult, TaskRecord};
+use theseus_protocol::tasks::{TaskKind, TaskListResult, TaskRecord, TaskState};
 use theseus_protocol::today::{Day, DayEvent, DayItem, DayKind, TodayResult};
 use theseus_protocol::WakeInfo;
 
@@ -57,6 +58,8 @@ pub struct Reads<'a> {
     pub day: &'a dyn Fn(u64) -> (String, String),
     /// The known secrets out of a text, whole, before anything cuts it.
     pub mask: &'a dyn Fn(&str) -> String,
+    /// Whether Theseus looks into a task now, or is about to (`look.rs`).
+    pub looks: &'a dyn Fn(&str) -> bool,
     /// The first moment of a moment's day.
     pub midnight: &'a dyn Fn(u64) -> u64,
 }
@@ -109,6 +112,15 @@ pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>) -> Strin
     }
 }
 
+/// What is done about a task of his beside its being there. What is Theseus's to do has none: what was said of it before is over,
+/// as its reminder is (`remind.rs`).
+pub fn his_help<'a>(t: &TaskRecord, more: Option<&'a PlanMore>) -> Option<&'a Help> {
+    more?
+        .help
+        .as_ref()
+        .filter(|_| ToDo::of(&t.owner) != ToDo::Theseus)
+}
+
 /// What a line of a day is made from.
 struct Lines<'a> {
     by: BTreeMap<&'a str, &'a TaskRecord>,
@@ -140,13 +152,12 @@ impl<'a> Lines<'a> {
 
     /// What he said Theseus does about it.
     fn help(&self, t: &TaskRecord) -> Option<&'a Help> {
-        self.r.list.more.get(&t.id)?.help.as_ref()
+        his_help(t, self.r.list.more.get(&t.id))
     }
 
-    /// Theseus looks into it, and has not found anything yet.
+    /// Theseus looks into it now: one that he holds waits.
     fn looks(&self, t: &TaskRecord) -> bool {
-        let more = self.r.list.more.get(&t.id);
-        more.is_some_and(|m| m.found.is_none() && m.help.as_ref().is_some_and(|h| h.look))
+        (self.r.looks)(&t.id) && t.state != TaskState::Suspended
     }
 
     fn of(&self, t: &TaskRecord, at: Option<u64>, about: On) -> DayItem {
@@ -202,7 +213,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let begun = begins.is_some();
         let begins = begins.filter(|ms| *ms >= start);
         let help = lines.help(t);
-        let reminds = help::reminds_at(help, t.due_at_ms).filter(|_| help.is_some());
+        let reminds = help::reminds_at(help, t.due_at_ms).filter(|ms| help.is_some() && *ms > now);
         let reminds = day(reminds).zip(reminds);
         // Of one that he only keeps it is not said that it is late.
         let past = t.due_at_ms.filter(|ms| *ms < start);
@@ -229,7 +240,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         if let Some(d) = last.filter(|_| !one || !ahead) {
             on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }));
         }
-        // The day he is reminded, where it is on that day for nothing else.
+        // The day he is reminded, where it is on that day for nothing else, and until it has been said.
         let reminded = reminds.filter(|(d, _)| Some(*d) != first && Some(*d) != last);
         if let Some((d, ms)) = reminded {
             on[d].push(lines.of(t, Some(ms), On::Remind));

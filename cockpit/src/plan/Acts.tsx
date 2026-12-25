@@ -188,7 +188,7 @@ export function Targets({ of, projects, records, busy, onPick }: { of: readonly 
       <div className="pl-list">
         {list.map((t) => (
           <button key={t.id} type="button" disabled={busy || t.here} data-kind-of={t.kind} onClick={() => onPick(t.id === INBOX ? 'inbox' : t.id)}>
-            {t.kind === 'inbox' ? <Inbox size={14} aria-hidden /> : <KindTile kind={t.kind} size="s" />}<span>{t.title}</span>{t.here && <em>it is here</em>}
+            {t.kind === 'inbox' ? <Inbox size={14} aria-hidden /> : <KindTile kind={t.kind} size="s" />}<span>{t.title}{t.kind === 'task' && t.of && <small> in {t.of}</small>}</span>{t.here && <em>it is here</em>}
           </button>
         ))}
         {!list.length && <p className="pl-none">No open project or task has those words.</p>}

@@ -423,6 +423,14 @@ fn what_comes_into_a_project_starts_as_it_says() {
     r.act(to(&["rope"], "harbour"), &his());
     let h = of(&r, "rope").unwrap();
     assert_eq!((h.keeps(), h.by), (true, HelpBy::Project));
+    // Also where he puts it between two lines of it, and not where he only orders what is there.
+    r.act(add("inbox", "Oil the gate"), &his());
+    let gate = r.tasks.iter().find(|t| t.title == "Oil the gate").unwrap();
+    let gate = gate.id.trim_start_matches("tsk_").to_string();
+    r.act(before(&gate, "paint"), &his());
+    r.act(before("paint", &gate), &his());
+    assert_eq!(of(&r, &gate).map(|h| h.by), Some(HelpBy::Project));
+    assert_eq!(of(&r, "paint"), None);
     r.act(add("tsk_harbour", "Count the lamps"), &alone("3"));
     let made = r
         .tasks

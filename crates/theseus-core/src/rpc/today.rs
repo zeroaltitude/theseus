@@ -60,6 +60,7 @@ impl Core {
             .task_list(TaskListParams::default())
             .map_err(|e| anyhow::anyhow!(e.message))?;
         let wakes = self.wakes(None, None)?;
+        let looks = crate::project::look::all(&self.store)?;
         let hm = |ms| crate::wake::local(ms).hm();
         let day = |ms| {
             let l = crate::wake::local(ms);
@@ -77,6 +78,7 @@ impl Core {
                 hm: &hm,
                 day: &day,
                 mask: &mask,
+                looks: &|id| looks.contains_key(id),
                 midnight: &midnight,
             },
         ))

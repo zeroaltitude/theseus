@@ -60,6 +60,7 @@ struct World {
     list: TaskListResult,
     wakes: Vec<WakeInfo>,
     calendars: Vec<CalendarWindow>,
+    looks: Vec<&'static str>,
 }
 
 impl World {
@@ -76,6 +77,7 @@ impl World {
             list,
             wakes: vec![],
             calendars: vec![],
+            looks: vec![],
         }
     }
 
@@ -103,6 +105,7 @@ impl World {
                 hm: &hm,
                 day: &day,
                 mask: &|s| s.replace("hush", "[redacted]"),
+                looks: &|id| self.looks.contains(&id),
                 midnight: &midnight,
             },
         )
@@ -420,6 +423,16 @@ fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
         };
         w.list.more.insert(id.into(), more);
     }
+    // A second look, with what the first one found still there; and one that waits, since he holds the task.
+    w.list.more.get_mut("rope").unwrap().found = Some(Found::default());
+    w.looks = vec!["rope", "held"];
+    w.list.records.push(TaskRecord {
+        state: TaskState::Suspended,
+        ..task("held", None)
+    });
+    w.list
+        .stages
+        .insert("held".into(), stage(Stage::Paused, false, false));
     let t = w.days(MON + HOUR, 2);
     let on = |d: usize| t.days[d].lines();
     assert_eq!(
@@ -435,6 +448,20 @@ fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
     assert!(t.late.is_empty(), "{:?}", ids(&t.late));
     assert_eq!(ids(&t.working), ["rope"]);
     assert_eq!(t.working[0].line(80), "ROPE: Theseus looks into it");
+    // A reminder that has been said is no news of the day any more; the day it is due still is.
+    let later = w.days(MON + 19 * HOUR, 2);
+    assert_eq!(ids(&later.days[0].items), ["today", "oil"]);
+    assert_eq!(ids(&later.days[1].items), ["dentist"]);
+    assert_eq!(ids(&later.late), ["old"]);
+    // Theseus's to do from now on: what was said while it was his is over.
+    let its = |id: &str| w.list.records.iter().position(|t| t.id == id).unwrap();
+    let (dentist, kept) = (its("dentist"), its("kept"));
+    for i in [dentist, kept] {
+        w.list.records[i].owner = "theseus".into();
+    }
+    let t = w.days(MON + HOUR, 2);
+    assert!(!ids(&t.days[0].items).contains(&"dentist"));
+    assert_eq!(ids(&t.late), ["kept"]);
 }
 
 /// A calendar that could not be read gives no events, also not those it knew before; a busy block clashes with nothing; and a

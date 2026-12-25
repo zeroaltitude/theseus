@@ -252,7 +252,9 @@ impl Core {
         // What he only keeps is his list's, and nothing is said of it.
         let kept = |id: &str| {
             let more = crate::project::more::get(&self.store, id).unwrap_or_default();
-            more.help.is_some_and(|h| h.keeps())
+            let t = crate::task_graph::get(&self.store, id).ok().flatten();
+            let help = t.and_then(|t| crate::project::today::his_help(&t, Some(&more)).cloned());
+            help.is_some_and(|h| h.keeps())
         };
         let today = MorningDay::of(&read, now, &kept, &owed);
         // The day's marks, with the first `said` words of what was owed told by `post`.

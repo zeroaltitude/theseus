@@ -181,6 +181,8 @@ impl Desk<'_> {
         let parent = self.get(by)?.parent.clone();
         if self.get(id)?.parent != parent {
             self.goes_to(id, parent)?;
+            // As a move there: what comes into a project starts as the project says.
+            self.comes_into(id)?;
         }
         let place = self.place_now(by)?;
         let beside = Beside::read(self.w.store).map_err(broken)?;
