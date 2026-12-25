@@ -9,7 +9,8 @@ import { cn, monthDay, usd } from '@/lib/format'
 import { lead, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
-import { AddLine, Bulk, QuickDone, Said, TaskActs } from '@/plan/Acts'
+import { AddLine, Bulk, Said, TaskActs } from '@/plan/Acts'
+import { Quick } from '@/plan/Quick'
 import { INBOX, type Rank } from '@/lib/plans'
 import { usePlan, usePlanSaid, type SaidOf } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
@@ -176,7 +177,7 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
         <span className="wk-row-c"><Money v={e.costUsd} /></span>
       </button>
       {e.stage && !isOver(e.stand) && <Grip />}
-      {e.stand !== 'needs' && !e.waits && <QuickDone r={e.record} stage={e.stage} />}
+      {e.stand !== 'needs' && !e.waits && <Quick r={e.record} stage={e.stage} more={e.more} />}
     </div>
   )
 }

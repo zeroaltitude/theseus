@@ -88,9 +88,11 @@ textarea.pl-field { resize: vertical; }
 .sf-frame[data-arr="phone"] .pl-row[data-small] .pl-btn { min-height: 36px; }
 .sf-frame[data-arr="phone"] .pl-list > button { min-height: 42px; }
 /* Done on a line: it lies over the line's right end, and only under the pointer or by keyboard. */
-.pl-quick { position: absolute; z-index: 1; right: 10px; top: 50%; translate: 0 -50%; opacity: 0; }
-html.simple:root .pl-quick { background: var(--color-hull); }
-:is(.wk-task, .wk-tied):hover > .pl-quick, .pl-quick:focus-visible { opacity: 1; }
+.pl-quick { position: absolute; z-index: 1; right: 8px; top: 5px; display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: var(--color-hull); box-shadow: 0 0 0 1px var(--color-line); opacity: 0; pointer-events: none; }
+.pl-quick > .pl-btn { min-height: 26px; padding: 2px 7px; }
+.pl-quick > .pl-btn[aria-pressed="true"] { color: var(--color-hull); background: var(--color-live); }
+:is(.wk-task, .wk-tied):hover > .pl-quick, .pl-quick:focus-within, .pl-quick[data-open] { opacity: 1; pointer-events: auto; }
+.pl-under { grid-column: 1 / -1; padding: 4px 10px 8px 44px; }
 @media (pointer: coarse) { .pl-quick { display: none; } }
 .pl-told { margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--color-think) 6%, var(--color-hull)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-think) 22%, transparent); font-size: 13px; line-height: 1.4; color: var(--color-ink); }
 .pl-told p { display: flex; align-items: baseline; gap: 8px; }

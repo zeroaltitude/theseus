@@ -8,7 +8,8 @@ import { cn, monthDay } from '@/lib/format'
 import { ago } from '@/lib/figures'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
-import { AddLine, Bulk, QuickDone, Said, Whose } from '@/plan/Acts'
+import { AddLine, Bulk, Said, Whose } from '@/plan/Acts'
+import { Quick } from '@/plan/Quick'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
@@ -76,7 +77,7 @@ export function TaskLine({ e, says, depth = 0, now, current, onPick, c }: { e: E
         </span>
       </button>
       {e.stage && !isOver(e.stand) && <Grip />}
-      {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <QuickDone r={e.record} stage={e.stage} />}
+      {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <Quick r={e.record} stage={e.stage} more={e.more} />}
     </div>
   )
 }

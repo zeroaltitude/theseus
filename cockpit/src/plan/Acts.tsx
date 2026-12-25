@@ -62,7 +62,7 @@ function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]
 }
 
 /** When to be reminded: one press for the usual times, or his own. The task's date is its reminder. */
-function Remind({ r, busy, onPick }: { r: TaskRecord; busy: boolean; onPick: (due: string) => void }) {
+export function Remind({ r, busy, onPick }: { r: TaskRecord; busy: boolean; onPick: (due: string) => void }) {
   const [own, setOwn] = useState('')
   return (
     <form className="pl-sheet" onSubmit={(e) => { e.preventDefault(); if (own) onPick(own.replace('T', ' ')) }}>
@@ -248,13 +248,6 @@ export function Bulk({ chosen, projects, records, onClear }: { chosen: readonly 
       {open === 'drop' && <div className="pl-sheet"><p>{all.length === 1 ? 'This one' : `These ${all.length}`} {DROP.past}{extra > 0 && `, ${extra} of them parts of what you chose`}:</p><Names list={all} /><div className="pl-row"><button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'drop', ids: all.map((r) => r.id) }, all).then(done)}>{DROP.act}{all.length > 1 && `: all ${all.length}`}</button></div></div>}
     </div>
   )
-}
-
-/** Done, on a task's own line: under the pointer, or by keyboard. On a touch screen it is in what the line opens. */
-export function QuickDone({ r, stage }: { r: TaskRecord | undefined; stage?: TaskStage }) {
-  const { act, busy, past } = usePlan()
-  if (!r || past || !offersOf(r).includes('done') || !answersOf(r, stage).includes('done')) return null
-  return <button type="button" className="pl-quick pl-btn" aria-label={`Mark “${r.title}” done`} disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={13} aria-hidden /> Done</button>
 }
 
 /** What this conversation's last turn changed of the plan, said where he is speaking, with its Undo. Shown to him it is no
