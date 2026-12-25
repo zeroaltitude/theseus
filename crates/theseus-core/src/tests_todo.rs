@@ -719,7 +719,7 @@ async fn a_conversations_reminder_is_on_the_task_and_is_not_set_twice() {
     let no = act(&r, at_its_date.clone()).await.unwrap_err();
     assert!(no.contains("resume it where your reminders are"), "{no}");
     k.cancel_wake(&e.id, &w.id, "operator").unwrap();
-    assert_eq!(line(), "");
+    assert_eq!(line(), "Kept: nothing is said of it");
     his(&r, at_its_date).await;
     assert_eq!(reminders(&r), ["⚑ A call"]);
 }
@@ -889,11 +889,23 @@ async fn a_reminder_at_its_time_goes_with_the_date() {
                 assert_eq!(l(set()).day, l(due - 86_400_000).day);
             }
         }
+        // With no date it is no time, and with one again it is there again (review 20).
+        let was = set();
+        for to in ["none".to_string(), day(5)] {
+            let patch = json!({"due": to});
+            his(&r, json!({"do": "edit", "id": t.id, "patch": patch})).await;
+            let left = r.core.kernel.pending_wakes().unwrap().len();
+            assert_eq!(left, usize::from(to != "none"), "{slot:?}");
+        }
+        assert_eq!(set(), was);
         let named = json!({"help": "remind", "remind": day(2)});
         his(&r, json!({"do": "edit", "id": t.id, "patch": named})).await;
         let at = set();
         let later = json!({"due": day(6)});
         his(&r, json!({"do": "edit", "id": t.id, "patch": later})).await;
+        assert_eq!(set(), at);
+        let none = json!({"due": "none"});
+        his(&r, json!({"do": "edit", "id": t.id, "patch": none})).await;
         assert_eq!(set(), at);
     }
 }

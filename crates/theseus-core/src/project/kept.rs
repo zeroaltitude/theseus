@@ -64,7 +64,12 @@ impl Side {
 
     /// What was said of when it reminds him; that a date moves its reminder along is no such word.
     fn reminder(&self) -> Option<theseus_protocol::help::RemindAt> {
-        self.more.help.as_ref()?.remind
+        use theseus_protocol::help::RemindAt::Before;
+        let r = self.more.help.as_ref()?.remind?;
+        Some(match r {
+            Before { slot, .. } => Before { slot, at_ms: 0 },
+            r => r,
+        })
     }
 
     /// `t` as the store has it, with its marks.
