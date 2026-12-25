@@ -247,11 +247,14 @@ impl Core {
         };
         let looks = crate::project::look::all(&self.store).unwrap_or_default();
         // Asked of every task that is listed: read once.
-        let set = std::cell::OnceCell::<std::collections::HashMap<String, u64>>::new();
+        let set = std::cell::OnceCell::<std::collections::HashMap<String, (u64, bool)>>::new();
         let pending = |id: &str| {
             let all = set.get_or_init(|| {
                 let all = self.kernel.pending_wakes().unwrap_or_default();
-                all.into_iter().map(|(_, w)| (w.id, w.due_at_ms)).collect()
+                let how = |w: theseus_kernel::PendingWake| (w.due_at_ms, w.paused_at_ms.is_some());
+                all.into_iter()
+                    .map(|(_, w)| (w.id.clone(), how(w)))
+                    .collect()
             });
             all.get(id).copied()
         };

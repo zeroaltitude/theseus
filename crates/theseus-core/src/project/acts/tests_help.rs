@@ -138,7 +138,7 @@ impl Rig {
             now_ms: NOW + self.n.get(),
             when: &when,
             alive: &|_| false,
-            pending: &|w| Some(NOW + w.strip_prefix('w')?.parse::<u64>().ok()?),
+            pending: &|w| Some((NOW + w.strip_prefix('w')?.parse::<u64>().ok()?, false)),
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
             look_micros: 500_000,
@@ -506,6 +506,7 @@ fn apart_at(ms: u64) -> Option<Apart> {
     Some(Apart {
         wake: format!("w{ms}"),
         at_ms: NOW + ms,
+        held: false,
     })
 }
 
