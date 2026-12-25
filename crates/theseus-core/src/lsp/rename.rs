@@ -228,6 +228,8 @@ impl PlanArgs {
             symbol: self.symbol.clone(),
             occurrence: self.occurrence,
             include_declaration: true,
+            found: None,
+            lines: None,
         }
     }
 }

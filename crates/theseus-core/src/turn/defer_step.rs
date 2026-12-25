@@ -223,9 +223,16 @@ impl TurnRunner {
             return;
         }
         self.tools.defer.picked(t.tc.session_id, &d.loads.picks);
-        self.tools
-            .defer
-            .coding_loaded(t.tc.session_id, &d.loads.coding);
+        self.code_tools_loaded(t, &d.loads.coding);
+    }
+
+    /// The code tools `new` are loaded for the turn's session: kept, and its project's servers are connected to
+    /// (`Board::near`, issue 162).
+    fn code_tools_loaded(&self, t: &Turn<'_>, new: &[String]) {
+        self.tools.defer.coding_loaded(t.tc.session_id, new);
+        if let Some(board) = self.tools.lsp.as_ref().filter(|_| !new.is_empty()) {
+            board.near(self.tools.cwd_for(t.tc.dir));
+        }
     }
 
     /// **The chat acts this turn is offered** (chat-acts-are-tools, S43-1):
@@ -672,7 +679,7 @@ impl TurnRunner {
                 d.loads.coding.push(w.clone());
             }
         }
-        self.tools.defer.coding_loaded(sid, &new);
+        self.code_tools_loaded(t, &new);
     }
 
     /// What the loop's compile sent: the families it loaded and the tools it

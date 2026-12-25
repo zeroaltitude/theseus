@@ -981,7 +981,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   its gate; a question holds the gate until its answer is made, and anything that asks a server outside an `Asked` must
   take it too, `Board::hold`). Never send a checkout's path to a server, nor a build script's, manifest's or proc-macro
   crate's text; put a document back with `Client::release`, never a bare close (rust-analyzer drops a closed file). The tools (`lsp/tools.rs`) are async reads
-  addressed by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
+  addressed by the symbol's name alone (`lsp/names.rs`: the checkout's text says which files hold it, their outlines which
+  define it; `workspace/symbol` only where there is no project), or by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
   `lsp.rename.plan` keeps the edit by digest, `lsp.rename` writes exactly it, its files the plan's resources). Every
   file a server names is read under the session's own rule (`lsp/readable.rs`). An edit's late errors ride on the
   session's next result, whatever its tool (`lsp/edits.rs`, `ToolRuntime::lsp_late`). A cancel or `/stop` aborts the
