@@ -174,7 +174,7 @@ fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
             priority: p.priority,
             start: p.start,
             notes: p.notes,
-            links: p.links,
+            links: (p.links).map(|l| l.into_iter().map(Into::into).collect()),
         },
     };
     if !patch.is_empty() {

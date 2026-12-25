@@ -269,8 +269,9 @@ impl Core {
         let mut records = vec![meta(LOOKED, &day)?];
         let mut post = None;
         if !said.is_empty() {
-            let body = json!({"kind": "notice", "text": words(&owed)});
-            let (a, more) = self.outbox.stage_to_operator(None, body)?;
+            let text = words(&owed);
+            let (a, more) =
+                (self.outbox).stage_to_operator(None, json!({"kind": "notice", "text": text}))?;
             records.extend(more);
             post = Some(a);
         }

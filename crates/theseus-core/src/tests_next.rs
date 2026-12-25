@@ -375,8 +375,10 @@ async fn what_is_late_or_stuck_is_said_once() {
     let rec = r.core.plan_words_said(&owed(), "act_nowhere").unwrap();
     r.core.store.append(&[rec]).unwrap();
     assert_eq!(owed().len(), 2);
-    let body = json!({"kind": "notice", "text": told::words(&owed())});
-    let (post, more) = r.core.outbox.stage_to_operator(None, body).unwrap();
+    let text = told::words(&owed());
+    let (post, more) = (r.core.outbox)
+        .stage_to_operator(None, json!({"kind": "notice", "text": text}))
+        .unwrap();
     let mut frame = vec![r
         .core
         .plan_words_said(&owed(), &post.correlation_id)
