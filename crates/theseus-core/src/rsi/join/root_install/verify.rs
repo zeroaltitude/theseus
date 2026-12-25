@@ -2,14 +2,14 @@
 //! not was put back, and says so. The install's whole memory is one META key in the store: which commit, which program
 //! the service ran before, and the unit as it was. Nothing of it is read from a file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
 
 use super::hand::hand_words;
-use super::{Pending, Stage, HEALTHY_WITHIN_SECS, LOOK_EVERY};
+use super::{rooted, Commands, Pending, Stage, HEALTHY_WITHIN_SECS, LOOK_EVERY};
 use crate::config_change::restart::watch_health;
 use crate::rpc::Core;
 
@@ -31,6 +31,15 @@ impl Core {
         self.root_pending().is_some_and(|p| {
             p.merge == commit && matches!(p.stage, Stage::Restarting | Stage::Started)
         })
+    }
+
+    /// The commands in the person's terminal lead to the build that `program` is of: what moved and what stayed.
+    fn root_commands(&self, program: &str) -> Commands {
+        let at = Path::new(program);
+        let dir = rooted(at).and(at.parent()).and_then(Path::file_name);
+        dir.and_then(std::ffi::OsStr::to_str)
+            .map(|build| self.tools.root_install.units().commands(build))
+            .unwrap_or_default()
     }
 
     /// Once serving. An install that has not ended: if this daemon is the build it named, wait for health and confirm;
@@ -72,13 +81,15 @@ impl Core {
         if let Err(e) = self.root_save(&p) {
             tracing::warn!(error = %format!("{e:#}"), "self-install: the marker could not be kept");
         }
+        // The commands too, where an install that was cut off had moved them already.
+        let commands = self.root_commands(&p.old_program);
         let step = self.root_hand_step(&p.merge, &p.old_program);
         self.root_row(
             "rolled_back",
             &p.merge,
             "the install did not take: the service runs the build before",
             &why,
-            json!({"old_program": p.old_program, "new_program": p.new_program, "file": p.unit, "step": step}),
+            json!({"old_program": p.old_program, "new_program": p.new_program, "file": p.unit, "step": step, "commands": commands.moved}),
         );
         self.root_tell(super::not_in(
             &p.what,
@@ -112,6 +123,9 @@ impl Core {
                 }
                 p.stage = Stage::Confirmed;
                 p.took_ms = Some(took.as_millis() as u64);
+                // Now that it is the build that stays, and not before.
+                let commands = self.root_commands(&p.new_program);
+                p.left = commands.words();
                 if let Err(e) = self.root_save(&p) {
                     tracing::warn!(error = %format!("{e:#}"), "self-install: the marker could not be kept");
                 }
@@ -123,14 +137,17 @@ impl Core {
                         "it answered healthy {} s after it started",
                         took.as_secs().max(1)
                     ),
-                    json!({"took_ms": p.took_ms}),
+                    json!({"took_ms": p.took_ms, "commands": commands.moved, "commands_left": commands.left}),
                 );
                 // The notice of the join ("installed and running") waited for this.
                 let noticed = self.self_installed_as(&p.merge);
                 if !matches!(noticed, Ok(Some(_))) {
                     self.root_announce(crate::owner_note::detailed(
                         &format!("✅ Theseus is back, with its change in: {}.", p.what),
-                        &[&format!("commit {}", super::short(&p.merge))],
+                        &[
+                            &format!("commit {}", super::short(&p.merge)),
+                            p.left.as_deref().unwrap_or_default(),
+                        ],
                     ));
                 }
             }

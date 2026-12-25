@@ -427,6 +427,7 @@ impl Core {
             stage: Stage::Restarting,
             took_ms: None,
             why: None,
+            left: None,
         };
         self.root_save(&pending).map_err(say)?;
         let _ = std::fs::remove_file(board.signal());

@@ -376,4 +376,8 @@ impl Units for UserUnit {
         }
         Ok(unit)
     }
+
+    fn commands(&self, build: &str) -> super::Commands {
+        super::commands::here(build)
+    }
 }
