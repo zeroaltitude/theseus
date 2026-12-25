@@ -528,7 +528,7 @@ fn offer_service(
     let config = at.named();
     let named = unit.named(&config, flags);
     let cfg = named.over(loaded(&at.config)?.1);
-    let daemon = plan::Daemon::asked(at, &cfg, unit);
+    let daemon = plan::Daemon::asked(at, &cfg, unit)?;
     let steps = plan::service_steps(args, at, &cfg, &named, unit, &daemon);
     if let Some(stop) = steps.iter().find(|s| s.first) {
         let words = stop.step.say.as_ref().unwrap_or(&stop.step.does);

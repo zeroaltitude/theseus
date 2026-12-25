@@ -36,7 +36,7 @@ mod tests;
 
 use machine::{Machine, DISK_GB, MEMORY_GB};
 use reviewer::Reviewer;
-pub(crate) use steps::{started_ms, theseus};
+pub(crate) use steps::{started_ms, theseus, within};
 
 /// The Rust the shared Theseus is built with, as this build knows it.
 const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");

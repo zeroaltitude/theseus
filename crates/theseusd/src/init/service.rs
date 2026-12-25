@@ -9,7 +9,7 @@ use anyhow::{bail, Context as _, Result};
 use theseus_core::Config;
 
 use super::Ask;
-use crate::self_setup::Named;
+use crate::self_setup::{within, Named};
 
 pub(super) const UNIT: &str = "theseusd.service";
 /// How long a new service has to answer.
@@ -27,8 +27,16 @@ fn run(cmd: &mut Command) -> Result<Output> {
         .with_context(|| format!("{name} did not run"))
 }
 
+/// Whether [`within`]'s time was over.
+fn given_up(o: &Output) -> bool {
+    matches!(o.status.code(), Some(124 | 137))
+}
+
 /// The last words of a program that failed.
 fn why(o: &Output) -> String {
+    if given_up(o) {
+        return "it did not answer in time".into();
+    }
     let all = [o.stdout.as_slice(), o.stderr.as_slice()].concat();
     let text = String::from_utf8_lossy(&all);
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -44,7 +52,9 @@ fn must(cmd: &mut Command, what: &str) -> Result<()> {
 }
 
 fn systemctl(args: &[&str]) -> Command {
-    let mut c = Command::new("systemctl");
+    // A look is answered at once; a start may take as long as systemd gives it to stop and to start.
+    let secs = if args[0] == "restart" { 200 } else { 20 };
+    let mut c = within(secs, "systemctl");
     c.arg("--user").args(args);
     c
 }
@@ -176,15 +186,19 @@ pub(super) fn gives(name: &str) -> bool {
         .any(|v| v.trim_start_matches('"').starts_with(&lead))
 }
 
-/// Whether the service runs.
-pub(super) fn active() -> bool {
-    run(&mut systemctl(&["is-active", UNIT])).is_ok_and(|o| o.status.success())
+/// Whether the service runs; an error where systemd does not say, which is no word that it does not.
+pub(super) fn active() -> Result<bool> {
+    let o = run(&mut systemctl(&["is-active", UNIT]))?;
+    match given_up(&o) {
+        true => bail!("systemd did not say in time whether Theseus runs. Look again."),
+        false => Ok(o.status.success()),
+    }
 }
 
 /// Whether the person's services go on when they log out: `yes` or `no`, where the system says.
 pub(super) fn linger() -> Option<String> {
     let me = std::env::var("USER").unwrap_or_default();
-    let o = run(Command::new("loginctl").args(["show-user", &me, "--property=Linger", "--value"]));
+    let o = run(within(20, "loginctl").args(["show-user", &me, "--property=Linger", "--value"]));
     Some(String::from_utf8_lossy(&o.ok()?.stdout).trim().to_string())
 }
 
@@ -232,7 +246,7 @@ pub(super) fn start(cfg: &Config) -> Result<()> {
     must(&mut systemctl(&["enable", UNIT]), "leaving it on")?;
     must(&mut systemctl(&["restart", UNIT]), "starting it")?;
     // Best effort: where it takes root, the plan has it as the person's own step.
-    let _ = run(Command::new("loginctl").arg("enable-linger"));
+    let _ = run(within(120, "loginctl").arg("enable-linger"));
     let since = Instant::now();
     while crate::self_setup::theseus(cfg, &["health"]).is_none() {
         if since.elapsed() > UP {
@@ -264,9 +278,7 @@ pub(super) fn answers(cfg: &Config, ask: &mut dyn Ask) -> Result<()> {
         std::thread::sleep(Duration::from_millis(500));
     }
     let theseus = std::env::current_exe()?.with_file_name("theseus");
-    let o = run(Command::new("timeout")
-        .arg("180")
-        .arg(theseus)
+    let o = run(within(180, theseus)
         .arg("--socket")
         .arg(cfg.socket_path())
         .args(["ask", "--plain", QUESTION]))?;

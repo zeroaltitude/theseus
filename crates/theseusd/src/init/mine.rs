@@ -61,7 +61,12 @@ fn says(args: &InitArgs, cfg: &Config, need: &Need, key: &Secret) -> Takes {
         .enable_all()
         .build();
     match rt {
-        Ok(rt) => rt.block_on(takes(need, cfg, &at, key)),
+        Ok(rt) => {
+            let said = rt.block_on(takes(need, cfg, &at, key));
+            // A name that is still looked up is not waited for.
+            rt.shutdown_background();
+            said
+        }
         Err(e) => Takes::NotKnown(e.to_string()),
     }
 }

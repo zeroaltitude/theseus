@@ -6,6 +6,7 @@
 
 mod common;
 
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -15,8 +16,17 @@ use theseus_protocol::setup::{Plan, Setup, State, Step};
 
 /// The other three things Theseus needs, as `[secrets]` lines.
 const OTHERS: [&str; 3] = ["brave_api_key", "jev_api_key", "discord_bot_token"];
-/// Nobody listens there: a maker who is down.
-const DOWN: &str = "127.0.0.1:9";
+/// A maker who is down: somebody is there, and hangs up. An address where nobody listens is not refused on every machine: WSL with
+/// its host's network drops what is sent there, and whoever asks waits.
+fn down() -> &'static str {
+    static AT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    AT.get_or_init(|| {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || l.incoming().for_each(drop));
+        at
+    })
+}
 
 /// `systemctl --user` and `loginctl` over one daemon, started by the unit's own command line, its process number in a file.
 const SYSTEMD: &str = r#"#!/bin/bash
@@ -28,7 +38,7 @@ case "${0##*/} $*" in
 "systemctl --user show --property=ExecStart --value theseusd.service")
   line=$(sed -n 's/^ExecStart=//p' "$unit" 2>/dev/null | tail -n 1 | tr -d '"')
   [ -z "$line" ] || echo "{ path=${line%% *} ; argv[]=$line ; ignore_errors=no }" ;;
-"systemctl --user is-active theseusd.service") up && { echo active; exit 0; }; echo inactive; exit 3 ;;
+"systemctl --user is-active theseusd.service") [ ! -f "$d/mute" ] || exit 124; up && { echo active; exit 0; }; echo inactive; exit 3 ;;
 "systemctl --user restart theseusd.service")
   up && { kill "$(cat "$d/pid")"; while up; do sleep 0.05; done; }
   line=$(sed -n 's/^ExecStart=//p' "$unit" | tail -n 1)
@@ -45,6 +55,8 @@ esac
 struct Rig {
     dir: tempfile::TempDir,
     model: FakeModel,
+    /// Where the other three makers are.
+    down: String,
 }
 
 impl Rig {
@@ -52,7 +64,8 @@ impl Rig {
         let dir = tempfile::tempdir().unwrap();
         let model = FakeModel::start(|_| vec![]);
         model.say("Are you awake?", "I am awake.");
-        let r = Self { dir, model };
+        let down = down().to_string();
+        let r = Self { dir, model, down };
         for d in ["home/.theseus/secrets", "bin", "fake"] {
             std::fs::create_dir_all(r.at(d)).unwrap();
         }
@@ -75,13 +88,14 @@ impl Rig {
 
     /// Settings as the person's part leaves them, but for what a test must not reach.
     fn settings(&self, more: &str) {
+        let down = &self.down;
         let key = self.at("home/.theseus/secrets/anthropic-api-key");
         std::fs::write(&key, "test-secret-value-0000").unwrap();
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
         let mut text = format!(
             "[model]\napi_base = \"{}\"\n\n[web]\nenabled = false\n\n[index]\nenabled = false\n\n\
-             [judge]\napi_base = \"http://{DOWN}\"\n\n\
-             [discord]\nrest_proxy = \"{DOWN}\"\ngateway_proxy = \"ws://{DOWN}\"\n\n\
+             [judge]\napi_base = \"http://{down}\"\n\n\
+             [discord]\nrest_proxy = \"{down}\"\ngateway_proxy = \"ws://{down}\"\n\n\
              [tools.defer]\nenabled = false\n\n[secrets]\nanthropic_api_key = \"file:{}\"\n",
             self.model.base,
             key.display()
@@ -117,7 +131,7 @@ impl Rig {
             .env("THESEUS_TEST_SYSTEM_CONFIG", self.at("etc/theseus.toml"))
             .arg("init")
             .args(args)
-            .args(["--search-base", &format!("http://{DOWN}")])
+            .args(["--search-base", &format!("http://{}", self.down)])
             .current_dir(self.dir.path())
             .stdin(Stdio::null())
             .output()
@@ -262,6 +276,12 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     let after = r.plan();
     assert!(!after.has_to_do(), "{after:?}");
     assert_eq!(step(&after, "service").state, State::Done);
+    // Where systemd does not say in time whether it runs, nothing is said of it, and nothing is to be stopped.
+    std::fs::write(r.at("fake/mute"), "").unwrap();
+    let (code, said) = r.init(&["--plan"]);
+    assert!(code == 1 && said.contains("did not say in time"), "{said}");
+    assert!(!said.contains("shutdown"), "{said}");
+    std::fs::remove_file(r.at("fake/mute")).unwrap();
     // Applied again it does nothing: the same process goes on.
     let pid = r.pid();
     let (code, said) = r.init(&["--apply", &after.id]);
@@ -277,6 +297,39 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     let (code, said) = r.init(&["--apply", &p.id]);
     assert_eq!(code, 0, "{said}");
     assert!(r.pid() != pid && r.pid().is_some());
+}
+
+/// A network that drops what it is sent, three makers behind it: one look waits a few seconds, and not twenty for each of them.
+#[test]
+fn a_look_waits_for_no_network() {
+    if root() {
+        eprintln!("skipped: it is never set up as root");
+        return;
+    }
+    // One that listens and takes nobody up: with its queue full, a connection is neither made nor refused.
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let brief = std::time::Duration::from_millis(300);
+    let mut waiting = Vec::new();
+    let full = loop {
+        match TcpStream::connect_timeout(&at, brief) {
+            Ok(s) => waiting.push(s),
+            Err(e) => break e,
+        }
+        assert!(waiting.len() < 900, "the queue has no end");
+    };
+    assert_eq!(full.kind(), std::io::ErrorKind::TimedOut, "{full}");
+    let mut r = Rig::new();
+    common::cli_bin();
+    r.down = at.to_string();
+    r.settings("");
+    let since = std::time::Instant::now();
+    let p = r.plan();
+    let took = since.elapsed().as_secs();
+    let keys = step(&p, "keys");
+    assert_eq!(keys.state, State::Done, "{keys:?}");
+    assert_eq!(keys.does.matches("did not answer").count(), 3, "{keys:?}");
+    assert!((4..15).contains(&took), "{took} s");
 }
 
 /// A key that is a variable of the service: what this shell has says nothing of it. Where the running Theseus has none it is the

@@ -101,6 +101,8 @@ pub async fn takes(need: &Need, cfg: &Config, at: &At, key: &Secret) -> Takes {
     let http = Client::builder()
         .user_agent(format!("theseus/{}", crate::VERSION))
         .timeout(Duration::from_secs(20))
+        // Where a network drops what is sent to it, nothing says that nobody is there.
+        .connect_timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build();
     let http = match http {
@@ -124,9 +126,7 @@ pub async fn takes(need: &Need, cfg: &Config, at: &At, key: &Secret) -> Takes {
         (Ok(402), _) => Takes::Unpaid,
         (Ok(400), Maker::Anthropic) if elsewhere(need, cfg).is_none() => Takes::Unpaid,
         (Ok(s), _) => Takes::NotKnown(format!("it answered {s}")),
-        (Err(e), _) if e.is_timeout() => {
-            Takes::NotKnown("it did not answer within 20 seconds".into())
-        }
+        (Err(e), _) if e.is_timeout() => Takes::NotKnown("it did not answer in time".into()),
         (Err(_), _) => Takes::NotKnown("it could not be reached".into()),
     }
 }

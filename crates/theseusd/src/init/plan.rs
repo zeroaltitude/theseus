@@ -101,13 +101,20 @@ pub(super) struct Daemon {
     health: Option<serde_json::Value>,
     /// It started after every change of the settings: what it says is of these.
     current: bool,
+    /// The service runs, as systemd says.
+    active: bool,
 }
 
 impl Daemon {
-    pub fn asked(at: &Place, cfg: &Config, unit: &Unit) -> Self {
+    pub fn asked(at: &Place, cfg: &Config, unit: &Unit) -> Result<Self> {
+        let active = service::active()?;
         let health = self_setup::theseus(cfg, &["health"]);
         let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
-        let mut said = Self { health, current };
+        let mut said = Self {
+            health,
+            current,
+            active,
+        };
         // A key its service is given since is a change too.
         said.current = current
             && NEEDS.iter().all(|need| {
@@ -115,7 +122,7 @@ impl Daemon {
                 let var = cfg.secrets.get(name).and_then(|r| r.strip_prefix("env:"));
                 var.is_none_or(|v| said.has(name) || !service::gives(v))
             });
-        said
+        Ok(said)
     }
 
     fn secrets(&self, list: &str) -> &[serde_json::Value] {
@@ -137,7 +144,8 @@ impl Daemon {
 /// The one step of the four things that are the person's: what is there and works, and what is missing. A key the running Theseus
 /// has is not tried again.
 fn look_at_keys(args: &InitArgs, at: &Place, cfg: &Config, daemon: &Daemon) -> Seen {
-    let (mut there, mut missing) = (Vec::new(), Vec::new());
+    // Of each: whether it is there, in a few words; nothing where its maker is to be asked.
+    let mut found = Vec::new();
     for need in &NEEDS {
         let secret = needs::secret(cfg, need);
         let from = cfg.secrets.get(secret).cloned().unwrap_or_default();
@@ -145,20 +153,37 @@ fn look_at_keys(args: &InitArgs, at: &Place, cfg: &Config, daemon: &Daemon) -> S
         if !lacks && from.starts_with("op://") && daemon.lacks(secret) {
             return unread(need.name, &from);
         }
-        if !lacks && from.starts_with("env:") && daemon.current && !daemon.has(secret) {
-            missing.push(format!("{} (its service is not given {from})", need.name));
-            continue;
-        }
         let known = need.maker != Maker::Discord || mine::knows_its_person(&at.bindings);
-        if !lacks && daemon.has(secret) && known {
-            there.push(format!("{} (the running Theseus has it)", need.name));
-            continue;
-        }
-        match mine::stands(args, cfg, &at.bindings, need) {
-            s if s.good() => there.push(s.brief(need)),
-            s => missing.push(s.brief(need)),
-        }
+        let said = if !lacks && from.starts_with("env:") && daemon.current && !daemon.has(secret) {
+            let why = format!("{} (its service is not given {from})", need.name);
+            Some((false, why))
+        } else if !lacks && daemon.has(secret) && known {
+            Some((true, format!("{} (the running Theseus has it)", need.name)))
+        } else {
+            None
+        };
+        found.push((need, said));
     }
+    // The makers are asked all at once: a look waits for the slowest of them, and not for one after another.
+    let (mut there, mut missing) = (Vec::new(), Vec::new());
+    std::thread::scope(|s| {
+        let one = |(need, said): (_, Option<_>)| {
+            s.spawn(move || {
+                said.unwrap_or_else(|| {
+                    let s = mine::stands(args, cfg, &at.bindings, need);
+                    (s.good(), s.brief(need))
+                })
+            })
+        };
+        let all: Vec<_> = found.into_iter().map(one).collect();
+        for asked in all {
+            match asked.join() {
+                Ok((true, words)) => there.push(words),
+                Ok((false, words)) => missing.push(words),
+                Err(p) => std::panic::resume_unwind(p),
+            }
+        }
+    });
     let mut does = there.join("; ");
     if missing.is_empty() {
         // Whether a maker was reached is of this minute, and no part of the plan.
@@ -255,7 +280,7 @@ pub(super) fn service_steps(
         return vec![other];
     }
     let look = format!("{} --plan --json", command(args, &program()));
-    let active = service::active();
+    let active = daemon.active;
     if !active && daemon.health.is_some() {
         return vec![first(Step::yours(
             "service",
@@ -335,7 +360,7 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
     }
     let (text, cfg) = super::loaded(&at.config)?;
     let cfg = named.over(cfg);
-    let daemon = Daemon::asked(at, &cfg, unit);
+    let daemon = Daemon::asked(at, &cfg, unit)?;
     let mut steps = vec![look_at_keys(args, at, &cfg, &daemon)];
     steps.extend(service_steps(args, at, &cfg, named, unit, &daemon));
     let bound = std::fs::read_to_string(&at.bindings).unwrap_or_default();

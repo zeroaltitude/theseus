@@ -175,10 +175,19 @@ pub(super) enum Reads {
     NotAsked,
 }
 
+/// `program`, given up on after `secs` seconds; its exit status is 124 then.
+pub(crate) fn within(secs: u32, program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new("timeout");
+    // In the foreground, so that it may ask at the terminal for what takes a password.
+    c.args(["--foreground", "--kill-after=5", &secs.to_string()])
+        .arg(program);
+    c
+}
+
 /// What the installed `theseus`, beside this program, answers.
 pub(crate) fn theseus(cfg: &Config, args: &[&str]) -> Option<Value> {
     let beside = std::env::current_exe().ok()?.with_file_name("theseus");
-    let o = Command::new(beside)
+    let o = within(20, beside)
         .arg("--socket")
         .arg(cfg.socket_path())
         .arg("--json")
