@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::plan_more::{MorePatch, PlanLink, PlanMore, Priority, Takes};
 use crate::projects::{MilestoneSpec, ProjectEnd};
 use crate::tasks::TaskRecord;
 use crate::work::shelf::Shelf;
@@ -59,6 +60,10 @@ pub struct PlanPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub waits_for: Option<Vec<String>>,
+    /// Its priority, start, notes and links.
+    #[serde(flatten)]
+    #[cfg_attr(test, ts(flatten))]
+    pub more: MorePatch,
 }
 
 impl PlanPatch {
@@ -120,6 +125,10 @@ pub enum PlanAct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         budget_usd: Option<f64>,
+        /// Its priority, start, notes and links.
+        #[serde(flatten)]
+        #[cfg_attr(test, ts(flatten))]
+        more: MorePatch,
     },
     Edit {
         id: String,
@@ -173,6 +182,28 @@ pub enum PlanAct {
         ids: Vec<String>,
         /// A project, a milestone, a task, or `inbox`.
         to: String,
+    },
+    /// Where a task stands in his own order: right before or right after another, in what that one is in, so that a drop
+    /// between two lines is this one act. With neither, it leaves his order and goes by priority and date again.
+    Order {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        before: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        after: Option<String>,
+    },
+    /// Theseus takes the next task of this project by itself, for `budget_usd` in all and `at_once` at a time (one where
+    /// nothing is said). Without a budget it does so no more. By his own hand alone, both ways.
+    Take {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        budget_usd: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        at_once: Option<u32>,
     },
     Close {
         id: String,
@@ -498,6 +529,12 @@ pub struct Plans {
     pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
     /// The budget "Have Theseus do it" gives where he says nothing else.
     pub start_usd: Option<f64>,
+    /// What each has beside its record.
+    pub more: std::collections::BTreeMap<String, PlanMore>,
+    /// The open ones in the order of what comes next (`next::order`).
+    pub next: Vec<String>,
+    /// Those whose day is over.
+    pub late: Vec<String>,
 }
 
 impl From<crate::TaskListResult> for Plans {
@@ -508,6 +545,9 @@ impl From<crate::TaskListResult> for Plans {
             shelves: l.shelves,
             stages: l.stages,
             start_usd: l.start_usd,
+            more: l.more,
+            next: l.next,
+            late: l.late,
         }
     }
 }
@@ -521,12 +561,19 @@ impl Plans {
         v
     }
 
-    /// What is open, in no project and shown now, the newest first.
+    /// What is open, in no project and shown now, in the order of what comes next.
     pub fn inbox(&self) -> Vec<&TaskRecord> {
         let now = |t: &TaskRecord| self.shelves.get(&t.id).is_some_and(|s| s.is_now());
         let mut v = self.open();
         v.retain(|t| now(t) && !in_a_project(&self.records, t));
-        v.sort_by_key(|t| std::cmp::Reverse(t.created_at_ms));
+        // One that a daemon from before the order sends has none: the newest first, as it was.
+        let at = |t: &TaskRecord| self.next.iter().position(|id| *id == t.id);
+        v.sort_by_key(|t| {
+            (
+                at(t).unwrap_or(usize::MAX),
+                std::cmp::Reverse(t.created_at_ms),
+            )
+        });
         v
     }
 
@@ -735,6 +782,37 @@ mod tests {
             serde_json::json!({"act": {"do": "move", "ids": ["tsk_1"], "to": "inbox"}})
         );
         assert_eq!(serde_json::from_value::<PlanActParams>(v).unwrap().act, act);
+    }
+
+    /// What a task has beside its record is said flat in an edit and an add, and what is not said is left out.
+    #[test]
+    fn what_is_beside_a_record_is_flat_on_the_wire() {
+        let act = PlanAct::Edit {
+            id: "tsk_1".into(),
+            patch: PlanPatch {
+                more: MorePatch {
+                    priority: Some("first".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        };
+        let v = serde_json::to_value(&act).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"do": "edit", "id": "tsk_1", "patch": {"priority": "first"}})
+        );
+        assert_eq!(serde_json::from_value::<PlanAct>(v).unwrap(), act);
+        let v = serde_json::json!({"do": "add", "to": "inbox", "title": "Buy milk", "start": "fri 09:00"});
+        let PlanAct::Add { more, .. } = serde_json::from_value(v).unwrap() else {
+            panic!("no add")
+        };
+        assert_eq!(more.start.as_deref(), Some("fri 09:00"));
+        let v = serde_json::json!({"do": "order", "id": "tsk_1", "after": "tsk_2"});
+        let PlanAct::Order { before, after, .. } = serde_json::from_value(v).unwrap() else {
+            panic!("no order")
+        };
+        assert_eq!((before, after.as_deref()), (None, Some("tsk_2")));
     }
 
     /// What a close ends is said by name, and open tasks are never said to be done.

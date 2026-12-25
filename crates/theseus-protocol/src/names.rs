@@ -145,6 +145,8 @@ pub mod method {
         PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes",
         /// What is on, day by day (issues 157 and 167, `today.rs`): the calendar beside his tasks. The owner in person. A read.
         PROJECT_TODAY = "project.today",
+        /// What is open, next or late, in the one order (`next.rs`); how a task's links stand where they live; and a project's week from its records.
+        PROJECT_NEXT = "project.next", PROJECT_LINKS = "project.links", PROJECT_WEEK = "project.week",
         /// The owner's own instruction file (`own_file.rs`): what is accepted and what is on disk, with the change (a
         /// read), and the accept of what is on disk, by the digest the owner was shown. The accept is the owner's, at
         /// their own terminal alone.

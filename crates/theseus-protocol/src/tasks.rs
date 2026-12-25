@@ -453,6 +453,15 @@ pub struct TaskListResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub start_usd: Option<f64>,
+    /// What each of them has beside its record (`plan_more`), where it has anything.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub more: std::collections::BTreeMap<String, crate::plan_more::PlanMore>,
+    /// The open tasks of what he plans in the order of what comes next (`next::order`): a surface lists them by this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next: Vec<String>,
+    /// Those of them whose day is over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub late: Vec<String>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).
