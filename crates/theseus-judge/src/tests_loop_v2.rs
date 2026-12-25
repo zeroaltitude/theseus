@@ -51,10 +51,12 @@ fn loop_v3_keeps_work_state_and_asks_the_re_ask_only_beside_a_yes() {
     let v2 = crate::pack::retired("loop.v2").unwrap();
     let v3 = by_name("loop.v3").expect("loop.v3 is embedded");
     assert_eq!(v2.question("work_state"), v3.question("work_state"));
-    assert!(
-        v3.rollback.is_empty(),
-        "no single turn takes the reading of every stop out"
-    );
+    // No single turn takes the reading of every stop out: the owner's word does.
+    let his = RollbackRule::LabelsPerDay {
+        label: "wrong".into(),
+        count: 10,
+    };
+    assert_eq!(v3.rollback, [his]);
     let mut i = LoopInput {
         session_kind: SessionKind::Conversation,
         ask: "Write the four plan items.".into(),
