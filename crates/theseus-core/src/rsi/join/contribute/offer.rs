@@ -234,7 +234,7 @@ pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is a
 fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
     let joins = matches!(&c.agreed, Some(Ask::Send { joins: Some(_), .. }));
     // Its pull request is open for what comes next on it.
-    if joins && c.talk.waits() {
+    if joins && c.talks() {
         return None;
     }
     if !joins {

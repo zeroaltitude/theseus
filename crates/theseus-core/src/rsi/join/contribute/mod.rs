@@ -191,6 +191,11 @@ impl Run<'_> {
                 return self.ours_waits(&mut c, &format!("{e:#}"), true);
             }
         };
+        if let Some((on, why, stopped)) = self.goes_nowhere()? {
+            if stopped || l.ours() {
+                return self.ends_here(&on, why, l.ours());
+            }
+        }
         match l.ours() {
             true => self.ours(&l, remote).await,
             false => self.offered(&l, remote).await,
@@ -257,19 +262,46 @@ impl Run<'_> {
         Ok(book.goes_on(&self.b.item, &self.b.head).cloned())
     }
 
-    /// The version this one was to go on, and why it does not: what was asked for on a pull request goes nowhere else.
-    fn goes_nowhere(&self) -> Result<Option<(Change, &'static str)>> {
+    /// The version this one was to go on, why it does not, and whether he stopped it: what was asked for on a pull request goes
+    /// nowhere else.
+    fn goes_nowhere(&self) -> Result<Option<(Change, &'static str, bool)>> {
         let Some(on) = self.goes_on()? else {
             return Ok(None);
         };
         let stopped = crate::task_graph::get(&self.core.store, &self.b.item)?
             .is_some_and(|t| talk::stopped(&t));
         let why = match (on.open_pull().is_some(), stopped) {
+            (_, true) => "you stopped it",
             (false, _) => "its pull request has ended",
-            (true, true) => "you stopped it",
             (true, false) => return Ok(None),
         };
-        Ok(Some((on, why)))
+        Ok(Some((on, why, stopped)))
+    }
+
+    /// This version, which was to go on `on`, is neither sent nor used, `why`: its cards end, and it is told once.
+    fn ends_here(&mut self, on: &Change, why: &'static str, ours: bool) -> Result<bool> {
+        let mut c = self.change()?;
+        for step in [&mut c.send, &mut c.here] {
+            if let Step::Asked(q) = step {
+                self.core.contribute_supersede(q, why)?;
+            }
+            if !step.settled() {
+                *step = Step::Stopped(why.into());
+            }
+        }
+        let at = on.pull.as_ref().map_or("", |p| p.url.as_str());
+        self.not_sent(
+            &mut c,
+            why,
+            &format!("Nothing was sent. It was to go on {at}"),
+        );
+        c.ended = true;
+        match ours {
+            true => self.hold(PHASE, why, Value::Null),
+            false => self.contributed(&c, None, true),
+        }
+        self.keep(&c)?;
+        Ok(!ours)
     }
 
     /// This version is on the pull request of `on`: the question that waited about that one is over.
@@ -388,7 +420,7 @@ impl Run<'_> {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
             return Ok(Went::On);
         }
-        if let Some((on, why)) = self.goes_nowhere()? {
+        if let Some((on, why, _)) = self.goes_nowhere()? {
             let at = on.pull.map(|p| p.url).unwrap_or_default();
             self.not_sent(c, why, &format!("Nothing was sent. It was to go on {at}"));
             return Ok(Went::On);
@@ -1424,7 +1456,7 @@ impl Core {
                 Book::update(&self.store, |b| {
                     if let Some(c) = b.of(&c.head) {
                         c.pull = Some(Opened::of(&p.root, &now));
-                        (c.talk.asked, c.talk.hold) = (None, None);
+                        c.talk.hold = None;
                     }
                 })?;
                 continue;

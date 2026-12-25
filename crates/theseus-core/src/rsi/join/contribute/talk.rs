@@ -29,11 +29,10 @@ use super::github::{Failed, GitHub, Pull, Word, COMMENT};
 use super::road::{NoWay, Road};
 use super::{private, sending, Root, FOLLOW_EVERY_MS, PHASE};
 use crate::fact::rsi_join::SelfJoinStopped;
-use crate::ledger::LedgerRow;
 use crate::owner_note::Kind;
 use crate::rpc::Core;
 use crate::rsi::join::fix::turns;
-use crate::rsi::join::{blocking, git, moved, refused, remote_of, Seams};
+use crate::rsi::join::{blocking, git, moved, refused, remote_of, seen_in, Built, Seams};
 use crate::rsi::roles::Role;
 use crate::rsi::tree::{self, Place};
 use crate::rsi::tree_main;
@@ -371,7 +370,11 @@ impl Core {
                 return Ok(());
             }
         };
-        let theirs = now.head != s.commit;
+        // Halted meanwhile: it is read again when he lets the loop go on.
+        if refused(self).is_some() {
+            return Ok(());
+        }
+        let theirs = now.head != s.commit || now.base != "main";
         self.contribute_follows(to, place, (&c, &p, theirs), &ask, &said, of)
             .await
     }
@@ -435,13 +438,7 @@ impl Core {
         let text = format!("{}\n{left}\n{}", said.said, p.url);
         // Theseus would merge it: whether it goes on is his to say, whatever else is said meanwhile.
         if c.joins() {
-            Book::update(&self.store, |b| {
-                done_with(b, &c.head, of);
-                if let Some(c) = b.of(&c.head) {
-                    c.talk.hold = Some(text);
-                }
-            })?;
-            return self.contribute_goes_on(&c.head);
+            return self.contribute_holds(&c.head, text, of);
         }
         let note = (
             Kind::Action,
@@ -450,6 +447,25 @@ impl Core {
             text.as_str(),
         );
         self.contribute_noted(note, vec![], |b| done_with(b, &c.head, of))
+    }
+
+    /// The merge of the change `head` waits for his word, for what `text` says too. A question that waits about less is asked anew.
+    fn contribute_holds(&self, head: &str, text: String, of: Vec<String>) -> Result<()> {
+        let book = Book::read(&self.store)?;
+        let c = book.changes.iter().find(|c| c.head == head);
+        if let Some((Step::Asked(q), _)) = c.and_then(|c| c.talk.answer.as_ref()) {
+            self.contribute_supersede(q, "something else was said there by now")?;
+        }
+        Book::update(&self.store, |b| {
+            if let Some(c) = b.of(head) {
+                c.talk.read.extend(of);
+                c.talk.answer = None;
+                c.talk.asked = None;
+                let before = c.talk.hold.take().map(|h| format!("{h}\n\n"));
+                c.talk.hold = Some(before.unwrap_or_default() + &text);
+            }
+        })?;
+        self.contribute_goes_on(head)
     }
 
     /// Ask him whether the merge of the change `head` goes on, where that is his to say and nothing else about it waits.
@@ -662,7 +678,8 @@ impl Core {
                 return Ok(());
             }
         };
-        let same = now.open && c.sent().is_some_and(|s| s.commit == now.head);
+        let sent = c.sent().is_some_and(|s| s.commit == now.head);
+        let same = now.open && now.base == "main" && sent;
         // One whose answer was lost is there already.
         let mine = |w: &&Word| {
             w.what == COMMENT
@@ -684,6 +701,9 @@ impl Core {
                             c.talk.answer = None;
                         }
                     });
+                }
+                if refused(self).is_some() {
+                    return Ok(());
                 }
                 match to.hub.comment(&p.root, p.number, text).await {
                     Ok(id) => id,
@@ -727,6 +747,10 @@ impl Core {
     ) -> Result<bool> {
         // No tick runs meanwhile: one that read this item as over would close the working copy that is made here.
         let _tick = self.rsi.pipeline.tick.lock().await;
+        // Halted meanwhile: nothing is begun, and what was said stays unread.
+        if refused(self).is_some() {
+            return Ok(true);
+        }
         let ended = |t: &TaskRecord| matches!(t.state, TaskState::InProgress | TaskState::Done);
         let there = crate::task_graph::get(&self.store, &c.item)?.filter(ended);
         if c.talk.back >= MAX_BACK || there.is_none() {
@@ -829,34 +853,25 @@ impl Core {
         Ok((!t.as_ref().is_some_and(on)).then(|| "it was given up".into()))
     }
 
-    /// Why the newest version of `item`, built after `at`, is held or could not be reviewed, if it is.
+    /// Why the newest version of `item`, built after `at`, goes no further, if it does not.
     fn contribute_refused(&self, item: &str, at: u64) -> Result<Option<String>> {
-        let kinds = [
-            "self.branch.built",
-            "self.review.verdict",
-            "self.join.stopped",
-            "self.join.reopened",
-        ];
-        let rows = crate::rsi::join::rows_of(&self.store, &kinds)?.unwrap_or_default();
-        let green = |r: &&LedgerRow| r.data["item"] == item && r.data["gate"] == "green";
-        let built = rows.iter().rev().filter(|r| r.at_unix_ms >= at).find(green);
-        let Some(head) = built.map(|r| &r.data["head"]) else {
+        let Some(seen) = seen_in(&self.store)? else {
             return Ok(None);
         };
-        let of = rows.iter().rev().find(|r| {
-            let d = &r.data;
-            // One that fell out with main is built again, and is no end.
-            let held = d["numbers"]["held"] == true && d["numbers"]["conflict"] != true;
-            let says = held || r.kind != "self.join.stopped";
-            r.kind != "self.branch.built" && d["head"] == *head && says
-        });
-        Ok(of.and_then(|r| match r.kind.as_str() {
-            "self.join.stopped" => r.data["why"].as_str().map(str::to_string),
-            "self.review.verdict" if r.data["verdict"] == "refused" => {
-                Some("nobody could review it".into())
-            }
+        let new = |b: &&Built| b.item == item && b.at_ms >= at;
+        let Some(b) = seen.built.iter().rev().find(new) else {
+            return Ok(None);
+        };
+        // One that fell out with main is built again, and is no end.
+        let held = (seen.held.iter()).any(|h| h.is(&b.branch, &b.head) && !h.conflict);
+        let refused = (seen.verdicts.iter().rev())
+            .find(|v| v.branch == b.branch && v.head == b.head)
+            .is_some_and(|v| v.verdict == "refused");
+        Ok(match (held, refused) {
+            (true, _) => Some("it is held, and `theseus self pipeline` says why".into()),
+            (_, true) => Some("nobody could review it".into()),
             _ => None,
-        }))
+        })
     }
 
     /// What was asked of `c` did not come to be, `why`: its pull request is followed as it is, and where Theseus would merge it
@@ -864,11 +879,7 @@ impl Core {
     fn contribute_stays(&self, c: &Change, p: &Opened, why: &str) -> Result<()> {
         let said = format!("What was asked for there was not made: {why}.");
         if c.joins() {
-            self.contribute_talked(&c.head, |t| {
-                t.asked = None;
-                t.hold = Some(format!("{said}\n{}", p.url));
-            })?;
-            return self.contribute_goes_on(&c.head);
+            return self.contribute_holds(&c.head, format!("{said}\n{}", p.url), vec![]);
         }
         let title = format!("Your pull request stays as it is: {}", c.title);
         let text = format!(

@@ -234,6 +234,11 @@ impl Change {
         (self.pull.as_ref()).filter(|p| p.state == PullState::Open && !self.gone)
     }
 
+    /// Something that was said on its pull request, while that is open, comes before whatever else becomes of it.
+    pub fn talks(&self) -> bool {
+        self.open_pull().is_some() && self.talk.waits()
+    }
+
     /// The commit that is his to press for: the one sent, where its card named protected things.
     pub fn pressed(&self) -> Option<&str> {
         match &self.agreed {
@@ -303,19 +308,14 @@ impl Book {
         self.changes.iter_mut().find(|c| c.head == head)
     }
 
-    /// The change of `item` whose pull request its next version, `head`, goes on: the one it was asked for there, open or not (a
-    /// closed one takes nothing more, and no other is opened for it), or a contributor's that is open. Any other of a root of
-    /// one's own is replaced (`offer::REPLACED`).
+    /// The change of `item` whose pull request its next version, `head`, goes on: the one it was asked for there, whatever became
+    /// of that since (a closed one takes nothing more, and no other is opened for it), or a contributor's that is open. Any other
+    /// of a root of one's own is replaced (`offer::REPLACED`).
     pub fn goes_on(&self, item: &str, head: &str) -> Option<&Change> {
         let is = |c: &&Change| {
-            c.item == item
-                && c.head != head
-                && c.undo.is_none()
-                && !c.gone
-                && match c.joins() {
-                    true => c.open_pull().is_some() && c.talk.waits(),
-                    false => c.open_pull().is_some() || c.talk.asked.is_some(),
-                }
+            let on = c.talk.asked.is_some()
+                || (c.open_pull().is_some() && (!c.joins() || c.talk.waits()));
+            c.item == item && c.head != head && c.undo.is_none() && on
         };
         self.changes.iter().filter(|_| !item.is_empty()).find(is)
     }

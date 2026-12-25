@@ -5,6 +5,8 @@
 //! Who says that two are about one fault is the judge (`judge/same_fault.rs`), on titles and descriptions, which anybody
 //! may have written. Nobody said, or GitHub did not answer: the fix is built, as it was before anybody asked.
 
+use std::time::{Duration, Instant};
+
 use anyhow::Result;
 use theseus_judge::builders::{RerankInput, RerankNote, RERANK_NOTES};
 
@@ -13,14 +15,14 @@ use crate::rpc::Core;
 use crate::rsi::backlog::aside::AT_ROOT;
 use crate::rsi::join::contribute::book::Book;
 use crate::rsi::join::contribute::road::Road;
-use crate::rsi::join::{blocking, git, remote_of, short};
+use crate::rsi::join::{blocking, git, refused, remote_of, short};
 use crate::rsi::tree::Place;
 
 /// The most changes of the root one item is held against, and how many of them may be closed ones.
 const MOST: usize = 200;
 const CLOSED: usize = 20;
-/// How long one item's look may take: nothing else starts meanwhile.
-const LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long all of a tick's looks may take: nothing else starts meanwhile.
+const LONGEST: Duration = Duration::from_secs(60);
 /// The most characters of a change's text.
 const TEXT_CHARS: usize = 700;
 
@@ -36,8 +38,8 @@ pub(super) struct Theirs {
     text: String,
 }
 
-/// What the root has, read once a tick.
-pub(super) type AtRoot = Option<Vec<Theirs>>;
+/// What the root has, read once a tick, and when that began.
+pub(super) type AtRoot = Option<(Instant, Vec<Theirs>)>;
 
 const ON_MAIN: &str = "it is on main already, in a version you do not run yet";
 const OPEN: &str = "a pull request for it is open";
@@ -61,9 +63,12 @@ impl Core {
         if told || book.goes_on(item, "").is_some() || !self.cfg.judge.enabled {
             return Ok(false);
         }
-        let all = match read {
-            Some(all) => all,
-            None => read.insert(self.pipeline_root_has(place).await),
+        let (began, all) = match read {
+            Some(read) => read,
+            None => {
+                let began = Instant::now();
+                read.insert((began, self.pipeline_root_has(place).await))
+            }
         };
         // Not what this item came to before.
         let own = |x: &&Theirs| {
@@ -72,7 +77,6 @@ impl Core {
                 .any(|c| c.item == item && c.sent().is_some_and(|s| s.branch == branch))
         };
         let all: Vec<&Theirs> = all.iter().filter(own).collect();
-        let began = std::time::Instant::now();
         for some in all.chunks(RERANK_NOTES) {
             if began.elapsed() > LONGEST {
                 tracing::info!(%item, "self pipeline: the look at the root took too long, and the fix is built");
@@ -94,6 +98,9 @@ impl Core {
             let Some(x) = one.and_then(|n| some.get(n)) else {
                 continue;
             };
+            if refused(self).is_some() {
+                return Ok(true);
+            }
             let note = format!("{}: {}", x.is, x.at);
             let retry = theseus_protocol::rsi::retry_command(item);
             let text = crate::owner_note::note(
@@ -126,8 +133,7 @@ impl Core {
                 }
             }
         }
-        all.truncate(MOST);
-        all
+        cut(all)
     }
 
     /// The commits on the root's main that this Theseus does not run.
@@ -186,4 +192,16 @@ fn theirs(at: &str, is: &'static str, from: &str, text: &str) -> Theirs {
         from: from.into(),
         text: crate::scrub::safe::head_marked(text.trim(), TEXT_CHARS),
     }
+}
+
+/// The first [`MOST`] of `all`.
+fn cut(mut all: Vec<Theirs>) -> Vec<Theirs> {
+    if all.len() > MOST {
+        tracing::info!(
+            left_out = all.len() - MOST,
+            "self pipeline: not every change of the root is looked at"
+        );
+        all.truncate(MOST);
+    }
+    all
 }

@@ -708,7 +708,7 @@ impl Core {
         built.sort_by_key(|b| book.goes_on(&b.item, &b.head).is_none());
         for b in built {
             // What was said on its pull request comes first, and holds no other back.
-            let said = (book.find(&b.branch, &b.head)).is_some_and(|c| c.joins() && c.talk.waits());
+            let said = (book.find(&b.branch, &b.head)).is_some_and(|c| c.joins() && c.talks());
             if said
                 || seen.joined.contains(&b.branch)
                 || seen.held.iter().any(|h| h.is(&b.branch, &b.head))

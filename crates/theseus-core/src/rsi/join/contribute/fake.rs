@@ -112,11 +112,6 @@ impl Fake {
     pub fn st(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
-
-    /// `by`, who is `standing` to the repository, writes `text` on the pull request `number`: its id.
-    pub fn says(&self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
-        self.st().writes_word(number, by, standing, text)
-    }
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -136,7 +131,8 @@ impl State {
         self.root.join(format!("{slug}.git"))
     }
 
-    fn writes_word(&mut self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
+    /// `by`, who is `standing` to the repository, writes `text` on the pull request `number`: its id.
+    pub fn writes_word(&mut self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
         let id = self.words.len() as u64 + 900;
         self.words.push(
             json!({"id": id, "number": number, "list": "comments", "user": {"login": by},

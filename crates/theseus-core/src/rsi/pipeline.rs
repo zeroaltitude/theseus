@@ -849,6 +849,10 @@ impl Core {
             if self.pipeline_at_root(place, &e.item, &mut root).await? {
                 continue;
             }
+            // Asking took its time: his halt may have come meanwhile.
+            if gate(&self.self_ctx()) != Gate::Allowed {
+                break;
+            }
             let findings = (e.rejections > 0).then(|| e.why.clone()).flatten();
             let core = self.clone();
             let (b, item) = (seams.builder.clone(), e.item.clone());

@@ -11,6 +11,7 @@ use theseus_protocol::grants::GrantAnswer;
 use theseus_protocol::tasks::TaskState;
 
 use super::book::{Book, Change};
+use super::fake::Fake;
 use super::sending::BY;
 use super::talk::{ReadAsk, ReadTurn, Reader, Said};
 use super::tests::{port_on, Port, ROOT};
@@ -19,7 +20,7 @@ use crate::fact::rsi_pr::SelfBranchBuilt;
 use crate::rsi::join::tests::{git, PROVED, SONNET};
 use crate::rsi::join::tests_notify::main_moves;
 use crate::rsi::join::tests_publish::{owner_in_dm, OWNER};
-use crate::rsi::join::tests_retry::{item, task};
+use crate::rsi::join::tests_retry::{item, owner, task};
 use crate::rsi::join::{Pass, Seams};
 use crate::rsi::tests_tree::fixture;
 use crate::rsi::tree;
@@ -59,6 +60,12 @@ impl Reader for Reads {
         self.asks.lock().unwrap().push(words.join("\n"));
         let said = self.says.lock().unwrap().remove(0);
         Box::pin(async move { Ok(said) })
+    }
+}
+
+impl Fake {
+    fn says(&self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
+        self.st().writes_word(number, by, standing, text)
     }
 }
 
@@ -499,6 +506,9 @@ async fn a_new_version_goes_nowhere_but_on_its_pull_request() {
         "A maintainer spoke (change)."
     );
     u.builds(&[("oil.txt", "oiled\n")]);
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    u.looks().await;
+    assert!(u.change().gone, "its branch went with it");
     // A review sends it back: the next builder is told the wish too.
     let mut t = task(&p.r, &u.id);
     (t.state, t.version) = (TaskState::Proposed, t.version + 1);
@@ -511,8 +521,6 @@ async fn a_new_version_goes_nowhere_but_on_its_pull_request() {
         brief.contains("\"Add oil.txt.\"") && !brief.contains("not yet committed"),
         "{brief}"
     );
-    p.hub.st().pulls[0]["state"] = json!("closed");
-    u.looks().await;
     u.passes().await;
     u.passes().await;
     assert_eq!(p.hub.st().pulls.len(), 1, "{:?}", p.book());
@@ -521,6 +529,98 @@ async fn a_new_version_goes_nowhere_but_on_its_pull_request() {
         "{}",
         p.told()
     );
+}
+
+/// He set the item aside while its new version was read: it is neither sent nor used, by standing yeses either.
+#[tokio::test]
+async fn a_new_version_that_he_stopped_is_neither_sent_nor_used() {
+    use crate::config::contribute::Choice;
+    for ours in [false, true] {
+        let u = up(ours, |c| {
+            (c.contribute.keep, c.contribute.propose) = (Choice::Yes, Choice::Yes);
+        })
+        .await;
+        let p = &u.p;
+        if ours {
+            let state = p.hub.state.clone();
+            let says = Seams {
+                on_phase: Some(Arc::new(move |phase: &str| {
+                    if phase == "lock" {
+                        let mut st = state.lock().unwrap();
+                        st.writes_word(PULL, "keeper", "OWNER", "Please oil the winch too.");
+                    }
+                })),
+                ..u.seams()
+            };
+            p.r.core.self_join_pass(&says).await.unwrap();
+        } else {
+            p.hub
+                .says(PULL, "keeper", "OWNER", "Please oil the winch too.");
+        }
+        u.reads.say("change", "Add oil.txt.");
+        u.looks().await;
+        let first = p.hub.st().pulls[0]["head"]["sha"].clone();
+        u.builds(&[("oil.txt", "oiled\n")]);
+        let drop = theseus_protocol::rsi::SelfDropParams {
+            item: u.id.clone(),
+            set_aside: true,
+            ..Default::default()
+        };
+        p.r.core.self_drop(&drop, &owner()).unwrap();
+        u.passes().await;
+        u.passes().await;
+        assert!(p.told().contains("you stopped it"), "{}", p.told());
+        assert_eq!(p.hub.st().pulls[0]["head"]["sha"], first);
+        let next = p.book().changes[1].clone();
+        assert!(
+            next.built.is_none() && next.send.settled() && next.here.settled(),
+            "{next:?}"
+        );
+        assert!(!p.cards().iter().any(|c| c.input["what"]["ask"] == "send"));
+    }
+}
+
+/// His halt while the comments are read: nothing goes out, and after it they are read again.
+#[tokio::test]
+async fn a_halt_while_somebody_reads_sends_nothing() {
+    struct Halts(Reads);
+    impl Reader for Halts {
+        fn read<'a>(
+            &'a self,
+            core: &'a Arc<Core>,
+            ask: &'a ReadAsk,
+        ) -> Pin<Box<dyn Future<Output = Result<Said>> + Send + 'a>> {
+            core.self_halt(&Default::default(), &owner()).unwrap();
+            self.0.read(core, ask)
+        }
+    }
+    let u = up(false, |_| {}).await;
+    let core = &u.p.r.core;
+    let always = super::book::Always {
+        id: "grt_1".into(),
+        login: "sailor".into(),
+        root: ROOT.into(),
+        answers: true,
+        ..Default::default()
+    };
+    core.store.append(&[always.row().unwrap()]).unwrap();
+    for (verdict, text) in [("answer", "It reads one file."), ("change", "Add oil.txt.")] {
+        u.p.hub.says(PULL, "keeper", "OWNER", verdict);
+        let reads = Reads::default();
+        reads.say(verdict, text);
+        let seams = Seams {
+            talk: Arc::new(Halts(reads)),
+            ..u.p.r.seams()
+        };
+        Book::update(&core.store, |b| b.asked_ms = 0).unwrap();
+        core.self_join_pass(&seams).await.unwrap();
+        core.self_resume(&Default::default(), &owner()).unwrap();
+        assert!(u.comments().is_empty() && u.change().talk.asked.is_none());
+        assert!(tree::find(&u.p.r.f.place, &u.id).is_none());
+    }
+    u.reads.say("answer", "It reads one file.");
+    u.looks().await;
+    assert_eq!(u.comments().len(), 1);
 }
 
 /// Three open pull requests hold back a fourth, and not a new version of one of them.
@@ -598,6 +698,24 @@ async fn main_does_not_move_past_an_unread_word() {
         "a later remark is not his word: {pass:?}"
     );
     assert_eq!(u.p.card("answer").correlation_id, c.correlation_id);
+    // What else is his to say is on the card before he presses it.
+    u.p.hub
+        .says(PULL, "mate", "COLLABORATOR", "Do we want this at all?");
+    let said = Said {
+        said: "A mate doubts it.".into(),
+        verdict: "person".into(),
+        text: String::new(),
+    };
+    u.reads.says.lock().unwrap().push(said);
+    u.looks().await;
+    let both = u.p.card("answer");
+    assert_ne!(both.correlation_id, c.correlation_id);
+    assert!(
+        both.reason.contains("A maintainer spoke (person).")
+            && both.reason.contains("A mate doubts it."),
+        "{}",
+        both.reason
+    );
     assert_eq!(
         u.p.hub.st().pulls[0]["state"],
         "open",

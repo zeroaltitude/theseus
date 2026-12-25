@@ -131,7 +131,9 @@ fn read_answer(input: &Value) -> Result<Form, String> {
     }
     let f: Said = parse(input)?;
     let cut = |s: &str, n| crate::scrub::safe::head(s.trim(), n).0.to_string();
-    let (said, text) = (cut(&f.said, REASON_CHARS), cut(&f.text, ANSWER_CHARS));
+    // One line, wherever it is shown.
+    let said = f.said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (said, text) = (cut(&said, REASON_CHARS), cut(&f.text, ANSWER_CHARS));
     let wants = matches!(f.verdict.as_str(), "answer" | "change");
     let may = Owed::Answer.verdicts();
     if !may.contains(&f.verdict.as_str()) || said.is_empty() || (wants && text.is_empty()) {
