@@ -16,7 +16,6 @@
 # off, and `theseus packs rollback directive.v2` puts it back in shadow.
 id = "directive"
 version = 2
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "inbound"
 state_cap_tokens = 3000

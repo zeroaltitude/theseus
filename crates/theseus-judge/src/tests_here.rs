@@ -251,7 +251,7 @@ fn the_route_slice_carries_both_and_the_effort_slice_neither() {
     let i = input();
     let route = route_state(&i, 3000, &NoScrub).state.value();
     assert!(route["here"].is_array() && route["everywhere"].is_array());
-    let effort = crate::pack::by_name("effort.v2").unwrap();
+    let effort = crate::pack::by_name("effort.v3").unwrap();
     let e = prepare(&effort, &Input::Inbound(i), &NoScrub)
         .unwrap()
         .state

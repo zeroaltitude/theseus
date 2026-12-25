@@ -7,7 +7,6 @@
 # below it they stay apart.
 id = "same_kind"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "same_kind"
 state_cap_tokens = 2500

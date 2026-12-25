@@ -11,7 +11,6 @@
 # it works". Measured offline on 276 saved requests over 138 tools (the build 264 report).
 id = "tools"
 version = 1
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "tools"
 state_cap_tokens = 1000

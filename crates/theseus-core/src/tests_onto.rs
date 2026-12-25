@@ -874,8 +874,8 @@ fn a_pending_project_answer_comes_to_nothing() {
         }];
         let j: theseus_judge::Judgment = serde_json::from_value(json!({
             "id": "jdg_late", "pack": ONTO_PACK, "version": 2, "pack_sha256": "00",
-            "point": "inbound", "mode": "live", "model": "jev-1.13.0",
-            "answered_by": "jev-1.13.0", "model_drift": false,
+            "point": "inbound", "mode": "live", "model": theseus_judge::price::JEV_MODEL,
+            "answered_by": theseus_judge::price::JEV_MODEL, "model_drift": false,
             "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 2500,
                 "builder": "inbound", "builder_version": 1, "truncated": [], "dropped": []},
             "questions": 1, "answers": answers, "call": null,

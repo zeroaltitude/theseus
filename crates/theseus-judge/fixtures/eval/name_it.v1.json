@@ -1,0 +1,164 @@
+[
+ {
+  "name": "ledger",
+  "why": "a clear better name",
+  "input": {
+   "kind": "topic",
+   "current": "old notes",
+   "description": "",
+   "titles": [
+    "Plan the Lantern Ledger migration",
+    "Lantern Ledger schema review",
+    "Lantern Ledger backfill"
+   ],
+   "names": [
+    "Lantern Ledger",
+    "staging.example.org"
+   ]
+  },
+  "expect": {
+   "name": "n1"
+  }
+ },
+ {
+  "name": "second",
+  "why": "the second name",
+  "input": {
+   "kind": "topic",
+   "current": "misc 4",
+   "description": "",
+   "titles": [
+    "Beacon alert thresholds",
+    "Beacon on-call page",
+    "Beacon export"
+   ],
+   "names": [
+    "Export",
+    "Beacon"
+   ]
+  },
+  "expect": {
+   "name": "n2"
+  }
+ },
+ {
+  "name": "keeps",
+  "why": "the name it has fits",
+  "input": {
+   "kind": "topic",
+   "current": "tide tables",
+   "description": "",
+   "titles": [
+    "March tide table",
+    "Print the tide table"
+   ],
+   "names": [
+    "March",
+    "Print"
+   ]
+  },
+  "expect": {
+   "name": "none"
+  }
+ },
+ {
+  "name": "none_fits",
+  "why": "no name fits",
+  "input": {
+   "kind": "topic",
+   "current": "garden plan",
+   "description": "",
+   "titles": [
+    "Beans in April",
+    "Plan the beds"
+   ],
+   "names": [
+    "April",
+    "Wednesday"
+   ]
+  },
+  "expect": {
+   "name": "none"
+  }
+ },
+ {
+  "name": "regatta",
+  "why": "an event",
+  "input": {
+   "kind": "topic",
+   "current": "topic 12",
+   "description": "",
+   "titles": [
+    "Spring Regatta: list of boats",
+    "Spring Regatta: who judges"
+   ],
+   "names": [
+    "Spring Regatta",
+    "Tents"
+   ]
+  },
+  "expect": {
+   "name": "n1"
+  }
+ },
+ {
+  "name": "bread",
+  "why": "a hobby",
+  "input": {
+   "kind": "topic",
+   "current": "scratch",
+   "description": "",
+   "titles": [
+    "Sourdough that does not rise",
+    "Feeding the sourdough",
+    "Sourdough at 230 degrees"
+   ],
+   "names": [
+    "Oven",
+    "Sourdough"
+   ]
+  },
+  "expect": {
+   "name": "n2"
+  }
+ },
+ {
+  "name": "host",
+  "why": "a server",
+  "input": {
+   "kind": "topic",
+   "current": "things",
+   "description": "",
+   "titles": [
+    "Quay Server disk is full",
+    "Quay Server restart"
+   ],
+   "names": [
+    "Quay Server"
+   ]
+  },
+  "expect": {
+   "name": "n1"
+  }
+ },
+ {
+  "name": "one_of_many",
+  "why": "one title's name only",
+  "input": {
+   "kind": "topic",
+   "current": "harbour work",
+   "description": "",
+   "titles": [
+    "Harbour budget",
+    "Harbour charts",
+    "A new crane for the harbour"
+   ],
+   "names": [
+    "Crane"
+   ]
+  },
+  "expect": {
+   "name": "none"
+  }
+ }
+]

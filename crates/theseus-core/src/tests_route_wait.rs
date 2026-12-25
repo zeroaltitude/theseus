@@ -87,7 +87,7 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
         by_pack,
         BTreeMap::from([
             ("classify.v6".to_string(), 1),
-            ("effort.v2".to_string(), 1),
+            ("effort.v3".to_string(), 1),
             ("route.v24".to_string(), 1),
             ("split.v1".to_string(), 1),
             ("work.v1".to_string(), 1)
@@ -114,7 +114,7 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
     );
     // Every request's judgments: one call each, the call's own pack and question counts, and the
     // request's own billed usage and price.
-    let price = JevPrice::jev_1_13_0();
+    let price = JevPrice::jev();
     for req in &seen {
         let questions = asked(&req.body);
         let packs: BTreeSet<&str> = questions

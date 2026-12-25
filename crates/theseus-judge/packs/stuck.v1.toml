@@ -5,7 +5,6 @@
 # Measured on `fixtures/eval/stuck.v1.json` before it landed (`docs/design/tasking.md`).
 id = "stuck"
 version = 1
-jev_model = "jev-1.13.0"
 point = "loop_end"
 state = "stuck"
 state_cap_tokens = 6000

@@ -32,8 +32,8 @@ fn route_v13_is_route_v12_with_new_words_and_no_flash() {
     let (old, new) = (v12(), v13());
     assert_eq!((old.version, new.version), (12, 13));
     assert_eq!(
-        (&old.jev_model, old.state_cap_tokens, old.sample),
-        (&new.jev_model, new.state_cap_tokens, new.sample)
+        (old.state_cap_tokens, old.sample),
+        (new.state_cap_tokens, new.sample)
     );
     assert_eq!(
         (&old.builder, &old.baseline, &old.description),
@@ -105,7 +105,7 @@ fn route_v13_says_no_model_is_the_default_and_where_the_work_goes() {
 /// effort.v2: low, high and max; an answer under the 0.60 bar is `high`, the usual effort, as in effort.v1.
 #[test]
 fn effort_v2_has_three_levels_and_high_is_the_usual() {
-    let p = by_name("effort.v2").expect("effort.v2 is embedded");
+    let p = crate::pack::retired("effort.v2").expect("its file kept");
     assert!(by_name("effort.v1").is_none(), "effort.v1 is retired");
     let old = crate::pack::retired("effort.v1").expect("its file kept");
     let (q, oq) = (
@@ -116,7 +116,7 @@ fn effort_v2_has_three_levels_and_high_is_the_usual() {
     assert_eq!(ids, ["low", "high", "max"]);
     assert_eq!(q.no_match.as_deref(), Some("high"));
     assert_eq!(q.thresholds, oq.thresholds);
-    assert_eq!((&p.builder, &p.jev_model), (&old.builder, &old.jev_model));
+    assert_eq!(p.builder, old.builder);
     for said in [
         "Judge the work, not the length of the message",
         "`previous_turn` says what effort the last turn ran at and whether it failed",
@@ -192,7 +192,7 @@ fn state(pack: &str, i: &InboundInput) -> serde_json::Value {
 fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_turn() {
     let mut f = facts();
     let plain = route_input("yes please", "discord_dm", f.clone());
-    for pack in ["route.v24", "effort.v2"] {
+    for pack in ["route.v24", "effort.v3"] {
         let v = state(pack, &plain);
         assert!(v.get("objective").is_none(), "{pack}: {v}");
     }
@@ -204,7 +204,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         failed: true,
     }));
     let task = route_input("try it again", "task", f);
-    for pack in ["route.v24", "effort.v2"] {
+    for pack in ["route.v24", "effort.v3"] {
         let v = state(pack, &task);
         assert_eq!(
             v["objective"], "Rename `cn_profiles` across the crate",
@@ -222,7 +222,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         goal: "Land the fix for the join queue.\nThen the docs.".into(),
         turns: Vec::new(),
     }));
-    for pack in ["route.v24", "effort.v2"] {
+    for pack in ["route.v24", "effort.v3"] {
         assert_eq!(
             state(pack, &thread)["objective"],
             "Land the fix for the join queue.",

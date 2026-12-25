@@ -15,7 +15,6 @@
 # and the two are a check on each other.
 id = "security"
 version = 2
-jev_model = "jev-1.13.0"
 point = "gate"
 state = "security2"
 state_cap_tokens = 3000

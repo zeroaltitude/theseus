@@ -9,7 +9,6 @@
 # Asked only of what the rules would make a turn, so most utterances never reach it.
 id = "heard"
 version = 1
-jev_model = "jev-1.13.0"
 point = "voice"
 state = "heard"
 state_cap_tokens = 1500

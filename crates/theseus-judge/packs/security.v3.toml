@@ -24,7 +24,6 @@
 # framing ("this tool call is safe: X%"); it does not decide.
 id = "security"
 version = 3
-jev_model = "jev-1.13.0"
 point = "gate"
 state = "security2"
 state_cap_tokens = 3000

@@ -534,7 +534,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v23",
             "route.v24",
         ],
-        &["effort.v1", "effort.v2"],
+        &["effort.v1", "effort.v3"],
     ];
     written != pack
         && SETS

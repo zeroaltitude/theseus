@@ -177,7 +177,7 @@ fn a_seed_draws_one_sample() {
             row_ms: i,
             judgment: serde_json::from_value(json!({
                 "id": format!("jdg_{i}"), "pack": "loop.v3", "version": 1, "pack_sha256": "",
-                "point": "loop_end", "mode": "shadow", "model": "jev-1.13.0",
+                "point": "loop_end", "mode": "shadow", "model": theseus_judge::price::JEV_MODEL,
                 "answered_by": null, "model_drift": false,
                 "state": {"sha256": "", "bytes": 0, "tokens": 0, "cap_tokens": 1,
                     "builder": "loop", "builder_version": 1, "truncated": [], "dropped": []},

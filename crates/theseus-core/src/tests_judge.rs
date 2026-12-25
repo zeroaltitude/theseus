@@ -14,7 +14,7 @@ use theseus_judge::fake::{FakeJev, FakeMode, Scripted as Jev};
 use theseus_store::Record;
 
 use crate::config::PackMode;
-use crate::judge::{JudgeService, LoopEnd};
+use crate::judge::LoopEnd;
 use crate::ledger::LedgerRow;
 use crate::provider::{FakeProvider, Scripted};
 use crate::rpc::{Core, Parts};
@@ -274,7 +274,7 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             "classify.v6: off",
             "split.v1: off",
             "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-        "effort.v2: live",
+        "effort.v3: live",
         "work.v1: live",
         "focus.v1: live",
         "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
@@ -290,11 +290,11 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             "heard.v1: live",
             "people.v2: live",
             "people_seen.v1: live",
-            "content.v4: off",
+            "content.v5: off",
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v3: live",
+            "undo.v4: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
@@ -501,7 +501,7 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "classify.v6: off",
             "split.v1: off",
             "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-        "effort.v2: live",
+        "effort.v3: live",
         "work.v1: live",
         "focus.v1: live",
         "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
@@ -517,11 +517,11 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "heard.v1: live",
             "people.v2: live",
             "people_seen.v1: live",
-            "content.v4: off",
+            "content.v5: off",
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v3: live",
+            "undo.v4: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
@@ -537,39 +537,26 @@ async fn an_off_judge_or_pack_calls_nothing() {
     );
 }
 
-/// A Jev model with no price is never called: the judgment is recorded as
-/// skipped, `unpriced`.
+/// Its maker has taken this build's version of Jev away (issue 179): `theseus health` says so in plain words, a turn
+/// ends as it does without an answer, and nothing is spent. Once Jev knows the version again health says no more of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unpriced_jev_model_is_never_called() {
+async fn a_version_of_jev_that_is_gone_is_said_by_health_and_the_work_goes_on() {
     let jev = FakeJev::start().unwrap();
-    let r = rig_with(texts(1), None, |_| {});
+    let version = theseus_judge::price::JEV_MODEL;
+    jev.set_mode(FakeMode::Says(400, format!("Unknown model: {version}")));
+    let r = rig_with(texts(2), Some(&jev), |_| {});
     let res = turn(&r.core, None, "Say done.").await;
-    let cfg = config(Path::new("/nonexistent"), Some(&jev)).judge;
-    let svc = JudgeService::with_parts(
-        cfg,
-        r.core.store.clone(),
-        board(),
-        Arc::new(crate::scrub::Scrubber::default()),
-        Duration::from_millis(20),
-        BTreeMap::new(),
-    );
-    svc.read_ladder();
-    let end = crate::judge::loop_end::LoopEnd {
-        session_id: res.session_id.clone(),
-        execution_id: res.execution_id.clone().unwrap(),
-        turn_id: res.turn_id.clone(),
-        task: false,
-        output: res.output.clone(),
-        loops: res.loops,
-        cost_usd: res.cost_usd,
-        tool_calls: 0,
-        agreed: None,
-    };
-    let d = svc.plan_stop(&res.session_id).unwrap();
-    let _said = svc.ask_at_stop(&d, end).unwrap();
+    assert_eq!(res.stop_reason, "no_tool_calls");
     let rows = until_judged(&r.core.store, 1).await;
-    assert_eq!(rows[0].1.data["outcome"]["reason"], "unpriced");
-    assert_eq!(jev.connections(), 0);
+    assert_eq!(rows[0].1.data["outcome"]["class"], "model_gone");
+    let h = r.core.health().judge.unwrap();
+    assert_eq!(h.gone, version);
+    assert_eq!(h.spend_today_usd, 0.0);
+    jev.set_mode(FakeMode::Up);
+    let res = turn(&r.core, Some(&res.session_id), "And again.").await;
+    assert_eq!(res.stop_reason, "no_tool_calls");
+    until_judged(&r.core.store, rows.len() + 1).await;
+    assert_eq!(r.core.health().judge.unwrap().gone, "");
 }
 
 /// A day's limit of $0.00001 pauses the judge: the judgments that fit are made,

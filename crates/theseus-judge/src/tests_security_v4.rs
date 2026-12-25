@@ -24,9 +24,9 @@ fn security_v4_asks_v3s_questions_word_for_word_and_labels_that_decide_nothing()
         by_name("security.v4").expect("v4 is embedded"),
     );
     assert_eq!(
-        (v4.id.as_str(), v4.point, v4.builder, v4.jev_model.as_str()),
-        (v3.id.as_str(), v3.point, v3.builder, v3.jev_model.as_str()),
-        "the same pack id, point, state and pinned model"
+        (v4.id.as_str(), v4.point, v4.builder),
+        (v3.id.as_str(), v3.point, v3.builder),
+        "the same pack id, point and state"
     );
     assert_eq!(
         (v4.state_cap_tokens, v4.sample, v4.baseline),

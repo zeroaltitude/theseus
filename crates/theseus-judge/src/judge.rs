@@ -3,12 +3,12 @@
 //! [`JudgmentSink`], the spec's "every call recorded".
 //!
 //! A decision point asks some packs about their states. The judge prices
-//! them (an unpriced model is never called), batches the ones that share a
+//! them, batches the ones that share a
 //! state, checks the breaker, sends the batches concurrently, and returns one
 //! [`Judgment`] per ask, in the asks' order, whatever happened: answered,
-//! skipped (shed, the breaker open, unpriced, no key), or failed with a
+//! skipped (shed, the breaker open, no key), or failed with a
 //! classified error. Each answer carries its band. A judgment whose answer
-//! came from another model than the pack pins is marked `model_drift` and is
+//! came from another version of Jev than was asked is marked `model_drift` and is
 //! never acted on: calibration does not transfer between models.
 //!
 //! What the core adds at the wire-in (23a) rides in `context`, opaque here:
@@ -16,6 +16,7 @@
 //! workload class.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -29,11 +30,8 @@ use crate::breaker::{self, Breaker, BreakerConfig, Status, Transition};
 use crate::builders::Prepared;
 use crate::client::{Answer, CallError, JevClient, JevError, Timing, Urgency, Usage};
 use crate::pack::{Asked, Pack, Point};
-use crate::price::{JevPrice, Micros};
+use crate::price::{JevPrice, Micros, JEV_MODEL};
 use crate::state::BuiltState;
-
-/// The model a pack may name only where nothing acts on it.
-pub const UNPINNED: &str = "jev-latest";
 
 /// The pack's mode when the judgment was taken (the core's ladder decides).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,7 +97,8 @@ pub enum Skip {
     Shed,
     /// The breaker is open: nothing is sent.
     CircuitOpen,
-    /// The pack's model has no catalog price.
+    /// The version of Jev had no price. Rows from before issue 179 only: the version and its price stand together
+    /// now ([`crate::price`]).
     Unpriced,
     /// The key has not settled.
     NoKey,
@@ -229,7 +228,7 @@ pub struct Judgment {
     pub pack_sha256: String,
     pub point: Point,
     pub mode: Mode,
-    /// The model the pack pins, and the one that answered.
+    /// The version of Jev asked, and the one that answered.
     pub model: String,
     pub answered_by: Option<String>,
     pub model_drift: bool,
@@ -242,7 +241,7 @@ pub struct Judgment {
     /// count), or none when it never ran or its usage is unknown.
     pub usage: Option<Usage>,
     pub cost_micros: Option<Micros>,
-    /// This judgment's share of the call's reservation (none when unpriced).
+    /// This judgment's share of the call's reservation (none when nothing was to be sent).
     pub reserve_micros: Option<Micros>,
     pub outcome: Outcome,
     /// A breaker change this call caused (`judge.circuit`).
@@ -252,7 +251,7 @@ pub struct Judgment {
 }
 
 impl Judgment {
-    fn pending(ask: &Ask) -> Self {
+    fn pending(ask: &Ask, model: &str) -> Self {
         Self {
             id: ask.id.clone().unwrap_or_else(new_id),
             pack: ask.pack.name(),
@@ -260,7 +259,7 @@ impl Judgment {
             pack_sha256: ask.pack.sha256.clone(),
             point: ask.pack.point,
             mode: ask.mode,
-            model: ask.pack.jev_model.clone(),
+            model: model.to_string(),
             answered_by: None,
             model_drift: false,
             state: StateRecord::from(ask.state.as_ref()),
@@ -280,7 +279,7 @@ impl Judgment {
         }
     }
 
-    /// Answered by the model the pack pins: the only kind the core may act on.
+    /// Answered by the version that was asked: the only kind the core may act on.
     pub fn actionable(&self) -> bool {
         self.outcome == Outcome::Answered && !self.model_drift
     }
@@ -361,7 +360,11 @@ impl<J: Judge, S: JudgmentSink> Judge for Recording<J, S> {
 /// The judge over TypeSafe Jev.
 pub struct JevJudge {
     client: JevClient,
-    prices: BTreeMap<String, JevPrice>,
+    /// The version asked ([`JEV_MODEL`]; a probe may measure another).
+    model: String,
+    price: JevPrice,
+    /// Jev's last word on `model` was that it is unknown: its maker has taken it away.
+    gone: AtomicBool,
     /// The shared breaker: every pack's but those with one of their own.
     breaker: Mutex<Breaker>,
     /// Breakers of their own (32d: `rerank`), each with the packs it
@@ -390,17 +393,28 @@ fn pack_id(pack: &str) -> &str {
 }
 
 impl JevJudge {
-    pub fn new(
-        client: JevClient,
-        prices: BTreeMap<String, JevPrice>,
-        breaker: BreakerConfig,
-    ) -> Self {
+    pub fn new(client: JevClient, breaker: BreakerConfig) -> Self {
         Self {
             client,
-            prices,
+            model: JEV_MODEL.to_string(),
+            price: JevPrice::jev(),
+            gone: AtomicBool::new(false),
             breaker: Mutex::new(Breaker::new(breaker)),
             own: Vec::new(),
         }
+    }
+
+    /// The same judge over another version of Jev: a probe's, to measure the next one before [`JEV_MODEL`] moves.
+    pub fn over(mut self, model: &str) -> Self {
+        self.model = model.to_string();
+        self
+    }
+
+    /// The version asked, when Jev last said it no longer knows it; an answer since takes that back.
+    pub fn gone(&self) -> Option<&str> {
+        self.gone
+            .load(Ordering::Relaxed)
+            .then_some(self.model.as_str())
     }
 
     /// A breaker of its own, `name`, for `packs` (by name, `rerank.v1`):
@@ -470,34 +484,24 @@ impl JevJudge {
         }
     }
 
-    /// What the asks would reserve, batched as they would go out; none when
-    /// a model is unpriced. The core's live spend reserves this up front.
-    pub fn reserve_micros(&self, asks: &[Ask]) -> Option<Micros> {
+    /// What the asks would reserve, batched as they would go out. The core's live spend reserves this up front.
+    pub fn reserve_micros(&self, asks: &[Ask]) -> Micros {
         let parts: Vec<Part> = asks
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.asked.is_empty())
             .map(|(i, a)| part(i, a))
             .collect();
-        batch::plan(parts)
+        batch::plan(parts, &self.model)
             .iter()
-            .map(|b| {
-                Some(
-                    self.prices
-                        .get(&b.request.model)?
-                        .reserve_request(&b.request),
-                )
-            })
+            .map(|b| self.price.reserve_request(&b.request))
             .sum()
     }
 
     async fn run(&self, b: Batch, urgency: Urgency, out: &mut [Option<Judgment>]) {
         let call_id = format!("jcl_{}", uuid::Uuid::now_v7().simple());
         let counts: Vec<usize> = b.parts.iter().map(|p| p.asked.len()).collect();
-        let price = self.prices.get(&b.request.model).cloned();
-        let reserve = price
-            .as_ref()
-            .map(|p| batch::shares(p.reserve_request(&b.request), &counts));
+        let reserve = batch::shares(self.price.reserve_request(&b.request), &counts);
         for (k, p) in b.parts.iter().enumerate() {
             if let Some(j) = out[p.tag].as_mut() {
                 j.call = Some(CallRecord {
@@ -506,7 +510,7 @@ impl JevJudge {
                     questions: counts.iter().sum(),
                     images_dropped: false,
                 });
-                j.reserve_micros = reserve.as_ref().map(|r| r[k]);
+                j.reserve_micros = Some(reserve[k]);
             }
         }
         if !self.breaker_for(&b).admit(Instant::now()) {
@@ -526,6 +530,13 @@ impl JevJudge {
             Err(CallError::Jev(_)) => breaker::Outcome::Answered,
             Err(CallError::Shed | CallError::NoKey) => breaker::Outcome::NotSent,
         };
+        match &called.result {
+            Ok(_) => self.gone.store(false, Ordering::Relaxed),
+            Err(CallError::Jev(JevError::ModelGone { .. })) => {
+                self.gone.store(true, Ordering::Relaxed);
+            }
+            Err(_) => {}
+        }
         let circuit = self.breaker_for(&b).record(Instant::now(), counted);
         // The usage the call billed, when known, split by question count.
         let billed = match &called.result {
@@ -544,9 +555,8 @@ impl JevJudge {
                 })
                 .collect()
         });
-        let costs: Option<Vec<Micros>> = billed
-            .zip(price.as_ref())
-            .map(|(u, p)| batch::shares(p.cost_micros(&u), &counts));
+        let costs: Option<Vec<Micros>> =
+            billed.map(|u| batch::shares(self.price.cost_micros(&u), &counts));
         let split = match &called.result {
             Ok(r) => Some((r.model.clone(), batch::split(&b, r))),
             Err(_) => None,
@@ -575,7 +585,7 @@ impl JevJudge {
             };
             if let Some((model, split)) = &split {
                 j.answered_by = Some(model.clone());
-                j.model_drift = j.model != UNPINNED && *model != j.model;
+                j.model_drift = *model != j.model;
                 j.answers = recorded(&split[k]);
             }
         }
@@ -621,23 +631,15 @@ impl Judge for JevJudge {
             let mut out: Vec<Option<Judgment>> = point
                 .asks
                 .iter()
-                .map(|a| Some(Judgment::pending(a)))
+                .map(|a| Some(Judgment::pending(a, &self.model)))
                 .collect();
             let mut parts = Vec::new();
             for (i, a) in point.asks.iter().enumerate() {
-                let j = out[i].as_mut().expect("pending");
-                if a.asked.is_empty() {
-                    continue;
+                if !a.asked.is_empty() {
+                    parts.push(part(i, a));
                 }
-                if !self.prices.contains_key(&a.pack.jev_model) {
-                    j.outcome = Outcome::Skipped {
-                        reason: Skip::Unpriced,
-                    };
-                    continue;
-                }
-                parts.push(part(i, a));
             }
-            let batches = batch::plan(parts);
+            let batches = batch::plan(parts, &self.model);
             // Each batch fills only its own parts' slots, so the batches run
             // concurrently over disjoint slices of the output.
             let mut slots: Vec<Vec<Option<Judgment>>> = Vec::with_capacity(batches.len());

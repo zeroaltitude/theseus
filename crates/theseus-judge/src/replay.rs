@@ -6,7 +6,7 @@
 //!
 //! Jev reads a question's instructions and criteria (a Choice's options'
 //! `means`, a Score's `levels`, a Noul's `when_true` and `when_false`), the
-//! state, and the model asked. A candidate that changes none of these, and
+//! state, and the version asked (the build's, whichever the pack). A candidate that changes none of these, and
 //! only the thresholds (or which questions decide), would draw the same
 //! answers: [`what_changes`] says so, and [`reband`] bands the stored answers
 //! again under the candidate's thresholds.
@@ -36,7 +36,7 @@ use crate::state::{BuiltState, NoScrub};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
-    /// What Jev reads changed (a question's wording or criteria, the model,
+    /// What Jev reads changed (a question's wording or criteria,
     /// the builder or its cap): each state is asked again.
     Asks,
     /// Only the thresholds (or which questions decide): the stored answers
@@ -56,8 +56,7 @@ fn as_read(q: &QuestionDef) -> QuestionDef {
 
 /// What `candidate` changes beside `incumbent`, by what Jev reads.
 pub fn what_changes(incumbent: &Pack, candidate: &Pack) -> Change {
-    let same_reads = incumbent.jev_model == candidate.jev_model
-        && incumbent.builder == candidate.builder
+    let same_reads = incumbent.builder == candidate.builder
         && incumbent.state_cap_tokens == candidate.state_cap_tokens
         && incumbent.questions.len() == candidate.questions.len()
         && incumbent
@@ -540,8 +539,6 @@ mod tests {
             s
         });
         assert_eq!(what_changes(&inc, &reworded), Change::Asks);
-        let model = candidate(|t| t.replace("jev-1.13.0", "jev-1.14.0"));
-        assert_eq!(what_changes(&inc, &model), Change::Asks);
         let cap = candidate(|t| t.replace("state_cap_tokens = 4000", "state_cap_tokens = 3000"));
         assert_eq!(what_changes(&inc, &cap), Change::Asks);
     }

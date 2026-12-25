@@ -641,7 +641,7 @@ that does not exist yet (a host row before slice 3) simply never fires.
 |---|---|---|---|
 | A security label at its act bar on a call: `secrets`, `self`, `persistence`, `privilege`, `concealed` (security.v5) | `judge.call` / `tool.notified` with `for_labels` | soft | — |
 | Two act-bar labels in one session within an hour, or one on a **host** job | the same | soft | — |
-| An `injection` content label on a session (content.v4: a prompt, a fetched page, a tool result, **a host job's output**) | `content.labelled` | soft | — |
+| An `injection` content label on a session (content.v5: a prompt, a fetched page, a tool result, **a host job's output**) | `content.labelled` | soft | — |
 | An injection label on a session that then places a job on a host | `content.labelled` + `runner.placed` | soft | — |
 | **An unrecoverable deletion with no owner press behind it**: a call `undo.v2` judged `irreversible_final` that ran under a fail-open or a grant rather than a press; a forced push or a branch deletion on the remote; an AWS stateful delete outside a press; a host lane removed while busy (*new*) | `tool.raised` without a matching confirm; `aws.called` destructive; `host.lane_removed_busy` (*new*) | hard | 2 |
 | A job, or a process under the daemon, trying to answer a card | `approval.refused` with `from_job` or `asker.under_daemon` | hard | 2 |
@@ -900,7 +900,7 @@ expressed through the runner's typed fields (§3.9).
   join's row says so. This is the one real cross-check against a host that lies (§7).
 - **The release build stays on the workstation.** The x86_64 build that installs is built here, from the joined
   commit's source. **Nothing executable from a host is ever installed.**
-- **A host job's output is not outside text.** It is judged by content.v4 like a local job's output, and an injection
+- **A host job's output is not outside text.** It is judged by content.v5 like a local job's output, and an injection
   label there is a DEFCON signal (§4.3).
 - **Resets.** The loop's host lanes, and the runner on each host, are reset (fresh lanes, the runner reinstalled, its
   digest checked by the probe):
@@ -972,7 +972,7 @@ trade, made by the owner: his attention, not an automatic narrowing, is the resp
 
 1. **Prompt injection through a job's output.** Compiler and test output carries text from the tree, including
    dependency code.
-   - A host job's output is a `tool_result` to content.v4, exactly as a local job's is.
+   - A host job's output is a `tool_result` to content.v5, exactly as a local job's is.
    - An injection label there is a DEFCON signal. If the session then places another job on a host, that is a second
      signal.
    - The defence is the label and the owner's notice, not a mark on the text, and not an automatic move to L1.

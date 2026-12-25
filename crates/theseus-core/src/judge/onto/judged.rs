@@ -181,8 +181,7 @@ impl JudgeService {
         let need = built
             .judge
             .inner()
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
+            .reserve_micros(std::slice::from_ref(&ask));
         if need > left {
             // The owner is told once a day (theseus-3i6d1, D9).
             if let Some(core) = self.core() {

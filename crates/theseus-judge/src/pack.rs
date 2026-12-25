@@ -1,7 +1,7 @@
 //! Packs are versioned data (design §2.3, §2.4; spec §3.7). A pack version
 //! is one TOML file in `packs/`, named `<id>.v<version>.toml` and embedded
-//! with `include_str!`. Any change (wording, criteria, thresholds, builder,
-//! model) is a new version. Since 2026-11-14 a new version goes live when it
+//! with `include_str!`. Any change (wording, criteria, thresholds, builder)
+//! is a new version. Since 2026-11-14 a new version goes live when it
 //! lands, unless the owner asks for a side-by-side run (`docs/development.md`,
 //! "Self-improvement"); the old one stays for its stored judgments.
 //!
@@ -14,7 +14,6 @@
 //!   builder computes those and states them as fields (`loops: 7`);
 //! - thresholds are well formed (0 < confirm ≤ act ≤ 1; a Noul's confirm
 //!   above 0.5, or its middle band would be empty);
-//! - the model is pinned (`jev-1.13.0`), never `jev-latest`;
 //! - the state cap is inside Jev's state limit;
 //! - a pack with a live action names its rollback rules (§2.7), and each
 //!   rule's numbers can hold.
@@ -76,7 +75,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // the 5.6 models, and a new `astra` option runs GPT-6.3 Astra, rarely picked (his 20:44: "usually not chosen").
     // Live on landing, unmeasured: its comparison is issue 11's.
     ("route.v24", include_str!("../packs/route.v24.toml")),
-    ("effort.v2", include_str!("../packs/effort.v2.toml")),
+    // v3 since issue 179: an ordinary review is no hard work, on Jev 1.16.
+    ("effort.v3", include_str!("../packs/effort.v3.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
@@ -97,11 +97,13 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("families.v1", include_str!("../packs/families.v1.toml")),
     // Issue 137: which of the place's tools a message needs, so the daemon loads them before the first request.
     ("tools.v1", include_str!("../packs/tools.v1.toml")),
-    ("content.v4", include_str!("../packs/content.v4.toml")),
+    // v5 since issue 179: an office's small talk is not its non-public matter, on Jev 1.16.
+    ("content.v5", include_str!("../packs/content.v5.toml")),
     ("split.v1", include_str!("../packs/split.v1.toml")),
     ("delay.v1", include_str!("../packs/delay.v1.toml")),
     ("defcon.v1", include_str!("../packs/defcon.v1.toml")),
-    ("undo.v3", include_str!("../packs/undo.v3.toml")),
+    // v4 since issue 179: a disk written over is final, on Jev 1.16.
+    ("undo.v4", include_str!("../packs/undo.v4.toml")),
     ("allow_said.v1", include_str!("../packs/allow_said.v1.toml")),
     ("call_kind.v1", include_str!("../packs/call_kind.v1.toml")),
     ("focus.v1", include_str!("../packs/focus.v1.toml")),
@@ -197,6 +199,10 @@ pub const RETIRED: &[&str] = &[
     "categorize.v1",
     // It judged the nightly replay's replies, for a report that nothing acted on (issue 176).
     "compare.v1",
+    // Their words on Jev 1.16 (issue 179): effort.v3, content.v5 and undo.v4 say why.
+    "effort.v2",
+    "content.v4",
+    "undo.v3",
 ];
 
 /// A retired version's own rollback rules, as its file declares them: a stored adoption or mode row of a retired version is
@@ -246,13 +252,34 @@ pub const SAME_TEXT: &[(&str, &str, &str)] = &[(
     "e155cb50f418728c9d30b2137c3cc9889a8281d6dd2d5108d6723782cd698a19",
 )];
 
-/// Whether two digests of `name`'s text name the same text: equal, or the
-/// one pair [`SAME_TEXT`] records.
+/// The line every pack asked until issue 179 had after its version. The version of Jev stands in one place now, and a
+/// text that lost this line alone is the text its stored judgments and its rubric record name.
+const SAID_ITS_JEV: &str = "jev_model = \"jev-1.13.0\"\n";
+
+/// Whether two digests of `name`'s text name the same text: equal, the
+/// one pair [`SAME_TEXT`] records, or this build's text with and without [`SAID_ITS_JEV`].
 pub fn same_text(name: &str, a: &str, b: &str) -> bool {
+    let pair = |x: &str, y: &str| (a == x && b == y) || (a == y && b == x);
     a == b
-        || SAME_TEXT
-            .iter()
-            .any(|(n, x, y)| *n == name && ((a == *x && b == *y) || (a == *y && b == *x)))
+        || SAME_TEXT.iter().any(|(n, x, y)| *n == name && pair(x, y))
+        || said_its_jev(name).is_some_and(|(now, then)| pair(now, then))
+}
+
+/// The digest of an embedded pack's text, and the one it had while it named its version of Jev.
+fn said_its_jev(name: &str) -> Option<&'static (String, String)> {
+    static PAIRS: OnceLock<BTreeMap<&'static str, (String, String)>> = OnceLock::new();
+    let digest = |t: &str| hex::encode(Sha256::digest(t.as_bytes()));
+    let pairs = PAIRS.get_or_init(|| {
+        (EMBEDDED.iter())
+            .filter_map(|(n, text)| {
+                let at = text.find("\nversion = ")? + 1;
+                let line = at + text[at..].find('\n')? + 1;
+                let then = format!("{}{SAID_ITS_JEV}{}", &text[..line], &text[line..]);
+                Some((*n, (digest(text), digest(&then))))
+            })
+            .collect()
+    });
+    pairs.get(name)
 }
 
 /// Every retired version's text, by name (issue 118): carried so the store can hold a record of every rubric
@@ -342,6 +369,12 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
         "compare.v1",
         include_str!("../packs/retired/compare.v1.toml"),
     ),
+    (
+        "content.v4",
+        include_str!("../packs/retired/content.v4.toml"),
+    ),
+    ("undo.v3", include_str!("../packs/retired/undo.v3.toml")),
+    ("effort.v2", include_str!("../packs/retired/effort.v2.toml")),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for
@@ -784,7 +817,6 @@ pub struct QuestionDef {
 pub struct Pack {
     pub id: String,
     pub version: u32,
-    pub jev_model: String,
     pub point: Point,
     pub builder: Builder,
     pub state_cap_tokens: u64,
@@ -806,7 +838,10 @@ pub struct Pack {
 struct PackFile {
     id: String,
     version: u32,
-    jev_model: String,
+    /// The version of Jev a text from before issue 179 was written for. Nothing reads it: every pack is asked of
+    /// [`crate::price::JEV_MODEL`].
+    #[serde(rename = "jev_model")]
+    _jev_model: Option<String>,
     point: Point,
     state: Builder,
     state_cap_tokens: u64,
@@ -859,7 +894,6 @@ pub enum Rule {
     /// TOML, an unknown key, or a value outside its closed set.
     Syntax,
     Identity,
-    PinnedModel,
     StateCap,
     Sample,
     QuestionId,
@@ -953,17 +987,6 @@ fn snake_id(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn pinned_model(m: &str) -> bool {
-    let Some(v) = m.strip_prefix("jev-") else {
-        return false;
-    };
-    let parts: Vec<&str> = v.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
-}
-
 impl Pack {
     /// `loop.v1`.
     pub fn name(&self) -> String {
@@ -985,7 +1008,6 @@ impl Pack {
         let mut pack = Pack {
             id: file.id,
             version: file.version,
-            jev_model: file.jev_model,
             point: file.point,
             builder: file.state,
             state_cap_tokens: file.state_cap_tokens,
@@ -1321,23 +1343,13 @@ fn check_question(id: &str, q: QuestionFile) -> Result<QuestionDef, (Rule, Strin
     })
 }
 
-/// A pack's own fields, before any question is read: its identity, its pinned
-/// model, its state cap, its sample, and that it asks anything at all. The
+/// A pack's own fields, before any question is read: its identity, its state cap, its sample, and that it asks anything at all. The
 /// order is the order the rules are reported in.
 fn check_header(pack: &Pack, questions: usize) -> Result<(), (Rule, String)> {
     if !snake_id(&pack.id) || pack.version == 0 {
         return Err((
             Rule::Identity,
             "the id is lowercase snake case and the version at least 1".into(),
-        ));
-    }
-    if !pinned_model(&pack.jev_model) {
-        return Err((
-            Rule::PinnedModel,
-            format!(
-                "{:?} is not a pinned model such as jev-1.13.0 (jev-latest never)",
-                pack.jev_model
-            ),
         ));
     }
     if pack.state_cap_tokens == 0 || pack.state_cap_tokens > STATE_LIMIT_TOKENS {

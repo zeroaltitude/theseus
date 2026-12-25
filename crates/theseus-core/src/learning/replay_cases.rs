@@ -227,7 +227,7 @@ impl Core {
         let built = self.runner.judge.jev()?;
         let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
             .with_ceiling(&self.runner);
-        let estimate = caller.estimate(asks.iter())?;
+        let estimate = caller.estimate(asks.iter());
         if estimate > caller.limit {
             self.outbox.notify_estimate_refused(
                 "replay",

@@ -34,8 +34,8 @@ pub(crate) fn choice(question: &str, picked: &str, confidence: f64) -> AnswerRec
 pub(crate) fn judgment(answers: Vec<AnswerRecord>, drift: bool) -> Judgment {
     serde_json::from_value(json!({
         "id": "jdg_data", "pack": ROUTE_PACK, "version": 6, "pack_sha256": "00",
-        "point": "inbound", "mode": "live", "model": "jev-1.13.0",
-        "answered_by": "jev-1.13.0", "model_drift": drift,
+        "point": "inbound", "mode": "live", "model": theseus_judge::price::JEV_MODEL,
+        "answered_by": theseus_judge::price::JEV_MODEL, "model_drift": drift,
         "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 3000,
             "builder": "inbound", "builder_version": 1, "truncated": [], "dropped": []},
         "questions": answers.len(), "answers": answers, "call": null,

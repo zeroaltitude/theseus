@@ -9,7 +9,6 @@
 # `+synthesis` arm alone.
 id = "citation"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "citation"
 state_cap_tokens = 6000

@@ -1,0 +1,431 @@
+[
+ {
+  "name": "P1",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Marlo Quill",
+    "handles": [],
+    "role_line": "keeps the tide tables",
+    "evidence": [
+     "Marlo Quill said the tide tables for March are ready.",
+     "Ask Marlo Quill to check the harbour chart."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P2",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Tern Ashby",
+    "handles": [
+     "@tern-ashby"
+    ],
+    "role_line": "reviews the mooring plans",
+    "evidence": [
+     "Tern Ashby left three comments on the mooring plan."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P3",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Wren Halloway",
+    "handles": [
+     "wren@example.test"
+    ],
+    "role_line": "",
+    "evidence": [
+     "Forwarding Wren Halloway's note about the invoice dates."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P4",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Orrin",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "Orrin will join the call at four."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P5",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Dr. Sela Mott",
+    "handles": [],
+    "role_line": "runs the lab",
+    "evidence": [
+     "Dr. Sela Mott runs the lab and signed the sample request."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P6",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Juno Kask",
+    "handles": [],
+    "role_line": "owner of the billing repo",
+    "evidence": [
+     "The billing repo is Juno Kask's; she merges every change."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P7",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Pell Ranard",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "I talked to Pell Ranard about the lease renewal yesterday."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "P8",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Ida Vorn",
+    "handles": [
+     "@ida"
+    ],
+    "role_line": "maintainer of the parser",
+    "evidence": [
+     "Ida Vorn, the parser's maintainer, tagged release 4.2."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "high"
+  }
+ },
+ {
+  "name": "N1",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Port Ellery",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "We drove to Port Ellery for the weekend.",
+     "The ferry from Port Ellery leaves at nine."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N2",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Haldane Street",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The office moved to 14 Haldane Street."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N3",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Norvale",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "Shipping to Norvale takes two weeks; customs in Norvale are slow."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N4",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "the maintainer",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The maintainer has to approve the merge before it lands."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N5",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Reviewer",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "Reviewer: please check the second hunk.",
+     "The Reviewer flagged a missing test."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N6",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Admin",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "Admin reset the password at noon."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N7",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "G",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "git log --show-signature printed G for every commit on the branch."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N8",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "E0599",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The build failed with E0599: no method named parse_all found."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N9",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "WARN",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The log shows WARN twice before the restart."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N10",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Keel",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The keel guard refused the change: Keel says a test was removed."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N11",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Dependabot",
+    "handles": [
+     "@dependabot"
+    ],
+    "role_line": "",
+    "evidence": [
+     "Dependabot opened a pull request bumping serde."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N12",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Harbourmaster",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "The harbourmaster role signs off each berth change; whoever is on shift does it."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N13",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "Valebrook",
+    "handles": [],
+    "role_line": "the team that runs the data platform",
+    "evidence": [
+     "Valebrook (the data platform team) owns the warehouse."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ },
+ {
+  "name": "N14",
+  "why": "issue 117's case",
+  "input": {
+   "session_title": "Invented session for issue 117's cases",
+   "candidate": {
+    "name": "U",
+    "handles": [],
+    "role_line": "",
+    "evidence": [
+     "git status listed U next to three files after the merge."
+    ]
+   },
+   "held": []
+  },
+  "expect": {
+   "real": "low"
+  }
+ }
+]

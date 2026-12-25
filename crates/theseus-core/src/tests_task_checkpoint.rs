@@ -310,7 +310,7 @@ async fn an_open_task_asks_the_work_question_at_its_brief_and_not_at_a_checkpoin
     };
     let (model, effort, work) = (
         asked("route.v24/model"),
-        asked("effort.v2/effort"),
+        asked("effort.v3/effort"),
         asked("work.v1/work"),
     );
     assert!(model >= 2, "the brief and a checkpoint at least: {model}");

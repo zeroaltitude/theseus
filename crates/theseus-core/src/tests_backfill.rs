@@ -202,12 +202,12 @@ async fn a_backfill_is_the_owners_press_and_needs_a_rebuildable_pack() {
     // pack fed loop inputs.
     let e = r2
         .core
-        .judge_backfill(p("content.v4"), "cli")
+        .judge_backfill(p("content.v5"), "cli")
         .await
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("content.v4 can't be backfilled: a content state"),
+        e.contains("content.v5 can't be backfilled: a content state"),
         "{e}"
     );
     let stranger = Answerer {

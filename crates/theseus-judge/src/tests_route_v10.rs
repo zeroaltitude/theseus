@@ -76,7 +76,6 @@ fn means(pack: &Pack, q: &str, option: &str) -> String {
 fn route_v10_is_embedded_not_wired_and_has_the_designs_questions() {
     let p = pack();
     assert_eq!((p.id.as_str(), p.version), ("route", 10));
-    assert_eq!(p.jev_model, "jev-1.13.0");
     let decides: Vec<&str> = p
         .questions
         .iter()

@@ -75,7 +75,7 @@ impl Rig {
                 "route.v24",
                 "directive.v3",
                 "onto.v2",
-                "content.v4",
+                "content.v5",
             ] {
                 let mut off = toml::Table::new();
                 off.insert("rung".into(), "off".into());
@@ -164,7 +164,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "classify.v6: off",
             "split.v1: off",
             "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-            "effort.v2: live",
+            "effort.v3: live",
             "work.v1: live",
             "focus.v1: live",
             "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
@@ -184,12 +184,12 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             // Off in this rig: these tests count the calls Jev is made, and a
             // pack that asks about every item entering a session would be
             // counting its own (theseus-9ymz0).
-            "content.v4: off",
+            "content.v5: off",
             // Live: one reconsideration point for every delay (theseus-5x8ry).
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v3: live",
+            "undo.v4: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.

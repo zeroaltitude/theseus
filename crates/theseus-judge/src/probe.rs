@@ -92,6 +92,10 @@ struct Args {
     /// own, `--eval-set`'s or `--eval-file`'s.
     #[arg(long, value_name = "FILE", requires = "eval")]
     pack_file: Option<std::path::PathBuf>,
+    /// With `--eval` or `--replay`: ask this version of Jev instead of the build's own (`price::JEV_MODEL`), so the
+    /// next one is measured beside it before it is taken (issue 179).
+    #[arg(long, value_name = "VERSION", default_value = price::JEV_MODEL)]
+    model: String,
     /// With `--eval`: stop before a call that could take the run's spend past
     /// this many US dollars, at the catalog price (what the run has spent and
     /// the call's own reserve). The run says where it stopped.
@@ -196,7 +200,7 @@ impl Tally {
         if let Some(u) = usage {
             self.usage.input_tokens += u.input_tokens;
             self.usage.output_tokens += u.output_tokens;
-            self.cost_micros += price::JevPrice::jev_1_13_0().cost_micros(&u);
+            self.cost_micros += price::JevPrice::jev().cost_micros(&u);
         }
     }
 
@@ -264,36 +268,37 @@ async fn run(args: Args) -> Result<()> {
     } else {
         Arc::new(key_from_env()?)
     };
-    let client = JevClient::new(config, key)?;
+    let judge =
+        JevJudge::new(JevClient::new(config, key)?, BreakerConfig::default()).over(&args.model);
     let mut tally = Tally::default();
     if let Some(path) = &args.replay {
         let [name] = args.pack.as_slice() else {
             bail!("--replay needs exactly one --pack");
         };
         let pack = crate::probe_replay::pack_of(name, args.replay_pack_file.as_deref())?;
-        return crate::probe_replay::replay(client, pack, path, args.replay_max_usd).await;
+        return crate::probe_replay::replay(judge, pack, path, args.replay_max_usd).await;
     }
     if let Some(name) = &args.eval {
         let fake = fake_for_eval.take();
         let cap = args.max_usd.map(price::usd_to_micros);
-        let r = eval_from_args(&args, name, client, fake.as_ref(), (&mut tally, cap)).await;
+        let r = eval_from_args(&args, name, judge, fake.as_ref(), (&mut tally, cap)).await;
         tally.print();
         return r;
     }
     if args.discover {
         let req = discovery_request();
-        let called = client.call(&req, Urgency::Background).await;
+        let called = judge.client().call(&req, Urgency::Background).await;
         report_call("discover", &req, &called, args.raw, &mut tally);
     }
     if args.l1 {
         for req in l1_requests()? {
             let label = format!("l1 {}", req.questions[0].0);
-            let called = client.call(&req, Urgency::Background).await;
+            let called = judge.client().call(&req, Urgency::Background).await;
             report_call(&label, &req, &called, args.raw, &mut tally);
         }
     }
     if !args.pack.is_empty() {
-        judge_packs(&args, client, &mut tally).await?;
+        judge_packs(&args, judge, &mut tally).await?;
     } else if !args.discover && !args.l1 {
         bail!("nothing to do: pass --discover, --l1, or --pack with --input");
     }
@@ -302,7 +307,7 @@ async fn run(args: Args) -> Result<()> {
 }
 
 /// `--pack` with `--input`: the packs asked once, as one batch, and their judgments printed and tallied.
-async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Result<()> {
+async fn judge_packs(args: &Args, judge: JevJudge, tally: &mut Tally) -> Result<()> {
     let path = args.input.as_ref().context("--pack needs --input")?;
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -323,7 +328,6 @@ async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Resul
             json!({"probe": true}),
         ));
     }
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
     let judgments = judge
         .judge(DecisionPoint {
             asks: asks.clone(),
@@ -357,7 +361,7 @@ async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Resul
 async fn eval_from_args(
     args: &Args,
     name: &str,
-    client: JevClient,
+    judge: JevJudge,
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
@@ -367,7 +371,7 @@ async fn eval_from_args(
                 name,
                 args.eval_set.as_deref(),
                 &args.only,
-                client,
+                judge,
                 fake,
                 (tally, cap),
             )
@@ -375,7 +379,7 @@ async fn eval_from_args(
         }
         files => {
             let set = from_files(name, args.eval_set.as_deref(), files)?;
-            run_labelled_set(name, set, &args.only, client, fake, (tally, cap)).await
+            run_labelled_set(name, set, &args.only, judge, fake, (tally, cap)).await
         }
     }
 }
@@ -384,12 +388,12 @@ async fn eval_from_args(
 /// `name` has no labelled set and the older `eval::set` path serves it
 /// (theseus-78qay).
 fn labelled_set_for<'a>(name: &'a str, from: Option<&'a str>) -> Result<Option<&'a str>> {
-    let has = |p: &str| crate::eval_labelled::PACKS.contains(&p);
+    let has = |p: &str| crate::eval_labelled::names().contains(&p);
     match from {
         None => Ok(has(name).then_some(name)),
         Some(f) if !has(f) => bail!(
             "--eval-set takes a labelled set (have: {})",
-            crate::eval_labelled::PACKS.join(", ")
+            crate::eval_labelled::names().join(", ")
         ),
         // A pack with no labelled set of its own is scored on one whose pack
         // shares its state, so `security.v3` can be run over `security.v4`'s set.
@@ -410,15 +414,15 @@ async fn run_eval(
     name: &str,
     from: Option<&str>,
     only: &[String],
-    client: JevClient,
+    judge: JevJudge,
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
     if let Some(from) = labelled_set_for(name, from)? {
-        return run_labelled_eval(name, from, only, client, fake, (tally, cap)).await;
+        return run_labelled_eval(name, from, only, judge, fake, (tally, cap)).await;
     }
     if name == "heard.v1" {
-        return run_heard_eval(only, client, fake, (tally, cap)).await;
+        return run_heard_eval(only, judge, fake, (tally, cap)).await;
     }
     let pack = eval::pack_of(name)?;
     let mut cases = eval::set(name)?;
@@ -430,7 +434,6 @@ async fn run_eval(
         }
         cases.retain(|c| only.contains(&c.name));
     }
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
     let (mut met, mut missed, mut unanswered) = (0usize, 0usize, 0usize);
     let mut table: Vec<String> = Vec::new();
     for case in &cases {
@@ -514,7 +517,7 @@ async fn run_eval(
 /// the act band that were wrong (those are the false turns and missed ones).
 async fn run_heard_eval(
     only: &[String],
-    client: JevClient,
+    judge: JevJudge,
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
@@ -523,7 +526,6 @@ async fn run_heard_eval(
     if !only.is_empty() {
         cases.retain(|c| only.contains(&c.name));
     }
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
     let (mut right, mut wrong_acting, mut unanswered) = (0usize, 0usize, 0usize);
     for case in &cases {
         if let Some(f) = fake {
@@ -636,7 +638,7 @@ async fn run_labelled_eval(
     name: &str,
     from: &str,
     only: &[String],
-    client: JevClient,
+    judge: JevJudge,
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
@@ -645,7 +647,7 @@ async fn run_labelled_eval(
         from: from.to_string(),
         cases: crate::eval_labelled::set(from)?,
     };
-    run_labelled_set(name, set, only, client, fake, (tally, cap)).await
+    run_labelled_set(name, set, only, judge, fake, (tally, cap)).await
 }
 
 /// [`run_labelled_eval`] over a pack and cases already in hand.
@@ -653,7 +655,7 @@ async fn run_labelled_set(
     name: &str,
     set: LabelledSet,
     only: &[String],
-    client: JevClient,
+    judge: JevJudge,
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
@@ -668,7 +670,6 @@ async fn run_labelled_set(
     if !only.is_empty() {
         cases.retain(|c| only.contains(&c.name));
     }
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
     let (mut met, mut missed, mut unanswered) = (0usize, 0usize, 0usize);
     for case in &cases {
         println!("==== case {}\n{}", case.name, case.why);
@@ -736,7 +737,7 @@ async fn run_labelled_set(
 /// Whether the run stops before `case`'s call: `--max-usd` set, and the
 /// call's reserve beside what the run has spent could pass it. Says so.
 fn stops(cap: Option<u64>, tally: &Tally, judge: &JevJudge, ask: &Ask, case: &str) -> bool {
-    let need = judge.reserve_micros(std::slice::from_ref(ask)).unwrap_or(0);
+    let need = judge.reserve_micros(std::slice::from_ref(ask));
     let stop = over_cap(cap, tally, need);
     if stop {
         println!(
@@ -868,7 +869,7 @@ fn l1_requests() -> Result<Vec<Request>> {
                 .context("a test pack question")?;
             Ok(Request {
                 state: state.json.clone(),
-                model: pack.jev_model.clone(),
+                model: price::JEV_MODEL.into(),
                 questions: vec![(namespaced(&pack.name(), id), a.question.clone())],
                 assets: Vec::new(),
             })
@@ -942,7 +943,7 @@ fn report_call(label: &str, req: &Request, c: &Called, raw: bool, tally: &mut Ta
         req.state_tokens(),
         req.questions.len(),
         req.body().len(),
-        price::JevPrice::jev_1_13_0().reserve_request(req)
+        price::JevPrice::jev().reserve_request(req)
     );
     if !c.rate_limit.is_empty() {
         println!("rate headers: {:?}", c.rate_limit);
@@ -953,7 +954,7 @@ fn report_call(label: &str, req: &Request, c: &Called, raw: bool, tally: &mut Ta
     match &c.result {
         Ok(r) => {
             tally.add(c.timing.http_ms, Some(r.usage));
-            let p = price::JevPrice::jev_1_13_0();
+            let p = price::JevPrice::jev();
             println!(
                 "model: asked {}, answered {}{}",
                 req.model,

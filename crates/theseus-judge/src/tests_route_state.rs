@@ -110,7 +110,7 @@ fn the_effort_state_carries_the_previous_turn_and_only_when_there_is_one() {
     let mut i = route_input("fix the build", "discord_dm", f.clone());
     i.previous_human_message = Some("did the build pass?".into());
     i.last_reply = Some("no".into());
-    let pack = crate::pack::by_name("effort.v2").unwrap();
+    let pack = crate::pack::by_name("effort.v3").unwrap();
     let state = |i: &crate::builders::InboundInput| {
         crate::builders::prepare(&pack, &Input::Inbound(i.clone()), &NoScrub)
             .unwrap()
@@ -165,7 +165,7 @@ fn the_effort_and_work_slices_are_their_own_states() {
         state: "running".into(),
     }];
     let effort = crate::builders::prepare(
-        &crate::pack::by_name("effort.v2").unwrap(),
+        &crate::pack::by_name("effort.v3").unwrap(),
         &crate::builders::Input::Inbound(i.clone()),
         &NoScrub,
     )
@@ -206,7 +206,7 @@ fn the_effort_and_work_slices_are_their_own_states() {
         message: "hi".into(),
         ..InboundInput::default()
     };
-    let states: Vec<String> = ["route.v10", "effort.v2", "work.v1"]
+    let states: Vec<String> = ["route.v10", "effort.v3", "work.v1"]
         .iter()
         .map(|p| {
             crate::builders::prepare(

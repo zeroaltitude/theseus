@@ -16,7 +16,6 @@
 # act at 0.80, confirm from 0.55 (`[ontology] act` and `confirm`). Jev never writes a name.
 id = "onto"
 version = 2
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "inbound"
 state_cap_tokens = 3000

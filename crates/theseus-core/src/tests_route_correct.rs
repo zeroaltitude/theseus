@@ -398,7 +398,7 @@ async fn a_corrected_turn_asks_less_than_a_plain_one() {
     };
     let (of_corrected, of_plain) = (asked(before, corrected), asked(corrected, plain));
     assert!(of_corrected.contains(&"split.v1".to_string()));
-    for gone in ["route.v24", "effort.v2", "work.v1"] {
+    for gone in ["route.v24", "effort.v3", "work.v1"] {
         let gone = gone.to_string();
         assert!(!of_corrected.contains(&gone), "{of_corrected:?}");
         assert!(of_plain.contains(&gone), "{of_plain:?}");

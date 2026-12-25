@@ -110,7 +110,7 @@ divergence from the plan. What it changes:
   refused (`never`) or always sent (`always`). That is one read of the session's record: the chokepoint no longer reads
   the transcript to prove every item was judged. A turn bound for such a model waits at most `wait_ms` (4 s) for the
   checks still out for its session, then goes on the labels it has.
-- **Labels come from two places.** Jev's content pack (`content.v4`) asks four questions of every item that enters a
+- **Labels come from two places.** Jev's content pack (`content.v5`) asks four questions of every item that enters a
   session, and is told your `[privacy] sensitive_names`. One rule is free and exact: a
   Google result raises `confidential` (a sensitive calendar, `personal`), with no model call. A Remove sticks: an item
   that entered before it cannot raise that flag again. A task, a retry, a routine's run and a draft start with their

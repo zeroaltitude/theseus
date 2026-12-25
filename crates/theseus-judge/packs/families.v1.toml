@@ -10,7 +10,6 @@
 # or a failure leaves the named rule alone.
 id = "families"
 version = 1
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "families"
 state_cap_tokens = 3000

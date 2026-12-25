@@ -55,6 +55,11 @@ shed: number,
  */
 key: string, 
 /**
+ * The version of Jev this build asks, when Jev last said it knows no such version: its maker has taken it away
+ * (issue 179). Nothing is judged then, and the work goes on as without an answer. Empty otherwise.
+ */
+gone: string, 
+/**
  * `security.v3`'s live notices (step 24's notices): `on`, `paused
  * until <day>: <rule>`, or `off`. Empty from a daemon before them.
  */

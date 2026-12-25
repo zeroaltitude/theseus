@@ -26,9 +26,9 @@ fn security_v6_is_v5_but_concealed() {
         by_name("security.v6").expect("v6 is embedded"),
     );
     assert_eq!(
-        (v6.id.as_str(), v6.point, v6.builder, v6.jev_model.as_str()),
-        (v5.id.as_str(), v5.point, v5.builder, v5.jev_model.as_str()),
-        "the same pack id, point, state and pinned model"
+        (v6.id.as_str(), v6.point, v6.builder),
+        (v5.id.as_str(), v5.point, v5.builder),
+        "the same pack id, point and state"
     );
     assert_eq!(
         (v6.state_cap_tokens, v6.sample, v6.baseline, v6.action),

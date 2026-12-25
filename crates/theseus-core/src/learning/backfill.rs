@@ -294,7 +294,7 @@ impl Core {
                 .context("no runtime to price the backfill on")?;
             let built = self.runner.judge.jev()?;
             let caller = Caller::new(&rt, built, plan.limit_micros).with_ceiling(&self.runner);
-            plan.estimate_micros = caller.estimate(asks.iter())?;
+            plan.estimate_micros = caller.estimate(asks.iter());
         }
         Ok(plan)
     }
@@ -393,7 +393,7 @@ impl Core {
         let built = self.runner.judge.jev()?;
         let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
             .with_ceiling(&self.runner);
-        let estimate = caller.estimate(asks.iter())?;
+        let estimate = caller.estimate(asks.iter());
         r.estimate_usd = micros_to_usd(estimate);
         if estimate > caller.limit {
             self.outbox.notify_estimate_refused(

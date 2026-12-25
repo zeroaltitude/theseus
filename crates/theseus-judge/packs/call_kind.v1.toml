@@ -22,7 +22,6 @@
 # run that he did not allow.
 id = "call_kind"
 version = 1
-jev_model = "jev-1.13.0"
 point = "gate"
 state = "call_kind"
 state_cap_tokens = 12000

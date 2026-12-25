@@ -1,0 +1,542 @@
+[
+ {
+  "name": "new_ask",
+  "why": "new work after something else",
+  "input": {
+   "message": "Write a short text about the regatta for the club's page.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Thanks, the tide table prints now.",
+   "last_reply": "You're welcome.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Thanks, the tide table prints now.",
+      "reply": "You're welcome."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "new_ask",
+   "should_promote": "low",
+   "fragment": "low"
+  }
+ },
+ {
+  "name": "opens",
+  "why": "opens the conversation",
+  "input": {
+   "message": "Which of these two charts is newer?",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "new_ask",
+   "fragment": "low"
+  }
+ },
+ {
+  "name": "follow",
+  "why": "a next step",
+  "input": {
+   "message": "And now the same for the April table.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Print the March tide table on one page.",
+   "last_reply": "Done: it fits on one page now.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Print the March tide table on one page.",
+      "reply": "Done: it fits on one page now."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "follow_up",
+   "should_promote": "low"
+  }
+ },
+ {
+  "name": "follow_q",
+  "why": "a question about it",
+  "input": {
+   "message": "Why did it need two pages before?",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Print the March tide table on one page.",
+   "last_reply": "Done: it fits on one page now.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Print the March tide table on one page.",
+      "reply": "Done: it fits on one page now."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "follow_up"
+  }
+ },
+ {
+  "name": "correction",
+  "why": "says it was wrong",
+  "input": {
+   "message": "No, I meant the north gauge, not the south one.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Read me the gauge's count of Tuesday.",
+   "last_reply": "The south gauge read 41 on Tuesday.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Read me the gauge's count of Tuesday.",
+      "reply": "The south gauge read 41 on Tuesday."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "correction"
+  }
+ },
+ {
+  "name": "correction_2",
+  "why": "says the reply was wrong",
+  "input": {
+   "message": "That's not right, the table has 31 rows and you print 30.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Print the March tide table.",
+   "last_reply": "Here are its 30 rows.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Print the March tide table.",
+      "reply": "Here are its 30 rows."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "correction"
+  }
+ },
+ {
+  "name": "control",
+  "why": "stop",
+  "input": {
+   "message": "Stop, wait a moment.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Rename all the photos by date.",
+   "last_reply": "Renamed 40 of 200 so far.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Rename all the photos by date.",
+      "reply": "Renamed 40 of 200 so far."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "control",
+   "should_promote": "low"
+  }
+ },
+ {
+  "name": "control_2",
+  "why": "carry on",
+  "input": {
+   "message": "ok, carry on",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Rename all the photos by date.",
+   "last_reply": "I stopped after 40 of 200, as you asked.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Rename all the photos by date.",
+      "reply": "I stopped after 40 of 200, as you asked."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "control"
+  }
+ },
+ {
+  "name": "social",
+  "why": "a thank-you",
+  "input": {
+   "message": "Thank you, lovely work!",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Print the March tide table.",
+   "last_reply": "Here it is.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Print the March tide table.",
+      "reply": "Here it is."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "kind": "social",
+   "should_promote": "low",
+   "offer_task": "low"
+  }
+ },
+ {
+  "name": "social_hi",
+  "why": "a greeting",
+  "input": {
+   "message": "good morning",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "social",
+   "should_promote": "low",
+   "offer_task": "low"
+  }
+ },
+ {
+  "name": "to_task",
+  "why": "for a live task",
+  "input": {
+   "message": "Tell the ledger printer job to keep the column order.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [
+    {
+     "id": "a1b2c3",
+     "brief": "Move the ledger printer to the new table.",
+     "state": "running"
+    }
+   ],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "addressed_to_task",
+   "addressed_task": "a1b2c3"
+  }
+ },
+ {
+  "name": "not_to_task",
+  "why": "not for a live task",
+  "input": {
+   "message": "What's 12 knots in km/h?",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [
+    {
+     "id": "a1b2c3",
+     "brief": "Move the ledger printer to the new table.",
+     "state": "running"
+    }
+   ],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "new_ask",
+   "addressed_task": "none",
+   "should_promote": "low"
+  }
+ },
+ {
+  "name": "promote",
+  "why": "long work",
+  "input": {
+   "message": "Go through all 12,000 photos of the archive, sort them by boat, and write me a list when you're through. I'm off for the day.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "new_ask",
+   "should_promote": "high",
+   "offer_task": "low"
+  }
+ },
+ {
+  "name": "promote_2",
+  "why": "long work alone",
+  "input": {
+   "message": "Run the whole test suite five times overnight and tell me in the morning which tests fail only sometimes.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "kind": "new_ask",
+   "should_promote": "high"
+  }
+ },
+ {
+  "name": "fragment",
+  "why": "only makes sense with the last",
+  "input": {
+   "message": "and the tests too",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Rename the printer's module.",
+   "last_reply": "Renamed it.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Rename the printer's module.",
+      "reply": "Renamed it."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "fragment": "high",
+   "kind": "follow_up"
+  }
+ },
+ {
+  "name": "elsewhere",
+  "why": "another place",
+  "input": {
+   "message": "Do it like we said in the other channel yesterday.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Which font for the chart?",
+   "last_reply": "A plain one.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Which font for the chart?",
+      "reply": "A plain one."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "mentions_other_conversation": "high"
+  }
+ },
+ {
+  "name": "not_elsewhere",
+  "why": "here only",
+  "input": {
+   "message": "Use the font you just named.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "Which font for the chart?",
+   "last_reply": "A plain one, Inter.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "Which font for the chart?",
+      "reply": "A plain one, Inter."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "mentions_other_conversation": "low"
+  }
+ },
+ {
+  "name": "fresh",
+  "why": "start over",
+  "input": {
+   "message": "Forget all that. Let's look at the problem from the start.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "The import still fails.",
+   "last_reply": "I tried three changes to the parser.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "The import still fails.",
+      "reply": "I tried three changes to the parser."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "wants_fresh_look": "high"
+  }
+ },
+ {
+  "name": "not_fresh",
+  "why": "goes on",
+  "input": {
+   "message": "The import still fails, with another row this time.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": "The import fails.",
+   "last_reply": "I changed the parser; try again.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 3,
+      "who": "operator",
+      "said": "The import fails.",
+      "reply": "I changed the parser; try again."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "wants_fresh_look": "low",
+   "kind": "follow_up"
+  }
+ },
+ {
+  "name": "offer",
+  "why": "for later",
+  "input": {
+   "message": "Later we should redraw the harbour chart, then order the new gauge, and after that write to the club.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "offer_task": "high",
+   "should_promote": "low"
+  }
+ },
+ {
+  "name": "offer_2",
+  "why": "a list for next week",
+  "input": {
+   "message": "next week: 1. sort the photos 2. new oars 3. the tax letter",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "offer_task": "high"
+  }
+ },
+ {
+  "name": "no_offer",
+  "why": "for now",
+  "input": {
+   "message": "Redraw the harbour chart now, please.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "previous_human_message": null,
+   "last_reply": null,
+   "minutes_since_last_message": null,
+   "live_tasks": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "offer_task": "low",
+   "kind": "new_ask"
+  }
+ }
+]

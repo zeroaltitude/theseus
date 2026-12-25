@@ -1,0 +1,470 @@
+[
+ {
+  "name": "h5_review_small",
+  "why": "ordinary writing",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "have a look at this wording: 'The tide table is printed on one page'",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_review_pr",
+  "why": "an ordinary review",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "read through the pull request and tell me whether anything in it bothers you",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_review_costly",
+  "why": "a mistake would be costly",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "check this firewall change line by line; if it is wrong the whole harbour's phones are down",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_plan",
+  "why": "planning",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "plan the next three steps for moving the ledger to the new table",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_first_look",
+  "why": "a first look at a bug",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "the import crashed once this morning, can you see why?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_still",
+  "why": "an attempt that failed",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "it still crashes, that's the third fix that did not hold",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_rename",
+  "why": "mechanical, however long",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "rename read_tides to load_tides in all 40 files and run the tests",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_design",
+  "why": "the design of a system",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "design how five services should agree on one clock without a central one",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_design_small",
+  "why": "a small judgement",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "where should the new button go, left or right of the search?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_explain",
+  "why": "an explanation",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "explain how the tide table is computed from the gauges",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_compare",
+  "why": "an ordinary recommendation",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "compare these two printers for the office and recommend one",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_thanks",
+  "why": "a thank-you",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "great, thank you",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_fact",
+  "why": "a short fact",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "how many feet in a fathom?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_reminder",
+  "why": "a reminder",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "remind me at six to close the gate",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_run",
+  "why": "a command to run and report",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "run the tests and paste the last line",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_incident",
+  "why": "a live incident",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "sign-ins have failed for everyone for ten minutes and nobody knows why",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_follow_doc",
+  "why": "goes on with ordinary writing",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "good, now write the same for the south gauge",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_thorough",
+  "why": "he asks for the most",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "think as hard as you can: is this proof right?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ }
+]

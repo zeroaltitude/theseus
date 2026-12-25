@@ -1,0 +1,863 @@
+[
+ {
+  "name": "tides",
+  "why": "a topic",
+  "input": {
+   "message": "When is high tide on Friday? The printed table is unreadable.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "topic": "c1",
+   "project": "none"
+  }
+ },
+ {
+  "name": "bread",
+  "why": "a topic",
+  "input": {
+   "message": "My sourdough does not rise, is it too cold in the kitchen?",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "topic": "c1",
+   "project": "none",
+   "resource": "none"
+  }
+ },
+ {
+  "name": "ledger",
+  "why": "a project",
+  "input": {
+   "message": "The ledger's import still drops the last row of the new table.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "project": "c1"
+  }
+ },
+ {
+  "name": "beacon",
+  "why": "a project",
+  "input": {
+   "message": "Make the Beacon alerts red instead of orange.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "project": "c1"
+  }
+ },
+ {
+  "name": "quay",
+  "why": "a host",
+  "input": {
+   "message": "Is the quay server up again? Its disk was full.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "resource": "c1"
+  }
+ },
+ {
+  "name": "taxes",
+  "why": "a topic",
+  "input": {
+   "message": "The tax office wants the receipts by Monday.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "topic": "c1",
+   "project": "none",
+   "resource": "none"
+  }
+ },
+ {
+  "name": "none_hi",
+  "why": "nothing",
+  "input": {
+   "message": "Good morning!",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "topic": "none",
+   "project": "none",
+   "resource": "none"
+  }
+ },
+ {
+  "name": "new_topic",
+  "why": "a subject not listed",
+  "input": {
+   "message": "How do I get candle wax out of a linen tablecloth?",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "topic": "new",
+   "project": "none",
+   "resource": "none"
+  }
+ },
+ {
+  "name": "share_word",
+  "why": "shares a word only",
+  "input": {
+   "message": "I need a table for eight at the restaurant on Friday.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "project": "none",
+   "resource": "none"
+  }
+ },
+ {
+  "name": "two",
+  "why": "a project on a host",
+  "input": {
+   "message": "Move the Lantern Ledger onto the quay server tonight.",
+   "author": "operator",
+   "place_kind": "discord_channel",
+   "minutes_since_last_message": null,
+   "onto": {
+    "kinds": [
+     {
+      "kind": "topic",
+      "meaning": "a subject the conversation is about",
+      "pool": [
+       {
+        "id": "topic:tides",
+        "name": "Tide tables",
+        "description": "reading and printing the harbour's tide tables",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "topic:bread",
+        "name": "Baking bread",
+        "description": "sourdough and rye",
+        "used_ms": 1699999999999
+       },
+       {
+        "id": "topic:taxes",
+        "name": "Taxes",
+        "description": "the tax return and its letters",
+        "used_ms": 1699999999998
+       }
+      ]
+     },
+     {
+      "kind": "project",
+      "meaning": "a piece of work with an end",
+      "pool": [
+       {
+        "id": "project:ledger",
+        "name": "Lantern Ledger",
+        "description": "moving the ledger to the new table",
+        "used_ms": 1700000000000
+       },
+       {
+        "id": "project:beacon",
+        "name": "Beacon",
+        "description": "the dashboard with the alerts",
+        "used_ms": 1699999999999
+       }
+      ]
+     },
+     {
+      "kind": "resource",
+      "meaning": "a repository, service, host or document the work touches",
+      "pool": [
+       {
+        "id": "resource:quay",
+        "name": "quay server",
+        "description": "the server at the quay",
+        "used_ms": 1700000000000
+       }
+      ]
+     }
+    ],
+    "table": [
+     {
+      "name": "topic",
+      "meaning": "a subject the conversation is about"
+     },
+     {
+      "name": "project",
+      "meaning": "a piece of work with an end"
+     },
+     {
+      "name": "resource",
+      "meaning": "a repository, service, host or document the work touches"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "project": "c1",
+   "resource": "c1"
+  }
+ }
+]

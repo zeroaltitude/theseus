@@ -17,7 +17,6 @@
 # its own text. It acts from the day it lands (`inbound::CLASSIFY_PACK`, `judge::WIRED`).
 id = "classify"
 version = 6
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "inbound"
 state_cap_tokens = 3000

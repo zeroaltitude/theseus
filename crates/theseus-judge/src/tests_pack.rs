@@ -32,7 +32,6 @@ fn every_embedded_pack_loads_and_matches_its_file_name() {
     let packs = embedded().as_ref().expect("embedded packs load");
     assert_eq!(packs.len(), EMBEDDED.len());
     let p = by_name("probe.v1").unwrap();
-    assert_eq!(p.jev_model, "jev-1.13.0");
     assert_eq!(p.builder, Builder::Probe);
     assert!(by_name("probe.v9").is_none());
 }
@@ -207,22 +206,21 @@ fn instructions_must_carry_the_meaning() {
     );
 }
 
+/// The version of Jev stands in one place, `price::JEV_MODEL` (issue 179): it is a pinned one, and no pack this build
+/// asks names any. A text from before, stored or retired, still says the one it was written for and still loads.
 #[test]
-fn the_model_is_pinned_and_never_latest() {
-    assert_eq!(
-        refused(&with(
-            "jev_model = \"jev-1.13.0\"",
-            "jev_model = \"jev-latest\""
-        )),
-        Rule::PinnedModel
-    );
-    assert_eq!(
-        refused(&with(
-            "jev_model = \"jev-1.13.0\"",
-            "jev_model = \"jev-1.13\""
-        )),
-        Rule::PinnedModel
-    );
+fn the_version_of_jev_stands_in_one_place_and_no_pack_names_one() {
+    let parts: Vec<&str> = (crate::price::JEV_MODEL.strip_prefix("jev-"))
+        .unwrap_or_default()
+        .split('.')
+        .collect();
+    assert_eq!(parts.len(), 3, "{}", crate::price::JEV_MODEL);
+    assert!(parts.iter().all(|p| p.parse::<u32>().is_ok()));
+    for (name, text) in crate::pack::EMBEDDED {
+        assert!(!text.contains("jev_model"), "{name}");
+    }
+    let old = with("version = 1", "version = 1\njev_model = \"jev-1.13.0\"");
+    assert_eq!(loaded(&old).questions, loaded(GOOD).questions);
 }
 
 #[test]
@@ -351,44 +349,6 @@ fn an_id_that_is_not_snake_case_or_a_version_of_zero_is_refused_as_identity() {
 }
 
 #[test]
-fn a_model_that_is_not_pinned_is_refused_naming_it() {
-    let model = |m: &str| {
-        with(
-            "jev_model = \"jev-1.13.0\"",
-            &format!("jev_model = \"{m}\""),
-        )
-    };
-    assert_eq!(
-        refusal(&model("jev-latest")),
-        header_error(
-            "probe.v1",
-            Rule::PinnedModel,
-            "\"jev-latest\" is not a pinned model such as jev-1.13.0 (jev-latest never)"
-        )
-    );
-    // Each way a name can fall short of `jev-<major>.<minor>.<patch>`.
-    for bad in [
-        "jev-1.13",
-        "jev-1.13.0.1",
-        "",
-        "gpt-1.13.0",
-        "jev-1..0",
-        "jev-1.13.0a",
-    ] {
-        assert_eq!(
-            refusal(&model(bad)),
-            header_error(
-                "probe.v1",
-                Rule::PinnedModel,
-                &format!("{bad:?} is not a pinned model such as jev-1.13.0 (jev-latest never)")
-            ),
-            "the model {bad:?}"
-        );
-    }
-    assert_eq!(loaded(&model("jev-0.0.0")).jev_model, "jev-0.0.0");
-}
-
-#[test]
 fn the_state_cap_is_one_to_thirty_two_thousand_inclusive() {
     let cap = |n: u64| {
         with(
@@ -466,23 +426,12 @@ struct Fault {
 
 /// The five header faults, in the order the loader reports them. The empty
 /// `[questions]` table goes last: it cuts the file short.
-fn header_faults() -> [Fault; 5] {
+fn header_faults() -> [Fault; 4] {
     [
         Fault {
             put: |t| edit(t, "id = \"probe\"", "id = \"Probe\""),
             rule: Rule::Identity,
             detail: IDENTITY,
-        },
-        Fault {
-            put: |t| {
-                edit(
-                    t,
-                    "jev_model = \"jev-1.13.0\"",
-                    "jev_model = \"jev-latest\"",
-                )
-            },
-            rule: Rule::PinnedModel,
-            detail: "\"jev-latest\" is not a pinned model such as jev-1.13.0 (jev-latest never)",
         },
         Fault {
             put: |t| edit(t, "state_cap_tokens = 1000", "state_cap_tokens = 40000"),
@@ -527,11 +476,11 @@ fn with_header_faults(mask: u32) -> (String, PackError) {
 
 #[test]
 fn the_header_guards_report_in_order_whichever_of_them_a_pack_trips() {
-    // All 31 ways to trip one or more of the five: the first of identity,
-    // model, cap, sample and asks-nothing that is tripped is the one reported.
-    for mask in 1..32 {
+    // All 15 ways to trip one or more of the four: the first of identity,
+    // cap, sample and asks-nothing that is tripped is the one reported.
+    for mask in 1..16 {
         let (text, want) = with_header_faults(mask);
-        assert_eq!(refusal(&text), want, "faults {mask:05b}");
+        assert_eq!(refusal(&text), want, "faults {mask:04b}");
     }
 }
 
@@ -548,13 +497,13 @@ fn the_header_is_judged_before_any_question_is_read() {
         }
     );
     // Beside any header fault it is never reached. (Without questions there
-    // is none to be bad, so the fifth fault is not in this.)
-    for mask in 1..16 {
+    // is none to be bad, so the fourth fault is not in this.)
+    for mask in 1..8 {
         let (text, want) = with_header_faults(mask);
         assert_eq!(
             refusal(&with_a_bad_question(&text)),
             want,
-            "faults {mask:04b} and a bad question"
+            "faults {mask:03b} and a bad question"
         );
     }
 }
@@ -986,7 +935,7 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "effort.v2",
+            "effort.v3",
             &[
                 "Inbound Effort None None",
                 "effort Choice decides [low high max]",
@@ -1007,7 +956,6 @@ fn the_six_packs_ask_what_the_design_says() {
             .or_else(|| crate::pack::retired(name))
             .unwrap_or_else(|| panic!("{name} is embedded"));
         assert_eq!(shape(&p), *lines, "{name}");
-        assert_eq!(p.jev_model, "jev-1.13.0", "{name}");
         assert_eq!(p.sample, 1.0, "{name}: Q16 samples every event");
         // Conservative, but for `directive.v1`, whose bands the owner set:
         // keep at 0.80, ask from 0.50 (2026-10-13, killer OD5); and v3, keep
@@ -1164,9 +1112,9 @@ fn the_loaders_rules_hold_on_all_the_packs() {
         six.len(),
         38,
         "loop.v3, stuck.v1, same_fault.v1, todo.v1, help.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, rerank.v1, \
-         route.v24, effort.v2, work.v1, citation.v1, people.v2, people_seen.v1, \
+         route.v24, effort.v3, work.v1, citation.v1, people.v2, people_seen.v1, \
          heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
-         families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \
+         families.v1, content.v5, split.v1, undo.v4, delay.v1, defcon.v1, precedence.v1, \
          allow_said.v1, task_words.v1, filing.v1, call_kind.v1, focus.v1 and tools.v1 (the versions issue 44 retired are \
          under packs/retired/)"
     );
@@ -1179,11 +1127,6 @@ fn the_loaders_rules_hold_on_all_the_packs() {
         let check = |broken: String, rule: Rule, what: &str| {
             assert_eq!(refused(&broken), rule, "{file}: {what}");
         };
-        check(
-            edit("jev_model = \"jev-1.13.0\"", "jev_model = \"jev-latest\""),
-            Rule::PinnedModel,
-            "jev-latest",
-        );
         check(
             edit(
                 &format!("state_cap_tokens = {}", p.state_cap_tokens),
@@ -1722,7 +1665,6 @@ fn content_v3_keeps_v2s_shape_and_adds_the_field_cues_to_each_no() {
         )
     );
     assert_eq!(v3.rollback, v2.rollback);
-    assert_eq!(v3.jev_model, v2.jev_model);
     assert_eq!(
         q(&v3, "injection"),
         q(&v2, "injection"),
@@ -1986,7 +1928,7 @@ fn a_retired_versions_rollback_rules_are_its_files() {
         .collect();
     assert_eq!(
         format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
-        "fb4b0333d3fde2f87b6126a5f4923b9f035a038a7eb4fe7a69ed05fc94741005",
+        "230b50e3754584538466a6f78543649709ec822229390fc044bdd202f3da22c0",
         "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
     );
     assert!(crate::pack::retired_rollback("route.v24").is_none());

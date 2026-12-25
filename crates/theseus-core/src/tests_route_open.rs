@@ -98,7 +98,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
         ],
         false,
     );
-    let effort = judgment_of("effort.v2", vec![choice("effort", "medium", 0.84)]);
+    let effort = judgment_of("effort.v3", vec![choice("effort", "medium", 0.84)]);
     let work = judgment_of("work.v1", vec![choice("work", "coding", 0.88)]);
     let split = judgment_of("split.v1", vec![choice("split", "splits_by_area", 0.77)]);
     // Order is the lane's, not a contract: the route judgment is found by what it is.
@@ -112,7 +112,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
     let e = v
         .effort
         .as_ref()
-        .expect("the effort answer, from effort.v2's own judgment");
+        .expect("the effort answer, from effort.v3's own judgment");
     assert_eq!(
         (e.level.as_str(), e.confidence, e.sure),
         ("medium", 0.84, true)
@@ -208,7 +208,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 && !id.starts_with("role.")
         })
         .collect();
-    for q in ["effort.v2/effort", "work.v1/work", "split.v1/split"] {
+    for q in ["effort.v3/effort", "work.v1/work", "split.v1/split"] {
         assert!(beside.contains(q), "{q} in {beside:?}");
     }
     let route = res.route.unwrap();

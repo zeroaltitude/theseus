@@ -148,7 +148,7 @@ fn shape(p: &Pack) -> Pack {
 }
 
 /// Whether `cand` differs from `parent` in the text Jev reads alone: ids,
-/// kinds, options, thresholds, builder, state, cap, model, point, action,
+/// kinds, options, thresholds, builder, state, cap, point, action,
 /// baseline, sample, and rollback rules all stay. `Err` names the first
 /// difference.
 pub fn text_only(parent: &Pack, cand: &Pack) -> Result<(), String> {
@@ -161,8 +161,6 @@ pub fn text_only(parent: &Pack, cand: &Pack) -> Result<(), String> {
     }
     let field = if a.builder != b.builder {
         "the builder (state)".to_string()
-    } else if a.jev_model != b.jev_model {
-        "the Jev model".into()
     } else if a.point != b.point {
         "the point".into()
     } else if a.action != b.action {
@@ -558,7 +556,7 @@ Return the whole pack file, as TOML in one ```toml fence, with only its wording 
 `when_true` and `when_false`, and the `description`;\n\
 - keep every id, type, option id and its order, threshold (`act`, `confirm`, `decide_above`), \
 `decides`, `no_match`, `options_from`, `per`, `max`, `only_when`, `applies`, `state`, \
-`state_cap_tokens`, `jev_model`, `point`, `action`, `baseline`, `sample`, and every `[[rollback]]` \
+`state_cap_tokens`, `point`, `action`, `baseline`, `sample`, and every `[[rollback]]` \
 rule exactly as they are;\n\
 - each question's instructions stay one question of at least four words ending in '?', that \
 does not name its own id;\n\

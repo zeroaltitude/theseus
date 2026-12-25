@@ -15,7 +15,7 @@ use crate::client::{ClientConfig, JevClient, Question, StaticKey};
 use crate::fake::FakeJev;
 use crate::judge::{Ask, DecisionPoint, JevJudge, Judge, MemorySink, Mode, Recording};
 use crate::pack::{by_name, Source};
-use crate::{price, state::NoScrub, Urgency};
+use crate::{state::NoScrub, Urgency};
 
 fn input() -> InboundInput {
     serde_json::from_str(include_str!("../fixtures/inputs/inbound.json")).unwrap()
@@ -73,7 +73,6 @@ fn onto_state(i: InboundInput) -> (Value, crate::builders::Prepared) {
 #[test]
 fn the_pack_loads_with_the_designs_bands_and_the_shared_state() {
     let p = by_name("onto.v2").unwrap();
-    assert_eq!(p.jev_model, "jev-1.13.0");
     assert_eq!(
         p.state_cap_tokens,
         crate::pack::retired("classify.v3")
@@ -239,7 +238,7 @@ fn judge_for(fake: &FakeJev) -> Recording<JevJudge, Arc<MemorySink>> {
     )
     .unwrap();
     Recording::new(
-        JevJudge::new(client, price::builtin(), BreakerConfig::default()),
+        JevJudge::new(client, BreakerConfig::default()),
         Arc::new(MemorySink::default()),
     )
 }
@@ -441,7 +440,7 @@ fn request_for(prepared: &crate::builders::Prepared) -> crate::client::Request {
         .into_iter()
         .map(|a| (a.id, a.question))
         .collect();
-    crate::client::Request::new(&prepared.state.value(), &p.jev_model, questions)
+    crate::client::Request::new(&prepared.state.value(), crate::price::JEV_MODEL, questions)
         .with_assets(prepared.dynamic.assets.clone())
 }
 
@@ -558,7 +557,7 @@ fn a_pictures_reserve_is_its_tokens_not_its_bytes() {
     let (_, prepared) = onto_state(with_pictures(false, vec![picture("a.png", 1000, 800)]));
     let with = request_for(&prepared);
     let without = with.without_assets();
-    let price = crate::price::JevPrice::jev_1_13_0();
+    let price = crate::price::JevPrice::jev();
     let (a, b) = (
         price.reserve_request(&with),
         price.reserve_request(&without),

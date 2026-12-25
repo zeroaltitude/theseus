@@ -136,7 +136,7 @@ pub struct ItemLabelsView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub source: Option<String>,
-    /// The pack asked (`content.v4`), when it was answered, and why it was not when it was not.
+    /// The pack asked (`content.v5`), when it was answered, and why it was not when it was not.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub pack: Option<String>,
@@ -155,7 +155,7 @@ pub struct ItemLabelsView {
 }
 
 impl ItemLabelsView {
-    /// One line for a person: `personal (confirm 0.91, content.v4)`, `asked, clean`, `failed (failed)`,
+    /// One line for a person: `personal (confirm 0.91, content.v5)`, `asked, clean`, `failed (failed)`,
     /// `not judged then`; a flag the owner removed reads `personal removed`, and the exchange's topics follow.
     pub fn line(&self) -> String {
         let flags: Vec<String> = (self.flags.iter())
@@ -203,7 +203,7 @@ pub struct ItemFlag {
     pub band: String,
     pub confidence: f64,
     pub source: String,
-    /// `content.v4`, or `deterministic` for a label no model raised.
+    /// `content.v5`, or `deterministic` for a label no model raised.
     pub pack: String,
     pub at_ms: u64,
     /// `by via`, when the owner removed it (from this item, or from its session after the item entered).

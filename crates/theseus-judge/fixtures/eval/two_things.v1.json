@@ -1,0 +1,313 @@
+[
+ {
+  "name": "y_ledger_beacon",
+  "why": "two projects",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "lantern",
+    "path": "lantern",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Plan the Lantern Ledger migration"
+    ],
+    [
+     "ses_1",
+     "Fix the Ledger import"
+    ],
+    [
+     "ses_2",
+     "Design the Beacon dashboard"
+    ],
+    [
+     "ses_3",
+     "Beacon alert thresholds"
+    ],
+    [
+     "ses_4",
+     "Ledger schema review"
+    ],
+    [
+     "ses_5",
+     "Dashboard colors for Beacon"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "high",
+   "in_first.1": "high",
+   "in_first.2": "low",
+   "in_first.4": "high"
+  }
+ },
+ {
+  "name": "y_bread_boats",
+  "why": "two hobbies",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "weekend",
+    "path": "weekend",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Sourdough that does not rise"
+    ],
+    [
+     "ses_1",
+     "Paint for the dinghy"
+    ],
+    [
+     "ses_2",
+     "Rye bread at 230 degrees"
+    ],
+    [
+     "ses_3",
+     "Dinghy oars too short"
+    ],
+    [
+     "ses_4",
+     "Bread flour or plain flour"
+    ],
+    [
+     "ses_5",
+     "Varnish for the dinghy"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "high"
+  }
+ },
+ {
+  "name": "y_taxes_garden",
+  "why": "two duties",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "home",
+    "path": "home",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Tax return: which receipts"
+    ],
+    [
+     "ses_1",
+     "Beans in April"
+    ],
+    [
+     "ses_2",
+     "Tax letter from May"
+    ],
+    [
+     "ses_3",
+     "Plan the beds"
+    ],
+    [
+     "ses_4",
+     "Tax office appointment"
+    ],
+    [
+     "ses_5",
+     "Compost heap smells"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "high"
+  }
+ },
+ {
+  "name": "n_one",
+  "why": "one thing",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "tide tables",
+    "path": "tide tables",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "March tide table"
+    ],
+    [
+     "ses_1",
+     "Fix the tide table's units"
+    ],
+    [
+     "ses_2",
+     "Tide table for April"
+    ],
+    [
+     "ses_3",
+     "Print the tide table"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "low"
+  }
+ },
+ {
+  "name": "n_ledger",
+  "why": "one project",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "ledger",
+    "path": "ledger",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Ledger import on staging"
+    ],
+    [
+     "ses_1",
+     "Ledger schema review"
+    ],
+    [
+     "ses_2",
+     "Ledger totals do not add up"
+    ],
+    [
+     "ses_3",
+     "Ledger backfill"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "low"
+  }
+ },
+ {
+  "name": "n_small",
+  "why": "many small things",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "odds and ends",
+    "path": "odds and ends",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Change a light bulb"
+    ],
+    [
+     "ses_1",
+     "Password for the printer"
+    ],
+    [
+     "ses_2",
+     "A word for 'jetty' in Danish"
+    ],
+    [
+     "ses_3",
+     "How long to boil an egg"
+    ],
+    [
+     "ses_4",
+     "Which day is the market"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "low"
+  }
+ },
+ {
+  "name": "n_regatta",
+  "why": "one event",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "regatta",
+    "path": "regatta",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Regatta: list of boats"
+    ],
+    [
+     "ses_1",
+     "Regatta: who judges"
+    ],
+    [
+     "ses_2",
+     "Regatta: tents and tables"
+    ],
+    [
+     "ses_3",
+     "Regatta: weather plan"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "low"
+  }
+ },
+ {
+  "name": "y_two_hosts",
+  "why": "two servers' work",
+  "input": {
+   "kind": "topic",
+   "category": {
+    "name": "servers",
+    "path": "servers",
+    "description": "",
+    "titles": []
+   },
+   "sessions": [
+    [
+     "ses_0",
+     "Quay server disk is full"
+    ],
+    [
+     "ses_1",
+     "Mail server certificate"
+    ],
+    [
+     "ses_2",
+     "Quay server restart"
+    ],
+    [
+     "ses_3",
+     "Mail server spam filter"
+    ],
+    [
+     "ses_4",
+     "Quay server backup"
+    ],
+    [
+     "ses_5",
+     "Mail server queue"
+    ]
+   ]
+  },
+  "expect": {
+   "two_things": "high"
+  }
+ }
+]

@@ -351,12 +351,12 @@ async fn a_calls_path_decides_public_when_the_source_names_none() {
     assert_eq!(public("n2"), None, "the call named a private one");
 }
 
-/// The pack that is live is `content.v4` (theseus-3i6d1); v1 to v3 are
+/// The pack that is live is `content.v5` (issue 179); v1 to v4 are
 /// retired from the binary (issue 44) and still parse from their files, so a
 /// stored judgment of one replays by `--pack-file`.
 #[test]
 fn the_live_pack_is_content_v4_and_the_older_ones_stay_readable() {
-    assert_eq!(PACK, "content.v4");
+    assert_eq!(PACK, "content.v5");
     assert!(theseus_judge::pack::by_name(PACK).is_some());
     for old in ["content.v1", "content.v2", "content.v3"] {
         assert!(theseus_judge::pack::by_name(old).is_none(), "{old}");

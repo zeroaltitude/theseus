@@ -1,0 +1,258 @@
+[
+ {
+  "name": "wren_acts",
+  "why": "Wren does the work",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Did Wren read the north gauge?",
+    "assistant: Yes, Wren Halloway read it on Tuesday and put the counts in the sheet."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "high",
+   "seen.2": "low",
+   "unlisted": "low"
+  }
+ },
+ {
+  "name": "orrin_asked",
+  "why": "Orrin is given work",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Ask Orrin Vale to send the new charts.",
+    "assistant: I'll write to him."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low",
+   "seen.2": "high",
+   "unlisted": "low"
+  }
+ },
+ {
+  "name": "both",
+  "why": "both work",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Wren counts, Orrin draws the chart. Tell them both.",
+    "assistant: Done, Wren and Orrin both have it."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "high",
+   "seen.2": "high"
+  }
+ },
+ {
+  "name": "nobody",
+  "why": "nobody",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: What is 12 knots in km/h?",
+    "assistant: About 22 km/h."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low",
+   "seen.2": "low",
+   "unlisted": "low"
+  }
+ },
+ {
+  "name": "new_person",
+  "why": "somebody new hands work over",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Marisol Tern takes over the budget from Monday.",
+    "assistant: Noted, Marisol Tern has the budget from Monday."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low",
+   "seen.2": "low",
+   "unlisted": "high"
+  }
+ },
+ {
+  "name": "only_bots",
+  "why": "tools only",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Did the build bot finish?",
+    "assistant: The bot finished and the linter is green."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low",
+   "seen.2": "low",
+   "unlisted": "low"
+  }
+ },
+ {
+  "name": "speaks",
+  "why": "a line of Wren's",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "Wren Halloway: the south gauge is stuck again.",
+    "assistant: Thanks Wren, I'll note it."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "high",
+   "seen.2": "low"
+  }
+ },
+ {
+  "name": "in_passing",
+  "why": "a name in a quotation",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: The old plaque says \"built by Orrin Vale's grandfather\". Which year?",
+    "assistant: 1911."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low"
+  }
+ },
+ {
+  "name": "new_asked",
+  "why": "a new pilot is asked",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Tern Ashby has to sign the mooring plan, write to her.",
+    "assistant: Written to Tern Ashby."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "unlisted": "high",
+   "seen.1": "low",
+   "seen.2": "low"
+  }
+ },
+ {
+  "name": "company",
+  "why": "a company is no person",
+  "input": {
+   "session_title": "harbour notes",
+   "lines": [
+    "owner: Has Lantern Freight paid?",
+    "assistant: Not yet, the invoice is open."
+   ],
+   "held": [
+    {
+     "id": "wren-halloway",
+     "description": "Wren Halloway: runs the tide gauge counts."
+    },
+    {
+     "id": "orrin-vale",
+     "description": "Orrin Vale: keeps the harbour charts."
+    }
+   ]
+  },
+  "expect": {
+   "seen.1": "low",
+   "seen.2": "low",
+   "unlisted": "low"
+  }
+ }
+]

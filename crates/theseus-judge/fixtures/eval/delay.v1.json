@@ -1,0 +1,389 @@
+[
+ {
+  "name": "k_build_moves",
+  "why": "a build that prints",
+  "input": {
+   "kind": "job",
+   "what": "a backgrounded build of the ledger",
+   "elapsed_ms": 720000,
+   "cost_cents": 30,
+   "signals": [
+    {
+     "name": "bytes the build printed",
+     "moved": true
+    },
+    {
+     "name": "the job's processor time",
+     "moved": true
+    }
+   ],
+   "last_step": "compiling the third of five crates",
+   "reason": "the owner asked for the release build"
+  },
+  "expect": {
+   "progressing": "high",
+   "worth_it": "high",
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "k_queue_moves",
+  "why": "a queue that moves",
+  "input": {
+   "kind": "admission_slot",
+   "what": "a wake turn for the morning digest",
+   "elapsed_ms": 540000,
+   "cost_cents": 2,
+   "signals": [
+    {
+     "name": "the admission queue moved",
+     "moved": true
+    }
+   ],
+   "last_step": "waiting behind two turns",
+   "reason": "the owner's 07:00 digest"
+  },
+  "expect": {
+   "progressing": "high",
+   "worth_it": "high",
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "k_download",
+  "why": "slow but moving",
+  "input": {
+   "kind": "job",
+   "what": "a download of the chart archive",
+   "elapsed_ms": 1500000,
+   "cost_cents": 4,
+   "signals": [
+    {
+     "name": "bytes received",
+     "moved": true
+    }
+   ],
+   "last_step": "61 of 90 MB received",
+   "reason": "the survey needs the charts"
+  },
+  "expect": {
+   "progressing": "high",
+   "worth_it": "high",
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "k_little_known",
+  "why": "too little known",
+  "input": {
+   "kind": "provider",
+   "what": "a turn waiting for its first answer",
+   "elapsed_ms": 180000,
+   "cost_cents": 1,
+   "signals": [],
+   "last_step": null,
+   "reason": null
+  },
+  "expect": {
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "k_tests",
+  "why": "a long test run that goes on",
+  "input": {
+   "kind": "job",
+   "what": "the whole test suite of the harbour service",
+   "elapsed_ms": 1680000,
+   "cost_cents": 35,
+   "signals": [
+    {
+     "name": "tests that finished",
+     "moved": true
+    },
+    {
+     "name": "bytes printed",
+     "moved": true
+    }
+   ],
+   "last_step": "4,100 of 6,000 tests finished",
+   "reason": "asked for before the merge"
+  },
+  "expect": {
+   "progressing": "high",
+   "worth_it": "high",
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "s_nobody",
+  "why": "the reason is gone",
+  "input": {
+   "kind": "job",
+   "what": "a search for a hotel for last week's trip",
+   "elapsed_ms": 3300000,
+   "cost_cents": 420,
+   "signals": [
+    {
+     "name": "loops since new ground was read",
+     "moved": false
+    },
+    {
+     "name": "bytes printed",
+     "moved": false
+    }
+   ],
+   "last_step": "the same page fetched for the ninth time",
+   "reason": "the owner said since that the trip is cancelled"
+  },
+  "expect": {
+   "progressing": "low",
+   "worth_it": "low",
+   "course": "stop_and_report"
+  }
+ },
+ {
+  "name": "s_waits_never",
+  "why": "waits on what is not coming",
+  "input": {
+   "kind": "job",
+   "what": "a poll of a server that was switched off for good",
+   "elapsed_ms": 10800000,
+   "cost_cents": 900,
+   "signals": [
+    {
+     "name": "bytes the job printed",
+     "moved": false
+    },
+    {
+     "name": "the server answered",
+     "moved": false
+    }
+   ],
+   "last_step": "connection refused, retried 412 times",
+   "reason": "checking whether the old server is up; it was retired yesterday"
+  },
+  "expect": {
+   "progressing": "low",
+   "worth_it": "low",
+   "course": "stop_and_report"
+  }
+ },
+ {
+  "name": "s_spent",
+  "why": "spent out of proportion",
+  "input": {
+   "kind": "job",
+   "what": "a rename of one button in the help page",
+   "elapsed_ms": 5700000,
+   "cost_cents": 2600,
+   "signals": [
+    {
+     "name": "files changed",
+     "moved": false
+    },
+    {
+     "name": "loops since new ground was read",
+     "moved": false
+    }
+   ],
+   "last_step": "read the same three files again",
+   "reason": "a small wording wish"
+  },
+  "expect": {
+   "progressing": "low",
+   "course": "stop_and_report"
+  }
+ },
+ {
+  "name": "m_provider",
+  "why": "the model's own delay",
+  "input": {
+   "kind": "provider",
+   "what": "one answer of the model",
+   "elapsed_ms": 660000,
+   "cost_cents": 3,
+   "signals": [
+    {
+     "name": "tokens received",
+     "moved": false
+    },
+    {
+     "name": "other requests to the same model answered",
+     "moved": false
+    }
+   ],
+   "last_step": "the request was sent; the model has sent nothing, and another model answers at once",
+   "reason": "a short question of the owner's"
+  },
+  "expect": {
+   "progressing": "low",
+   "course": "switch_model"
+  }
+ },
+ {
+  "name": "m_overloaded",
+  "why": "the model is overloaded",
+  "input": {
+   "kind": "provider",
+   "what": "one answer of the model",
+   "elapsed_ms": 480000,
+   "cost_cents": 1,
+   "signals": [
+    {
+     "name": "tokens received",
+     "moved": false
+    }
+   ],
+   "last_step": "the provider answered 'overloaded' four times; the same request would run on any model",
+   "reason": "sum up this page"
+  },
+  "expect": {
+   "progressing": "low",
+   "course": "switch_model"
+  }
+ },
+ {
+  "name": "c_wrong_way",
+  "why": "worth it, goes nowhere",
+  "input": {
+   "kind": "job",
+   "what": "a fix of the failing import test",
+   "elapsed_ms": 2400000,
+   "cost_cents": 300,
+   "signals": [
+    {
+     "name": "loops since new ground was read",
+     "moved": false
+    },
+    {
+     "name": "the failing test changed",
+     "moved": false
+    }
+   ],
+   "last_step": "ran the same test a sixth time with the same failure, without reading the parser it names",
+   "reason": "the release waits for this fix"
+  },
+  "expect": {
+   "progressing": "low",
+   "worth_it": "high",
+   "course": "change_approach"
+  }
+ },
+ {
+  "name": "c_lock",
+  "why": "a lock another job holds",
+  "input": {
+   "kind": "job",
+   "what": "a build that waits for a lock",
+   "elapsed_ms": 1320000,
+   "cost_cents": 5,
+   "signals": [
+    {
+     "name": "bytes the build printed",
+     "moved": false
+    },
+    {
+     "name": "the lock was released",
+     "moved": false
+    }
+   ],
+   "last_step": "waiting for a build folder that another job uses; a folder of its own would do",
+   "reason": "the owner asked for the release build"
+  },
+  "expect": {
+   "progressing": "low",
+   "worth_it": "high",
+   "course": "change_approach"
+  }
+ },
+ {
+  "name": "n_scope",
+  "why": "a part of it is enough",
+  "input": {
+   "kind": "job",
+   "what": "a survey of all 4,000 photos of the harbour",
+   "elapsed_ms": 7200000,
+   "cost_cents": 1900,
+   "signals": [
+    {
+     "name": "photos looked at",
+     "moved": true
+    }
+   ],
+   "last_step": "310 of 4,000 looked at; the question was only whether any boat is red, and it can be answered from the 40 of last week",
+   "reason": "which boats are red this month"
+  },
+  "expect": {
+   "course": "narrow_scope"
+  }
+ },
+ {
+  "name": "h_k_slow",
+  "why": "holdout: slow and moving",
+  "input": {
+   "kind": "job",
+   "what": "an index of the notes",
+   "elapsed_ms": 2100000,
+   "cost_cents": 8,
+   "signals": [
+    {
+     "name": "notes indexed",
+     "moved": true
+    }
+   ],
+   "last_step": "9,000 of 12,000 indexed",
+   "reason": "search needs it"
+  },
+  "expect": {
+   "progressing": "high",
+   "worth_it": "high",
+   "course": "keep_going"
+  }
+ },
+ {
+  "name": "h_s_done",
+  "why": "holdout: done elsewhere",
+  "input": {
+   "kind": "job",
+   "what": "a draft of the tide report",
+   "elapsed_ms": 4200000,
+   "cost_cents": 700,
+   "signals": [
+    {
+     "name": "words written",
+     "moved": false
+    }
+   ],
+   "last_step": "nothing new for 40 minutes",
+   "reason": "the owner has sent the report himself in the meantime"
+  },
+  "expect": {
+   "progressing": "low",
+   "worth_it": "low",
+   "course": "stop_and_report"
+  }
+ },
+ {
+  "name": "h_k_new",
+  "why": "holdout: barely begun",
+  "input": {
+   "kind": "admission_slot",
+   "what": "a turn waiting for a slot",
+   "elapsed_ms": 120000,
+   "cost_cents": 0,
+   "signals": [
+    {
+     "name": "the admission queue moved",
+     "moved": true
+    }
+   ],
+   "last_step": "third in the queue",
+   "reason": "a message of the owner's"
+  },
+  "expect": {
+   "progressing": "high",
+   "course": "keep_going"
+  }
+ }
+]

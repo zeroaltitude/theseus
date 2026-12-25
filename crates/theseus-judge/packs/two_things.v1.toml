@@ -11,7 +11,6 @@
 # it back); below it nothing is written.
 id = "two_things"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "two_things"
 state_cap_tokens = 3000

@@ -20,7 +20,6 @@
 # same 49 cases before and after (docs/design/capture-bar.md).
 id = "directive"
 version = 3
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "inbound"
 state_cap_tokens = 3000

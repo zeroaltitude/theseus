@@ -50,7 +50,6 @@
 # the first run belongs in the wiring step, before anything acts on an answer.
 id = "precedence"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "precedence"
 state_cap_tokens = 6000

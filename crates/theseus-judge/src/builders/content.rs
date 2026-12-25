@@ -205,7 +205,6 @@ mod tests {
     #[test]
     fn the_pack_is_what_the_design_says() {
         let p = crate::pack::retired("content.v2").expect("content.v2 is embedded");
-        assert_eq!(p.jev_model, "jev-1.13.0");
         assert_eq!(p.point, crate::pack::Point::Item);
         assert_eq!(p.builder, Builder::Content);
         assert_eq!(p.state_cap_tokens, 3000);

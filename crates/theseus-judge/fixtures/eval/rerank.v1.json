@@ -1,0 +1,210 @@
+[
+ {
+  "name": "heron",
+  "why": "facts and words shared",
+  "input": {
+   "message": "Where does the grey heron nest, and when does it fly south?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "Remember: the grey heron nests by the old weir at Millbrook."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "The kettle in the shed needs descaling."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "Herons left the weir in late October last year."
+    },
+    {
+     "key": "nod_3#0",
+     "text": "The gate's padlock was changed on Monday."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "low",
+   "helps.3": "high",
+   "helps.4": "low"
+  }
+ },
+ {
+  "name": "prefer",
+  "why": "a preference",
+  "input": {
+   "message": "Book me a seat on the ferry to the island.",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "He always sits outside on the ferry, at the stern."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "The island has two bakeries."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "Ferry tickets are cheaper on Tuesdays."
+    },
+    {
+     "key": "nod_3#0",
+     "text": "The dinghy needs paint."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "low",
+   "helps.3": "high",
+   "helps.4": "low"
+  }
+ },
+ {
+  "name": "steps",
+  "why": "steps",
+  "input": {
+   "message": "How do I restart the quay server?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "Quay server: stop the mail job first, then run restart-quay."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "The quay is closed on Sundays."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "The mail server moved to a new host in May."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "low",
+   "helps.3": "low"
+  }
+ },
+ {
+  "name": "nothing",
+  "why": "nothing helps",
+  "input": {
+   "message": "What is the capital of Mongolia?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "The harbour budget for May is approved."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "Wren reads the gauges on Tuesdays."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "low",
+   "helps.2": "low"
+  }
+ },
+ {
+  "name": "decision",
+  "why": "a decision",
+  "input": {
+   "message": "Which colour did we settle on for the hull?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "Decided on 3 June: the hull will be dark green."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "Blue paint is sold out at the chandler's."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "The hull was sanded in April."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "low",
+   "helps.3": "low"
+  }
+ },
+ {
+  "name": "shared_word",
+  "why": "only words shared",
+  "input": {
+   "message": "Write the letter to the tax office.",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "The letter T on the keyboard sticks."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "The tax office wants letters on paper, not by mail."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "Our tax number is in the blue folder."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "low",
+   "helps.2": "high",
+   "helps.3": "high"
+  }
+ },
+ {
+  "name": "who",
+  "why": "who",
+  "input": {
+   "message": "Who can sign the mooring plan?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "Tern Ashby signs all mooring plans."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "The mooring ropes are ten years old."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "low"
+  }
+ },
+ {
+  "name": "old_and_new",
+  "why": "a correction",
+  "input": {
+   "message": "When does the market open?",
+   "notes": [
+    {
+     "key": "nod_0#0",
+     "text": "The market opens at eight."
+    },
+    {
+     "key": "nod_1#0",
+     "text": "Correction: since May the market opens at seven."
+    },
+    {
+     "key": "nod_2#0",
+     "text": "The market sells good rye bread."
+    }
+   ]
+  },
+  "expect": {
+   "helps.1": "high",
+   "helps.2": "high",
+   "helps.3": "low"
+  }
+ }
+]

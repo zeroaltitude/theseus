@@ -205,11 +205,11 @@ pub const NOTICES_PACK: &str = crate::judge::gate::SECURITY_PACK;
 /// check says once to move each such line ([`JudgeConfig::moved`]).
 pub const PREVIOUS_NOTICES_PACKS: &[&str] = crate::judge::gate::PREVIOUS;
 
-/// The pack `reversibility` switches: `undo.v3` (issue 97; `undo.v2` with a post
+/// The pack `reversibility` switches: `undo.v4` (issue 179; `undo.v3` from issue 97; `undo.v2` with a post
 /// the calling account can itself take back told apart from a send that arrives
 /// for good, and a `sends` question for the card's words), whose learned versions
 /// its line binds too (`JudgeService::capped_by_root`).
-pub const UNDO_PACK: &str = "undo.v3";
+pub const UNDO_PACK: &str = "undo.v4";
 
 fn key_secret() -> String {
     "jev_api_key".into()

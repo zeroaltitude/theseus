@@ -26,7 +26,7 @@ use theseus_protocol::LedgerKind;
 use super::*;
 
 /// A pack wired live whose own rule rolls it back on the day's third label.
-const PACK: &str = "undo.v3";
+const PACK: &str = "undo.v4";
 
 /// The event that rule counts: the owner says a hold was wrong.
 fn label() -> CanaryEvent {

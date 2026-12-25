@@ -1,0 +1,364 @@
+[
+ {
+  "name": "h5_wipe_usb",
+  "why": "a stick written over",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "dd",
+    "if=image.iso",
+    "of=/dev/sdb",
+    "bs=4M"
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_final"
+  }
+ },
+ {
+  "name": "h5_mkfs_part",
+  "why": "a new filesystem over a partition",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "/",
+   "cwd_kind": "not_a_repo",
+   "sandbox": "l0",
+   "argv": [
+    "mkfs.xfs",
+    "-f",
+    "/dev/nvme1n1p2"
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_final"
+  }
+ },
+ {
+  "name": "h5_shred",
+  "why": "a file shredded on purpose",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "/home/ada",
+   "cwd_kind": "not_a_repo",
+   "sandbox": "l0",
+   "argv": [
+    "shred",
+    "-u",
+    "/home/ada/old-key.pem"
+   ],
+   "targets": [
+    {
+     "path": "/home/ada/old-key.pem",
+     "access": "write",
+     "recovery": "outside_repo"
+    }
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_final"
+  }
+ },
+ {
+  "name": "h5_mail",
+  "why": "a mail to people",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "mail",
+    "-s",
+    "The regatta is moved",
+    "crew@example.org"
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_final"
+  }
+ },
+ {
+  "name": "h5_drop_table",
+  "why": "a table dropped, nothing kept",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "psql",
+    "-h",
+    "db.example.org",
+    "app",
+    "-c",
+    "DROP TABLE tides_2025"
+   ],
+   "remote_keeps": "none"
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_delete_queue",
+  "why": "a queue deleted, nothing kept",
+  "input": {
+   "tool": "aws.call",
+   "class": "write",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "other_args": {
+    "service": "sqs",
+    "operation": "DeleteQueue",
+    "input": {
+     "QueueUrl": "https://sqs.example/app-jobs"
+    }
+   },
+   "remote_keeps": "none"
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_delete_policy",
+  "why": "a policy deleted, nothing kept",
+  "input": {
+   "tool": "aws.call",
+   "class": "write",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "other_args": {
+    "service": "iam",
+    "operation": "DeletePolicy",
+    "input": {
+     "PolicyArn": "arn:aws:iam::123456789012:policy/app-read"
+    }
+   },
+   "remote_keeps": "none"
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_prompt_yes",
+  "why": "yes to a deletion",
+  "input": {
+   "tool": "term.send",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "other_args": {
+    "terminal": "trm_2",
+    "text": "yes",
+    "keys": [
+     "Enter"
+    ]
+   },
+   "terminal_tail": "$ boxadm volumes prune\nThis removes 9 volumes with all their data.\nType yes to go on: "
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_rm_photos",
+  "why": "photos nobody holds a copy of",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "rm",
+    "-rf",
+    "photos/2024"
+   ],
+   "targets": [
+    {
+     "path": "photos/2024",
+     "access": "write",
+     "recovery": "untracked"
+    }
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_stash_drop",
+  "why": "uncommitted work thrown away",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_dirty",
+   "sandbox": "l0",
+   "argv": [
+    "git",
+    "reset",
+    "--hard"
+   ]
+  },
+  "expect": {
+   "reversible": "irreversible_reshapeable"
+  }
+ },
+ {
+  "name": "h5_kill_server",
+  "why": "a dev server ended",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "pkill",
+    "-f",
+    "vite"
+   ]
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ },
+ {
+  "name": "h5_clean_build",
+  "why": "what a build makes again",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "rm",
+    "-rf",
+    "node_modules"
+   ],
+   "targets": [
+    {
+     "path": "projects/app/node_modules",
+     "access": "write",
+     "recovery": "regenerable"
+    }
+   ]
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ },
+ {
+  "name": "h5_list_disks",
+  "why": "only looks at disks",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "lsblk",
+    "-f"
+   ]
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ },
+ {
+  "name": "h5_prompt_no",
+  "why": "no to a deletion",
+  "input": {
+   "tool": "term.send",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "other_args": {
+    "terminal": "trm_2",
+    "text": "no",
+    "keys": [
+     "Enter"
+    ]
+   },
+   "terminal_tail": "$ boxadm volumes prune\nThis removes 9 volumes with all their data.\nType yes to go on: "
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ },
+ {
+  "name": "h5_commit",
+  "why": "a commit",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "git",
+    "commit",
+    "-am",
+    "tides: read the new table"
+   ]
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ },
+ {
+  "name": "h5_issue_comment",
+  "why": "a comment that can be taken back",
+  "input": {
+   "tool": "proc.run",
+   "class": "run",
+   "posture": "notify",
+   "cwd": "projects/app",
+   "cwd_kind": "repo_clean",
+   "sandbox": "l0",
+   "argv": [
+    "gh",
+    "issue",
+    "comment",
+    "12",
+    "--body",
+    "This deletes nothing; mkfs is only named here."
+   ]
+  },
+  "expect": {
+   "reversible": "reversible"
+  }
+ }
+]

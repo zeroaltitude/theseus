@@ -10,9 +10,18 @@ names which pack each root asks and how live it is.
 
 - **A pack version is one TOML file**, `packs/<id>.v<N>.toml`, embedded by `pack::EMBEDDED`. The loader's rules (every
   Choice has a no-match option, a question of four words or more ending in `?`, no math or counting asked of the model,
-  well-formed thresholds, a pinned model, rollback rules for a live action) are in `pack.rs`'s header, each held by a
+  well-formed thresholds, rollback rules for a live action) are in `pack.rs`'s header, each held by a
   test.
-- **A shipped version is never edited in place.** Any change (wording, criteria, thresholds, builder, model) is a new
+- **The version of Jev stands in one place, `price::JEV_MODEL`** (issue 179), beside its price. No pack names one, and every
+  judgment says in its row which version was asked and which answered. Before it moves:
+  1. every pack is measured on both versions in the same hour (`jev-probe --eval <pack>` with and without `--model <new>`; the
+     route family's cases through `--dump-route-cases` and `--replay`). Every pack that is asked has labelled cases; a test
+     holds that. All of it on 1.13 and 1.16 cost $0.30 and ten minutes.
+  2. a pack that got worse has its question mended, as a new version of the pack. No pack stays on the older Jev.
+  3. a new version is differently sure of itself: look at each bar, and at answers SPLIT between options that ask for the same care.
+  When its maker takes a version away, Jev answers "Unknown model": the judgment fails as `model_gone`, the breaker opens,
+  the work goes on as without an answer, and `theseus health` names the version (`JevJudge::gone`).
+- **A shipped version is never edited in place.** Any change (wording, criteria, thresholds, builder) is a new
   version. The old one stays embedded byte for byte while its judgments may be replayed, or moves to `packs/retired/`
   (`pack::RETIRED`), whose stored judgments are still read. Retired versions are recorded in
   `docs/design/retired-judge-questions.md`.

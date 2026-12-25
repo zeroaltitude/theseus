@@ -142,11 +142,11 @@ async fn a_jev_that_answers_every_label_meets_the_bar() {
 async fn effort_work_and_split_are_each_replayed_over_their_own_labels() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "effort.v2", V10, "effort", &nothing);
+    script(&jev, "effort.v3", V10, "effort", &nothing);
     script(&jev, "work.v1", WORK, "work", &nothing);
     script(&jev, "split.v1", SPLIT, "split", &nothing);
     for (pack, text, q, n, need) in [
-        ("effort.v2", V10, "effort", 79, 64),
+        ("effort.v3", V10, "effort", 79, 64),
         ("work.v1", WORK, "work", 65, 52),
         ("split.v1", SPLIT, "split", 62, 50),
     ] {
@@ -170,7 +170,7 @@ async fn effort_work_and_split_are_each_replayed_over_their_own_labels() {
         // The two pins are the model file's: the effort run over it names them, work and split do not.
         assert_eq!(
             cases.held_elsewhere,
-            if pack == "effort.v2" { 2 } else { 0 },
+            if pack == "effort.v3" { 2 } else { 0 },
             "{pack}"
         );
     }
@@ -237,7 +237,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
         "L2" => Some(("haiku", 0.40)),
         _ => None,
     });
-    script(&jev, "effort.v2", V10, "effort", &|id| match id {
+    script(&jev, "effort.v3", V10, "effort", &|id| match id {
         // L2 wants low: a right `low` under the bar is `high`.
         "L2" => Some(("low", 0.55)),
         // L11 wants high: a `low` under the bar is `high`, which it wants.
@@ -287,7 +287,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     // The effort run, from the same file by the pack that asks it.
     let out = r
         .core
-        .judge_replay(params_for("effort.v2", V10), "cli")
+        .judge_replay(params_for("effort.v3", V10), "cli")
         .await
         .unwrap();
     let cases = out.cases.unwrap();
@@ -302,7 +302,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
         ("low", "high", true)
     );
     assert_eq!(
-        declared("effort.v2", "effort").as_deref(),
+        declared("effort.v3", "effort").as_deref(),
         Some(l2.effort.got.as_str())
     );
     // effort.v2's levels are two rungs apart (low, high, max), so a miss between two of them is never close.

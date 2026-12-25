@@ -9,7 +9,6 @@
 # task says is all that he will see of it later, too.
 id = "filing"
 version = 1
-jev_model = "jev-1.13.0"
 point = "exchange_end"
 state = "filing"
 state_cap_tokens = 3000

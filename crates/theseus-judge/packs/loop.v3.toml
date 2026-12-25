@@ -13,7 +13,6 @@
 # ends as it would have.
 id = "loop"
 version = 3
-jev_model = "jev-1.13.0"
 point = "loop_end"
 state = "loop"
 state_cap_tokens = 4000

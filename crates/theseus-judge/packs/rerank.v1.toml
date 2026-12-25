@@ -9,7 +9,6 @@
 # step 30b.
 id = "rerank"
 version = 1
-jev_model = "jev-1.13.0"
 point = "recall"
 state = "rerank"
 state_cap_tokens = 8000

@@ -89,7 +89,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// issue 115: the work in focus; route.v15, issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
 /// conversation, `here`, first, and other places, `everywhere`, as background), with route.v14's options, bars
 /// and rules. route.v14 (the owner, 2026-12-02 15:43), where Jev chooses
-/// the model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live
+/// the model directly (`effort.v3`, `work.v1` and `split.v1` are asked beside it), live
 /// at once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
 /// It is `route.v13` (no default model: cheap models for trivial work, Opus and Fable for
 /// the hard work their blocks name, a short reply judged by the work it continues, no
@@ -109,9 +109,9 @@ pub const DIRECTIVE_PACK: &str = crate::capture::PACK;
 pub const SPLIT_PACK: &str = "split.v1";
 /// EFFORT (theseus-h66v4.6), at `inbound`: how much thinking the reply needs. One of the three
 /// calls the owner named (model, effort, task type), asked in the same batch as the route pack
-/// once that pack asks `model` (`JudgeService::route_pack`), and never before. `effort.v2`
+/// once that pack asks `model` (`JudgeService::route_pack`), and never before. `effort.v3`
 /// (the owner, 2026-12-02): low for trivial work, high for ordinary, max for hard.
-pub const EFFORT_PACK: &str = "effort.v2";
+pub const EFFORT_PACK: &str = "effort.v3";
 /// WORK (theseus-h66v4.6), at `inbound`: what kind of task the message asks for. Asked as
 /// [`EFFORT_PACK`] is; its label is what the injection tier and the coding hint read.
 pub const WORK_PACK: &str = "work.v1";
@@ -777,7 +777,7 @@ impl JudgeService {
             rest.into_iter().partition(|a| own && is_onto(&a.pack));
         let reserve = |a: Vec<&Ask>| {
             let a: Vec<Ask> = a.into_iter().cloned().collect();
-            built.judge.inner().reserve_micros(&a).unwrap_or(0)
+            built.judge.inner().reserve_micros(&a)
         };
         let need = reserve(route) + reserve(alone) + reserve(rest);
         let beside = self.reserve_beside(today, need)?;

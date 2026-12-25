@@ -50,8 +50,8 @@ fn judged(answers: Vec<A<'_>>, mode: Mode) -> Judgment {
         pack_sha256: String::new(),
         point: p.point,
         mode,
-        model: p.jev_model.clone(),
-        answered_by: Some(p.jev_model.clone()),
+        model: theseus_judge::price::JEV_MODEL.into(),
+        answered_by: Some(theseus_judge::price::JEV_MODEL.into()),
         model_drift: false,
         state: StateRecord {
             sha256: String::new(),

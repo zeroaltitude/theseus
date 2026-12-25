@@ -310,7 +310,7 @@ impl JudgeService {
         if out.is_empty() {
             return None;
         }
-        let need = built.judge.inner().reserve_micros(&out).unwrap_or(0);
+        let need = built.judge.inner().reserve_micros(&out);
         self.reserve(today, need).then_some(GatePrepared {
             built,
             asks: out,

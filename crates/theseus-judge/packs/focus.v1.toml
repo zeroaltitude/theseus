@@ -12,7 +12,6 @@
 # current focus counts first: the words say so, and the state trims `everywhere` and `topics` before `here`.
 id = "focus"
 version = 1
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "focus"
 state_cap_tokens = 3000

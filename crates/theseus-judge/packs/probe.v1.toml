@@ -4,7 +4,6 @@
 # The core never dispatches it (point "probe").
 id = "probe"
 version = 1
-jev_model = "jev-1.13.0"
 point = "probe"
 state = "probe"
 state_cap_tokens = 1000

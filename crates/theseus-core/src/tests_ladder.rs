@@ -356,7 +356,7 @@ async fn a_security_promotion_is_the_owners_card() {
 /// a promotion; a pack that is off is not rolled back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rules_trigger_rolls_a_pack_back() {
-    const PACK: &str = "undo.v3";
+    const PACK: &str = "undo.v4";
     let dir = tempfile::tempdir().unwrap();
     let c = core_at(dir.path(), None, |c| {
         c.judge.packs.remove(PACK);
@@ -397,7 +397,7 @@ async fn a_rules_trigger_rolls_a_pack_back() {
         .into_iter()
         .find(|l| l.starts_with(PACK))
         .unwrap();
-    assert_eq!(line, "undo.v3: rolled back (labels_per_day)");
+    assert_eq!(line, "undo.v4: rolled back (labels_per_day)");
     // A promotion starts the count again: the old events fire nothing.
     c.pack_promote(&promote(PACK, "canary", Some(0.5)), "cli")
         .unwrap();
@@ -659,7 +659,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
 fn judgment_row(id: &str, pack: &str) -> NewRecord {
     let j: Judgment = serde_json::from_value(json!({
         "id": id, "pack": pack, "version": 3, "pack_sha256": "00", "point": "gate",
-        "mode": "live", "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
+        "mode": "live", "model": theseus_judge::price::JEV_MODEL, "answered_by": theseus_judge::price::JEV_MODEL,
         "model_drift": false,
         "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 4000,
             "builder": "gate", "builder_version": 1, "truncated": [], "dropped": []},

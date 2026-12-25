@@ -784,7 +784,7 @@ impl Rig {
                 node.created_at_ms,
             );
             rec.asked(crate::item_labels::Asked {
-                pack: "content.v4".into(),
+                pack: "content.v5".into(),
                 at_ms: node.created_at_ms,
                 outcome: outcome.into(),
                 answers: vec![],

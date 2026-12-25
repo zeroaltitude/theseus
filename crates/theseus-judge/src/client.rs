@@ -423,6 +423,9 @@ pub enum JevError {
     Auth { status: u16, message: String },
     #[error("jev refused the request ({status}): {message}")]
     InvalidRequest { status: u16, message: String },
+    /// The version asked is not there (any more): its maker has taken it away.
+    #[error("jev does not know the version asked ({status}): {message}")]
+    ModelGone { status: u16, message: String },
     #[error("jev's answer is malformed: {reason}")]
     Malformed {
         reason: String,
@@ -443,6 +446,7 @@ impl JevError {
             JevError::Server { .. } => "server",
             JevError::Auth { .. } => "auth",
             JevError::InvalidRequest { .. } => "invalid_request",
+            JevError::ModelGone { .. } => "model_gone",
             JevError::Malformed { .. } => "malformed",
             JevError::OverState { .. } => "over_state",
         }
@@ -471,9 +475,9 @@ impl JevError {
     }
 
     /// Whether the breaker counts it: a transient failure of Jev's, not a
-    /// local queue's.
+    /// local queue's, or a version its maker took away, which no call soon after gets past.
     pub fn counts_for_breaker(&self) -> bool {
-        self.is_transient()
+        (self.is_transient() || matches!(self, JevError::ModelGone { .. }))
             && !matches!(
                 self,
                 JevError::Timeout {
@@ -483,15 +487,20 @@ impl JevError {
             )
     }
 
-    /// A non-success status, classified as the provider's are.
+    /// A non-success status, classified as the provider's are. A refusal that names the version asked is Jev's
+    /// "Unknown model" (a 400 today).
     pub fn from_status(
         status: u16,
         body: &str,
         retry_after: Option<u64>,
         state_tokens: u64,
+        model: &str,
     ) -> Self {
         let message = error_message(body);
         match status {
+            400 | 404 | 410 | 422 if message.contains(model) => {
+                JevError::ModelGone { status, message }
+            }
             429 => JevError::RateLimited {
                 message,
                 retry_after_secs: retry_after,
@@ -515,7 +524,7 @@ impl JevError {
     }
 }
 
-/// An error body's message: `error.message`, `detail`, or `message` when the
+/// An error body's message: `error.message`, `detail`, `detail.message`, or `message` when the
 /// body is JSON, else its first 300 characters.
 fn error_message(body: &str) -> String {
     let v: Option<Value> = serde_json::from_str(body).ok();
@@ -527,8 +536,10 @@ fn error_message(body: &str) -> String {
         if let Some(m) = e.as_str() {
             return Some(m.to_string());
         }
-        if let Some(m) = v["detail"].as_str() {
-            return Some(m.to_string());
+        for m in [&v["detail"], &v["detail"]["message"]] {
+            if let Some(m) = m.as_str() {
+                return Some(m.to_string());
+            }
         }
         if !v["detail"].is_null() {
             return Some(v["detail"].to_string());
@@ -573,6 +584,10 @@ fn redact_error(e: JevError, key: &str) -> JevError {
             message: redact(message, key),
         },
         JevError::InvalidRequest { status, message } => JevError::InvalidRequest {
+            status,
+            message: redact(message, key),
+        },
+        JevError::ModelGone { status, message } => JevError::ModelGone {
             status,
             message: redact(message, key),
         },
@@ -1349,7 +1364,9 @@ fn settle(
                     .rate_limit
                     .get("retry-after")
                     .and_then(|v| v.trim().parse().ok());
-                Err(JevError::from_status(status, &text, retry, tokens))
+                Err(JevError::from_status(
+                    status, &text, retry, tokens, &req.model,
+                ))
             }
         }
     }

@@ -146,7 +146,7 @@ pub(crate) fn judgment(
     }
     serde_json::from_value(json!({
         "id": id, "pack": pack, "version": 1, "pack_sha256": "00", "point": point,
-        "mode": "shadow", "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
+        "mode": "shadow", "model": theseus_judge::price::JEV_MODEL, "answered_by": theseus_judge::price::JEV_MODEL,
         "model_drift": false, "state": state,
         "questions": answers.len(), "answers": answers, "call": null,
         "timing": {"queued_ms": 0, "http_ms": 300, "total_ms": 300},

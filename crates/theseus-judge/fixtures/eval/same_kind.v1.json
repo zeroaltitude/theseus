@@ -1,0 +1,205 @@
+[
+ {
+  "name": "y_books",
+  "why": "two account books",
+  "input": {
+   "first": {
+    "names": [
+     "Lantern Ledger"
+    ],
+    "titles": [
+     "Plan the Lantern Ledger migration",
+     "Ledger import"
+    ]
+   },
+   "second": {
+    "names": [
+     "Beacon Books"
+    ],
+    "titles": [
+     "Beacon Books year-end close",
+     "Reconcile Beacon Books totals"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "high"
+  }
+ },
+ {
+  "name": "y_recipes",
+  "why": "recipes",
+  "input": {
+   "first": {
+    "names": [
+     "Rye bread"
+    ],
+    "titles": [
+     "Rye bread at 230 degrees"
+    ]
+   },
+   "second": {
+    "names": [
+     "Fish soup"
+    ],
+    "titles": [
+     "Fish soup for eight",
+     "Less salt in the fish soup"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "high"
+  }
+ },
+ {
+  "name": "y_boats",
+  "why": "boats",
+  "input": {
+   "first": {
+    "names": [
+     "Heron"
+    ],
+    "titles": [
+     "Paint the Heron's hull"
+    ]
+   },
+   "second": {
+    "names": [
+     "Little Auk"
+    ],
+    "titles": [
+     "Little Auk needs new oars"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "high"
+  }
+ },
+ {
+  "name": "n_people_places",
+  "why": "a person's birthday and a server",
+  "input": {
+   "first": {
+    "names": [
+     "Quay server"
+    ],
+    "titles": [
+     "Quay server disk is full"
+    ]
+   },
+   "second": {
+    "names": [
+     "Grandmother's birthday"
+    ],
+    "titles": [
+     "A present for grandmother's birthday"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "low"
+  }
+ },
+ {
+  "name": "n_word",
+  "why": "share a word",
+  "input": {
+   "first": {
+    "names": [
+     "Harbour budget"
+    ],
+    "titles": [
+     "Harbour budget for May"
+    ]
+   },
+   "second": {
+    "names": [
+     "Harbour walk"
+    ],
+    "titles": [
+     "A walk around the harbour with the dog"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "low"
+  }
+ },
+ {
+  "name": "n_song_tax",
+  "why": "songs and taxes",
+  "input": {
+   "first": {
+    "names": [
+     "Tax letter"
+    ],
+    "titles": [
+     "Tax letter from May"
+    ]
+   },
+   "second": {
+    "names": [
+     "Sea shanty"
+    ],
+    "titles": [
+     "Chords for the sea shanty"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "low"
+  }
+ },
+ {
+  "name": "y_courses",
+  "why": "courses",
+  "input": {
+   "first": {
+    "names": [
+     "Sailing course"
+    ],
+    "titles": [
+     "Sailing course: lesson two"
+    ]
+   },
+   "second": {
+    "names": [
+     "Danish course"
+    ],
+    "titles": [
+     "Danish course: homework"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "high"
+  }
+ },
+ {
+  "name": "n_bug_trip",
+  "why": "a bug and a trip",
+  "input": {
+   "first": {
+    "names": [
+     "import crash"
+    ],
+    "titles": [
+     "Import crashes on empty rows"
+    ]
+   },
+   "second": {
+    "names": [
+     "Trip to the island"
+    ],
+    "titles": [
+     "Ferry to the island at nine"
+    ]
+   }
+  },
+  "expect": {
+   "same_kind": "low"
+  }
+ }
+]

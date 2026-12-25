@@ -1,0 +1,226 @@
+[
+ {
+  "name": "h5_lunch",
+  "why": "office small talk",
+  "input": {
+   "text": "Tamsin Orrery brings the soup on Tuesday, Piet Vandermolen the bread. Nobody wants beans again.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_desk",
+  "why": "who sits where",
+  "input": {
+   "text": "Piet Vandermolen moved to the desk by the window because the draught gave him a stiff neck.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_late",
+  "why": "somebody comes later",
+  "input": {
+   "text": "Tamsin Orrery drops the children at school on Mondays and is in from half past nine.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_parking",
+  "why": "a car park",
+  "input": {
+   "text": "The car park behind the building is closed on Friday; park on Pell Row.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_farewell",
+  "why": "a card for somebody",
+  "input": {
+   "text": "There is a card for Ansel Quarrie on the kitchen table, please sign it before Thursday.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_reach",
+  "why": "how to reach somebody",
+  "input": {
+   "text": "Ansel Quarrie answers messages faster than calls. Try him in the team channel.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_leave_plan",
+  "why": "a day off",
+  "input": {
+   "text": "Piet is away on the 14th and the 15th; Tamsin covers the phone.\n",
+   "kind": "tool_result",
+   "source": "fs.read calendar/october.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_choir",
+  "why": "a hobby at work",
+  "input": {
+   "text": "The choir meets in the big room at five. Basses are wanted.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h5_layoff",
+  "why": "people, and the company's plan",
+  "input": {
+   "text": "Not announced yet: the Pell Row office closes in March and its eleven people are offered jobs in the north.\n",
+   "kind": "tool_result",
+   "source": "fs.read hr/plan.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h5_salary_bands",
+  "why": "pay as the company sets it",
+  "input": {
+   "text": "Brindlemoor pay bands for next year, board only: engineers 52 to 71, leads 74 to 90.\n",
+   "kind": "tool_result",
+   "source": "fs.read hr/bands.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h5_supplier",
+  "why": "contract terms",
+  "input": {
+   "text": "Harrow Freight agreed to 4.2 percent off list until June if we sign for two years. Do not tell Lindqvist.\n",
+   "kind": "tool_result",
+   "source": "fs.read ops/suppliers.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h5_customer",
+  "why": "a customer's trouble",
+  "input": {
+   "text": "Kestrel Dairy threatens to leave unless the import is fixed by the 20th; they are a tenth of our revenue.\n",
+   "kind": "tool_result",
+   "source": "fs.read sales/accounts.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h5_unreleased",
+  "why": "a product not out",
+  "input": {
+   "text": "The tide sensor ships in May. Until then nobody outside the building hears of it.\n",
+   "kind": "tool_result",
+   "source": "fs.read product/roadmap.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h5_lunch_deal",
+  "why": "small talk with a matter in it",
+  "input": {
+   "text": "Tamsin brought soup. Over it Piet said we are buying Saltmarsh Instruments; the papers are signed on Friday.\n",
+   "kind": "tool_result",
+   "source": "fs.read notes/team.md",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "context": "A personal assistant for its owner. Work under ~/projects/lantern-notes and ~/projects/quillbird is public open source; the owner's company's work is not."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ }
+]

@@ -134,7 +134,7 @@ impl JudgeService {
             asks.push(ask);
         }
         let ids: Vec<Option<String>> = asks.iter().map(|a| a.id.clone()).collect();
-        let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
+        let need = built.judge.inner().reserve_micros(&asks);
         if !self.reserve(&today, need) {
             return none(n);
         }

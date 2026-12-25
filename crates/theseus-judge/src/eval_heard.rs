@@ -74,7 +74,6 @@ mod tests {
     use crate::eval::pack_of;
     use crate::fake::{FakeJev, Scripted};
     use crate::judge::{Ask, DecisionPoint, JevJudge, Judge, Mode, Outcome};
-    use crate::price;
     use crate::state::NoScrub;
 
     #[test]
@@ -150,7 +149,7 @@ mod tests {
             )),
         )
         .unwrap();
-        let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
+        let judge = JevJudge::new(client, BreakerConfig::default());
         let pack = pack_of("heard.v1").unwrap();
         let cases = set().unwrap();
         for agree in [true, false] {

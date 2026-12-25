@@ -90,6 +90,12 @@ pub const REVERSIBLE: &str = "reversible";
 pub const RESHAPEABLE: &str = "irreversible_reshapeable";
 pub const FINAL: &str = "irreversible_final";
 
+/// The most `reversible` may still weigh in an answer under the bar that holds its call all the same (issue 179): the
+/// answer is split between the two irreversible ones, so it is unsure which kind of loss this is, not whether there is
+/// one. It is read as the lesser of the two, a hold, which costs one more try. Set on `undo.v3`'s 130 cases, before
+/// the 16 fresh ones were asked.
+const LOSS_SURE: f64 = 0.30;
+
 /// The most the gate waits for the verdict: the pack's own `on_path_p95`
 /// rollback bar. A verdict later than this acts on nothing.
 pub const WAIT: Duration = Duration::from_millis(300);
@@ -163,26 +169,35 @@ impl UndoVerdict {
     /// The verdict a judgment says. `None`: nothing to act on — the judgment
     /// may not be acted on, the deciding question was
     /// not answered, or its answer is under the question's confirm bar (the
-    /// pack's fail-open rule). A `reversible` answer gives `Some`, because
+    /// pack's fail-open rule) and not split between the two losses alone ([`LOSS_SURE`]). A `reversible` answer gives `Some`, because
     /// the row the gate keeps should say the pack was asked and said so.
     pub fn of(pack: &Pack, j: &Judgment) -> Option<Self> {
         if !j.actionable() {
             return None;
         }
         let a = j.answer(VERDICT)?;
-        let Answer::Choice { choice, .. } = &a.answer else {
+        let Answer::Choice {
+            choice,
+            probabilities,
+            ..
+        } = &a.answer
+        else {
             return None;
         };
         if a.band.top != Top::Choice(choice.clone()) {
             return None;
         }
-        // The pack's own fail-open rule: under the question's confirm bar
-        // the call proceeds under the ordinary order. `band` is Escalate
-        // exactly there, so this is that rule and not a second threshold.
-        if a.band.band == Band::Escalate {
-            return None;
-        }
         let says = match choice.as_str() {
+            // The pack's own fail-open rule: under the question's confirm bar
+            // the call proceeds under the ordinary order, unless what is unsure
+            // is only which loss it is ([`LOSS_SURE`]).
+            _ if a.band.band == Band::Escalate => {
+                let reversible = probabilities.iter().find(|(o, _)| o == REVERSIBLE)?.1;
+                if reversible > LOSS_SURE {
+                    return None;
+                }
+                Says::Reshapeable
+            }
             RESHAPEABLE => Says::Reshapeable,
             FINAL => Says::Final,
             // `no_match` is `reversible`, for the same reason.
@@ -429,8 +444,7 @@ impl JudgeService {
         let need = built
             .judge
             .inner()
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
+            .reserve_micros(std::slice::from_ref(&ask));
         let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside, floor))
     }

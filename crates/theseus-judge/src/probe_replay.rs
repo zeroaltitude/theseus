@@ -15,9 +15,8 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
-use crate::breaker::BreakerConfig;
 use crate::builders::{prepare, InboundInput, Input};
-use crate::client::{JevClient, Urgency};
+use crate::client::Urgency;
 use crate::judge::{Ask, DecisionPoint, JevJudge, Judge, Mode, Outcome};
 use crate::pack::{by_name, Pack};
 use crate::price;
@@ -55,14 +54,13 @@ pub(crate) fn dump_route_cases(pack: &Pack, path: &std::path::Path) -> Result<()
 
 /// The run: every line of `path`, asked of `pack`, numbers printed.
 pub(crate) async fn replay(
-    client: JevClient,
+    judge: JevJudge,
     pack: Arc<Pack>,
     path: &std::path::Path,
     cap_usd: Option<f64>,
 ) -> Result<()> {
     let cap = cap_usd.map(price::usd_to_micros);
     let file = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
     let (mut spent, mut asked, mut failed) = (0u64, 0u64, 0u64);
     for (n, line) in std::io::BufReader::new(file).lines().enumerate() {
         let line = line?;
@@ -102,9 +100,7 @@ pub(crate) async fn replay(
             Mode::Measured,
             json!({"probe": true}),
         );
-        let need = judge
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
+        let need = judge.reserve_micros(std::slice::from_ref(&ask));
         if cap.is_some_and(|c| spent.saturating_add(need) > c) {
             println!(
                 "{}",

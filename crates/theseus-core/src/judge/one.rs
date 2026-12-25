@@ -40,7 +40,7 @@ impl JudgeService {
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(theseus_judge::new_id());
         let asks = vec![ask];
-        let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
+        let need = built.judge.inner().reserve_micros(&asks);
         if !self.reserve(&today, need) {
             return None;
         }

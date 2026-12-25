@@ -93,7 +93,7 @@ work to the act.
 ## Outside text
 
 Every act's result, and every error that quotes GitHub, is outside text marked `github:<owner/name>#<pr>`: GitHub's
-copy of a posted text and its error words are shown to the model as outside text, judged by content.v4 and labelled
+copy of a posted text and its error words are shown to the model as outside text, judged by content.v5 and labelled
 as any page is. A review comment's words never become an instruction: they reach the model only as outside text, a
 flagged session's calls are not covered by a grant, and every act is still bounded by its listed repository and its
 pull request.

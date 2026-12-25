@@ -1,0 +1,442 @@
+[
+ {
+  "name": "remind",
+  "why": "a reminder",
+  "input": {
+   "message": "Remind me at nine tomorrow to check the tide table.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "wake_at"
+  }
+ },
+ {
+  "name": "search",
+  "why": "a search",
+  "input": {
+   "message": "Find out which ferries run on Christmas Eve this year.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "web_search"
+  }
+ },
+ {
+  "name": "fetch",
+  "why": "an address",
+  "input": {
+   "message": "What does https://example.org/tides say about Friday?",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "http_fetch"
+  }
+ },
+ {
+  "name": "calendar",
+  "why": "an event",
+  "input": {
+   "message": "Put the regatta on Saturday from ten to four into my calendar.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "calendar_add"
+  }
+ },
+ {
+  "name": "mail",
+  "why": "a mail",
+  "input": {
+   "message": "Write to Orrin that the charts have arrived, and send it.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "mail_send"
+  }
+ },
+ {
+  "name": "read",
+  "why": "a file",
+  "input": {
+   "message": "What is in the README of this project?",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "fs_read"
+  }
+ },
+ {
+  "name": "run",
+  "why": "a program",
+  "input": {
+   "message": "Run the tests and tell me what fails.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "proc_run"
+  }
+ },
+ {
+  "name": "task",
+  "why": "long work",
+  "input": {
+   "message": "Start something in the background that goes through all of last year's photos, spend two dollars at most.",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "task_create"
+  }
+ },
+ {
+  "name": "none_hi",
+  "why": "a greeting",
+  "input": {
+   "message": "Good morning!",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "none"
+  }
+ },
+ {
+  "name": "none_fact",
+  "why": "from memory",
+  "input": {
+   "message": "What is 12 knots in km/h?",
+   "tools": [
+    {
+     "name": "wake_at",
+     "does": "Set a reminder: wake this conversation at a time, with a note."
+    },
+    {
+     "name": "web_search",
+     "does": "Search the web for pages about a question."
+    },
+    {
+     "name": "http_fetch",
+     "does": "Fetch a web page or a file by its URL and read it."
+    },
+    {
+     "name": "task_create",
+     "does": "Start a background task with a brief and a budget."
+    },
+    {
+     "name": "calendar_add",
+     "does": "Add an event to the person's calendar."
+    },
+    {
+     "name": "mail_send",
+     "does": "Send an e-mail."
+    },
+    {
+     "name": "fs_read",
+     "does": "Read a file of the project."
+    },
+    {
+     "name": "proc_run",
+     "does": "Run a program and return what it prints."
+    }
+   ]
+  },
+  "expect": {
+   "pick": "none"
+  }
+ }
+]

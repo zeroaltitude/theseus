@@ -16,8 +16,7 @@
 //!   `judge.call` row keyed by its id and scoped `judge:<pack id>`, written in
 //!   the sink's batched frames (`sink`), with its state in a blob written
 //!   before the row.
-//! - **Priced, inside the judge's day budget** (`spend`): an unpriced model is
-//!   never called, and a judgment past ten times the day's limit is skipped
+//! - **Inside the judge's day budget** (`spend`): a judgment past ten times the day's limit is skipped
 //!   and counted, never queued.
 //! - **At the gate** (step 24, `gate`): the gate's pack, `security.v6` since
 //!   issue 105 (v3's questions and issue 72's labels, `labels`, with their own
@@ -82,12 +81,12 @@ pub mod tool_picks;
 pub mod undo;
 pub mod warm;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use theseus_judge::breaker::{BreakerConfig, Status};
-use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, JevPrice, KeySource, Mode, Recording};
+use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;
 use zeroize::Zeroizing;
 
@@ -278,7 +277,6 @@ pub struct JudgeService {
     budget: DayBudget,
     built: OnceLock<Arc<Built>>,
     flush: Duration,
-    prices: BTreeMap<String, JevPrice>,
     /// Judgments minted at their dispatch whose rows the sink has not yet
     /// written (or that never went out): a press finds them here first.
     pending: Mutex<HashSet<String>>,
@@ -342,7 +340,7 @@ pub struct JudgeService {
     /// takes `ROUTE_PACK`'s name, so every name the daemon compares keeps
     /// meaning what it means.
     #[cfg(test)]
-    stand_ins: Mutex<BTreeMap<String, Arc<theseus_judge::Pack>>>,
+    stand_ins: Mutex<std::collections::BTreeMap<String, Arc<theseus_judge::Pack>>>,
     /// The gate pack's notices' brake (`notice`): today's notices and
     /// noise labels, and a pause, of `risky`'s notices and of the labels'.
     brake: notice::Brake,
@@ -444,26 +442,6 @@ impl JudgeService {
         secrets: Arc<SecretBoard>,
         scrubber: Arc<Scrubber>,
     ) -> Arc<Self> {
-        Self::with_parts(
-            cfg,
-            store,
-            secrets,
-            scrubber,
-            FLUSH_EVERY,
-            crate::catalog::judge_prices(),
-        )
-    }
-
-    /// The same, with the sink's window and the prices (tests shorten the
-    /// one and empty the other).
-    pub fn with_parts(
-        cfg: JudgeConfig,
-        store: Store,
-        secrets: Arc<SecretBoard>,
-        scrubber: Arc<Scrubber>,
-        flush: Duration,
-        prices: BTreeMap<String, JevPrice>,
-    ) -> Arc<Self> {
         let budget = DayBudget::new(cfg.limit_usd_per_day);
         let ladder = ladder::Ladder::new(store.clone());
         Arc::new_cyclic(|me| Self {
@@ -475,8 +453,7 @@ impl JudgeService {
             scrubber,
             budget,
             built: OnceLock::new(),
-            flush,
-            prices,
+            flush: FLUSH_EVERY,
             pending: Mutex::new(HashSet::new()),
             staged_blobs: Mutex::default(),
             blob_puts: Mutex::default(),
@@ -703,12 +680,11 @@ impl JudgeService {
         )?;
         // Rerank's failures and timeouts move only its own breaker (32d):
         // five slow answers in a row stop no other pack.
-        let judge = JevJudge::new(client, self.prices.clone(), BreakerConfig::default())
-            .with_breaker(
-                rerank::BREAKER,
-                &[rerank::RERANK_PACK],
-                BreakerConfig::default(),
-            );
+        let judge = JevJudge::new(client, BreakerConfig::default()).with_breaker(
+            rerank::BREAKER,
+            &[rerank::RERANK_PACK],
+            BreakerConfig::default(),
+        );
         let channel = sink::Channel::new(self.queue.clone());
         let b = Arc::new(Built {
             judge: Recording::new(judge, channel),
@@ -1015,6 +991,10 @@ impl JudgeService {
             paused: t.paused,
             shed,
             key,
+            gone: (self.built.get())
+                .and_then(|b| b.jev().gone())
+                .unwrap_or_default()
+                .to_string(),
             notices,
         }
     }

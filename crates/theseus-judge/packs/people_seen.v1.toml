@@ -10,7 +10,6 @@
 # read the exchange and people.v1 judge what it finds. No live action.
 id = "people_seen"
 version = 1
-jev_model = "jev-1.13.0"
 point = "exchange_end"
 state = "people_seen"
 state_cap_tokens = 3000

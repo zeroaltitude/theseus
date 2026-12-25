@@ -1559,7 +1559,8 @@ pub(crate) mod tests {
                 .collect();
             let req = crate::client::Request {
                 state: prepared.state.json.clone(),
-                model: p.jev_model.clone(),
+                // The version is `price::JEV_MODEL`'s alone: a golden says what a pack asks, whichever it is asked of.
+                model: "jev".into(),
                 questions,
                 assets: Vec::new(),
             };
@@ -1606,11 +1607,7 @@ pub(crate) mod tests {
         ] {
             let (rp, ro) = prepared(route);
             assert_eq!(c.state.json, ro.state.json, "{route}");
-            assert_eq!(
-                (rp.jev_model.as_str(), rp.state_cap_tokens),
-                (cp.jev_model.as_str(), cp.state_cap_tokens),
-                "{route}"
-            );
+            assert_eq!(rp.state_cap_tokens, cp.state_cap_tokens, "{route}");
         }
     }
 

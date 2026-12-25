@@ -30,7 +30,7 @@ fn read(flags: &ContentFlags) -> Reading<'_> {
 
 fn asked(outcome: &str, answers: Vec<Answer>) -> Asked {
     Asked {
-        pack: "content.v4".into(),
+        pack: "content.v5".into(),
         at_ms: 5,
         outcome: outcome.into(),
         answers,
@@ -197,7 +197,7 @@ fn a_flag_reads_its_band_and_pack_and_a_removal_is_on_both() {
     assert_eq!(v.state, "labelled");
     assert_eq!(
         v.line(),
-        "confidential (act 0.90, deterministic), personal (confirm 0.91, content.v4)"
+        "confidential (act 0.90, deterministic), personal (confirm 0.91, content.v5)"
     );
     s.remove(Flag::Personal, "the owner", "cli", 9)
         .expect("held");

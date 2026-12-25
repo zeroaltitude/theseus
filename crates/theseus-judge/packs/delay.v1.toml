@@ -11,7 +11,6 @@
 # read a declared default at all.
 id = "delay"
 version = 1
-jev_model = "jev-1.13.0"
 point = "delay"
 state = "delay"
 state_cap_tokens = 2500

@@ -15,7 +15,6 @@
 # Measured once on `fixtures/eval/help.v1.json` (docs/design/project-plans.md).
 id = "help"
 version = 1
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "help"
 state_cap_tokens = 3000

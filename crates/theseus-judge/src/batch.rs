@@ -37,8 +37,6 @@ pub enum BatchError {
     Empty,
     #[error("the states of {a} and {b} differ; they go out as separate requests")]
     StatesDiffer { a: String, b: String },
-    #[error("{a} and {b} pin different models")]
-    ModelsDiffer { a: String, b: String },
     #[error("{0} appears twice in one request")]
     Duplicate(String),
 }
@@ -47,14 +45,10 @@ pub fn namespaced(pack: &str, question: &str) -> String {
     format!("{pack}/{question}")
 }
 
-/// One request for parts that share a state and a model.
-pub fn merge(parts: Vec<Part>) -> Result<Batch, BatchError> {
+/// One request to `model` for parts that share a state.
+pub fn merge(parts: Vec<Part>, model: &str) -> Result<Batch, BatchError> {
     let first = parts.first().ok_or(BatchError::Empty)?;
-    let (state, model, first_name) = (
-        first.state.clone(),
-        first.pack.jev_model.clone(),
-        first.pack.name(),
-    );
+    let (state, first_name) = (first.state.clone(), first.pack.name());
     let mut names = Vec::with_capacity(parts.len());
     for p in &parts {
         let name = p.pack.name();
@@ -66,12 +60,6 @@ pub fn merge(parts: Vec<Part>) -> Result<Batch, BatchError> {
         }
         if p.assets != first.assets {
             return Err(BatchError::StatesDiffer {
-                a: first_name,
-                b: name,
-            });
-        }
-        if p.pack.jev_model != model {
-            return Err(BatchError::ModelsDiffer {
                 a: first_name,
                 b: name,
             });
@@ -93,7 +81,7 @@ pub fn merge(parts: Vec<Part>) -> Result<Batch, BatchError> {
     Ok(Batch {
         request: Request {
             state: state.json.clone(),
-            model,
+            model: model.to_string(),
             questions,
             assets: first.assets.as_ref().clone(),
         },
@@ -103,13 +91,12 @@ pub fn merge(parts: Vec<Part>) -> Result<Batch, BatchError> {
 
 /// Groups parts into as few requests as the rules allow, keeping the
 /// parts' order within each, and the groups in order of first appearance.
-pub fn plan(parts: Vec<Part>) -> Vec<Batch> {
+pub fn plan(parts: Vec<Part>, model: &str) -> Vec<Batch> {
     let mut groups: Vec<Vec<Part>> = Vec::new();
     for p in parts {
         let home = groups.iter_mut().find(|g| {
             g[0].state.json == p.state.json
                 && g[0].assets == p.assets
-                && g[0].pack.jev_model == p.pack.jev_model
                 && g.iter().all(|q| q.pack.name() != p.pack.name())
         });
         match home {
@@ -119,7 +106,7 @@ pub fn plan(parts: Vec<Part>) -> Vec<Batch> {
     }
     groups
         .into_iter()
-        .map(|g| merge(g).expect("a planned group shares its state and model"))
+        .map(|g| merge(g, model).expect("a planned group shares its state"))
         .collect()
 }
 
@@ -178,6 +165,7 @@ mod tests {
     use super::*;
     use crate::client::{Answer, Usage};
     use crate::pack::{by_name, Dynamic};
+    use crate::price::JEV_MODEL;
     use crate::state::{NoScrub, StateBuilder};
 
     fn state(text: &str) -> Arc<BuiltState> {
@@ -217,15 +205,15 @@ mod tests {
         let mut b = part(1, 2, &s);
         a.assets = Arc::new(vec![asset("img-1")]);
         b.assets = a.assets.clone();
-        let batch = merge(vec![a.clone(), b.clone()]).unwrap();
+        let batch = merge(vec![a.clone(), b.clone()], JEV_MODEL).unwrap();
         assert_eq!(batch.request.assets, [asset("img-1")]);
         b.assets = Arc::new(vec![asset("img-2")]);
         assert!(matches!(
-            merge(vec![a.clone(), b.clone()]),
+            merge(vec![a.clone(), b.clone()], JEV_MODEL),
             Err(BatchError::StatesDiffer { .. })
         ));
-        assert_eq!(plan(vec![a, b]).len(), 2);
-        assert!(merge(vec![part(0, 1, &s)])
+        assert_eq!(plan(vec![a, b], JEV_MODEL).len(), 2);
+        assert!(merge(vec![part(0, 1, &s)], JEV_MODEL)
             .unwrap()
             .request
             .assets
@@ -235,7 +223,7 @@ mod tests {
     #[test]
     fn packs_sharing_a_state_merge_with_namespaced_ids() {
         let s = state("one");
-        let b = merge(vec![part(0, 1, &s), part(1, 2, &s)]).unwrap();
+        let b = merge(vec![part(0, 1, &s), part(1, 2, &s)], JEV_MODEL).unwrap();
         let ids: Vec<&str> = b
             .request
             .questions
@@ -245,41 +233,35 @@ mod tests {
         assert_eq!(ids.len(), 8);
         assert!(ids.contains(&"probe.v1/cause") && ids.contains(&"probe.v2/cause"));
         assert_eq!(b.request.state, s.json);
-        assert_eq!(b.request.model, "jev-1.13.0");
+        assert_eq!(b.request.model, JEV_MODEL);
     }
 
     #[test]
     fn states_that_differ_are_refused_and_planned_apart() {
         let (a, b) = (state("one"), state("two"));
         assert_eq!(
-            merge(vec![part(0, 1, &a), part(1, 2, &b)]).unwrap_err(),
+            merge(vec![part(0, 1, &a), part(1, 2, &b)], JEV_MODEL).unwrap_err(),
             BatchError::StatesDiffer {
                 a: "probe.v1".into(),
                 b: "probe.v2".into()
             }
         );
-        // A different model refuses as well.
-        let mut other = part(1, 2, &a);
-        let mut p = (*other.pack).clone();
-        p.jev_model = "jev-1.14.0".into();
-        other.pack = Arc::new(p);
-        assert!(matches!(
-            merge(vec![part(0, 1, &a), other]),
-            Err(BatchError::ModelsDiffer { .. })
-        ));
         assert_eq!(
-            merge(vec![part(0, 1, &a), part(1, 1, &a)]).unwrap_err(),
+            merge(vec![part(0, 1, &a), part(1, 1, &a)], JEV_MODEL).unwrap_err(),
             BatchError::Duplicate("probe.v1".into())
         );
-        assert_eq!(merge(vec![]).unwrap_err(), BatchError::Empty);
+        assert_eq!(merge(vec![], JEV_MODEL).unwrap_err(), BatchError::Empty);
         // The plan: v1 and v2 on `one` together, v3 on `two` alone, and a
         // second v1 on `one` in a request of its own.
-        let plan = plan(vec![
-            part(0, 1, &a),
-            part(1, 3, &b),
-            part(2, 2, &a),
-            part(3, 1, &a),
-        ]);
+        let plan = plan(
+            vec![
+                part(0, 1, &a),
+                part(1, 3, &b),
+                part(2, 2, &a),
+                part(3, 1, &a),
+            ],
+            JEV_MODEL,
+        );
         let tags: Vec<Vec<usize>> = plan
             .iter()
             .map(|b| b.parts.iter().map(|p| p.tag).collect())
@@ -290,7 +272,7 @@ mod tests {
     #[test]
     fn answers_split_back_to_each_pack_under_its_own_ids() {
         let s = state("one");
-        let b = merge(vec![part(0, 1, &s), part(1, 2, &s)]).unwrap();
+        let b = merge(vec![part(0, 1, &s), part(1, 2, &s)], JEV_MODEL).unwrap();
         let answers = b
             .request
             .questions
@@ -306,7 +288,7 @@ mod tests {
             })
             .collect();
         let r = Response {
-            model: "jev-1.13.0".into(),
+            model: JEV_MODEL.into(),
             usage: Usage::default(),
             answers,
         };

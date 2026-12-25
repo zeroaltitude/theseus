@@ -188,7 +188,6 @@
 # The labelled cases are route.v10's file, read for this version (`route_cases::read_as`).
 id = "route"
 version = 24
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "route"
 state_cap_tokens = 3000

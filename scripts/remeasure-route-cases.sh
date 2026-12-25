@@ -59,7 +59,7 @@ help="$("$bin/theseus" judge replay --help 2>&1)"
 # the cases are written for route.v24, the pack that acts, and read for the versions before it (route_cases::read_as)
 cases=crates/theseus-judge/packs/route.v10.cases.toml
 route_pack=crates/theseus-judge/packs/route.v24.toml
-effort_pack=crates/theseus-judge/packs/effort.v2.toml
+effort_pack=crates/theseus-judge/packs/effort.v3.toml
 [ -n "$out" ] || out="bench/smoke/runs/remeasure-$(date +%F-%H%M%S)"
 [ ! -e "$out" ] || { echo "remeasure: $out exists; results of two runs must not mix" >&2; exit 2; }
 mkdir -p "$out" || exit 2

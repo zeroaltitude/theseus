@@ -55,7 +55,7 @@ fn the_rollback_rules_no_production_code_can_feed_are_exactly_these() {
         declared, 12,
         "the embedded packs declare 12 rollback rules in all (15 left with the versions issue 44 retired, 3 with route.v10 in issue 46, \
          route.v12 declares two where route.v11 declared three, classify.v5 and classify.v6 none where classify.v4 declared one, \
-         loop.v3 one where loop.v1 declared four, and undo.v2 one where undo.v1 declared two (undo.v3, issue 97, the same one); security.v4 declares \
+         loop.v3 one where loop.v1 declared four, and undo.v2 one where undo.v1 declared two (undo.v4, issue 97, the same one); security.v4 declares \
          the two its pack's adoption gave security.v3, which declared none, both fed; and security.v5, the gate's \
          from issue 77, declares v4's two, both fed; security.v6, the gate's since issue 105, declares v5's two, both fed; directive.v3, capture's since issue 101, declares directive.v2's one beside it; route.v24 (issue 131's third part; route.v21 since its second, route.v20 since issue 131, route.v19 since issue 120, route.v17 since issue 119, route.v15 since issue 101's second part), route.v14's two)"
     );

@@ -87,35 +87,80 @@ const TODO_V1: &str = include_str!("../fixtures/eval/todo.v1.json");
 /// `help.v1`'s (issue 167): one thing out of an invented message each; `h_` is the holdout.
 const HELP_V1: &str = include_str!("../fixtures/eval/help.v1.json");
 
-/// The packs with a labelled set.
-pub const PACKS: [&str; 26] = [
-    "classify.v4",
-    "recall_cross.v1",
-    "families.v1",
-    "content.v1",
-    "content.v2",
-    "content.v3",
-    "content.v4",
-    "undo.v1",
-    "undo.v2",
-    "undo.v3",
-    "precedence.v1",
-    "directive.v1",
-    "directive.v2",
-    "directive.v3",
-    "task_words.v1",
-    "security.v4",
-    "security.v5",
-    "security.v6",
-    "defcon.v1",
-    "call_kind.v1",
-    "focus.v1",
-    "loop.v3",
-    "stuck.v1",
-    "todo.v1",
-    "help.v1",
-    "filing.v1",
+/// The sets of issue 179, each for a pack that had none, written before it was first measured on them. Everything in
+/// them is invented; `people.v2`'s are issue 117's, `same_fault.v1`'s issue 160's.
+const ALLOW_SAID_V1: &str = include_str!("../fixtures/eval/allow_said.v1.json");
+const CLASSIFY_V6: &str = include_str!("../fixtures/eval/classify.v6.json");
+const DELAY_V1: &str = include_str!("../fixtures/eval/delay.v1.json");
+const NAME_IT_V1: &str = include_str!("../fixtures/eval/name_it.v1.json");
+const ONTO_V2: &str = include_str!("../fixtures/eval/onto.v2.json");
+const PEOPLE_V2: &str = include_str!("../fixtures/eval/people.v2.json");
+const PEOPLE_SEEN_V1: &str = include_str!("../fixtures/eval/people_seen.v1.json");
+const RERANK_V1: &str = include_str!("../fixtures/eval/rerank.v1.json");
+const SAME_FAULT_V1: &str = include_str!("../fixtures/eval/same_fault.v1.json");
+const SAME_KIND_V1: &str = include_str!("../fixtures/eval/same_kind.v1.json");
+const SAME_THING_V1: &str = include_str!("../fixtures/eval/same_thing.v1.json");
+const TOOLS_V1: &str = include_str!("../fixtures/eval/tools.v1.json");
+const TWO_THINGS_V1: &str = include_str!("../fixtures/eval/two_things.v1.json");
+/// What the three packs mended for Jev 1.16 have beside the set of the version before (`h5_`, issue 179): cases written
+/// before the new words were tried.
+const CONTENT_V5: &str = include_str!("../fixtures/eval/content.v5.json");
+const EFFORT_V3: &str = include_str!("../fixtures/eval/effort.v3.json");
+const UNDO_V4: &str = include_str!("../fixtures/eval/undo.v4.json");
+
+/// Every labelled set, by its pack: the files whose cases it is, in order.
+pub const SETS: &[(&str, &[&str])] = &[
+    ("allow_said.v1", &[ALLOW_SAID_V1]),
+    ("call_kind.v1", &[CALL_KIND_V1]),
+    ("classify.v4", &[CLASSIFY_V4]),
+    ("classify.v6", &[CLASSIFY_V6]),
+    ("content.v1", &[CONTENT_V1]),
+    ("content.v2", &[CONTENT_V2]),
+    ("content.v3", &[CONTENT_V3]),
+    ("content.v4", &[CONTENT_V4]),
+    ("content.v5", &[CONTENT_V4, CONTENT_V5]),
+    ("defcon.v1", &[DEFCON_V1]),
+    ("delay.v1", &[DELAY_V1]),
+    ("directive.v1", &[DIRECTIVE_V1]),
+    // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
+    ("directive.v2", &[DIRECTIVE_V1]),
+    ("directive.v3", &[DIRECTIVE_V3]),
+    // Beside `route.v10.cases.toml`, whose labels grade it too.
+    ("effort.v3", &[EFFORT_V3]),
+    ("families.v1", &[FAMILIES_V1]),
+    ("filing.v1", &[FILING_V1]),
+    ("focus.v1", &[FOCUS_V1]),
+    ("help.v1", &[HELP_V1]),
+    ("loop.v3", &[LOOP_V3]),
+    ("name_it.v1", &[NAME_IT_V1]),
+    ("onto.v2", &[ONTO_V2]),
+    ("people.v2", &[PEOPLE_V2]),
+    ("people_seen.v1", &[PEOPLE_SEEN_V1]),
+    ("precedence.v1", &[PRECEDENCE_V1]),
+    ("recall_cross.v1", &[RECALL_CROSS_V1]),
+    ("rerank.v1", &[RERANK_V1]),
+    ("same_fault.v1", &[SAME_FAULT_V1]),
+    ("same_kind.v1", &[SAME_KIND_V1]),
+    ("same_thing.v1", &[SAME_THING_V1]),
+    ("security.v4", &[SECURITY_V4]),
+    ("security.v5", &[SECURITY_V5]),
+    ("security.v6", &[SECURITY_V6]),
+    ("stuck.v1", &[STUCK_V1]),
+    ("task_words.v1", &[TASK_WORDS_V1]),
+    ("todo.v1", &[TODO_V1]),
+    ("tools.v1", &[TOOLS_V1]),
+    ("two_things.v1", &[TWO_THINGS_V1]),
+    // v2 is measured on v1's set: one sentence of advice changed, and no verdict's meaning.
+    ("undo.v1", &[UNDO_V1]),
+    ("undo.v2", &[UNDO_V1]),
+    ("undo.v3", &[UNDO_V3]),
+    ("undo.v4", &[UNDO_V3, UNDO_V4]),
 ];
+
+/// The packs with a labelled set.
+pub fn names() -> Vec<&'static str> {
+    SETS.iter().map(|(n, _)| *n).collect()
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,36 +176,16 @@ pub struct LabelledCase {
 
 /// The set of `pack`.
 pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
-    let text = match pack {
-        "classify.v4" => CLASSIFY_V4,
-        "recall_cross.v1" => RECALL_CROSS_V1,
-        "families.v1" => FAMILIES_V1,
-        "content.v1" => CONTENT_V1,
-        "content.v2" => CONTENT_V2,
-        "content.v3" => CONTENT_V3,
-        "content.v4" => CONTENT_V4,
-        // v2 is measured on v1's set: one sentence of advice changed, and no verdict's meaning.
-        "undo.v1" | "undo.v2" => UNDO_V1,
-        "undo.v3" => UNDO_V3,
-        "precedence.v1" => PRECEDENCE_V1,
-        // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
-        "directive.v1" | "directive.v2" => DIRECTIVE_V1,
-        "directive.v3" => DIRECTIVE_V3,
-        "task_words.v1" => TASK_WORDS_V1,
-        "security.v4" => SECURITY_V4,
-        "security.v5" => SECURITY_V5,
-        "security.v6" => SECURITY_V6,
-        "defcon.v1" => DEFCON_V1,
-        "call_kind.v1" => CALL_KIND_V1,
-        "focus.v1" => FOCUS_V1,
-        "loop.v3" => LOOP_V3,
-        "stuck.v1" => STUCK_V1,
-        "todo.v1" => TODO_V1,
-        "help.v1" => HELP_V1,
-        "filing.v1" => FILING_V1,
-        other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
+    let Some((_, files)) = SETS.iter().find(|(n, _)| *n == pack) else {
+        bail!("no labelled set for {pack} (have: {})", names().join(", "));
     };
-    serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))
+    let mut out = Vec::new();
+    for text in *files {
+        let cases: Vec<LabelledCase> =
+            serde_json::from_str(text).with_context(|| format!("the labelled set of {pack}"))?;
+        out.extend(cases);
+    }
+    Ok(out)
 }
 
 /// A labelled set read from a file (`jev-probe --eval-file`), in the fixtures' shape: a set can be
@@ -206,11 +231,24 @@ mod tests {
         assert!(parse_set(r#"[{"name":"x","why":"y","input":{},"expect":{},"extra":1}]"#).is_err());
     }
 
+    /// Every pack a turn may be asked of has labelled cases, so the next version of Jev is measured on all of them
+    /// before it is taken (issue 179). The route family's stand in `packs/*.cases.toml`, `heard.v1`'s in
+    /// `eval_heard`; the rest of what is embedded is kept for its stored judgments alone, or is the test pack.
+    #[test]
+    fn every_pack_that_is_asked_has_labelled_cases() {
+        let elsewhere = ["route.v24", "work.v1", "split.v1", "heard.v1"];
+        let not_asked = ["probe.v1", "citation.v1", "security.v3"];
+        for (name, _) in crate::pack::EMBEDDED {
+            let has = names().contains(name) || elsewhere.contains(name);
+            assert_eq!(has, !not_asked.contains(name), "{name}");
+        }
+    }
+
     /// Every case parses as its pack's input, and asks each question it
     /// expects an answer to, with an option the question offers.
     #[test]
     fn each_case_asks_what_it_expects() {
-        for pack in PACKS {
+        for pack in names() {
             let p = by_name(pack)
                 .or_else(|| crate::pack::retired(pack))
                 .unwrap();
@@ -1067,9 +1105,9 @@ mod tests {
     /// if that fallback changes, this is where the pack notices.
     #[test]
     fn undo_v1_fails_open_under_the_bar_and_acts_as_a_hold() {
-        // undo.v1 (retired in issue 46), undo.v2 (retired in issue 97), their files kept, and undo.v3, which acts: the
-        // same, each.
-        for name in ["undo.v1", "undo.v2", "undo.v3"] {
+        // undo.v1 (retired in issue 46), undo.v2 (retired in issue 97), undo.v3 (retired in issue 179), their files kept, and
+        // undo.v4, which acts: the same, each.
+        for name in ["undo.v1", "undo.v2", "undo.v3", "undo.v4"] {
             undo_fails_open_and_holds(
                 &by_name(name)
                     .or_else(|| crate::pack::retired(name))

@@ -330,3 +330,8 @@ alias carries it to the new name, so rename it.
   card. Every option id, bar, `no_match` and rule the gate reads is v2's (a test holds each decision equal). undo.v2's
   file is kept under `packs/retired/` with its one rule in `RETIRED_ROLLBACK`; a `[judge.packs."undo.v2"]` table names a
   retired version and lowers nothing. The measurement: [`undo-v3.md`](undo-v3.md).
+- **`effort.v3`, `content.v5` and `undo.v4`** retire `effort.v2`, `content.v4` and `undo.v3` (issue 179): every judgment moved from
+  Jev 1.13 to 1.16, all packs were measured on both in the same quarter of an hour, and these three were worse on 1.16 as
+  they were worded. Each file's header says which sentence changed and gives the numbers. The version of Jev is no
+  longer in a pack's text (`price::JEV_MODEL`); a pack that lost that line alone keeps its name, and its earlier digest counts as
+  the same text (`pack::same_text`). [`judge-1.16.md`](judge-1.16.md) has the table.

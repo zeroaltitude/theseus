@@ -60,7 +60,7 @@ fn effort_states(jev: &FakeJev) -> Vec<Value> {
         .filter(|b| {
             b["questions"]
                 .as_object()
-                .is_some_and(|q| q.contains_key("effort.v2/effort"))
+                .is_some_and(|q| q.contains_key("effort.v3/effort"))
         })
         .map(|b| b["state"].clone())
         .collect()

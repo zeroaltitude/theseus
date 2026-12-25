@@ -1,0 +1,271 @@
+[
+ {
+  "name": "y_release",
+  "why": "two names",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "release checklist",
+    "path": "release checklist",
+    "description": "Steps to cut a release of the lantern ledger.",
+    "titles": [
+     "Cut the 0.4 release",
+     "Release checklist for the ledger"
+    ]
+   },
+   "second": {
+    "name": "release process",
+    "path": "release process",
+    "description": "",
+    "titles": [
+     "How we release the ledger",
+     "Release process notes"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "high"
+  }
+ },
+ {
+  "name": "y_tides",
+  "why": "two names",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "tide tables",
+    "path": "tide tables",
+    "description": "The harbour's tide tables.",
+    "titles": [
+     "March tide table",
+     "Fix the tide table's units"
+    ]
+   },
+   "second": {
+    "name": "tidal tables",
+    "path": "tidal tables",
+    "description": "",
+    "titles": [
+     "Tidal table for April",
+     "Read the tidal tables"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "high"
+  }
+ },
+ {
+  "name": "y_host",
+  "why": "one host",
+  "input": {
+   "kind": "resource",
+   "first": {
+    "name": "quay server",
+    "path": "quay server",
+    "description": "the server at the quay",
+    "titles": [
+     "Restart the quay server"
+    ]
+   },
+   "second": {
+    "name": "server on the quay",
+    "path": "server on the quay",
+    "description": "",
+    "titles": [
+     "Quay server disk is full"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "high"
+  }
+ },
+ {
+  "name": "y_garden",
+  "why": "two names",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "garden plan",
+    "path": "garden plan",
+    "description": "What to plant and when.",
+    "titles": [
+     "Beans in April",
+     "Plan the beds"
+    ]
+   },
+   "second": {
+    "name": "planting plan",
+    "path": "planting plan",
+    "description": "",
+    "titles": [
+     "Planting plan for spring",
+     "What goes in the beds"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "high"
+  }
+ },
+ {
+  "name": "n_word",
+  "why": "share a word",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "harbour charts",
+    "path": "harbour charts",
+    "description": "Charts of the harbour.",
+    "titles": [
+     "Redraw the harbour chart"
+    ]
+   },
+   "second": {
+    "name": "harbour budget",
+    "path": "harbour budget",
+    "description": "Money for the harbour.",
+    "titles": [
+     "Harbour budget for May"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "low"
+  }
+ },
+ {
+  "name": "n_part",
+  "why": "a part of the other",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "boats",
+    "path": "boats",
+    "description": "All about the boats.",
+    "titles": [
+     "Paint the dinghy",
+     "Which engine for the launch",
+     "Boat insurance"
+    ]
+   },
+   "second": {
+    "name": "dinghy paint",
+    "path": "dinghy paint",
+    "description": "Paint for the dinghy.",
+    "titles": [
+     "Which paint for the dinghy"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "low"
+  }
+ },
+ {
+  "name": "n_two",
+  "why": "two things",
+  "input": {
+   "kind": "project",
+   "first": {
+    "name": "Lantern Ledger",
+    "path": "Lantern Ledger",
+    "description": "The ledger's migration.",
+    "titles": [
+     "Migrate the ledger"
+    ]
+   },
+   "second": {
+    "name": "Beacon dashboard",
+    "path": "Beacon dashboard",
+    "description": "The dashboard.",
+    "titles": [
+     "Beacon alert thresholds"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "low"
+  }
+ },
+ {
+  "name": "n_years",
+  "why": "two events",
+  "input": {
+   "kind": "event",
+   "first": {
+    "name": "spring regatta",
+    "path": "spring regatta",
+    "description": "The regatta in May.",
+    "titles": [
+     "Regatta in May: the list of boats"
+    ]
+   },
+   "second": {
+    "name": "autumn regatta",
+    "path": "autumn regatta",
+    "description": "The regatta in October.",
+    "titles": [
+     "October regatta: who judges"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "low"
+  }
+ },
+ {
+  "name": "n_topic_tool",
+  "why": "a tool and a trip",
+  "input": {
+   "kind": "topic",
+   "first": {
+    "name": "map software",
+    "path": "map software",
+    "description": "The program that draws maps.",
+    "titles": [
+     "Maps crash on start"
+    ]
+   },
+   "second": {
+    "name": "walking maps",
+    "path": "walking maps",
+    "description": "Maps for walks.",
+    "titles": [
+     "A walk along the river"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "low"
+  }
+ },
+ {
+  "name": "y_case",
+  "why": "case and hyphen",
+  "input": {
+   "kind": "project",
+   "first": {
+    "name": "north gauge",
+    "path": "north gauge",
+    "description": "Replace the north gauge.",
+    "titles": [
+     "Order the new north gauge"
+    ]
+   },
+   "second": {
+    "name": "North-Gauge replacement",
+    "path": "North-Gauge replacement",
+    "description": "",
+    "titles": [
+     "Fit the new north gauge",
+     "North gauge: old one out"
+    ]
+   }
+  },
+  "expect": {
+   "same_thing": "high"
+  }
+ }
+]

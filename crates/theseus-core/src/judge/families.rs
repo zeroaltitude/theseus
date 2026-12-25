@@ -119,8 +119,7 @@ impl JudgeService {
         let need = built
             .judge
             .inner()
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
+            .reserve_micros(std::slice::from_ref(&ask));
         let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }

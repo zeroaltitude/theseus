@@ -1,9 +1,6 @@
-//! What a Jev call costs (design §2.6). A catalog-shaped row per pinned Jev
-//! model: kind `judge`, provider `typesafe`, input and output prices per
-//! million tokens, and no cache prices. The core's catalog gets the same row
-//! at the wire-in (23a); a model with no row is never called (`unpriced`).
-
-use std::collections::BTreeMap;
+//! The one version of Jev this build asks, and what a call costs (design §2.6): kind `judge`, provider `typesafe`,
+//! input and output prices per million tokens, and no cache prices. The two stand together, so no call goes out
+//! that has no price.
 
 use serde::{Deserialize, Serialize};
 
@@ -58,8 +55,10 @@ pub const CALL_OVERHEAD_TOKENS: u64 = 320;
 /// own estimate (bytes / 4) is kept for its cap, not for money.
 pub const RESERVE_BYTES_PER_TOKEN: u64 = 3;
 
-/// The model every pack in this crate pins.
-pub const JEV_MODEL: &str = "jev-1.13.0";
+/// The version of Jev every judgment is asked of, whatever its pack (issue 179). It stands here and nowhere else: a
+/// pack holds questions and bars, no version. Before it moves, every pack is measured on both versions
+/// (`packs/AGENTS`, "A new version of Jev"), and a pack that got worse has its question mended.
+pub const JEV_MODEL: &str = "jev-1.16.0";
 
 /// Dollars to micro-dollars, as the kernel converts them (rounded; zero for
 /// anything not a positive finite number).
@@ -93,9 +92,10 @@ pub struct JevPrice {
 }
 
 impl JevPrice {
-    /// `jev-1.13.0`, from `refs/jev.md`'s observed price (2026-09-21). To
-    /// re-verify against TypeSafe's console before anyone quotes it.
-    pub fn jev_1_13_0() -> Self {
+    /// [`JEV_MODEL`]'s, as its maker's pages gave it on 2026-12-25: $0.042 a million input tokens (half of it until
+    /// 2026-12-31, which is not counted on here), and the output free. The output is priced like the input all the
+    /// same, so a reservation and a row say a little more than the bill, never less.
+    pub fn jev() -> Self {
         Self {
             kind: "judge".into(),
             provider: "typesafe".into(),
@@ -103,9 +103,7 @@ impl JevPrice {
             state_limit_tokens: 32_000,
             input_per_mtok: 0.042,
             output_per_mtok: 0.042,
-            source:
-                "refs/jev.md, observed 2026-09-21 (about $0.042 per million tokens); to re-verify"
-                    .into(),
+            source: "typesafe.ai/pricing, read 2026-12-25".into(),
         }
     }
 
@@ -166,11 +164,6 @@ impl JevPrice {
     }
 }
 
-/// The built-in rows, by model.
-pub fn builtin() -> BTreeMap<String, JevPrice> {
-    BTreeMap::from([(JEV_MODEL.to_string(), JevPrice::jev_1_13_0())])
-}
-
 /// Σ tokens × price, rounded up to the next micro-dollar: a price in dollars
 /// per million tokens is micro-dollars per token, so scaled by a million it is
 /// an exact integer, and the sum is exact before the one rounding (the
@@ -189,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_2000_token_state_costs_about_84_micro_dollars_and_rounds_up() {
-        let p = JevPrice::jev_1_13_0();
+        let p = JevPrice::jev();
         let u = Usage {
             input_tokens: 2_000,
             output_tokens: 0,
@@ -207,7 +200,7 @@ mod tests {
 
     #[test]
     fn the_reservation_covers_the_whole_request_and_the_call_overhead() {
-        let p = JevPrice::jev_1_13_0();
+        let p = JevPrice::jev();
         // 320 + 900 / 3 = 620 input tokens, and 192 output tokens: 812
         // tokens at 0.042 is 34.104, rounded up.
         assert_eq!(p.reserve_micros(900, 192), 35);
@@ -254,12 +247,10 @@ mod tests {
     }
 
     #[test]
-    fn the_builtin_table_prices_the_pinned_model_and_is_marked_to_reverify() {
-        let t = builtin();
-        let row = &t[JEV_MODEL];
+    fn the_price_says_whose_it_is_and_where_it_was_read() {
+        let row = JevPrice::jev();
         assert_eq!(row.kind, "judge");
         assert_eq!(row.provider, "typesafe");
-        assert!(row.source.contains("re-verify"));
-        assert!(!t.contains_key("jev-latest"));
+        assert!(row.source.contains("typesafe.ai/pricing"));
     }
 }

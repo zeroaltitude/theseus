@@ -192,30 +192,18 @@ impl<'a> Caller<'a> {
             .unwrap_or_else(|| "the run reached [judge] replay_limit_usd".into())
     }
 
-    fn reserve(&self, a: &Ask) -> Option<Micros> {
+    fn reserve(&self, a: &Ask) -> Micros {
         self.built.jev().reserve_micros(std::slice::from_ref(a))
     }
 
-    /// What the asks would reserve; `Err` when a model is unpriced.
-    pub(super) fn estimate<'b>(
-        &self,
-        asks: impl Iterator<Item = &'b Ask>,
-    ) -> anyhow::Result<Micros> {
-        let mut sum = 0;
-        for a in asks {
-            sum += self.reserve(a).with_context(|| {
-                format!(
-                    "{} has no price in the catalog: nothing is sent",
-                    a.pack.jev_model
-                )
-            })?;
-        }
-        Ok(sum)
+    /// What the asks would reserve.
+    pub(super) fn estimate<'b>(&self, asks: impl Iterator<Item = &'b Ask>) -> Micros {
+        asks.map(|a| self.reserve(a)).sum()
     }
 
     /// One call; none when it would pass the run's limit.
     pub(super) fn ask(&mut self, ask: Ask) -> Option<Judgment> {
-        let need = self.reserve(&ask).unwrap_or(0);
+        let need = self.reserve(&ask);
         if self.spent + need > self.limit {
             return None;
         }
@@ -704,7 +692,7 @@ impl Core {
                 Ready::Rebanded(_) => None,
             })
             .chain(eval_asks.iter().flat_map(|(_, a, b)| [a, b]));
-        let estimate = caller.estimate(asks)?;
+        let estimate = caller.estimate(asks);
         if estimate > caller.limit {
             bail!(
                 "the replay of {} over {} judgments would reserve {}, past [judge] \
@@ -757,7 +745,10 @@ impl Core {
         let cand = plan.candidate.clone();
         let mut ready = Vec::new();
         for (i, s) in plan.seen.iter().enumerate() {
-            if change == Change::ThresholdsOnly {
+            // Answers of an earlier version of Jev say nothing of what this one would: asked again.
+            if change == Change::ThresholdsOnly
+                && s.judgment.model == theseus_judge::price::JEV_MODEL
+            {
                 let mut j = s.judgment.clone();
                 j.answers = reband(&j.answers, &cand);
                 j.pack = cand.name();
@@ -1125,8 +1116,8 @@ mod tests {
     fn seen(a: &AnswerRecord) -> Seen {
         let judgment = serde_json::from_value(json!({
             "id": "jdg_a", "pack": "security.v1", "version": 1, "pack_sha256": "00",
-            "point": "inbound", "mode": "live", "model": "jev-1.13.0",
-            "answered_by": "jev-1.13.0", "model_drift": false,
+            "point": "inbound", "mode": "live", "model": theseus_judge::price::JEV_MODEL,
+            "answered_by": theseus_judge::price::JEV_MODEL, "model_drift": false,
             "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 3000,
                 "builder": "inbound", "builder_version": 1, "truncated": [], "dropped": []},
             "questions": 1, "answers": [a], "call": null,

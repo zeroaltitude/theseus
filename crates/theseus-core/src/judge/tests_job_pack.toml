@@ -4,7 +4,6 @@
 # It is route.v24's `model` question with short blocks, and nothing else.
 id = "route"
 version = 24
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "inbound"
 state_cap_tokens = 3000

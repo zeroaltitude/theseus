@@ -5,7 +5,7 @@
  */
 export type ItemFlag = { flag: string, band: string, confidence: number, source: string, 
 /**
- * `content.v4`, or `deterministic` for a label no model raised.
+ * `content.v5`, or `deterministic` for a label no model raised.
  */
 pack: string, at_ms: number, 
 /**

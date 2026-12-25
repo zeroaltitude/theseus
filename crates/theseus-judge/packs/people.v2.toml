@@ -22,7 +22,6 @@
 # pay, money owed or paid, health, leave, HR; theseus-0p1r) is dropped by code.
 id = "people"
 version = 2
-jev_model = "jev-1.13.0"
 point = "exchange_end"
 state = "people"
 state_cap_tokens = 3000

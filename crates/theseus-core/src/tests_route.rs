@@ -597,7 +597,7 @@ async fn a_message_warms_jevs_connections_once_while_they_stay_warm() {
     assert_eq!(
         jev.connections(),
         5,
-        "and five calls: route.v10's, effort.v2's, work.v1's, split.v1's and the batch"
+        "and five calls: route.v10's, effort.v3's, work.v1's, split.v1's and the batch"
     );
     turn(&r.core, Some(&one.session_id), "And where is it?", None).await;
     assert_eq!(

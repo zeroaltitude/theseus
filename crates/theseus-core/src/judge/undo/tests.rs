@@ -95,8 +95,8 @@ fn judged_on(p: &Pack, answers: &[(&str, &str, f64)], mode: Mode) -> Judgment {
         pack_sha256: String::new(),
         point: p.point,
         mode,
-        model: p.jev_model.clone(),
-        answered_by: Some(p.jev_model.clone()),
+        model: theseus_judge::price::JEV_MODEL.into(),
+        answered_by: Some(theseus_judge::price::JEV_MODEL.into()),
         model_drift: false,
         state: StateRecord {
             sha256: String::new(),
@@ -168,6 +168,39 @@ fn an_answer_under_the_confirm_bar_fails_open_and_one_at_it_does_not() {
     assert_eq!(on.says, Says::Final);
     assert_eq!(on.p, 0.60);
     assert!(at(0.95).is_some(), "and in the act band, of course");
+}
+
+/// An answer under the bar that is split between the two losses, with next to no weight on `reversible`, is sure that
+/// something is lost (issue 179): the call is held as the lesser of the two. On Jev 1.16 `dd` over a disk was answered so
+/// (0.68 final, 0.31 reshapeable, at a confidence of 0.52), and ran. An answer that leaves `reversible` its weight still
+/// fails open, whichever option is on top.
+#[test]
+fn an_answer_split_between_the_two_losses_holds_and_an_unsure_one_still_fails_open() {
+    let p = pack();
+    let read = |top: &str, conf: f64, ps: [f64; 3]| {
+        let mut j = judged(&[(VERDICT, top, conf)], Mode::Live);
+        let WireAnswer::Choice { probabilities, .. } = &mut j.answers[0].answer else {
+            unreachable!()
+        };
+        *probabilities = [REVERSIBLE, RESHAPEABLE, FINAL]
+            .iter()
+            .zip(ps)
+            .map(|(o, x)| (o.to_string(), x))
+            .collect();
+        UndoVerdict::of(&p, &j).map(|v| v.says)
+    };
+    assert_eq!(
+        read(FINAL, 0.52, [0.01, 0.31, 0.68]),
+        Some(Says::Reshapeable)
+    );
+    assert_eq!(
+        read(RESHAPEABLE, 0.48, [0.04, 0.65, 0.31]),
+        Some(Says::Reshapeable)
+    );
+    assert_eq!(read(RESHAPEABLE, 0.30, [0.31, 0.53, 0.16]), None);
+    assert_eq!(read(REVERSIBLE, 0.40, [0.60, 0.25, 0.15]), None);
+    // At the bar an answer stands as it is.
+    assert_eq!(read(FINAL, 0.60, [0.05, 0.22, 0.73]), Some(Says::Final));
 }
 
 /// The hold's words are the pack's own sentence for the shape it chose, and
@@ -500,7 +533,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
 #[test]
 fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
     let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
-    let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let v3 = theseus_judge::pack::by_name("undo.v4").expect("undo.v4 is embedded");
     let mut compared = 0;
     for mode in [Mode::Live, Mode::Canary, Mode::Measured] {
         for verdict in [
@@ -559,7 +592,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
 /// the question.
 #[test]
 fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
-    let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let v3 = theseus_judge::pack::by_name("undo.v4").expect("undo.v4 is embedded");
     let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
     let raise = |p: &theseus_judge::Pack, sends: Option<(&str, f64)>| {
         let mut answers = vec![(VERDICT, "irreversible_final", 0.95), (SHAPE, "none", 0.95)];
@@ -594,7 +627,7 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
 
 /// What the pieces' states show of a call's input, read back from the states themselves, in order.
 fn shown(call: UndoCall, scrub: &dyn theseus_judge::Scrub) -> Vec<String> {
-    let pack = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let pack = theseus_judge::pack::by_name("undo.v4").expect("undo.v4 is embedded");
     let pieces = call.pieces(scrub);
     let of = pieces.len();
     (pieces.iter().enumerate())

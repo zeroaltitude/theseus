@@ -10,7 +10,7 @@
 //! It is here rather than in `pack.rs`'s own tests because `pack.rs` is at the
 //! shape budget's 2,500 lines.
 
-use crate::pack::{by_name, QuestionDef};
+use crate::pack::QuestionDef;
 
 /// One question of a pack, by name.
 fn q<'a>(p: &'a crate::pack::Pack, n: &str) -> &'a QuestionDef {
@@ -28,7 +28,7 @@ fn q<'a>(p: &'a crate::pack::Pack, n: &str) -> &'a QuestionDef {
 fn content_v4_restates_personal_and_keeps_the_rest_of_v3() {
     let (v3, v4) = (
         crate::pack::retired("content.v3").unwrap(),
-        by_name("content.v4").unwrap(),
+        crate::pack::retired("content.v4").unwrap(),
     );
     assert_eq!(v4.version, 4);
     assert_eq!(v4.id, v3.id);
@@ -51,7 +51,6 @@ fn content_v4_restates_personal_and_keeps_the_rest_of_v3() {
         )
     );
     assert_eq!(v4.rollback, v3.rollback);
-    assert_eq!(v4.jev_model, v3.jev_model);
     for n in ["injection", "secret", "confidential"] {
         assert_eq!(q(&v4, n), q(&v3, n), "{n} is v3's, byte for byte");
     }

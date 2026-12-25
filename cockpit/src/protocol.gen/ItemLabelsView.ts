@@ -18,7 +18,7 @@ export type ItemLabelsView = { node: string, state: string,
  */
 kind?: string, source?: string, 
 /**
- * The pack asked (`content.v4`), when it was answered, and why it was not when it was not.
+ * The pack asked (`content.v5`), when it was answered, and why it was not when it was not.
  */
 pack?: string, at_ms?: number, why?: string, 
 /**

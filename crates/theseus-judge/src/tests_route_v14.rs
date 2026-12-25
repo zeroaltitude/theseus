@@ -31,8 +31,8 @@ fn route_v14_is_route_v13_with_three_blocks_and_the_instructions_rewritten() {
     assert_eq!((old.version, new.version), (13, 14));
     assert!(by_name("route.v13").is_none(), "route.v13 is retired");
     assert_eq!(
-        (&old.jev_model, old.state_cap_tokens, old.sample),
-        (&new.jev_model, new.state_cap_tokens, new.sample)
+        (old.state_cap_tokens, old.sample),
+        (new.state_cap_tokens, new.sample)
     );
     assert_eq!(
         (&old.builder, &old.baseline, &old.description),

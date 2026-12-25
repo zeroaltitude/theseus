@@ -30,7 +30,7 @@ fn each_pack_grades_the_questions_it_decides() {
     assert_eq!(q("route.v12"), ["model"]);
     assert_eq!(q("route.v24"), ["model"]);
     assert_eq!(q("effort.v1"), ["effort"]);
-    assert_eq!(q("effort.v2"), ["effort"]);
+    assert_eq!(q("effort.v3"), ["effort"]);
     assert_eq!(q("work.v1"), ["work"]);
     assert_eq!(q("split.v1"), ["split"]);
     assert!(
@@ -41,7 +41,7 @@ fn each_pack_grades_the_questions_it_decides() {
 
 #[test]
 fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
-    let effort = parse(V10, "effort.v2");
+    let effort = parse(V10, "effort.v3");
     let model = parse(V10, "route.v24");
     // 71 cases, and the eight focus cases of VERSION 8 (issue 101, part 2).
     assert_eq!(effort.cases.len(), 79);

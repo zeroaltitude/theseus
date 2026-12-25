@@ -149,7 +149,6 @@ mod tests {
     use crate::client::{ClientConfig, JevClient, StaticKey, Urgency};
     use crate::fake::{FakeJev, Scripted};
     use crate::judge::{Ask, DecisionPoint, JevJudge, Judge, Mode, Outcome};
-    use crate::price;
     use crate::state::NoScrub;
 
     fn cases() -> Vec<Case> {
@@ -264,7 +263,7 @@ mod tests {
             )),
         )
         .unwrap();
-        let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
+        let judge = JevJudge::new(client, BreakerConfig::default());
         let pack = pack_of("security.v3").unwrap();
         for agree in [true, false] {
             for case in cases() {

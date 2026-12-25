@@ -66,7 +66,7 @@ fn v4_judgment() -> Judgment {
     ];
     serde_json::from_value(json!({
         "id": "jdg_classify_before", "pack": "classify.v5", "version": 5, "pack_sha256": "00",
-        "point": "inbound", "mode": "live", "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
+        "point": "inbound", "mode": "live", "model": theseus_judge::price::JEV_MODEL, "answered_by": theseus_judge::price::JEV_MODEL,
         "model_drift": false,
         "state": {"sha256": "00", "bytes": 2, "tokens": 1, "cap_tokens": 3000, "builder": "inbound",
             "builder_version": 1, "truncated": [], "dropped": []},

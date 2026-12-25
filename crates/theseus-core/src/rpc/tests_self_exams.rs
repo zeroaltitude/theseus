@@ -100,8 +100,8 @@ fn wrong_label(c: &Core, now: u64, age_days: u64) {
     };
     let j: Judgment = serde_json::from_value(json!({
         "id": "jdg_tern", "pack": "loop.v3", "version": 1, "pack_sha256": "00",
-        "point": "loop_end", "mode": "shadow", "model": "jev-1.13.0",
-        "answered_by": "jev-1.13.0", "model_drift": false,
+        "point": "loop_end", "mode": "shadow", "model": theseus_judge::price::JEV_MODEL,
+        "answered_by": theseus_judge::price::JEV_MODEL, "model_drift": false,
         "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 4000,
             "builder": "loop", "builder_version": 1, "truncated": [], "dropped": []},
         "questions": 1, "answers": [record], "call": null,

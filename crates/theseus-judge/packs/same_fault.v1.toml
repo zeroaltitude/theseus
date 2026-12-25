@@ -7,7 +7,6 @@
 # the question says that a note's word about itself decides nothing.
 id = "same_fault"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "rerank"
 state_cap_tokens = 8000

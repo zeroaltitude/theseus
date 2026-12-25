@@ -12,7 +12,6 @@ use crate::client::{ClientConfig, JevClient, StaticKey};
 use crate::fake::{FakeJev, Scripted};
 use crate::judge::{JevJudge, MemorySink, Recording};
 use crate::pack::by_name;
-use crate::price;
 use crate::replay::{
     hide_labels, onto_markdown, onto_report, replay_onto, score_onto, Chosen, Floor, LabelledCase,
     Pick, Scored,
@@ -126,7 +125,7 @@ fn judge_for(fake: &FakeJev) -> Recording<JevJudge, Arc<MemorySink>> {
     )
     .unwrap();
     Recording::new(
-        JevJudge::new(client, price::builtin(), BreakerConfig::default()),
+        JevJudge::new(client, BreakerConfig::default()),
         Arc::new(MemorySink::default()),
     )
 }

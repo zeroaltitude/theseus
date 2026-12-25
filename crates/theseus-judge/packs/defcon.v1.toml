@@ -41,7 +41,6 @@
 # whatever this pack answers.
 id = "defcon"
 version = 1
-jev_model = "jev-1.13.0"
 point = "defcon"
 state = "defcon"
 state_cap_tokens = 2000

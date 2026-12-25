@@ -80,7 +80,7 @@ async fn the_split_is_asked_with_the_route_pack_and_decides() {
         .iter()
         .all(|s| s.body["questions"].get("classify.v6/kind").is_none()));
     // The effort and the task type are asked too, each with its own state.
-    for q in ["effort.v2/effort", "work.v1/work"] {
+    for q in ["effort.v3/effort", "work.v1/work"] {
         assert!(
             seen.iter().any(|s| s.body["questions"].get(q).is_some()),
             "{q} was asked"

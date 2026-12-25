@@ -394,12 +394,7 @@ async fn a_replay_cut_short_leaves_out_every_later_case() {
     let built = c.runner.judge.jev().unwrap();
     let need = asks
         .iter()
-        .map(|a| {
-            built
-                .jev()
-                .reserve_micros(std::slice::from_ref(&a.ask))
-                .unwrap()
-        })
+        .map(|a| built.jev().reserve_micros(std::slice::from_ref(&a.ask)))
         .max()
         .unwrap();
     let d = c.kernel.day_ceiling();

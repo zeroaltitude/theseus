@@ -96,7 +96,7 @@ fn edited(f: impl FnOnce(&mut Value)) -> String {
 #[test]
 fn the_real_response_parses_against_its_request() {
     let r = parse_response(DISCOVERED.as_bytes(), &discovery_request()).unwrap();
-    assert_eq!(r.model, "jev-1.13.0");
+    assert_eq!(r.model, "jev-1.13.0", "the version that answered that day");
     assert_eq!(
         r.usage,
         Usage {
@@ -153,7 +153,9 @@ fn the_real_response_parses_against_its_request() {
 
 #[test]
 fn the_request_body_has_the_verified_shape_and_keeps_option_order() {
-    let req = discovery_request();
+    // As it was sent on the day the shape was verified, to the version of that day.
+    let mut req = discovery_request();
+    req.model = "jev-1.13.0".into();
     let body = req.body();
     golden("fixtures/wire/probe.request.json", &body);
     let v: Value = serde_json::from_str(&body).unwrap();
@@ -320,10 +322,32 @@ fn errors_say_their_class_and_whether_usage_is_unknown() {
         (500, "server"),
         (503, "server"),
     ] {
-        let e = JevError::from_status(status, "{}", None, 10);
+        let e = JevError::from_status(status, "{}", None, 10, price::JEV_MODEL);
         assert_eq!(e.class(), class, "{status}");
     }
-    let rl = JevError::from_status(429, r#"{"error":{"message":"slow down"}}"#, Some(7), 10);
+    // Jev's own answer to a version it does not know, as it stood on 2026-12-25; and an unknown word of ours that is
+    // not the version.
+    let unknown = |m: &str| {
+        let body = format!(
+            r#"{{"detail":{{"error_type":"api_usage_error","message":"Unknown model: {m}"}}}}"#
+        );
+        JevError::from_status(400, &body, None, 10, price::JEV_MODEL)
+    };
+    assert_eq!(
+        unknown(price::JEV_MODEL),
+        JevError::ModelGone {
+            status: 400,
+            message: format!("Unknown model: {}", price::JEV_MODEL),
+        }
+    );
+    assert_eq!(unknown("something else").class(), "invalid_request");
+    let rl = JevError::from_status(
+        429,
+        r#"{"error":{"message":"slow down"}}"#,
+        Some(7),
+        10,
+        price::JEV_MODEL,
+    );
     assert_eq!(
         rl,
         JevError::RateLimited {
@@ -392,7 +416,7 @@ async fn up_answers_as_scripted_with_the_key_as_a_bearer() {
     let seen = fake.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].bearer_len, Some(KEY.len()));
-    assert_eq!(seen[0].body["model"], "jev-1.13.0");
+    assert_eq!(seen[0].body["model"], price::JEV_MODEL);
     assert_eq!(
         c.rate_limit.get("x-ratelimit-limit").map(String::as_str),
         Some("600")
@@ -665,11 +689,7 @@ async fn no_key_and_an_oversized_state_send_nothing() {
 // --------------------------------------------------------- the judge, faked
 
 fn judge_for(fake: &FakeJev) -> Recording<JevJudge, Arc<MemorySink>> {
-    let judge = JevJudge::new(
-        client_for(fake, 2000, 8),
-        price::builtin(),
-        BreakerConfig::default(),
-    );
+    let judge = JevJudge::new(client_for(fake, 2000, 8), BreakerConfig::default());
     Recording::new(judge, Arc::new(MemorySink::default()))
 }
 
@@ -696,10 +716,9 @@ async fn a_judgment_takes_the_id_its_dispatch_minted() {
     assert!(js[1].id.starts_with("jdg_") && js[1].id != js[0].id);
 }
 
-fn versioned(v: u32, model: &str) -> Arc<Pack> {
+fn versioned(v: u32) -> Arc<Pack> {
     let mut p = (*probe_pack()).clone();
     p.version = v;
-    p.jev_model = model.into();
     Arc::new(p)
 }
 
@@ -712,7 +731,7 @@ async fn a_judgment_carries_the_id_minted_at_its_dispatch() {
     let minted = crate::new_id();
     let mut named = ask_with(probe_pack(), probe_input());
     named.id = Some(minted.clone());
-    let unnamed = ask_with(versioned(2, "jev-1.13.0"), probe_input());
+    let unnamed = ask_with(versioned(2), probe_input());
     assert_eq!(unnamed.id, None, "Ask::new names none");
     let js = judge
         .judge(DecisionPoint {
@@ -741,8 +760,8 @@ async fn shared_states_ride_one_call_and_split_its_cost_by_question_count() {
     let point = DecisionPoint {
         asks: vec![
             ask_with(probe_pack(), probe_input()),
-            ask_with(versioned(2, "jev-1.13.0"), probe_input()),
-            ask_with(versioned(3, "jev-1.13.0"), other),
+            ask_with(versioned(2), probe_input()),
+            ask_with(versioned(3), other),
         ],
         urgency: Urgency::Background,
     };
@@ -786,7 +805,7 @@ async fn shared_states_ride_one_call_and_split_its_cost_by_question_count() {
     let (u0, u1) = (js[0].usage.unwrap(), js[1].usage.unwrap());
     let call_tokens = u0.input_tokens + u1.input_tokens;
     assert!(u0.input_tokens.abs_diff(u1.input_tokens) <= 1);
-    let price = price::JevPrice::jev_1_13_0();
+    let price = price::JevPrice::jev();
     let call_cost = price.cost_micros(&Usage {
         input_tokens: call_tokens,
         output_tokens: u0.output_tokens + u1.output_tokens,
@@ -817,26 +836,54 @@ async fn an_answer_from_another_model_is_drift_and_never_actionable() {
     assert_eq!(js[0].answers.len(), 4, "recorded, not acted on");
 }
 
+/// Its maker took the version away (issue 179): the judge says which one it is, stops asking after a few tries as in an
+/// outage, says so no more once Jev answers again, and no other refusal reads as this one.
 #[tokio::test]
-async fn an_unpriced_model_is_never_called() {
+async fn a_version_its_maker_took_away_is_said_and_costs_nothing() {
     let fake = FakeJev::start().unwrap();
     let judge = judge_for(&fake);
-    let asks = vec![ask_with(versioned(2, "jev-9.9.9"), probe_input())];
-    assert_eq!(judge.inner().reserve_micros(&asks), None);
-    let js = judge
-        .judge(DecisionPoint {
-            asks,
-            urgency: Urgency::Background,
-        })
-        .await;
+    let one = || DecisionPoint {
+        asks: vec![ask_with(probe_pack(), probe_input())],
+        urgency: Urgency::Background,
+    };
+    fake.set_mode(FakeMode::Says(400, "the state is no object".into()));
+    judge.judge(one()).await;
+    assert_eq!(judge.inner().gone(), None, "a refusal of the request");
+    fake.set_mode(FakeMode::Says(
+        400,
+        format!("Unknown model: {}", price::JEV_MODEL),
+    ));
+    let j = judge.judge(one()).await.remove(0);
+    assert!(
+        matches!(&j.outcome, Outcome::Failed { class, transient: false, usage_unknown: false, .. } if class == "model_gone"),
+        "{:?}",
+        j.outcome
+    );
+    assert!(!j.actionable());
+    assert_eq!(j.cost_micros, None);
+    assert_eq!(judge.inner().gone(), Some(price::JEV_MODEL));
+    // It is there again.
+    fake.set_mode(FakeMode::Up);
+    judge.judge(one()).await;
+    assert_eq!(judge.inner().gone(), None);
+    // Gone for good: the breaker opens, and nobody waits for it.
+    fake.set_mode(FakeMode::Says(
+        400,
+        format!("Unknown model: {}", price::JEV_MODEL),
+    ));
+    for _ in 0..5 {
+        judge.judge(one()).await;
+    }
+    let before = fake.connections();
+    let j = judge.judge(one()).await.remove(0);
     assert_eq!(
-        js[0].outcome,
+        j.outcome,
         Outcome::Skipped {
-            reason: Skip::Unpriced
+            reason: Skip::CircuitOpen
         }
     );
-    assert_eq!(fake.connections(), 0);
-    assert_eq!(judge.sink().judgments().len(), 1, "a skip is recorded too");
+    assert_eq!(fake.connections(), before);
+    assert_eq!(judge.inner().gone(), Some(price::JEV_MODEL), "still said");
 }
 
 /// The core mints a judgment's id at its dispatch (one convention for every
@@ -848,13 +895,14 @@ async fn a_minted_id_is_the_judgments_and_none_mints_one() {
     let judge = judge_for(&fake);
     let mut minted = ask_with(probe_pack(), probe_input());
     minted.id = Some("jdg_minted0001".into());
-    let mut unpriced = ask_with(versioned(2, "jev-9.9.9"), probe_input());
-    unpriced.id = Some("jdg_minted0002".into());
+    let mut skipped = ask_with(versioned(2), probe_input());
+    skipped.id = Some("jdg_minted0002".into());
+    skipped.asked.clear();
     let fresh = ask_with(probe_pack(), probe_input());
     assert_eq!(fresh.id, None);
     let js = judge
         .judge(DecisionPoint {
-            asks: vec![minted, unpriced, fresh],
+            asks: vec![minted, skipped, fresh],
             urgency: Urgency::Background,
         })
         .await;
@@ -920,7 +968,6 @@ fn a_breaker_of_its_own_covers_every_version_of_its_pack() {
             Arc::new(StaticKey::new(KEY.into())),
         )
         .unwrap(),
-        price::builtin(),
         BreakerConfig::default(),
     )
     .with_breaker("rerank", &["rerank.v1"], BreakerConfig::default())
@@ -956,12 +1003,11 @@ async fn an_outage_of_a_learned_version_opens_its_own_breaker_alone() {
     learned.version = 101;
     assert_eq!(learned.name(), "probe.v101");
     let learned = Arc::new(learned);
-    let judge = JevJudge::new(
-        client_for(&fake, 2000, 8),
-        price::builtin(),
+    let judge = JevJudge::new(client_for(&fake, 2000, 8), BreakerConfig::default()).with_breaker(
+        "probe",
+        &["probe.v1"],
         BreakerConfig::default(),
-    )
-    .with_breaker("probe", &["probe.v1"], BreakerConfig::default());
+    );
     let mut transitions = Vec::new();
     for _ in 0..5 {
         let j = judge
@@ -1045,8 +1091,8 @@ fn every_live_call_fits_inside_its_reservation() {
         Arc::new(StaticKey::new(KEY.into())),
     )
     .unwrap();
-    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
-    let p = price::JevPrice::jev_1_13_0();
+    let judge = JevJudge::new(client, BreakerConfig::default());
+    let p = price::JevPrice::jev();
     let calls: [(&[&str], &str, u64, u64); 8] = [
         // The live calls were loop.v1's: it is read from its retired file (issue 46).
         (&["loop.v1"], "loop", 1_435, 194),
@@ -1073,7 +1119,7 @@ fn every_live_call_fits_inside_its_reservation() {
                 Ask::new(pack, &prepared, Mode::Measured, json!({}))
             })
             .collect();
-        let reserved = judge.reserve_micros(&asks).unwrap();
+        let reserved = judge.reserve_micros(&asks);
         let billed = p.cost_micros(&Usage {
             input_tokens,
             output_tokens,
@@ -1093,7 +1139,7 @@ fn every_live_call_fits_inside_its_reservation() {
 #[test]
 fn a_choice_reserves_input_for_its_options() {
     use crate::builders::{CategorizeInput, TopicInput};
-    let p = price::JevPrice::jev_1_13_0();
+    let p = price::JevPrice::jev();
     let pack = crate::pack::retired("categorize.v1").unwrap();
     let fixture = format!(
         "{}/fixtures/inputs/categorize.json",
@@ -1116,7 +1162,7 @@ fn a_choice_reserves_input_for_its_options() {
             .collect();
         let prepared = prepare(&pack, &Input::Categorize(i), &NoScrub).unwrap();
         let ask = Ask::new(pack.clone(), &prepared, Mode::Measured, json!({}));
-        let batches = crate::batch::plan(vec![crate::judge::part(0, &ask)]);
+        let batches = crate::batch::plan(vec![crate::judge::part(0, &ask)], price::JEV_MODEL);
         let req = &batches[0].request;
         let output = req
             .questions

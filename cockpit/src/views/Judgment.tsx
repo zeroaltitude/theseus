@@ -131,6 +131,7 @@ export default function Judgment() {
           )}
           {h?.enabled && !world && (
             <div className="num border-t border-line px-3 py-1.5 text-[11px] text-ink-faint">
+              {h.gone && <span className="text-alert">{h.gone} is gone: its maker has taken this version of Jev away. Nothing is judged, and the work goes on without. · </span>}
               today ({h.day}): {h.calls_today} calls · {h.failed_today} failed · {h.skipped_today} skipped · {h.shed} shed · {usd(h.spend_today_usd, 6)} of {usd(h.limit_usd)}{h.paused ? ' · paused until midnight' : ''}
             </div>
           )}

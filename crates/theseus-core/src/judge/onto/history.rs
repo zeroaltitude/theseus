@@ -61,7 +61,7 @@
 //!   Nor does a word Jev or its server chose reach a row:
 //!   the judgment is recorded only once [`withheld`] has kept its class and
 //!   its accounting and dropped the rest (an error's message, a malformed
-//!   answer's reason, a model that is not the pinned one, the rate headers).
+//!   answer's reason, a version that is not the one asked, the rate headers).
 //! - **Resume** without a record of its own: each judgment's context says
 //!   `purpose: history` (an additive key of the `judge.call` row's free
 //!   data), and an exchange whose answered judgment says so is not asked
@@ -97,7 +97,6 @@ use std::sync::Arc;
 
 use serde_json::json;
 use theseus_judge::builders::ONTO_KINDS;
-use theseus_judge::judge::UNPINNED;
 use theseus_judge::price::Micros;
 use theseus_judge::{
     Ask, DecisionPoint, Input, JevError, Judge, Judgment, JudgmentSink, Mode, Outcome, Urgency,
@@ -223,8 +222,6 @@ enum Stop {
     Cap(Micros),
     /// The judge's day budget, or the daemon's day ceiling, would not hold it.
     Day,
-    /// The judge's model has no price.
-    Unpriced,
     /// The judge's client could not be built.
     Client,
     /// The sink did not write the last answer's row in [`WRITTEN_BOUND`].
@@ -377,14 +374,13 @@ impl JudgeService {
         (!ask.asked.is_empty()).then_some(ask)
     }
 
-    /// What `ask` reserves; none when its model has no price.
+    /// What `ask` reserves.
     fn history_worst(&self, ask: &Ask) -> Result<Micros, Stop> {
         let built = self.built().map_err(|_| Stop::Client)?;
-        let need = built
+        Ok(built
             .judge
             .inner()
-            .reserve_micros(std::slice::from_ref(ask));
-        need.ok_or(Stop::Unpriced)
+            .reserve_micros(std::slice::from_ref(ask)))
     }
 
     /// `ask`, under `left` of the run's cap: refused before the call when its
@@ -458,8 +454,8 @@ pub const WITHHELD: &str = "withheld";
 /// Jev or its server chose. An error keeps its class and its numbers (a
 /// status, a retry's wait, a timeout's phase, a malformed answer's usage)
 /// and its message or reason says [`WITHHELD`]; a malformed answer's model
-/// is dropped; the model that answered is kept only when it is the pinned
-/// one; the rate headers are dropped. The answers stay: the client takes a
+/// is dropped; the version that answered is kept only when it is the one
+/// asked; the rate headers are dropped. The answers stay: the client takes a
 /// choice only among the options asked, by their ids.
 fn withheld(mut j: Judgment) -> Judgment {
     let w = || WITHHELD.to_string();
@@ -480,6 +476,10 @@ fn withheld(mut j: Judgment) -> Judgment {
                 status,
                 message: w(),
             },
+            JevError::ModelGone { status, .. } => JevError::ModelGone {
+                status,
+                message: w(),
+            },
             JevError::InvalidRequest { status, .. } => JevError::InvalidRequest {
                 status,
                 message: w(),
@@ -492,8 +492,7 @@ fn withheld(mut j: Judgment) -> Judgment {
             kept @ (JevError::Timeout { .. } | JevError::OverState { .. }) => kept,
         };
     }
-    let pinned = j.model != UNPINNED;
-    j.answered_by = j.answered_by.filter(|m| pinned && *m == j.model);
+    j.answered_by = j.answered_by.filter(|m| *m == j.model);
     j.rate_limit.clear();
     j
 }
@@ -703,7 +702,7 @@ impl Core {
             if let Some(ask) = self.topics_ask(&o, old)? {
                 match self.runner.judge.history_worst(&ask) {
                     Ok(need) => worst += need,
-                    Err(stop) => anyhow::bail!("{}", no_estimate(&stop)),
+                    Err(_) => anyhow::bail!(NO_ESTIMATE),
                 }
             }
         }
@@ -857,13 +856,7 @@ fn stopping_asked(left: u64) -> String {
 }
 
 /// The words of a dry run that could not price an exchange.
-fn no_estimate(stop: &Stop) -> String {
-    let why = match stop {
-        Stop::Unpriced => "the judge's model has no price",
-        _ => "the judge's client could not be built",
-    };
-    format!("no estimate: {why}, so a run would ask nothing. Nothing was asked")
-}
+const NO_ESTIMATE: &str = "no estimate: the judge's client could not be built, so a run would ask nothing. Nothing was asked";
 
 /// The words of a stop before an exchange, and how to go on: a run that
 /// carried his declaration (`declare`) goes on with it.
@@ -882,7 +875,6 @@ fn stopped(stop: &Stop, spent: Micros, (cap_usd, declare): (f64, bool), left: u6
             "the judge's budget for today would not hold the next exchange; {left} exchanges left: \
              {go_on} tomorrow"
         ),
-        Stop::Unpriced => format!("the judge's model has no price; {left} exchanges left"),
         Stop::Client => format!("the judge's client was not built; {left} exchanges left: {go_on}"),
         Stop::Unwritten => format!(
             "the judge's last answer was not written within {} minutes; {left} exchanges left: \

@@ -22,7 +22,6 @@
 # state: the question is about the owner's words, and only his words can answer it.
 id = "allow_said"
 version = 1
-jev_model = "jev-1.13.0"
 point = "gate"
 state = "allow_said"
 state_cap_tokens = 1500

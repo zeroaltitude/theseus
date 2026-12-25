@@ -49,7 +49,19 @@ pub fn judge_line(h: &JudgeHealth) -> String {
     if !h.enabled {
         return "judge: off".into();
     }
-    let mut s = format!("judge: {} · breaker {}", h.packs.join(", "), h.breaker);
+    // First, since nothing after it matters then.
+    let gone = match h.gone.as_str() {
+        "" => String::new(),
+        v => format!(
+            "{v} IS GONE: its maker has taken this version of Jev away. Nothing is judged, and the work goes on without; \
+             a newer build of Theseus asks a newer one · "
+        ),
+    };
+    let mut s = format!(
+        "judge: {gone}{} · breaker {}",
+        h.packs.join(", "),
+        h.breaker
+    );
     // A breaker of its own (32d), `rerank: closed`: `rerank breaker closed`.
     for b in &h.breakers {
         match b.split_once(": ") {
@@ -486,6 +498,14 @@ mod tests {
         assert_eq!(
             judge_line(&h),
             "judge: loop.v1: live · breaker closed · rerank breaker open (42s left) · 3 calls today (1 failed, 2 skipped) · $0.000267 of $1.00 today"
+        );
+        let gone = judge_line(&JudgeHealth {
+            gone: "jev-1.16.0".into(),
+            ..h
+        });
+        assert!(
+            gone.starts_with("judge: jev-1.16.0 IS GONE: its maker has taken this version of Jev away. Nothing is judged, and the work goes on without; a newer build of Theseus asks a newer one · loop.v1: live"),
+            "{gone}"
         );
     }
 

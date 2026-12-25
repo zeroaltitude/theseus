@@ -129,8 +129,7 @@ impl JudgeService {
         let need = built
             .judge
             .inner()
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
+            .reserve_micros(std::slice::from_ref(&ask));
         let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
@@ -227,8 +226,8 @@ mod tests {
         ];
         serde_json::from_value(json!({
             "id": "jdg_delay", "pack": PACK, "version": 1, "pack_sha256": "00",
-            "point": "delay", "mode": "live", "model": "jev-1.13.0",
-            "answered_by": "jev-1.13.0", "model_drift": false,
+            "point": "delay", "mode": "live", "model": theseus_judge::price::JEV_MODEL,
+            "answered_by": theseus_judge::price::JEV_MODEL, "model_drift": false,
             "state": {"sha256": "00", "bytes": 10, "tokens": 3, "cap_tokens": 2500,
                 "builder": "delay", "builder_version": 1, "truncated": [], "dropped": []},
             "questions": answers.len(), "answers": answers, "call": null,

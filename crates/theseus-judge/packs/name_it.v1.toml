@@ -9,7 +9,6 @@
 # One Choice. At the act band the sweep uses the pick; below it nothing changes.
 id = "name_it"
 version = 1
-jev_model = "jev-1.13.0"
 point = "consolidation"
 state = "name_it"
 state_cap_tokens = 2500

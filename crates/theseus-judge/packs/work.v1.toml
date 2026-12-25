@@ -12,7 +12,6 @@
 # or changes code. The case set that tests this wording is `work.v1.cases.toml`.
 id = "work"
 version = 1
-jev_model = "jev-1.13.0"
 point = "inbound"
 state = "work"
 state_cap_tokens = 3000

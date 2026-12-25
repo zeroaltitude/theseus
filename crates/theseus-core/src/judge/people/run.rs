@@ -417,7 +417,7 @@ impl JudgeService {
         asks: Vec<Ask>,
         cap: Option<Micros>,
     ) -> (Vec<String>, Micros, bool) {
-        let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
+        let need = built.judge.inner().reserve_micros(&asks);
         if cap.is_some_and(|cap| need > cap) {
             return (Vec::new(), 0, true);
         }
@@ -461,7 +461,7 @@ impl JudgeService {
                 ask
             })
             .collect();
-        let need = built.judge.inner().reserve_micros(&again).unwrap_or(0);
+        let need = built.judge.inner().reserve_micros(&again);
         tokio::time::sleep(pause).await;
         if cap.is_some_and(|cap| spent_all.saturating_add(need) > cap) {
             return (ids, spent_all, true);

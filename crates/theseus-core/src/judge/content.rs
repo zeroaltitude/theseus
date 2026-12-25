@@ -60,7 +60,7 @@ use crate::node::{Body, Node};
 /// the owner, 2026-10-27: a flag describes what an item REVEALS, not what it is
 /// ABOUT) and v1 stay embedded, as the record of what the judgments before each
 /// bump were answered against.
-pub const PACK: &str = "content.v4";
+pub const PACK: &str = "content.v5";
 
 /// How long a session's queue waits, after its first item, for the rest of the
 /// loop's results to join the batch.
@@ -466,7 +466,7 @@ impl JudgeService {
         if self.content.off.load(Ordering::Relaxed) {
             return;
         }
-        // The version standing in content.v4's place (issue 118).
+        // The version standing in content.v5's place (issue 118).
         let name = self.placed(PACK, session);
         if !self.mode_for(&name, session).on() || self.pack(&name).is_none() {
             return;
@@ -647,7 +647,7 @@ impl JudgeService {
             0
         } else {
             let all: Vec<Ask> = asks.iter().map(|(_, a)| a.clone()).collect();
-            built.judge.inner().reserve_micros(&all).unwrap_or(0)
+            built.judge.inner().reserve_micros(&all)
         };
         let beside = match asks.is_empty() {
             true => Beside {

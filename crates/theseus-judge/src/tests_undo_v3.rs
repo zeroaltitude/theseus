@@ -5,14 +5,14 @@
 //! id, bar and `no_match` the gate reads is v2's; v2 is retired, its file kept as it was.
 
 use crate::eval_labelled::set;
-use crate::pack::{by_name, retired, Pack};
+use crate::pack::{retired, Pack};
 
 fn v2() -> std::sync::Arc<Pack> {
     retired("undo.v2").expect("undo.v2 is kept under packs/retired/")
 }
 
 fn v3() -> std::sync::Arc<Pack> {
-    by_name("undo.v3").expect("undo.v3 is embedded")
+    crate::pack::retired("undo.v3").expect("its file kept")
 }
 
 /// Everything the gate reads from the pack is v2's: the header fields, the rollback rule, and for `reversible` and
@@ -22,7 +22,6 @@ fn undo_v3_keeps_every_rule_the_gate_reads_from_undo_v2() {
     let (old, new) = (v2(), v3());
     assert_eq!((old.version, new.version), (2, 3));
     assert_eq!(new.id, old.id);
-    assert_eq!(new.jev_model, old.jev_model);
     assert_eq!(new.point, old.point);
     assert_eq!(new.builder, old.builder);
     assert_eq!(new.state_cap_tokens, old.state_cap_tokens);

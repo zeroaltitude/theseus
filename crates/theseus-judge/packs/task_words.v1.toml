@@ -21,7 +21,6 @@
 # starts spending and acting again. Anything else, and any answer under the band, keeps the card.
 id = "task_words"
 version = 1
-jev_model = "jev-1.13.0"
 point = "gate"
 state = "task_words"
 state_cap_tokens = 1500
