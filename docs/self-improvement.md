@@ -18,7 +18,8 @@ fork alone. The card has a third button, **Approve, and always from now on**; `t
 `theseus grants end ID` ends it. A standing yes still tells you what went out, each time.
 
 What is sent is one commit, made for sending: the files of the fix, the title and text you see on the card, and your
-account's GitHub no-reply address. Nothing else leaves: not the fault's evidence, not the report, not a log.
+account's GitHub no-reply address. Nothing else leaves: not the fault's evidence, not the report, not a log. The text says
+what was wrong and what changed, how it was checked, and which model read it, and that Theseus wrote it.
 
 **What is never sent, whatever you said:**
 
@@ -30,7 +31,7 @@ account's GitHub no-reply address. Nothing else leaves: not the fault's evidence
 
 At most three of your pull requests are open at once. Once an hour Theseus asks GitHub how they stand. When one is
 accepted, the root's own copy takes the fix's place in your next build. When one is declined, you choose: go on using it
-here, or let it go. `theseus self revert COMMIT` takes a fix you use out again. A fix you use that no longer fits the root's
+here, or let it go. Either way its branch goes from your fork; the pull request keeps its commit. `theseus self revert COMMIT` takes a fix you use out again. A fix you use that no longer fits the root's
 code stops the next build, and you say whether it goes: nothing you use is dropped by itself.
 
 ## Setting it up
@@ -104,8 +105,29 @@ In the clone: `git config theseus.pushmain never`, and `user.name` and `user.ema
 
 ## If the root is yours
 
-An install with a checkout and no `[contribute]` section (or a `fork` that is the root) joins its fixes to the root's
-`main` itself, after one card for each. Nothing on this page changes it, and `theseus self setup` says so. If the root turns
+An install with a checkout and no `[contribute]` section (or a `fork` that is the root) goes the same road with its fixes, and
+merges them itself. You are asked once for each fix, on one card that shows all of what would be public. Nothing of it is on
+GitHub before your yes. After it:
+
+1. the fix goes to a branch of the root, `self/…`, and a pull request is opened, with exactly the title and text of the card;
+2. Theseus merges it with `main` of that moment, runs the project's whole gate on the merge, signs it and pushes `main`,
+   never by force, and only if nobody moved it meanwhile;
+3. GitHub shows the pull request as merged. Theseus adds one line to it, takes the branch away, and installs the fix if
+   `[self] install` says so.
+
+If it does not come to that (the gate is red, something else changed the same place), the pull request is closed with the
+reason in one sentence. You may merge or close it yourself on GitHub: Theseus takes your word for it. A stop in between, or
+a GitHub that does not answer, loses nothing: it goes on where it was. `theseus self revert COMMIT` goes the same way, and so
+does a fix Theseus takes back by itself.
+
+**The key.** The branch and `main` go with whatever git itself uses in that checkout. The pull request needs a GitHub key that
+may write to the root: `[github] token_secret`, the one the loop reads the root's issues with. Without one Theseus says so once,
+and joins nothing until it has it.
+
+A fix that holds something of your own, by the same check as above, goes back to be written again before anything is asked. A
+change to a guarded part is named on the card, and then only your press in your private chat says yes.
+
+`theseus self setup` says that there is nothing for it to do here. If the root turns
 out not to be yours to push to, take `repo` out of `[self]` and run the setup: it makes a fork and a clone of its own. A
 `[contribute]` section with neither a `fork` nor `only_report` does not load, so a half-made setup is never taken for
 the root's own.

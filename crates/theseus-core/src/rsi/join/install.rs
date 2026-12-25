@@ -609,6 +609,10 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
                 &merge[..merge.len().min(12)]
             ),
             &format!("to take it back: `theseus self revert {merge}`"),
+            &j["numbers"]["pull"]
+                .as_str()
+                .map(|url| format!("on GitHub: {url}"))
+                .unwrap_or_default(),
         ],
     )
 }

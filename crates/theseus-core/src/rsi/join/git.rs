@@ -129,6 +129,28 @@ pub fn main_of(p: &Place, remote: &str) -> Result<String> {
     )
 }
 
+/// Whether `main` holds `commit`.
+pub fn holds(p: &Place, main: &str, commit: &str) -> Result<bool> {
+    let o = p.git(&p.repo, &["merge-base", "--is-ancestor", commit, main])?;
+    match o.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => bail!(
+            "git merge-base failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ),
+    }
+}
+
+/// Whether the clone has `commit`.
+pub fn known(p: &Place, commit: &str) -> Result<bool> {
+    let o = p.git(
+        &p.repo,
+        &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+    )?;
+    Ok(o.status.success())
+}
+
 /// Where `head` left `main`: the commit both hold.
 pub fn merge_base(p: &Place, main: &str, head: &str) -> Result<String> {
     p.git_ok(&p.repo, &["merge-base", main, head])
@@ -385,14 +407,23 @@ pub enum Pushed {
     Done,
     /// Main moved since `base`: the dry run, the merge and the gate again.
     Moved(String),
+    /// It was sent, and neither git nor a look at main said whether it arrived.
+    Unknown(String),
 }
 
 /// The clone's own word that its remote's main is somebody else's: `never`.
 pub const NO_MAIN_KEY: &str = "theseus.pushmain";
 
-/// Push the signed `merge` to `remote`'s main, never forced, after checking
-/// that main is still `base`. An unsigned commit never goes.
-pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> Result<Pushed> {
+/// Push the signed `merge` to `remote`'s main, which must be `base` still. An unsigned commit never goes.
+///
+/// Never forced: `merge` must hold `base`, so main only ever goes forward. The lease adds to that and takes nothing
+/// away: GitHub moves main only if it is `base` at that very moment, so nobody's push meanwhile is built over unseen
+/// (issue 172). Main is not looked at first: whoever calls this has just asked how the pull request stands, and nothing
+/// that takes time comes between the two.
+///
+/// `remote` is where main is read, and `to` the address it is pushed to, as the owner's yes named it: a remote that is
+/// given another address meanwhile changes nothing of that.
+pub fn push_main(p: &Place, (remote, to): (&str, &str), base: &str, merge: &str) -> Result<Pushed> {
     // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
     let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
     if told.stdout.starts_with(b"never") {
@@ -401,22 +432,57 @@ pub fn push_main(p: &Place, t: &Tree, remote: &str, base: &str, merge: &str) -> 
     if !signed(p, merge)? {
         bail!("refused: {merge} is not signed, and an unsigned merge never reaches main");
     }
-    fetch(p, remote)?;
-    let now = main_of(p, remote)?;
-    if now != base {
-        return Ok(Pushed::Moved(now));
-    }
     let spec = format!("{merge}:refs/heads/main");
-    let o = p.git(&t.dir, &["push", "-q", "--no-verify", remote, &spec])?;
+    // The one ref and nothing beside it, whatever `push.followTags` says.
+    if !holds(p, merge, base)? {
+        bail!("refused: {merge} does not hold {base}, which main is at");
+    }
+    let lease = format!("--force-with-lease=refs/heads/main:{base}");
+    let args = [
+        "push",
+        "-q",
+        "--no-verify",
+        "--no-follow-tags",
+        &lease,
+        to,
+        &spec,
+    ];
+    // To the address as it was approved, or not at all.
+    super::contribute::road::as_written(p, to)?;
+    // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
+    // daemon's, never a watched run's (issue 99).
+    let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
+    // From the clone itself, as the branch goes: a merge's own tree may be given other settings than the clone.
+    let o = super::contribute::push::within(p.git_command(&p.repo, &args)?);
+    if let Some(own) = own {
+        own.done(o.as_ref().is_ok_and(|o| o.status.success()));
+    }
+    let o = o?;
     if o.status.success() {
         return Ok(Pushed::Done);
     }
-    fetch(p, remote)?;
-    let now = main_of(p, remote)?;
+    let said = String::from_utf8_lossy(&o.stderr);
+    // A push that lost its answer may have arrived: main says.
+    let now = match fetch(p, remote).and_then(|()| main_of(p, remote)) {
+        Ok(now) => now,
+        Err(_) => {
+            return Ok(Pushed::Unknown(format!(
+                "whether main took the merge is not known: {}",
+                said.trim()
+            )))
+        }
+    };
+    if holds(p, &now, merge)? {
+        return Ok(Pushed::Done);
+    }
     if now != base {
         return Ok(Pushed::Moved(now));
     }
-    let said = String::from_utf8_lossy(&o.stderr);
+    if o.status.code().is_none() {
+        return Ok(Pushed::Unknown(
+            "main did not take the merge in time, and is as it was".into(),
+        ));
+    }
     bail!(
         "git refused the push of main: {}{}",
         said.trim(),

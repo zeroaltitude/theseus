@@ -167,6 +167,8 @@ pub struct Shared {
     halt_swept: AtomicBool,
     /// Wakes the tender: a drop, a move, a halt, a night, a built branch.
     kick: Arc<tokio::sync::Notify>,
+    /// How often it was kicked: a pass that ran meanwhile did not see what for.
+    kicks: std::sync::atomic::AtomicU64,
     /// New self builds are paused (`super::pause`): memory of this process only, so a restart of
     /// the daemon clears it.
     pub(crate) paused: std::sync::Mutex<Option<super::pause::Pause>>,
@@ -217,6 +219,7 @@ impl Shared {
 
     /// Wake the tender for a word that acts at once.
     pub fn kick(&self) {
+        self.kicks.fetch_add(1, Ordering::SeqCst);
         self.kick.notify_one();
     }
 }

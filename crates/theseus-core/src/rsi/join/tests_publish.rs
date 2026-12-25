@@ -1,7 +1,8 @@
 //! Nothing of the self loop reaches the remote without the owner's yes (issue 53). The join asks one card for the
-//! head it would publish and parks; his yes publishes that head and only it; his no holds it; no answer waits,
-//! across passes and a restart. What reached the remote is read twice: git's own trace of every command the loop
-//! ran (`GIT_TRACE`), and a `pre-receive` hook on the remote that writes down every ref it is sent.
+//! commit it would send and parks; his yes sends that commit and only it, on a branch and then into main (issue 172);
+//! his no holds it; no answer waits, across passes and a restart. What reached the remote is read twice: git's own trace
+//! of every command the loop ran (`GIT_TRACE`), and a `pre-receive` hook on the remote that writes down every ref it is
+//! sent. The remote here is a folder, so there is no pull request: `contribute::tests_ours` has the road with one.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +10,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use theseus_protocol::rsi::SelfMode;
 
-use super::publish::{self, Answer};
+use super::contribute::card::{Stands, ACK};
+use super::contribute::PHASE;
 use super::tests::{git, rig, Rig, PROVED, SONNET};
 use super::Seams;
 use crate::fact::rsi_pr::SelfBranchBuilt;
@@ -115,7 +117,7 @@ impl PassYes for Arc<Core> {
         let second = self.self_join_pass(seams).await?;
         first.reviewed.extend(second.reviewed);
         first.joined = second.joined;
-        first.stopped.retain(|(_, phase)| phase != publish::PHASE);
+        first.stopped.retain(|(_, phase)| phase != PHASE);
         first.stopped.extend(second.stopped);
         first.parked = second.parked;
         Ok(first)
@@ -134,8 +136,15 @@ pub(crate) fn cards(core: &Core) -> Vec<theseus_protocol::ConfirmRequest> {
     core.confirm_list()
         .unwrap()
         .into_iter()
-        .filter(|c| c.tool == publish::ACK)
+        .filter(|c| c.tool == ACK)
         .collect()
+}
+
+/// The commit a card would send, and the branch it goes to.
+fn sending(card: &theseus_protocol::ConfirmRequest) -> (String, String) {
+    let s = &card.input["what"]["sending"];
+    let text = |k: &str| s[k].as_str().unwrap().to_string();
+    (text("commit"), text("branch"))
 }
 
 /// The remote's branches.
@@ -148,7 +157,7 @@ fn remote_heads(r: &Rig) -> String {
 
 fn publish_stops(r: &Rig) -> Vec<Value> {
     (r.rows_all("self.join.stopped").into_iter())
-        .filter(|d| d["phase"] == publish::PHASE)
+        .filter(|d| d["phase"] == PHASE)
         .collect()
 }
 
@@ -190,21 +199,30 @@ async fn the_join_parks_on_one_card_and_sends_nothing_before_the_yes() {
     );
     assert_eq!(publish_stops(&r).len(), 1, "asked once");
     let card = &cards(&r.core)[0];
+    let (commit, at) = sending(card);
     for want in [
         "Trim the sails before the wind.",
-        branch.as_str(),
-        head.as_str(),
-        "1 commit(s), 2 file(s)",
-        &format!("log --reverse --format=fuller --patch --stat {base}..{head}"),
-        "It has not been pushed. To read it first, ask Theseus here to show you this change",
+        at.as_str(),
+        &commit[..12],
+        "Size: 2 file(s)",
+        "What is sent is exactly this, and nothing else.",
+        "+test -f fix.txt",
         "This answer is for this commit only.",
     ] {
         assert!(card.reason.contains(want), "{want}: {}", card.reason);
     }
     assert!(!card.needs_proof, "the card alone: no authenticator code");
+    assert!(card.grant_offer.is_none(), "and no button for always");
+    for own in [branch.as_str(), head.as_str()] {
+        assert!(
+            !card.reason.contains(own),
+            "{own} is the loop's own: {}",
+            card.reason
+        );
+    }
 }
 
-/// The owner's yes publishes that head and only it: one push, of main, holding the branch's head.
+/// The owner's yes sends that commit and only it: its branch, then main holding it, then the branch goes.
 #[tokio::test]
 async fn a_yes_publishes_that_head_and_only_that_head() {
     let r = rig(SelfMode::Act);
@@ -213,9 +231,14 @@ async fn a_yes_publishes_that_head_and_only_that_head() {
     let base = r.upstream_main();
     let seams = seams(&r);
     r.core.self_join_pass(&seams).await.unwrap();
-    let q = cards(&r.core).pop().expect("the card").correlation_id;
+    let card = cards(&r.core).pop().expect("the card");
+    let (commit, at) = sending(&card);
+    let q = card.correlation_id;
     r.core.confirm_action(&q, true, None, "cli").unwrap();
-    assert_eq!(r.core.publish_answer(&q).unwrap(), Answer::Yes);
+    assert!(matches!(
+        r.core.contribute_stands(&q).unwrap(),
+        Stands::Yes(_)
+    ));
     assert_eq!(
         w.received(),
         Vec::<String>::new(),
@@ -225,21 +248,22 @@ async fn a_yes_publishes_that_head_and_only_that_head() {
     let merge = r.upstream_main();
     assert_eq!(pass.joined, [(branch.clone(), merge.clone())], "{pass:?}");
     let parents = git(&r.f.upstream, &["rev-list", "--parents", "-n", "1", &merge]);
-    assert_eq!(parents, format!("{merge} {base} {head}"));
-    assert_eq!(
-        remote_heads(&r),
-        "refs/heads/main",
-        "no branch at the remote"
-    );
+    assert_eq!(parents, format!("{merge} {base} {commit}"));
+    let trees = |c: &str| git(&r.f.place.repo, &["rev-parse", &format!("{c}^{{tree}}")]);
+    assert_eq!(trees(&commit), trees(&head), "it holds what was reviewed");
+    assert_eq!(remote_heads(&r), "refs/heads/main", "the branch went again");
     let got = w.received();
-    assert_eq!(got.len(), 1, "one ref sent: {got:?}");
-    assert_eq!(got[0], format!("{base} {merge} refs/heads/main"));
+    let none = "0".repeat(40);
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!(got[0], format!("{none} {commit} refs/heads/{at}"));
+    assert_eq!(got[1], format!("{base} {merge} refs/heads/main"));
+    assert_eq!(got[2], format!("{commit} {none} refs/heads/{at}"));
     let pushes: Vec<String> = (w.sends().into_iter())
         .filter(|l| l.contains(" push "))
         .collect();
-    assert_eq!(pushes.len(), 1, "{pushes:?}");
+    assert_eq!(pushes.len(), 3, "{pushes:?}");
     assert!(
-        pushes[0].contains(&format!("{merge}:refs/heads/main")),
+        pushes[1].contains(&format!("{merge}:refs/heads/main")),
         "{pushes:?}"
     );
     assert!(cards(&r.core).is_empty(), "the card is answered");
@@ -321,7 +345,8 @@ async fn a_moved_head_voids_the_yes() {
     assert_eq!(w.received(), Vec::<String>::new());
     let waiting = cards(&r.core);
     assert_eq!(waiting.len(), 1, "one card, for the new head");
-    assert!(waiting[0].reason.contains(&moved), "{}", waiting[0].reason);
+    assert_eq!(waiting[0].input["head"], moved.as_str());
+    assert!(waiting[0].reason.contains("+more"), "{}", waiting[0].reason);
     assert_ne!(waiting[0].correlation_id, q);
 }
 
@@ -338,7 +363,7 @@ async fn a_no_holds_and_is_never_asked_again() {
     r.core
         .confirm_action(&q, false, Some("not this one"), "cli")
         .unwrap();
-    assert_eq!(r.core.publish_answer(&q).unwrap(), Answer::No);
+    assert_eq!(r.core.contribute_stands(&q).unwrap(), Stands::No);
     let held: Vec<Value> = (publish_stops(&r).into_iter())
         .filter(|d| d["numbers"]["held"] == true)
         .collect();
@@ -382,7 +407,7 @@ async fn no_answer_survives_a_restart_and_still_sends_nothing() {
         0,
         "nothing expires it"
     );
-    assert_eq!(r.core.publish_answer(&q).unwrap(), Answer::Waiting);
+    assert_eq!(r.core.contribute_stands(&q).unwrap(), Stands::Waiting);
     let core = r.restarted();
     let w2 = watch(&r, &core);
     let pass = core.self_join_pass(&seams).await.unwrap();
@@ -395,7 +420,8 @@ async fn no_answer_survives_a_restart_and_still_sends_nothing() {
     core.confirm_action(&q, true, None, "cli").unwrap();
     let pass = core.self_join_pass(&seams).await.unwrap();
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
-    assert_eq!(w2.received().len(), 1);
+    let mains = |l: &&String| l.ends_with("refs/heads/main");
+    assert_eq!(w2.received().iter().filter(mains).count(), 1);
 }
 
 /// While one join waits for the owner, the pass goes on: a second accepted branch is reviewed, and does not join
@@ -439,5 +465,5 @@ async fn an_agents_yes_is_refused() {
     agent.agent = Some("sess-agent".into());
     let e = r.core.confirm_action(&q, true, None, agent).unwrap_err();
     assert!(format!("{e:#}").contains("only the owner"), "{e:#}");
-    assert_eq!(r.core.publish_answer(&q).unwrap(), Answer::Waiting);
+    assert_eq!(r.core.contribute_stands(&q).unwrap(), Stands::Waiting);
 }

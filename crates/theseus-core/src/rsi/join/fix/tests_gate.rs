@@ -252,8 +252,12 @@ async fn a_red_lint_is_fixed_approved_by_the_other_model_reviewed_and_joined() {
         "failed"
     );
     let merge = &pass.joined[0].1;
-    let parents = git(&r.f.upstream, &["rev-list", "--parents", "-n", "1", merge]);
-    assert!(parents.ends_with(head), "the fix's head joined: {parents}");
+    let files = |c: &str| crate::rsi::tests_tree::files_of(&r.f.place.repo, c);
+    assert_eq!(
+        files(&format!("{merge}^2")),
+        files(head),
+        "the fix's head joined"
+    );
 }
 
 /// Over the cap: the commit is refused before the gate runs again, the attempt is red and uses

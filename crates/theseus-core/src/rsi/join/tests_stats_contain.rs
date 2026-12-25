@@ -82,7 +82,7 @@ async fn join(
     }
     on_main(r, &main);
     let base = r.upstream_main();
-    let (_, head) = r.seed("trim-the-sails", files, SONNET);
+    r.seed("trim-the-sails", files, SONNET);
     let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
     if pass.joined.len() != 1 {
         // What main's gate said, when it was what stopped the join.
@@ -102,7 +102,10 @@ async fn join(
             .collect();
         panic!("the join did not land: {pass:?}; the gate said {said:?}");
     }
-    (base, head, r.upstream_main(), joined(r))
+    // What was merged: the one commit made for sending.
+    let merge = r.upstream_main();
+    let head = git(&r.f.upstream, &["rev-parse", &format!("{merge}^2")]);
+    (base, head, merge, joined(r))
 }
 
 /// The repo names a clean filter whose command is a script in the tree (`sh scripts/f.sh`), a hook

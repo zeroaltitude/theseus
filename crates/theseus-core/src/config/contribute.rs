@@ -4,7 +4,7 @@
 //! a pull request, each `ask`, `yes` or `no` here; and use it in their own Theseus, which is `[self] install` as it
 //! always was (`ask`, `auto`, `off`). `fork` is what turns the path on: `theseus self setup` writes it for a person
 //! who cannot push to the root. With no section at all, or a fork that is the root itself, this install is the root's
-//! own: the loop joins the change to the root's main as it always did (`rsi::join`), and neither choice is read. A
+//! own: the loop merges the change into the root's main itself after his yes (`rsi::join`), and neither choice is read. A
 //! section that names neither a fork nor `only_report` does not load, so nothing half set up is taken for the
 //! root's own.
 //!
@@ -85,6 +85,35 @@ pub fn slug_of(url: &str) -> Option<String> {
         .strip_prefix("https://github.com/")?;
     let slug = path.strip_suffix(".git").unwrap_or(path);
     super::github_acts::repo_ok(slug).then(|| slug.to_string())
+}
+
+/// `owner/name` of the GitHub repository a git remote's address names, in any of the ways git writes one; none for an
+/// address that is on another host, or a folder. One that is GitHub's and cannot be read is an error.
+pub fn remote_slug(url: &str) -> Result<Option<String>> {
+    let url = url.trim();
+    // `scheme://[who@]host[:port]/path`, or `[who@]host:path`.
+    let (at, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
+        None => match url.split_once(':') {
+            Some((at, path)) if !at.contains('/') => (at, path),
+            _ => return Ok(None),
+        },
+    };
+    let host = at.rsplit('@').next().unwrap_or(at);
+    let host = host.split(':').next().unwrap_or(host);
+    if !["github.com", "www.github.com"]
+        .iter()
+        .any(|h| host.eq_ignore_ascii_case(h))
+    {
+        return Ok(None);
+    }
+    let path = path.trim_start_matches('/');
+    match slug_of(&format!("https://github.com/{path}")) {
+        Some(s) => Ok(Some(s)),
+        None => bail!(
+            "the address main is pushed to is GitHub's, and names no repository that could be read"
+        ),
+    }
 }
 
 impl ContributeConfig {
@@ -373,5 +402,24 @@ mod tests {
         assert_eq!(slug_of("https://github.com/a/b/"), Some("a/b".into()));
         assert_eq!(slug_of("git@github.com:a/b"), None);
         assert_eq!(slug_of("https://github.com/a"), None);
+        for u in [
+            "https://github.com/a/b.git",
+            "https://somebody@github.com/a/b",
+            "git@github.com:a/b.git",
+            "ssh://git@github.com/a/b.git",
+            "https://GitHub.com/a/b",
+        ] {
+            assert_eq!(remote_slug(u).unwrap(), Some("a/b".into()), "{u}");
+        }
+        for u in [
+            "/srv/yard.git",
+            "https://example.org/a/b",
+            "https://notgithub.com/a/b",
+            "https://mirror.example.org/github.com/a/b.git",
+            "git@example.org:github.com/a/b.git",
+        ] {
+            assert_eq!(remote_slug(u).unwrap(), None, "{u}");
+        }
+        assert!(remote_slug("https://github.com/a").is_err());
     }
 }

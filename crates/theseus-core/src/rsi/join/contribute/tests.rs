@@ -22,19 +22,26 @@ use crate::rsi::tests_tree::fixture;
 use crate::secrets::{Secret, SecretBoard};
 use crate::{Config, Core};
 
-const ROOT: &str = "ship/yard";
+pub(super) const ROOT: &str = "ship/yard";
 const FORK: &str = "sailor/yard";
 const PLANTED: &str = "zq9-planted-secret-value-4471";
 
-struct Port {
-    r: Rig,
-    hub: Fake,
+pub(super) struct Port {
+    pub(super) r: Rig,
+    pub(super) hub: Fake,
     fork: PathBuf,
 }
 
 /// The rig with a root that is somebody else's, a fork, and the stand-in; `edit` last.
 async fn port(edit: impl FnOnce(&mut Config)) -> Port {
-    let f = fixture();
+    port_on(fixture(), edit).await
+}
+
+/// [`port`] over a fixture the test made.
+pub(super) async fn port_on(
+    f: crate::rsi::tests_tree::Fixture,
+    edit: impl FnOnce(&mut Config),
+) -> Port {
     let hub_dir = f.upstream.parent().unwrap().join("hub");
     for o in ["ship", "sailor"] {
         std::fs::create_dir_all(hub_dir.join(o)).unwrap();
@@ -60,11 +67,17 @@ async fn port(edit: impl FnOnce(&mut Config)) -> Port {
             edit(c);
         },
         |p| {
-            let names = ["github_contribute", "planted"].map(str::to_string);
+            let names = ["github_contribute", "github_token", "planted"].map(str::to_string);
             let board = SecretBoard::new(names, std::time::Instant::now());
             board.hold("planted", Secret::new(PLANTED.into()));
-            board.keep_apart("github_contribute", Default::default());
-            board.hold("github_contribute", Secret::new(KEY.into()));
+            // A root of its own takes the key the loop reads its issues with; a contributor's is kept apart.
+            match p.cfg.contribute.joins_the_root() {
+                true => board.hold("github_token", Secret::new(KEY.into())),
+                false => {
+                    board.keep_apart("github_contribute", Default::default());
+                    board.hold("github_contribute", Secret::new(KEY.into()));
+                }
+            }
             p.scrubber = Arc::new(crate::scrub::Scrubber::from_board(board.clone()));
             p.secrets = board;
         },
@@ -78,16 +91,16 @@ async fn port(edit: impl FnOnce(&mut Config)) -> Port {
 }
 
 impl Port {
-    async fn pass(&self) -> Pass {
+    pub(super) async fn pass(&self) -> Pass {
         self.r.core.self_join_pass(&self.r.seams()).await.unwrap()
     }
 
-    fn cards(&self) -> Vec<ConfirmRequest> {
+    pub(super) fn cards(&self) -> Vec<ConfirmRequest> {
         cards(&self.r.core)
     }
 
     /// The one card that asks `what`.
-    fn card(&self, what: &str) -> ConfirmRequest {
+    pub(super) fn card(&self, what: &str) -> ConfirmRequest {
         let all = self.cards();
         let found: Vec<_> = all
             .iter()
@@ -102,7 +115,7 @@ impl Port {
         found[0].clone()
     }
 
-    fn answer(&self, what: &str, yes: bool) {
+    pub(super) fn answer(&self, what: &str, yes: bool) {
         let c = self.card(what);
         self.r
             .core
@@ -121,7 +134,7 @@ impl Port {
             .collect()
     }
 
-    fn book(&self) -> Book {
+    pub(super) fn book(&self) -> Book {
         Book::read(&self.r.core.store).unwrap()
     }
 
@@ -141,7 +154,7 @@ impl Port {
     }
 
     /// Every note so far, each in a person's words (issue 163).
-    fn told(&self) -> String {
+    pub(super) fn told(&self) -> String {
         for post in self.r.posts() {
             assert_eq!(crate::owner_note::jargon(&post), None, "{post}");
         }
@@ -149,7 +162,7 @@ impl Port {
     }
 }
 
-fn cards(core: &Core) -> Vec<ConfirmRequest> {
+pub(super) fn cards(core: &Core) -> Vec<ConfirmRequest> {
     let all = core.confirm_list().unwrap();
     all.into_iter().filter(|c| c.tool == ACK).collect()
 }
@@ -206,7 +219,7 @@ async fn what_the_card_shows_is_what_is_sent_and_nothing_else() {
         "Propose this fix to ship/yard?",
         "where anyone can read it",
         &title,
-        &text,
+        c.input["what"]["body"].as_str().unwrap(),
         "4242+sailor@users.noreply.github.com",
         "+",
     ] {
@@ -248,7 +261,7 @@ async fn what_the_card_shows_is_what_is_sent_and_nothing_else() {
         assert_eq!(st.pulls.len(), 1);
         assert_eq!(
             (&st.pulls[0]["title"], &st.pulls[0]["body"]),
-            (&json!(title), &json!(text))
+            (&json!(title), &c.input["what"]["body"])
         );
         assert_eq!(st.pulls[0]["from"], format!("sailor:{at}"));
     }
@@ -742,19 +755,23 @@ async fn a_narrow_key_and_a_silent_github() {
     assert_eq!(p.fork_branches().len(), 1);
 }
 
-/// Where the root is the install's own, nothing here runs: GitHub is asked nothing, and the join is today's.
+/// A fork that is the root is the root's own install: the one card for all of it, and no question of a fork's.
 #[tokio::test]
 async fn a_fork_that_is_the_root_joins_as_ever() {
     let p = port(|c| c.contribute.fork = Some(ROOT.into())).await;
+    p.hub.st().writes.push(ROOT.into());
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
-    assert!(p.cards().is_empty());
+    assert_eq!(p.cards().len(), 1);
     assert_eq!(
         crate::rsi::join::tests_publish::cards(&p.r.core).len(),
         1,
-        "the publish card, as ever"
+        "the one card, as ever"
     );
-    assert!(p.hub.st().asked.is_empty());
+    let c = p.card("send");
+    assert!(c.input["what"]["joins"].is_object() && c.grant_offer.is_none());
+    let wrote = |l: &&String| !l.starts_with("GET ");
+    assert!(p.hub.st().asked.iter().find(wrote).is_none());
 }
 
 /// The clone the setup marks never pushes a main, whatever asks it to.
@@ -763,12 +780,12 @@ async fn a_marked_clone_pushes_no_main() {
     let p = port(|_| {}).await;
     let place = &p.r.f.place;
     let base = git(&place.repo, &["rev-parse", "origin/main"]);
-    let t = crate::rsi::join::git::detached(place, "join", "self/x", &base).unwrap();
     git(
         &place.repo,
         &["config", crate::rsi::join::git::NO_MAIN_KEY, "never"],
     );
-    let e = crate::rsi::join::git::push_main(place, &t, "origin", &base, &base).unwrap_err();
+    let e =
+        crate::rsi::join::git::push_main(place, ("origin", "origin"), &base, &base).unwrap_err();
     assert!(
         format!("{e:#}").contains("the root's main is not pushed from it"),
         "{e:#}"

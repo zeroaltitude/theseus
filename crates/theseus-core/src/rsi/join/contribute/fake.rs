@@ -22,6 +22,12 @@ pub struct State {
     pub issues: Vec<Value>,
     /// Every request: `METHOD path body`.
     pub asked: Vec<String>,
+    /// Repositories the key may write to beside its account's own.
+    pub writes: Vec<String>,
+    /// The next change of a pull request is made, and its answer is lost.
+    pub lose_patch: bool,
+    /// The same of the next pull request that is opened.
+    pub lose_post: bool,
     /// Pull requests may not be opened with this key.
     pub no_pulls: bool,
     /// It answers nothing: each connection is closed.
@@ -30,7 +36,8 @@ pub struct State {
 
 pub struct Fake {
     pub url: String,
-    state: Arc<Mutex<State>>,
+    /// For a hook to change while the loop runs; else [`Self::st`].
+    pub state: Arc<Mutex<State>>,
 }
 
 impl Fake {
@@ -46,6 +53,9 @@ impl Fake {
             pulls: vec![],
             issues: vec![],
             asked: vec![],
+            writes: vec![],
+            lose_patch: false,
+            lose_post: false,
             no_pulls: false,
             down: false,
         }));
@@ -62,7 +72,16 @@ impl Fake {
                         if st.down {
                             return;
                         }
-                        st.answer(&line, &auth, &body)
+                        let answer = st.answer(&line, &auth, &body);
+                        let lost = match line.split(' ').next() {
+                            Some("PATCH") => std::mem::take(&mut st.lose_patch),
+                            Some("POST") => std::mem::take(&mut st.lose_post),
+                            _ => false,
+                        };
+                        if lost {
+                            return;
+                        }
+                        answer
                     };
                     let out = out.to_string();
                     let head = format!(
@@ -102,15 +121,88 @@ impl State {
 
     fn repo(&self, slug: &str) -> Option<Value> {
         self.bare(slug).is_dir().then(|| {
-            let mine = slug.starts_with(&format!("{}/", self.login));
+            let own = slug.starts_with(&format!("{}/", self.login));
+            let mine = own || self.writes.iter().any(|w| w == slug);
             let parent = self.forks.iter().find(|(f, _)| f == slug).map(|(_, p)| p);
             json!({"full_name": slug, "private": false, "permissions": {"push": mine},
                    "parent": parent.map(|p| json!({"full_name": p}))})
         })
     }
 
+    /// What GitHub does by itself: a pull request whose commit the root's main holds shows as merged, and one whose branch
+    /// went before that as closed.
+    fn follow(&mut self) {
+        for i in 0..self.pulls.len() {
+            let p = self.pulls[i].clone();
+            if p["state"] != "open" {
+                continue;
+            }
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let (root, sha) = (text(&p["root"]), text(&p["head"]["sha"]));
+            let from = text(&p["from"]);
+            let (owner, branch) = from.split_once(':').unwrap_or_default();
+            let name = root.split_once('/').unwrap_or_default().1;
+            let main = git(&self.bare(&root), &["rev-parse", "refs/heads/main"]);
+            let held = git(
+                &self.bare(&root),
+                &["merge-base", "--is-ancestor", &sha, "refs/heads/main"],
+            );
+            let there = git(
+                &self.bare(&format!("{owner}/{name}")),
+                &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+            );
+            let p = &mut self.pulls[i];
+            if held.is_some() {
+                p["state"] = json!("closed");
+                p["merged"] = json!(true);
+                p["merge_commit_sha"] = json!(main);
+            } else if there.is_none() {
+                p["state"] = json!("closed");
+            } else if there.is_some() {
+                p["head"]["sha"] = json!(there);
+            }
+        }
+    }
+
+    /// `PATCH` of a pull request: its text, and whether it is open.
+    fn patch(&mut self, root: &str, number: &str, sent: &Value) -> (u16, String, Value) {
+        let at = |p: &Value| {
+            p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
+        };
+        let Some(i) = self.pulls.iter().position(at) else {
+            return (404, String::new(), json!({"message": "Not Found"}));
+        };
+        let p = self.pulls[i].clone();
+        let from = p["from"].as_str().unwrap_or_default();
+        let (owner, branch) = from.split_once(':').unwrap_or_default();
+        let name = p["root"]
+            .as_str()
+            .and_then(|r| r.split_once('/'))
+            .unwrap_or_default()
+            .1;
+        let there = git(
+            &self.bare(&format!("{owner}/{name}")),
+            &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+        );
+        let opens = sent["state"] == "open" && p["state"] != "open";
+        let shut = p["merged"] == true || p["locked"] == true;
+        if opens && (shut || there.as_deref() != p["head"]["sha"].as_str()) {
+            return (422, String::new(), json!({"message": "Validation Failed"}));
+        }
+        if sent["state"] == "closed" && p["state"] == "open" {
+            self.pulls[i]["closed_at"] = json!(format!("the {}th request", self.asked.len()));
+        }
+        for k in ["state", "body", "title"] {
+            if sent[k].is_string() {
+                self.pulls[i][k] = sent[k].clone();
+            }
+        }
+        (200, String::new(), self.pulls[i].clone())
+    }
+
     fn answer(&mut self, line: &str, auth: &str, body: &str) -> (u16, String, Value) {
         self.asked.push(format!("{line} {body}"));
+        self.follow();
         let no = |status: u16, why: &str| (status, String::new(), json!({"message": why}));
         if auth != format!("Bearer {KEY}") {
             return no(401, "Bad credentials");
@@ -154,7 +246,7 @@ impl State {
             ("GET", ["repos", o, n, "pulls"]) => {
                 let root = format!("{o}/{n}");
                 let head = query.split('&').find_map(|q| q.strip_prefix("head="));
-                let all: Vec<&Value> = (self.pulls.iter())
+                let all: Vec<&Value> = (self.pulls.iter().rev())
                     .filter(|p| p["root"] == root && Some(p["from"].as_str().unwrap()) == head)
                     .collect();
                 (200, String::new(), json!(all))
@@ -172,18 +264,23 @@ impl State {
                 ) else {
                     return no(422, "Validation Failed");
                 };
-                let number = self.pulls.len() + 7;
+                let root = format!("{o}/{n}");
+                let number = self.pulls.iter().filter(|p| p["root"] == root).count() + 7;
                 let p = json!({"root": format!("{o}/{n}"), "from": from, "number": number, "state": "open",
                                "html_url": format!("https://github.com/{o}/{n}/pull/{number}"), "merged": false,
-                               "head": {"sha": sha}, "title": sent["title"], "body": sent["body"]});
+                               "head": {"sha": sha, "label": sent["head"]}, "base": {"ref": sent["base"]}, "title": sent["title"],
+                               "body": sent["body"]});
                 self.pulls.push(p.clone());
                 (201, String::new(), p)
             }
-            ("GET", ["repos", _, _, "pulls", number]) => {
-                let found = self
-                    .pulls
-                    .iter()
-                    .find(|p| number.parse() == Ok(p["number"].as_u64().unwrap_or(0)));
+            ("PATCH", ["repos", o, n, "pulls", number]) => {
+                self.patch(&format!("{o}/{n}"), number, &sent)
+            }
+            ("GET", ["repos", o, n, "pulls", number]) => {
+                let root = format!("{o}/{n}");
+                let found = self.pulls.iter().find(|p| {
+                    p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
+                });
                 match found {
                     Some(p) => (200, String::new(), p.clone()),
                     None => no(404, "Not Found"),

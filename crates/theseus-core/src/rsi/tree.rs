@@ -23,12 +23,13 @@
 //!   watched (`super::watch`). Main's frozen gate is checked against main's
 //!   blob before every gate. A place with no launcher (a test's stand-in
 //!   gate) runs a plain child.
-//! - [`push`] pushes only to `refs/heads/self/*` on the named remote, never
-//!   main and never forced, after the scrub: every line the branch adds and
-//!   every commit message is read by the daemon's scrubber (each secret it
-//!   holds, and the shapes of secrets), and by main's `scripts/scrub.sh`
-//!   when main has one; a hit stops the push. It uses the credential git
-//!   already has for that remote; this code reads none.
+//! - [`cleared`] says whether a branch may leave this machine at all: every
+//!   line it adds and every commit message is read by the daemon's scrubber,
+//!   which knows each value the vault holds and guesses at no shape, and by a
+//!   `scripts/scrub.sh` when main has one (this repository's has none: its
+//!   listed names are the gate's to find, `scripts/scrub-added.sh`, before a
+//!   branch is green). What is sent, and what is checked of the person's own
+//!   words, is `join::contribute`'s; nothing here pushes.
 //! - [`close`] removes the worktree and its build tree (build caches are
 //!   regenerable), and the builder's own build folder
 //!   ([`super::builder_dir`]); the branch stays in the repo.
@@ -403,12 +404,18 @@ impl Place {
     /// beat the repo's config, which is why they carry the repo's own.
     pub fn ident_args(&self) -> Vec<String> {
         let (name, email) = self.identity();
-        vec![
-            "-c".into(),
-            format!("user.name={name}"),
-            "-c".into(),
-            format!("user.email={email}"),
-        ]
+        // An author's or a committer's own setting would go before the user's, and could be an address of another kind.
+        ["user", "author", "committer"]
+            .iter()
+            .flat_map(|who| {
+                [
+                    "-c".to_string(),
+                    format!("{who}.name={name}"),
+                    "-c".to_string(),
+                    format!("{who}.email={email}"),
+                ]
+            })
+            .collect()
     }
 
     /// `git` that must succeed: its stdout, trimmed.
@@ -1440,7 +1447,7 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Whether `branch` may be pushed: `self/<name>`, a valid ref, no force.
+/// Whether `branch` is one of the loop's: `self/<name>`, a valid ref, no force.
 pub fn is_self_branch(branch: &str) -> bool {
     let Some(rest) = branch.strip_prefix("self/") else {
         return false;
@@ -1452,24 +1459,8 @@ pub fn is_self_branch(branch: &str) -> bool {
         && !branch.ends_with(".lock")
 }
 
-/// Push the tree's `branch` to `remote`, at `refs/heads/<branch>` only,
-/// after the scrub ([`cleared`]); `scrub` counts what must not leave in a text.
-pub fn push(
-    p: &Place,
-    tree: &Tree,
-    remote: &str,
-    branch: &str,
-    scrub: &dyn Fn(&str) -> u32,
-) -> Result<String, Refused> {
-    let r = cleared(p, tree, branch, scrub)?;
-    let spec = format!("{r}:{r}");
-    p.git_ok(&tree.dir, &["push", "-q", "--no-verify", remote, &spec])
-        .map_err(|e| Refused::Git(format!("{e:#}")))?;
-    Ok(spec)
-}
-
 /// Whether the tree's `branch` may leave this machine: a self branch, no exam's file, nothing
-/// `scrub` counts in its commit messages and added lines, main's `scripts/scrub.sh` passing.
+/// `scrub` counts in its commit messages and added lines, and a `scripts/scrub.sh` of main's passing, if it has one.
 /// Its ref, `refs/heads/<branch>`.
 pub fn cleared(
     p: &Place,
