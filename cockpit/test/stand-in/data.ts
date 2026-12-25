@@ -8,7 +8,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -23,6 +23,8 @@ export class World {
   sessions: SessionInfo[] = []
   involved = new Map<string, Array<{ id: string; how: string }>>()
   apart: string[] = []
+  /** His own order: a list for each place. */
+  order: Record<string, string[]> = {}
   changes: PlanChange[] = []
   /** What the daemon would say of a task that this world's own rule does not know. */
   says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
@@ -87,11 +89,21 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages } }
+    const out: Made = { ...this.read(), order: this.order, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next } }
     return out
   }
 
-  private read(): Omit<Made, 'changes' | 'again'> {
+  /** The daemon's order, small (`theseus_protocol::next::order`, tested there): inside a place his own, then what is due sooner,
+   *  then what was written down last, as this world's lists were before he ordered any. */
+  private next(): string[] {
+    const open = this.records.filter((r) => !r.kind && !r.session && !['done', 'failed', 'abandoned'].includes(r.state) && !this.apart.includes(r.parent ?? ''))
+    const by = new Map(this.records.map((r) => [r.id, r]))
+    const at = (r: TaskRecord): string => { let x: TaskRecord | undefined = r; for (let i = 0; x && x.kind !== 'project' && i < 64; i++) x = x.parent ? by.get(x.parent) : undefined; return x?.id ?? 'tsk_inbox' }
+    const rank = (r: TaskRecord) => { const i = (this.order[at(r)] ?? []).indexOf(r.id); return i < 0 ? Infinity : i }
+    return open.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : (rank(a) - rank(b) || 0) || (at(a) === 'tsk_inbox' ? b.created_at_ms - a.created_at_ms : 0))).map((r) => r.id)
+  }
+
+  private read(): Omit<Made, 'changes' | 'again' | 'order'> {
     const projects: ProjectInfo[] = []
     const shows: Record<string, ProjectShowResult> = {}
     for (const p of this.records.filter((r) => r.kind === 'project')) {
@@ -120,7 +132,7 @@ export class World {
       const over: Partial<Record<Stage, Shelf>> = { done: 'done', failed: 'failed', wont_do: 'dropped', in_progress: 'in_flight', ready: 'in_flight', scheduled: 'scheduled', with_you: 'open', blocked: 'paused', paused: 'paused' }
       if (shelves[id]) shelves[id] = s.asks ? 'needs_you' : over[s.stage]
     }
-    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages }
+    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages, next: this.next() }
   }
 }
 

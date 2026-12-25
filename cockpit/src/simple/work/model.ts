@@ -6,7 +6,7 @@ import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, Sta
 import { STAGE_WORD } from '../../protocol.gen/PlanWords.ts'
 import { isDrawer } from '../../lib/shelf.ts'
 import type { Kind } from '../../lib/kinds.ts'
-import { LEFT, leftBy, placeOf } from '../../lib/plans.ts'
+import { LEFT, leftBy, placeOf, rankOf, type Rank } from '../../lib/plans.ts'
 import { bucketOf } from '../../ops/state.ts'
 import { INBOX } from '../../lib/plans.ts'
 import { named, panelGroups, type PanelGroup, type PanelTask } from '../../lib/panel.ts'
@@ -305,14 +305,14 @@ export interface InboxOf {
 /** The Inbox: the tasks that are in no project. No run is in it (a run is told under its task, or in the lists of what
  *  works and what is finished), no run's own step, and nothing of the self loop's own list. `stays` keeps a line that an
  *  act of this visit would take away. */
-export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = [], stays: (id: string) => boolean = () => false): InboxOf {
+export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = [], stays: (id: string) => boolean = () => false, rank: Rank = rankOf(undefined)): InboxOf {
   const kept = new Set(apart)
   const by = new Map(records.map((r) => [r.id, r]))
   const outside = (r: TaskRecord): boolean => { for (let at: TaskRecord | undefined = r, i = 0; at && i < 64; i++) { if (at.session || kept.has(at.id)) return false; at = at.parent ? by.get(at.parent) : undefined } return true }
-  // By when they were written down, the newest first: an act on one moves no line.
+  // In the daemon's order (his own, then priority, then dates); what it does not order, the newest first.
   // What has no place in any list is told by its run: a step it wrote for itself.
   const inIt = (e: Entry): boolean => !!e.shelf && !e.project && outside(e.record!)
-  const all = b.entries.filter((e) => e.record && !e.task && (stays(e.id) || inIt(e))).sort((x, y) => (y.startedMs ?? 0) - (x.startedMs ?? 0) || (x.id < y.id ? -1 : 1))
+  const all = b.entries.filter((e) => e.record && !e.task && (stays(e.id) || inIt(e))).sort((x, y) => rank(x.id) - rank(y.id) || (y.startedMs ?? 0) - (x.startedMs ?? 0) || (x.id < y.id ? -1 : 1))
   const open = all.filter((e) => isNow(e) || stays(e.id))
   const here = new Set(open.map((e) => e.id))
   const rows: InboxOf['rows'] = []

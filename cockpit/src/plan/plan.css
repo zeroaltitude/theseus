@@ -97,3 +97,27 @@ html.simple:root .pl-quick { background: var(--color-hull); }
 .pl-told p + p { margin-top: 4px; }
 .pl-told p > svg { flex: none; translate: 0 2px; color: var(--color-think); }
 .pl-told p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- a task in the hand: what can take it is lit, what lies beside it shows a line, and what he holds goes with the pointer. */
+/* A finger takes the grip; the line under it scrolls as ever. */
+.pl-grip { display: none; }
+@media (pointer: coarse) { .pl-grip { position: absolute; z-index: 2; right: 0; top: 0; bottom: 0; display: grid; place-items: center; width: 40px; color: var(--color-ink-faint); touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; } [data-line]:has(> .pl-grip) > button:first-of-type { padding-right: 42px; } }
+html[data-holding], html[data-holding] * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+[data-line][data-held] { opacity: 0.45; }
+[data-into] { transition: background-color 90ms, box-shadow 90ms; }
+[data-line] { position: relative; }
+:is([data-line], [data-into])[data-drop="into"] { border-radius: 9px; background: color-mix(in srgb, var(--color-live) 14%, transparent) !important; box-shadow: inset 0 0 0 2px var(--color-live) !important; }
+[data-line]:is([data-drop="before"], [data-drop="after"])::after { content: ""; position: absolute; z-index: 5; left: calc(var(--d, 0) * 25px + 8px); right: 8px; height: 3px; border-radius: 3px; background: var(--color-live); pointer-events: none; }
+[data-line][data-drop="before"]::after { top: -2px; }
+[data-line][data-drop="after"]::after { bottom: -2px; }
+:is([data-line], [data-into])[data-drop="no"] { cursor: not-allowed !important; }
+.pl-hand { position: fixed; z-index: 90; display: grid; gap: 1px; max-width: 250px; padding: 8px 12px; border-radius: 10px; pointer-events: none; font-size: 12.5px; line-height: 1.35; color: var(--color-ink-dim); background: var(--color-hull); box-shadow: 0 0 0 1px var(--color-line-strong), 0 14px 34px -14px rgb(15 23 42 / 0.55); }
+.pl-hand b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-ink); }
+.pl-hand[data-ok] { box-shadow: 0 0 0 1.5px var(--color-live), 0 14px 34px -14px rgb(15 23 42 / 0.55); }
+.pl-hand[data-ok] > span { font-weight: 600; color: var(--color-live); }
+.pl-tray { position: fixed; z-index: 80; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; width: max-content; max-width: min(900px, calc(100vw - 20px)); max-height: 34vh; overflow-y: auto; padding: 10px; border-radius: 15px; background: var(--color-hull); box-shadow: 0 0 0 1px var(--color-line-strong), 0 18px 44px -16px rgb(15 23 42 / 0.6); animation: pl-in 160ms ease-out; }
+.pl-tray > span { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; max-width: 100%; padding: 5px 13px; border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
+.pl-tray > span[data-kind-of="milestone"] { font-weight: 450; color: var(--color-ink-dim); }
+.pl-tray svg { flex: none; }
+@media (pointer: fine) { .pl-tray > span { min-height: 32px; } }
+@media (prefers-reduced-motion: reduce) { .pl-tray { animation: none; } }

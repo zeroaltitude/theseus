@@ -4,6 +4,7 @@
 // Pure: test/simple-work.test.ts.
 import type { ProjectShowResult, TaskRecord } from '../../protocol.gen/index.ts'
 import type { PanelGroup, PanelTask } from '../../lib/panel.ts'
+import { rankOf, type Rank } from '../../lib/plans.ts'
 import { isOver, type Book, type Entry, type Stand } from './model.ts'
 
 export type Panel = PanelGroup<PanelTask & { entry: Entry }>
@@ -40,7 +41,7 @@ export interface Group {
 const closed = (r: TaskRecord) => r.state === 'done' || r.state === 'failed' || r.state === 'abandoned'
 
 /** `stays` keeps a line that an act of this visit would send behind "finished". */
-export function outlineOf(show: ProjectShowResult, book: Book, now: number, stays: (id: string) => boolean = () => false): Group[] {
+export function outlineOf(show: ProjectShowResult, book: Book, now: number, stays: (id: string) => boolean = () => false, rank: Rank = rankOf(undefined)): Group[] {
   const records = show.records.filter((r) => r.id !== show.project.id)
   const known = new Map(show.records.map((r) => [r.id, r]))
   const kids = new Map<string, TaskRecord[]>()
@@ -48,6 +49,8 @@ export function outlineOf(show: ProjectShowResult, book: Book, now: number, stay
     const p = r.parent && known.has(r.parent) ? r.parent : show.project.id
     kids.set(p, [...(kids.get(p) ?? []), r])
   }
+  // What is open stands in the daemon's order, over what it does not order (runs, what has ended), which keeps the plan's.
+  for (const l of kids.values()) l.sort((a, b) => rank(a.id) - rank(b.id) || 0)
   const here = new Set([...records.flatMap((r) => (r.session ? [r.session] : [])), ...(show.tasks ?? []).map((t) => t.task_id)])
   const shown = new Set<string>()
   const drawn = new Set<string>()

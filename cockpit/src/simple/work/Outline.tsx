@@ -10,8 +10,9 @@ import { lead, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { AddLine, Bulk, QuickDone, Said, TaskActs } from '@/plan/Acts'
-import { INBOX } from '@/lib/plans'
+import { INBOX, type Rank } from '@/lib/plans'
 import { usePlan, usePlanSaid, type SaidOf } from '@/plan/usePlan'
+import { Grip, useLine } from '@/plan/Drag'
 import { FullWidth } from '../frame/Columns'
 import { CHANGE, costNotes, costOf, wordOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
 import { outlineOf, type Group, type Row, type Tie } from './outline'
@@ -24,11 +25,11 @@ import { At, Empty, GoTo, Money, State, When } from './parts'
 export interface Folds { turned: ReadonlySet<string>; over: ReadonlySet<string>; flip: (what: 'turned' | 'over', id: string) => void }
 export const opensAt = (g: { id: string; over: boolean }, f: Folds): boolean => g.over === f.turned.has(g.id)
 
-export function Outline({ led, show, book, projects, records, c, now, sel, beside, folds, onPick, onBack }: { /** ended tasks he was led to: they are told among the finished ones, not where they stood */ led: ReadonlySet<string>; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; c: Choosing; show: ProjectShowResult; book: Book; now: number; sel: string | null; beside: string | null; folds: Folds; onPick: (id: string) => void; onBack: () => void }) {
+export function Outline({ rank, led, show, book, projects, records, c, now, sel, beside, folds, onPick, onBack }: { /** the daemon's order */ rank: Rank; /** ended tasks he was led to: they are told among the finished ones, not where they stood */ led: ReadonlySet<string>; projects: readonly ProjectInfo[]; records: readonly TaskRecord[]; c: Choosing; show: ProjectShowResult; book: Book; now: number; sel: string | null; beside: string | null; folds: Folds; onPick: (id: string) => void; onBack: () => void }) {
   const p = show.project
   const touched = usePlanSaid((s) => s.touched)
   const last = usePlanSaid((s) => s.last)
-  const groups = useMemo(() => outlineOf(show, book, now, (id) => id in touched && !led.has(id)), [show, book, now, touched, led])
+  const groups = useMemo(() => outlineOf(show, book, now, (id) => id in touched && !led.has(id), rank), [show, book, now, touched, led, rank])
   // Where each line stood: one that an act of this visit has taken out of the project leaves word in its place.
   const stood = useRef(new Map<string, { g: string; i: number }>())
   const here = useMemo(() => new Map(groups.flatMap((g) => [...g.rows, ...g.finished].flatMap((r, i) => (r.kind === 'entry' ? [[r.entry.id, { g: g.id, i }] as const] : [])))), [groups])
@@ -81,7 +82,7 @@ export function Outline({ led, show, book, projects, records, c, now, sel, besid
       )}
       {!over && <AddLine to={p.id} label={`Add a task to ${p.title}`} placeholder="Add a task" />}
       {!gone.some((x) => x.did === last) && <Said except={[sel, p.id]} className="wk-said" />}
-      <div className="wk-course">
+      <div className="wk-course" data-ordered="">
         {gone.filter((x) => !groups.some((g) => g.id === x.g)).map((x) => <Gone key={x.id} x={x} />)}
         {groups.map((x) => (
           <div key={x.id} className="contents">
@@ -129,7 +130,7 @@ function GroupView({ g, gone, next, now, sel, beside, folds, onPick, filtered, c
   const rows = (list: Row[]) => list.map((r) => (r.kind === 'entry' ? <EntryRow key={r.key} r={r} now={now} sel={sel} beside={beside} onPick={onPick} c={c} /> : r.kind === 'runs' ? <RunsRow key={r.key} r={r} now={now} sel={sel} beside={beside} onPick={onPick} c={c} /> : <PanelRows key={r.key} r={r} sel={sel} beside={beside} onPick={onPick} />))
   return (
     <section className="wk-group" data-at={at} aria-label={g.title}>
-      <div className="wk-group-h">
+      <div className="wk-group-h" data-into={g.record && !g.over ? g.id : undefined} data-stone="">
         <i className="wk-station" aria-hidden />
         {g.record
           ? <button type="button" className="wk-group-t" data-id={g.id} aria-current={sel === g.id ? 'true' : undefined} onClick={() => onPick(g.id)} title="Open the milestone"><KindTile kind="milestone" /><span>{g.title}</span></button>
@@ -160,8 +161,9 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
   const e = r.entry
   const moved = usePlanSaid((s) => !!s.touched[e.id]?.moved)
   const say = r.after.length && !isOver(e.stand) ? `after ${r.after.map((a) => `“${a.title}”`).join(', ')}` : isOver(e.stand) && e.stand !== 'failed' ? undefined : e.line
+  const line = useLine(e.task ? undefined : e.record)
   return (
-    <div className="wk-tied" style={{ '--d': r.depth } as React.CSSProperties} data-moved={moved ? '' : undefined}>
+    <div className="wk-tied" {...line} style={{ '--d': r.depth } as React.CSSProperties} data-moved={moved ? '' : undefined}>
       <Ties of={r.ties} />
       <Tick e={e} c={c} />
       <button type="button" className="wk-row" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} aria-current={sel === e.id ? 'true' : undefined} data-beside={beside === e.id ? '' : undefined}
@@ -172,6 +174,7 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
         <span className="wk-row-d"><When e={e} now={now} /></span>
         <span className="wk-row-c"><Money v={e.costUsd} /></span>
       </button>
+      {e.stage && !isOver(e.stand) && <Grip />}
       {e.stand !== 'needs' && !e.waits && <QuickDone r={e.record} stage={e.stage} />}
     </div>
   )

@@ -7,7 +7,7 @@ import type { ProjectInfo, TaskListResult } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
 import { Panel } from '@/components/ui'
-import { DROP } from '@/lib/plans'
+import { DROP, INBOX } from '@/lib/plans'
 import { dayWords } from './model'
 import { Filings } from './Filings'
 import { Count, ProjectRing } from './parts'
@@ -49,7 +49,7 @@ export function Rail({ projects, shelves = {}, counts, project, view, q, onQ, on
         {(Object.keys(VIEWS) as View[]).filter((v) => v !== 'changed' || counts[v] > 0 || view === v).map((v) => {
           const { label, Icon, tone } = VIEWS[v]
           return (
-            <button key={v} type="button" className="simple-row" aria-current={!q && view === v ? 'true' : undefined} onClick={() => onView(v)}>
+            <button key={v} type="button" className="simple-row" data-into={v === 'inbox' ? INBOX : undefined} aria-current={!q && view === v ? 'true' : undefined} onClick={() => onView(v)}>
               <Icon size={15} aria-hidden style={{ color: `var(--color-${counts[v] ? tone : 'idle'})` }} />
               <span className="wk-view-name">{label}</span>
               <Count n={counts[v]} className={cn('wk-n', v === 'waiting' && counts[v] > 0 && 'wk-hot')} />
@@ -80,7 +80,7 @@ function ProjectRow({ p, now, current, onPick }: { p: ProjectInfo; now: number; 
   const late = !over && due != null && due < now
   const running = p.tasks_running ?? 0
   return (
-    <button type="button" className="simple-row wk-project" data-over={over ? '' : undefined} aria-current={current ? 'true' : undefined} onClick={() => onPick(p.id)} title={p.objective || undefined}>
+    <button type="button" className="simple-row wk-project" data-over={over ? '' : undefined} data-into={over ? undefined : p.id} aria-current={current ? 'true' : undefined} onClick={() => onPick(p.id)} title={p.objective || undefined}>
       <ProjectRing done={done} total={total} over={p.state === 'done'} />
       <span className="min-w-0 flex-1">
         <span className="wk-project-t"><span>{p.title}</span>{running > 0 && <span className="wk-running" title={`${running} ${running === 1 ? 'run is' : 'runs are'} still going in it`}><i aria-hidden />{running}<span className="sr-only"> still going</span></span>}</span>

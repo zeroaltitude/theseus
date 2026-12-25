@@ -10,6 +10,7 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
 import { AddLine, Bulk, QuickDone, Said, Whose } from '@/plan/Acts'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
+import { Grip, useLine } from '@/plan/Drag'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
 import { Shell } from './Lists'
 import { At, Empty, More, State, When } from './parts'
@@ -39,7 +40,7 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
       <AddLine to="inbox" label="Add a task" />
       <Said except={[sel]} className="wk-said" />
       {!of.rows.length && <Empty icon={InboxIcon}>Nothing is waiting here.</Empty>}
-      <div className="wk-lines">{of.rows.map(({ e, depth, away }) => <TaskLine key={e.id} e={e} depth={depth} now={now} current={sel === e.id} onPick={onPick} c={away ? undefined : c} />)}</div>
+      <div className="wk-lines" data-ordered="">{of.rows.map(({ e, depth, away }) => <TaskLine key={e.id} e={e} depth={depth} now={now} current={sel === e.id} onPick={onPick} c={away ? undefined : c} />)}</div>
       {drawers.length > 0 && (
         <section className="wk-drawers" aria-label="What ended">
           <div className="wk-drawer-row">{drawers.map((d) => <button key={d.id} type="button" className="wk-drawer" aria-expanded={open.has(d.id)} onClick={() => flip(d.id)}><ChevronRight size={13} aria-hidden className="wk-chev" />{d.label} <span className="num">{d.list.length}</span></button>)}</div>
@@ -56,8 +57,9 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
 export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; depth?: number; now: number; current: boolean; onPick: (id: string) => void; c?: Choosing }) {
   const did = usePlanSaid((s) => s.touched[e.id])
   const due = e.record?.due_at_ms
+  const line = useLine(e.task ? undefined : e.record)
   return (
-    <div className="wk-task" style={{ '--d': depth } as React.CSSProperties} data-did={did ? '' : undefined} data-stand={e.stand}>
+    <div className="wk-task" {...line} style={{ '--d': depth } as React.CSSProperties} data-did={did ? '' : undefined} data-stand={e.stand}>
       {c && <Tick e={e} c={c} />}
       <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
         <KindTile kind={e.kind} />
@@ -72,6 +74,7 @@ export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; 
           </span>
         </span>
       </button>
+      {e.stage && !isOver(e.stand) && <Grip />}
       {e.stage?.unsaid && e.record ? <Whose of={[e.record]} small /> : <QuickDone r={e.record} stage={e.stage} />}
     </div>
   )

@@ -1,0 +1,215 @@
+// A task in the hand (GitHub issue 157): where it can go, what a drop there says and sends, and the same by keyboard.
+// Pure first, then in a real browser on the made-up world: a mouse, a finger, the keys, Escape, and a page that changed.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import type { PlanActParams, TaskRecord } from '../src/protocol.gen/index.ts'
+import { besides, canTake, DEEPEST, dropOn, offered, partOf, stepAct, type Spot } from '../src/plan/drag.ts'
+import { answersOf } from './stand-in/answers.ts'
+import { Browser, chromeAt } from './stand-in/browser.ts'
+import { made } from './stand-in/data.ts'
+import { standIn, type StandIn } from './stand-in/server.ts'
+
+const rec = (id: string, parent?: string, more: Partial<TaskRecord> = {}): TaskRecord => ({ id, version: 1, title: id, objective: '', acceptance: [], state: 'accepted', parent, deps: [], owner: 'owner', origin: { session: 's', principal: 'o' }, evidence: [], created_at_ms: 0, updated_at_ms: 0, ...more }) as unknown as TaskRecord
+const all = [
+  rec('harbour', undefined, { kind: 'project', version: 7 }), rec('drawings', 'harbour', { kind: 'milestone', version: 4 }), rec('old', undefined, { kind: 'project', state: 'done' }),
+  rec('chart', 'drawings', { version: 3 }), rec('ink', 'chart'), rec('rope', 'harbour'), rec('gone', 'harbour', { state: 'done' }), rec('run', 'chart', { session: 'ses_1' }),
+  rec('milk', 'tsk_inbox'), rec('salt'), rec('step', 'run'),
+]
+const by = new Map(all.map((r) => [r.id, r]))
+const his = Object.fromEntries(all.filter((r) => !r.kind && !r.session && r.id !== 'step').map((r) => [r.id, {}]))
+const get = (...ids: string[]) => ids.map((id) => by.get(id)!)
+const drop = (ids: string[], kind: Spot['kind'], id: string) => dropOn(get(...ids), { kind, id }, by, his)
+const no = (d: ReturnType<typeof drop>) => ('no' in d ? d.no : assert.fail(JSON.stringify(d.act)))
+
+test('onto a place or a task it moves, between two lines it takes a place in his order, and the words say which', () => {
+  const said = (ids: string[], kind: Spot['kind'], id: string) => { const d = drop(ids, kind, id); return 'act' in d ? [d.words, d.act] : d }
+  assert.deepEqual(said(['milk'], 'into', 'harbour'), ['into harbour', { do: 'move', ids: ['milk'], to: 'harbour' }])
+  assert.deepEqual(said(['milk'], 'into', 'drawings'), ['into harbour › drawings', { do: 'move', ids: ['milk'], to: 'drawings' }])
+  assert.deepEqual(said(['rope'], 'into', 'tsk_inbox'), ['into Inbox', { do: 'move', ids: ['rope'], to: 'inbox' }])
+  assert.deepEqual(said(['milk'], 'into', 'chart'), ['under “chart”', { do: 'move', ids: ['milk'], to: 'chart' }])
+  assert.deepEqual(said(['milk'], 'before', 'chart'), ['before “chart”', { do: 'order', id: 'milk', before: 'chart' }])
+  assert.deepEqual(said(['milk'], 'after', 'salt'), ['after “salt”', { do: 'order', id: 'milk', after: 'salt' }])
+})
+
+test('the act carries what it was decided by: what he holds, where it goes, and all above that', () => {
+  const d = drop(['milk'], 'before', 'ink')
+  assert.ok('act' in d)
+  assert.deepEqual(d.seen.map((r) => [r.id, r.version]), [['milk', 1], ['ink', 1], ['chart', 3], ['drawings', 4], ['harbour', 7]])
+})
+
+test('what cannot be is said, and where he began says nothing', () => {
+  assert.equal(no(drop(['chart'], 'into', 'chart')), '')
+  assert.match(no(drop(['chart'], 'into', 'ink')), /hangs under what you hold/)
+  assert.match(no(drop(['chart'], 'before', 'ink')), /hangs under what you hold/)
+  assert.match(no(drop(['chart'], 'into', 'drawings')), /there already/)
+  assert.match(no(drop(['salt'], 'into', 'tsk_inbox')), /there already/)
+  assert.match(no(drop(['milk'], 'into', 'gone')), /ended/)
+  assert.match(no(drop(['milk'], 'into', 'old')), /ended/)
+  assert.match(no(drop(['milk'], 'into', 'run')), /a run holds no tasks/)
+  assert.match(no(drop(['milk'], 'into', 'step')), /agent/)
+  assert.match(no(drop(['milk'], 'into', 'nowhere')), /not here any more/)
+  assert.match(no(drop(['milk', 'rope'], 'before', 'chart')), /one task at a time/)
+})
+
+test('several go in one act, a part with its whole and not twice', () => {
+  const d = drop(['chart', 'ink', 'milk'], 'into', 'harbour')
+  assert.deepEqual('act' in d && d.act, { do: 'move', ids: ['chart', 'milk'], to: 'harbour' })
+})
+
+test('no deeper than the daemon lets tasks hang, counting what hangs under it', () => {
+  const chain = Array.from({ length: DEEPEST }, (_, i) => rec(`d${i}`, i ? `d${i - 1}` : 'harbour'))
+  const deep = new Map([...by, ...chain.map((r) => [r.id, r] as const)])
+  const mine = { ...his, ...Object.fromEntries(chain.map((r) => [r.id, {}])) }
+  const onto = (held: string, id: string) => dropOn([deep.get(held)!], { kind: 'into', id }, deep, mine)
+  assert.ok('act' in onto('milk', `d${DEEPEST - 2}`))
+  assert.ok('no' in onto('milk', `d${DEEPEST - 1}`))
+  assert.ok('no' in onto('chart', `d${DEEPEST - 2}`), 'it has a part of its own')
+})
+
+test('what can be taken is his, by the daemon’s word, open, and no run, project or milestone', () => {
+  assert.deepEqual(all.filter((r) => canTake(r, his)).map((r) => r.id), ['chart', 'ink', 'rope', 'milk', 'salt'])
+})
+
+test('a line has three parts, or one where the list is in no order of his', () => {
+  assert.deepEqual([102, 120, 138].map((y) => partOf(y, 100, 40)), ['before', 'into', 'after'])
+  assert.deepEqual([102, 138].map((y) => partOf(y, 100, 40, false)), ['into', 'into'])
+})
+
+test('one place earlier, later, or to the head, among those beside it in the daemon’s order', () => {
+  const next = ['salt', 'milk', 'rope', 'chart', 'ink']
+  assert.deepEqual(besides(by.get('milk')!, by, next, his).map((r) => r.id), ['salt', 'milk'])
+  const step = (id: string, how: 'earlier' | 'later' | 'first') => stepAct(by.get(id)!, how, by, next, his)?.act ?? null
+  assert.deepEqual(step('milk', 'earlier'), { do: 'order', id: 'milk', before: 'salt' })
+  assert.deepEqual(step('salt', 'later'), { do: 'order', id: 'salt', after: 'milk' })
+  assert.deepEqual(step('milk', 'first'), { do: 'order', id: 'milk', before: 'salt' })
+  assert.deepEqual([step('salt', 'earlier'), step('salt', 'first'), step('milk', 'later'), step('ink', 'later')], [null, null, null, null])
+})
+
+test('where no place is in sight, those it can go to are offered: not where it is, not what has ended', () => {
+  const list = (id: string, looked: string | null) => offered(get(id), all.filter((r) => r.kind === 'project'), by, looked, his).map((o) => o.id)
+  assert.deepEqual(list('milk', null), ['harbour'])
+  assert.deepEqual(list('milk', 'harbour'), ['harbour', 'drawings'])
+  assert.deepEqual(list('chart', 'harbour'), ['tsk_inbox', 'harbour'])
+})
+
+// ---------------------------------------------------------------- in a browser
+
+const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).pathname
+const skip = !existsSync(DIST) ? 'the cockpit is not built' : !chromeAt() ? 'no Chrome here' : false
+let b: Browser
+let s: StandIn
+before(async () => { if (!skip) { b = await Browser.open(); await b.calm() } })
+after(async () => { await b?.close() })
+async function on(path: string, ready: string, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean] = [1440, 900, false]) {
+  s = await standIn(DIST, answersOf(made(Date.now())))
+  try {
+    await b.size(...size)
+    await b.send('Emulation.setTouchEmulationEnabled', { enabled: size[2], maxTouchPoints: 1 })
+    await b.go(`http://127.0.0.1:${s.port}${path}`, ready)
+    await run(() => s.asked.filter((a) => a.method === 'project.act' && !(a.params as PlanActParams).look).map((a) => (a.params as PlanActParams).act))
+  } finally { await s.close() }
+}
+const line = (id: string) => `[data-col="main"] [data-line="${id}"]`
+const text = (q: string) => b.eval<string>(`document.querySelector(${JSON.stringify(q)})?.innerText ?? ''`)
+/** A mouse that takes a line and goes there in a few steps; it is still down. */
+async function take(from: string, to: string, part = 0.5) {
+  const a = await b.at(from), z = await b.at(to, part)
+  await b.mouse('mousePressed', a.x, a.y)
+  for (const f of [0.1, 0.5, 0.9, 1]) await b.mouse('mouseMoved', a.x + (z.x - a.x) * f, a.y + (z.y - a.y) * f)
+  return z
+}
+const order = () => b.eval<string[]>(`[...document.querySelectorAll('[data-col="main"] .wk-lines[data-ordered] > [data-line]')].map((e) => e.dataset.line)`)
+
+test('a mouse takes a task to a project: it is said while he holds it, sent once when he lets go, opened by nothing, and undone', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  const z = await take(line('tsk_compass'), '[data-into="tsk_birds"]')
+  await b.until('document.querySelector(".pl-hand")')
+  assert.match(await text('.pl-hand'), /Ask about the compass repair[^]*into Field guide to the shore birds/)
+  assert.equal(await b.eval('document.querySelector("[data-into=tsk_birds]").dataset.drop'), 'into')
+  assert.deepEqual(sent(), [], 'holding sends nothing')
+  const at = await b.eval('location.search')
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.until('document.querySelector(".wk-said")')
+  assert.deepEqual(sent(), [{ do: 'move', ids: ['tsk_compass'], to: 'tsk_birds' }])
+  assert.equal(await b.eval('location.search'), at, 'letting go is no press on what lies there')
+  assert.equal(await b.eval('!!document.querySelector(".pl-hand, .pl-tray, [data-drop], [data-held]") || document.documentElement.hasAttribute("data-holding")'), false)
+  await b.eval(`[...document.querySelectorAll('.wk-said button')].find((x) => x.textContent.includes('Undo')).click()`)
+  await b.until('document.querySelector(".wk-said")?.innerText.startsWith("Undone")')
+}))
+
+test('between two lines it stands there from then on; on the middle of one it hangs under it', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  const was = await order()
+  const [first, last] = [was[0], 'tsk_compass']
+  assert.notEqual(first, last)
+  let z = await take(line(last), line(first), 0.08)
+  assert.match(await text('.pl-hand'), /before “/)
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.until(`document.querySelector('[data-col="main"] .wk-lines[data-ordered] > [data-line]').dataset.line === ${JSON.stringify(last)}`)
+  assert.deepEqual((await order()).slice(0, 2), [last, first])
+  z = await take(line(last), line('tsk_oars'))
+  assert.match(await text('.pl-hand'), /under “Varnish the oars/)
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.until(`getComputedStyle(document.querySelector(${JSON.stringify(line(last))})).getPropertyValue('--d').trim() === '1'`)
+  assert.deepEqual(sent().map((a) => a.do), ['order', 'move'])
+}))
+
+test('Escape puts it back, a drop on nothing too, and a press that hardly moves opens the task as ever', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  let z = await take(line('tsk_compass'), '[data-into="tsk_birds"]')
+  await b.key('Escape')
+  await b.until('!document.querySelector(".pl-hand")')
+  await b.mouse('mouseReleased', z.x, z.y)
+  z = await take(line('tsk_compass'), '.wk-search')
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.settle(80)
+  assert.deepEqual(sent(), [])
+  const a = await b.at(line('tsk_compass'))
+  await b.mouse('mousePressed', a.x, a.y)
+  await b.mouse('mouseMoved', a.x + 2, a.y + 1)
+  await b.mouse('mouseReleased', a.x + 2, a.y + 1)
+  await b.until('location.search.includes("sel=tsk_compass")')
+}))
+
+test('what he is shown stands still while he holds a task, and a place that changed since is refused and said', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  const was = await order()
+  const z = await take(line('tsk_compass'), '[data-into="tsk_birds"]')
+  // Another page renames the project and adds a task meanwhile.
+  s.answers('project.act', { act: { do: 'edit', id: 'tsk_birds', patch: { title: 'Birds of the shore' } } })
+  s.answers('project.act', { act: { do: 'add', to: 'inbox', title: 'A thing from elsewhere' } })
+  s.push('task.changed', {})
+  await b.settle(400)
+  assert.deepEqual(await order(), was)
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.until('document.querySelector(".wk-said:not([data-ok])")')
+  assert.equal(sent().length, 1)
+  await b.until(`document.querySelector('[data-into="tsk_birds"]').innerText.includes('Birds of the shore')`)
+  assert.ok((await order()).includes('tsk_compass'), 'it did not move')
+}))
+
+test('a finger on the grip moves it to a place that comes to him; on the line it scrolls, and rests, and moves nothing', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  const on_ = await b.at(line('tsk_compass'))
+  await b.finger(on_, { x: on_.x, y: on_.y - 60 }, { x: on_.x, y: on_.y - 200 })
+  await b.settle(80)
+  assert.deepEqual(sent(), [], 'the line itself scrolls')
+  const grip = await b.at(`${line('tsk_compass')} .pl-grip`)
+  assert.ok(await b.eval(`document.querySelector(${JSON.stringify(`${line('tsk_compass')} .pl-grip`)}).getBoundingClientRect().width >= 40`))
+  await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip] })
+  await b.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: grip.x - 30, y: grip.y - 30 }] })
+  await b.until('document.querySelector(".pl-tray [data-into=tsk_birds]")')
+  const to = await b.at('.pl-tray [data-into="tsk_birds"]')
+  await b.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] })
+  await b.until('document.querySelector(".pl-hand[data-ok]")')
+  await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await b.until('document.querySelector(".wk-said")')
+  assert.deepEqual(sent(), [{ do: 'move', ids: ['tsk_compass'], to: 'tsk_birds' }])
+}, [390, 844, true]))
+
+test('by keyboard: Alt with the arrows moves the open task one place, Alt with Home to the head', { skip }, () => on('/work?view=inbox&sel=tsk_compass', line('tsk_compass'), async (sent) => {
+  const key = async (key: string) => { for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key, modifiers: 1 }) }
+  const was = await order()
+  const i = was.indexOf('tsk_compass')
+  await key('ArrowUp')
+  await b.until(`[...document.querySelectorAll('[data-col="main"] .wk-lines[data-ordered] > [data-line]')].findIndex((e) => e.dataset.line === 'tsk_compass') < ${i}`)
+  await key('Home')
+  await b.until(`document.querySelector('[data-col="main"] .wk-lines[data-ordered] > [data-line]').dataset.line === 'tsk_compass'`)
+  assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
+}))
