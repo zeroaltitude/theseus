@@ -427,7 +427,7 @@ fn link_line(l: &LinkState) -> String {
 /// `theseus project take`: Theseus takes the next task of a project by itself, for this much in all; or not any more.
 pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Result<()> {
     use std::io::IsTerminal as _;
-    let (id, budget_usd, at_once) = (t.project, t.budget, t.at_once);
+    let (mut id, budget_usd, at_once) = (t.project, t.budget, t.at_once);
     anyhow::ensure!(
         t.off || budget_usd.is_some() || at_once.is_some(),
         "say `--budget 20` (in all, in dollars), or `--off`"
@@ -466,6 +466,10 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
         // What is shown is what he says yes to: one that changes before the answer is refused.
         tasks = Some(nobodys.iter().map(|r| r.id.clone()).collect());
         versions = nobodys.iter().map(|r| (r.id.clone(), r.version)).collect();
+        if let Some(of) = &r.project {
+            id.clone_from(&of.id);
+            versions.insert(of.id.clone(), of.version);
+        }
         if !said_yes(&said) {
             println!("left as it is");
             return Ok(());

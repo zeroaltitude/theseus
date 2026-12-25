@@ -23,6 +23,10 @@ next: Array<WeekRow>,
  */
 cost_micros: number, runs: number, 
 /**
+ * What was spent could not be read: the two above say nothing.
+ */
+cost_unknown?: boolean, 
+/**
  * All of it as it is posted.
  */
 text: string, };

@@ -186,7 +186,7 @@ fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
             priority: p.priority,
             start: p.start,
             notes: p.notes,
-            links: p.links,
+            links: (p.links).map(|l| l.into_iter().map(Into::into).collect()),
             help,
             remind: p.remind,
         },
@@ -227,8 +227,11 @@ fn verdict(
 ) -> Result<Option<Verdict>, String> {
     match name {
         tools::UPDATE => {
-            let needs = tools::update_in(input)?.patch.needs;
-            let needs = needs.map(|n| n.trim().to_string());
+            let patch = tools::update_in(input)?.patch;
+            if patch.needs.is_some() && patch.beside() {
+                return Err("say `needs` in a call of its own. Nothing changed".into());
+            }
+            let needs = patch.needs.map(|n| n.trim().to_string());
             match needs.as_deref() {
                 Some("") => Err("say in `needs` what is missing".into()),
                 n => Ok(n.map(|n| Verdict::Needs(first_line(n)))),
@@ -696,7 +699,9 @@ fn with_review(
     (schedule, (book, cfg)): (&str, super::Ext<'_>),
     (hand, done): (&Hand, &mut Done<'_>),
 ) -> Result<(), String> {
-    if !hand.there {
+    // It costs nothing and is posted to him alone: a task he had begun in private may make it too.
+    let his_task = tc.task.is_some() && tc.class == PlaceClass::Private && !tc.others_turn();
+    if !hand.there && !his_task {
         return Err("a weekly review is posted to the owner every week: it is added where he asks for it, in a turn of his. \
                     Leave `review` out"
             .into());

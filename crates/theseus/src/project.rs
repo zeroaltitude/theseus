@@ -169,7 +169,7 @@ pub struct Of {
     /// In this project alone (its id or title), or `inbox`.
     #[arg(long = "in", value_name = "PROJECT")]
     pub project: Option<String>,
-    /// All of them, not the first twenty.
+    /// Up to two hundred of them, not the first twenty.
     #[arg(long)]
     pub all: bool,
 }

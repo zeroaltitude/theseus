@@ -97,7 +97,7 @@ pub(crate) struct Patch {
     #[serde(default)]
     pub(crate) notes: Option<String>,
     #[serde(default)]
-    pub(crate) links: Option<Vec<theseus_protocol::plan::PlanLink>>,
+    pub(crate) links: Option<Vec<LinkIn>>,
     /// What Theseus does about it, in the owner's words: `keep`, `remind`, `look`; or `pause`, `resume`. And when it reminds.
     #[serde(default)]
     pub(crate) help: Option<String>,
@@ -108,6 +108,29 @@ pub(crate) struct Patch {
     pub(crate) before: Option<String>,
     #[serde(default)]
     pub(crate) after: Option<String>,
+}
+
+/// A link as a call says it: an address, and after a space what it is called; or the two by name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum LinkIn {
+    Words(String),
+    Link(theseus_protocol::plan::PlanLink),
+}
+
+impl From<LinkIn> for theseus_protocol::plan::PlanLink {
+    fn from(l: LinkIn) -> Self {
+        let words = match l {
+            LinkIn::Words(w) => w,
+            LinkIn::Link(l) => return l,
+        };
+        let (url, title) =
+            (words.trim().split_once(char::is_whitespace)).unwrap_or((words.trim(), ""));
+        Self {
+            url: url.into(),
+            title: Some(title.trim().to_string()).filter(|t| !t.is_empty()),
+        }
+    }
 }
 
 impl Patch {
@@ -509,11 +532,11 @@ pub fn authority_for(
 }
 
 fn id_schema() -> Value {
-    json!({"type": "string", "description": "The task's id (tsk_…), as the task graph shows it."})
+    json!({"type": "string", "description": "The task's id (tsk_…)."})
 }
 
 fn version_schema() -> Value {
-    json!({"type": "integer", "minimum": 1, "description": "The version you read (v7 in the task graph): the edit is refused if the task has changed since."})
+    json!({"type": "integer", "minimum": 1, "description": "The version you read (v7)."})
 }
 
 /// `task.update`.
@@ -554,10 +577,10 @@ impl Tool for TaskUpdate {
                         "help": {"enum": ["keep", "remind", "look", "pause", "resume"], "description": "What you do about theirs, when they say it."},
                         "remind": {"type": "string"},
                         "notes": {"type": "string"},
-                        "links": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}}, "required": ["url"]}},
+                        "links": {"type": "array", "items": {"type": "string"}, "description": "An address each, then its title. Replaces the list."},
                         "before": {"type": "string", "description": "In their order, right before this task; or `after` it."},
                         "after": {"type": "string"},
-                        "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: it asks him at a card."},
+                        "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "In dollars. It asks the owner at a card."},
                         "objective": {"type": "string", "description": "What it is for."},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
                     },
@@ -929,6 +952,12 @@ fn update<'a>(
     if i.patch.parent.is_some() || i.patch.reopen.is_some() {
         return Err(format!(
             "Refused: task {} is a run: it stays where it is, and is not opened again",
+            i.id
+        ));
+    }
+    if i.patch.beside() {
+        return Err(format!(
+            "Refused: task {} is a run: a priority, a start, notes, links and an order are a task's. Nothing changed",
             i.id
         ));
     }

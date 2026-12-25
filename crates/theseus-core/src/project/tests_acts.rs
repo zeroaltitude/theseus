@@ -1486,5 +1486,71 @@ fn another_hands_start_or_move_is_asked_about() {
     );
 }
 
+/// KEY (review 2): a task that goes to another place takes no yes along for what is in it, and none waits there for its return.
+#[test]
+fn what_is_in_a_task_that_moves_loses_its_yes() {
+    let mut r = rig();
+    r.act(
+        A::Take {
+            id: "tsk_harbour".into(),
+            budget_usd: Some(5.0),
+            at_once: None,
+            tasks: None,
+        },
+        &his(),
+    );
+    let yes = |r: &Rig, id: &str| {
+        let t = (r.tasks.iter()).find(|t| t.id == format!("tsk_{id}"));
+        crate::project::kept::has_yes(&r.store, t.unwrap(), "tsk_harbour").unwrap()
+    };
+    assert!(yes(&r, "chart") && yes(&r, "depths"));
+    r.act(to(&["chart"], "inbox"), &his());
+    r.act(to(&["chart"], "spring"), &his());
+    assert_eq!((yes(&r, "chart"), yes(&r, "depths")), (true, false));
+}
+
+/// KEY (review 2): what is Theseus's and comes to another place because something was taken back is asked about first.
+#[test]
+fn a_part_that_comes_back_by_an_undo_is_asked_about() {
+    let mut r = rig();
+    let u = r.act(to(&["chart"], "inbox"), &his()).undo;
+    let start = A::Start {
+        ids: ids(&["depths"]),
+        budget_usd: None,
+        say: None,
+        without: None,
+    };
+    r.act(start, &his());
+    let first = |r: &Rig| doing::get(&r.store, "tsk_depths").unwrap().unwrap().first;
+    assert_eq!(first(&r), None);
+    r.act(undo(u), &his());
+    assert_eq!(first(&r).as_deref(), Some(doing::AGAIN));
+}
+
+/// KEY (review 2): where his order was changed since, what an act took out of it stays with it, and the rest is given back.
+#[test]
+fn an_undo_after_a_new_order_leaves_what_stands_in_it() {
+    let mut r = rig();
+    r.act(before("paint", "chart"), &his());
+    r.act(to(&["rope"], "harbour"), &his());
+    let one = r.act(to(&["paint", "rope"], "inbox"), &his());
+    r.act(before("depths", "chart"), &his());
+    let back = r.act(undo(one.undo), &his());
+    assert!(
+        back.said.contains("left as it is: \u{201c}paint\u{201d}"),
+        "{}",
+        back.said
+    );
+    let at = |id: &str| {
+        (r.tasks.iter())
+            .find(|t| t.id == format!("tsk_{id}"))
+            .unwrap()
+            .parent
+            .clone()
+    };
+    assert_eq!(at("paint").as_deref(), Some(INBOX));
+    assert_eq!(at("rope").as_deref(), Some("tsk_harbour"));
+}
+
 #[path = "acts/tests_help.rs"]
 mod help;

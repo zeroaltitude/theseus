@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{json, Value};
-use theseus_protocol::next::{NextAsk, NextParams, NextResult, NextRow};
+use theseus_protocol::next::{NextAsk, NextOf, NextParams, NextResult, NextRow};
 use theseus_protocol::plan::{PlanMore, PlanName, PlanPlace, INBOX, INBOX_NAME};
 use theseus_protocol::plan_more::{LinkState, LinksParams, LinksResult, PlanLink};
 use theseus_protocol::stage::{TaskStage, ToDo, Why};
@@ -51,14 +51,21 @@ impl Core {
         })
     }
 
-    /// Whether `t` can be begun now, by whoever does it: nothing holds it, nobody is at it, it is not Theseus's already, and
-    /// no part of it is open, which would come first.
-    fn can_begin(why: &Why, t: &TaskRecord, open_parts: bool) -> bool {
+    /// Whether `t` can be begun now, by whoever does it: nothing holds it, its start has come, nobody is at it, it is not
+    /// Theseus's already, and no part of it is open, which would come first.
+    fn can_begin(
+        &self,
+        why: &Why,
+        t: &TaskRecord,
+        (all, beside): (&[TaskRecord], &Beside),
+    ) -> bool {
+        let start = beside.of(&t.id).and_then(|m| m.start_at_ms);
+        let begun = start.is_none_or(|s| s <= self.kernel.now_ms());
         let free = matches!(
             why,
             Why::His | Why::DatePassed(_) | Why::Unsaid | Why::Turn(_) | Why::AsksFirst(_)
         );
-        free && !open_parts && ToDo::of(&t.owner) != ToDo::Theseus
+        free && begun && !Self::open_parts(all, t) && ToDo::of(&t.owner) != ToDo::Theseus
     }
 
     /// The task that comes next in `project`: the first of its order that can be begun now.
@@ -71,7 +78,7 @@ impl Core {
                 let t = all.iter().find(|t| t.id == *id)?;
                 let kept = crate::project::doing::get(&self.store, id).ok().flatten();
                 let why = r.why(&tree, t, kept.as_ref());
-                Self::can_begin(&why, t, Self::open_parts(all, t)).then(|| PlanName {
+                self.can_begin(&why, t, (all, &beside)).then(|| PlanName {
                     id: t.id.clone(),
                     title: t.title.clone(),
                 })
@@ -106,7 +113,7 @@ impl Core {
                     .ok()
                     .flatten();
                 let why = self.with_reads(|r| r.why(&tree, t, kept.as_ref()));
-                Self::can_begin(&why, t, Self::open_parts(&all, t))
+                self.can_begin(&why, t, (&all, &beside))
             }
         };
         let row = |t: &TaskRecord, stage: TaskStage| NextRow {
@@ -133,8 +140,14 @@ impl Core {
         let most = p.limit.map_or(LISTED, |n| (n as usize).clamp(1, MOST));
         let more = rows.len().saturating_sub(most) as u32;
         rows.truncate(most);
+        let of = place.as_deref().filter(|p| *p != INBOX).and_then(get);
         Ok(NextResult {
             ask: p.ask,
+            project: of.map(|t| NextOf {
+                id: t.id.clone(),
+                title: t.title.clone(),
+                version: t.version,
+            }),
             rows,
             more,
         })

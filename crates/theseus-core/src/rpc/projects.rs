@@ -168,11 +168,13 @@ impl Core {
             let of = run.and_then(|x| x.origin.project.as_deref());
             of.is_some_and(|p| p != t.id)
         };
-        let runs: Vec<(ProjectTask, u64)> = (self.project_involved(&tasks, t).into_iter())
+        let mut cost_known = spent.is_some();
+        let runs: Vec<(ProjectTask, Option<u64>)> = (self.project_involved(&tasks, t).into_iter())
             .filter(|r| !elsewhere(r))
             .map(|r| {
-                let usd = spent.as_ref().and_then(|s| s.get(&r.task_id)).copied();
-                (r, usd.unwrap_or(0))
+                let its = spent.as_ref().and_then(|s| s.get(&r.task_id)).copied();
+                cost_known &= its != Some(None);
+                (r, its.flatten())
             })
             .collect();
         let stages = self.record_stages(&tasks);
@@ -182,7 +184,7 @@ impl Core {
             &week::Read {
                 now_ms: self.kernel.now_ms(),
                 days,
-                cost_known: spent.is_some(),
+                cost_known,
                 stage: &|id| stages.get(id).cloned(),
                 runs: &runs,
                 next: &next,

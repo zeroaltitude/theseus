@@ -876,7 +876,7 @@ impl Desk<'_> {
         self.begins_in_time(&id)?;
         // He wrote it himself, or it is what he said, word for word.
         if self.hand.his || self.asked.his_words {
-            self.yes.insert(id.clone());
+            self.says_yes([id.clone()]);
         }
         self.patch_help(&id, more)?;
         self.comes_into(&id)?;
@@ -1408,9 +1408,31 @@ impl Desk<'_> {
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
-        let mut same = self.as_left(&u)?;
-        let shut = self.under_an_end(&mut same);
-        let stays = self.still_holds(&same);
+        // His order goes back with all of it, or stays; and what this put into it, or took out, stays with it.
+        let mut with_order = BTreeSet::new();
+        let (same, shut, stays, ordered) = loop {
+            let mut same = self.as_left(&u, &with_order)?;
+            let shut = self.under_an_end(&mut same);
+            let stays = self.still_holds(&same);
+            let mut at_work = false;
+            for e in &u.entries {
+                at_work |= self.kept(&e.id)?.at_work().is_some()
+                    && self.get(&e.id)?.owner == stage::THESEUS;
+            }
+            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
+            let whole = all && !at_work;
+            let ordered = self.orders_same(&u, whole)?;
+            let had = with_order.len();
+            if ordered == Some(false) {
+                let there = same
+                    .iter()
+                    .filter(|(id, b)| b.is_some() && Self::in_orders(&u, id));
+                with_order.extend(there.map(|(id, _)| id.to_string()));
+            }
+            if with_order.len() == had {
+                break (same, shut, stays, ordered);
+            }
+        };
         for e in &u.entries {
             let kept = match e.id.as_str() {
                 id if stays.contains(id) => Some(&mut holds),
@@ -1429,8 +1451,8 @@ impl Desk<'_> {
                 kept.push(self.get(&e.id)?.title.clone());
                 continue;
             }
-            let title = self.get(&e.id)?.title.clone();
             let (became, ended) = self.given_back(e, &entry)?;
+            let title = self.get(&e.id)?.title.clone();
             match became {
                 Given::Back => back.push(title),
                 Given::Inbox => inbox.push(title),
@@ -1439,9 +1461,7 @@ impl Desk<'_> {
             review |= ended;
             ids.push(e.id.clone());
         }
-        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
-        let whole = left.is_empty() && holds.is_empty() && over.is_empty();
-        let ordered = self.orders_back(&u, whole, &ids)?;
+        self.orders_back(&u, ordered, &ids)?;
         let kept = [
             ("Changed since, and left as it is", left),
             ("Kept, since something in it is still open", holds),
@@ -1578,9 +1598,13 @@ impl Desk<'_> {
 
     /// The tasks of `u` that are as it left them, each with what it was before; none for one it made. One whose old place is
     /// inside it by now is not: where it is, is what was done since.
-    fn as_left<'u>(&self, u: &'u Undoing) -> Result<BTreeMap<&'u str, Option<&'u Side>>, No> {
+    fn as_left<'u>(
+        &self,
+        u: &'u Undoing,
+        without: &BTreeSet<String>,
+    ) -> Result<BTreeMap<&'u str, Option<&'u Side>>, No> {
         let mut same = BTreeMap::new();
-        for e in &u.entries {
+        for e in u.entries.iter().filter(|e| !without.contains(&e.id)) {
             let now = Side::read(self.w.store, self.get(&e.id)?).map_err(broken)?;
             if e.after.alike(&now) {
                 same.insert(e.id.as_str(), e.before.as_ref());
@@ -1925,7 +1949,10 @@ impl Desk<'_> {
         let ended = was.is_some_and(|w| w.state.is_closed());
         if self.yes.contains(&t.id) || had {
             after.marks.yes = Some(self.yes_to(t, &after.more));
-        } else if ended || after.state.is_closed() {
+        } else if ended
+            || after.state.is_closed()
+            || after.marks.yes.as_ref() != Some(&self.yes_to(t, &after.more))
+        {
             after.marks.yes = None;
         }
         Ok(())

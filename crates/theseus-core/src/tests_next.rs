@@ -375,8 +375,10 @@ async fn what_is_late_or_stuck_is_said_once() {
     let rec = r.core.plan_words_said(&owed(), "act_nowhere").unwrap();
     r.core.store.append(&[rec]).unwrap();
     assert_eq!(owed().len(), 2);
-    let body = json!({"kind": "notice", "text": told::words(&owed())});
-    let (post, more) = r.core.outbox.stage_to_operator(None, body).unwrap();
+    let text = told::words(&owed());
+    let (post, more) = (r.core.outbox)
+        .stage_to_operator(None, json!({"kind": "notice", "text": text}))
+        .unwrap();
     let mut frame = vec![r
         .core
         .plan_words_said(&owed(), &post.correlation_id)
@@ -387,7 +389,11 @@ async fn what_is_late_or_stuck_is_said_once() {
     // Late and told so; that it stands blocked as well is news of its own, once.
     r.core
         .store
-        .append(&[told::stood_since(&r.core, &[&rope, &fresh], now - 3 * DAY)])
+        .append(&[told::stood_since(
+            &r.core,
+            &[&rope, &fresh],
+            now - 5 * DAY / 2,
+        )])
         .unwrap();
     assert_eq!(
         ids(&owed()),

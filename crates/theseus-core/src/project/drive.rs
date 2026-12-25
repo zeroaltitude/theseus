@@ -262,6 +262,16 @@ impl Core {
                 self.open_for(t, d, (all, home), &[])?;
                 Ok(One::Opened)
             }
+            // What a project gave, and waits for his word again, keeps nothing of its budget: written down, so that no later
+            // date gives the task back what another has had since.
+            Why::AsksFirst(asks) if d.taken.is_some() && d.first.is_none() => {
+                let d = Doing {
+                    first: Some(asks),
+                    ..d
+                };
+                self.store.append(&[doing::record(&t.id, &d)?])?;
+                Ok(One::Opened)
+            }
             Why::Dated(_) => {
                 let start = super::more::get(&self.store, &t.id)?.start_at_ms;
                 Ok(One::Rests(start.or(t.due_at_ms).unwrap_or(NEVER)))

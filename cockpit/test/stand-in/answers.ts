@@ -40,7 +40,8 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'project.act': return act(p)
       case 'project.next': {
         const rows = w.next.map((id) => w.records.find((r) => r.id === id)!).filter((r) => { const by = new Map(w.records.map((x) => [x.id, x])); let at: string | undefined = r.parent; for (let i = 0; at && i < 64; i++) { if (at === p.project) return true; at = by.get(at)?.parent } return !p.project })
-        return { ask: p.ask ?? 'next', more: 0, rows: rows.map((r) => ({ id: r.id, title: r.title, version: r.version, place: placeOf(r.parent, new Map(w.records.map((x) => [x.id, x]))), stage: w.stages[r.id], priority: w.more[r.id]?.priority, due_at_ms: r.due_at_ms, late: w.late.includes(r.id), nobodys: r.owner === 'agent' })) }
+        const of = w.records.find((r) => r.id === p.project)
+        return { ask: p.ask ?? 'next', ...(of ? { project: { id: of.id, title: of.title, version: of.version } } : {}), more: 0, rows: rows.map((r) => ({ id: r.id, title: r.title, version: r.version, place: placeOf(r.parent, new Map(w.records.map((x) => [x.id, x]))), stage: w.stages[r.id], priority: w.more[r.id]?.priority, due_at_ms: r.due_at_ms, late: w.late.includes(r.id), nobodys: r.owner === 'agent' })) }
       }
       case 'project.links': return { links: (w.more[String(p.id)]?.links ?? []).map((l) => (/github\.com/.test(l.url) ? { ...l, title: l.title ?? 'The survey’s tide table is a day off', state: 'open' } : l)) }
       case 'project.week': {
