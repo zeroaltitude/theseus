@@ -348,7 +348,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
         .take(cn)
         .map(|v| ("🔴", v))
         .chain(working.iter().rev().take(cw).map(|v| ("⚙️", v)))
-        .chain(done.iter().take(cd).map(|v| ("✅", v)))
+        .chain(done.iter().take(cd).map(|v| ("✅", *v)))
         .map(|(m, v)| (format!("{m} {}", title_of(v)), v.id.clone()))
         .chain(super::panel_card::choices(p.panels))
         .take(MAX_CHOICES)
@@ -726,7 +726,7 @@ mod tests {
         );
         assert!(custom_ids(&c).contains(&format!("{KEEP}none")));
         // What has just finished stays in sight, unless a drawer that is kept open lists it.
-        let mut fresh = view(4, WorkState::Complete, "Buy salt");
+        let mut fresh = view(4, WorkState::Done, "Buy salt");
         fresh.shelf = Some(Shelf::Done);
         let fresh = [fresh];
         let shows = |kept: &str| {
