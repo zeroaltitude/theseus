@@ -222,6 +222,9 @@ pub struct RoutineSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub last_task: Option<String>,
+    /// When a project's weekly review was written, which opens no task, the newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub written_ms: Vec<u64>,
     /// Deleted at this time: kept as a record, listed no more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -240,7 +243,7 @@ pub struct RunMark {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunRow {
-    /// The task's session id, which names the run.
+    /// The task's session id, which names the run; empty for a weekly review, which is written and opens none.
     pub task: String,
     pub short: String,
     pub run: u32,

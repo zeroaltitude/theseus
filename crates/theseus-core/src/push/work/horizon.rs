@@ -51,8 +51,6 @@ pub(super) struct RoutineIn {
     pub missed_last: u32,
     /// When runs were skipped (newest last).
     pub skipped: VecDeque<u64>,
-    /// When a weekly review was written, which opens no run (newest last).
-    pub written: VecDeque<u64>,
 }
 
 /// What the board holds of a watch.
@@ -128,20 +126,19 @@ impl WorkBoard {
             // An owner's own `routine.skip` opens the ledger row on the same kind a skip for
             // cause does (overlap, a spent month, catching up), but it is not one: it does not
             // belong in the 30-day tally that reads as the routine's reliability (theseus-0oldh,
-            // review L-1).
+            // review L-1). Nor is a weekly review that was written: its record keeps when.
             "wake.skipped"
                 if r.data["purpose"].as_str() == Some("routine")
-                    && r.data["why"].as_str() != Some("owner") =>
+                    && !matches!(
+                        r.data["why"].as_str(),
+                        Some("owner" | crate::routine::WRITTEN)
+                    ) =>
             {
                 let ri = self.routines.entry(wake.clone()).or_default();
-                let kept = match r.data["why"].as_str() {
-                    Some(crate::routine::WRITTEN) => &mut ri.written,
-                    _ => &mut ri.skipped,
-                };
-                if kept.len() == SKIPS_KEPT {
-                    kept.pop_front();
+                if ri.skipped.len() == SKIPS_KEPT {
+                    ri.skipped.pop_front();
                 }
-                kept.push_back(r.at_unix_ms);
+                ri.skipped.push_back(r.at_unix_ms);
                 d.wakes.insert(wake);
             }
             "watch.checked" | "watch.met" | "watch.expired" | "watch.failing" => {
@@ -236,7 +233,7 @@ impl WorkBoard {
         let running = runs.iter().any(|r| !r.state.ended());
         let last = runs.iter().max_by_key(|r| (r.started_at_ms, r.id.clone()));
         // A weekly review that was written opens no run: where it is the newer, it is the last there was.
-        let written = held.and_then(|h| h.written.back().copied());
+        let written = spec.and_then(|s| s.written_ms.last().copied());
         let written = written.filter(|at| last.is_none_or(|l| l.started_at_ms < *at));
         let failed_last = !running
             && written.is_none()
@@ -257,7 +254,7 @@ impl WorkBoard {
                 at_ms,
                 duration_ms: 0,
                 cost_usd: 0.0,
-                line: Some("its week is written from the records".into()),
+                line: Some(crate::routine::WRITTEN_SAYS.into()),
             }),
             None => last.map(|l| self.last_run(l)),
         };
@@ -277,9 +274,10 @@ impl WorkBoard {
                 _ => {}
             }
         }
-        let recent = |all: &VecDeque<u64>| all.iter().filter(|t| **t >= since).count() as u32;
-        counts.skipped = held.map_or(0, |h| recent(&h.skipped));
-        counts.ok += held.map_or(0, |h| recent(&h.written));
+        counts.skipped =
+            held.map_or(0, |h| h.skipped.iter().filter(|t| **t >= since).count()) as u32;
+        counts.ok +=
+            spec.map_or(0, |s| s.written_ms.iter().filter(|t| **t >= since).count()) as u32;
         v.doing = Some(if running {
             Doing {
                 what: DoingKind::Job,

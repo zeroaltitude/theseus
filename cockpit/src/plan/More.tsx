@@ -66,7 +66,7 @@ export function Links({ id, links }: { id: string; links: NonNullable<PlanMore['
  *  how far it is, and one press to end it. */
 export function TakeNext({ p, onClose }: { p: Pick<ProjectInfo, 'id' | 'title' | 'takes'>; onClose: () => void }) {
   const { act, busy } = usePlan()
-  const { data, isFetchedAfterMount, refetch } = useRpc<NextResult>('project.next', { ask: 'open', project: p.id, limit: 50 }, 0, { staleTime: 0 })
+  const { data, isSuccess, isFetchedAfterMount, refetch } = useRpc<NextResult>('project.next', { ask: 'open', project: p.id, limit: 50 }, 0, { staleTime: 0 })
   const [budget, setBudget] = useState('20.00')
   const [many, setMany] = useState(p.takes?.at_once ?? 1)
   const id = useId()
@@ -76,11 +76,11 @@ export function TakeNext({ p, onClose }: { p: Pick<ProjectInfo, 'id' | 'title' |
   // What is shown is what he says yes to, as it is shown: read once, and one that changes meanwhile refuses the press.
   const [seen, setSeen] = useState<NextResult | null>(null)
   // Not what an earlier look at it left behind.
-  if (data && isFetchedAfterMount && !seen) setSeen(data)
+  if (data && isSuccess && isFetchedAfterMount && !seen) setSeen(data)
   const rows = (seen?.rows ?? []).filter((r) => r.nobodys)
   // One sheet is one budget, however often its press is sent.
   const key = useRef(crypto.randomUUID())
-  const send = async (a: { budget_usd?: number; at_once?: number; tasks?: string[] }) => { if (await act({ do: 'take', id: p.id, ...a }, [...(seen?.project ? [seen.project] : []), ...(a.budget_usd ? rows : [])], a.budget_usd ? key.current : undefined)) return onClose(); await refetch(); setSeen(null) }
+  const send = async (a: { budget_usd?: number; at_once?: number; tasks?: string[] }) => { if (await act({ do: 'take', id: p.id, ...a }, [...(seen?.project ? [seen.project] : []), ...(a.budget_usd ? rows : [])], a.budget_usd ? key.current : undefined)) return onClose(); const again = await refetch(); if (again.isSuccess) setSeen(again.data) }
   return (
     <form className="pl-sheet pl-form" data-testid="take-next" onSubmit={(e) => { e.preventDefault(); if (good && seen) void send({ budget_usd: sum, at_once: many, tasks: rows.map((r) => r.id) }) }}>
       {p.takes && <p>{p.takes.line}.</p>}

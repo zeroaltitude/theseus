@@ -11,7 +11,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_kernel::ActionState;
-use theseus_protocol::stage::Stage;
+use theseus_protocol::stage::{Stage, Why};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::work::shelf::Shelf;
 
@@ -210,12 +210,21 @@ impl Core {
         a.is_some_and(|a| !matches!(a.state, ActionState::Failed | ActionState::Cancelled))
     }
 
-    /// The tasks of his that stand blocked now, each with its line.
+    /// The tasks of his that stand blocked now, each with its line; but for those whose project has used up its budget, which
+    /// the project says, once, and not each of them.
     fn blocked_now(&self, all: &[TaskRecord]) -> BTreeMap<String, String> {
         let (shelves, stages) = self.record_shelves(all, &[]);
+        let tree = super::stage::Tree::of(all);
+        let spent = |t: &TaskRecord| {
+            let kept = super::doing::get(&self.store, &t.id).ok().flatten();
+            matches!(
+                self.with_reads(|r| r.why(&tree, t, kept.as_ref())),
+                Why::Spent(_)
+            )
+        };
         (all.iter().filter(|t| is_open_task(t, &shelves)))
             .filter_map(|t| Some((t, stages.get(&t.id)?)))
-            .filter(|(_, s)| s.stage == Stage::Blocked)
+            .filter(|(t, s)| s.stage == Stage::Blocked && !spent(t))
             .map(|(t, s)| (t.id.clone(), s.line.clone()))
             .collect()
     }
@@ -307,6 +316,13 @@ pub(crate) fn stood_since(core: &Core, ids: &[&String], since_ms: u64) -> theseu
         book.blocked.insert((*id).clone(), Stood { line, since_ms });
     }
     meta(SAID, &book).unwrap()
+}
+
+/// Whether a daily look finds `id` standing blocked.
+#[cfg(test)]
+pub(crate) fn stands_blocked(core: &Core, id: &str) -> bool {
+    let all = graph::all_shown(&core.store, &core.kernel).unwrap();
+    core.blocked_now(&all).contains_key(id)
 }
 
 /// A task of his that has not ended, with no run of its own.

@@ -402,6 +402,39 @@ async fn what_is_late_or_stuck_is_said_once() {
     );
 }
 
+/// KEY (review 8): that a project's budget is used up is said of the project, and not days later of each of its tasks again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_budget_that_is_used_up_is_said_of_the_project_alone() {
+    let r = carrying(false, json!({}), says("done"));
+    let harbour = project(&r, "Harbour survey").await;
+    take(&r, &harbour, 5.0, 1).await;
+    // All of it is spent.
+    let pot = crate::project::more::get(&r.core.store, &harbour)
+        .unwrap()
+        .takes
+        .unwrap()
+        .id;
+    let rec = crate::project::more::pot_record(&pot, 5_000_000).unwrap();
+    r.core.store.append(&[rec]).unwrap();
+    let rope = add(&r, &harbour, "Rope", json!({})).await;
+    assert!(
+        stands(&r, &rope).line.contains("used up"),
+        "{:?}",
+        stands(&r, &rope)
+    );
+    let owed = r.core.plan_owed_words().unwrap();
+    assert_eq!(
+        owed.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
+        [harbour.clone()]
+    );
+    assert!(!told::stands_blocked(&r.core, &rope));
+    assert_eq!(
+        r.core.plan_owed_words().unwrap().len(),
+        1,
+        "the project's word alone"
+    );
+}
+
 /// A project that is closed collects nothing: the conversations under it are let go, and he is told how many.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_closed_project_lets_its_conversations_go() {

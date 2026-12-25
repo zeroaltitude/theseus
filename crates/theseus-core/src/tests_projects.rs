@@ -470,6 +470,14 @@ async fn the_review_is_written_from_the_records_and_costs_nothing() {
         "no model is asked"
     );
     assert!(run["said"].as_str().unwrap().contains("written"), "{run}");
+    // Its history says so too: one week, of no task, and the last there was.
+    let runs = rpc(&r.core, "routine.runs", json!({"id": review}))
+        .await
+        .unwrap();
+    assert_eq!(runs["runs"].as_array().unwrap().len(), 1, "{runs}");
+    assert_eq!(runs["runs"][0]["run"], 1);
+    assert_eq!(runs["runs"][0]["state"], "complete");
+    assert_eq!(runs["routine"]["last"], runs["runs"][0]);
     let tried = rpc(&r.core, "routine.try", json!({"id": review}))
         .await
         .unwrap();
