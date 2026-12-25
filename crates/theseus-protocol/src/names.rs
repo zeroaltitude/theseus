@@ -141,6 +141,8 @@ pub mod method {
         PROJECT_CLOSE = "project.close",
         /// What he plans, changed (issue 157, `plan.rs`): one act, done when it is his in person, else kept as proposed; and what waits for his Keep or No.
         PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes",
+        /// What is open, next or late, in the one order (`next.rs`); how a task's links stand where they live; and a project's week from its records.
+        PROJECT_NEXT = "project.next", PROJECT_LINKS = "project.links", PROJECT_WEEK = "project.week",
         /// The owner's own instruction file (`own_file.rs`): what is accepted and what is on disk, with the change (a
         /// read), and the accept of what is on disk, by the digest the owner was shown. The accept is the owner's, at
         /// their own terminal alone.
