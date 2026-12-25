@@ -30,6 +30,10 @@ calendar's label and status rather than event details. That is not a memory boun
 store and may enter context in another trusted place. Explicit publication of a node from a session carrying a
 `personal` label to a shared place is refused; this does not withhold that session from recall.
 
+What is on today (the Work page's Today, `theseus project today`, `/project today` and the day in the morning note) is read from
+those calendars and the owner's own tasks each time it is asked for. It is answered to the owner alone, the note goes to his direct
+messages alone, and it is in no model's request, no ledger row and no notification's receipt.
+
 ## Who else sees it
 
 Theseus sends data only to services the owner has configured, under those services' own terms:

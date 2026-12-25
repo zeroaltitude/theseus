@@ -544,7 +544,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `ini:<id>`) with its row in one frame. Producers:
   the morning note (`initiative/morning.rs`: the driver's tick asks `post_morning_if_due`, one lock and a comparison until the
   day's first ask after `[initiative] morning_hour`; the work is a spawned task, only on a day a task ended, a wake fired, a
-  promise went unkept or notes were proposed, once a day by META `initiative.morning`).
+  promise went unkept or notes were proposed, or something is on today, once a day by META `initiative.morning`; the day's lines
+  are the records', `initiative/morning_day.rs` over `project/today.rs`, which no model is told of and no ledger row or receipt
+  holds; `docs/design/the-day.md`).
   **The level**: `Initiative::lets` (theseus-protocol) is
   the one table; `Rules::initiative` feeds `notices::policy`, and the daemon's own proactive posts ask the same `lets`.
   **Promises**: at a turn's end a reply the judge finds a promise in (`loop.v3`, asked once at the stop) writes `promise.kept`
