@@ -1045,6 +1045,22 @@ mod tests {
         }
     }
 
+    /// The drawer Agents, kept open, stands beside what works now; opened by itself, in its place.
+    #[test]
+    fn agents_kept_open_are_beside_what_works() {
+        let v = |id: &str| view(id, WorkKind::Task, "r", WorkState::Running, 1);
+        let p = || Projection {
+            working: vec![v("his")],
+            agents: vec![v("theirs")],
+            ..Default::default()
+        };
+        let ids = |p: Projection| -> Vec<String> { p.working.into_iter().map(|v| v.id).collect() };
+        let agents = Drawers::of([Shelf::Agents]);
+        assert_eq!(ids(p().shown(Show::Open, agents)), ["his", "theirs"]);
+        assert_eq!(ids(p().shown(Show::Open, Drawers::default())), ["his"]);
+        assert_eq!(ids(p().shown(Show::Drawers(agents), agents)), ["theirs"]);
+    }
+
     #[test]
     fn a_clear_after_the_tasks_end_has_seen_it() {
         let t = Tasks::default();
