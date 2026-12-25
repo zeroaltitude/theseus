@@ -61,6 +61,9 @@ pub struct Looking {
     /// The mark of the task as he left it ([`mark`]): what another hand made of it since is not looked into.
     #[serde(default)]
     pub mark: String,
+    /// Which look at the task it is (`help::Help::looks`): taken back, it does not begin, though an earlier one stands.
+    #[serde(default)]
+    pub nth: u32,
     pub budget_micros: Micros,
     /// The session of its run, once it is opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]

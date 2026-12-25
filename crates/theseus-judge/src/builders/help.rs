@@ -47,9 +47,6 @@ pub fn help(i: &HelpInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     let c = Clipper::new(scrub);
     let mut b = StateBuilder::new("help", HELP_VERSION, cap, scrub);
     b.text("message", 9, share(cap, 45), Keep::Both, i.message.trim());
-    if !i.reply.trim().is_empty() {
-        b.text("reply", 4, share(cap, 15), Keep::Both, i.reply.trim());
-    }
     b.scalar("thing", c.clip(i.thing.trim(), THING_CHARS))
         .cut_if("thing", c.cut());
     let mut dynamic = Dynamic::default();
@@ -57,6 +54,10 @@ pub fn help(i: &HelpInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         key: "it".into(),
         text: String::new(),
     };
+    if !i.reply.trim().is_empty() {
+        b.text("reply", 4, share(cap, 15), Keep::Both, i.reply.trim());
+        dynamic.sources.insert(Source::Replied, vec![one()]);
+    }
     if let Some(d) = &i.date {
         b.scalar("date", c.clip(d, LINE_CHARS));
         dynamic.sources.insert(Source::Dated, vec![one()]);

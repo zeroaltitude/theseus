@@ -451,6 +451,69 @@ async fn what_the_turn_wrote_down_is_not_made_twice() {
     assert_eq!(c[0].asks[0].title, "Milk");
 }
 
+/// KEY (review 3): the turn wrote the dentist down for the day itself, and he asks to be reminded before: that time is kept,
+/// though the call did not say that it is the same thing; and what he has Theseus do keeps it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_he_asks_for_goes_to_the_task_the_turn_wrote_down() {
+    let j = jev();
+    let choice = |o: &str| Jev::Choice {
+        option: o.into(),
+        confidence: 0.95,
+    };
+    j.script("said", choice("remind"));
+    j.script("same", Jev::Noul(0.95));
+    j.script("reminded", Jev::Noul(0.95));
+    let day = |ms: u64| {
+        let l = crate::wake::local(ms);
+        format!("{}-{:02}-{:02}", l.year, l.month, l.day)
+    };
+    const DAY: u64 = 86_400_000;
+    let now = theseus_protocol::now_unix_ms();
+    let (due, before) = (day(now + 6 * DAY), format!("{} 12:00", day(now + 4 * DAY)));
+    let one = json!({"piece": "the dentist", "title": "the dentist", "when": due.clone(),
+                     "remind": before, "there": "", "kind": "appointments"});
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things = json!({"things": [one]});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            if answers_a_call(req) {
+                return Scripted::text("It is on your list.");
+            }
+            let ask = json!({"title": "Dentist", "owner": "owner", "due": due});
+            Scripted::tools("", &[("t_ask", "task_create", ask)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I have the dentist, remind me two days before").await;
+    until(&r, "it was looked at", || worked_through(&r)).await;
+    let all = planned(&r);
+    assert_eq!(all.len(), 1, "{all:#?}");
+    let at = crate::project::remind::reminds_at(&r.core.store, &all[0]).unwrap();
+    assert!(at.unwrap() < all[0].due_at_ms.unwrap(), "{at:?}");
+    until(&r, "it reminds then", || {
+        let wakes = r.core.kernel.pending_wakes().unwrap();
+        wakes.iter().any(|(_, w)| Some(w.due_at_ms) == at)
+    })
+    .await;
+    // Theseus's to do from now on: the time he named holds.
+    his(
+        &r,
+        json!({"do": "edit", "id": all[0].id, "patch": {"start": "in 5d"}}),
+    )
+    .await;
+    his(&r, json!({"do": "start", "ids": [all[0].id]})).await;
+    let t = graph::get(&r.core.store, &all[0].id).unwrap().unwrap();
+    assert_eq!(t.owner, "theseus");
+    assert_eq!(
+        crate::project::remind::reminds_at(&r.core.store, &t).unwrap(),
+        at
+    );
+}
+
 /// KEY: his answer in words counts like a press, also as a quick reply, and is taken by the question that was open.
 #[tokio::test(flavor = "multi_thread")]
 async fn his_answer_in_words_counts_like_a_press() {
