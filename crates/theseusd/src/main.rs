@@ -1505,8 +1505,11 @@ fn serving_begins(core: &Arc<Core>, serving: u64) {
     language_servers_program(&core.cfg.state_dir());
 }
 
-/// What works by itself at night or by the week, with Jev or a model: for a Theseus that has the four things it needs.
+/// What works by itself at night or by the week, with Jev or a model: not for a Theseus that lacks one of the four things it needs.
 fn nightly_after_serving(core: &Arc<Core>) {
+    if core.cfg.lacks.is_some() {
+        return;
+    }
     // The learning ledger's nightly report (M5 25c), never within 10
     // minutes of this start, and nothing with the judge off.
     core.learn_after_serving();
@@ -1564,9 +1567,7 @@ async fn after_serving(
     // The temporary blob files a dead writer left mid-write, once
     // (theseus-vipg).
     core.sweep_blobs_after_serving();
-    if core.cfg.lacks.is_none() {
-        nightly_after_serving(&core);
-    }
+    nightly_after_serving(&core);
     // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
     // The self-improvement tenders: the join's, the revert watch's, and the
     // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.

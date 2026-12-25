@@ -458,8 +458,8 @@ async fn a_question_from_before_ends_at_its_time_while_one_of_the_four_things_is
         !dropped(&r.core, "routine_question_dropped").is_empty()
     })
     .await;
-    let over = |t: &theseus_kernel::Task| t.state.is_terminal();
-    assert!(!r.core.kernel.tasks(None).unwrap().iter().any(over));
+    let tasks = r.core.kernel.tasks(None).unwrap();
+    assert!(!tasks.iter().any(|t| t.state.is_terminal()));
 }
 
 /// A call outside the grant asks once, and with nobody there by the run's
