@@ -633,7 +633,7 @@ impl JudgeService {
                 let state =
                     theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| Unasked::Nothing)?;
                 let blob = self.stage_blob(state.state.json.as_bytes());
-                let mut context = json!({
+                let context = json!({
                     "session": session, "purpose": "content", "node": item.node,
                     "kind": item.kind, "piece": [n, of], "batch": batch_id,
                     "batch_items": items.len(), "baseline": "none", "blob": blob,

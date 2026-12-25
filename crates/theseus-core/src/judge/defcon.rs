@@ -111,7 +111,7 @@ impl JudgeService {
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": SESSION, "purpose": "defcon", "baseline": "rules", "blob": blob,
         });
         let mode = self.ask_mode(&pack.name(), &context);

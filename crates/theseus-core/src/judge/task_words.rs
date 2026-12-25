@@ -52,7 +52,7 @@ impl JudgeService {
                 |e| tracing::warn!(error = %e, "judge: the task words state blob was not written"),
             )
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "node": node, "task": task.0, "base_version": task.1,
             "purpose": "live", "baseline": "none", "decision": "none", "blob": blob,
             "on_path_ms": 0,

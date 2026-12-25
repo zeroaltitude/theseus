@@ -165,7 +165,7 @@ impl JudgeService {
                 |e| tracing::warn!(error = %e, "judge: a call kind's state blob was not written"),
             )
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob, "on_path_ms": 0, "point": "gate",
         });

@@ -198,7 +198,7 @@ impl JudgeService {
             .iter()
             .map(|(h, name)| json!({"id": h.id, "name": name}))
             .collect();
-        let mut context = json!({
+        let context = json!({
             "session": sid, "purpose": "live", "baseline": "no_membership",
             "decision": "no_membership", "blob": blob, "on_path_ms": 0, "listed": listed,
         });

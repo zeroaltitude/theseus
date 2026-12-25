@@ -382,7 +382,7 @@ impl JudgeService {
                     continue;
                 }
             };
-            let mut context = json!({
+            let context = json!({
                 "session": sid, "purpose": purpose, "extraction": extraction,
                 "baseline": "no_membership", "decision": "no_membership", "blob": blob,
                 "on_path_ms": 0, "candidate": candidate, "evidence_nodes": nodes,

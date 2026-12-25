@@ -325,7 +325,7 @@ impl JudgeService {
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .map_err(|_| "client")?;
-        let mut context = json!({
+        let context = json!({
             "session": r.session_id, "turn": r.turn_id, "recall": r.recall_id,
             "purpose": "recall", "arm": "+rerank", "baseline": "fused", "blob": blob,
             "deadline_ms": self.rerank_deadline().as_millis() as u64,

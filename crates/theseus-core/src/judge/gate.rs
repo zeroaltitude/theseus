@@ -289,7 +289,7 @@ impl JudgeService {
                 tracing::warn!("judge: the state's blob was not written; not judged");
                 continue;
             };
-            let mut context = json!({
+            let context = json!({
                 "session": call.session_id, "execution": call.execution_id, "turn": call.turn_id,
                 "loop": call.loop_index, "call": call.correlation_id, "tool_use_id": call.tool_use_id,
                 "tool": call.tool, "tool_class": call.class.as_str(), "posture": call.posture,

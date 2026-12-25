@@ -82,7 +82,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use serde_json::json;
 use theseus_judge::breaker::{BreakerConfig, Status};
 use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, JevPrice, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;

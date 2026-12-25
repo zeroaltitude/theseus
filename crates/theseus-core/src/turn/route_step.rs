@@ -58,7 +58,6 @@ use super::*;
 use crate::config::PackMode;
 use crate::correction::{RoutedTurn, Steer, Steering};
 use crate::judge::inbound::{Answered, RouteWait, ROUTE_PACK};
-use crate::places::PlaceClass;
 use crate::routing::effort::{self, EffortDecision};
 use crate::routing::{self, Decision, HoldNext, Reason, Verdict};
 

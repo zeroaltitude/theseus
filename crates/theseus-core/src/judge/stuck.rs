@@ -36,7 +36,7 @@ impl JudgeService {
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: a stuck state's blob was not written"))
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "turn": turn, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob,
         });
