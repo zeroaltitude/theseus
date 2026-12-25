@@ -67,7 +67,6 @@ async fn the_pass_labels_without_asking_the_judge() {
                 (*p).into(),
                 JudgePackConfig {
                     mode: Some(crate::config::PackMode::Off),
-                    sample: None,
                     notices: None,
                 },
             );

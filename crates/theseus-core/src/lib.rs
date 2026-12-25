@@ -775,7 +775,7 @@ mod tests_situation;
 #[cfg(test)]
 mod tests_spend_window;
 #[cfg(test)]
-mod tests_split_shadow;
+mod tests_split;
 #[cfg(test)]
 mod tests_stack;
 #[cfg(test)]

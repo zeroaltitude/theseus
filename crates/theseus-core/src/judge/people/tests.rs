@@ -205,7 +205,6 @@ pub(super) fn import(core: &Core) {
 pub(crate) fn people_on(c: &mut crate::config::Config) {
     let on = |mode| JudgePackConfig {
         mode: Some(mode),
-        sample: None,
         notices: None,
     };
     c.judge.packs.insert("people.v2".into(), on(PackMode::Live));

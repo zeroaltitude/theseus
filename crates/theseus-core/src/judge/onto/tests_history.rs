@@ -135,12 +135,12 @@ async fn command(core: &Arc<Core>, dry_run: bool) -> Result<Value, theseus_proto
     .await
 }
 
-/// Roll the ontology's pack back to shadow, as the ladder's rollback does:
+/// Turn the ontology's pack off, as the ladder's rollback does:
 /// its judge no longer acts.
 fn rolled_back(core: &Core) {
     let row = theseus_protocol::packs::PackModeRow {
         pack: crate::judge::onto::ONTO_PACK.into(),
-        mode: crate::judge::ladder::Rung::Shadow.as_str().into(),
+        mode: crate::judge::ladder::Rung::Off.as_str().into(),
         from: crate::judge::ladder::Rung::Live.as_str().into(),
         who: "owner".into(),
         by: "owner".into(),

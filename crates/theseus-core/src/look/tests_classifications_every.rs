@@ -156,7 +156,7 @@ async fn a_route_draft_placed_in_its_roots_place_is_the_one_asked() {
 /// An older shipped version is never the root.
 #[test]
 fn a_version_that_does_not_act_in_a_roots_place_is_never_read_as_the_root() {
-    use crate::judge::inbound::{verdict_of, SPLIT_PACK};
+    use crate::judge::inbound::{split_of, SPLIT_PACK};
     use crate::tests_route_data::{choice, judgment};
     use theseus_judge::Mode;
     let route = judgment(vec![choice("model", "sonnet", 0.95)], false);
@@ -170,11 +170,7 @@ fn a_version_that_does_not_act_in_a_roots_place_is_never_read_as_the_root() {
         }
         j
     };
-    let read = |s| {
-        verdict_of(&[route.clone(), s], "trn_1")
-            .and_then(|v| v.split)
-            .map(|p| p.choice)
-    };
+    let read = |s| split_of(&[route.clone(), s]).map(|p| p.choice);
     assert_eq!(
         read(split(SPLIT_PACK, Mode::Measured)),
         Some("splits_by_area".into())

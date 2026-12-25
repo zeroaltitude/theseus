@@ -86,7 +86,7 @@ mod tests {
         assert!(crate::Config::EXAMPLE_TOML.contains("# [route_bench]\n# whole_loops = 24"));
         let secrets = "[secrets]\nanthropic_api_key = \"op://v/i/f\"\n";
         // The nightly replay's two keys are gone (issue 176): a file that still has them loads, and is told.
-        let old = crate::Config::parse(&format!(
+        let (old, _) = crate::Config::parse(&format!(
             "{secrets}\n[route_bench]\nreplay_day_usd = 5.0\nwhole_label_bar = 0.9\nwhole_loops = 7\n"
         ))
         .unwrap();

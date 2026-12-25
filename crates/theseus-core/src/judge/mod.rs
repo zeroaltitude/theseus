@@ -84,9 +84,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use theseus_judge::breaker::{BreakerConfig, Status};
-use theseus_judge::{
-    Ask, ClientConfig, JevClient, JevJudge, JevPrice, Judge, KeySource, Mode, Pack, Recording,
-};
+use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, JevPrice, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;
 use zeroize::Zeroizing;
 
@@ -330,12 +328,12 @@ pub struct JudgeService {
     pub corrections: crate::correction::Corrections,
     /// A test's judge in Jev's place for the rerank (a channel for Jev).
     #[cfg(test)]
-    rerank_judge: OnceLock<Arc<dyn Judge>>,
+    rerank_judge: OnceLock<Arc<dyn theseus_judge::Judge>>,
     /// A test's pack in a name's place (`stand_in`): a test's route pack
     /// takes `ROUTE_PACK`'s name, so every name the daemon compares keeps
     /// meaning what it means.
     #[cfg(test)]
-    stand_ins: Mutex<BTreeMap<String, Arc<Pack>>>,
+    stand_ins: Mutex<BTreeMap<String, Arc<theseus_judge::Pack>>>,
     /// The gate pack's notices' brake (`notice`): today's notices and
     /// noise labels, and a pause, of `risky`'s notices and of the labels'.
     brake: notice::Brake,
@@ -524,7 +522,7 @@ impl JudgeService {
 
     /// A test's judge in Jev's place for the rerank's call.
     #[cfg(test)]
-    pub(crate) fn rerank_with(&self, judge: Arc<dyn Judge>) {
+    pub(crate) fn rerank_with(&self, judge: Arc<dyn theseus_judge::Judge>) {
         let _ = self.rerank_judge.set(judge);
     }
 

@@ -203,21 +203,16 @@ fn narrowing(objective: &str) -> Ask<'_> {
     }
 }
 
-/// In shadow a clean narrowing in his own words passes every check and keeps
-/// its card (`shadow`); when its judge acts it applies; a spent receipt, an
-/// `other` (unsure) answer, or outside text keeps the card in either.
+/// A clean narrowing in his own words applies (issue 176); with its judge
+/// off, or on a spent receipt, an `other` (unsure) answer, or outside text,
+/// the card stays.
 #[test]
-fn shadow_keeps_the_card_acting_applies_and_a_spent_receipt_never_does() {
+fn a_clean_narrowing_applies_and_a_spent_receipt_never_does() {
     let rec = task();
     let new = format!("{}; {SAID}", rec.objective);
     let ask = narrowing(&new);
-    let shadow = Clean::new(Operation::Restricts);
-    assert_eq!(
-        decide(&shadow, &rec, &ask),
-        Ok(Kind::Narrows),
-        "it would apply"
-    );
-    assert_eq!(applies(&shadow, &rec, &ask), Err(Why::Shadow));
+    let off = Clean::new(Operation::Restricts);
+    assert_eq!(applies(&off, &rec, &ask), Err(Why::Off));
     let acting = Clean {
         acting: true,
         ..Clean::new(Operation::Restricts)
@@ -248,7 +243,7 @@ fn shadow_keeps_the_card_acting_applies_and_a_spent_receipt_never_does() {
     }
     assert_eq!(Why::Spent.as_str(), "spent");
     assert_eq!(Why::Clipped.as_str(), "clipped");
-    assert_eq!(Why::Shadow.as_str(), "shadow");
+    assert_eq!(Why::Off.as_str(), "off");
 }
 
 /// The traps of the brief, each answered by the judge as its labelled set
@@ -501,13 +496,11 @@ fn proposed(core: &crate::rpc::Core) -> Vec<Value> {
         .collect()
 }
 
-/// His clean narrowing at the terminal, with the judge's `restricts` asked in
-/// shadow: the proposal's row says it WOULD apply (`card: shadow`), the card
-/// still asks and nothing changes, and the message's receipt is spent once. A
-/// replay of the same message, read over the same turn's records, is
-/// `spent`.
+/// A `restricts` whose judge did not act (its pack off when it was kept, or a
+/// row from before issue 176): the card asks, nothing changes, and the
+/// message's receipt is not spent.
 #[tokio::test]
-async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
+async fn with_its_judge_off_his_narrowing_keeps_its_card() {
     let (_dir, core, model) = judging_core();
     let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
     let first = submit(&core, owner(), "hello", None).await;
@@ -518,7 +511,7 @@ async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
         vec![narrow(&new)],
         Some((Operation::Restricts, false)),
     );
-    let res = submit(&core, owner(), said, Some(&first.session_id)).await;
+    submit(&core, owner(), said, Some(&first.session_id)).await;
     let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
     assert_eq!(
         (now.version, &now.objective),
@@ -529,37 +522,9 @@ async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
     assert!(crate::test_support::ledger_rows_100k(&core, "task.change_accepted").is_empty());
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(
-        (rows[0]["would"].as_str(), rows[0]["card"].as_str()),
-        (Some("apply"), Some("shadow"))
-    );
+    assert_eq!(rows[0]["card"], "off");
     let node = rows[0]["said"].as_str().unwrap();
-    let r = receipt(&core.store, node)
-        .unwrap()
-        .expect("the receipt is spent");
-    assert_eq!(
-        (r.task.as_str(), r.base_version, r.acting),
-        (TASK, 1, false)
-    );
-    // The same message again, over the same turn's records: spent.
-    let ev = crate::task_graph::words::Records {
-        store: &core.store,
-        outbox: &core.outbox,
-        session: &res.session_id,
-        turn: &res.turn_id,
-        class: crate::places::PlaceClass::Private,
-        task: false,
-        outside: false,
-    };
-    let ask = Ask {
-        named: TASK,
-        version: 1,
-        said: Some(node),
-        kind: Some(Kind::Narrows),
-        objective: Some(&new),
-        ..Ask::default()
-    };
-    assert_eq!(decide(&ev, &now, &ask), Err(Why::Spent));
+    assert!(receipt(&core.store, node).unwrap().is_none());
 }
 
 /// With its judge acting, his clean narrowing applies at once, without a

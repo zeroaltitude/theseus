@@ -439,7 +439,6 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
             .unwrap()
             .person
             .clone()
-            .unwrap()
             .role_line
     };
     assert_eq!(
