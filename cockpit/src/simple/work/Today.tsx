@@ -11,7 +11,7 @@ import { Said } from '@/plan/Acts'
 import type { Book } from './model'
 import { TaskLine } from './Inbox'
 import { Shell } from './Lists'
-import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, type Slot } from './day'
+import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, startWords, type Slot } from './day'
 import { Empty } from './parts'
 
 export function Today({ data, error, book, now, sel, onPick, onBack, onWaiting }: { data: TodayResult | undefined; error?: string; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; /** the list of what waits for him */ onWaiting: () => void }) {
@@ -51,7 +51,7 @@ export function TodayLeft({ data, now, onOpen }: { data: TodayResult; now: numbe
     <>
       <h3 className="simple-eyebrow">Today <span className="num">{countOf(data, now)}</span></h3>
       {left.length + data.late.length ? <div className="wk-lines">{left.slice(0, 8).map((s) => (
-        <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : capital(s.item.does)}</span></span></button>
+        <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : `${startWords(s.item)}${s.item.starts ? s.item.does : capital(s.item.does)}`}</span></span></button>
       ))}{data.late.length > 0 && <button type="button" className="simple-row wk-date" onClick={onOpen}><time data-late="">late</time><span className="simple-row-title block">{data.late.length === 1 ? data.late[0].title : `${data.late.length} tasks`}</span></button>}</div> : <p className="wk-quiet">Nothing is on for the rest of today.</p>}
     </>
   )

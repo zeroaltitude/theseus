@@ -711,3 +711,44 @@ async fn what_is_on_is_told_to_him_alone() {
         json!(["done"])
     );
 }
+
+/// KEY (review 7): a reminder that he pauses by itself is promised nowhere, neither on the task's own line nor in the day, and is
+/// again once he lets it go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_reminder_is_promised_nowhere() {
+    use crate::google::tests_calendar_cache::{cli, rpc_as};
+    use crate::peer_proc::Behind;
+    let m = rig(false, said(), |_| {}).await;
+    let ask =
+        |method: &'static str, p: Value| rpc_as(&m.core, cli().behind(Behind::Owner), method, p);
+    let act = |a: Value| ask("project.act", json!({ "act": a }));
+    let midnight = |ms| crate::google::calendar::day_start(ms, &crate::recall::stamp::system);
+    let tomorrow = midnight(midnight(m.core.kernel.now_ms()) + 36 * 3_600_000);
+    let l = crate::wake::local(tomorrow);
+    let at = |hm: &str| format!("{:04}-{:02}-{:02} {hm}", l.year, l.month, l.day);
+    let added = act(
+        json!({"do": "add", "to": "inbox", "title": "Ring the dentist", "owner": "owner", "due": at("17:00")}),
+    );
+    let id = added.await.unwrap()["changed"][0]["id"].clone();
+    let id = id.as_str().unwrap().to_string();
+    let remind =
+        json!({"do": "edit", "id": id, "patch": {"help": "remind", "remind": at("15:00")}});
+    act(remind).await.unwrap();
+    let wake = crate::project::remind::due_id(&id);
+    let says = async || {
+        let list = ask("task.list", json!({})).await.unwrap();
+        let line = list["stages"][&id]["helps"].as_str().unwrap().to_string();
+        let day = ask("project.today", json!({"days": 2})).await.unwrap();
+        let does = day["days"][1]["items"][0]["does"].as_str().unwrap();
+        (line, does.to_string())
+    };
+    let (line, does) = says().await;
+    assert!(line.starts_with("Theseus reminds you "), "{line}");
+    assert_eq!(line, does);
+    ask("wake.pause", json!({ "wake": wake })).await.unwrap();
+    let (line, does) = says().await;
+    assert_eq!(line, "Its reminder is paused");
+    assert_eq!(does, "yours, its reminder paused");
+    ask("wake.resume", json!({ "wake": wake })).await.unwrap();
+    assert!(says().await.0.starts_with("Theseus reminds you "));
+}

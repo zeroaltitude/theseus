@@ -23,6 +23,8 @@ pub struct Helping {
     pub found: bool,
     /// He asked for a look that has not ended; its run, once there is one.
     pub looks: Option<Option<String>>,
+    /// He has paused its reminder by itself: none goes until he lets it go on.
+    pub silent: bool,
 }
 
 impl Helping {
@@ -38,6 +40,9 @@ impl Helping {
         let held = t.state == TaskState::Suspended;
         if let Some(h) = self.more.as_ref().filter(|_| open && !held) {
             match super::remind::of(Some(h), t) {
+                Some(ms) if ms > now_ms && self.silent => {
+                    out.push("Its reminder is paused".into());
+                }
                 Some(ms) if ms > now_ms => {
                     out.push(format!("Theseus reminds you {}", at(ms, now_ms)))
                 }

@@ -14,6 +14,9 @@ export function slotsOf(d: Day): Slot[] {
   return slots.sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
 }
 
+/** What the time beside a thing is, where that is its start and not when it is due: `Starts then, due 17:00: `. */
+export const startWords = (i: Pick<DayItem, 'starts' | 'due'>): string => (i.starts ? `Starts then${i.due ? `, due ${i.due}` : ''}: ` : '')
+
 /** Where now stands in today's list: before the first thing whose time is still to come; none where all of it is, or the
  *  day has none. */
 export function nowAt(slots: readonly Slot[], now: number): number | null {

@@ -133,6 +133,7 @@ pub fn helping(store: &Store, looks: &Looks, task: &str) -> super::stage::Helpin
         more: m.help,
         found: m.found.is_some_and(|f| !f.failed),
         looks: looks.get(task).map(|l| l.run.clone()),
+        silent: false,
     }
 }
 

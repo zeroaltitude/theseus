@@ -244,7 +244,22 @@ impl Core {
             crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
         };
         let looks = crate::project::look::all(&self.store).unwrap_or_default();
-        let help = |task: &str| crate::project::look::helping(&self.store, &looks, task);
+        // The reminders that he has paused by themselves: read once, and only where one is promised.
+        let paused = std::cell::OnceCell::<std::collections::HashSet<String>>::new();
+        let silent = |task: &str| {
+            let read = || {
+                let all = self.kernel.pending_wakes().unwrap_or_default();
+                let held = all.into_iter().filter(|(_, w)| w.paused_at_ms.is_some());
+                held.map(|(_, w)| w.id).collect()
+            };
+            let id = crate::project::remind::due_id(task);
+            paused.get_or_init(read).contains(&id)
+        };
+        let help = |task: &str| {
+            let mut h = crate::project::look::helping(&self.store, &looks, task);
+            h.silent = h.more.as_ref().is_some_and(|m| m.remind.is_some()) && silent(task);
+            h
+        };
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),

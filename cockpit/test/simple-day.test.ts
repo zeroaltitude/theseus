@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import type { CalendarEvent, Day, DayItem, TodayResult } from '../src/protocol.gen/index.ts'
-import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, tasksIn } from '../src/simple/work/day.ts'
+import { startWords, aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, tasksIn } from '../src/simple/work/day.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made, oneOfEach } from './stand-in/data.ts'
@@ -16,6 +16,12 @@ const day = (words: string, events: Day['events'] = [], items: DayItem[] = []): 
 const result = (more: Partial<TodayResult>): TodayResult => ({ days: [], late: [], working: [], asks: [], calendars: [], ...more })
 
 const today = day('Fri', [event('all', 0, 100, { all_day: true }), event('talk', 30, 40)], [item('early', 20), item('bread', 30, { kind: 'reminder' }), item('late', 60)])
+
+test('beside a start stands that it is one, and when the thing is due', () => {
+  assert.equal(startWords({ starts: true, due: '17:00' }), 'Starts then, due 17:00: ')
+  assert.equal(startWords({ starts: true }), 'Starts then: ')
+  assert.equal(startWords({}), '')
+})
 
 test('events and tasks are one list by the clock, the all-day events first, and an event before a task of the same time', () => {
   assert.deepEqual(slotsOf(today).map((s) => (s.kind === 'event' ? s.event.event.key : s.item.id)), ['all', 'early', 'talk', 'bread', 'late'])
