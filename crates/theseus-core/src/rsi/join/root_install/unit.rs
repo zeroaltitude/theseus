@@ -16,13 +16,17 @@ pub fn rooted(program: &Path) -> Option<Rooted> {
     let dir = program.parent()?;
     let name = dir.file_name()?.to_str()?;
     let in_lib = dir.parent()? == Path::new(LIB_DIR);
-    let hex = name.len() >= 7
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    (in_lib && hex && program.file_name()? == "theseusd").then(|| Rooted {
+    (in_lib && is_build(name) && program.file_name()? == "theseusd").then(|| Rooted {
         program: program.to_path_buf(),
     })
+}
+
+/// Whether `name` is one of a build's directory: 7 or more hex digits of its commit.
+pub(super) fn is_build(name: &str) -> bool {
+    name.len() >= 7
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The program the one `ExecStart=` a file leaves names: its first word, which must be an absolute path. A bare

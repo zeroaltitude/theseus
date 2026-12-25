@@ -85,6 +85,8 @@ pub(super) struct FakeUnits {
     /// What the stand-in systemd answers instead of what the files say.
     pub(super) says: Mutex<Option<Vec<String>>>,
     pub(super) reloads: Mutex<u32>,
+    /// The builds the terminal's commands were pointed at.
+    commands: Mutex<Vec<String>>,
 }
 
 impl FakeUnits {
@@ -137,6 +139,7 @@ impl FakeUnits {
             fail_restart,
             says: Mutex::default(),
             reloads: Mutex::default(),
+            commands: Mutex::default(),
         })
     }
 
@@ -193,6 +196,14 @@ impl Units for FakeUnits {
         anyhow::ensure!(!self.fail_restart, "systemd-run refused");
         self.restarts.lock().unwrap().push(script.to_string());
         Ok("theseus-root-install-test".into())
+    }
+
+    fn commands(&self, build: &str) -> Commands {
+        self.commands.lock().unwrap().push(build.to_string());
+        Commands {
+            moved: vec!["theseus".into()],
+            left: vec!["/home/ana/.local/bin/theseusd (your own)".into()],
+        }
     }
 }
 
@@ -746,6 +757,8 @@ async fn the_start_after_confirms_or_says_it_went_back() {
     );
     assert_eq!(t.r.core.root_pending().unwrap().stage, Stage::RolledBack);
     assert!(t.steps().contains(&"rolled_back".to_string()));
+    // The commands of the terminal are the ones of the build that runs again (issue 175), and never were another's.
+    assert_eq!(*t.units.commands.lock().unwrap(), ["aaaaaaaa"]);
     let said = t.notices().join("\n");
     assert!(
         said.contains("the restart did not bring the new one up, or it did not come up well")
@@ -791,10 +804,13 @@ async fn a_healthy_new_build_confirms_and_the_notice_says_installed_and_running(
         "the file the restart's unit looks for"
     );
     assert!(t.steps().contains(&"verified".to_string()));
+    // The commands of the terminal moved with it, once it was confirmed, and one that is not a link is named (issue 175).
+    assert_eq!(*t.units.commands.lock().unwrap(), [short(&merge)]);
     assert!(t
         .posts_of("self_join")
         .iter()
-        .any(|p| p.contains("installed and running")));
+        .any(|p| p.contains("installed and running")
+            && p.ends_with("not moved to this build: /home/ana/.local/bin/theseusd (your own)")));
 }
 
 impl Rooted {

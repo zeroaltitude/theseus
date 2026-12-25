@@ -1,20 +1,25 @@
 # Setting it up
 
 Theseus runs on Linux only, by design. An agent of yours can do this for you: say "Set up Theseus on this machine for me",
-with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is two commands, from a
+with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is a few commands, from a
 checkout of this repository:
 
 ```
 scripts/setup.sh --plan        # what this machine has and lacks, and what it would do; changes nothing
-scripts/setup.sh --apply ID    # do that plan: Rust and Node for you alone, the build, the programs in ~/.local/bin
+scripts/setup.sh --apply ID    # do that plan, in the background: Rust and Node for you alone, the build, the programs in ~/.local/bin
+scripts/setup.sh --wait        # wait for its end, and hear how it ended
 ~/.local/bin/theseus init      # your key, Discord if you want it, and the start
 ```
 
 `--plan` says each step as `done`, `to do` or `yours`. What is yours comes with its command: at most one line with sudo,
 for a compiler, cmake and curl, where they are missing. `--apply` takes the ID the plan ended with, asks nothing, and does what was
-shown. When something has changed since, it does nothing and says so. The build takes about 20 minutes on ten cores.
+shown. When something has changed since, it does nothing and says so. The build takes 20 to 30 minutes, longer on fewer than eight cores, and is silent for much of it.
 
-Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same two
+`--apply` works apart from your terminal, which you can close (on WSL leave one window open: Windows stops the machine with the last
+one). Its log is `~/.cache/theseus/setup/log`, with a line a minute, and
+`--wait` ends with the status the work ended with. While one works, `--plan` says so and a second `--apply` is refused.
+
+Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same three
 lines build what changed, install it, and restart the service.
 
 ## What you need
@@ -26,6 +31,7 @@ lines build what changed, install it, and restart the service.
 - **A C and C++ compiler, make and cmake**, and curl to get the next two with, from your system's packages. The plan has the line that gets them.
 - **Rust and Node.js** (22 or later, with npm, for the web page). `--apply` gets the ones this repository pins if they are
   missing, from rust-lang.org and nodejs.org, each checked against its published sum, into your home folder.
+- **550 MB from huggingface.co**, once: [memory's model](#memorys-model), which `--apply` gets too.
 - **An Anthropic API key**, or a key for another provider that speaks the same API.
 - **A place for the key**: a file only you can read, which `theseus init` makes, or an environment variable, or 1Password
   ([below](#keys-in-1password)).
@@ -60,6 +66,18 @@ The pairing's link asks for what a DM and channels need. The invite link Theseus
 the bot is not in, task channels it may not make) asks for Manage Events and Create Events too while
 `[discord.calendar]` is on, which the guild calendar needs to write its events; when Discord refuses the calendar
 (403), health's line gives that guild's grant link, the guild preselected (issue 141).
+
+## Memory's model
+
+Memory finds things by their words and by their meaning. The second takes a model, `nomic-embed-text-v1.5`, that runs on your
+machine: 550 MB, two files. The `memory` step of `scripts/setup.sh --plan` gets them into `~/.cache/theseus/models`
+(`[index] weights_dir`), each checked against the sum in `crates/theseus-index/src/embedder.rs`. While they are not there memory
+goes by words alone, `theseus health` says so, and nothing else is missing. Theseus finds them by itself once they are.
+
+There is no such step where the settings can't be read by the script (a note in 1Password) or name the folder with a variable, and
+a run without a plan leaves it out. By hand: `tokenizer.json` and then `model.safetensors`, from the page of
+`nomic-ai/nomic-embed-text-v1.5` on huggingface.co, at the `revision` that file names, into `nomic-embed-text-v1.5/` in the folder
+that health names.
 
 ## Keys in 1Password
 
@@ -151,7 +169,8 @@ knows a new table before you add the table: the loader refuses a key it does not
 | Option | What it does |
 |---|---|
 | `--plan`, `--plan --json` | Prints the plan, for a person or for a program, and changes nothing. |
-| `--apply ID` | Does the plan of that ID and asks nothing. Another plan by now, or something of yours that comes first: nothing is done. |
+| `--apply ID` | Does the plan of that ID in the background, and asks nothing. Another plan by now, or something of yours that comes first: nothing is done. |
+| `--wait` | Waits for the end of what `--apply` began, says how it ended, and ends with its exit status. Off a terminal it comes back after nine minutes. Also beside `--apply ID`. |
 | `--dry-run` | Prints every step and every command that would change something, and runs none of them. The preflight's reads run; nothing else does. |
 | `--op-token-file FILE` | The service account's token file (default `$THESEUS_OP_TOKEN_FILE`). The check resolves the config's references with it, and the unit names it. |
 | `--prefix DIR` | Where the binaries go (default `~/.local/bin`). |
@@ -160,8 +179,9 @@ knows a new table before you add the table: the loader refuses a key it does not
 | `--state-dir DIR`, `--socket PATH` | The daemon's state dir and socket, written into its unit. |
 | `--no-build` | Installs what the target dir's `release` build holds, without building. |
 
-Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a plan that is another one by now; 3 stopped for
-you to act, as its last lines say.
+Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a plan that is another one by now, or a setup under way;
+3 stopped for you to act, as its last lines say; 4 `--wait` came back before the end. `--apply` alone ends with 0 once the work
+has begun.
 
 ## A second daemon beside yours
 
@@ -205,6 +225,13 @@ scripts/user-service.sh restart
 For a service that runs one fixed directory, the step is the second command with that directory, then the last one. When
 the service comes back on the build, Theseus sees that its own commit is the join's, writes `self.installed`, and says
 "installed and running".
+
+**The commands in your terminal** (`theseus`, `theseusd`, `theseus-tui`, `theseus-index`) are most easily links in
+`~/.local/bin` to the build the service runs. When Theseus installs a build itself, it points such links at it once the build
+has come up healthy, and back when it did not. It touches links into `/usr/local/lib/theseus/<commit>/` and nothing else: a file
+of yours, or a link that leads elsewhere, stays, and the note about the install names it. After an install by hand the links are
+yours to move: `theseus health` ends with a `command:` line while the command and the service are not of one build, with the
+command that mends it.
 
 Where the loop can write the service's directory (the user's own `~/.local/bin`, as [user-service.md](user-service.md)
 sets up), it installs there, restarts, and the unit leaves a marker naming the commit it installed. The new daemon checks

@@ -84,8 +84,8 @@ Before the model answers, Theseus asks [TypeSafe](https://typesafe.ai)'s Jev a h
 what kind of message this is, which model should answer and with how much effort, which persona speaks, and what
 the message carries. A thank-you goes to a small model and a hard refactor to a
 large one, and `theseus why` says which, and why. Every judgment is recorded with its probabilities and can be
-replayed, so a new version of a question is measured before it decides anything. If Jev is slow or down, the work
-goes on without it. [Jev in the core](docs/features/jev-in-the-core.md).
+replayed, so a new version of a question is measured before it decides anything. Jev takes a key of its own; without
+one, or when it is slow or down, the work goes on without its judgments. [Jev in the core](docs/features/jev-in-the-core.md).
 
 ### A prompt you can read
 
@@ -146,11 +146,12 @@ Theseus is built for a machine its owner set up and trusts, so it does not nag. 
 task it started itself, a long turn, a chain of tasks ten deep all run, and you hear about them. A sensitive name
 or something fetched from outside raises a label you can tap away, not a refusal you cannot.
 
-What it does stop for is the thing that cannot be taken back. Before a tool acts, Theseus asks whether the action
-could be undone. If there is a safer way to do the same work, such as keeping a copy first, the model is sent back
-to do it that way. What is final by its nature is raised to you as a question. Under that judgment is one rule no
-model can lower: a plain write, edit or patch to a file whose current contents nothing else holds is held, whatever
-the model answered.
+What it does stop for is the thing that cannot be taken back, **once it has a key for Jev**, which judges that. A new
+Theseus has none: until you add one, nothing checks whether an action can be undone, and the rule below does not act
+either. With it, before a tool acts, Theseus asks whether the action could be undone. If there is a safer way to do
+the same work, such as keeping a copy first, the model is sent back to do it that way. What is final by its nature
+is raised to you as a question. Under that judgment is one rule no model can lower: a plain write, edit or patch to
+a file whose current contents nothing else holds is held, whatever the model answered.
 
 The stored record is raw and is never rewritten; secrets are swapped for their names only on the copies that leave
 the machine. [It trusts its environment and keeps a true record](docs/features/trusted-environment.md).
@@ -236,7 +237,7 @@ These hold whatever the model does:
 |---|---|---|
 | 💵 | **Money is a gate.** | Every model call reserves its worst-case cost before it runs. Limits warn you; a runaway stops. |
 | 🌐 | **A label you can remove, not a refusal you can't.** | Text that tries to steer it, a name you listed, or anything fetched from outside puts a label on the session and tells you. You remove it with one tap. |
-| ⚓ | **The only copy is not overwritten on a model's say-so.** | A plain write, edit or patch to a file whose current contents nothing else holds (an untracked file, one outside a repository, or one with uncommitted changes) is held, whatever the model answers. It needs Jev's answer to act: if Jev is down, the write takes the ordinary route. |
+| ⚓ | **The only copy is not overwritten on a model's say-so.** | A plain write, edit or patch to a file whose current contents nothing else holds (an untracked file, one outside a repository, or one with uncommitted changes) is held, whatever the model answers. It needs Jev's answer to act: without a Jev key, or while Jev is down, the write takes the ordinary route. |
 | 🔑 | **Its own keys are replaced on the way out.** | Every value the vault gave Theseus is replaced by its name in each request to a model and each Discord post; what is stored is never rewritten. A value of a secret the daemon no longer holds, or one a size limit cut in two, is not recognised. |
 | 📒 | **You can always ask why.** | Every turn, call, approval and dollar goes into a tamper-evident ledger, and `theseus why` reads it back. |
 | 🧱 | **A test does not quietly get weaker.** | Deleting a test, ignoring one, dropping an assertion or raising a budget fails the commit gate unless a signed commit carries the owner's quoted yes. |
@@ -277,12 +278,13 @@ On Linux with systemd (WSL2 included), with an Anthropic API key.
 It follows [docs/agent-setup.md](docs/agent-setup.md): it does the steps and asks you for two things in your own terminal,
 your password once, for a compiler, and your keys. It is told that a key works, never the key.
 
-**Yourself**, it is two commands from a checkout:
+**Yourself**, it is a few commands from a checkout:
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
 scripts/setup.sh --plan           # what this machine lacks, and what it would do; it changes nothing
-scripts/setup.sh --apply ID       # Rust and Node for you alone, the build (about 20 minutes on ten cores), the programs
+scripts/setup.sh --apply ID       # Rust and Node for you alone, the build, the programs: 20 to 30 minutes, in the background
+scripts/setup.sh --wait           # wait for its end, and hear how it ended
 ~/.local/bin/theseus init         # your key, Discord if you want it, and the start
 ```
 
