@@ -1973,9 +1973,8 @@ impl Desk<'_> {
             let whose = ToDo::of(&t.owner);
             let more = self.beside(id).ok().unwrap_or_default();
             // Theseus begins at its start, or, where it has none, on its date.
-            let day = |ms: Option<u64>| {
-                (ms.filter(|_| new)).map(|d| super::stage::at(d, self.w.now_ms))
-            };
+            let day =
+                |ms: Option<u64>| (ms.filter(|_| new)).map(|d| super::stage::at(d, self.w.now_ms));
             let mut out = match whose {
                 ToDo::Unsaid => String::new(),
                 ToDo::Theseus => day(more.start_at_ms.or(t.due_at_ms))
