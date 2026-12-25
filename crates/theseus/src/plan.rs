@@ -72,7 +72,11 @@ pub enum TaskCmd {
         at: Option<String>,
     },
     /// Answer what you were asked about a task you mentioned, by the number of the answer as `project changed` lists it.
-    Answer { id: String, choice: u32 },
+    Answer {
+        id: String,
+        #[arg(value_parser = clap::value_parser!(u32).range(1..))]
+        choice: u32,
+    },
     /// Have Theseus look into a task: it only reads, for $0.50 at most, and writes down on it what it found.
     Look { id: String },
     /// Hold tasks, with whatever works on them, until you resume them.
@@ -348,13 +352,17 @@ async fn answer(conn: &mut Conn, json: bool, (name, choice): (&str, u32)) -> Res
     let v = conn.request(method::PROJECT_CHANGES, all).await?;
     let r: ChangesResult = serde_json::from_value(v)?;
     let want = name.trim().trim_start_matches('\u{2026}');
-    let asked = (r.changes.iter().filter(|c| !c.undone)).find_map(|c| {
-        let a = c.asks.iter().find(|a| a.open() && a.task.ends_with(want))?;
-        Some((c.id.clone(), a.task.clone()))
-    });
-    let Some((id, task)) = asked else {
-        anyhow::bail!("you are asked nothing about `{name}` now: `theseus project changed --all` lists what you were asked");
+    let open = (r.changes.iter().filter(|c| !c.undone))
+        .flat_map(|c| c.asks.iter().map(move |a| (c, a)))
+        .filter(|(_, a)| !want.is_empty() && a.open() && a.task.ends_with(want));
+    let found: Vec<(String, String)> = open.map(|(c, a)| (c.id.clone(), a.task.clone())).collect();
+    let [(id, task)] = &found[..] else {
+        match found.is_empty() {
+            true => anyhow::bail!("you are asked nothing about `{name}` now: `theseus project changed --all` lists what you were asked"),
+            false => anyhow::bail!("`{name}` is the end of more than one id: say more of it"),
+        }
     };
+    let (id, task) = (id.clone(), task.clone());
     let answer = PlanAct::Answer {
         id,
         task,

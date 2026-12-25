@@ -78,7 +78,7 @@ export function Remind({ at, his, busy, onPick }: { at?: number | null; his: boo
         {!his
           ? at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>
           : <>
-              {at != null && <button type="button" className="pl-btn" disabled={busy} onClick={() => onPick('due')}>At its date</button>}
+              {at != null && at > Date.now() && <button type="button" className="pl-btn" disabled={busy} onClick={() => onPick('due')}>At its date</button>}
               <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('keep')}>Just keep it</button>
             </>}
       </div>

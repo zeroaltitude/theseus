@@ -517,6 +517,8 @@ pub fn words_from(store: &Store, t: &TaskRecord) -> Result<Vec<String>> {
         })
         .collect();
     from.push(t.origin.session.clone());
+    // And those whose words are in its notes and links.
+    from.extend(marks(store, &t.id)?.noted_by);
     Ok(from)
 }
 
