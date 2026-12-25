@@ -1,6 +1,6 @@
 //! `split.v1` (theseus-z9mze.5; promoted by theseus-h66v4.6): Jev is asked whether the work a message
-//! asks for divides by area. Under route.v10 it is asked in the route lane and its answer is the
-//! fan-out cue (before route.v10 it was a shadow pack in the inbound batch and decided nothing).
+//! asks for divides by area. It is asked beside the route pack, in its lane, and its answer is the
+//! fan-out cue, also on a turn whose model he chose (issue 176).
 
 use std::time::{Duration, Instant};
 
@@ -54,10 +54,10 @@ fn choice(j: &LedgerRow) -> Value {
 }
 
 /// Under route.v10 (theseus-h66v4.6) the split is promoted: asked in the route lane with its own
-/// state beside the route pack, in the turn's mode and not shadow, and the turn waits for it, so
+/// state beside the route pack, and the turn waits for it, so
 /// its answer is on the verdict the cue reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn under_route_v10_the_split_is_asked_with_the_route_pack_and_not_in_shadow() {
+async fn the_split_is_asked_with_the_route_pack_and_decides() {
     let jev = FakeJev::start().unwrap();
     crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
     say(&jev, "splits_by_area", 0.95);
@@ -66,10 +66,7 @@ async fn under_route_v10_the_split_is_asked_with_the_route_pack_and_not_in_shado
     until_judged(&o.r, 1).await;
     let got = judged(&o.r);
     assert_eq!(got.len(), 1);
-    assert_ne!(
-        got[0].data["mode"], "shadow",
-        "promoted: it is no shadow ask"
-    );
+    assert_eq!(got[0].data["mode"], "live");
     assert_eq!(got[0].turn_id.as_deref(), Some(res.turn_id.as_str()));
     assert_eq!(choice(&got[0]), "splits_by_area");
     // Not in classify's request any more: a state of its own, asked beside the route pack's.
@@ -88,6 +85,28 @@ async fn under_route_v10_the_split_is_asked_with_the_route_pack_and_not_in_shado
             seen.iter().any(|s| s.body["questions"].get(q).is_some()),
             "{q} was asked"
         );
+    }
+    let cue = kinds(&o.r.core.store, "fan_out.cue");
+    assert_eq!(cue.len(), 1);
+    assert_eq!(cue[0].data["split"], "splits_by_area");
+}
+
+/// A turn whose model he chose is asked no route, no effort, no work and no focus, and its split is
+/// asked all the same, and decides (issue 176).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_whose_model_he_chose_is_asked_its_split_alone_and_the_split_decides() {
+    let jev = FakeJev::start().unwrap();
+    crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
+    say(&jev, "splits_by_area", 0.95);
+    let o = crate::tests_route_open::open(&jev, 1, |_| {});
+    let res = turn(&o.r.core, None, OPEN, Some("fable")).await;
+    assert_eq!(res.route.unwrap().reason, "pinned");
+    until_judged(&o.r, 1).await;
+    for s in jev.seen() {
+        let asked = s.body["questions"].as_object().unwrap();
+        for gone in ["route.", "effort.", "work.", "focus."] {
+            assert!(!asked.keys().any(|q| q.starts_with(gone)), "{asked:?}");
+        }
     }
     let cue = kinds(&o.r.core.store, "fan_out.cue");
     assert_eq!(cue.len(), 1);

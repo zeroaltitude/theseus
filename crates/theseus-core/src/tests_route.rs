@@ -416,10 +416,10 @@ async fn above_cold_switch_tokens_a_switch_waits_for_a_second_agreeing_turn() {
     );
 }
 
-/// A turn whose profile the owner chose is not routed: its verdict is
-/// recorded in shadow, and the turn says `pinned`.
+/// A turn whose profile the owner chose is not routed: its model is not
+/// asked (issue 176), and the turn says `pinned`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_pinned_turn_is_recorded_in_shadow_and_never_moved() {
+async fn a_pinned_turn_is_not_asked_its_model_and_never_moved() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "sophisticated", 0.95);
     let r = rig(Some(&jev), 1, |_| {});
@@ -433,10 +433,16 @@ async fn a_pinned_turn_is_recorded_in_shadow_and_never_moved() {
     assert_eq!(res.profile, "sonnet");
     assert_eq!(r.claude.requests()[0].model, SONNET);
     assert_eq!(res.route.unwrap().reason, "pinned");
-    let rows = until_route_rows(&r.core.store, 1).await;
-    assert_eq!(rows[0].data["mode"], "shadow");
-    assert_eq!(rows[0].data["context"]["pinned"], true);
-    assert_eq!(rows[0].data["context"]["chosen"], "profile sonnet");
+    // The message's own judgment is in, so a route's asked beside it would be too.
+    let t0 = Instant::now();
+    while crate::tests_judge::kinds(&r.core.store, "judge.call").is_empty() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "nothing judged");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        until_route_rows(&r.core.store, 0).await.is_empty(),
+        "no route asked"
+    );
     assert!(session(&r.core, &res.session_id).routed.is_none());
 }
 
@@ -627,10 +633,9 @@ async fn a_turn_does_not_wait_on_an_unreachable_jev() {
     assert_eq!(d.len(), 2);
     assert!(d[1]["wait_ms"].as_u64().unwrap() < 50, "no wait: {}", d[1]);
     let reason = two.route.as_ref().unwrap().reason.clone();
-    // After the first message's five failed requests the breaker is open, and an open breaker
-    // reads as `shadow`: no verdict, no wait.
+    // After the first message's five failed requests the breaker is open: no verdict, no wait.
     assert!(
-        ["unreachable", "no_verdict", "shadow"].contains(&reason.as_str()),
+        ["unreachable", "no_verdict"].contains(&reason.as_str()),
         "{reason}"
     );
 }

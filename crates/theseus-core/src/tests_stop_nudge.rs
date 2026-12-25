@@ -349,8 +349,8 @@ async fn a_verdict_to_ask_or_below_the_act_band_nudges_nothing() {
     }
 }
 
-/// A shared place is never nudged, and nothing waits on Jev there: its stop
-/// is judged after the turn, in shadow. The owner's DM is private: nudged.
+/// A shared place is never nudged, so its stop is not asked about (issue
+/// 176). The owner's DM is private: nudged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     let jev = unfinished(0.97);
@@ -363,8 +363,7 @@ async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     let res = r.turn(&shared, "Run the tests.").await;
     assert_eq!((r.requests().len(), res.loops), (1, 1));
     assert!(res.nudged.is_none() && r.rows("turn.nudged").is_empty());
-    let js = settled_judgments(&r.core.store, 1).await;
-    assert_eq!((js.len(), js[0]["mode"].as_str()), (1, Some("shadow")));
+    assert!(settled_judgments(&r.core.store, 0).await.is_empty());
     let owners = r.session(Some(&format!("dm:{OWNER}")));
     let res = r.turn(&owners, "Run the tests.").await;
     assert!(res.nudged.is_some(), "the owner's DM is private");

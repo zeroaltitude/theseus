@@ -128,10 +128,9 @@ async fn a_yes_at_the_confirm_band_or_a_no_offers_nothing() {
     }
 }
 
-/// classify.v3 in shadow (the config's ceiling) judges, and offers nothing:
-/// "shadow before they act".
+/// The message's pack off: nothing is offered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shadow_judgment_offers_nothing() {
+async fn a_pack_that_is_off_offers_nothing() {
     let jev = FakeJev::start().unwrap();
     offer(&jev, 0.95);
     let r = rig_with(&jev, crate::tests_judge::texts(1), false, |c| {
@@ -139,7 +138,7 @@ async fn a_shadow_judgment_offers_nothing() {
             .packs
             .entry(crate::judge::inbound::CLASSIFY_PACK.into())
             .or_default()
-            .mode = Some(crate::config::PackMode::Shadow);
+            .mode = Some(crate::config::PackMode::Off);
     });
     let body = reply(&r, "dm:42", LATER).await;
     assert!(body.get("offer").is_none(), "{body}");

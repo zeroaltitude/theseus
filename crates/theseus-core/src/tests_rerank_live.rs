@@ -1,7 +1,6 @@
 //! Jev's rerank of recall made live, bounded, and taught by the owner's
 //! labels (M6 step 32d; design §2.7, §2.9, §2.12, §2.14), through whole cores
-//! against the fake Jev and a stand-in index, as `tests_rerank` does for
-//! 32c's shadow arm.
+//! against the fake Jev and a stand-in index, as `tests_rerank` does.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,20 +32,15 @@ use crate::Config;
 /// rerank that sent nothing and admitted nothing would meet them for free:
 /// the two unlabeled notes are in the state Jev was sent and are `top` in
 /// the fused order, and the better of them is what both admitted lists hold.
-async fn a_labeled_note_never_reaches_jev(live: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_labeled_note_never_reaches_jev() {
     for word in ["wrong", "stale"] {
         let jev = FakeJev::start().unwrap();
         // Were the heron's note asked about, Jev would put it first.
         for k in 1..=3 {
             jev.script(&format!("helps.{k}"), Jev::Noul(0.97));
         }
-        let (r, here, order) = heron_rig(&jev, |c| {
-            pack_mode(
-                c,
-                "rerank.v1",
-                if live { PackMode::Live } else { PackMode::Off },
-            );
-        });
+        let (r, here, order) = heron_rig(&jev, |_| {});
         let c = &r.core;
         let heron = c.store.session_nodes(&order[2]).unwrap()[0].1.id.clone();
         let key = format!("{heron}#0");
@@ -62,7 +56,7 @@ async fn a_labeled_note_never_reaches_jev(live: bool) {
         .unwrap();
         turn(c, &here, "Where does the grey heron nest?").await;
         let rows = until_reranked(&c.store, 1).await;
-        assert_eq!(rows[0].data["mode"], if live { "live" } else { "shadow" });
+        assert_eq!(rows[0].data["mode"], "live");
         let seen = jev.seen();
         assert_eq!(seen.len(), 1, "{word}: one rerank");
         let state = serde_json::to_string(&seen[0].body).unwrap();
@@ -106,16 +100,6 @@ async fn a_labeled_note_never_reaches_jev(live: bool) {
             );
         }
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_labeled_note_never_reaches_a_shadow_rerank() {
-    a_labeled_note_never_reaches_jev(false).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_labeled_note_never_reaches_a_live_rerank() {
-    a_labeled_note_never_reaches_jev(true).await;
 }
 
 /// Every `judge` span of a kind in a trace.
@@ -424,10 +408,10 @@ fn undated(s: &str) -> String {
     out
 }
 
-/// Rerank's breaker open, the day's budget spent, the judge off, rerank in
-/// shadow: a live recall waits for no Jev.
+/// Rerank's breaker open, the day's budget spent, the judge off, rerank
+/// off: a live recall waits for no Jev.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rerank_in_shadow() {
+async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rerank_off() {
     let wait = |c: &mut Config| {
         live(c);
         c.memory.rerank_wait_ms = 600;
@@ -477,11 +461,11 @@ async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rera
         assert!(rr.waited_ms < most, "{i}: {rr:?}");
     }
     assert_eq!(jev.connections(), 0);
-    // The judge off, and rerank in shadow: no rerank waited on.
-    for shadow in [false, true] {
+    // The judge off, and rerank off: no rerank waited on.
+    for rerank_off in [false, true] {
         let jev = FakeJev::start().unwrap();
         jev.set_mode(FakeMode::Slow(Duration::from_secs(3)));
-        let r = if shadow {
+        let r = if rerank_off {
             heron_rig(&jev, |c| {
                 wait(c);
                 pack_mode(c, "rerank.v1", PackMode::Off);
@@ -495,17 +479,16 @@ async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rera
         let here = session(c, None, &[]);
         c.runner.memory.set_ask(index_of(c, vec![notes]));
         let res = turn(c, &here, "Where does the grey heron nest?").await;
-        assert!(recalls(c, &here)[0].rerank.is_none(), "shadow {shadow}");
+        assert!(
+            recalls(c, &here)[0].rerank.is_none(),
+            "rerank off {rerank_off}"
+        );
         let mut waits = Vec::new();
         judge_spans(res.trace.as_ref().unwrap(), "wait", &mut waits);
-        assert!(waits.is_empty(), "shadow {shadow}: {waits:?}");
-        if shadow {
-            let mut found = Vec::new();
-            crate::tests_rerank::marks(res.trace.as_ref().unwrap(), &mut found);
-            assert_eq!(found[0]["mode"], "shadow");
-            let rows = until_reranked(&c.store, 1).await;
-            assert_eq!(rows[0].data["mode"], "shadow");
-        }
+        assert!(waits.is_empty(), "rerank off {rerank_off}: {waits:?}");
+        let mut found = Vec::new();
+        crate::tests_rerank::marks(res.trace.as_ref().unwrap(), &mut found);
+        assert!(found.is_empty(), "nothing asked: {found:?}");
     }
 }
 
@@ -617,8 +600,7 @@ async fn the_turn_goes_on_at_the_wait_exactly() {
 
 /// A ladder rollback of rerank.v1 stops its live order (batch 5's join,
 /// theseus-9j7x): a recall in front of the model keeps recall's own order,
-/// with no wait, its rerank judged in shadow, and health says the pack is
-/// rolled back.
+/// with no wait and nothing asked, and health says the pack is rolled back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_ladder_rollback_of_rerank_stops_its_live_order() {
     let jev = FakeJev::start().unwrap();
@@ -649,8 +631,7 @@ async fn a_ladder_rollback_of_rerank_stops_its_live_order() {
     let mut waits = Vec::new();
     judge_spans(res.trace.as_ref().unwrap(), "wait", &mut waits);
     assert!(waits.is_empty(), "no wait: {waits:?}");
-    let rows = until_reranked(&c.store, 1).await;
-    assert_eq!(rows[0].data["mode"], "shadow");
+    assert_eq!(jev.connections(), 0, "nothing asked");
     let h = c.health().judge.unwrap();
     assert!(
         h.packs

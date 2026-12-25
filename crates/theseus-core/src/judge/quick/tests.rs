@@ -92,15 +92,15 @@ fn a_sure_answer_of_reads_is_a_reply_offered_the_read_set() {
         "under the bar: no answer"
     );
     assert_eq!(
-        shape_of(&judgment("shadow", (READS, 0.99), ("none", 0.99))),
+        shape_of(&judgment("measured", (READS, 0.99), ("none", 0.99))),
         None
     );
 }
 
 #[test]
-fn shadow_and_unsure_answers_change_nothing() {
+fn a_measured_or_unsure_answer_changes_nothing() {
     assert_eq!(
-        shape_of(&judgment("shadow", (NO_TOOLS, 0.99), ("none", 0.99))),
+        shape_of(&judgment("measured", (NO_TOOLS, 0.99), ("none", 0.99))),
         None
     );
     // Under the confirm bar each answer is none, so neither is quick.

@@ -464,11 +464,19 @@ pub(crate) fn on_store_at(
     core
 }
 
-/// The config's switches each keep v3 in shadow: `notices = false`, the
-/// pack's `mode = "shadow"`, and `max_mode = "shadow"` post nothing, and
-/// v3's judgments are recorded in shadow.
+/// The gate pack's judgments.
+fn security_calls(store: &Store) -> Vec<LedgerRow> {
+    crate::tests_judge::kinds(store, "judge.call")
+        .into_iter()
+        .filter(|j| j.data["pack"] == SECURITY_PACK)
+        .collect()
+}
+
+/// The config's switches each turn the pack off: with `notices = false` or
+/// the pack's `rung = "off"` a call is not asked about, and nothing is
+/// posted (issue 176).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn each_switch_keeps_v3_in_shadow_and_posts_nothing() {
+async fn each_switch_turns_the_pack_off_and_nothing_is_asked() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.99));
     let line = |notices: Option<bool>, mode: Option<PackMode>| {
@@ -484,39 +492,21 @@ async fn each_switch_keeps_v3_in_shadow_and_posts_nothing() {
             );
         }
     };
-    let capped = |c: &mut Config| {
-        c.policy.tools.insert("proc.run".into(), Posture::Open);
-        c.judge.max_mode = PackMode::Shadow;
-    };
     let rigs = [
         rig_with(echoes(), Some(&jev), line(Some(false), None)).await,
-        rig_with(echoes(), Some(&jev), line(None, Some(PackMode::Shadow))).await,
-        rig_with(echoes(), Some(&jev), capped).await,
+        rig_with(echoes(), Some(&jev), line(None, Some(PackMode::Off))).await,
     ];
     for (i, r) in rigs.iter().enumerate() {
         let sid = session(&r.core, None);
         turn(&r.core, &sid, "say hi", None).await;
-        let judged = until_judged(&r.core.store, 1).await;
         settle().await;
+        assert!(security_calls(&r.core.store).is_empty(), "switch {i}");
         assert!(notices(&r.core.store).is_empty(), "switch {i}");
         assert!(posts(&r.core, "jev_notice").is_empty(), "switch {i}");
-        let v3 = judged
-            .iter()
-            .find(|j| j.data["pack"] == SECURITY_PACK)
-            .unwrap();
-        assert_eq!(v3.data["mode"], "shadow", "switch {i}");
         let h = r.core.health().judge.unwrap();
         assert_eq!(h.notices, "off", "switch {i}");
-        // Shadow: with the ladder's adoption under the config's ceiling once
-        // a judged point read it (`max_mode = "shadow"` reads it nowhere).
-        let shadow = format!("{SECURITY_PACK}: shadow");
-        assert!(
-            h.packs.iter().any(
-                |l| *l == shadow || l.starts_with(&format!("{shadow} (the config's ceiling; "))
-            ),
-            "{:?}",
-            h.packs
-        );
+        let off = format!("{SECURITY_PACK}: off");
+        assert!(h.packs.iter().any(|l| l.starts_with(&off)), "{:?}", h.packs);
     }
 }
 
@@ -574,15 +564,10 @@ async fn a_ladder_rollback_of_v3_stops_its_notices() {
         .unwrap();
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "say hi", None).await;
-    let judged = until_judged(&r.core.store, 1).await;
     settle().await;
+    assert!(security_calls(&r.core.store).is_empty(), "not asked");
     assert!(notices(&r.core.store).is_empty(), "no notice");
     assert!(posts(&r.core, "jev_notice").is_empty(), "no post");
-    let v3 = judged
-        .iter()
-        .find(|j| j.data["pack"] == SECURITY_PACK)
-        .unwrap();
-    assert_eq!(v3.data["mode"], "shadow");
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "off");
     assert!(

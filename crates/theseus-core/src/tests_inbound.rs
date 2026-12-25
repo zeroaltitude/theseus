@@ -101,12 +101,15 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
 /// config (26a).
-const INBOUND_ALONE: [&str; 25] = [
+const INBOUND_ALONE: [&str; 28] = [
     "loop.v3: off",
     "security.v6: off (by the config; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
     "split.v1: live",
     "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+    "effort.v2: live",
+    "work.v1: live",
+    "focus.v1: live",
     "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
@@ -129,6 +132,8 @@ const INBOUND_ALONE: [&str; 25] = [
     "defcon.v1: live",
     // What a program call does beyond this machine (issue 98): asked at a program call's start and undo's raise.
     "call_kind.v1: live",
+    "allow_said.v1: live",
+    "task_words.v1: live",
     // Whether a turn goes in circles (issue 174): asked at a stall, and no turn here has one.
     "stuck.v1: live",
 ];
