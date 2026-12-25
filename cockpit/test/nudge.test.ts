@@ -59,6 +59,8 @@ test('a declined guard and its answer are found across a harness line, and nothi
   const hidden = declinedNodes([reply, guard, clock, none])
   assert.deepEqual([...hidden], [guard, none])
   assert.equal(hidden.has(reply) || hidden.has(clock), false, 'the reply and the clock stay')
+  const refused = node({ detail: { stop_reason: 'refusal' } })
+  assert.deepEqual([...declinedNodes([reply, guard, refused, none])], [guard, none], 'a refused answer was asked for again')
   const owner = node({ kind: 'user_message', author: 'discord:owner', text: 'none of that' })
   assert.equal(declinedNodes([reply, guard, owner, none]).size, 0, "a person's message between is no decline")
   assert.equal(declinedNodes([reply, guard, node({ text: "I've stopped: the docs are yours." })]).size, 0)
