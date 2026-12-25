@@ -78,7 +78,7 @@ export function TakeNext({ p, onClose }: { p: Pick<ProjectInfo, 'id' | 'title' |
   const rows = (seen?.rows ?? []).filter((r) => r.nobodys)
   // One sheet is one budget, however often its press is sent.
   const key = useRef(crypto.randomUUID())
-  const send = async (a: { budget_usd?: number; at_once?: number; tasks?: string[] }) => { if (await act({ do: 'take', id: p.id, ...a }, a.budget_usd ? rows : [], a.budget_usd ? key.current : undefined)) onClose() }
+  const send = async (a: { budget_usd?: number; at_once?: number; tasks?: string[] }) => { if (await act({ do: 'take', id: p.id, ...a }, [...(seen?.project ? [seen.project] : []), ...(a.budget_usd ? rows : [])], a.budget_usd ? key.current : undefined)) onClose() }
   return (
     <form className="pl-sheet pl-form" data-testid="take-next" onSubmit={(e) => { e.preventDefault(); if (good && seen) void send({ budget_usd: sum, at_once: many, tasks: rows.map((r) => r.id) }) }}>
       {p.takes && <p>{p.takes.line}.</p>}
@@ -90,7 +90,7 @@ export function TakeNext({ p, onClose }: { p: Pick<ProjectInfo, 'id' | 'title' |
       {(seen?.more ?? 0) > 0 && <p className="pl-hint">{seen!.more} more are open in it and are not in this yes.</p>}
       <div className="pl-row">
         <button type="submit" className="pl-btn" data-lead="" disabled={busy || !good || !seen}><Sailboat size={14} aria-hidden /> {p.takes ? 'Give it a new budget' : 'Go ahead'}{good && `, $${sum.toFixed(2)}`}</button>
-        {p.takes && <button type="button" className="pl-btn" disabled={busy} onClick={() => void send({})}>Not any more</button>}
+        {p.takes && <button type="button" className="pl-btn" disabled={busy || !seen} onClick={() => void send({})}>Not any more</button>}
         <button type="button" className="pl-btn" onClick={onClose}>Leave it</button>
       </div>
       {p.takes && <p className="pl-hint">What it has begun goes on, within its own budget.</p>}

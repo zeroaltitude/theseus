@@ -71,7 +71,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Theseus reads this file only when it starts, so a change needs the file edited and Theseus restarted. Knowing which group a setting is in saves hunting through a long file.'),
   'simple.config.projects': e(
     'Say which project folders Theseus trusts, and let you change that or start a project.',
-    'Each row of the list is a repository whose AGENTS.md and CLAUDE.md files Theseus reads as instructions, with who trusted it and when. Stop trusting takes two presses. Trust this folder asks first and says what will change. Start a project takes a title and what done looks like, one line each, and asks first, saying that it also sets up the project’s weekly review, which costs money.',
+    'Each row of the list is a repository whose AGENTS.md and CLAUDE.md files Theseus reads as instructions, with who trusted it and when. Stop trusting takes two presses. Trust this folder asks first and says what will change. Start a project takes a title and what done looks like, one line each, and asks first, saying that it also sets up the project’s weekly review, which is written from the records and costs nothing.',
     'Those files tell Theseus how to behave in a repository, so trusting a folder is trusting its author. Check the list now and then, and stop trusting a folder you no longer want to guide it.'),
   'simple.config.standing': e(
     'Let you add a standing rule and answer what Theseus noticed about rules.',

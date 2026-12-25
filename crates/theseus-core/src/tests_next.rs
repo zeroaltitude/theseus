@@ -389,7 +389,11 @@ async fn what_is_late_or_stuck_is_said_once() {
     // Late and told so; that it stands blocked as well is news of its own, once.
     r.core
         .store
-        .append(&[told::stood_since(&r.core, &[&rope, &fresh], now - 3 * DAY)])
+        .append(&[told::stood_since(
+            &r.core,
+            &[&rope, &fresh],
+            now - 5 * DAY / 2,
+        )])
         .unwrap();
     assert_eq!(
         ids(&owed()),

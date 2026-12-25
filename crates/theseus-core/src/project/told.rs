@@ -17,7 +17,7 @@ use theseus_protocol::work::shelf::Shelf;
 
 use super::acts::LOCK;
 use super::kept::meta;
-use super::next;
+use super::{next, week};
 use crate::rpc::Core;
 use crate::task_graph as graph;
 
@@ -25,7 +25,7 @@ const SAID: &str = "plan.said";
 /// The day it was looked at last.
 const LOOKED: &str = "plan.told_day";
 /// For how long a task stands blocked before it is said to be stuck.
-const STUCK_MS: u64 = 2 * super::week::DAY_MS;
+const STUCK_MS: u64 = 2 * week::DAY_MS;
 /// The most named of each kind; the rest are counted.
 const NAMED: usize = 10;
 
@@ -80,19 +80,30 @@ fn key(kind: Kind, id: &str, of: &str) -> String {
     format!("{kind}:{id}:{of}")
 }
 
-/// Of `all`, those that one message names: the first ten of each kind. The others are counted in it, and are said the next day.
+/// How many of each kind one message names: ten, or as many as it holds.
+fn most(all: &[Word]) -> usize {
+    let fits = |n: &usize| week::fits(&text(all, *n));
+    (1..=NAMED).rev().find(fits).unwrap_or(1)
+}
+
+/// Of `all`, those that one message names, the first of each kind. The others are counted in it, and are said the next day.
 pub fn named(all: &[Word]) -> Vec<Word> {
+    let most = most(all);
     let mut n = BTreeMap::new();
     let mut one = |w: &&Word| {
         let n: &mut usize = n.entry(w.kind).or_default();
         *n += 1;
-        *n <= NAMED
+        *n <= most
     };
     all.iter().filter(|w| one(w)).cloned().collect()
 }
 
 /// The message, a line for each thing; empty for nothing.
 pub fn words(all: &[Word]) -> String {
+    text(all, most(all))
+}
+
+fn text(all: &[Word], most: usize) -> String {
     let of = |k: Kind| -> Vec<&Word> { all.iter().filter(|w| w.kind == k).collect() };
     let mut out: Vec<String> = Vec::new();
     for (kind, head) in [
@@ -105,11 +116,11 @@ pub fn words(all: &[Word]) -> String {
             continue;
         }
         out.push(head.into());
-        for w in these.iter().take(NAMED) {
-            out.push(format!("- \u{201c}{}\u{201d}: {}", w.title, w.what));
+        for w in these.iter().take(most) {
+            out.push(week::line(&w.title, &w.what));
         }
-        if these.len() > NAMED {
-            out.push(format!("- and {} more", these.len() - NAMED));
+        if these.len() > most {
+            out.push(format!("- and {} more", these.len() - most));
         }
     }
     out.join("\n")
@@ -336,5 +347,10 @@ mod tests {
         assert!(words(&all).contains("- and 2 more"));
         // Those that are only counted are said another day.
         assert_eq!(named(&all).len(), 11);
+        // And one message holds what it names, whatever they are called.
+        for w in &mut all {
+            w.title = "Harbour ".repeat(25);
+        }
+        assert!(week::fits(&words(&all)) && named(&all).len() < 11);
     }
 }

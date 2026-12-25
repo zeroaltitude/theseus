@@ -6,7 +6,11 @@ import type { TaskStage } from "./TaskStage";
 /**
  * A task in such an answer.
  */
-export type NextRow = { id: string, title: string, place: PlanPlace, stage: TaskStage, priority?: Priority, due_at_ms?: number, 
+export type NextRow = { id: string, title: string, 
+/**
+ * As it is shown here: an act on it says so.
+ */
+version: number, place: PlanPlace, stage: TaskStage, priority?: Priority, due_at_ms?: number, 
 /**
  * Its date in words, by the daemon's clock.
  */

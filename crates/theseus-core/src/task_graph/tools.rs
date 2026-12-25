@@ -928,6 +928,12 @@ fn update<'a>(
             i.id
         ));
     }
+    if i.patch.beside() {
+        return Err(format!(
+            "Refused: task {} is a run: a priority, a start, notes, links and an order are a task's. Nothing changed",
+            i.id
+        ));
+    }
     let (lock, mut rec) = locked(tc, &i.id)?;
     done.locks.push(lock);
     cas(tc, &rec, i.version)?;

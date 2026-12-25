@@ -21,7 +21,7 @@ export function projectParams(title: string, objective: string, acceptance: stri
 }
 
 export const projectWords = (title: string, acceptance: number): string =>
-  `Theseus records a project called “${title.trim()}” with ${plural(acceptance, 'line')} saying what done looks like. It also sets up the project’s weekly review: a routine that runs a model on the schedule and within the budgets the configuration file sets for project reviews, so it costs money each week. The review can be paused or deleted on the Operations timeline.`
+  `Theseus records a project called “${title.trim()}” with ${plural(acceptance, 'line')} saying what done looks like. It also sets up the project’s weekly review: once a week Theseus writes from its records what moved, what did not and what comes next, and posts it to you. No model is asked, so it costs nothing. The review can be paused or deleted on the Operations timeline.`
 
 /** The standing rule's kind and scope, in words a person chooses between. */
 export const KINDS = [['order', 'An order: always do, or never do'], ['preference', 'A preference: how I like things'], ['fact', 'A fact: something true that matters']] as const

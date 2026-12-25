@@ -120,10 +120,23 @@ pub struct NextRow {
     pub nobodys: bool,
 }
 
+/// The project an answer is of, as it is shown: a press that gives it a budget, or takes one away, says so.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextOf {
+    pub id: String,
+    pub title: String,
+    pub version: u64,
+}
+
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextResult {
     pub ask: NextAsk,
+    /// Where it was asked of one project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<NextOf>,
     /// In the order.
     pub rows: Vec<NextRow>,
     /// How many more there are than are listed.
@@ -317,6 +330,7 @@ mod tests {
         };
         let r = NextResult {
             ask: NextAsk::Late,
+            project: None,
             rows: vec![row(Why::RunWorks, Some("Fri 18 Dec, 09:00"), true)],
             more: 2,
         };
