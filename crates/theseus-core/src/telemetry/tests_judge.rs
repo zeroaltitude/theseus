@@ -97,7 +97,10 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
         assert_eq!(p["count"], "3", "{name}: every judgment");
     }
     let on_path = point_with(&m, "theseus.judge.on_path_ms", &[pack]);
-    assert!(on_path["sum"].as_f64().unwrap() >= 0.0, "{on_path}");
+    assert_eq!(
+        on_path["sum"], 0.0,
+        "a stop's wait is its trace's `wait` span"
+    );
 
     let errors = point_with(
         &m,

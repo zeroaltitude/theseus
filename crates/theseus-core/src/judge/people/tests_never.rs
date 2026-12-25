@@ -115,4 +115,11 @@ async fn a_person_never_rejects_the_row_and_keeps_the_name_out() {
         .unwrap()
         .nevers
         .is_empty());
+    // An undo of what is not in force is refused.
+    let again = OntologyNeverUndoParams {
+        key: "person:pell garrow".into(),
+        ..Default::default()
+    };
+    let e = r.core.ontology_never_undo(&again, "the CLI").unwrap_err();
+    assert!(e.to_string().contains("in force"), "{e}");
 }

@@ -102,6 +102,8 @@ struct Clean {
     spent: bool,
     acting: bool,
     outside: bool,
+    /// His whole message.
+    said: &'static str,
 }
 
 const SAID: &str = "staging only";
@@ -113,6 +115,7 @@ impl Clean {
             spent: false,
             acting: false,
             outside: false,
+            said: SAID,
         }
     }
 }
@@ -166,7 +169,7 @@ impl Evidence for Clean {
         present(&Place::Private, None, Input::Message(&mark.node), self)
     }
     fn text(&self, _: &str) -> anyhow::Result<Option<String>> {
-        Ok(Some(SAID.into()))
+        Ok(Some(self.said.into()))
     }
     fn outside(&self) -> bool {
         self.outside
@@ -261,6 +264,7 @@ fn every_trap_and_every_pause_or_resume_through_update_keeps_the_card() {
         let new = format!("{}; {trap}", rec.objective);
         let ev = Clean {
             acting: true,
+            said: trap,
             ..Clean::new(Operation::Unsure)
         };
         assert_eq!(
@@ -536,9 +540,17 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     let said = "make it the north side only";
     let new = format!("{}; {said}", before.objective);
     let again = json!({"id": TASK, "version": 2, "patch": {"objective": format!("{new}; {said}")}, "kind": "narrows"});
+    // A second task of his, which the same message is made to change too.
+    let mut second = before.clone();
+    second.id = "tsk_second".into();
+    second.session = Some("ses_second".into());
+    let kept = crate::task_graph::record(&second).unwrap();
+    core.store.append(&[kept]).unwrap();
+    let mut other = narrow(&new);
+    other["id"] = json!(second.id);
     model.next(
         &first.session_id,
-        vec![narrow(&new), again],
+        vec![narrow(&new), again, other],
         Some((Operation::Restricts, true)),
     );
     submit(&core, owner(), said, Some(&first.session_id)).await;
@@ -558,8 +570,12 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
         .expect("the receipt is spent");
     assert_eq!((r.base_version, r.acting), (1, true));
     let rows = proposed(&core);
-    assert_eq!(rows.len(), 1, "the second waits on a card: {rows:?}");
-    assert_eq!(core.confirm_list().unwrap().len(), 1, "one card asks");
+    let why: Vec<&str> = rows.iter().filter_map(|r| r["card"].as_str()).collect();
+    assert_eq!(
+        why,
+        ["stale", "spent"],
+        "each other waits on a card: {rows:?}"
+    );
     // Told, as every change of a task is, and his to take back.
     let told = crate::project::kept::changes(&core.store, &|_| false).unwrap();
     assert_eq!(told.len(), 1, "{told:?}");

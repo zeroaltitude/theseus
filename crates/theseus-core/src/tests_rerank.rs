@@ -279,7 +279,7 @@ pub(crate) fn heron_rig(
 /// admitted, and the one Jev says helps is. The row is keyed and scoped as
 /// every judgment's, names its recall, carries both orders' admitted keys,
 /// its latency against the deadline, and its cost, paid by the judge's day
-/// budget as `purpose: recall`; the trace of its wait is `tests_rerank_live`'s.
+/// budget as `purpose: recall`; the turn's trace is marked with its id.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fake_jev_reorders_what_is_admitted() {
     let jev = FakeJev::start().unwrap();
@@ -354,6 +354,12 @@ async fn a_fake_jev_reorders_what_is_admitted() {
     );
     let s: SessionRecord = c.store.get_session(&here).unwrap().unwrap();
     assert_eq!(Some(s.cost_usd), res.cost_usd);
+    let mut found = Vec::new();
+    marks(res.trace.as_ref().unwrap(), &mut found);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["point"], "recall");
+    assert_eq!(found[0]["mode"], "live");
+    assert_eq!(found[0]["judgment"], d["id"]);
 }
 
 /// A Jev slower than the deadline: the call times out at the rerank's own

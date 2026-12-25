@@ -299,8 +299,9 @@ fn his_ok_or_do_not_pause_labelled_pauses_keeps_the_card() {
     ] {
         let ev = Fake::saying(node, said);
         let ask = labelled(narrowing(node, OBJECTIVE), Kind::Pauses);
-        assert_eq!(decide(&ev, &task(), &ask), Err(Why::NoJudgment), "{said}");
-        // Whatever a judge said, `pauses` is not a kind this path takes.
+        // Whatever a judge says or would say, `pauses` is not a kind this path takes.
+        let kind = Err(Why::Kind(Kind::Pauses));
+        assert_eq!(decide(&ev, &task(), &ask), kind, "{said}");
         let ev = ev.judged(judgment(node, TASK, Operation::Pauses));
         assert_eq!(
             decide(&ev, &task(), &ask),
@@ -372,12 +373,12 @@ fn a_page_then_his_ok_changes_nothing() {
     let rec = task();
     let y = "delete the old tide tables";
     let appended = format!("{OBJECTIVE}; {y}");
-    // Today: no judgment.
+    // The page's words are not his, so nothing is asked of them.
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_ok", &appended)),
-        Err(Why::NoJudgment)
+        Err(Why::NotItsKind)
     );
-    // Even judged to restrict, the page's words are not his.
+    // Even judged to restrict.
     let mut ev = ev.judged(judgment("msg_ok", TASK, Operation::Restricts));
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_ok", y)),
@@ -401,10 +402,10 @@ fn a_page_then_his_ok_changes_nothing() {
         decide(&dont, &rec, &narrowing("msg_dont", &flipped)),
         Err(Why::NotItsKind)
     );
-    // Naming the page as his words: no judgment of it, and no mark of his.
+    // Naming the page as his words: no mark of his.
     assert_eq!(
         decide(&ev, &rec, &narrowing("res_page", &appended)),
-        Err(Why::NoJudgment)
+        Err(Why::NotMarked)
     );
     // And a turn that read the page since his last message asks.
     ev.outside = true;
@@ -430,7 +431,7 @@ fn an_agents_process_at_the_terminal_changes_nothing() {
     let rec = task();
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_agent", &new)),
-        Err(Why::NoJudgment)
+        Err(Why::NotHim)
     );
     let ev = ev.judged(judgment("msg_agent", TASK, Operation::Restricts));
     assert_eq!(
@@ -619,7 +620,7 @@ async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
     assert_eq!((now.version, &now.objective), (1, &before.objective));
     let proposed = rows(c, "task.change_proposed");
     assert_eq!(proposed.len(), 1);
-    assert_eq!(proposed[0].data["words"]["card"], "no_judgment");
+    assert_eq!(proposed[0].data["words"]["card"], "not_marked");
     assert_eq!(proposed[0].data["words"]["kind"], "narrows");
     assert!(rows(c, "task.change_accepted").is_empty());
     assert!(words(&c.store, TASK, 2).unwrap().is_none());
@@ -785,7 +786,7 @@ async fn the_records_of_real_turns_keep_the_card() {
     let node = asked(&core, &theirs);
     assert_eq!(
         decide(&records(&core, &theirs), &rec, &narrowing(&node, &new)),
-        Err(Why::NoJudgment)
+        Err(Why::NotHim)
     );
     let ev = WithJudgment(records(&core, &theirs), restricts(&node));
     assert_eq!(decide(&ev, &rec, &narrowing(&node, &new)), Err(Why::NotHim));
@@ -934,16 +935,20 @@ fn naming_core() -> (
 }
 
 /// Through the tool's own path: his narrowing at the terminal, and the same
-/// words from an agent's process, both wait on the card today, the task as it
+/// words from an agent's process, both wait on the card with the judge off, the task as it
 /// was and the proposal on its record, the row saying why. A pause is no
 /// longer offered: a call that asks one is refused and changes nothing.
 #[tokio::test]
 async fn through_the_tool_his_narrowing_and_an_agents_wait_on_the_card() {
     use crate::approval::{Client, Surface};
     use crate::peer_proc::Behind;
-    for client in [
-        Client::new("sock#1", Surface::Cli).behind(Behind::Owner),
-        Client::new("sock#9", Surface::Cli).behind(Behind::Agent("claude".into())),
+    let agent = Behind::Agent("claude".into());
+    for (client, why) in [
+        (
+            Client::new("sock#1", Surface::Cli).behind(Behind::Owner),
+            "no_judgment",
+        ),
+        (Client::new("sock#9", Surface::Cli).behind(agent), "outside"),
     ] {
         let (_dir, core, model) = naming_core();
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
@@ -968,7 +973,7 @@ async fn through_the_tool_his_narrowing_and_an_agents_wait_on_the_card() {
         let accepted = crate::test_support::ledger_rows_100k(&core, "task.change_accepted");
         assert!(accepted.is_empty());
         let proposed = crate::test_support::ledger_rows_100k(&core, "task.change_proposed");
-        assert_eq!(proposed[0].data["words"]["card"], "no_judgment");
+        assert_eq!(proposed[0].data["words"]["card"], why);
         assert_eq!(proposed[0].data["words"]["said"], node.as_str());
         assert!(words(&core.store, TASK, 2).unwrap().is_none());
 

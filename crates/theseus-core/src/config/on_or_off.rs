@@ -83,20 +83,12 @@ fn pack(name: &str, line: &mut Table, told: &mut Vec<String>) {
         ));
         line.insert("rung".into(), "off".into());
     }
-    let Some(share) = line.remove("sample") else {
-        return;
-    };
-    let none = share.as_float() == Some(0.0) || share.as_integer() == Some(0);
-    if none {
-        line.insert("rung".into(), "off".into());
+    // The share of what was asked in shadow; a judgment that acts was asked every time, whatever it said.
+    if line.remove("sample").is_some() {
+        told.push(format!(
+            "judge.packs.{name:?}.sample is retired: a judgment that is on is asked every time; remove it"
+        ));
     }
-    told.push(format!(
-        "judge.packs.{name:?}.sample is retired: a judgment that is on is asked every time{}; remove it",
-        match none {
-            true => ", and one asked of none of its events is off",
-            false => "",
-        }
-    ));
 }
 
 /// What became of the setting `path`, for a reader who asks for it by the old name; none for any other.
@@ -157,12 +149,7 @@ mod tests {
             assert!(!cfg.judge.enabled, "{text}");
             assert!(told.len() == 1 && told[0].contains(says), "{told:?}");
         }
-        for line in [
-            "rung = \"shadow\"",
-            "rung = \"canary\"",
-            "sample = 0",
-            "sample = 0.0",
-        ] {
+        for line in ["rung = \"shadow\"", "rung = \"canary\""] {
             let (cfg, told) = load(&format!("[judge.packs.{pack:?}]\n{line}\n"));
             assert_eq!(
                 cfg.judge.mode_of(pack, PackMode::Live),
@@ -178,6 +165,7 @@ mod tests {
         for on in [
             "[judge]\nmax_mode = \"live\"\n".to_string(),
             format!("[judge.packs.{pack:?}]\nsample = 0.5\n"),
+            format!("[judge.packs.{pack:?}]\nsample = 0\n"),
             format!("[judge.packs.{pack:?}]\nrung = \"live\"\n"),
         ] {
             let (cfg, _) = load(&on);

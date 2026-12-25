@@ -226,6 +226,14 @@ enum Point {
     Checkpoint,
 }
 
+impl Point {
+    /// Whether the reply's shape is read there: at a message's turn and at a wake's, never at a task's brief or a
+    /// checkpoint.
+    fn shape(self, task: bool) -> bool {
+        self == Point::All || (self == Point::Brief && !task)
+    }
+}
+
 /// A checkpoint's settled cost, charged to its task's execution and its
 /// parent's by the kernel's carry. It is the judge's day budget's spend too
 /// (that record already holds it), so the day ceiling is not told again.
@@ -505,8 +513,7 @@ impl JudgeService {
             msg,
             tx,
             (heard, said_rx),
-            point == Point::Checkpoint,
-            point == Point::All,
+            point,
         ));
         Some(Early {
             marks,
@@ -1324,13 +1331,12 @@ async fn judge_inbound(
         Option<crate::capture::act::Message>,
         Option<tokio::sync::oneshot::Receiver<(String, String)>>,
     ),
-    charged: bool,
-    all: bool,
+    point: Point,
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
     // What is in focus is asked where the route reads it (issue 115), and nowhere else (issue 176).
-    let first = match all && route_reads(&packs) {
+    let first = match point == Point::All && route_reads(&packs) {
         true => super::focus::start(&svc, &me, &msg),
         false => None,
     };
@@ -1338,18 +1344,18 @@ async fn judge_inbound(
     let total = Duration::from_secs(svc.cfg.total_secs);
     let urgency = Urgency::live(total);
     let (turn, brief) = (msg.turn_id.clone(), msg.text.clone());
-    let to_task = charged.then(|| (msg.kernel.clone(), msg.execution_id.clone()));
+    let to_task =
+        (point == Point::Checkpoint).then(|| (msg.kernel.clone(), msg.execution_id.clone()));
     let day = today.clone();
     drop(svc);
     let met = super::focus::meet(first).await;
     let Some(svc) = me.upgrade() else { return };
-    // The reply's shape is read at a message's turn and at a wake's, never at a task's brief or a checkpoint.
-    let shape = all || !(charged || msg.task);
-    let ready =
-        tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day, (&met, shape)))
-            .await
-            .ok()
-            .flatten();
+    let ready = tokio::task::spawn_blocking(move || {
+        svc.prepare_inbound(packs, &msg, &day, (&met, point.shape(msg.task)))
+    })
+    .await
+    .ok()
+    .flatten();
     let Some(Ready {
         built,
         asks,

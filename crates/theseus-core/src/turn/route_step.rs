@@ -813,7 +813,11 @@ impl TurnRunner {
         if routes {
             self.judge.record_route_wait(w.waited, late);
         }
-        let timed = Timed::of(&w, late, t.started);
+        // The row's times are the route's own; a turn that asked no route waited, if at all, for the split.
+        let timed = match routes {
+            true => Timed::of(&w, late, t.started),
+            false => Timed::default(),
+        };
         let (got, shape, split) = (w.got, w.shape, w.split);
         t.route.defer_persist = false;
         let compiled = match compiled? {

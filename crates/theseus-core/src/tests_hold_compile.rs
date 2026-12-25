@@ -38,13 +38,6 @@ fn reach(tokens: usize) -> String {
 /// verdict lands.
 const WAIT_MS: u64 = 120_000;
 
-/// How long the fake judge holds its answer where a test needs the compile to
-/// win the race outright. The compile of a 50 000-token message is tens of
-/// milliseconds (theseus-ler3c measured the cliff between 20 ms and 50 ms), so
-/// a delay of this size decides the race rather than leaving it to the host.
-/// It is under `judge.total_secs`, which those tests raise to 30.
-const SLOW_MS: u64 = 1_500;
-
 /// The owner's correction pending for a session: the turn runs on `sonnet`
 /// ahead of any verdict.
 fn steer() -> Steering {
@@ -220,9 +213,6 @@ async fn a_held_compile_failure_records_its_wait() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_compile_failure_records_its_steer() {
     let (r, _jev, sid) = rigged(true);
-    // The place is shared, so since theseus-3i6d1 the production rule has
-    // this turn wait for its verdict, which
-    // `a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict` asserts.
     r.core.runner.judge.corrections.set_pending(&sid, steer());
     run(&r.core, &sid, &reach(50_000))
         .await
@@ -237,77 +227,28 @@ async fn a_compile_failure_records_its_steer() {
     );
 }
 
-/// A steered turn in a **shared place** waits for its verdict (theseus-3i6d1,
-/// the side finding of theseus-ler3c): the owner's correction decides where
-/// the turn runs, and the one verdict is read before the turn goes on. The
-/// judge answers long after the compile ends; the turn still reads it. Nothing
-/// holds the turn any more (2026-11-22), so it fails on the compile's overage,
-/// and nothing warns.
+/// A turn the owner's correction places is asked no route in any place (issue 176), so its row has no verdict's times,
+/// and it says whose word placed it. (What it does ask, its split, is `tests_split`'s.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict() {
-    let (r, jev, sid) = rigged_waiting(true, WAIT_MS, |c| c.judge.total_secs = 30);
-    jev.set_mode(theseus_judge::fake::FakeMode::Slow(
-        std::time::Duration::from_millis(SLOW_MS),
-    ));
-    r.core.runner.judge.corrections.set_pending(&sid, steer());
-    let err = run(&r.core, &sid, &reach(50_000))
-        .await
-        .expect_err("past the window alone");
-    let te = err.downcast_ref::<TurnError>().unwrap();
-    assert_eq!(te.class, crate::turn::WINDOW_CLASS);
-    assert!(r.claude.requests().is_empty() && r.zai.requests().is_empty());
-    assert!(said(&r.core, &sid).is_empty(), "no fixed line was said");
-    assert!(rows(&r.core, "privacy.warned").is_empty());
-    let routed = rows(&r.core, "route.decided");
-    assert_eq!(routed.len(), 1, "{routed:?}");
-    let d = &routed[0];
-    // The steer still decided the route; what it no longer decides is whether
-    // the turn reads its verdict at all.
-    assert_eq!(d["source"].as_str(), Some("correction"), "{d}");
-    assert!(d["answered_ms"].is_u64(), "the verdict was read: {d}");
-}
-
-/// And **only** in a shared place: where the owner alone reads — the CLI, the
-/// web UI, the owner's DM — a steered turn keeps its no-wait, and the latency
-/// that buys is not given up. The same steer as the test above, the place the
-/// only difference: here the turn reads no verdict, so nothing warns and the
-/// compile's overage fails the turn as before.
-///
-/// The judge holds its answer until the turn has ended (`FakeMode::Held`,
-/// released after), never for a fixed time (issue 112): with `Slow(1.5 s)` a
-/// compile slowed past 1.5 s by a loaded host found the verdict already there,
-/// and the turn's no-wait look (`try_recv`) rightly took it, so the test
-/// failed under every gate's load (8 of 8 on the M1 Max with ten busy loops,
-/// 0 of 3 unloaded). Held, the verdict cannot come before the turn ends, on
-/// any host. A turn that waited would sit out `WAIT_MS`: the outer bound says
-/// so in seconds, not in two minutes.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_steered_turn_in_a_private_place_waits_for_no_verdict() {
-    let (r, jev, sid) = rigged_waiting(false, WAIT_MS, |c| c.judge.total_secs = 30);
-    jev.set_mode(theseus_judge::fake::FakeMode::Held);
-    r.core.runner.judge.corrections.set_pending(&sid, steer());
-    let ran = tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        run(&r.core, &sid, &reach(50_000)),
-    )
-    .await;
-    jev.release();
-    let err = ran
-        .expect("the steered turn waited for the held verdict")
-        .expect_err("past the window alone");
-    let te = err.downcast_ref::<TurnError>().unwrap();
-    assert_eq!(te.class, crate::turn::WINDOW_CLASS);
-    // The route row is the positive count beside the empty one below: the
-    // turn did route, on the steer, and read no verdict. An empty
-    // `privacy.warned` on its own would be met by a turn that never ran.
-    let routed = rows(&r.core, "route.decided");
-    assert_eq!(routed.len(), 1, "{routed:?}");
-    let d = &routed[0];
-    assert_eq!(d["source"].as_str(), Some("correction"), "{d}");
-    assert_eq!(&d["answered_ms"], &Value::Null, "no verdict was read: {d}");
-    assert!(
-        d["wait_ms"].as_u64().unwrap() < SLOW_MS,
-        "it did not wait for the judge: {d}"
-    );
-    assert!(rows(&r.core, "privacy.warned").is_empty());
+async fn a_corrected_turn_asks_no_route_in_any_place() {
+    for shared in [true, false] {
+        let (r, jev, sid) = rigged(shared);
+        r.core.runner.judge.corrections.set_pending(&sid, steer());
+        let err = run(&r.core, &sid, &reach(50_000))
+            .await
+            .expect_err("past the window alone");
+        let te = err.downcast_ref::<TurnError>().unwrap();
+        assert_eq!(te.class, crate::turn::WINDOW_CLASS);
+        let routed = rows(&r.core, "route.decided");
+        assert_eq!(routed.len(), 1, "{routed:?}");
+        let d = &routed[0];
+        assert_eq!(d["source"].as_str(), Some("correction"), "{d}");
+        assert_eq!(&d["answered_ms"], &Value::Null, "{d}");
+        for s in jev.seen() {
+            let asked = s.body["questions"].as_object().unwrap();
+            for gone in ["route.", "effort.", "work.", "focus."] {
+                assert!(!asked.keys().any(|q| q.starts_with(gone)), "{asked:?}");
+            }
+        }
+    }
 }

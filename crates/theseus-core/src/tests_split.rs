@@ -113,6 +113,32 @@ async fn a_turn_whose_model_he_chose_is_asked_its_split_alone_and_the_split_deci
     assert_eq!(cue[0].data["split"], "splits_by_area");
 }
 
+/// So is a turn his correction places: it runs where he said, and its split is waited for and decides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_corrected_turn_waits_for_its_split_and_the_split_decides() {
+    let jev = FakeJev::start().unwrap();
+    crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
+    let o = crate::tests_route_open::open(&jev, 2, |_| {});
+    let first = turn(&o.r.core, None, "Say done.", None).await;
+    let before = jev.seen().len();
+    let steer = crate::correction::Steering {
+        steer: crate::correction::Steer::Profile("fable".into()),
+        follows: "sonnet".into(),
+    };
+    let sid = &first.session_id;
+    o.r.core.runner.judge.corrections.set_pending(sid, steer);
+    say(&jev, "splits_by_area", 0.95);
+    let res = turn(&o.r.core, Some(sid), OPEN, None).await;
+    assert_eq!(res.route.unwrap().reason, "correction");
+    for s in &jev.seen()[before..] {
+        let asked = s.body["questions"].as_object().unwrap();
+        assert!(!asked.keys().any(|q| q.starts_with("route.")), "{asked:?}");
+    }
+    let cue = kinds(&o.r.core.store, "fan_out.cue").pop().unwrap();
+    assert_eq!(cue.turn_id.as_deref(), Some(res.turn_id.as_str()));
+    assert_eq!(cue.data["split"], "splits_by_area");
+}
+
 /// A slash command is no ask to divide: it is not judged, so nothing is asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slash_command_is_not_asked_whether_it_splits() {

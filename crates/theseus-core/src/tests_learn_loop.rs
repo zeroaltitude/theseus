@@ -377,6 +377,10 @@ async fn a_candidate_worse_on_one_holdout_class_is_held() {
     assert!(p.why.contains("work_state: complete's"), "{}", p.why);
     assert_eq!(p.fixed, 10);
     assert_eq!(c.runner.judge.placed("loop.v3", "ses_harbor"), "loop.v3");
+    // The errors it read are used: run again, nothing is new and no writer is paid.
+    let again = learn(c, split).await;
+    assert_eq!((again.decision.as_str(), again.new_errors), ("none", 0));
+    assert_eq!(r.fake.requests().len(), 1);
     // Its row is written: the owner may still place it.
     assert_eq!(
         rows(c, "judge.learn:loop", LedgerKind::PackVersion).len(),

@@ -1075,6 +1075,12 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
     .unwrap();
     let s = said(&c);
     assert!(s.starts_with(plain) && !s.contains("stands in"), "{s}");
+    // The learned version's own move names nothing ahead of it.
+    let s = c
+        .pack_promote(&promote("loop.v101", "live", None), "cli")
+        .unwrap()
+        .said;
+    assert!(!s.contains("stands in"), "{s}");
 }
 
 /// A re-read that cannot read leaves the ladder as it stands, and never

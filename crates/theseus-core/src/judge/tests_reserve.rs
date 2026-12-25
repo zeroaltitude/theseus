@@ -96,10 +96,10 @@ async fn the_next_days_first_reservation_says_it_resumed_and_a_restart_does_not(
     assert_eq!(fill(svc, "2026-10-01"), 20);
     assert!(!svc.reserve("2026-10-01", NEED));
     assert!(said(&core, "Judging resumed").is_empty(), "not before");
-    // The first judgment settles, as a call that came back does; what is
-    // still in flight at midnight carries into the next day.
+    // Each settles at what it cost, as a call that came back does, and the
+    // next day starts at nothing; what is still in flight at midnight carries into the next day.
     for _ in 0..20 {
-        svc.budget.settle("2026-10-01", NEED, 0, true, false);
+        svc.budget.settle("2026-10-01", NEED, NEED, true, false);
     }
     assert!(svc.reserve("2026-10-02", NEED), "the new day has room");
     let rows = kinds(&core.store, "judge.resumed");

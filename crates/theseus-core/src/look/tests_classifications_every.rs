@@ -212,6 +212,16 @@ async fn a_version_the_learning_loop_moved_is_never_asked_where_only_drafts_stan
         .unwrap_err();
     assert!(e.to_string().contains("asked and not heard"), "{e}");
     let j = &c.runner.judge;
+    // A row an older build's loop wrote for it, live: it stands nowhere all the same.
+    let row = theseus_protocol::packs::PackModeRow {
+        pack: "heard.v101".into(),
+        mode: "live".into(),
+        from: "off".into(),
+        who: "system".into(),
+        why: "learned (prp_night)".into(),
+        ..Default::default()
+    };
+    j.ladder().write(row).unwrap();
     assert!(!j.drafted("heard.v101"));
     assert_eq!(j.placed_read("heard.v1", "ses_x"), "heard.v1");
 }

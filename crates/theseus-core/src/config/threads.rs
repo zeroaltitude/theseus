@@ -5,7 +5,7 @@
 //! - `place_digest`, `place_digest_line_chars` and `route_wait_ms` are retired
 //!   (2026-11-22): the place digest and the turn's wait for its `scope` answer
 //!   are gone (`config/retired_keys.rs`).
-//! - `persona_engage` (`act`): whether Jev is asked which persona a message
+//! - `persona_engage` (`off`): whether Jev is asked which persona a message
 //!   means (route.v5's `persona`, theseus-c1uz). An explicit address (a name at the
 //!   message's start, `@name`, `/as name`) always engages one, and then Jev is not
 //!   asked; else `act` engages Jev's pick at 0.90 and shows a why from 0.60, and
@@ -107,7 +107,7 @@ mod tests {
             .split("# ----------------------------------------------------------------")
             .next()
             .unwrap();
-        assert!(section.contains("# persona_engage = \"act\""));
+        assert!(section.contains("# persona_engage = \"off\""));
         assert!(!section.contains("# enabled ="));
         let off = crate::Config::from_toml("[threads]\nenabled = false\n").unwrap();
         assert_eq!(off.threads, ThreadsConfig::default());

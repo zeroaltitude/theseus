@@ -363,10 +363,14 @@ async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     let res = r.turn(&shared, "Run the tests.").await;
     assert_eq!((r.requests().len(), res.loops), (1, 1));
     assert!(res.nudged.is_none() && r.rows("turn.nudged").is_empty());
-    assert!(settled_judgments(&r.core.store, 0).await.is_empty());
+    let asked = |s: &theseus_judge::fake::Seen| {
+        (s.body["questions"].as_object().unwrap().keys()).any(|q| q.starts_with("loop.v3/"))
+    };
+    assert!(!jev.seen().iter().any(asked), "its stop is not asked about");
     let owners = r.session(Some(&format!("dm:{OWNER}")));
     let res = r.turn(&owners, "Run the tests.").await;
     assert!(res.nudged.is_some(), "the owner's DM is private");
+    assert!(jev.seen().iter().any(asked));
 }
 
 /// The switch off: the daemon's (`[judge] stop_nudge = false`; the stop is
