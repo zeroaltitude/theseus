@@ -22,6 +22,9 @@ pub const TRIES: u32 = 2;
 pub const SHALL_IT: &str = "Shall Theseus do this?";
 /// Where another hand changed its words since.
 pub const CHANGED: &str = "It was changed since you asked. Shall Theseus do it as it is now?";
+/// Where a project gave it, its first try is over, and it waits for another task by now.
+pub const WAITED: &str =
+    "It waited for another task after its first try. Shall Theseus go on with it?";
 /// Where it had ended and is open again.
 pub const AGAIN: &str = "It is open again. Shall Theseus go on with it?";
 

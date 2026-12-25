@@ -262,11 +262,17 @@ impl Core {
                 self.open_for(t, d, (all, home), &[])?;
                 Ok(One::Opened)
             }
-            // What a project gave, and waits for his word again, keeps nothing of its budget: written down, so that no later
-            // date gives the task back what another has had since.
-            Why::AsksFirst(asks) if d.taken.is_some() && d.first.is_none() => {
+            // What a project gave, and waits for his word again or for another task, keeps nothing of its budget, which that
+            // other may need: written down, so that nothing later gives the task back what another has had since.
+            why @ (Why::AsksFirst(_) | Why::WaitsFor(_) | Why::DeadWait(..))
+                if d.taken.is_some() && d.first.is_none() =>
+            {
+                let first = match why {
+                    Why::AsksFirst(asks) => asks,
+                    _ => doing::WAITED.into(),
+                };
                 let d = Doing {
-                    first: Some(asks),
+                    first: Some(first),
                     ..d
                 };
                 self.store.append(&[doing::record(&t.id, &d)?])?;

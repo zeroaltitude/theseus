@@ -1426,7 +1426,7 @@ impl Desk<'_> {
             if ordered == Some(false) {
                 let there = same
                     .iter()
-                    .filter(|(id, b)| b.is_some() && Self::in_orders(&u, id));
+                    .filter(|(id, b)| b.is_some() && self.in_orders(&u, id));
                 with_order.extend(there.map(|(id, _)| id.to_string()));
             }
             if with_order.len() == had {
@@ -1971,14 +1971,18 @@ impl Desk<'_> {
                 return String::new();
             };
             let whose = ToDo::of(&t.owner);
-            let due = t.due_at_ms.filter(|_| new);
-            let day = || due.map(|d| super::stage::at(d, self.w.now_ms));
+            let more = self.beside(id).ok().unwrap_or_default();
+            // Theseus begins at its start, or, where it has none, on its date.
+            let day = |ms: Option<u64>| {
+                (ms.filter(|_| new)).map(|d| super::stage::at(d, self.w.now_ms))
+            };
             let mut out = match whose {
                 ToDo::Unsaid => String::new(),
-                ToDo::Theseus => day().map_or(String::new(), |d| format!(" on {d}")),
+                ToDo::Theseus => day(more.start_at_ms.or(t.due_at_ms))
+                    .map_or(String::new(), |d| format!(" on {d}")),
                 ToDo::His => {
-                    let help = self.beside(id).ok().and_then(|m| m.help).filter(|_| new);
-                    help::beside_new(help.as_ref(), due, self.w.now_ms)
+                    let help = more.help.as_ref().filter(|_| new);
+                    help::beside_new(help, t.due_at_ms.filter(|_| new), self.w.now_ms)
                 }
             };
             let kept = self.kept(id).ok().filter(|_| whose == ToDo::Theseus);

@@ -1552,5 +1552,30 @@ fn an_undo_after_a_new_order_leaves_what_stands_in_it() {
     assert_eq!(at("rope").as_deref(), Some("tsk_harbour"));
 }
 
+/// KEY (review 3): the same where what is in the task stood in his order, and not the task itself.
+#[test]
+fn an_undo_after_a_new_order_leaves_a_task_whose_part_stood_in_it() {
+    let mut r = rig();
+    r.act(add("tsk_chart", "Buoys"), &his());
+    let buoys = r
+        .tasks
+        .iter()
+        .find(|t| t.title == "Buoys")
+        .unwrap()
+        .id
+        .clone();
+    let order = A::Order {
+        id: buoys.clone(),
+        before: Some("tsk_depths".into()),
+        after: None,
+    };
+    r.act(order, &his());
+    let one = r.act(to(&["chart"], "inbox"), &his());
+    r.act(priority("paint", "first"), &his());
+    r.act(before("rope", "paint"), &his());
+    let no = r.no(undo(one.undo), &his());
+    assert!(no.contains("left as it is: \u{201c}chart\u{201d}"), "{no}");
+}
+
 #[path = "acts/tests_help.rs"]
 mod help;

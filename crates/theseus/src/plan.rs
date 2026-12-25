@@ -36,7 +36,7 @@ pub enum TaskCmd {
         /// A milestone of the project, not a task.
         #[arg(long)]
         milestone: bool,
-        /// It is yours to do. With neither this nor `--theseus`, you are asked whose it is.
+        /// It is yours to do. With neither this nor `--theseus`, you are asked whose it is, unless its project has Theseus take its tasks.
         #[arg(long, conflicts_with_all = ["theseus", "milestone"])]
         mine: bool,
         /// It is Theseus's to do.
@@ -205,11 +205,14 @@ impl More {
     }
 }
 
-/// `TITLE=ADDRESS`, or the address alone: a title ends at the first `=` before the address begins.
+/// `TITLE=ADDRESS`, or the address alone, whatever it holds: a title ends at the first `=` before the address begins.
 fn link_of(s: &str) -> PlanLink {
+    let whole = ["http://", "https://"]
+        .iter()
+        .any(|m| s.trim_start().starts_with(m));
     let at = ["=http://", "=https://"]
         .iter()
-        .filter_map(|m| s.find(m))
+        .filter_map(|m| s.find(m).filter(|_| !whole))
         .min();
     match at {
         Some(i) => PlanLink {
@@ -812,6 +815,19 @@ pub(crate) fn said_yes(line: &str) -> bool {
 mod tests {
     use super::*;
     use theseus_protocol::plan::{PlanLine, PlanName, INBOX};
+
+    /// KEY (review 3): an address is taken whole, whatever stands in it.
+    #[test]
+    fn a_link_is_an_address_with_a_name_before_it() {
+        let of = |s: &str| {
+            let l = link_of(s);
+            (l.title, l.url)
+        };
+        let nested = "https://harbour.example/guide?source=https://harbour.example/7";
+        assert_eq!(of(nested), (None, nested.to_string()));
+        let named = of(&format!("The guide={nested}"));
+        assert_eq!(named, (Some("The guide".to_string()), nested.to_string()));
+    }
 
     fn parsed(args: &[&str]) -> crate::project::ProjectCmd {
         use clap::Parser as _;

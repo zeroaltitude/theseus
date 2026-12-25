@@ -231,10 +231,16 @@ impl Desk<'_> {
         Ok(any.then_some(same))
     }
 
-    /// Whether where `id` stands in his order is part of what this act did with it.
-    pub(super) fn in_orders(u: &Undoing, id: &str) -> bool {
-        let has = |o: &Order| o.ids.iter().any(|x| x == id);
-        u.placed.contains_key(id) || u.orders.values().any(|(was, now)| has(was) && !has(now))
+    /// Whether where `id` stands in his order, or what is in it does, is part of what this act did with it.
+    pub(super) fn in_orders(&self, u: &Undoing, id: &str) -> bool {
+        let has = |o: &Order, id: &str| o.ids.iter().any(|x| x == id);
+        let out = |id: &str| {
+            u.orders
+                .values()
+                .any(|(was, now)| has(was, id) && !has(now, id))
+        };
+        let under = graph::subtree(&self.now, id).into_iter();
+        u.placed.contains_key(id) || out(id) || under.into_iter().any(|t| out(&t.id))
     }
 
     /// His orders given back where they can be (`same`); else what was taken away or put elsewhere (`ids`) stands in them no

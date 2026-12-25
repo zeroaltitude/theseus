@@ -59,8 +59,8 @@ own hand, he is told, and can take back.**
   act writes the same message again; it counts as told when that message's own receipt says it was sent, and not before.
   In a web conversation the line stands over the box he writes in. Everything else is in *Changed since you looked*, on
   Work, in `theseus project` and in `/project inbox`, until he has seen it as it is.
-- **Asked first**: a turn he did not begin closes no project and drops no more than three tasks. What costs keeps the
-  approval it had: a project's weekly review, which is made only where it is asked for, in one frame with the project.
+- **Asked first**: a turn he did not begin closes no project and drops no more than three tasks. A
+  project's weekly review costs nothing: it is made where it is asked for, in one frame with the project.
 
 ## The doors
 
