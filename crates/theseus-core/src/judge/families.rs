@@ -46,7 +46,7 @@ pub struct Families {
 
 /// The families Jev said answering the message needs, with their Nouls.
 pub fn relevant(j: &Judgment) -> Relevant {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return Vec::new();
     }
     j.answers
@@ -104,7 +104,6 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Families(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, &f.session_id, &f.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -122,7 +121,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }
 }

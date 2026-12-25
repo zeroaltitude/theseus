@@ -50,9 +50,11 @@ no longer makes `continue.v1`'s call of its own.
   attribution were always what the pass wrote. Their asking (`judge::memory`, the pass's two askers, the
   default wiring) went; their files are under `packs/retired/`, their builders stay (a stored state still
   reads), and old `judge.call` rows scoped `judge:memory` and `judge:attribution` still list and decode.
-- **Kept**: `categorize.v1`. It is a shadow too, but its exchange-end point also carries the core handle, the due
-  rule and the marks that `people.v1`, `people_seen.v1` and the card's observer read, and
-  `ontology.proposals` still lists and answers the proposals it already made.
+- **`categorize.v1`** (issue 176; the owner, 2026-12-24: nothing runs in shadow) suggested topics for a conversation,
+  which only his yes acted on. The asking, the small-talk phrases that served it, the topics in
+  `ontology.proposals`, and `[ontology] not_topics` went; `onto.v2` files every exchange. What `people.v2`,
+  `people_seen.v1` and the card's observer read at an exchange's end (the due rule, the marks) is
+  `judge::exchange_end`. Old rows still decode; a topic it proposed before is no longer listed.
 
 ## The compile's signals
 

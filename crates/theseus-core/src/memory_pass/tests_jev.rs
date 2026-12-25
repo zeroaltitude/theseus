@@ -62,7 +62,7 @@ async fn until(what: &str, f: impl Fn() -> bool) {
 async fn the_pass_labels_without_asking_the_judge() {
     let jev = FakeJev::start().unwrap();
     let r = rig(&jev, |c| {
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert(
                 (*p).into(),
                 JudgePackConfig {

@@ -177,7 +177,7 @@ fn a_shadow_judgment_holds_nothing_and_raises_nothing() {
     let p = pack();
     let live = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Live);
     assert!(UndoVerdict::of(&p, &live).is_some(), "live: a verdict");
-    let shadow = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Shadow);
+    let shadow = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Measured);
     assert!(UndoVerdict::of(&p, &shadow).is_none(), "shadow: none");
 }
 
@@ -459,7 +459,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
         "none",
     ];
     let mut compared = 0;
-    for mode in [Mode::Live, Mode::Canary, Mode::Shadow] {
+    for mode in [Mode::Live, Mode::Canary, Mode::Measured] {
         for verdict in verdicts {
             for shape in shapes {
                 for c in [0.30, 0.49, 0.50, 0.59, 0.60, 0.89, 0.90, 0.99] {
@@ -513,7 +513,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
     let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
     let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
     let mut compared = 0;
-    for mode in [Mode::Live, Mode::Canary, Mode::Shadow] {
+    for mode in [Mode::Live, Mode::Canary, Mode::Measured] {
         for verdict in [
             "reversible",
             "irreversible_reshapeable",

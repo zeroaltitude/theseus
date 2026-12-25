@@ -10,13 +10,13 @@ use theseus_protocol::{CardObservation, StandingAddParams, StandingKind, Standin
 use super::extract::{self, filter, parse, Held, OwnerLine, Shown};
 use super::{Seen, SWEEP_WINDOW_MS};
 use crate::card::state;
-use crate::judge::categorize::{Mark, EVERY};
+use crate::judge::exchange_end::{Mark, EVERY};
 use crate::node::{Body, Node};
 use crate::places::BoundPlace;
 use crate::provider::Scripted;
 use crate::rpc::Core;
 use crate::session::{SessionRecord, TaskOf};
-use crate::tests_categorize::{rig, session, turn, Rig, OWNER};
+use crate::tests_exchange_end::{rig, session, turn, Rig, OWNER};
 use crate::tests_judge::kinds;
 
 const LAB: &str = "314159265358979323";
@@ -335,7 +335,7 @@ async fn a_place_or_sender_that_is_not_the_owner_alone_gives_no_request() {
     }
     deciding().remove(&sid);
     let before = asked(&r).len();
-    let end = crate::judge::categorize::ExchangeEnd {
+    let end = crate::judge::exchange_end::ExchangeEnd {
         session_id: sid.clone(),
         execution_id: String::new(),
         turn_id: "trn_x".into(),

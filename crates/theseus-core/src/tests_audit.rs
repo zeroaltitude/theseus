@@ -333,7 +333,7 @@ async fn an_audits_requests_are_polled_off_its_low_thread() {
     let jev = FakeJev::start().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = crate::tests_judge::judge_config(dir.path(), Some(&jev));
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         cfg.judge
             .packs
             .insert((*p).into(), crate::tests_judge::off());

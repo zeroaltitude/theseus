@@ -42,7 +42,7 @@ pub struct Picks {
 
 /// The probabilities a judgment gives, in one that acts; none from a shadow, a failure or another answer.
 pub fn probs(j: &Judgment) -> Probs {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return Vec::new();
     }
     j.answer(QUESTION)
@@ -178,7 +178,6 @@ impl JudgeService {
         });
         let scrub = ScrubWith(self.scrubber.clone());
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, &p.session_id, &p.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -196,7 +195,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }
 }

@@ -158,7 +158,6 @@ impl JudgeService {
         let Ok(state) = theseus_judge::prepare(&pack, &input, &scrub) else {
             return Asked::Off;
         };
-        self.created_beside(&pack, &input, "", &theseus_judge::judge::new_id());
         let blob = match theseus_store::blocking(|| {
             self.store.blobs().put(state.state.json.as_bytes())
         }) {
@@ -200,14 +199,14 @@ impl JudgeService {
             }
             return Asked::Over(need);
         }
-        if !self.reserve(&today, need, spend::Class::of(ask.mode)) {
+        if !self.reserve(&today, need) {
             return Asked::Off;
         }
         let judgments = built
             .judge
             .judge(DecisionPoint {
                 asks: vec![ask],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let Some(j) = judgments.into_iter().next() else {
@@ -228,7 +227,7 @@ impl JudgeService {
 /// Whether `j` is an answer the sweep may act on: the model the pack pins
 /// answered, and the pack acts.
 pub(super) fn acts(j: &Judgment) -> bool {
-    j.actionable() && j.mode != Mode::Shadow
+    j.actionable()
 }
 
 /// `id` as the sweep shows it, with the titles of `held`'s sessions.

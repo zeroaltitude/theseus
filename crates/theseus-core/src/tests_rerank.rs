@@ -65,8 +65,7 @@ pub(crate) fn pack_mode(cfg: &mut Config, pack: &str, mode: PackMode) {
 
 /// Memory live, admitting one item; the judge on against `jev` when
 /// given, with every other wired pack off (`loop.v3`, and the gate's,
-/// inbound's, compile's and categorize's points), so every judgment is the
-/// rerank's.
+/// inbound's and compile's points), so every judgment is the rerank's.
 pub(crate) fn rig(jev: Option<&FakeJev>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
@@ -80,7 +79,7 @@ pub(crate) fn rig(jev: Option<&FakeJev>, tweak: impl FnOnce(&mut Config)) -> Rig
         cfg.judge.api_base = j.base();
         cfg.judge.connect_secs = 1;
         cfg.judge.total_secs = 5;
-        for (pack, _) in crate::judge::WIRED {
+        for pack in crate::judge::WIRED {
             if *pack != crate::judge::rerank::RERANK_PACK {
                 pack_mode(&mut cfg, pack, PackMode::Off);
             }
@@ -401,7 +400,7 @@ async fn a_timeout_falls_back_to_the_fused_order() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_days_limit_skips_a_rerank() {
     let jev = FakeJev::start().unwrap();
-    let (r, here, _) = heron_rig(&jev, |c| c.judge.shadow_limit_usd_per_day = 0.0);
+    let (r, here, _) = heron_rig(&jev, |c| c.judge.limit_usd_per_day = 0.0);
     let c = &r.core;
     turn(c, &here, "Where does the grey heron nest?").await;
     // The skip is counted as the reservation answers, and its `judge.paused`

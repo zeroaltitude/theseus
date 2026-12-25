@@ -23,7 +23,7 @@
 //!    from its train answers (`propose::refit`); both versions' holdout
 //!    numbers per question and class, and the train errors it fixed.
 //! 4. **The decision** (`propose::decide`), placed through 26a's own act
-//!    (`Core::promote_learned`): live, canary, its parent's place in shadow,
+//!    (`Core::promote_learned`): live, canary,
 //!    or a security pack's card; else held, with why.
 //! 5. **Written**: the version's `pack.version` row (and its file), then the
 //!    move, then the `judge.proposal` row, and a notice to the owner.
@@ -86,7 +86,7 @@ pub const WRITER_MAX_TOKENS: u32 = 8192;
 pub fn roots() -> Vec<&'static str> {
     crate::judge::WIRED
         .iter()
-        .map(|(n, _)| *n)
+        .copied()
         .filter(|n| !lineage::LEFT_ALONE.contains(n))
         .collect()
 }
@@ -1015,9 +1015,7 @@ impl Core {
         let moved = match verdict {
             Verdict::Live => Some(("live", None)),
             Verdict::Canary => Some(("canary", Some(CANARY_SHARE))),
-            Verdict::Shadow => Some(("shadow", None)),
-            Verdict::Card if standing.rung.acts() => Some(("live", None)),
-            Verdict::Card => Some(("shadow", None)),
+            Verdict::Card => Some(("live", None)),
             Verdict::Held => None,
         };
         if let Some((to, share)) = moved {
@@ -1104,8 +1102,7 @@ impl Core {
     }
 
     /// The notice's sentence: "classify.v101 from 12 of your labels:
-    /// holdout precision 0.80 → 0.86, recall 0.70 → 0.75; replacing
-    /// classify.v1 in shadow".
+    /// holdout precision 0.80 → 0.86, recall 0.70 → 0.75".
     fn said(p: &JudgeProposal, e: &Evidence<'_>) -> String {
         let name = p.version.as_deref().unwrap_or("a candidate");
         let first = e
@@ -1127,7 +1124,6 @@ impl Core {
                 "It tries that on {:.0}% of what it judges",
                 CANARY_SHARE * 100.0
             ),
-            "shadow" => "It tries that beside what it does now, and acts on neither".to_string(),
             "card" => "It waits for your yes, on a card of its own".to_string(),
             _ => format!("It changes nothing: {}", p.why),
         };

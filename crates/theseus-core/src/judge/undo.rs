@@ -167,7 +167,7 @@ impl UndoVerdict {
     /// pack's fail-open rule). A `reversible` answer gives `Some`, because
     /// the row the gate keeps should say the pack was asked and said so.
     pub fn of(pack: &Pack, j: &Judgment) -> Option<Self> {
-        if !j.actionable() || j.mode == Mode::Shadow {
+        if !j.actionable() {
             return None;
         }
         let a = j.answer(VERDICT)?;
@@ -303,7 +303,7 @@ impl UndoVerdict {
 /// that it decided, so that guard would be an answer-dependent floor — which
 /// is the one thing a floor must not be.
 fn answered(j: &Judgment) -> Option<(String, f64)> {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return None;
     }
     let a = j.answer(VERDICT)?;
@@ -417,12 +417,6 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Undo(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(
-            &pack,
-            &input,
-            &call.session_id,
-            &theseus_judge::judge::new_id(),
-        );
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -440,7 +434,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside, floor))
     }
 }

@@ -65,7 +65,7 @@ async fn a_shadow_dispatch_marks_the_trace_with_the_id_its_row_carries() {
     let m = &marks[0];
     assert_eq!(
         (m.pack.as_str(), m.point.as_str(), m.mode),
-        ("loop.v3", "loop_end", theseus_judge::Mode::Shadow)
+        ("loop.v3", "loop_end", theseus_judge::Mode::Measured)
     );
     // The turn's last frame carries the same trace, mark and all.
     let traced = kinds(&r.core.store, "turn.trace");

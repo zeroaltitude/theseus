@@ -15,7 +15,7 @@ use super::writer::{Ask, ModelWriter, Work, Writer};
 use super::DayPurse;
 use super::FOLD_STEP;
 use crate::exchange::{self, Root};
-use crate::judge::categorize::ExchangeEnd;
+use crate::judge::exchange_end::ExchangeEnd;
 use crate::judge::JudgeService;
 use crate::rpc::Core;
 use crate::view::Pos;

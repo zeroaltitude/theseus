@@ -1447,8 +1447,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # [threads]
 # With two or more [personas], each message is answered by the one it calls for: named at its start
 # ("Birch, ..."), `@birch`, or `/as birch` always; else Jev's pick (route.v5's persona question),
-# which `shadow` only records and `act` engages (silently from 0.90, with a visible why from 0.60).
-# persona_engage = "shadow"               # shadow | act
+# which `act` engages (silently from 0.90, with a visible why from 0.60); `off` asks nothing, and naming one still works.
+# persona_engage = "act"                  # off | act
 
 # ---------------------------------------------------------------- initiative
 # What Theseus says first, in its persona's voice (theseus-slvl.9). How readily
@@ -1527,21 +1527,13 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # max_days = 30                           # the longest one waits before it gives up, and the default
 
 # ---------------------------------------------------------------- route
-# Your own benchmark (own-benchmark, theseus-pw1q.12). Nightly, paced by
-# pressure, a few of your recent turns per (model, effort) cell are rebuilt
-# byte for byte, sent one rung down the models Jev chooses among (dearest first),
-# and judged by compare.v1 against the reply they got; `theseus model bench`
-# says per cell what matched and what moving it would have saved. Never a
-# shared place's turn, and never one that would send an attachment's bytes to
-# another provider. It moves no
-# routing: a pack that would climbs the ladder on its frozen holdout.
+# The caps of one replay of a whole past turn: `theseus model replay --whole`,
+# and the trial of a flow Theseus made itself. A replay moves no routing.
 # [route_bench]
-# replay_day_usd = 1.0                    # the most the replays and their judgments may cost in a local day; 0 turns the sampler off
 # whole_loops = 24                        # a whole-turn replay (`theseus model replay --whole`) makes at most this many model calls
 # whole_seconds = 300                     # ... runs at most this long
 # whole_usd = 0.5                         # ... spends at most this much on the model
 # whole_tree_mb = 256                     # ... copies at most this much of the turn's directory to scratch
-# whole_label_bar = 0.9                   # a judged whole-turn match this sure becomes a machine label for routing's learning (train split only); 0 writes none
 
 # ---------------------------------------------------------------- notify
 # A question for the owner (an approval, a budget's, an `owner_ask`) shows at
@@ -1590,7 +1582,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # up: a preference, a fact, a correction) is kept as a standing record with a
 # notice and an undo; its confirm band, every order, and a correction said twice
 # below that, are asked; and a message that says a live record again is counted (`theseus standing` shows the week's count).
-# `theseus packs rollback directive.v3` puts the pack back in shadow.
+# `theseus packs rollback directive.v3` turns the pack off.
 # [standing]
 # capture = true                          # false: nothing is captured, asked or counted
 # A yes said in words that the harness could not place answers nothing and says so where
@@ -1603,7 +1595,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # People proposed from text (theseus-wy7y): a cheap profile reads a session's
 # human-facing text and returns candidate people through a tool schema; Jev
 # (people.v2) judges each; code decides. Proposals only: the owner accepts them
-# (`theseus ontology proposals`, `theseus ontology accept --kind person`).
+# (`theseus ontology proposals`, `theseus ontology accept --min-confidence 0`).
 # Never proposed: the owner (his handles, his DM person and each word of its
 # name), the personas, the agents (a session's, every imported episode's agent,
 # and each agent's name in its imported IDENTITY.md), the house's names
@@ -1671,7 +1663,6 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # sweep = true                            # nightly: a machine's membership unconfirmed for 30 days decays, and a duplicate category a machine wrote merges into its twin (each undoable; no model, no spend); false is the rollback
 # sweep_usd_per_day = 1.0                 # the sweep's model calls a local day (theseus-nzzz4): Jev judges two categories that look alike (same_thing.v1: merged at 0.85), a category of 12 sessions or more (two_things.v1: split in two at 0.85), a category whose name has gone stale (name_it.v1: renamed to a name mined from its sessions at 0.85), and names the `other` answers mined (same_kind.v1: joined into one kind; name_it.v1: the minted kind's name); a call that would pass what is left of the day's cap is not begun; 0 turns the model's part off and the deterministic sweep still runs
 # dream_guidance = true                   # nightly: a machine's category that 5 private sessions hold and that has no guidance gets its first, under [memory] synth_limit_usd_per_day; false is the rollback
-# not_topics = []                         # topic names Jev never proposes (a "new topic" or an existing one), matched on name with case and spacing ignored, as [people] not_people does for people; the cockpit's Never button keeps its own list in the store (undo it there), this is the part you keep here
 
 # ---------------------------------------------------------------- import
 # The nightly OpenClaw sync (`theseus import sync`, run by a systemd user timer that
@@ -1857,35 +1848,14 @@ output_mb = 64                          # the largest file an L1 job may write; 
 
 # ---------------------------------------------------------------- judge
 # Jev's judgments (M5): typed questions about the session's work, asked of
-# TypeSafe's Jev. On when the Jev key resolves, off without it (below). On, every pack this build wires in judges in
-# shadow but three: each judgment is made, priced, and recorded in the ledger, and
-# nothing acts on one but the route pack's model and effort for a message ([routing], below), rerank.v1's
-# order of a recall in front of the model, and security.v6's notices (below). A judgment sends its state (your messages, the assistant's final
-# text, and its tool calls, trimmed and scrubbed of secrets) to TypeSafe. It
-# runs beside the turn and the turn never waits for it: a slow or failing Jev
-# changes no turn. Among the packs that judge: loop.v3, at each turn that ends
-# with no tool calls (where does the work on the ask stand?); security.v6, at
-# each call that acts once the gate has decided (how risky is it, and does it touch secrets, Theseus itself,
-# persistence or privilege, or hide what it runs?); classify.v6, at each message a person sends
-# (what kind of message is it?),
-# but not at a slash command, a wake's turn, a report's turn, or a task's first
-# turn; categorize.v1, at
-# the end of an exchange in a private conversation, once ten of your messages
-# came since its last judgment or after 30 minutes' quiet (which of your
-# topics is it about? Jev only proposes: `theseus ontology proposals` lists
-# them, and you accept or reject each); and rerank.v1, after a turn's recall:
-# which of recall's top 20 notes would help answer the message? Its state is
-# the message and those notes, only ones the place rule and your labels let
-# the turn draw on. The arms rule: memory's mode decides what reaches the
-# model, rerank's whether Jev orders it. rerank.v1 is live by default, so a
-# recall in front of the model (a canary's treatment; every session when
-# memory's mode is "live") waits for Jev's order at most the memory table's
-# rerank_wait_ms (200), and keeps its own order past it, or when rerank's own
-# breaker is open or the day's limit is spent; the answer, when it comes, is
-# still recorded. A recall that reaches no model (memory in shadow, a
-# canary's control) is reranked in shadow. Its spend is the judge's day
-# budget's. `theseus memory recalled <session>` says whose order each recall
-# used.
+# TypeSafe's Jev. On when the Jev key resolves, off without it (below). Every judgment this build asks for decides
+# something: which model and effort a message gets ([routing], below), whether an ask splits over helpers, which
+# commands wait for you, whether a stop was a real one, what your words ask of a task, which notes recall lays
+# first. One that is off is not asked. A judgment sends its state (your messages, the assistant's final text, and
+# its tool calls, trimmed and scrubbed of secrets) to TypeSafe. Each has a wait of its own, and past it the turn
+# goes on as if Jev were off: a slow or failing Jev stops no turn. rerank.v1 waits at most the memory table's
+# rerank_wait_ms (200), and recall keeps its own order past it, or when the day's budget is spent. `theseus pack
+# list` names every pack and what it does; `theseus memory recalled <session>` says whose order each recall used.
 # `theseus judge log` lists the judgments, and health's judge: line counts
 # them and their spend.
 #
@@ -1895,15 +1865,12 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # reference, which the vault answers after serving), and off without it:
 # no entry, an unset variable, or a placeholder. `theseusd check` and health
 # say which and why. `enabled = false` turns it off whatever the key; `true`
-# with no entry refuses to start. Each pack keeps its own mode: routing and
-# rerank act (and security.v6's notices, as above), and every other pack
-# judges in shadow unless a pack line below says otherwise.
+# with no entry refuses to start.
 [judge]
 # enabled = false                       # unset: on when the key resolves, off without it; false: off; true: on, and the key_secret entry must exist
 key_secret = "jev_api_key"              # the [secrets] entry holding the Jev key, read after serving
-max_mode = "live"                       # a ceiling on every pack: "shadow" acts on nothing, "off" calls nothing
-shadow_limit_usd_per_day = 1.0          # the judge's day budget; shadow stops at 70% of it, live runs on to all of it, each paused until midnight
-max_in_flight = 8                       # Jev calls at once; a shadow judgment with none free is skipped and counted
+limit_usd_per_day = 1.0                 # the judge's budget for a day; past ten times it nothing more is asked until midnight, and you are told at each multiple
+max_in_flight = 8                       # Jev calls at once; one nobody waits for is skipped and counted when none is free
 connect_secs = 2                        # reaching Jev at all
 total_secs = 5                          # a whole call, connect included
 learning_hour = 3                       # the local hour of the nightly learning report (labels, calibration, holdouts); a missed night runs 10 minutes after the next start
@@ -1911,20 +1878,18 @@ replay_limit_usd = 0.5                  # what one `theseus judge replay` (or ba
 audit_limit_usd = 5.0                   # what one `theseus judge audit` may spend on its model; the run stops before it would pass it
 holdout_days = 14                       # the holdout's days before the report's midnight; the learning loop's split from 200 labeled in it
 stop_nudge = true                       # a private turn whose last message says more work follows (loop.v3, live) goes on once more; false turns off this one note; `theseus nudge off` for one session
-reversibility = true                    # a tool call that would lose something is held (undo.v3, live) and the model re-plans it; one no reshaping could save waits for you, and its card says where the call goes; false keeps undo.v3 in shadow
+reversibility = true                    # a tool call that would lose something is held (undo.v3, live) and the model re-plans it; one no reshaping could save waits for you, and its card says where the call goes; false: not asked
 # api_base = "https://api.typesafe.ai"  # Jev's endpoint (tests point it at a fake)
-# A pack's own lines, by its name. The config can lower a pack's mode, never raise it.
+# A pack's own lines, by its name. A judgment is on, and decides, or it is off, and is not asked. The config turns one off, never on.
 # [judge.packs."loop.v3"]
-# rung = "off"                          # off | shadow: "off" stops this pack alone
-# sample = 0.5                          # the share of its events judged in shadow (default the pack's own, 1.0)
+# rung = "off"                          # off | live: "off" stops this pack alone
 # [judge.packs."rerank.v1"]            # recall's +rerank arm, live (M6 32d): its own 600 ms deadline and breaker
-# rung = "off"                          # "shadow" keeps Jev's order out of every request; "off" reranks nothing
+# rung = "off"                          # reranks nothing
 # security.v6 is live as notices: when it is at least 90% sure an open call
 # (one that ran without asking) was risky, your DM gets a notice after the call,
 # which never waits, with right / wrong / noise buttons (a background task's or
 # the self loop's call: an FYI in the notify place, with the same buttons). More
-# than 30 in a day, or 3 labeled noise, pauses them until tomorrow; v6 still
-# judges in shadow. Its five labels (secrets, self, persistence, privilege,
+# than 30 in a day, or 3 labeled noise, turns it off until tomorrow. Its five labels (secrets, self, persistence, privilege,
 # concealed) never hold or delay a call: they show beside its risk from 60% sure,
 # and one past its own notice bar (75% to 90% sure, by label; concealed only
 # with the call's risk at 60% or more) on a call that ran without your answer
@@ -1932,12 +1897,12 @@ reversibility = true                    # a tool call that would lose something 
 # never pause a risk notice. A right or wrong pressed on a notice grades only
 # what it was about: the labels it named, or the risk.
 # [judge.packs."security.v6"]
-# notices = true                        # false keeps security.v6 in shadow (only this pack takes the key; a line for security.v5, v4 or v3, set before, still counts)
+# notices = true                        # false turns security.v6 off (only this pack takes the key; a line for security.v5, v4 or v3, set before, still counts)
 # The learning loop (M5 25f): nightly, after the report, a pack version with
 # min_errors new wrong-labels of yours (on its train split, never the holdout) has
 # its wording rewritten by writer_profile, as a new version (classify.v101, …) that
 # keeps every id, option and threshold; a replay checks it, thresholds are re-fit
-# in code, and the numbers place it: live, canary, in shadow, or (security) your
+# in code, and the numbers place it: live, a canary, or (security) your
 # card; else held, with why. `theseus judge learn <pack>` runs it now.
 [judge.learn]
 enabled = true                          # on with the judge; false proposes nothing
@@ -1962,7 +1927,7 @@ margin = 0.02                           # at the minimum sample, precision and r
 # picker) is yours: a pin, never routed. No place caps it and no count of moves limits it.
 # In the same request the pack asks the effort the reply needs (low, medium, high, xhigh,
 # max, or default for the model's own), and the turn's model runs at it when its catalog row
-# takes effort. Under the question's confirm bar, on a pinned turn, in shadow, and for a late
+# takes effort. Under the question's confirm bar, on a pinned turn, and for a late
 # verdict, the profile's own (or the model's default) effort stands.
 # The keys the old routing read (a table of profiles per class, switch_confidence, effort_bounds,
 # high_effort_confidence, effort_confidence, effort_floor_confidence, dear_tier_max_tokens,

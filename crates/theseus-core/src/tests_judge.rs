@@ -284,12 +284,10 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
         "two_things.v1: live",
         "same_kind.v1: live",
         "name_it.v1: live",
-            "categorize.v1: shadow",
             "rerank.v1: live (owner: decision of 2026-10-04)",
             "families.v1: live",
             // Which tools a message needs (issue 137).
             "tools.v1: live",
-            "compare.v1: shadow",
             "heard.v1: live",
             "people.v2: live",
             "people_seen.v1: live",
@@ -506,12 +504,10 @@ async fn an_off_judge_or_pack_calls_nothing() {
         "two_things.v1: live",
         "same_kind.v1: live",
         "name_it.v1: live",
-            "categorize.v1: shadow",
             "rerank.v1: live (owner: decision of 2026-10-04)",
             "families.v1: live",
             // Which tools a message needs (issue 137).
             "tools.v1: live",
-            "compare.v1: shadow",
             "heard.v1: live",
             "people.v2: live",
             "people_seen.v1: live",
@@ -559,7 +555,7 @@ async fn a_tiny_day_limit_pauses_shadow_with_one_row() {
     let jev = FakeJev::start().unwrap();
     // 20 micros: shadow's line is 14 and it stops at ten times that, 140.
     let r = rig_with(texts(6), Some(&jev), |c| {
-        c.judge.shadow_limit_usd_per_day = 0.00002
+        c.judge.limit_usd_per_day = 0.00002
     });
     let sid = turn(&r.core, None, "one").await.session_id;
     for i in 2..=6 {

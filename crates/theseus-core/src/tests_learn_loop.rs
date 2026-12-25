@@ -169,7 +169,7 @@ pub(crate) fn rig(
     tweak: impl FnOnce(&mut crate::Config),
 ) -> Rig {
     let r = rig_on(script, Some(jev), |c| {
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             if *p != "loop.v3" {
                 c.judge.packs.insert((*p).into(), crate::tests_judge::off());
             }

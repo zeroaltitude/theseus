@@ -93,7 +93,7 @@ pub mod method {
         ONTOLOGY_CATEGORY_ADD = "ontology.category.add",
         ONTOLOGY_GUIDANCE_SET = "ontology.guidance.set",
         ONTOLOGY_MEMBERSHIP_SET = "ontology.membership.set",
-        /// `categorize.v1`'s unanswered proposals (M5 28b), and the operator's answers to one, judged as the ontology's writes are.
+        /// The people Jev proposed that wait for an answer, and the operator's answers to one, judged as the ontology's writes are.
         ONTOLOGY_PROPOSALS = "ontology.proposals",
         ONTOLOGY_PROPOSAL_ACCEPT = "ontology.proposal.accept",
         /// The owner's standing orders, preferences and facts (theseus-a7vi, `standing::StandingListParams`): a read, and the owner's two writes.
@@ -179,7 +179,7 @@ pub mod method {
         /// Recall's pipeline over a query, as a turn in a session's place would run it (M6 step 30a; `memory::MemorySearchParams`): what it would admit, and why each other hit was dropped. A read; it writes nothing.
         MEMORY_SEARCH = "memory.search",
         /// A session's recalls (`memory::MemoryRecallsParams`): each turn's
-        /// `recall.shadow` manifest, newest last. A read.
+        /// `recall.ran` manifest, newest last. A read.
         MEMORY_RECALLS = "memory.recalls",
         /// The sources of the handles a session's replies cite (`cite::MemoryCitesParams`; theseus-ejdk). A read.
         MEMORY_CITES = "memory.cites",
@@ -191,8 +191,8 @@ pub mod method {
         HISTORY_READ = "history.read",
         /// Mark a node wrong and find where it went (`retract::FactRetractParams`; theseus-2ced): the `wrong` label, a correction note for each live session that used it, its syntheses stale, one card for the tasks to re-run. Acting: the owner, from a private place.
         FACT_RETRACT = "fact.retract",
-        /// Your own benchmark (theseus-pw1q.12; `own_bench`): a past turn's first request replayed on another profile (the owner's run), and the report of what the owner's turns need (a read).
-        TURN_REPLAY = "turn.replay", ROUTE_REPORT = "route.report",
+        /// A past turn's first request, or the whole turn, replayed on another profile (theseus-pw1q.12; `own_bench`): the owner's run.
+        TURN_REPLAY = "turn.replay",
         /// Jev's judgments (M5 23b; `judge::JudgeListParams`): the newest `judge.call` rows, by pack, session, and
         /// time, without their states. A read.
         JUDGE_LIST = "judge.list",

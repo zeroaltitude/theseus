@@ -14,7 +14,7 @@ Each pack names its `point`; a stage is the point in the owner's words:
 | `before_tool_call` | `gate` | security, undo, call_kind, allow_said, task_words |
 | `after_tool_call` | `item` | content (a tool result, a page, another person's words) |
 | `after_model_answer` | `loop_end` | loop (is the work done) |
-| `after_exchange` | `exchange_end` | people, people_seen, categorize |
+| `after_exchange` | `exchange_end` | people, people_seen |
 | `at_recall` | `recall` | rerank |
 | `background` | `consolidation`, `memory_pass`, `replay`, `probe`, `compile` | citation, same_thing, compare |
 | `watch` | `voice`, `delay`, `defcon` | heard, delay, defcon |

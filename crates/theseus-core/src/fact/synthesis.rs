@@ -1,7 +1,6 @@
 //! Consolidation's facts (M6 step 31b): a synthesis proposed (its cited
-//! text, sources, profile, model, and cost), checked (the deterministic
-//! checks and `citation.v1`'s verdict), and scored in shadow (would recall
-//! have selected it). Each row is keyed by the synthesis's id and scoped
+//! text, sources, profile, model, and cost) and checked (the deterministic
+//! checks and `citation.v1`'s verdict). Each row is keyed by the synthesis's id and scoped
 //! `memory`, so its day's spend and the clusters synthesized before read
 //! back from the record. No notification: the rows and the lines are how a
 //! surface sees them.
@@ -104,45 +103,6 @@ impl Fact for SynthesisChecked<'_> {
             format!(
                 "Consolidation: {} is {}{why}.",
                 self.synthesis_id, self.verdict
-            ),
-        );
-    }
-}
-
-/// A synthesis's shadow score over the recent recalls that admitted two or
-/// more of its sources: would the pack have selected it, and at what rank.
-pub struct SynthesisScored<'a> {
-    pub synthesis_id: &'a str,
-    /// Each recall scored: its id, `would_select`, and `rank`.
-    pub recalls: &'a [Value],
-}
-
-impl Fact for SynthesisScored<'_> {
-    const KIND: Option<LedgerKind> = Some(LedgerKind::SynthesisScored);
-
-    fn row(&self) -> Value {
-        let selected = self
-            .recalls
-            .iter()
-            .filter(|r| r["would_select"] == json!(true))
-            .count();
-        json!({"synthesis_id": self.synthesis_id, "recalls": self.recalls,
-               "scored": self.recalls.len(), "would_select": selected,
-               "basis": "best_admitted_source"})
-    }
-
-    fn narrate(&self, say: &mut Say<'_>) {
-        let selected = self
-            .recalls
-            .iter()
-            .filter(|r| r["would_select"] == json!(true))
-            .count();
-        say.line(
-            Context,
-            format!(
-                "Consolidation: recall would have selected {} in {selected} of {} recent recalls.",
-                self.synthesis_id,
-                self.recalls.len()
             ),
         );
     }

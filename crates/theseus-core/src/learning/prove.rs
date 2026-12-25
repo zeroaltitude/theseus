@@ -21,7 +21,7 @@
 //!   (`never_judged`), one judged only outside a canary (`all`, or before
 //!   26a) is left out (`no_arm`), and one with both is left out
 //!   (`both_arms`). Only `loop.v1`'s judgments count: another version's
-//!   (a candidate in shadow) says nothing of this canary. A learned version
+//!   (one that was asked beside it, before issue 176) says nothing of this canary. A learned version
 //!   in loop.v1's lineage (`loop.v101`) judges at the loop point in its
 //!   place (`JudgeService::placed`), so a task it judged was judged, not by
 //!   loop.v1: it is left out as `learned_version`, never `never_judged`
@@ -54,7 +54,7 @@
 //!   operator's `complete` (weight 1.0) outweighs the system's rule (0.5).
 //! - **`spend_micros`**: the execution's own spend as its budget counts it
 //!   (`budget.spent_micros`: a task opens no tasks, so it is all its own),
-//!   plus the judge calls paid outside it (`budget: shadow`, the judge's own
+//!   plus the judge calls paid outside it (`budget: judge`, the judge's own
 //!   day budget, which today pays every judgment); **`judge_micros`**: the
 //!   `cost_micros` of every `judge.call` whose context names its session,
 //!   every pack's.
@@ -101,7 +101,7 @@ pub struct Ended {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JudgeSpend {
     pub micros: u64,
-    /// Paid by the judge's own budget (`shadow`), not the execution's.
+    /// Paid by the judge's own budget, not the execution's.
     pub outside: bool,
 }
 
@@ -486,7 +486,8 @@ impl Core {
                 }
                 spend.push(JudgeSpend {
                     micros: d["cost_micros"].as_u64().unwrap_or(0),
-                    outside: d["budget"].as_str() == Some("shadow"),
+                    // Rows from before issue 176 call the judge's own budget `shadow`.
+                    outside: matches!(d["budget"].as_str(), Some("judge" | "shadow")),
                 });
             }
             input.judge_spend.insert(t.session.clone(), spend);

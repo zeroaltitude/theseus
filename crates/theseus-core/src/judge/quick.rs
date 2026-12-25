@@ -82,7 +82,7 @@ impl Shape {
 
 /// The shape a route judgment answered, or none: see the module comment for what counts.
 pub fn shape_of(j: &Judgment) -> Option<Shape> {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return None;
     }
     let sure = |q: &str| {

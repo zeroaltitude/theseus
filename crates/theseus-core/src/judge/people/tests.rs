@@ -2,7 +2,7 @@
 //! extraction's tool answer parsed; the owner, an agent and a configured
 //! name excluded before any call; the bands; a match to a held person; an
 //! evaluative role line dropped; the proposals listed and accepted in bulk
-//! (`--kind person`); the backfill's dry run, its stop at the cap and its
+//! (`accept_all`); the backfill's dry run, its stop at the cap and its
 //! resume from the tag's mark; and shared and private exchanges both
 //! propose people. Every name here is invented.
 
@@ -22,11 +22,11 @@ use super::extract::parse;
 use super::{fold, Line, NotPeople, SCOPE};
 use crate::config::{JudgePackConfig, PackMode};
 use crate::import::{episode, session_id_of, write};
-use crate::judge::categorize::EVERY;
+use crate::judge::exchange_end::EVERY;
 use crate::ledger::LedgerRow;
 use crate::provider::Scripted;
 use crate::store::Store;
-use crate::tests_categorize::{moorings, rig, session};
+use crate::tests_exchange_end::{moorings, rig, session};
 use crate::Core;
 
 const TAG: &str = "tern-2026-05";
@@ -200,7 +200,7 @@ pub(super) fn import(core: &Core) {
     assert!(r.rejected.is_empty(), "{:?}", r.rejected);
 }
 
-/// People on (and its live gate, people_seen.v1), categorize off, the
+/// People on (and its live gate, people_seen.v1), the
 /// owner's name never a person.
 pub(crate) fn people_on(c: &mut crate::config::Config) {
     let on = |mode| JudgePackConfig {
@@ -212,9 +212,6 @@ pub(crate) fn people_on(c: &mut crate::config::Config) {
     c.judge
         .packs
         .insert("people_seen.v1".into(), on(PackMode::Live));
-    c.judge
-        .packs
-        .insert("categorize.v1".into(), on(PackMode::Off));
 }
 
 /// Jev's answers: a real person, involved, new, a role line that states a
@@ -465,7 +462,7 @@ fn proposals_are_listed_then_accepted_in_bulk(core: &Arc<Core>) {
         .proposals;
     assert_eq!(all.len(), 2, "{all:?}");
     let wren = all.iter().find(|p| p.session_id == sid(0)).unwrap();
-    let who = wren.person.as_ref().unwrap();
+    let who = &wren.person;
     assert!(
         who.new && who.name == "Wren Halloway" && wren.topic.is_none(),
         "{wren:?}"
@@ -478,22 +475,15 @@ fn proposals_are_listed_then_accepted_in_bulk(core: &Arc<Core>) {
     let orrin = all.iter().find(|p| p.session_id == sid(1)).unwrap();
     assert_eq!(orrin.topic.as_deref(), Some("person:orrin-vale"));
     assert_eq!(
-        orrin.person.as_ref().unwrap().role_line,
-        None,
+        orrin.person.role_line, None,
         "the evaluative line is dropped"
     );
-    assert!(!orrin.person.as_ref().unwrap().new);
+    assert!(!orrin.person.new);
 
     // Accepted in bulk, by kind: Wren declared with her handles and her
     // role line, each session joined by the operator.
     let done = core
-        .ontology_proposal_accept_all(
-            &OntologyProposalAcceptAllParams {
-                kind: Some("person".into()),
-                ..Default::default()
-            },
-            "the CLI",
-        )
+        .ontology_proposal_accept_all(&OntologyProposalAcceptAllParams::default(), "the CLI")
         .unwrap();
     assert_eq!(done.accepted.len(), 2, "{done:?}");
     assert!(done.left.is_empty(), "{done:?}");
@@ -555,7 +545,7 @@ async fn shared_and_private_places_propose_people() {
             .unwrap();
         assert!(row.data["failed"].is_null(), "{row:?}");
         assert_eq!(row.data["purpose"], "live");
-        let mark: Option<crate::judge::categorize::Mark> = r
+        let mark: Option<crate::judge::exchange_end::Mark> = r
             .core
             .store
             .get_meta(&format!("{}{sid}", super::live::MARK_PREFIX))

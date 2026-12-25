@@ -2,9 +2,8 @@
 //! the version moved (theseus-nwa5). Each point asks
 //! `JudgeService::placed(root, session)` for the version in its root's
 //! place: the newest learned one the ladder placed, a canary's only in its
-//! canary arm. So while a learned version stands in shadow, or live, its
-//! root's own canary or live acts in no session; while one stands as a
-//! canary, only in that canary's control arm. A promotion is never refused
+//! canary arm. So while a learned version stands live, its root's own canary
+//! or live acts in no session; while one stands as a canary, only in that canary's control arm. A promotion is never refused
 //! for it: its `said` names the versions ahead and the way out
 //! (`theseus packs rollback <version>`).
 //!
@@ -25,10 +24,9 @@ struct Ahead {
 }
 
 impl Ahead {
-    /// "in shadow", "live", "as canary 0.3".
+    /// "live", "as canary 0.3".
     fn how(&self) -> String {
         match self.rung {
-            Rung::Shadow => "in shadow".into(),
             Rung::Canary => format!("as {}", mode_words("canary", self.share)),
             r => r.as_str().into(),
         }
@@ -38,7 +36,7 @@ impl Ahead {
 impl Core {
     /// The learned versions of `pack`'s lineage a point reads before it, as
     /// `placed` walks them: newest first, a canary's control arm going on to
-    /// the next, a shadow or live version ending the walk. A root's are all
+    /// the next, a live version ending the walk. A root's are all
     /// its placed learned versions; a learned version's, the newer ones.
     fn ahead_of(&self, pack: &str) -> Vec<Ahead> {
         let j = &self.runner.judge;
@@ -97,7 +95,6 @@ impl Core {
         };
         let moved = match mode {
             "canary" => format!("{pack}'s {}", mode_words(mode, share)),
-            "shadow" => format!("{pack} in shadow"),
             m => format!("{pack} {}", mode_words(m, share)),
         };
         let verb = if card { "would judge" } else { "judges" };

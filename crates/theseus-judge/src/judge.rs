@@ -39,7 +39,11 @@ pub const UNPINNED: &str = "jev-latest";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-    Shadow,
+    /// Asked by a run that measures a version (a replay, a backfill, a probe), never by a turn: no turn reads it.
+    /// Rows from before issue 176 say `shadow`, of a judgment that was asked beside a turn and decided nothing.
+    #[serde(alias = "shadow")]
+    Measured,
+    /// It decides in its canary's share of the sessions.
     Canary,
     Live,
 }
@@ -91,9 +95,9 @@ pub struct DecisionPoint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Skip {
-    /// Every in-flight permit was taken (shadow only).
+    /// Every in-flight permit was taken, and nobody waits for the answer.
     Shed,
-    /// The breaker is open: shadow skips, live abstains, at once.
+    /// The breaker is open: nothing is sent.
     CircuitOpen,
     /// The pack's model has no catalog price.
     Unpriced,

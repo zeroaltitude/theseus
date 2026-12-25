@@ -42,7 +42,7 @@ use super::backfill::jev_projected;
 use super::live::MARK_PREFIX;
 use super::run::{meta, Session};
 use super::{fold, lines, Line, PACK, SCOPE};
-use crate::judge::categorize::{is_human, Mark};
+use crate::judge::exchange_end::{is_human, Mark};
 use crate::judge::spend;
 use crate::learning::tender::{due, tend};
 use crate::ledger::LedgerRow;

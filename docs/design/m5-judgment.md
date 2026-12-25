@@ -530,6 +530,8 @@ task.create {
 
 ### 2.12 `categorize.v1`, and the parked-task invariant (step 28)
 
+_(`categorize.v1` retired in issue 176, 2026-12-24: `retired-judge-questions.md`.)_
+
 - `categorize.v1` needs M4's kinds table with topics (step 21, theseus-8kk). In shadow, it proposes topic
   memberships. The Observatory lists them, and the operator accepts one (M4's `operator`-origin membership) or
   rejects it; either is its label. Jev writes no membership in M5. `new_topic` asks the operator to name one,

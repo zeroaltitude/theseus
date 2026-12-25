@@ -158,16 +158,6 @@ pub(super) fn relayed(t: &mut Turn<'_>, node: &Node) {
 }
 
 impl TurnRunner {
-    /// `loop.v1`'s mark at the turn's end (23b), unless the turn's last stop
-    /// was judged live at the stop.
-    pub(super) fn mark_end(&self, t: &mut Turn<'_>, result: &TurnSubmitResult) {
-        let (task, judged) = (
-            t.tc.task.is_some(),
-            t.nudge.judged(t.loops.saturating_sub(1)),
-        );
-        self.judge.mark_turn_end(&mut t.trace, result, task, judged);
-    }
-
     /// Whether this stop may go on at all, whoever asks: never in a shared
     /// place, at a strict loop cap, or while a job of the turn runs (its end
     /// comes to the turn; the turn is waiting, not stopped). The stop nudge

@@ -11,7 +11,7 @@ use super::tests::until_rows;
 use super::tests_groups::{plant, Plant};
 use super::tests_sweep::shut_gate;
 use super::NotPeople;
-use crate::tests_categorize::session;
+use crate::tests_exchange_end::session;
 
 fn cand(name: &str) -> PersonCandidate {
     PersonCandidate {
@@ -68,7 +68,7 @@ async fn a_person_never_rejects_the_row_and_keeps_the_name_out() {
     let row = listed()
         .proposals
         .into_iter()
-        .find(|p| p.person.as_ref().is_some_and(|p| p.name == "Pell Garrow"))
+        .find(|p| p.person.name == "Pell Garrow")
         .unwrap();
     let done = r
         .core
@@ -86,10 +86,10 @@ async fn a_person_never_rejects_the_row_and_keeps_the_name_out() {
     let before = listed().hidden;
     plant_one("pell  GARROW");
     let l = listed();
-    assert!(l.proposals.iter().all(|p| p
-        .person
-        .as_ref()
-        .is_none_or(|p| !p.name.to_lowercase().contains("pell"))));
+    assert!(l
+        .proposals
+        .iter()
+        .all(|p| !p.person.name.to_lowercase().contains("pell")));
     assert_eq!(
         l.hidden,
         before + 1,
@@ -105,10 +105,10 @@ async fn a_person_never_rejects_the_row_and_keeps_the_name_out() {
             "the CLI",
         )
         .unwrap();
-    assert!(listed().proposals.iter().any(|p| p
-        .person
-        .as_ref()
-        .is_some_and(|p| p.name.to_lowercase().contains("pell"))));
+    assert!(listed()
+        .proposals
+        .iter()
+        .any(|p| p.person.name.to_lowercase().contains("pell")));
     assert!(r
         .core
         .ontology_never_list(&OntologyNeverListParams {})

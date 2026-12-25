@@ -36,8 +36,6 @@ export const CONFIG_VERBS: readonly VerbDef[] = [
   { id: 'persona_set', label: 'Change a persona’s fields', on, methods: ['persona.set'], posture: 'do' },
   // The ontology: retire a kind, and answer one proposal at a time.
   { id: 'kind_retire', label: 'Retire a kind', on, methods: ['ontology.kind.retire'], posture: 'ask' },
-  { id: 'proposal_accept', label: 'Accept a proposal', on, methods: ['ontology.proposal.accept'], posture: 'arm' },
-  { id: 'proposal_reject', label: 'Reject a proposal', on, methods: ['ontology.proposal.reject'], posture: 'do' },
   // What Theseus does on its own: rate it, and pause or resume its self-improvement builds.
   { id: 'initiative_up', label: 'Say a message Theseus sent first was welcome', on, methods: ['initiative.rate'], posture: 'do' },
   { id: 'initiative_down', label: 'Say a message Theseus sent first was not welcome', on, methods: ['initiative.rate'], posture: 'do' },

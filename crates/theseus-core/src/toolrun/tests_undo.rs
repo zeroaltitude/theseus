@@ -141,7 +141,7 @@ fn rig_launched(
     for p in crate::judge::inbound::PACKS {
         cfg.judge.packs.insert(p.into(), off());
     }
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if *p != crate::judge::undo::PACK_NAME {
             cfg.judge.packs.insert((*p).into(), off());
         }
@@ -1330,7 +1330,7 @@ fn repo_rig(
     for p in crate::judge::inbound::PACKS {
         cfg.judge.packs.insert(p.into(), off());
     }
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if *p != crate::judge::undo::PACK_NAME {
             cfg.judge.packs.insert((*p).into(), off());
         }

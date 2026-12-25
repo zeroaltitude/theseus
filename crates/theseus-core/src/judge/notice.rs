@@ -27,7 +27,8 @@
 //!   notice is about to post and as each such label lands. When one fires,
 //!   that notice is not posted and notices stop until the next local day: one
 //!   `judge.paused` row (`what: "notices"`), one post that says so, and a
-//!   META mark health reads. The pack is still asked and recorded meanwhile.
+//!   META mark health reads. The pack is off until then (issue 176): no call
+//!   is judged.
 //! - **The labels' day.** A label notice is braked by the same two rules on a
 //!   day of its own: its notices and the owner's `noise` on them, counted
 //!   apart, and a pause of its own (`what: "label_notices"`, keyed
@@ -45,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use theseus_judge::band::{Band, Top};
 use theseus_judge::learn::{check_all, CanaryEvent, Fired, RollbackRule};
-use theseus_judge::{Judgment, Mode};
+use theseus_judge::Judgment;
 use theseus_protocol::judge::{percent, JudgeNoticed};
 use theseus_protocol::{Notice, PolicyNotified};
 use theseus_store::{kinds, NewRecord};
@@ -105,15 +106,9 @@ pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> 
     if !unanswered {
         return None;
     }
-    let j = judgments
-        .iter()
-        // Live, or canary in a canary's arm: the ladder records an acting
-        // canary so (26a).
-        .find(|j| {
-            (j.pack == SECURITY_PACK || j.context["root"] == SECURITY_PACK)
-                && matches!(j.mode, Mode::Live | Mode::Canary)
-                && j.actionable()
-        })?;
+    let j = judgments.iter().find(|j| {
+        (j.pack == SECURITY_PACK || j.context["root"] == SECURITY_PACK) && j.actionable()
+    })?;
     let risky = j.answer(RISKY)?;
     let raised = super::labels::raised(j);
     let risky_notice = open && risky.band.band == Band::Act && risky.band.top == Top::Noul(true);

@@ -24,16 +24,15 @@
 //!    `judge.call` rows, scoped `judge:people`; their context holds the
 //!    candidate.
 //! 4. **Code decides** ([`decide`]), when the proposals are read
-//!    (`rpc/proposals.rs`): bands as `categorize.v1`'s, the thresholds
+//!    (`rpc/proposals.rs`): three bands, the thresholds
 //!    `[people] act` and `confirm` over the least of the three
 //!    probabilities; an evaluative or a sensitive role line is dropped and
 //!    the name kept; a proposal of a person the exclusions exclude is not
 //!    listed (theseus-0p1r: the backfill's, made before them, too). A
-//!    proposal, never a membership: the owner accepts or rejects it as a
-//!    topic's.
+//!    proposal, never a membership: the owner accepts or rejects it.
 //!
 //! Where it runs: live at a private conversation's exchange end (`live.rs`,
-//! beside `categorize.v1`, on a mark of its own), and over an import's tag,
+//! on a mark of its own), and over an import's tag,
 //! the owner's backfill (`backfill.rs`, `theseus import people TAG
 //! --propose`).
 

@@ -827,7 +827,7 @@ async fn max_mode_shadow_caps_every_pack_after_a_restart() {
     });
     c.warm_ladder();
     let j = &c.runner.judge;
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         let g = j.mode_for(p, "ses_a");
         assert_eq!(g.mode, PackMode::Shadow, "{p}");
     }

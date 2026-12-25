@@ -14,7 +14,7 @@
 //!   ([`BY_PRESS`]). The call asks at every posture ([`asks`]).
 //! - **Exactly what the card listed, once** ([`run`]): the kept keys and no other event, none after the card's
 //!   moment, and a call whose card already ran never runs again ([`RAN_KEY`]). The run is the backfill's own
-//!   (`Core::backfill_run`, on a low thread), in shadow, inside the replay limit; its `judge.backfill` row records
+//!   (`Core::backfill_run`, on a low thread), acting on nothing, inside the replay limit; its `judge.backfill` row records
 //!   the call it ran on and who pressed.
 //!
 //! `theseus judge backfill` and `theseus judge replay --onto` take the same press, from his own terminal
@@ -166,7 +166,7 @@ impl Tool for Backfill {
     }
 
     fn description(&self) -> &'static str {
-        "Judge the owner's recorded history with one of Jev's classifications since a day, in shadow, so its first \
+        "Judge the owner's recorded history with one of Jev's classifications since a day, acting on nothing, so its first \
          holdout exists: in his own private conversation, on his own press. He gets a card that says what goes to \
          the judge (how many recorded turns from how many sessions, how much text) and the estimated cost; his \
          press of Approve runs exactly that, once, and Decline sends nothing. Nothing acts on the answers. Not in \
@@ -269,7 +269,7 @@ fn when(at_ms: u64) -> String {
 pub fn card_text(pack: &str, since: &str, plan: &super::backfill::Planned) -> String {
     let n = plan.keys.len();
     let mut out = format!(
-        "Judge your recorded history with {pack} since {since} (up to {}), in shadow: nothing acts on the answers.",
+        "Judge your recorded history with {pack} since {since} (up to {}): nothing acts on the answers.",
         when(plan.until_ms)
     );
     if n == 0 {
@@ -437,7 +437,7 @@ pub fn run(
     }
     Ok((
         format!(
-            "Started on the owner's press: {n} recorded turn{} go to Jev with {}, in shadow. The run's \
+            "Started on the owner's press: {n} recorded turn{} go to Jev with {}; nothing acts on the answers. The run's \
              `judge.backfill` row says how it ended.",
             if n == 1 { "" } else { "s" },
             card.pack

@@ -1,29 +1,23 @@
-//! The `+rerank` arm in shadow (M6 step 32c; design `m6-memory.md` §2.7):
-//! after a turn's recall has run its pipeline, `rerank.v1` asks Jev, of each
-//! of the top 20 candidates that passed every filter, whether it holds
-//! information that would help answer the message, and the row records what
-//! `+rerank` would admit beside what `baseline` admitted.
+//! Recall's rerank (M6 steps 32c and 32d; design `m6-memory.md` §2.7): after a
+//! turn's recall has run its pipeline, `rerank.v1` is asked, of each of the top
+//! 20 candidates that passed every filter, whether it holds information that
+//! would help answer the message, and its order decides what is laid in front
+//! of the model.
 //!
-//! - **Off the turn's path.** [`JudgeService::at_recall`] picks the eligible
-//!   candidates (pure, a few microseconds), mints the judgment's id, marks
-//!   the turn's trace, and spawns the rest: the state, its blob, the
-//!   reservation, the call, the reorder, and the record. A slow, failing, or
-//!   rate-limited Jev changes no turn's request bytes, duration, or frames.
+//! - **The turn waits a moment** ([`JudgeService::at_recall_live`]), beside a
+//!   task that builds the state, its blob and the reservation, asks, and
+//!   records. With no answer in time recall's own order stands.
 //! - **Only what passed the filters reaches Jev**
 //!   (`theseus_memory::rerank::eligible`), and the builder scrubs the state
 //!   as it scrubs every state.
-//! - **Its own deadline.** The call goes as a live one would, under
-//!   [`DEADLINE`] (600 ms): any failure (a timeout, the breaker open, no key,
-//!   a shed call, model drift) falls back to the fused order, and the row's
-//!   `rerank.fallback` says which. A rerank the day's limit stops is never
-//!   sent and writes no row, as every shadow judgment at the limit (the
-//!   budget's `judge.paused` row and its skipped count say it).
-//! - **Paid by the judge's day budget**, as every shadow judgment: its row's
-//!   context says `purpose: "recall"`.
-//!
-//! 30b's live arm calls the same pure halves before its pack:
-//! `eligible`, `reorder` over the answers' probabilities ([`probabilities`]),
-//! and `repack`, with the fused order on any fallback.
+//! - **Its own deadline**, [`DEADLINE`] (600 ms): any failure (a timeout, the
+//!   breaker open, no key, model drift) falls back to the fused order, and the
+//!   row's `rerank.fallback` says which. A rerank the day's limit stops is
+//!   never sent and writes no row (the budget's `judge.paused` row and its
+//!   skipped count say it).
+//! - **Paid by the judge's day budget**: its row's context says
+//!   `purpose: "recall"`. A recall that reaches no model is not reranked
+//!   (issue 176).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,7 +28,7 @@ use serde_json::{json, Value};
 use theseus_judge::breaker::Status;
 use theseus_judge::builders::{RerankInput, RerankNote, RERANK_NOTES};
 use theseus_judge::{
-    Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use theseus_memory::recall::{Asker, Candidate, Link, Params};
 use theseus_memory::rerank::{eligible, reorder, repack};
@@ -42,7 +36,7 @@ use theseus_memory::MemoryScience;
 use theseus_protocol::memory::RecallRerank;
 use tokio::sync::oneshot;
 
-use super::{sampled, spend, JudgeService, ScrubWith};
+use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
 use crate::scrub::safe;
 use crate::trace::Trace;
@@ -120,7 +114,7 @@ struct Dispatched {
     recalled: Recalled,
     eligible: Vec<Candidate>,
     id: String,
-    mode: Mode,
+    /// The turn that waits; none where it does not wait now.
     live: Option<oneshot::Sender<Handoff>>,
 }
 
@@ -176,59 +170,18 @@ impl JudgeService {
     }
 
     /// `rerank.v1`'s mode for `session` now: the ladder's (26a, `mode_for`),
-    /// under the config's ceiling and its own line. The arms rule (32d):
-    /// memory's mode decides what
-    /// reaches the model, rerank's whether Jev orders it. A recall in front
-    /// of the model is reranked live when this is `live`, in shadow when
-    /// `shadow`; one that reaches no model is reranked in shadow, as 32c's;
-    /// `off` reranks none.
+    /// under the config. The arms rule (32d): memory's mode decides what
+    /// reaches the model, rerank's whether Jev orders it.
     pub fn rerank_mode(&self, session: &str) -> PackMode {
         self.mode_for(&self.placed_draft(RERANK_PACK, session), session)
             .mode
     }
 
-    /// A turn's recall ran: `rerank.v1` judges its top 20 in shadow, in a
-    /// task of its own, and the turn's trace is marked with the judgment's
-    /// id. Returns at once, whatever Jev does; nothing when the pack is off,
-    /// the recall is out of its sample, or no candidate passed the filters.
-    pub fn at_recall(&self, trace: &mut Trace, recalled: Recalled) {
-        if self.rerank_mode(&recalled.session_id) == PackMode::Off {
-            return;
-        }
-        let Some((pack, eligible)) = self.rerank_eligible(&recalled) else {
-            return;
-        };
-        let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let id = theseus_judge::judge::new_id();
-        trace.mark(
-            "judge",
-            "mark",
-            json!({"pack": RERANK_PACK, "point": "recall", "mode": "shadow", "judgment": id}),
-        );
-        rt.spawn(judge_rerank(
-            self.me.clone(),
-            pack,
-            Dispatched {
-                recalled,
-                eligible,
-                id,
-                mode: Mode::Shadow,
-                live: None,
-            },
-        ));
-    }
-
-    /// The pack and the recall's eligible notes, when it is in the pack's
-    /// sample and any passed the filters (the owner's labels among them:
+    /// The pack and the recall's eligible notes, when any passed the filters (the owner's labels among them:
     /// only they may reach Jev).
     fn rerank_eligible(&self, r: &Recalled) -> Option<(Arc<Pack>, Vec<Candidate>)> {
         // The version standing in rerank.v1's place (issue 118).
         let pack = self.pack(&self.placed_draft(RERANK_PACK, &r.session_id))?;
-        if !sampled(&r.recall_id, self.cfg.sample_of(RERANK_PACK, pack.sample)) {
-            return None;
-        }
         let eligible = eligible(r.science.as_ref(), &r.asker(), &r.candidates, &r.params);
         (!eligible.is_empty()).then_some((pack, eligible))
     }
@@ -256,7 +209,7 @@ impl JudgeService {
     }
 
     /// A recall in front of the model, with `rerank.v1` live (32d): its
-    /// top 20 go to Jev in a task of its own, as `at_recall`'s do, and the
+    /// top 20 go to Jev in a task of its own, and the
     /// turn waits for the answer at most `wait` from now, the state's build
     /// included. In time and answered, Jev's order comes back; otherwise
     /// (a miss, a timeout, a failure, rerank's breaker open, the day's
@@ -301,7 +254,6 @@ impl JudgeService {
                 recalled,
                 eligible,
                 id: id.clone(),
-                mode: Mode::Live,
                 live: no_wait.is_none().then_some(tx),
             },
         ));
@@ -363,27 +315,18 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Rerank(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| "state")?;
-        self.created_beside(&pack, &input, &r.session_id, &r.recall_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .map_err(|_| "client")?;
-        let live = d.mode == Mode::Live;
         let mut context = json!({
             "session": r.session_id, "turn": r.turn_id, "recall": r.recall_id,
             "purpose": "recall", "arm": "+rerank", "baseline": "fused", "blob": blob,
             "deadline_ms": self.rerank_deadline().as_millis() as u64,
-            "on_path_ms": 0, "live": live,
+            "on_path_ms": 0, "live": true,
         });
-        // The ladder's arm in the context (26a). A shadow rerank stays
-        // shadow; a live one is the ladder's: live, or canary in a canary's
-        // arm.
-        let laddered = self.ask_mode(&pack.name(), &mut context);
-        let mode = match d.mode {
-            Mode::Shadow => Mode::Shadow,
-            _ => laddered,
-        };
+        let mode = self.ask_mode(&pack.name(), &mut context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(d.id.clone());
         let need = built
@@ -391,7 +334,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        match self.reserve_beside(today, need, spend::Class::of(ask.mode)) {
+        match self.reserve_beside(today, need) {
             Some(beside) => Ok((super::Prepared { built, ask, need }, beside)),
             None => Err("budget"),
         }
@@ -475,11 +418,9 @@ fn rerank_record(
         "within_deadline": j.timing.total_ms <= deadline_ms,
         "cost_micros": j.cost_micros,
     });
-    if d.mode == Mode::Live {
-        v["live"] = json!(true);
-        v["applied"] = json!(taken == Some(true) && fell.is_none());
-        v["late"] = json!(taken == Some(false));
-    }
+    v["live"] = json!(true);
+    v["applied"] = json!(taken == Some(true) && fell.is_none());
+    v["late"] = json!(taken == Some(false));
     v
 }
 

@@ -1,13 +1,15 @@
 //! FOCUS (issue 107; the owner, 2026-12-11: "we need a judgment as to what the current focus of the conversation
 //! is ... maintaining focus ... switching to a new historical topic"): `focus.v1` at `inbound`, asked about every
-//! person's message, **in shadow only**. Recorded, never read: no turn, pack, state or word reads its answer.
-//! `docs/design/judge-focus.md`, section 6, says what it is, what it costs and what going live would need.
+//! person's message whose route reads it. `docs/design/judge-focus.md`, sections 6 to 8.
 //!
-//! - **Off the turn's path, and after the route lane.** The point's own task ([`super::inbound`]'s
-//!   `judge_inbound`) starts this one with a gate it opens once the route lane's verdict has gone to the turn (or at
-//!   once when the point asked no route pack). Only then is the state built and the request sent, in a request of
-//!   its own at [`Urgency::Shadow`] (a call that only tries for a permit and is shed when none is free), so it can
-//!   neither delay the route verdict nor take a permit a turn waits on. The turn does none of its work.
+//! - **Asked first, and read by the route** (issue 115; the owner, 2026-12-12: the route judgment knows what is in
+//!   focus given the last thing said). When the acting route pack reads the focus marks ([`route_reads`], route.v16)
+//!   and the turn asks it the model, this ask goes at once, on the turn's path, and the route lane waits for its
+//!   answer at most [`FOCUS_WAIT`]. The answer marks each exchange the route state shows `in focus` or `background`
+//!   (`theseus_judge::builders::focus_marks`, through [`topics_of`]); an unsure, unclear, late or missing answer
+//!   leaves the route state as it was. The focus row says how long the turn waited for it (`on_path_ms`) and
+//!   whether it came too late (`late`), and the route row's context says what it read (`focus`). Where the owner chose
+//!   the model there is nothing to mark, and it is not asked (issue 176).
 //! - **The state** is the message, HERE and EVERYWHERE read through the turn's own permit exactly as the batch's
 //!   are (`JudgeService::glance_of`, `inbound::focus`), and the recent topics: the categories `onto.v1` filed those
 //!   exchanges under (`item_labels::topics`), newest first, each with its id, name and age.
@@ -17,27 +19,18 @@
 //!   No word of the message or of any exchange is in the row; those are in the state's blob, as every pack's are.
 //! - **Which messages**: a person's own message at a point that asks every inbound pack: never a task's, a
 //!   brief's, a wake's, a checkpoint's, Theseus's own or a slash command, and only while the pack is not off.
-//! - **Read by the route since issue 115** (the owner, 2026-12-12: the route judgment knows what is in focus given
-//!   the last thing said). When the acting route pack reads the focus marks ([`route_reads`], route.v16) and the
-//!   turn asks it the model (no pin), the focus ask goes FIRST, on the turn's path, and the route lane waits for its
-//!   answer at most [`FOCUS_WAIT`]. The answer marks each exchange the route state shows `in focus` or `background`
-//!   (`theseus_judge::builders::focus_marks`, through [`topics_of`]); an unsure, unclear, late or missing answer
-//!   leaves the route state as it was. The focus row then says how long the turn waited for it (`on_path_ms`) and
-//!   whether it came too late (`late`), and the route row's context says what it read (`focus`). Otherwise (a pin,
-//!   a route pack that reads no marks) the ask stays in shadow after the route lane, as above.
 
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use theseus_judge::builders::{FocusInput, InboundInput, Input, RecentTopic, FOCUS_TOPICS};
-use theseus_judge::{Ask, DecisionPoint, Judge, JudgmentSink, Mode, Outcome, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Judge, JudgmentSink, Outcome, Urgency};
 
 use super::inbound::Inbound;
 use super::{spend, JudgeService, ScrubWith};
-use crate::config::PackMode;
 
-/// The focus pack (issue 107), in shadow; read by the route since issue 115.
+/// The focus pack (issue 107), read by the route since issue 115.
 pub const FOCUS_PACK: &str = "focus.v1";
 
 /// The longest the focus answer may hold a turn's route lane (issue 115): about the 95th percentile of the route
@@ -140,17 +133,7 @@ impl JudgeService {
                     &self.placed_draft(FOCUS_PACK, &msg.session_id),
                     &msg.session_id,
                 )
-                .mode
-                != PackMode::Off
-    }
-
-    /// Whether the version standing in focus.v1's place feeds the route its marks: the root, which acts as the
-    /// route acts (issue 115), or a learned or drafted version the ladder put in a canary or live. One placed in
-    /// shadow is asked in shadow once the route has answered, and the route reads no marks of it (bundle 246,
-    /// review r1).
-    pub(super) fn focus_feeds_route(&self, msg: &Inbound) -> bool {
-        let name = self.placed_draft(FOCUS_PACK, &msg.session_id);
-        name == FOCUS_PACK || self.mode_for(&name, &msg.session_id).mode >= PackMode::Canary
+                .on()
     }
 
     /// The focus input for `msg`: the message, HERE and EVERYWHERE as the batch reads them, and the recent topics
@@ -267,7 +250,6 @@ impl JudgeService {
         msg: &Inbound,
         id: String,
         today: &str,
-        first: bool,
     ) -> Option<(
         Arc<super::Built>,
         Ask,
@@ -285,9 +267,6 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Focus(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        if first {
-            self.created_beside(&pack, &input, &msg.session_id, &msg.turn_id);
-        }
         let made = Made {
             topics,
             here,
@@ -308,17 +287,9 @@ impl JudgeService {
                 "build_ms": made.build_ms,
             },
         });
-        // Shadow, whatever the ladder says, unless the route reads it (issue 115): then it acts as the route acts,
-        // live when the turn's route is live or in a canary, and the row names its reader.
-        let _ = self.ask_mode(&pack.name(), &mut context);
-        let mode = match first && msg.route >= PackMode::Canary {
-            true => Mode::Live,
-            false => Mode::Shadow,
-        };
-        if first {
-            context["read_by"] =
-                json!(self.placed_draft(super::inbound::ROUTE_PACK, &msg.session_id));
-        }
+        // The row names its reader (issue 115).
+        let mode = self.ask_mode(&pack.name(), &mut context);
+        context["read_by"] = json!(self.placed_draft(super::inbound::ROUTE_PACK, &msg.session_id));
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built
@@ -326,29 +297,14 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((built, ask, need, beside))
     }
 }
 
-/// The gate a point opens once its route lane has answered, and the focus task started behind it: `None` when
-/// `msg` is not asked about ([`JudgeService::focus_wanted`]). Started from the point's own task, never the turn's.
-pub(super) fn start(
-    svc: &JudgeService,
-    me: &Weak<JudgeService>,
-    msg: &Inbound,
-) -> Option<tokio::sync::oneshot::Sender<()>> {
-    if !svc.focus_wanted(msg) {
-        return None;
-    }
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(judge_focus(me.clone(), msg.clone(), Some(rx), None));
-    Some(tx)
-}
-
 /// The focus ask a route that reads the marks waits for (issue 115): started at once, from the point's own task,
 /// its read coming back on the receiver (`None` when it was not answered). `None` when `msg` is not asked about.
-pub(super) fn start_first(
+pub(super) fn start(
     svc: &JudgeService,
     me: &Weak<JudgeService>,
     msg: &Inbound,
@@ -357,7 +313,7 @@ pub(super) fn start_first(
         return None;
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(judge_focus(me.clone(), msg.clone(), None, Some(tx)));
+    tokio::spawn(judge_focus(me.clone(), msg.clone(), tx));
     Some(rx)
 }
 
@@ -383,39 +339,20 @@ pub(super) async fn meet(first: Option<tokio::sync::oneshot::Receiver<Option<Rea
     }
 }
 
-/// The route lane has answered (or there was none): the focus task may go.
-pub(super) fn open(gate: &mut Option<tokio::sync::oneshot::Sender<()>>) {
-    if let Some(g) = gate.take() {
-        let _ = g.send(());
-    }
-}
-
-/// The focus ask of one message, in its own task. In shadow it waits for `gate` (the route lane answered, or the
-/// point asked no route pack), then builds its state and asks in a request of its own; a gate dropped unopened asks
-/// nothing. Read by the route (`reply`, issue 115) it has no gate: it goes at once, at the turn's urgency, and sends
-/// its read back as soon as it is answered. The service is held only around the blocking half, never across the
-/// call.
-pub(super) async fn judge_focus(
+/// The focus ask of one message, in its own task: at once, at the turn's urgency, its read sent back as soon as it is
+/// answered. The service is held only around the blocking half, never across the call.
+async fn judge_focus(
     me: Weak<JudgeService>,
     msg: Inbound,
-    gate: Option<tokio::sync::oneshot::Receiver<()>>,
-    mut reply: Option<tokio::sync::oneshot::Sender<Option<Read>>>,
+    reply: tokio::sync::oneshot::Sender<Option<Read>>,
 ) {
-    // In shadow, only once the route lane has answered. A gate dropped unopened (the point sent nothing: its budget
-    // paused, its state not built) asks nothing either, so a shadow focus ask can never go ahead of a route verdict.
-    if let Some(gate) = gate {
-        if gate.await.is_err() {
-            return;
-        }
-    }
     let t_path = Instant::now();
-    let first = reply.is_some();
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
     let total = svc.cfg.total_secs;
     let id = theseus_judge::judge::new_id();
     let day = today.clone();
-    let prepared = tokio::task::spawn_blocking(move || svc.prepare_focus(&msg, id, &day, first))
+    let prepared = tokio::task::spawn_blocking(move || svc.prepare_focus(&msg, id, &day))
         .await
         .ok()
         .flatten();
@@ -424,35 +361,24 @@ pub(super) async fn judge_focus(
     };
     let wrote = beside.spawn(&me);
     let t0 = Instant::now();
-    // Read by the route, it is asked as the route lane is (a permit waited for, not shed); else in shadow.
-    let urgency = match first {
-        true => Urgency::live(Duration::from_secs(total)),
-        false => Urgency::Shadow,
-    };
     let mut judgments = built
         .judge
         .inner()
         .judge(DecisionPoint {
             asks: vec![ask],
-            urgency,
+            urgency: Urgency::live(Duration::from_secs(total)),
         })
         .await;
     let call_ms = t0.elapsed().as_millis() as u64;
-    if let Some(tx) = reply.take() {
-        let _ = tx.send(judgments.first().and_then(Read::of));
-    }
+    let _ = reply.send(judgments.first().and_then(Read::of));
     // What the turn waited for it: the whole of it up to the bound, and whether it came past the bound.
     let path_ms = t_path.elapsed().as_millis() as u64;
     let bound = FOCUS_WAIT.as_millis() as u64;
     for j in &mut judgments {
-        if first {
-            j.context["on_path_ms"] = json!(path_ms.min(bound));
-        }
+        j.context["on_path_ms"] = json!(path_ms.min(bound));
         if let Some(f) = j.context.get_mut("focus").and_then(|f| f.as_object_mut()) {
             f.insert("call_ms".into(), json!(call_ms));
-            if first {
-                f.insert("late".into(), json!(path_ms > bound));
-            }
+            f.insert("late".into(), json!(path_ms > bound));
         }
         built.judge.sink().record(j);
     }

@@ -2,11 +2,11 @@
 //! version's mode, held in the store as `pack.mode` rows scoped per pack id
 //! (`pack:<id>`), and the operator's moves on it.
 //!
-//! - **The modes**: `off`, `shadow`, `canary` (with a share of sessions),
-//!   `live`, and `rolled_back`, which acts as shadow. The latest row of a
-//!   version is its mode; with none, the line the build wires it at. The
-//!   config's `[judge] max_mode` and a pack's own `mode` lower it, never
-//!   raise it.
+//! - **The modes**: `live`, `canary` (on for a share of sessions), `off`, and
+//!   `rolled_back`, which is off too. The latest row of a version is its
+//!   mode; with none, on where the build wires it. The config turns a pack
+//!   off, never on. (Rows from before issue 176 may say `shadow`: asked, and
+//!   deciding nothing.)
 //! - **`pack.list`**: every pack this build wires, its mode, share and why,
 //!   its rollback rules, and its last rows. A read.
 //! - **`pack.promote`** and **`pack.rollback`**: the owner's acts, from a
@@ -23,8 +23,6 @@ use serde::{Deserialize, Serialize};
 pub struct PackListResult {
     /// `[judge] enabled`: off, every pack is off whatever its rows say.
     pub enabled: bool,
-    /// `[judge] max_mode`: the ceiling of every pack.
-    pub max_mode: String,
     pub packs: Vec<PackInfo>,
 }
 
@@ -40,8 +38,7 @@ pub struct PackInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub share: Option<f64>,
-    /// What it does under the config's ceiling: `off`, `shadow`, `canary`,
-    /// or `live`.
+    /// What it does under the config: `off`, `canary` or `live`.
     pub acts: String,
     /// The line the build wires it at, its mode with no row.
     pub wired: String,

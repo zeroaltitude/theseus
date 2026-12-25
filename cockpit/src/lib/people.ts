@@ -1,9 +1,9 @@
 // People in the ontology (theseus-wy7y): the pulldowns' groups (topics and people, each searchable by name, id and a
-// person's handles), a person's line, and the proposals' selection; a proposed person's row (theseus-fvyx), its words
+// person's handles), a person's line; a proposed person's row (theseus-fvyx), its words
 // and its one accept or reject. Pure, with no import but the protocol's types, so
 // `node --test` runs its test (`cockpit/test/people.test.ts`) as it is.
 import type {
-  OntologyCategory, OntologyPersonProposals, OntologyProposal, OntologyProposalAcceptAllParams, OntologyProposalRejectAllParams,
+  OntologyCategory, OntologyPersonProposals, OntologyProposalAcceptAllParams, OntologyProposalRejectAllParams,
 } from '@protocol'
 
 /** The kinds a session may be added to by hand, in the order the pulldowns show them, with each group's label. */
@@ -50,27 +50,6 @@ export function peopleOf(categories: readonly OntologyCategory[], q = ''): Ontol
     .sort((a, b) => (b.members ?? 0) - (a.members ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
-/** A proposal's kind: a person's (people.v1's, held or new), else the kind of the category it names, or `topic` for a new topic. */
-export const proposalKind = (p: OntologyProposal) => (p.person ? 'person' : p.topic ? p.topic.split(':')[0] : 'topic')
-
-/** Whether a proposal can be accepted in bulk: it names a held category, or a new person by name (a new topic needs a name, one at a time). */
-export const bulkable = (p: OntologyProposal) => !p.new_topic && (!!p.topic || !!p.person)
-
-/** What a proposal proposes, in words: a person's name, handles and role line; a topic's name. */
-export const proposalWhat = (p: OntologyProposal): string => {
-  if (p.person) {
-    const h = p.person.handles?.length ? ` (${p.person.handles.join(', ')})` : ''
-    const role = p.person.role_line ? `: ${p.person.role_line}` : ''
-    return `${p.person.new ? 'a new person, ' : ''}${p.person.name}${h}${role}`
-  }
-  return p.new_topic ? 'a new topic' : p.topic_name ?? p.topic ?? '?'
-}
-
-/** The judgments "select all" picks: every bulkable proposal of `kind` (or of any) at `min` or more. */
-export function selectAll(ps: readonly OntologyProposal[], kind: string | null, min = 0): string[] {
-  return ps.filter((p) => bulkable(p) && (kind === null || proposalKind(p) === kind) && p.confidence >= min).map((p) => p.judgment)
-}
-
 /** A score's range in words: `0.62` or `0.62–0.95`. */
 const rangeOf = (lo: number, hi: number): string => (lo === hi ? hi.toFixed(2) : `${lo.toFixed(2)}–${hi.toFixed(2)}`)
 
@@ -114,21 +93,20 @@ export function selectRows(rows: readonly OntologyPersonProposals[], min = 0): s
 }
 
 /** The `accept_all` calls that answer these picks, as few as the method allows: one call takes one `as_person`, so the
- *  topics and any row with none go in one, and each row that names its person has its own. The daemon lists every
- *  person row with an `as_person`, so in practice each picked person row is its own call (one judge_act and one
- *  ledger scan each, one frame each) and only the topics share one. The number of proposals each files rides along,
+ *  rows with none go in one, and each row that names its person has its own (one judge_act and one ledger scan each,
+ *  one frame each). The number of proposals each files rides along,
  *  for the panel's progress. */
-export function acceptCalls(rows: readonly OntologyPersonProposals[], topics: readonly string[]): { params: OntologyProposalAcceptAllParams; n: number }[] {
+export function acceptCalls(rows: readonly OntologyPersonProposals[]): { params: OntologyProposalAcceptAllParams; n: number }[] {
   const plain = rows.filter((g) => !g.as_person)
-  const judgments = [...topics, ...plain.flatMap((g) => g.judgments)]
+  const judgments = plain.flatMap((g) => g.judgments)
   return [
     ...(judgments.length ? [{ params: { min_confidence: 0, judgments }, n: judgments.length }] : []),
     ...rows.filter((g) => g.as_person).map((g) => ({ params: rowAccept(g), n: g.judgments.length })),
   ]
 }
 
-/** The one `reject_all` that answers these rows and the picked topics. */
-export function rejectCalls(rows: readonly OntologyPersonProposals[], topics: readonly string[] = []): { params: OntologyProposalRejectAllParams; n: number }[] {
-  const judgments = [...topics, ...rows.flatMap((g) => g.judgments)]
+/** The one `reject_all` that answers these rows. */
+export function rejectCalls(rows: readonly OntologyPersonProposals[]): { params: OntologyProposalRejectAllParams; n: number }[] {
+  const judgments = rows.flatMap((g) => g.judgments)
   return judgments.length ? [{ params: { judgments }, n: judgments.length }] : []
 }

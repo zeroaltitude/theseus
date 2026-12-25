@@ -147,6 +147,8 @@ pub struct Asked {
     pub pieces: usize,
     /// What the run of a task says of it, in place of an act.
     pub verdict: Option<(String, Verdict)>,
+    /// A run of the owner's that his own message only narrows (`task_graph::words`): the one act on a run there is.
+    pub narrows: Option<String>,
 }
 
 /// An act that will not do, in words.
@@ -508,6 +510,9 @@ impl Desk<'_> {
     fn task(&self, name: &str) -> Result<String, No> {
         let id = self.id(name)?;
         let t = self.get(&id)?;
+        if self.asked.narrows.as_ref() == Some(&id) {
+            return Ok(id);
+        }
         if t.session.is_some() {
             return no(format!(
                 "{} is a run, not a task: it is stopped, resumed and cleared where it is shown",
@@ -1140,7 +1145,11 @@ impl Desk<'_> {
             }
         }
         self.take_in_person(id)?;
-        let words = self.hand.words();
+        // What narrows a run of his is his whole message, word for word.
+        let words = match self.asked.narrows.is_some() {
+            true => HIS.to_string(),
+            false => self.hand.words(),
+        };
         let due = p.due.as_deref().map(|d| self.date(Some(d))).transpose()?;
         self.keeps_dead(id, p)?;
         let title = (p.title.as_deref())

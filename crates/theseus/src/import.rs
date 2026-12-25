@@ -582,7 +582,7 @@ pub fn propose(
     if let Some(why) = &p.stopped {
         out.push_str(&format!("{why}\n"));
     } else if !dry_run {
-        out.push_str("the proposals: theseus ontology proposals; accept: theseus ontology accept --kind person\n");
+        out.push_str("the proposals: theseus ontology proposals; accept: theseus ontology accept --min-confidence 0\n");
     }
     out
 }

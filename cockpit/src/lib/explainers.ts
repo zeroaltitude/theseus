@@ -82,9 +82,9 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Pick a persona to edit its name, emoji, voice and how much it speaks first; Save is on only when something changed. To bring an agent over, give the place its files are in and a name, and press Preview: it lists the files that would come in and changes nothing. Import asks first and works only after a preview.',
     'A persona is who Theseus is in a place. Previewing first shows exactly what an import would copy before anything is written. Adding, retiring and writing a persona’s character are on the Personality tab.'),
   'simple.config.kinds': e(
-    'Let you retire a kind of thing, and answer Theseus’s proposed topics one at a time.',
-    'Only a kind that someone added is listed, because the kinds Theseus was built with are never taken away. Retire asks first and works only for a kind nothing uses: otherwise Theseus refuses and says what still holds it. Each proposed topic shows the conversation it is for and how sure Theseus is; Accept takes two presses, and a new topic with no name needs one typed. Reject is one press.',
-    'Kinds and topics are how Theseus files what it remembers. Answering a proposal here is the same as on the Ontology tab, one proposal at a time, for when a bulk answer would be too blunt.'),
+    'Let you retire a kind of thing.',
+    'Only a kind that someone added is listed, because the kinds Theseus was built with are never taken away. Retire asks first and works only for a kind nothing uses: otherwise Theseus refuses and says what still holds it.',
+    'Kinds are how Theseus files what it remembers.'),
   'simple.config.judging': e(
     'Let you run, check and fill in the small judging model’s learning.',
     'Pick which part of the judging model to work on. Learn now runs its learning loop at once instead of tonight, which costs money and may put the new version in place, and asks first. Judge past events again goes back to a day you give and judges what the model missed; it spends money, asks first, and Theseus refuses unless its configuration file says you agree. Read the proof says whether the canary version beat the one in use, and changes nothing.',
@@ -500,10 +500,6 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A run near or over its line means a change made something slower. The gate refuses it, so this shows how close to the edge each promise runs.'),
 
   // ---- Benchmarks
-  'bench.yourwork': e(
-    'Say which model your own turns need, measured on your own past work.',
-    'One row per model and effort your turns ran at: how many turns and what they cost, the turns you checked (you corrected their routing), and, once the nightly sampler has replayed some one level down the routing table, how many a judge called the same or better, with the lowest match rate that holds at the stated confidence and the dollars moving the row down would have saved. The last line is the replays’ own cost against its day cap.',
-    'It is a yardstick, not a switch: nothing here moves routing. Read it before you cheapen a profile, and when a row is expensive and keeps matching one level down, ask whether that work needs the dearer model.'),
   'bench.frontier': e(
     'Show where Theseus sits among the harnesses it was measured against.',
     'Each point is a harness in one run on one task set, on the two properties you pick (each with its better direction). The points joined by the line are the frontier: none beats them on both. Dimmed points are beaten. Click a point for its report.',
@@ -699,8 +695,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A name and a handle. It shows what it will send and asks first.',
     'A person needs an entry before their sessions can be grouped under them.'),
   'ontology.proposals': e(
-    'Review the people and topics Jev proposes from the text it has read.',
-    'One row per proposed person (or topic) with one accept and one reject; select-all accepts everything shown. A note says how many are hidden by your exclusions.',
+    'Review the people Jev proposes from the text it has read.',
+    'One row per proposed person with one accept and one reject; select-all accepts everything shown. A note says how many are hidden by your exclusions.',
     'Nothing is added to the ontology until you accept it.'),
 
   // ---- Context and Books

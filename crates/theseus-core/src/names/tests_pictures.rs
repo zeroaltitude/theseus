@@ -80,7 +80,7 @@ fn only_the_wired_acting_onto_judgment_is_read() {
     let mut learned = onto(answers());
     learned.pack = "onto.v101".into();
     let mut shadow = onto(answers());
-    shadow.mode = Mode::Shadow;
+    shadow.mode = Mode::Measured;
     let mut drifted = judgment(answers(), true);
     drifted.pack = ONTO_PACK.into();
     let mut other = onto(answers());

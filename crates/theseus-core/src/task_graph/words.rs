@@ -3,24 +3,24 @@
 //! decision 6). The gate the build already has stays the one gate: the
 //! objective and acceptance are the owner's layer, every edit is a version
 //! under compare-and-set, and a model's change is a proposal that waits for
-//! his yes on a card. This module says when the card would not be needed,
+//! his yes on a card. This module says when the card is not needed,
 //! and keeps the words behind each change.
 //!
-//! **Asked, recorded, and acting only when the ladder says so.** The
-//! conversation model proposes through `task.update`, naming his message
+//! **What only narrows a task, in his own words, needs no card** (issue 176):
+//! the change is made, he is told, and it has Undo as every change of a task
+//! has (`project::acts`). The conversation model proposes through `task.update`, naming his message
 //! (`said`) and the change's kind (`kind`), but the kind is the proposing
 //! model's own label ("Also deploy to production" appended under `narrows`
 //! widens it). So the first check is an independent typed judgment of this
 //! exact message, `task_words.v1`'s, asked at the call's gate and kept for
-//! the message ([`judged_change`]; `judged.rs` says when it is asked). The
-//! pack starts in shadow: [`decide`] then says what the rule WOULD do, the
-//! proposal's row records it, and [`applies`] keeps the card (`shadow`) until
-//! an operator promotes the pack. The checks of [`decide`]:
+//! the message ([`judged_change`]; `judged.rs` says when it is asked). With
+//! the pack off or rolled back every change keeps its card (`off`). The
+//! checks of [`decide`]:
 //!
 //! - the judgment names exactly this task, this version, and `restricts`, at
 //!   the pack's act band (anything else the judge says is `unsure`);
 //! - the kind is `narrows` (`widens`, `replaces` and anything else keep the
-//!   card);
+//!   card), and the call changes nothing beside the objective or acceptance;
 //! - this is not a task's own session; the call names the whole id; the
 //!   version it names is the newest, and his message is not older than it;
 //! - nothing the turn admitted came from outside or from another person
@@ -40,7 +40,7 @@
 //! The words are kept by reference, never by text, in a small META record,
 //! `task.words.<id>.<version>`; a proposal that named his words and fell to
 //! the card says why in its `task.change_proposed` row (`words`), so the cards
-//! are counted, and what the rule would have done (`words.would`). No stored
+//! are counted. No stored
 //! record gains a field. A pause is not offered by `task.update`: the
 //! owner's own `task.pause` is the durable one.
 
@@ -191,9 +191,9 @@ pub enum Why {
     /// His message has authorised a change already (its receipt is spent),
     /// or the receipt cannot be read.
     Spent,
-    /// Every check holds, and the judge that said so is in shadow: the change
-    /// would apply without a card, and keeps it.
-    Shadow,
+    /// Every check holds, but the judge that said so is off by now, or was
+    /// when it was asked.
+    Off,
     /// The change does not have its kind's shape: a narrowing that drops or
     /// rewrites any of the objective, or adds words that are not his.
     NotItsKind,
@@ -218,7 +218,7 @@ impl Why {
             Why::NotCurrent => "not_current",
             Why::NotAlone => "not_alone",
             Why::Spent => "spent",
-            Why::Shadow => "shadow",
+            Why::Off => "off",
             Why::NotItsKind => "not_its_kind",
         }
     }
@@ -234,6 +234,8 @@ pub struct Ask<'a> {
     pub kind: Option<Kind>,
     pub objective: Option<&'a str>,
     pub acceptance: Option<&'a [String]>,
+    /// It changes something beside the two (its title, its date).
+    pub more: bool,
 }
 
 /// What [`decide`] reads beyond the call: each a read of a record, or the gate.
@@ -259,9 +261,8 @@ pub trait Evidence {
     /// The message `node` has authorised a change already, or its receipt
     /// cannot be read.
     fn spent(&self, node: &str) -> bool;
-    /// The judgment of `node` was asked while its pack acted (live, or in the
-    /// canary's arm), and the ladder lets the pack act now; false in shadow,
-    /// and false once it is rolled back or off.
+    /// The judgment of `node` was asked while its pack was on, and the ladder
+    /// has it on now; false once it is rolled back or off.
     fn acting(&self, node: &str) -> bool;
 }
 
@@ -288,7 +289,7 @@ fn added<'a>(old: &str, new: &'a str) -> Option<&'a str> {
 /// A narrowing's shape: the objective kept and his whole message added; the
 /// acceptance kept, line for line, with one line added, his whole message.
 fn narrows(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
-    if ask.objective.is_none() && ask.acceptance.is_none() {
+    if ask.more || (ask.objective.is_none() && ask.acceptance.is_none()) {
         return false;
     }
     let objective_ok = ask
@@ -376,14 +377,13 @@ pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind
     }
 }
 
-/// Whether `ask` applies now without a card: [`decide`], and the judgment
-/// asked while its pack acted. In shadow every change that [`decide`] passes
-/// keeps its card as `shadow`, and its row says it would have applied.
+/// Whether `ask` applies now without a card: [`decide`], and its judge on,
+/// when it was asked and now.
 pub fn applies(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind, Why> {
     let kind = decide(ev, rec, ask)?;
     match ask.said.is_some_and(|s| ev.acting(s)) {
         true => Ok(kind),
-        false => Err(Why::Shadow),
+        false => Err(Why::Off),
     }
 }
 
@@ -534,7 +534,7 @@ impl Evidence for Records<'_> {
         !matches!(super::judged::receipt(self.store, node), Ok(None))
     }
 
-    /// Asked while the pack acted, AND the ladder lets it act now.
+    /// Asked while the pack was on, AND the ladder has it on now.
     fn acting(&self, node: &str) -> bool {
         matches!(super::judged::judged(self.store, node), Ok(Some(j)) if j.acting)
             && super::judged::acts_now(self.store, self.session)

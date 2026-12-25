@@ -2,24 +2,22 @@
 //! conversations and one-shot `ask`, live, at most one nudge a turn, with a
 //! switch). The turn that the baseline ends with no tool calls asks here,
 //! before its end, and waits for the verdict at most [`WAIT`]: the state is
-//! built and its blob staged off the worker, the shadow budget's frame is
+//! built and its blob staged off the worker, the day budget's frame is
 //! written beside the call (theseus-otny), and the verdict comes back over a
 //! oneshot the moment Jev answers, before its row is recorded. A verdict the
 //! turn did not take in time acts on nothing; its row says so
 //! (`context.stop.taken`). The nudge itself is the turn's
 //! (`turn/nudge_step.rs`).
 //!
-//! A turn's stop judged here is not judged again after the turn
-//! (`JudgeService::after_turn` reads the mark's point, [`POINT`]); every
-//! judgment taken after a turn is recorded in shadow, since nothing acts
-//! on it then.
+//! A stop nobody asks about here (a shared place) is not judged at all: once
+//! the turn is over nothing acts on the answer (issue 176).
 
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use theseus_judge::{
-    decide, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    decide, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
     Verdict,
 };
 use tokio::sync::oneshot;
@@ -31,8 +29,7 @@ use super::{spend, Dispatch, JudgeService, LoopEnd, Prepared, ScrubWith};
 /// nudges nothing.
 pub const WAIT: Duration = Duration::from_millis(1_000);
 
-/// The mark's point for a stop judged live, so the turn's end does not
-/// judge it again.
+/// The mark's point for a stop.
 pub const POINT: &str = "stop";
 
 /// What the turn reads of `loop.v1`'s verdict at its stop.
@@ -72,16 +69,14 @@ impl StopVerdict {
 }
 
 impl JudgeService {
-    /// `loop.v1`'s dispatch at this stop when it acts here (live, or a
-    /// canary's arm), its id minted now; `None`: it judges in shadow after
-    /// the turn, or not at all.
-    pub fn plan_stop(&self, turn_id: &str, session_id: &str) -> Option<Dispatch> {
-        let mut d = self.plan_loop_end("no_tool_calls", turn_id, session_id)?;
-        if d.mode == Mode::Shadow {
-            return None;
-        }
-        d.point = POINT.into();
-        Some(d)
+    /// The loop pack's dispatch at this stop, its id minted now; `None`: it is off.
+    pub fn plan_stop(&self, session_id: &str) -> Option<Dispatch> {
+        // The version standing in the loop pack's place (25f).
+        let name = self.placed(super::LOOP_PACK, session_id);
+        let given = self.mode_for(&name, session_id);
+        given
+            .on()
+            .then(|| Dispatch::new(&name, POINT, given.judge_mode()))
     }
 
     /// Ask `loop.v1` about this stop now, as `d` marked it: the verdict comes
@@ -123,7 +118,6 @@ impl JudgeService {
         ));
         let scrub = ScrubWith(self.scrubber.clone());
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, &end.session_id, &end.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -143,7 +137,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

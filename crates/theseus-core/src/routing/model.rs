@@ -490,6 +490,11 @@ pub fn model_of(option: &str) -> Option<&'static str> {
     OPTIONS.iter().find(|(o, _)| *o == option).map(|(_, m)| *m)
 }
 
+/// The option that names a catalog model.
+pub fn option_of(model: &str) -> Option<&'static str> {
+    OPTIONS.iter().find(|(_, m)| *m == model).map(|(o, _)| *o)
+}
+
 /// The configured profile that runs an option's model: a usable one first,
 /// then the one named for the option, then the first by name. A model that no
 /// profile runs has none.

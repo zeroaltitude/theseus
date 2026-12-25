@@ -78,7 +78,7 @@ fn the_page_and_the_floor_are_checked() {
 /// said; and no handle, no session title and no role line reaches the words.
 #[test]
 fn a_listing_is_words_with_the_counts_and_never_a_handle_or_a_title() {
-    use theseus_protocol::{OntologyPersonProposals, OntologyProposal, OntologyProposalsResult};
+    use theseus_protocol::{OntologyPersonProposals, OntologyProposalsResult};
     let ask = Ask {
         limit: 25,
         min_confidence: Some(0.6),
@@ -117,37 +117,19 @@ fn a_listing_is_words_with_the_counts_and_never_a_handle_or_a_title() {
             },
         ],
         people_more: 7,
-        proposals: vec![OntologyProposal {
-            judgment: "jdg_9".into(),
-            session_id: "ses_secret".into(),
-            session_title: Some("INVENTED-TITLE about the tide table".into()),
-            topic: Some("topic:harbor".into()),
-            topic_name: Some("Harbor".into()),
-            new_topic: false,
-            confidence: 0.9,
-            band: "act".into(),
-            at_ms: 0,
-            person: None,
-        }],
-        more: 2,
         hidden: 4,
+        ..Default::default()
     };
     let said = proposals_words(&r, &ask);
     for part in [
         " at 0.60 or more",
-        "People: 2 shown, 7 more. Topics: 1 shown, 2 more. 4 hidden",
+        "People: 2 shown, 7 more. 4 hidden",
         "- Ada Quill · person, new · 3 sessions · 0.61–0.85 · confirm/escalate · real 0.88–0.97 · first names inside: Ada · key name:ada quill",
         "- Tern · person, new · 1 session · 0.72 · confirm · AMBIGUOUS, a first name of: Tern Ashby, Tern Mallow (never taken in bulk) · key name:tern",
-        "- topic: Harbor · 0.90 · act",
     ] {
         assert!(said.contains(part), "{part} in {said}");
     }
-    for never in [
-        "example.test",
-        "INVENTED-ROLE-LINE",
-        "INVENTED-TITLE",
-        "ses_secret",
-    ] {
+    for never in ["example.test", "INVENTED-ROLE-LINE", "INVENTED-TITLE"] {
         assert!(!said.contains(never), "{never} in {said}");
     }
 }

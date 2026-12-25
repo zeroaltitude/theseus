@@ -27,8 +27,8 @@
 //!   has ended (a later node in the session, or an hour gone).
 //!
 //! - **`route.v1`** (25e): the owner chose a profile (`ask -P`, the
-//!   cockpit's picker: a pinned turn, whose `route.v1` judgment says so in
-//!   its context) for the session's next message, within 10 minutes after a
+//!   cockpit's picker: a pinned turn, whose `route.decided` row says so) for
+//!   the session's next message, within 10 minutes after a
 //!   routed turn (`chosen`): that turn's `mode` was wrong, `{"not": mode}`;
 //!   and where the chosen profile is in exactly one other mode's list, that
 //!   mode was the right answer. A choice that names the routed mode's own
@@ -295,7 +295,7 @@ impl Core {
                 "loop" => self.loop_labels(seen, now_ms, &mut reads),
                 "security" => self.security_labels(seen, scope, &mut reads),
                 "classify" => self.classify_labels(seen, now_ms, &mut reads),
-                "route" => self.route_labels(seen, scope),
+                "route" => self.route_labels(seen),
                 "content" => self.content_labels(seen, scope, now_ms),
                 _ => Vec::new(),
             };
@@ -622,13 +622,13 @@ impl Core {
             .collect()
     }
 
-    /// The route pack's rule (`chosen`): the session's next judged message, a
-    /// pinned one within [`CHOSEN_MS`] after a routed turn, labels its `model`
-    /// answer: right when the pin runs the model the answer named, wrong
+    /// The route pack's rule (`chosen`): the session's next message, a pinned
+    /// one within [`CHOSEN_MS`] after a routed turn (its `route.decided` row:
+    /// a pinned turn is not asked, issue 176), labels its `model` answer: right when the pin runs the model the answer named, wrong
     /// (`not`) or another option's otherwise.
-    fn route_labels(&self, s: &Seen, scope: &Scope) -> Vec<SystemLabel> {
+    fn route_labels(&self, s: &Seen) -> Vec<SystemLabel> {
         let j = &s.judgment;
-        let routed = j.mode != theseus_judge::Mode::Shadow
+        let routed = j.mode != theseus_judge::Mode::Measured
             && j.context.get("pinned").and_then(Value::as_bool) != Some(true);
         let (Some(session), true) = (s.context("session"), routed) else {
             return vec![];
@@ -639,33 +639,31 @@ impl Core {
         }) else {
             return vec![];
         };
-        let next = scope
-            .judgments
-            .values()
-            .flatten()
-            .filter(|o| o.context("session") == Some(session) && o.at_ms > s.at_ms)
-            .min_by_key(|o| o.at_ms);
-        let Some(next) = next.filter(|o| o.at_ms - s.at_ms <= CHOSEN_MS) else {
+        let until = s.at_ms.saturating_add(CHOSEN_MS);
+        let kind = theseus_protocol::LedgerKind::RouteDecided;
+        let own = s.context("turn");
+        let next = (self.ledger_rows(kind, Some(session), Some(s.at_ms), Some(until)))
+            .unwrap_or_default()
+            .into_iter()
+            .find(|r| r.turn_id.as_deref() != own);
+        let Some(next) = next.filter(|r| r.data["reason"] == "pinned") else {
             return vec![];
         };
-        if next.judgment.context.get("pinned").and_then(Value::as_bool) != Some(true) {
-            return vec![];
-        }
-        let chosen = next.context("chosen").unwrap_or_default();
+        let chosen = next.data["detail"].as_str().unwrap_or_default();
         // A session's hold is a pin (2026-12-02) but no word on the routed turn: the owner's standing
         // choice for the conversation, often made by that very message, and a model Jev may not offer.
         if crate::turn::Target::is_held(chosen) {
             return vec![];
         }
         let profile = chosen
-            .split(", ")
-            .find_map(|c| c.strip_prefix("profile "))
+            .strip_prefix("-P ")
+            .and_then(|p| p.split(' ').next())
             .unwrap_or_default();
         let owning = self
             .cfg
             .profile(profile)
             .ok()
-            .and_then(|p| crate::own_bench::whole::label::option_for(&p.model));
+            .and_then(|p| crate::routing::model::option_of(&p.model));
         let label = match owning {
             Some(one) if one == mode => return vec![],
             Some(one) => json!(one),
@@ -682,7 +680,7 @@ impl Core {
             rule: "chosen",
             note: format!(
                 "the owner chose {chosen} for the next message, {} s after the routed turn",
-                (next.at_ms - s.at_ms) / 1000
+                next.at_unix_ms.saturating_sub(s.at_ms) / 1000
             ),
         }]
     }

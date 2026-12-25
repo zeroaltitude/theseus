@@ -33,7 +33,6 @@ impl JudgeService {
         let input = Input::Stuck(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, turn);
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: a stuck state's blob was not written"))
             .ok()?;
@@ -46,7 +45,7 @@ impl JudgeService {
         ask.id = Some(theseus_judge::new_id());
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built
@@ -67,8 +66,8 @@ impl JudgeService {
         };
         let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
         self.budget.settle(&today, need, spent, called, failed);
-        let acts = j.actionable() && j.mode != theseus_judge::Mode::Shadow;
-        acts.then(|| j.answer(STUCK).map(|a| a.band.acts_true()))
+        j.actionable()
+            .then(|| j.answer(STUCK).map(|a| a.band.acts_true()))
             .flatten()
     }
 }

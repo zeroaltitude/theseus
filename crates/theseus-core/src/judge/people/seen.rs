@@ -191,7 +191,6 @@ impl JudgeService {
         let input = Input::PeopleSeen(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, sid, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: the gate's state blob was not written"))
             .ok()?;
@@ -208,14 +207,14 @@ impl JudgeService {
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built
             .judge
             .judge(DecisionPoint {
                 asks,
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await
             .into_iter()

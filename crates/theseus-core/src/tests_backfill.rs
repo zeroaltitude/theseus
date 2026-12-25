@@ -33,11 +33,7 @@ fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
 async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     let _clock = crate::test_support::pin_mid_period();
     let jev = FakeJev::start().unwrap();
-    let r = rig_with(texts(3), Some(&jev), |c| {
-        c.judge
-            .packs
-            .insert("categorize.v1".into(), crate::tests_judge::off());
-    });
+    let r = rig_with(texts(3), Some(&jev), |_| {});
     let c = &r.core;
     // Each turn's judgment lands before the next turn begins: the live
     // point reads the session as it stands when its task runs.

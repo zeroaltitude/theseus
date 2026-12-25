@@ -3,7 +3,7 @@
 //! noise, when the engine's rules would make a turn of it and it began over
 //! Theseus's speech, just after it, or at the join. The engine waits for the
 //! verdict at most `[voice] judge_ms`, so the state is built and its blob
-//! staged off the worker and the shadow budget's frame is written beside the
+//! staged off the worker and the day budget's frame is written beside the
 //! call (theseus-otny), as at the turn's stop. A verdict the engine did not
 //! wait for is still recorded; its judgment is the sink's `judge.call` row,
 //! scoped `judge:heard`, with the call's own time.
@@ -57,10 +57,7 @@ impl HeardVerdict {
             judgment: j.id.clone(),
             choice: choice.clone(),
             p,
-            acts: j.actionable()
-                && j.mode != Mode::Shadow
-                && a.band.is_act()
-                && a.band.top == Top::Choice(choice.clone()),
+            acts: j.actionable() && a.band.is_act() && a.band.top == Top::Choice(choice.clone()),
         })
     }
 }
@@ -102,7 +99,6 @@ impl JudgeService {
         let place = input.place.clone();
         let input = Input::Heard(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -119,7 +115,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

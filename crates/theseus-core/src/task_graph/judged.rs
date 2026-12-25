@@ -16,15 +16,12 @@
 //!    anything unreadable, counts as outside.
 //! 3. **A one-use receipt**, `task.receipt.<node>`: one judged message
 //!    authorises one change, to one task, once. It is claimed under a lock
-//!    keyed by the message, in the frame of the change (or, in shadow, of the
-//!    proposal that would have applied), so a replay, a second task or a later
+//!    keyed by the message, in the frame of the change, so a replay, a second task or a later
 //!    turn finds it spent.
 //!
-//! **What state this lands in is the ladder's** (m5-judgment §2.7): a new
-//! pack starts in shadow. In shadow the judgment is asked and kept, the
-//! `task.change_proposed` row says what the rule WOULD have done
-//! (`words.would`), and every change still waits on the card. Only an
-//! operator's promotion of `task_words.v1` makes it act.
+//! The pack decides from the first day (issue 176). Turned off or rolled back
+//! (`theseus packs rollback task_words.v1`), nothing is asked and every change
+//! waits on the card.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,7 +38,7 @@ pub const JUDGED_PREFIX: &str = "task.judged.";
 pub const RECEIPT_PREFIX: &str = "task.receipt.";
 
 /// The judgment kept for one message: what it asks of which task, whether
-/// the pack acted when it was asked (live or in the canary's arm), and the
+/// the pack was on when it was asked, and the
 /// judgment's own id, the ledger row that holds the rest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Judged {
@@ -53,7 +50,7 @@ pub struct Judged {
     pub at_ms: u64,
 }
 
-/// The one change one message authorised, or would have in shadow.
+/// The one change one message authorised.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub node: String,
@@ -61,7 +58,8 @@ pub struct Receipt {
     pub base_version: u64,
     pub kind: Kind,
     pub turn: String,
-    /// It applied without a card (false: shadow, it would have).
+    /// It applied without a card (false in rows from before issue 176, of one
+    /// that would have).
     pub acting: bool,
     pub at_ms: u64,
 }
@@ -144,10 +142,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
             base_version: base,
             operation,
         },
-        acting: matches!(
-            j.mode,
-            theseus_judge::Mode::Live | theseus_judge::Mode::Canary
-        ),
+        acting: true,
         judgment: j.id.clone(),
         answer: answer
             .and_then(|a| a.ran())
@@ -446,11 +441,11 @@ pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
         }
     }
     let s = fold(
-        crate::config::PackMode::Shadow,
+        crate::judge::wired_mode(PACK),
         &rows,
         theseus_protocol::now_unix_ms(),
     );
-    given_of(s.rung.acts_as(), s.share, PACK, session).judge_mode() != theseus_judge::Mode::Shadow
+    given_of(s.rung.acts_as(), s.share, PACK, session).on()
 }
 
 /// Theseus's own check flagged what the session read as steering it; a

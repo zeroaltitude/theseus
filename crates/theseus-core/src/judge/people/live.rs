@@ -1,11 +1,11 @@
 //! `people.v1` live (theseus-wy7y): at a conversation's exchange
-//! end, beside `categorize.v1` and on the same discipline: never a task's,
+//! end (`judge::exchange_end`): never a task's,
 //! in every place, off the turn's path (the turn's
 //! end spawns it), one decision a session at a time. Its own due rule and
-//! mark: `categorize::due` over the records after the session's mark (META
+//! mark: `exchange_end::due` over the records after the session's mark (META
 //! `judge.people.<session>`: 10 human messages since, or an exchange after
 //! 30 minutes' quiet), and the mark moves in the extraction's frame, so a
-//! crash loses the two together. Live, not shadow: it writes proposals the
+//! crash loses the two together. It writes proposals the
 //! owner sees; `[people] live = false` turns it off.
 //!
 //! Gated by Jev (theseus-u5n8, the owner's "combine, gated by Jev"): at
@@ -21,7 +21,7 @@ use theseus_store::{kinds, NewRecord};
 
 use super::run::{meta, Session};
 use super::{lines, seen, Line, PACK};
-use crate::judge::categorize::{due, is_human, ExchangeEnd, Mark};
+use crate::judge::exchange_end::{due, is_human, ExchangeEnd, Mark};
 use crate::judge::JudgeService;
 use crate::node::Node;
 use crate::rpc::Core;

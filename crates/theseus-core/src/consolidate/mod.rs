@@ -73,8 +73,9 @@ impl CitationCheck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
-    /// Unchecked: kept, and admitted by no arm.
-    Shadow,
+    /// Unchecked: kept, and admitted by no arm. (Stored as `shadow`.)
+    #[serde(rename = "shadow")]
+    Unchecked,
     /// Checked and supported (the retired `+synthesis` arm admitted these).
     Arm,
 }
@@ -84,7 +85,7 @@ impl Stage {
         if check.checked() {
             Stage::Arm
         } else {
-            Stage::Shadow
+            Stage::Unchecked
         }
     }
 }

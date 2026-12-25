@@ -409,9 +409,7 @@ async fn the_cap_stops_before_an_exchange_that_would_pass_it() {
 async fn the_days_budget_stops_the_run_before_a_call() {
     let jev = FakeJev::start().unwrap();
     jev.script_onto("topic", "c1", 0.9);
-    let r = rig_with(jev, Vec::new(), |c| {
-        c.judge.shadow_limit_usd_per_day = 0.000_001
-    });
+    let r = rig_with(jev, Vec::new(), |c| c.judge.limit_usd_per_day = 0.000_001);
     ledger_topic(&r.core);
     let sid = bound(&r.core);
     said(&r.core, &sid, "turn_old", SAID, 5_000);
@@ -804,7 +802,7 @@ async fn a_recorded_answer_is_not_touched_after_a_rollback_or_a_stop() {
 }
 
 /// The day's budget as `judge/spend.rs` has it, for this job's shadow
-/// calls: shadow's line is 70% of `[judge] shadow_limit_usd_per_day`, a call
+/// calls: shadow's line is 70% of `[judge] limit_usd_per_day`, a call
 /// past it is still made and the owner told (`judge.over_line`), and the
 /// stop is ten times the line (`HARD_MULTIPLE`). A limit of one call's worst
 /// case puts the call past the line and under the stop: it is made, with
@@ -827,9 +825,7 @@ async fn the_days_line_warns_and_ten_times_it_stops() {
     for (case, limit_usd, asked) in [("warning", worst, 1), ("stop", worst / 10.0, 0)] {
         let jev = FakeJev::start().unwrap();
         jev.script_onto("topic", "c1", 0.9);
-        let r = rig_with(jev, Vec::new(), |c| {
-            c.judge.shadow_limit_usd_per_day = limit_usd
-        });
+        let r = rig_with(jev, Vec::new(), |c| c.judge.limit_usd_per_day = limit_usd);
         ledger_topic(&r.core);
         let sid = bound(&r.core);
         said(&r.core, &sid, "turn_old", SAID, 5_000);

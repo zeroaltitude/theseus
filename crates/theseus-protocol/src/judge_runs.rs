@@ -20,7 +20,7 @@
 //!   before it would pass `[judge] audit_limit_usd`; a `judge.audit` row
 //!   holds it.
 //! - **`judge.backfill`** rebuilds a pack's judged points from the recorded
-//!   history since a date and judges them in shadow (`purpose: backfill`),
+//!   history since a date and measures them (`purpose: backfill`),
 //!   one judgment per event (a second run writes nothing). Each run is the
 //!   owner's own press (issue 125): from his own terminal or the web UI, or
 //!   his Approve on the `judge_backfill` tool's card; a `judge.backfill` row
@@ -512,7 +512,7 @@ pub struct JudgeProposal {
     pub parent_holdout: Vec<LearnQuestion>,
     pub candidate_holdout: Vec<LearnQuestion>,
     pub thresholds: Vec<LearnThreshold>,
-    /// `live`, `canary`, `shadow`, `card`, `held`, `none` (too few errors),
+    /// `live`, `canary`, `card`, `held`, `none` (too few errors),
     /// `skipped` (a budget, an open proposal), or `refused` (the writer's
     /// file).
     pub decision: String,

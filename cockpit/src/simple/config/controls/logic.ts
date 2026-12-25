@@ -1,6 +1,6 @@
 // What the More controls tab says and sends, worked out apart from the page (issue 17, step 5): the words each act asks in,
 // and the params each form builds. Pure, so `npm test` runs it (`test/simple-config-controls.test.ts`).
-import type { ImportTagInfo, McpServerStatus, OntologyProposal, PersonaInfo, PersonaSetParams } from '../../../protocol.gen/index.ts'
+import type { ImportTagInfo, McpServerStatus, PersonaInfo, PersonaSetParams } from '../../../protocol.gen/index.ts'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -72,12 +72,6 @@ export function personaChanges(p: Pick<PersonaInfo, 'name' | 'emoji' | 'card' | 
 }
 
 export const retireKindWords = (name: string): string => `Theseus takes the kind “${name}” away. This works only for a kind that nothing holds: if a category or a conversation still uses it, Theseus refuses and says which. Bringing it back means adding it again.`
-
-/** A proposal row's name, and whether it can be accepted as it stands (a new topic with no name needs one typed). */
-export const proposalName = (p: OntologyProposal): string => p.topic_name ?? p.topic ?? (p.new_topic ? 'a new topic' : 'a topic with no name')
-export const needsName = (p: OntologyProposal): boolean => p.new_topic && !(p.topic_name ?? p.topic)
-
-export const acceptWords = (p: OntologyProposal, name: string): string => `Accept “${name}” for ${p.session_title ?? p.session_id}: the topic is filed and the conversation is put in it.`
 
 export const PAUSE_WORDS = 'No new self-improvement build starts until you let them start again. Builds already running finish, and reviews and joins go on. A restart of Theseus clears the pause.'
 

@@ -146,7 +146,7 @@ fn any_doubt_keeps_a_call_out_of_every_group() {
         "a real post, as the replay read it"
     );
     assert!(
-        Said::of(&judged(sure_post(), Mode::Shadow)).is_none(),
+        Said::of(&judged(sure_post(), Mode::Measured)).is_none(),
         "a shadow judgment is read as no answer"
     );
 }

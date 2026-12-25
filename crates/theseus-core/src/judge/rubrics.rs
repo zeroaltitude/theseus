@@ -261,7 +261,7 @@ fn wired_version(classification: &str) -> Option<(Arc<Pack>, PackMode)> {
     family.sort_by_key(|p| p.version);
     let listed = family
         .iter()
-        .find(|p| super::WIRED.iter().any(|(n, _)| *n == p.name()));
+        .find(|p| super::WIRED.contains(&p.name().as_str()));
     let p = listed.or(family.last())?;
     Some(((*p).clone(), super::wired_mode(&p.name())))
 }

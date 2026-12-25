@@ -16,8 +16,8 @@ use theseus_protocol::OntologyProposalsParams;
 
 use super::sweep::{SweepMark, LAST_RUN};
 use super::tests::{answer, people_on, rows, script, until_rows};
-use crate::judge::categorize::{Mark, EVERY};
-use crate::tests_categorize::{moorings, rig, session, Rig};
+use crate::judge::exchange_end::{Mark, EVERY};
+use crate::tests_exchange_end::{moorings, rig, session, Rig};
 
 /// The live point's mark of `sid`, once it is written.
 async fn until_marked(r: &Rig, sid: &str) -> Mark {
@@ -111,7 +111,7 @@ async fn the_sweep_extracts_what_the_gate_let_pass_once_in_every_place() {
     );
     assert!(listed.iter().any(|p| p.session_id == private));
     assert!(listed.iter().any(|p| p.session_id == shared));
-    assert_eq!(listed[0].person.as_ref().unwrap().name, "Wren Halloway");
+    assert_eq!(listed[0].person.name, "Wren Halloway");
     let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
     assert!(o
         .memberships(&private)

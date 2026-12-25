@@ -125,7 +125,7 @@ fn title_of(core: &Core, session: &str) -> Option<String> {
 /// Whether a judgment of the batch is one the ontology may act on: `onto.v1`'s,
 /// answered by the model its pack pins, in a mode that acts.
 pub(crate) fn acts(j: &Judgment) -> bool {
-    crate::judge::reads_as(j, ONTO_PACK) && j.actionable() && j.mode != Mode::Shadow
+    crate::judge::reads_as(j, ONTO_PACK) && j.actionable() && j.mode != Mode::Measured
 }
 
 /// The filing the batch's `onto.v1` judgments come to, staged, or none: no

@@ -407,7 +407,7 @@ async fn a_raised_ceiling_and_a_restart_lift_the_days_stop() {
 /// told; what a judgment settles is spent on the day.
 #[test]
 fn the_judge_skips_its_call_at_the_ceiling() {
-    use crate::judge::spend::{Class, Reserve, ShadowBudget};
+    use crate::judge::spend::{Class, DayBudget, Reserve};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let clock = theseus_kernel::VirtualClock::new(1_000_000);
@@ -416,7 +416,7 @@ fn the_judge_skips_its_call_at_the_ceiling() {
         theseus_kernel::TimeZone::UTC,
         clock,
     ));
-    let b = ShadowBudget::new(1.0);
+    let b = DayBudget::new(1.0);
     let told = Arc::new(AtomicU32::new(0));
     let t = told.clone();
     b.set_ceiling(
@@ -427,14 +427,11 @@ fn the_judge_skips_its_call_at_the_ceiling() {
     );
     let today = "1970-01-01";
     assert!(matches!(
-        b.reserve(&store, today, 600, Class::Live),
+        b.reserve(&store, today, 600),
         Reserve::Granted(..)
     ));
     assert_eq!(day.today(day.now()).held, 600);
-    assert!(matches!(
-        b.reserve(&store, today, 600, Class::Live),
-        Reserve::Paused(..)
-    ));
+    assert!(matches!(b.reserve(&store, today, 600), Reserve::Paused(..)));
     assert_eq!(told.load(Ordering::SeqCst), 1);
     b.settle(today, 600, 250, true, false);
     let d = day.today(day.now());
@@ -608,7 +605,7 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
         ("turn.ended", "a roll-up of the turn's action rows"),
         ("route.decided", "the checkpoint's judgment, settled as a judge call (undecided: not read to the ceiling)"),
         ("extend.hands.settled", "an extension's hands, AWS dollars, not model spend"),
-        ("turn.replayed", "a replay's own budget, [route_bench] replay_day_usd (undecided: not read to the ceiling)"),
+        ("turn.replayed", "a replay's own budget, [route_bench] whole_usd (undecided: not read to the ceiling)"),
         ("self.review.verdict", "a self session's model calls are its own action rows (undecided)"),
         ("self.joined", "a self session's model calls are its own action rows (undecided)"),
         ("self.contributed", "a self session's model calls are its own action rows (undecided)"),

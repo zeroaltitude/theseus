@@ -35,7 +35,7 @@ pub enum PacksCmd {
         #[arg(long, value_name = "ID")]
         report: Option<String>,
     },
-    /// Roll a pack back: it records in shadow and acts on nothing until a promotion.
+    /// Roll a pack back: it is off, and not asked, until a promotion.
     Rollback {
         pack: String,
         /// Why, in a few words.
@@ -95,12 +95,11 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: PacksCmd) -> Result<()> {
     }
 }
 
-/// The listing: a header naming the ceiling, then each pack.
+/// The listing: a header, then each pack.
 pub fn table(r: &PackListResult) -> String {
     let mut out = format!(
-        "the ladder: judge {}, max rung {}\n",
-        if r.enabled { "on" } else { "off" },
-        r.max_mode
+        "the ladder: judge {}\n",
+        if r.enabled { "on" } else { "off" }
     );
     for p in &r.packs {
         out.push_str(&pack_lines(p));
@@ -110,8 +109,8 @@ pub fn table(r: &PackListResult) -> String {
 
 fn pack_lines(p: &PackInfo) -> String {
     let mut out = format!("{}: {}", p.pack, p.why);
-    if p.acts != p.mode && !(p.mode == "rolled_back" && p.acts == "shadow") && p.mode != "canary" {
-        out.push_str(&format!(" · acts as {} under the config", p.acts));
+    if p.acts == "off" && matches!(p.mode.as_str(), "live" | "canary") {
+        out.push_str(" · off by the config");
     }
     out.push('\n');
     if !p.rules.is_empty() {
@@ -164,19 +163,18 @@ mod tests {
     fn a_listing_names_each_packs_rung_why_and_rows() {
         let r = PackListResult {
             enabled: true,
-            max_mode: "live".into(),
             packs: vec![PackInfo {
                 pack: "loop.v1".into(),
                 mode: "canary".into(),
                 share: Some(1.0),
                 acts: "canary".into(),
-                wired: "shadow".into(),
+                wired: "live".into(),
                 why: "canary 1.0 (owner: forced by the owner)".into(),
                 rules: vec!["nudge_loop".into()],
                 rows: vec![PackModeRow {
                     pack: "loop.v1".into(),
                     mode: "canary".into(),
-                    from: "shadow".into(),
+                    from: "off".into(),
                     share: Some(1.0),
                     who: "owner".into(),
                     via: "cli".into(),
@@ -189,10 +187,7 @@ mod tests {
             }],
         };
         let t = table(&r);
-        assert!(
-            t.starts_with("the ladder: judge on, max rung live\n"),
-            "{t}"
-        );
+        assert!(t.starts_with("the ladder: judge on\n"), "{t}");
         assert!(!t.contains("mode"), "the ladder's word is rung: {t}");
         assert!(
             t.contains("loop.v1: canary 1.0 (owner: forced by the owner)"),
@@ -200,7 +195,7 @@ mod tests {
         );
         assert!(t.contains("rules: nudge_loop"), "{t}");
         assert!(
-            t.contains("shadow → canary 1.0 by owner (cli): forced by the owner · forced: work_state: labeled 0 of 200"),
+            t.contains("off → canary 1.0 by owner (cli): forced by the owner · forced: work_state: labeled 0 of 200"),
             "{t}"
         );
     }

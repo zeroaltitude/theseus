@@ -46,7 +46,7 @@ mod tests {
              · budgets: daily ceiling $200",
             "features: memory live (baseline) · Jev off (no jev_api_key entry under [secrets]) \
              · outbound substitution on · budgets: daily ceiling $200",
-            "features: memory off · Jev on, routing shadow · outbound substitution on \
+            "features: memory off · Jev on, routing off · outbound substitution on \
              · budgets: daily ceiling $50",
         ] {
             let h = health(Some(json!({

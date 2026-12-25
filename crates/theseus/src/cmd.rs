@@ -992,7 +992,7 @@ pub async fn index(conn: &mut Conn, json: bool, cmd: IndexCmd) -> Result<()> {
 }
 
 /// `theseus memory search` and `theseus memory recalled` (M6 step 30a):
-/// recall's pipeline for a query, and a session's recalls in shadow.
+/// recall's pipeline for a query, and a session's recalls.
 pub async fn memory(conn: &mut Conn, json: bool, cmd: MemoryCmd) -> Result<()> {
     use theseus_protocol::memory::{
         MemoryLabelParams, MemoryLabelResult, MemoryRecallsParams, MemoryRecallsResult,

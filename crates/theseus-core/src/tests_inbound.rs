@@ -60,7 +60,7 @@ fn marks(trace: &Option<Span>) -> Vec<Value> {
         .collect()
 }
 
-/// `loop.v3`, the gate's packs (step 24), `categorize.v1` (28b) and `rerank.v1` (32c) off, so the inbound point's
+/// `loop.v3`, the gate's packs (step 24) and `rerank.v1` (32c) off, so the inbound point's
 /// call is the only one; and `route.v1` (25e) off, so this is 25a's pack
 /// alone (`tests_route` asks the route pack too).
 pub(crate) fn inbound_only(c: &mut crate::Config) {
@@ -73,9 +73,6 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
     c.judge
         .packs
         .insert(crate::judge::gate::SECURITY_PACK.into(), off());
-    c.judge
-        .packs
-        .insert(crate::judge::categorize::PACK.into(), off());
     // The reversibility layer asks about every tool call (theseus-p5kln),
     // and these tests count the calls Jev is made at the inbound point.
     c.judge
@@ -116,12 +113,10 @@ const INBOUND_ALONE: [&str; 25] = [
     "two_things.v1: live",
     "same_kind.v1: live",
     "name_it.v1: live",
-    "categorize.v1: off",
     "rerank.v1: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))",
     "families.v1: live",
     // Which tools a message needs (issue 137).
     "tools.v1: live",
-    "compare.v1: shadow",
     "heard.v1: live",
     "people.v2: off",
     "people_seen.v1: off",

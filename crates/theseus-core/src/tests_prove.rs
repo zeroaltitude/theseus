@@ -54,7 +54,7 @@ fn rig() -> Rig {
     rig_on(texts(1), None, |c| {
         c.judge.enabled = true;
         c.judge.api_base = "http://127.0.0.1:9".into();
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert((*p).into(), crate::tests_judge::off());
         }
     })

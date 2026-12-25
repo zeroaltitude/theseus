@@ -25,7 +25,7 @@
 
 use super::*;
 use crate::config::PackMode;
-use crate::judge::inbound::{author_of, place_kind, Inbound};
+use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx};
 use crate::view::record::Room;
 
 /// Slot G's allowance, in tokens, a conversation's wake turn starts its first view from (the whole allowance
@@ -67,7 +67,7 @@ impl TurnRunner {
             return;
         }
         let (sid, class) = (t.tc.session_id, t.tc.class);
-        // Shadow under a hold or another pin of the owner's, so the turn stays where the owner put it.
+        // Off under a hold or another pin of the owner's: the turn stays where the owner put it.
         let route = self.route_mode(t.target, sid);
         if route == PackMode::Off {
             return;
@@ -89,10 +89,11 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                chosen: t.target.chosen.clone(),
+                placed: false,
+                joined: false,
                 task: false,
                 own: false,
-                persona: self.persona_ctx(sid, class),
+                persona: PersonaCtx::default(),
                 capture: false,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: Vec::new(),

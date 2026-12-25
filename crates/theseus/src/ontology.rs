@@ -77,14 +77,11 @@ pub async fn ontology(conn: &mut Conn, json: bool, cmd: OntologyCmd) -> Result<(
         } => row_accept(conn, json, &name, as_person).await,
         OntologyCmd::Accept {
             judgment: None,
-            kind,
             min_confidence,
             ..
-        } => accept_all(conn, json, kind, min_confidence).await,
+        } => accept_all(conn, json, min_confidence).await,
         OntologyCmd::Accept {
             judgment: Some(judgment),
-            topic,
-            desc,
             note,
             as_person,
             ..
@@ -94,8 +91,6 @@ pub async fn ontology(conn: &mut Conn, json: bool, cmd: OntologyCmd) -> Result<(
                     method::ONTOLOGY_PROPOSAL_ACCEPT,
                     OntologyProposalAcceptParams {
                         judgment,
-                        topic,
-                        description: desc,
                         as_person,
                         note,
                         author: None,
@@ -131,8 +126,8 @@ pub async fn ontology(conn: &mut Conn, json: bool, cmd: OntologyCmd) -> Result<(
     }
 }
 
-/// `theseus ontology proposals`: people a row per person unless `--each`
-/// (theseus-fvyx), then the topics'.
+/// `theseus ontology proposals`: a row per person unless `--each`
+/// (theseus-fvyx).
 async fn proposals(conn: &mut Conn, json: bool, p: OntologyProposalsParams) -> Result<()> {
     let v = conn.request(method::ONTOLOGY_PROPOSALS, p).await?;
     output(json, v, |r: OntologyProposalsResult| {
@@ -174,26 +169,20 @@ async fn topic_add(
     })
 }
 
-/// `theseus ontology accept` with no judgment: every proposal of `kind` at
+/// `theseus ontology accept` with no judgment: every proposal at
 /// `min_confidence` or more (theseus-wy7y).
-async fn accept_all(
-    conn: &mut Conn,
-    json: bool,
-    kind: Option<String>,
-    min_confidence: Option<f64>,
-) -> Result<()> {
-    if kind.is_none() && min_confidence.is_none() {
+async fn accept_all(conn: &mut Conn, json: bool, min_confidence: Option<f64>) -> Result<()> {
+    let Some(min_confidence) = min_confidence else {
         bail!(
-            "name a JUDGMENT, or accept in bulk with --kind topic|person and \
-                     --min-confidence X (`theseus ontology proposals` lists them)"
+            "name a JUDGMENT, or accept in bulk with --min-confidence X \
+                     (`theseus ontology proposals` lists them)"
         );
-    }
+    };
     let v = conn
         .request(
             method::ONTOLOGY_PROPOSAL_ACCEPT_ALL,
             OntologyProposalAcceptAllParams {
-                kind,
-                min_confidence: min_confidence.unwrap_or(0.0),
+                min_confidence,
                 ..Default::default()
             },
         )

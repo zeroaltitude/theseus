@@ -9,7 +9,7 @@ use super::tests::script;
 use crate::provider::FakeProvider;
 use crate::tests_recall::{session, turn, Rig};
 
-/// A view rig whose `glm` profile has a provider of its own (`tests_sampler::two_providers`'s, with the view).
+/// A view rig whose `glm` profile has a provider of its own.
 fn two_providers() -> (Rig, Arc<FakeProvider>) {
     let zai = Arc::new(FakeProvider::default());
     let z = zai.clone();
@@ -62,7 +62,6 @@ async fn a_view_turn_is_replayed_on_another_providers_model() {
         session: sid.clone(),
         turn: t.clone(),
         profile: profile.into(),
-        compare: Some(false),
         ..Default::default()
     };
     settled(&r).await;

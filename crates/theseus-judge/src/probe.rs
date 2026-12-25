@@ -282,13 +282,13 @@ async fn run(args: Args) -> Result<()> {
     }
     if args.discover {
         let req = discovery_request();
-        let called = client.call(&req, Urgency::Shadow).await;
+        let called = client.call(&req, Urgency::Background).await;
         report_call("discover", &req, &called, args.raw, &mut tally);
     }
     if args.l1 {
         for req in l1_requests()? {
             let label = format!("l1 {}", req.questions[0].0);
-            let called = client.call(&req, Urgency::Shadow).await;
+            let called = client.call(&req, Urgency::Background).await;
             report_call(&label, &req, &called, args.raw, &mut tally);
         }
     }
@@ -319,7 +319,7 @@ async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Resul
         asks.push(Ask::new(
             p.clone(),
             &prepared,
-            Mode::Shadow,
+            Mode::Measured,
             json!({"probe": true}),
         ));
     }
@@ -327,7 +327,7 @@ async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Resul
     let judgments = judge
         .judge(DecisionPoint {
             asks: asks.clone(),
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     let mut counted = std::collections::BTreeSet::new();
@@ -456,7 +456,7 @@ async fn run_eval(
         let ask = Ask::new(
             pack.clone(),
             &prepared,
-            Mode::Shadow,
+            Mode::Measured,
             json!({"eval": case.name}),
         );
         if stops(cap, tally, &judge, &ask, &case.name) {
@@ -465,7 +465,7 @@ async fn run_eval(
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let j = &judgments[0];
@@ -540,7 +540,7 @@ async fn run_heard_eval(
         let ask = Ask::new(
             pack.clone(),
             &prepared,
-            Mode::Shadow,
+            Mode::Measured,
             json!({"eval": case.name}),
         );
         if stops(cap, tally, &judge, &ask, &case.name) {
@@ -549,7 +549,7 @@ async fn run_heard_eval(
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let j = &judgments[0];
@@ -690,7 +690,7 @@ async fn run_labelled_set(
         let ask = Ask::new(
             pack.clone(),
             &prepared,
-            Mode::Shadow,
+            Mode::Measured,
             json!({"eval": case.name}),
         );
         if stops(cap, tally, &judge, &ask, &case.name) {
@@ -699,7 +699,7 @@ async fn run_labelled_set(
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let j = &judgments[0];

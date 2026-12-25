@@ -42,16 +42,16 @@ fn the_d7_notice_is_named_for_the_dreams_guidance() {
     assert!(!said.contains("consolidation"), "{said}");
 }
 
-/// Every sweep of the owner's six is listed once, and every one has a site
+/// Every sweep of the owner's five is listed once, and every one has a site
 /// that asks for the notice: the stop of a sweep is never silent. The count
 /// of sweeps walked is asserted, so an empty list cannot pass.
 #[test]
 fn every_sweep_that_can_stop_for_the_day_says_so_first() {
-    assert_eq!(SWEEPS.len(), 6, "D7, D8, D9, D10, D16 and D18");
+    assert_eq!(SWEEPS.len(), 5, "D7, D8, D9, D10 and D16");
     let mut rows: Vec<&str> = SWEEPS.iter().map(|s| s.row).collect();
     rows.sort();
     rows.dedup();
-    assert_eq!(rows.len(), 6, "each sweep has its own row");
+    assert_eq!(rows.len(), 5, "each sweep has its own row");
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     let mut dirs = vec![src];

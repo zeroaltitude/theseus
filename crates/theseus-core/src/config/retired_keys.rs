@@ -80,9 +80,14 @@ const NOTES: &str = "importing agent notes is the owner's own act each time (iss
                      import_notes tool's card on his press, so there is no standing switch to set";
 const LSP: &str = "a language server is a service of the machine's that Theseus connects to, and never starts, \
                    stops or caps (issue 143, docs/lsp-service.md): how it runs is the service's own file's to say";
+const TOPICS: &str = "Theseus no longer suggests topics for a conversation (issue 176), so there is no topic to keep \
+                      from being suggested";
 const DIGEST: &str =
     "the place digest is gone (2026-11-22): no turn waits on Jev's scope answer, and \
                       no request carries a digest of the other threads";
+
+const REPLAY: &str = "past turns are no longer replayed at night on cheaper models (issue 176): nothing acted on what it \
+                      found. `theseus model replay` still sends one past turn to another model when you ask";
 
 /// The whole list (the map of the cut, §6 step 8), less the one key something that stays still reads:
 /// `[cache] keep_warm_min_tokens` (the sticky effort rule), a live setting. The thread keys whose readers
@@ -90,6 +95,7 @@ const DIGEST: &str =
 /// during a wait) went that day. So are the prefix library's (`[prefix]`), gone the same day.
 pub const RETIRED: &[Retired] = &[
     r("context", "assembly", VIEW),
+    r("ontology", "not_topics", TOPICS),
     r("memory", "session_recall_cap_tokens", CAP),
     r("memory", "experiment", EXPERIMENT),
     r("context", "kept_mb", KEPT),
@@ -185,6 +191,9 @@ pub const RETIRED: &[Retired] = &[
     r("lsp.servers.*", "enabled", LSP),
     r("lsp.servers.*", "start_on_edit", LSP),
     r("lsp.servers.*", "heavy", LSP),
+    // The nightly replay of past turns on cheaper models, and the label a judged match became (issue 176).
+    r("route_bench", "replay_day_usd", REPLAY),
+    r("route_bench", "whole_label_bar", REPLAY),
 ];
 
 const fn r(section: &'static str, key: &'static str, why: &'static str) -> Retired {

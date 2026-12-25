@@ -589,7 +589,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   asking the index, and a turn's request part by part with its tokens and why each note was recalled
   (`context.explain`), from any ship or bench.
 - **The ontology, wired in:** categories, guidance and memberships as records, which every compile walks (Item
-  100); `categorize.v1` proposes a private conversation's topics, in shadow.
+  100).
 - **Voice in a Discord voice channel**, with Deepgram: `/join` from a private place, speech both ways, replies spoken
   sentence by sentence with barge-in, and speech counted as spend. On since October 3 at 23:38. Since October 6 a
   barge-in holds the reply until the words over it decide: a wordless sound, an echo, a backchannel or "go on"

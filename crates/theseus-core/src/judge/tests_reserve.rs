@@ -35,7 +35,7 @@ fn said(core: &Arc<Core>, starts: &str) -> Vec<String> {
 /// A core on `dir`'s store, the narrative on, as a start builds one.
 fn core_on(dir: &std::path::Path, jev: &FakeJev) -> Arc<Core> {
     let mut cfg = config(dir, Some(jev));
-    cfg.judge.shadow_limit_usd_per_day = LIMIT;
+    cfg.judge.limit_usd_per_day = LIMIT;
     let store = Store::open(&dir.join("store")).unwrap();
     let mut p = Parts::for_tests(cfg, Arc::new(FakeProvider::scripted(texts(1))), store);
     p.secrets = board();
@@ -46,7 +46,7 @@ fn core_on(dir: &std::path::Path, jev: &FakeJev) -> Arc<Core> {
 /// let through (judging goes on past the line, to ten times it).
 fn fill(svc: &super::JudgeService, day: &str) -> u32 {
     let mut n = 0;
-    while svc.reserve(day, NEED, Class::Shadow) {
+    while svc.reserve(day, NEED) {
         n += 1;
         assert!(n < 1000, "never refused");
     }
@@ -59,7 +59,7 @@ fn fill(svc: &super::JudgeService, day: &str) -> u32 {
 async fn a_days_limit_says_its_pause_once() {
     let jev = FakeJev::start().unwrap();
     let r = rig_with(vec![], Some(&jev), |c| {
-        c.judge.shadow_limit_usd_per_day = LIMIT;
+        c.judge.limit_usd_per_day = LIMIT;
     });
     let svc = &r.core.runner.judge;
     assert!(said(&r.core, "Shadow judging paused").is_empty());
@@ -70,7 +70,7 @@ async fn a_days_limit_says_its_pause_once() {
     );
     for _ in 0..3 {
         assert!(
-            !svc.reserve("2026-10-01", NEED, Class::Shadow),
+            !svc.reserve("2026-10-01", NEED),
             "refused past ten times shadow's line"
         );
     }
@@ -98,7 +98,7 @@ async fn the_next_days_first_reservation_says_it_resumed_and_a_restart_does_not(
     let core = core_on(dir.path(), &jev);
     let svc = &core.runner.judge;
     assert_eq!(fill(svc, "2026-10-01"), 14);
-    assert!(!svc.reserve("2026-10-01", NEED, Class::Shadow));
+    assert!(!svc.reserve("2026-10-01", NEED));
     assert!(
         said(&core, "Shadow judging resumed").is_empty(),
         "not before"
@@ -108,10 +108,7 @@ async fn the_next_days_first_reservation_says_it_resumed_and_a_restart_does_not(
     for _ in 0..14 {
         svc.budget.settle("2026-10-01", NEED, 0, true, false);
     }
-    assert!(
-        svc.reserve("2026-10-02", NEED, Class::Shadow),
-        "the new day has room"
-    );
+    assert!(svc.reserve("2026-10-02", NEED), "the new day has room");
     let rows = kinds(&core.store, "judge.resumed");
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].data["day"], "2026-10-02");
@@ -127,10 +124,7 @@ async fn the_next_days_first_reservation_says_it_resumed_and_a_restart_does_not(
     // A restart forgets the pause: the next day's first reservation in the
     // fresh process writes no resume row and says no line.
     let again = core_on(dir.path(), &jev);
-    assert!(again
-        .runner
-        .judge
-        .reserve("2026-10-03", NEED, Class::Shadow));
+    assert!(again.runner.judge.reserve("2026-10-03", NEED));
     assert_eq!(kinds(&again.store, "judge.resumed").len(), 1, "no new row");
     assert!(said(&again, "Shadow judging resumed").is_empty());
 }
@@ -155,7 +149,7 @@ async fn a_blocks_unsettled_rest_is_booked_at_the_first_reservation_and_said() {
         said(&r.core, "The judge booked").is_empty(),
         "nothing before"
     );
-    assert!(svc.reserve(day, 100, Class::Live));
+    assert!(svc.reserve(day, 100));
     let rows = kinds(&r.core.store, "judge.block_booked");
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].data["reserved_micros"], 10_000);
@@ -164,7 +158,7 @@ async fn a_blocks_unsettled_rest_is_booked_at_the_first_reservation_and_said() {
         said(&r.core, "The judge booked"),
         ["The judge booked $0.01 of today's reserved block as spent: a stop lost what it settled."]
     );
-    assert!(svc.reserve(day, 100, Class::Live));
+    assert!(svc.reserve(day, 100));
     assert_eq!(kinds(&r.core.store, "judge.block_booked").len(), 1);
     assert_eq!(said(&r.core, "The judge booked").len(), 1, "once");
 }
@@ -202,7 +196,7 @@ fn made(svc: &super::JudgeService, day: &str, class: Class) -> u32 {
 async fn shadow_stops_at_seventy_percent_and_live_runs_on() {
     let jev = FakeJev::start().unwrap();
     let r = rig_with(vec![], Some(&jev), |c| {
-        c.judge.shadow_limit_usd_per_day = LIMIT;
+        c.judge.limit_usd_per_day = LIMIT;
     });
     let svc = &r.core.runner.judge;
     let day = "2026-10-01";
@@ -237,7 +231,7 @@ async fn shadow_stops_at_seventy_percent_and_live_runs_on() {
 async fn live_spend_past_the_shadow_line_leaves_shadow_nothing() {
     let jev = FakeJev::start().unwrap();
     let r = rig_with(vec![], Some(&jev), |c| {
-        c.judge.shadow_limit_usd_per_day = LIMIT;
+        c.judge.limit_usd_per_day = LIMIT;
     });
     let svc = &r.core.runner.judge;
     let day = "2026-10-01";
@@ -255,7 +249,7 @@ async fn live_spend_past_the_shadow_line_leaves_shadow_nothing() {
 #[test]
 fn a_judgments_mode_gives_its_class() {
     use theseus_judge::Mode;
-    assert_eq!(Class::of(Mode::Shadow), Class::Shadow);
+    assert_eq!(Class::of(Mode::Measured), Class::Shadow);
     assert_eq!(Class::of(Mode::Canary), Class::Live);
     assert_eq!(Class::of(Mode::Live), Class::Live);
 }
@@ -338,13 +332,13 @@ async fn a_shed_report_says_its_line() {
 async fn past_its_line_a_class_is_told_at_each_multiple_and_skipped_only_past_ten() {
     let jev = FakeJev::start().unwrap();
     let r = rig_with(vec![], Some(&jev), |c| {
-        c.judge.shadow_limit_usd_per_day = LIMIT;
+        c.judge.limit_usd_per_day = LIMIT;
     });
     let svc = &r.core.runner.judge;
     let day = "2026-10-01";
     let mut granted = 0;
     for _ in 0..20 {
-        if svc.reserve(day, NEED, Class::Shadow) {
+        if svc.reserve(day, NEED) {
             granted += 1;
         }
     }

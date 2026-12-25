@@ -94,8 +94,8 @@ fn unset_fields_are_not_written_back() {
 fn engagement_is_shadow_and_off_until_the_owner_says_otherwise() {
     use super::{Config, PersonaEngage};
     let cfg = Config::from_toml(Config::EXAMPLE_TOML).unwrap();
-    assert_eq!(cfg.threads.persona_engage, PersonaEngage::Shadow);
-    for line in ["# persona_engage = \"shadow\"", "# shareable = false"] {
+    assert_eq!(cfg.threads.persona_engage, PersonaEngage::Act);
+    for line in ["# persona_engage = \"act\"", "# shareable = false"] {
         assert!(Config::EXAMPLE_TOML.contains(line), "{line}");
     }
     let on = Config::parse(&doc("[threads]\npersona_engage = \"act\"\n\n\

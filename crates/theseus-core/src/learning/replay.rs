@@ -26,7 +26,7 @@
 //! - **Spend**: priced and reserved as any judgment. The run's estimate is
 //!   checked first against `[judge] replay_limit_usd`, and refused with the
 //!   numbers; a run stops before a call would pass it. It never touches the
-//!   shadow day budget (`judge::spend`), so a replay never pauses shadow
+//!   judge's day budget (`judge::spend`), so a replay never pauses its
 //!   judging.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -238,7 +238,7 @@ impl<'a> Caller<'a> {
                     .jev()
                     .judge(DecisionPoint {
                         asks: vec![ask],
-                        urgency: Urgency::Shadow,
+                        urgency: Urgency::Background,
                     })
                     .await
             }))
@@ -335,9 +335,7 @@ pub fn candidate_of(p: &JudgeReplayParams) -> anyhow::Result<(Arc<Pack>, String)
 /// A candidate is a version this build does not dispatch (not a wired one),
 /// and not this build's embedded version under another text.
 fn not_built_in(candidate: &Pack) -> anyhow::Result<()> {
-    let wired = crate::judge::WIRED
-        .iter()
-        .any(|(n, _)| *n == candidate.name());
+    let wired = crate::judge::WIRED.iter().any(|n| *n == candidate.name());
     if wired {
         bail!(
             "{} is wired: a candidate is a version this build does not dispatch",
@@ -776,7 +774,7 @@ impl Core {
                         "state": how, "session": c.get("session"), "turn": c.get("turn"),
                         "class": c.get("class"), "on_path_ms": 0,
                     });
-                    let mut ask = Ask::new(cand.clone(), &prepared, Mode::Shadow, context);
+                    let mut ask = Ask::new(cand.clone(), &prepared, Mode::Measured, context);
                     ask.id = Some(theseus_judge::new_id());
                     ready.push((i, Ready::Call { ask, how }));
                 }
@@ -807,7 +805,7 @@ impl Core {
             };
             let prepared = theseus_judge::prepare(pack, &input, &scrub).ok()?;
             let context = json!({"purpose": "replay_eval", "run": run, "case": case.name});
-            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Shadow, context);
+            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Measured, context);
             ask.id = Some(theseus_judge::new_id());
             Some(ask)
         };

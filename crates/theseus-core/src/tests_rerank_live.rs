@@ -467,7 +467,7 @@ async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rera
     jev.set_mode(FakeMode::Slow(Duration::from_secs(3)));
     let (r, _, _) = heron_rig(&jev, |c| {
         wait(c);
-        c.judge.shadow_limit_usd_per_day = 0.0;
+        c.judge.limit_usd_per_day = 0.0;
     });
     let c = &r.core;
     for i in 0..2 {

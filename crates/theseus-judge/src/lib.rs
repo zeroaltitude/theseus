@@ -6,7 +6,7 @@
 //!
 //! - [`client`]: the typed wire shapes (verified against the live API),
 //!   strict parsing, classified errors, timeouts, and the in-flight semaphore
-//!   that sheds shadow work;
+//!   that sheds what nobody waits for;
 //! - [`judge`]: the `Judge` trait, `JevJudge`, and `Recording`, which hands
 //!   every judgment to a `JudgmentSink`;
 //! - [`pack`]: packs as versioned TOML data, and the loader's rules;

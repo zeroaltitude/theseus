@@ -53,7 +53,7 @@ pub(crate) fn rig(
     tweak: impl FnOnce(&mut crate::Config),
 ) -> Rig {
     rig_on(script, Some(jev), |c| {
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert((*p).into(), off());
         }
         // 5 s before (theseus-4vsrz): a loaded host could spend the budget and lose
@@ -62,7 +62,7 @@ pub(crate) fn rig(
         // builds via rig_on and is not one) stage no slow Jev. tests_backfill waits on
         // tests_judge::until_judged, whose guard is 20 s, so the budget must sit
         // BELOW that guard or the wait ends before the judge's own deadline
-        // (tests_categorize::until_judged's doc). 15 s, as tests_gateway.rs does.
+        // 15 s, as tests_gateway.rs does.
         c.judge.total_secs = 15;
         tweak(c);
     })

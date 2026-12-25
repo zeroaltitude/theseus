@@ -72,7 +72,7 @@ impl Core {
             judge: Some(JudgeDayBudget {
                 enabled: j.enabled,
                 day: j.day,
-                limit_usd: j.shadow_limit_usd,
+                limit_usd: j.limit_usd,
                 spent_usd: j.spend_today_usd,
                 paused: j.paused,
             }),

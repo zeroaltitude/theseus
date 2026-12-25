@@ -277,16 +277,16 @@ fn a_version_in_shadow_in_a_roots_place_is_never_read_as_the_root() {
             .map(|p| p.choice)
     };
     assert_eq!(
-        read(split(SPLIT_PACK, Mode::Shadow)),
+        read(split(SPLIT_PACK, Mode::Measured)),
         Some("splits_by_area".into())
     );
-    assert_eq!(read(split("split.v101", Mode::Shadow)), None);
+    assert_eq!(read(split("split.v101", Mode::Measured)), None);
     assert_eq!(
         read(split("split.v101", Mode::Live)),
         Some("splits_by_area".into())
     );
     assert!(!crate::judge::reads_as(
-        &split("split.v101", Mode::Shadow),
+        &split("split.v101", Mode::Measured),
         SPLIT_PACK
     ));
     // A version the nightly learning loop wrote and moved live is read by nothing, as before.

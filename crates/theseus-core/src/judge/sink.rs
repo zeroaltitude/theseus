@@ -393,10 +393,6 @@ impl JudgeService {
             // And its picture answers label the exchange the same way (issue 46).
             records.extend(crate::names::pictures::of_batch(c, batch));
         }
-        let marks = self.unwritten_marks(batch);
-        for (key, mark) in &marks {
-            records.extend(NewRecord::json(theseus_store::kinds::META, Some(key), mark).ok());
-        }
         // The budget's record, with the next block when the current is half
         // spent (theseus-xkbs), written before any reservation reads it.
         let blocks = self.blocks.lock().unwrap_or_else(PoisonError::into_inner);
@@ -409,7 +405,6 @@ impl JudgeService {
             tracing::warn!(error = %format!("{e:#}"), rows = batch.len(), "judge: the judgments' frame was not written; retained for retry");
             return false;
         }
-        self.marks_written(batch);
         self.pending_remove(&batch.iter().map(|j| j.id.clone()).collect::<Vec<_>>());
         if let Some(f) = filing {
             f.written();
@@ -467,12 +462,11 @@ impl JudgeService {
     }
 }
 
-/// A judgment's fact: in 23b every judgment the sink writes is a shadow
-/// one, paid by the judge's own budget.
+/// A judgment's fact, paid by the judge's own budget.
 fn call(j: &Judgment) -> JudgeCall<'_> {
     JudgeCall {
         judgment: j,
-        budget: "shadow",
+        budget: "judge",
     }
 }
 

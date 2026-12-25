@@ -4,9 +4,7 @@ import type { DiscordOrigin } from "./DiscordOrigin";
 /**
  * `ontology.proposal.never` (theseus-648f8): the owner's "never propose
  * this". Each named proposal is rejected (as `ontology.proposal.reject_all`
- * takes it) and what it proposes is kept as a never: a topic's name, a
- * person's name, or, for a new topic that has no name yet, its session
- * (never propose a new topic for it). The record is the store's, not the
+ * takes it) and the person's name is kept as a never. The record is the store's, not the
  * config's; `ontology.never.undo` takes one back.
  */
 export type OntologyProposalNeverParams = { judgments: Array<string>, note?: string, author?: string, discord?: DiscordOrigin, };

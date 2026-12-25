@@ -423,7 +423,6 @@ mod tests {
         method::MEMORY_LABEL,
         method::FACT_RETRACT,
         method::TURN_REPLAY,
-        method::ROUTE_REPORT,
         method::JUDGE_LIST,
         method::JUDGE_GET,
         method::JUDGE_LABEL,

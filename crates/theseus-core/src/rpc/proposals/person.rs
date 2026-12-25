@@ -56,7 +56,6 @@ impl Core {
         let (listed, _) = self.proposals_listed(&o, &not, None)?;
         let items = listed
             .into_iter()
-            .filter(|(_, pr)| pr.person.is_some())
             .filter(|(_, pr)| {
                 pr.category(&o).or_else(|| new_person_held(&o, pr)).as_ref() == Some(id)
             })
@@ -80,9 +79,8 @@ impl Core {
         Ok(listed
             .into_iter()
             .filter(|(_, pr)| {
-                pr.person
-                    .as_ref()
-                    .is_some_and(|d| d.whom == Whom::New && people::fold(&d.candidate.name) == want)
+                pr.person.whom == Whom::New
+                    && people::fold(&pr.person.candidate.name) == want
                     && new_person_held(&o, pr).is_none()
             })
             .map(|(_, pr)| of(&pr, self.session_title(&pr.session)))
@@ -91,7 +89,7 @@ impl Core {
 }
 
 fn of(pr: &Proposed, title: Option<String>) -> PersonProposal {
-    let d = pr.person.as_ref();
+    let d = &pr.person;
     PersonProposal {
         judgment: pr.id(),
         session: pr.session.clone(),
@@ -99,10 +97,8 @@ fn of(pr: &Proposed, title: Option<String>) -> PersonProposal {
         confidence: pr.confidence,
         band: pr.band.clone(),
         at_ms: pr.at_ms,
-        role_line: d
-            .and_then(|d| d.role_line.clone())
-            .filter(|r| !r.trim().is_empty()),
-        evidence: d.map_or_else(Vec::new, |d| d.candidate.evidence.clone()),
+        role_line: (d.role_line.clone()).filter(|r| !r.trim().is_empty()),
+        evidence: d.candidate.evidence.clone(),
         gate: pr.asked.is_some(),
     }
 }

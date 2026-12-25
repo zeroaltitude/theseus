@@ -52,7 +52,7 @@ impl DefconVerdict {
     /// The verdict a judgment acts with: answered, by its pinned model, in a mode that acts. A shadow judgment, a
     /// failed one and one with no `level` choice give none.
     pub fn of(j: &Judgment) -> Option<Self> {
-        if j.mode == Mode::Shadow || !matches!(j.outcome, Outcome::Answered) || !j.actionable() {
+        if !matches!(j.outcome, Outcome::Answered) || !j.actionable() {
             return None;
         }
         let level = j.answer("level")?;
@@ -104,7 +104,6 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Defcon(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, SESSION, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -120,7 +119,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

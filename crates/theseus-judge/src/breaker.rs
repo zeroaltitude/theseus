@@ -1,6 +1,6 @@
 //! The circuit breaker (design §2.2). Five transient failures in a row open
-//! it for 60 s, then one probe call goes out. While it is open, shadow skips
-//! and live abstains at once, so an outage adds no latency to anything.
+//! it for 60 s, then one probe call goes out. While it is open nothing is
+//! sent, and the caller hears at once, so an outage adds no latency to anything.
 //!
 //! A pure state machine over explicit instants, so tests drive its clock.
 //! Only Jev's transient failures count (a timeout, the network, a 429, a 5xx);

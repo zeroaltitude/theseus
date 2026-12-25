@@ -1,7 +1,7 @@
 //! `delay.v1` live (theseus-5x8ry): the one reconsideration point asks Jev
 //! what to do about a delay that survived the free pre-check. The turn waits
 //! for the verdict at most `[judge] total_secs`, so the state is built and its
-//! blob staged off the worker and the shadow budget's frame is written beside
+//! blob staged off the worker and the day budget's frame is written beside
 //! the call (theseus-otny), as `heard.v1` does at a voice turn.
 //!
 //! The verdict is deliberately small. Jev answers two Nouls and one Choice and
@@ -73,7 +73,7 @@ impl DelayVerdict {
             worth_it: *worth_it,
             progressing: *progressing,
             course: course.ran().map(str::to_string),
-            acts: j.actionable() && j.mode != Mode::Shadow,
+            acts: j.actionable(),
         })
     }
 }
@@ -115,7 +115,6 @@ impl JudgeService {
         let kind = input.kind.clone();
         let input = Input::Delay(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -132,7 +131,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

@@ -93,7 +93,7 @@ fn arms_are_sticky_and_monotone() {
         (
             PackMode::Shadow,
             ArmOf::Control,
-            theseus_judge::Mode::Shadow
+            theseus_judge::Mode::Measured
         )
     );
     assert_eq!(canary(1.0).len(), sessions.len());

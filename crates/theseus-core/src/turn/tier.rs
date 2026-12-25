@@ -320,7 +320,6 @@ mod tests {
             persona: None,
             model: None,
             work: None,
-            split: None,
         }
     }
 

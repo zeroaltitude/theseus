@@ -203,19 +203,14 @@ impl TurnRunner {
 
     /// The inbound point's part: a correction waiting for this session's
     /// next turn (`route.correct`) steers it. A persona's steer needs no
-    /// route verdict to apply; a profile's waits for a turn that asked the
-    /// route pack (`asked`).
-    pub(in crate::turn) fn correction_point(&self, t: &mut Turn<'_>, asked: bool) {
+    /// route to apply; a profile's waits for a turn the route is asked for
+    /// (`routes`). Read before anything is asked, so nothing is asked that
+    /// the owner has answered (issue 176).
+    pub(in crate::turn) fn correction_point(&self, t: &mut Turn<'_>, routes: bool) {
         let sid = t.tc.session_id;
         let corrections = &self.judge.corrections;
-        if let Some(s) = corrections.take_pending_if(sid, |s| matches!(s.steer, Steer::Persona(_)))
-        {
-            Self::set_steer(t, s);
-        }
-        if !asked {
-            return;
-        }
-        if let Some(s) = corrections.take_pending(sid) {
+        let due = |s: &Steering| routes || matches!(s.steer, Steer::Persona(_));
+        while let Some(s) = corrections.take_pending_if(sid, due) {
             Self::set_steer(t, s);
         }
     }
@@ -248,7 +243,6 @@ impl TurnRunner {
             persona: None,
             model: None,
             work: None,
-            split: None,
         };
         let a = routing::Ask {
             verdict: &v,

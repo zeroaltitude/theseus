@@ -40,12 +40,9 @@ fn routing_only(c: &mut Config) {
     c.judge
         .packs
         .insert(crate::judge::gate::SECURITY_PACK.into(), off());
-    for p in [
-        crate::judge::categorize::PACK,
-        crate::judge::rerank::RERANK_PACK,
-    ] {
-        c.judge.packs.insert(p.into(), off());
-    }
+    c.judge
+        .packs
+        .insert(crate::judge::rerank::RERANK_PACK.into(), off());
 }
 
 /// The placements before Haiku 5.5 (theseus-3okf): a trivial detour to GLM

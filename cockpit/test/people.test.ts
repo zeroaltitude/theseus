@@ -1,10 +1,9 @@
 // The people's pure parts (`src/lib/people.ts`), run by `npm test` with node's own runner. Invented people and topics.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { OntologyCategory, OntologyPersonProposals, OntologyProposal } from '@protocol'
+import type { OntologyCategory, OntologyPersonProposals } from '@protocol'
 import {
-  handlesLine, matches, peopleOf, proposalKind, proposalWhat, pulldownGroups, rowAccept, rowAsk, rowBulkable, rowMeta, rowReject, selectAll,
-  selectRows,
+  handlesLine, matches, peopleOf, pulldownGroups, rowAccept, rowAsk, rowBulkable, rowMeta, rowReject, selectRows,
 } from '../src/lib/people.ts'
 
 const cat = (id: string, name: string, handles: string[] = [], members = 0): OntologyCategory => ({
@@ -41,32 +40,6 @@ test('a person’s line gives its ids first and its other names after', () => {
 
 test('the people panel orders by sessions, then name', () => {
   assert.deepEqual(peopleOf(cats).map((c) => c.name), ['@pell', 'Marlo Quill'])
-})
-
-test('select all takes the bulkable proposals of a kind at a confidence', () => {
-  const p = (judgment: string, topic: string | undefined, confidence: number): OntologyProposal => ({
-    judgment, session_id: 'ses_a', topic, new_topic: !topic, confidence, band: 'confirm', at_ms: 1,
-  })
-  const ps = [p('jdg_1', 'person:marlo-quill', 0.9), p('jdg_2', 'topic:harbor', 0.95), p('jdg_3', undefined, 0.99), p('jdg_4', 'person:pell', 0.4)]
-  assert.deepEqual(selectAll(ps, 'person', 0.5), ['jdg_1'])
-  assert.deepEqual(selectAll(ps, null), ['jdg_1', 'jdg_2', 'jdg_4'])
-})
-
-test('a person Jev proposes (people.v1) is a person’s proposal, new or held, and bulkable', () => {
-  const base = { session_id: 'ses_b', new_topic: false, band: 'act', at_ms: 1 }
-  const fresh: OntologyProposal = {
-    ...base, judgment: 'jdg_5', confidence: 0.93,
-    person: { name: 'Wren Halloway', handles: ['slack:U0TIDE07'], role_line: 'Takes the gauge readings.', new: true },
-  }
-  const held: OntologyProposal = {
-    ...base, judgment: 'jdg_6', confidence: 0.91, topic: 'person:orrin-vale', topic_name: 'Orrin Vale',
-    person: { name: 'Orrin Vale', new: false },
-  }
-  assert.equal(proposalKind(fresh), 'person')
-  assert.equal(proposalWhat(fresh), 'a new person, Wren Halloway (slack:U0TIDE07): Takes the gauge readings.')
-  assert.equal(proposalWhat(held), 'Orrin Vale')
-  assert.deepEqual(selectAll([fresh, held], 'person', 0.92), ['jdg_5'])
-  assert.deepEqual(selectAll([fresh, held], 'topic'), [])
 })
 
 // theseus-fvyx: a proposed person's row, its words, its one accept (each new person's as the row's person) and reject,

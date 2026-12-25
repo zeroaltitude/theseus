@@ -396,8 +396,6 @@ pub enum Verdict {
     Live,
     /// The canary (a live parent, below the minimum).
     Canary,
-    /// In its parent's place in shadow (a shadow parent).
-    Shadow,
     /// The owner's approval card (a security pack).
     Card,
     /// Nowhere: held, with why.
@@ -409,7 +407,6 @@ impl Verdict {
         match self {
             Verdict::Live => "live",
             Verdict::Canary => "canary",
-            Verdict::Shadow => "shadow",
             Verdict::Card => "card",
             Verdict::Held => "held",
         }
@@ -431,7 +428,8 @@ pub struct Evidence<'a> {
     pub fixed: u32,
     /// Precision and recall must each rise by this much.
     pub margin: f64,
-    /// Whether the parent acts (live or canary) or only records.
+    /// Whether the parent acts (live or canary). One that is off or rolled back is asked nothing, and nothing takes its
+    /// place.
     pub parent_acts: bool,
     /// A `security.*` pack: the owner's card.
     pub security: bool,
@@ -502,22 +500,23 @@ pub fn up_by_margin(e: &Evidence<'_>) -> Result<(), String> {
 
 /// The decision, and why. A class worse on the holdout holds it, always.
 /// At the minimum, every deciding question's macro precision and recall
-/// up by the margin: live for an acting parent, its place in shadow for a
-/// recording one. Below it, some train errors fixed: the canary for an
-/// acting parent, its place in shadow for a recording one. A security
-/// pack that would move goes to the owner's card instead.
+/// up by the margin: live. Below it, some train errors fixed: the canary.
+/// A parent that does not act holds it. A security pack that would move
+/// goes to the owner's card instead.
 pub fn decide(e: &Evidence<'_>) -> (Verdict, String) {
     if let Some(why) = worse(e.parent, e.candidate) {
         return (Verdict::Held, format!("held: {why} on the holdout"));
     }
+    if !e.parent_acts {
+        return (
+            Verdict::Held,
+            "held: the version it would replace is off".into(),
+        );
+    }
     let (verdict, why) = if e.sufficient {
         match up_by_margin(e) {
-            Ok(()) if e.parent_acts => (
-                Verdict::Live,
-                format!("at the minimum, up by {:.2} with no class worse", e.margin),
-            ),
             Ok(()) => (
-                Verdict::Shadow,
+                Verdict::Live,
                 format!("at the minimum, up by {:.2} with no class worse", e.margin),
             ),
             Err(why) => return (Verdict::Held, format!("held: {why}")),
@@ -527,17 +526,9 @@ pub fn decide(e: &Evidence<'_>) -> (Verdict, String) {
             Verdict::Held,
             "held: below the minimum, and it fixed none of the train errors".into(),
         );
-    } else if e.parent_acts {
-        (
-            Verdict::Canary,
-            format!(
-                "below the minimum: no class worse, {} train errors fixed",
-                e.fixed
-            ),
-        )
     } else {
         (
-            Verdict::Shadow,
+            Verdict::Canary,
             format!(
                 "below the minimum: no class worse, {} train errors fixed",
                 e.fixed
@@ -800,9 +791,8 @@ mod tests {
     }
 
     /// Better on train but worse on one holdout class: held. Better
-    /// everywhere at the minimum: live for an acting parent, shadow for a
-    /// recording one, the card for security. Below the minimum: canary or
-    /// shadow; nothing fixed, held.
+    /// everywhere at the minimum: live, the card for security. Below the
+    /// minimum: canary; nothing fixed, or a parent that does not act, held.
     #[test]
     fn the_decision_holds_a_worse_class_and_places_the_rest() {
         let d = vec!["kind".to_string()];
@@ -823,11 +813,11 @@ mod tests {
         assert!(why.contains("control's precision fell"), "{why}");
         let at = |acts, sec| decide(&evidence(&parent, &better, &d, true, acts, sec)).0;
         assert_eq!(at(true, false), Verdict::Live);
-        assert_eq!(at(false, false), Verdict::Shadow);
+        assert_eq!(at(false, false), Verdict::Held);
         assert_eq!(at(true, true), Verdict::Card);
         let below = |acts| decide(&evidence(&parent, &better, &d, false, acts, false)).0;
         assert_eq!(below(true), Verdict::Canary);
-        assert_eq!(below(false), Verdict::Shadow);
+        assert_eq!(below(false), Verdict::Held);
         let mut e = evidence(&parent, &better, &d, false, true, false);
         e.fixed = 0;
         assert_eq!(decide(&e).0, Verdict::Held);

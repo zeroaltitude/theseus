@@ -1,29 +1,22 @@
-//! The shadow day budget (design §2.6): shadow judgments are the system's
-//! experiment, not a session's work, so they spend from the judge's own
-//! budget, `[judge] shadow_limit_usd_per_day`, by the local day.
+//! The judge's day budget (design §2.6): what Jev's judgments may spend in a
+//! local day, `[judge] limit_usd_per_day`, apart from any session's.
 //!
 //! The budget is held in blocks: a judgment's reservation draws from the
 //! block in memory, and a new block ($0.01) is written to the store before
 //! any judgment spends past the last one. What the judgments settle rides
 //! in the sink's frames, beside their rows (the same META record,
 //! `judge.budget`), and so does the next block once the current one is
-//! half spent ([`ShadowBudget::ahead`], theseus-xkbs), so a judgment seldom
+//! half spent ([`DayBudget::ahead`], theseus-xkbs), so a judgment seldom
 //! needs a frame of its own; when one does, a judgment no turn waits on
 //! writes it between turns (`judge::reserve_between`). So after a crash,
 //! today's reserved blocks past what was settled are booked as spent at the
 //! next judgment, never before serving: conservative, and never more than
 //! two blocks' rest (a block's, before blocks were written ahead).
 //!
-//! A judgment that would pass its line is skipped and counted, never
+//! A judgment that would pass the day's stop ([`HARD_MULTIPLE`]) is skipped and counted, never
 //! queued, and the first such skip of a day writes one `judge.paused` row.
 //! The next local day starts afresh.
 //!
-//! There are two lines (theseus-0j2.16). Live judgments (route, rerank,
-//! the gate's security pack: what the product acts on) may spend the whole
-//! limit; shadow judgments stop at [`SHADOW_STOP_PERCENT`] of it, so the
-//! experiments can never starve the judging the product depends on. Each
-//! line says its own pause, once a day.
-
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -40,53 +33,12 @@ pub const META_KEY: &str = "judge.budget";
 /// One block: $0.01.
 pub const BLOCK_MICROS: Micros = 10_000;
 
-/// The part of the day's limit shadow may spend, in percent: past it shadow
-/// stops, and the rest is the live judgments' alone.
-pub const SHADOW_STOP_PERCENT: u64 = 70;
-
-/// How many times its line a class may pass before it is refused: past a
-/// line a judgment is still made, and the owner is told at the line and at
-/// each multiple of it (`1x`, `2x` ... `10x`); past this multiple the
+/// How many times the limit the day may pass before a judgment is refused:
+/// past it a judgment is still made, and the owner is told at the limit and
+/// at each multiple of it (`1x`, `2x` ... `10x`); past this multiple the
 /// judgment is skipped, as A3/A4's spend limit's hard multiple stops a stuck
-/// loop. The ladder's unit is the class's own line, [`ShadowBudget::cap`]:
-/// shadow's 70% line, live's whole limit, so shadow's stop stays below live's
-/// at every rung and the experiments still never starve the product.
+/// loop.
 pub const HARD_MULTIPLE: u64 = 10;
-
-/// Whose spend a reservation is: a judgment that acts (`Live`, a canary's
-/// arm included) or one that only watches (`Shadow`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Class {
-    Live,
-    Shadow,
-}
-
-impl Class {
-    /// Its word in a `judge.paused` row.
-    fn what(self) -> &'static str {
-        match self {
-            Class::Live => "live",
-            Class::Shadow => "shadow",
-        }
-    }
-
-    /// The class of a request of `asks`: live when any of them acts (one
-    /// judgment the product waits on is worth the whole request's spend).
-    pub fn of_asks<'a>(asks: impl IntoIterator<Item = &'a theseus_judge::Ask>) -> Self {
-        match asks.into_iter().any(|a| Self::of(a.mode) == Class::Live) {
-            true => Class::Live,
-            false => Class::Shadow,
-        }
-    }
-
-    /// The class of a judgment asked in `mode`.
-    pub fn of(mode: theseus_judge::Mode) -> Self {
-        match mode {
-            theseus_judge::Mode::Shadow => Class::Shadow,
-            theseus_judge::Mode::Canary | theseus_judge::Mode::Live => Class::Live,
-        }
-    }
-}
 
 /// What the store keeps of the day.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,49 +57,14 @@ struct Day {
     stored: Stored,
     /// Reserved by judgments in flight.
     in_flight: Micros,
-    /// The day's limit said (live is refused too).
+    /// The day's pause said: nothing more is asked today.
     paused_said: bool,
-    /// The shadow line said (shadow is refused; live goes on).
-    shadow_said: bool,
-    /// The highest multiple of its line each class has said today (0: none),
-    /// in memory as the pauses are: a restart says the multiple again.
-    over_live: u64,
-    over_shadow: u64,
+    /// The highest multiple of the limit said today (0: none), in memory as
+    /// the pause is: a restart says the multiple again.
+    over: u64,
     calls: u64,
     failed: u64,
     skipped: u64,
-}
-
-impl Day {
-    /// Whether `class`'s pause is said today.
-    fn said(&self, class: Class) -> bool {
-        match class {
-            Class::Live => self.paused_said,
-            Class::Shadow => self.shadow_said || self.paused_said,
-        }
-    }
-
-    /// The highest multiple of its line `class` has said today.
-    fn over(&self, class: Class) -> u64 {
-        match class {
-            Class::Live => self.over_live,
-            Class::Shadow => self.over_shadow,
-        }
-    }
-
-    fn set_over(&mut self, class: Class, multiple: u64) {
-        match class {
-            Class::Live => self.over_live = multiple,
-            Class::Shadow => self.over_shadow = multiple,
-        }
-    }
-
-    fn set_said(&mut self, class: Class) {
-        match class {
-            Class::Live => self.paused_said = true,
-            Class::Shadow => self.shadow_said = true,
-        }
-    }
 }
 
 /// A reservation's answer, with the records to write in one frame before
@@ -165,7 +82,6 @@ pub enum Reserve {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
     Paused {
-        class: Class,
         day: String,
         limit: Micros,
         spent: Micros,
@@ -180,9 +96,8 @@ pub enum Said {
         day: String,
         paused_day: String,
     },
-    /// A class reached its line or a further multiple of it, and judges on.
+    /// The day reached its limit or a further multiple of it, and judges on.
     OverLine {
-        class: Class,
         day: String,
         line: Micros,
         multiple: u64,
@@ -195,13 +110,11 @@ impl Said {
     pub fn announce(&self, rec: &Rec<'_>) {
         match self {
             Said::Paused {
-                class,
                 day,
                 limit,
                 spent,
                 needed,
             } => rec.announce(&JudgePaused {
-                what: class.what(),
                 day,
                 limit_micros: *limit,
                 spent_micros: *spent,
@@ -218,13 +131,11 @@ impl Said {
             }),
             Said::Resumed { day, paused_day } => rec.announce(&JudgeResumed { day, paused_day }),
             Said::OverLine {
-                class,
                 day,
                 line,
                 multiple,
                 spent,
             } => rec.announce(&JudgeOverLine {
-                what: class.what(),
                 day,
                 line_micros: *line,
                 multiple: *multiple,
@@ -235,7 +146,7 @@ impl Said {
     }
 }
 
-pub struct ShadowBudget {
+pub struct DayBudget {
     limit: Micros,
     day: Mutex<Day>,
     /// The daemon's day ceiling (theseus-kp20), above this budget: a
@@ -262,7 +173,7 @@ pub struct Today {
     pub paused: bool,
 }
 
-impl ShadowBudget {
+impl DayBudget {
     pub fn new(limit_usd: f64) -> Self {
         Self {
             limit: theseus_judge::price::usd_to_micros(limit_usd),
@@ -288,23 +199,15 @@ impl ShadowBudget {
         self.limit
     }
 
-    /// The most `class` may hold today: the limit, or for shadow its line.
-    pub fn cap(&self, class: Class) -> Micros {
-        match class {
-            Class::Live => self.limit,
-            Class::Shadow => self.limit * SHADOW_STOP_PERCENT / 100,
-        }
+    /// Where the day stops: [`HARD_MULTIPLE`] times the limit.
+    pub fn hard_cap(&self) -> Micros {
+        self.limit.saturating_mul(HARD_MULTIPLE)
     }
 
-    /// Where `class` stops for the day: [`HARD_MULTIPLE`] times its line.
-    pub fn hard_cap(&self, class: Class) -> Micros {
-        self.cap(class).saturating_mul(HARD_MULTIPLE)
-    }
-
-    /// Which multiple of its line `class` is at with `after` held: 1 at the
-    /// line, 2 at twice it, and so on (0 under the line).
-    fn multiple(&self, class: Class, after: Micros) -> u64 {
-        match self.cap(class) {
+    /// Which multiple of the limit the day is at with `after` held: 1 at the
+    /// limit, 2 at twice it, and so on (0 under it).
+    fn multiple(&self, after: Micros) -> u64 {
+        match self.limit {
             0 => 0,
             c => after / c,
         }
@@ -314,16 +217,16 @@ impl ShadowBudget {
     /// first of this process (it may book a crash's rest), a new day's, a
     /// new block's, or the day's first pause (theseus-xkbs). A read of
     /// memory, never the store's.
-    pub fn needs_frame(&self, today: &str, need: Micros, class: Class) -> bool {
+    pub fn needs_frame(&self, today: &str, need: Micros) -> bool {
         let d = self.lock();
         if !d.loaded || d.stored.day != today {
             return true;
         }
         let held = d.stored.spent_micros + d.in_flight;
-        if held + need > self.hard_cap(class) {
-            return !d.said(class);
+        if held + need > self.hard_cap() {
+            return !d.paused_said;
         }
-        if self.multiple(class, held + need) > d.over(class) {
+        if self.multiple(held + need) > d.over {
             return true;
         }
         held + need > d.stored.reserved_micros
@@ -348,7 +251,7 @@ impl ShadowBudget {
 
     /// Reserve `need` for a judgment of `today`. Reads the store once per
     /// process, at its first use (never before serving).
-    pub fn reserve(&self, store: &Store, today: &str, need: Micros, class: Class) -> Reserve {
+    pub fn reserve(&self, store: &Store, today: &str, need: Micros) -> Reserve {
         let mut d = self.lock();
         let mut out = Vec::new();
         let mut said = Vec::new();
@@ -383,7 +286,7 @@ impl ShadowBudget {
         }
         if d.stored.day != today {
             // The first judgment of a new day after a paused one (23b).
-            if (d.paused_said || d.shadow_said) && !d.stored.day.is_empty() {
+            if d.paused_said && !d.stored.day.is_empty() {
                 let resumed = JudgeResumed {
                     day: today,
                     paused_day: &d.stored.day,
@@ -407,12 +310,12 @@ impl ShadowBudget {
             };
         }
         let held = d.stored.spent_micros + d.in_flight;
-        let cap = self.hard_cap(class);
+        let cap = self.hard_cap();
         if held + need > cap {
             d.skipped += 1;
-            if !d.said(class) {
-                d.set_said(class);
-                if let Some((row, say)) = pause(&d.stored, class, cap, need) {
+            if !d.paused_said {
+                d.paused_said = true;
+                if let Some((row, say)) = pause(&d.stored, cap, need) {
                     out.push(row);
                     said.push(say);
                 }
@@ -422,7 +325,7 @@ impl ShadowBudget {
             }
             return Reserve::Paused(out, said);
         }
-        self.say_over_line(&mut d, class, held + need, &mut out, &mut said);
+        self.say_over_line(&mut d, held + need, &mut out, &mut said);
         if let Some((r, hook)) = self.ceiling_refuses(need) {
             d.skipped += 1;
             out.extend((!out.is_empty()).then(|| meta(&d.stored)));
@@ -443,34 +346,31 @@ impl ShadowBudget {
         Reserve::Granted(out, said)
     }
 
-    /// At the line and at each further multiple of it: one row and one
+    /// At the limit and at each further multiple of it: one row and one
     /// sentence, and the judgment goes on (the stop is the hard multiple).
     fn say_over_line(
         &self,
         d: &mut Day,
-        class: Class,
         after: Micros,
         out: &mut Vec<NewRecord>,
         said: &mut Vec<Said>,
     ) {
-        let multiple = self.multiple(class, after);
-        if multiple <= d.over(class) {
+        let multiple = self.multiple(after);
+        if multiple <= d.over {
             return;
         }
-        d.set_over(class, multiple);
-        let line = self.cap(class);
+        d.over = multiple;
+        let line = self.limit;
         let over = JudgeOverLine {
-            what: class.what(),
             day: &d.stored.day,
             line_micros: line,
             multiple,
-            stop_micros: self.hard_cap(class),
+            stop_micros: self.hard_cap(),
             spent_micros: d.stored.spent_micros,
         };
         if let Ok(r) = crate::fact::row(&over, None, None) {
             out.push(r);
             said.push(Said::OverLine {
-                class,
                 day: d.stored.day.clone(),
                 line,
                 multiple,
@@ -514,13 +414,6 @@ impl ShadowBudget {
     pub fn paused(&self, today: &str) -> bool {
         let d = self.lock();
         d.loaded && d.paused_said && d.stored.day == today
-    }
-
-    /// Whether shadow is stopped today, at its line or at the limit (live
-    /// goes on past its line, so `paused` is the limit's alone).
-    pub fn shadow_paused(&self, today: &str) -> bool {
-        let d = self.lock();
-        d.loaded && (d.shadow_said || d.paused_said) && d.stored.day == today
     }
 
     /// A judgment skipped before it reserved (shed, the breaker, no key,
@@ -567,15 +460,14 @@ impl ShadowBudget {
             calls: d.calls,
             failed: d.failed,
             skipped: d.skipped,
-            paused: d.paused_said || d.shadow_said,
+            paused: d.paused_said,
         }
     }
 }
 
-/// `class`'s pause at `cap`, its row and its sentence.
-fn pause(s: &Stored, class: Class, cap: Micros, need: Micros) -> Option<(NewRecord, Said)> {
+/// The day's pause at `cap`, its row and its sentence.
+fn pause(s: &Stored, cap: Micros, need: Micros) -> Option<(NewRecord, Said)> {
     let paused = JudgePaused {
-        what: class.what(),
         day: &s.day,
         limit_micros: cap,
         spent_micros: s.spent_micros,
@@ -583,7 +475,6 @@ fn pause(s: &Stored, class: Class, cap: Micros, need: Micros) -> Option<(NewReco
     };
     let row = crate::fact::row(&paused, None, None).ok()?;
     let say = Said::Paused {
-        class,
         day: s.day.clone(),
         limit: cap,
         spent: s.spent_micros,

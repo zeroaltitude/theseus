@@ -87,6 +87,30 @@ impl TurnRunner {
         }
     }
 
+    /// What the route is asked of the persona at `text`: nothing where the message names one, a correction has placed
+    /// one, or `[threads] persona_engage` is off (issue 176).
+    pub(super) fn persona_asked(&self, t: &Turn<'_>, text: &str, class: PlaceClass) -> PersonaCtx {
+        let sid = t.tc.session_id;
+        let named = || engage::address(text, &self.addressable(sid, class)).is_some();
+        match self.persona_judged() && t.route.persona_steer.is_none() && !named() {
+            true => self.persona_ctx(sid, class),
+            false => PersonaCtx::default(),
+        }
+    }
+
+    fn persona_judged(&self) -> bool {
+        self.cfg.threads.persona_engage == crate::config::PersonaEngage::Act
+    }
+
+    /// The personas a message may name in the place, the built-in default by its name too.
+    fn addressable(&self, session_id: &str, class: PlaceClass) -> Vec<Choice> {
+        let mut out = self.persona_choices(class, session_id, true);
+        if !out.is_empty() && out.iter().all(|c| c.key.is_some()) {
+            out.push(Choice::built_in());
+        }
+        out
+    }
+
     /// The persona that answered the session's last turn, else its own.
     fn persona_prior(&self, session_id: &str, options: &[Choice]) -> Choice {
         let key = match self.persona.engaged.last(session_id) {
@@ -117,13 +141,12 @@ impl TurnRunner {
             return;
         }
         let prior = self.persona_prior(t.tc.session_id, &options);
-        // The built-in default answers to its name too.
-        let mut addressable = options.clone();
-        if addressable.iter().all(|c| c.key.is_some()) {
-            addressable.push(Choice::built_in());
-        }
+        let addressable = self.addressable(t.tc.session_id, t.tc.class);
         let explicit = engage::address(text, &addressable).map(|(c, _)| c);
-        let decided = explicit.is_some() || t.route.persona_steer.is_some() || !asked;
+        let decided = explicit.is_some()
+            || t.route.persona_steer.is_some()
+            || !asked
+            || !self.persona_judged();
         t.route.engage = Some(Engage {
             options,
             prior,
@@ -154,10 +177,6 @@ impl TurnRunner {
         let Some(e) = t.route.engage.as_ref() else {
             return;
         };
-        let acts = matches!(
-            self.cfg.threads.persona_engage,
-            crate::config::PersonaEngage::Act
-        );
         let steered = t.route.persona_steer.as_ref().and_then(|s| {
             let crate::correction::Steer::Persona(k) = &s.steer else {
                 return None;
@@ -174,7 +193,6 @@ impl TurnRunner {
             e.explicit.as_ref(),
             steered,
             answer,
-            acts,
             &e.message,
         );
         let runner = engaged.runner_up.as_ref().map(|(o, p)| (o.as_str(), *p));

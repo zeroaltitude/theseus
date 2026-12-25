@@ -102,7 +102,7 @@ impl Said {
 
     /// The reading of a judgment. `None` when nothing may be read of it: not answered, in shadow, or not this pack's.
     pub fn of(j: &theseus_judge::Judgment) -> Option<Said> {
-        if !j.actionable() || j.mode == Mode::Shadow {
+        if !j.actionable() {
             return None;
         }
         let mut s = Said {
@@ -160,7 +160,6 @@ impl JudgeService {
         let input = Input::CallKind(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(
                 |e| tracing::warn!(error = %e, "judge: a call kind's state blob was not written"),
@@ -175,7 +174,7 @@ impl JudgeService {
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built

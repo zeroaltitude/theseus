@@ -139,7 +139,7 @@ async fn the_inbound_and_compile_judgments_carry_their_class_and_the_metrics_cou
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = judge_config(dir.path(), Some(&jev));
     let on = ["classify.v6"];
-    for (pack, _) in crate::judge::WIRED {
+    for pack in crate::judge::WIRED {
         let mode = if on.contains(pack) {
             PackMode::Shadow
         } else {

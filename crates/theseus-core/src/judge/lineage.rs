@@ -12,7 +12,7 @@
 //! - **One version per role.** Each point names its root as a constant;
 //!   [`JudgeService::placed`] gives the version of its lineage that stands
 //!   in its place: the newest learned one the ladder placed (a `pack.mode`
-//!   row of `shadow`, `canary`, or `live`; a canary's control arm skips it),
+//!   row of `canary` or `live`; a canary's control arm skips it),
 //!   else the root. A learned version with no row, or one rolled back or
 //!   turned `off`, stands nowhere, so a rollback gives the place back.
 //! - **Read after serving** (`Core::warm_ladder`), or by an RPC or the
@@ -50,20 +50,25 @@ pub fn key(name: &str) -> String {
 
 /// The roots the learning loop rewrites: every wired version but those the
 /// step leaves alone (the route pack and rerank.v1, live with their own
-/// rollback rules; and the undo pack, an act gate's, because a learned
-/// version stands in shadow in its root's place and a shadow undo judgment
-/// holds nothing, issue 46; and `defcon.v1`, keel by the owner's design
+/// rollback rules; and the undo pack, an act gate's, issue 46; and `defcon.v1`, keel by the owner's design
 /// question 8: a rewording of it is proposed on a card and lands only with
-/// his keel acknowledgement, issue 87; and `call_kind.v1`, which decides
-/// whether a call the owner allowed as a group may run without its card, issue
-/// 98, so a shadow rewording in its place would raise every card again). Only a
-/// wired root is a candidate, so a retired version needs no line here.
-pub const LEFT_ALONE: [&str; 5] = [
+/// his keel acknowledgement, issue 87; and the three that decide whether a
+/// card is asked, `call_kind.v1`, `allow_said.v1` and `task_words.v1`, issues
+/// 98 and 176; and those whose points take only a version drafted on the
+/// owner's turn (`placed_draft`), so one the loop wrote would stand nowhere:
+/// the effort, the work and the focus). Only a wired root is a candidate, so
+/// a retired version needs no line here.
+pub const LEFT_ALONE: [&str; 10] = [
     super::inbound::ROUTE_PACK,
     "rerank.v1",
     crate::config::UNDO_PACK,
     super::defcon::PACK,
     super::call_kind::PACK,
+    super::allow_said::PACK,
+    super::task_words::PACK,
+    super::inbound::EFFORT_PACK,
+    super::inbound::WORK_PACK,
+    super::focus::FOCUS_PACK,
 ];
 
 /// One learned version, read back.
@@ -232,9 +237,9 @@ pub fn write_files(state: &Path, versions: &[Learned]) -> Result<usize> {
 }
 
 /// Whether a learned version stands in its root's place: its latest row
-/// (declined ones skipped) puts it in shadow, a canary, or live.
+/// (declined ones skipped) puts it in a canary or live.
 pub fn is_placed(rung: Rung, has_row: bool) -> bool {
-    has_row && matches!(rung, Rung::Shadow | Rung::Canary | Rung::Live)
+    has_row && rung.acts()
 }
 
 impl super::JudgeService {
@@ -246,7 +251,6 @@ impl super::JudgeService {
         }
         theseus_judge::pack::by_name(name)
             .or_else(|| self.lineage.get(&self.store, name).map(|l| l.pack))
-            .or_else(|| self.created.get(name))
     }
 
     /// The acting route pack when it asks `model` (route.v10, theseus-h66v4,
@@ -344,20 +348,13 @@ impl super::JudgeService {
         self.placed(root, session)
     }
 
-    /// The root's config line caps a learned version: `[judge.packs."<root>"]`
-    /// and `max_mode` bind its whole lineage.
+    /// The root's config line binds its whole lineage: `[judge.packs."<root>"]`
+    /// turns a learned version off with it.
     pub(super) fn capped_by_root(&self, pack: &str, given: ladder::Given) -> ladder::Given {
         let root = self.root_of(pack);
-        if root == pack {
-            return given;
-        }
-        match self.cfg.mode_of(&root, PackMode::Live) {
-            PackMode::Off => ladder::Given::OFF,
-            PackMode::Shadow if given.mode == PackMode::Live => ladder::Given {
-                mode: PackMode::Shadow,
-                arm: given.arm,
-            },
-            _ => given,
+        match root != pack && self.cfg.mode_of(&root, PackMode::Live) == PackMode::Off {
+            true => ladder::Given::OFF,
+            false => given,
         }
     }
 

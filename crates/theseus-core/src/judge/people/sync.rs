@@ -29,7 +29,7 @@ use super::live::MARK_PREFIX;
 use super::run::meta;
 use super::sweep::{Due, SweepMark, Swept, LAST_RUN};
 use super::{lines, PACK};
-use crate::judge::categorize::Mark;
+use crate::judge::exchange_end::Mark;
 use crate::judge::spend;
 use crate::node::Node;
 use crate::rpc::Core;

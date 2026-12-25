@@ -634,7 +634,6 @@ impl JudgeService {
                 let input = Input::Content(input);
                 let state =
                     theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| Unasked::Nothing)?;
-                self.created_beside(&pack, &input, session, &item.node);
                 let blob = self.stage_blob(state.state.json.as_bytes());
                 let mut context = json!({
                     "session": session, "purpose": "content", "node": item.node,
@@ -657,13 +656,7 @@ impl JudgeService {
                 records: vec![],
                 said: vec![],
             },
-            false => self
-                .reserve_beside(
-                    today,
-                    need,
-                    spend::Class::of_asks(asks.iter().map(|(_, a)| a)),
-                )
-                .ok_or(Unasked::Refused)?,
+            false => self.reserve_beside(today, need).ok_or(Unasked::Refused)?,
         };
         Ok(Batch {
             built,
@@ -1358,7 +1351,7 @@ fn landings_of(
                     l.unjudged = Some("failed");
                     continue;
                 }
-                if j.mode == Mode::Shadow {
+                if j.mode == Mode::Measured {
                     l.unjudged = l.unjudged.or(Some("shadow"));
                 }
                 for flag in Flag::ALL {
@@ -1372,7 +1365,7 @@ fn landings_of(
                         continue;
                     };
                     let yes = choice == "yes";
-                    let raises = yes && flag.raised_by(a.band.band) && j.mode != Mode::Shadow;
+                    let raises = yes && flag.raised_by(a.band.band) && j.mode != Mode::Measured;
                     let row = AnswerRow {
                         question: flag.as_str(),
                         choice: choice.clone(),

@@ -162,7 +162,7 @@ impl JudgeService {
     }
 
     /// A gated call, planned and its notice sent: the gate pack, when it is
-    /// on and samples the call, gets a judgment, minted and marked here and
+    /// on, gets a judgment, minted and marked here and
     /// made in a task of its own. Returns at once with the mark, whatever Jev
     /// does.
     pub fn at_gate(&self, call: GateCall, sink: Option<EventSink>) -> Vec<Mark> {
@@ -176,12 +176,6 @@ impl JudgeService {
         let Some(pack) = given.on().then(|| self.pack(&placed)).flatten() else {
             return Vec::new();
         };
-        if !super::sampled(
-            &call.correlation_id,
-            self.cfg.sample_of(SECURITY_PACK, pack.sample),
-        ) {
-            return Vec::new();
-        }
         let id = judgment_id(SECURITY_PACK, &call.correlation_id);
         let mark = Mark {
             at: Instant::now(),
@@ -283,7 +277,6 @@ impl JudgeService {
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
         let mut out = Vec::new();
-        let mut beside = true;
         for (pack, id, given) in asks {
             let i = Input::Security2(SecurityInput {
                 recent_reads: recent_reads(&nodes, &call.tool_use_id, &cuts),
@@ -292,10 +285,6 @@ impl JudgeService {
             let Ok(state) = theseus_judge::prepare(&pack, &i, &scrub) else {
                 continue;
             };
-            // The created classifications at this point, once a call (issue 118).
-            if std::mem::take(&mut beside) {
-                self.created_beside(&pack, &i, &call.session_id, &call.correlation_id);
-            }
             let Ok(blob) = self.store.blobs().put(state.state.json.as_bytes()) else {
                 tracing::warn!("judge: the state's blob was not written; not judged");
                 continue;
@@ -311,7 +300,7 @@ impl JudgeService {
                 "blob": blob, "on_path_ms": 0, "root": self.root_of(&pack.name()),
             });
             // The ladder's arm in the context, and the mode `at_gate` gave the
-            // call (26a): live, canary in a canary's arm, else shadow.
+            // call (26a): live, or canary in a canary's arm.
             context["pack_arm"] = json!(given.arm.as_str());
             if self.drafted(&pack.name()) {
                 context["drafted"] = json!(true);
@@ -324,12 +313,11 @@ impl JudgeService {
             return None;
         }
         let need = built.judge.inner().reserve_micros(&out).unwrap_or(0);
-        self.reserve(today, need, spend::Class::of_asks(&out))
-            .then_some(GatePrepared {
-                built,
-                asks: out,
-                need,
-            })
+        self.reserve(today, need).then_some(GatePrepared {
+            built,
+            asks: out,
+            need,
+        })
     }
 }
 
@@ -373,7 +361,7 @@ async fn judge_gate(
         .judge
         .judge(DecisionPoint {
             asks,
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     tracing::debug!(

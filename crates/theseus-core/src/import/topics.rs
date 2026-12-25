@@ -25,7 +25,7 @@
 //!   topics from the same origins is not written again.
 //! - **The owner's act**, as the import's (`import.topics`, `theseus import
 //!   topics`): never at a start, and a live session is never touched; it
-//!   joins topics through `categorize.v1`'s proposals or the operator.
+//!   joins topics through Jev's filing (`onto.v2`) or the operator.
 //! - **The erase takes them back** ([`unassign`]): each erased session's
 //!   interpreted lists emptied, then each topic an import made that nothing
 //!   uses (no child, membership, or guidance) taken away, the deepest
@@ -256,7 +256,7 @@ pub(super) fn assign_in(
     }
     out.labels = labels.len() as u64;
     // Every label's topic is declared, a capped session's left-out ones too:
-    // the tree is the labels', and categorize.v1 may offer any of them.
+    // the tree is the labels'.
     let mut work = (*snapshot).clone();
     let (ids, made) = tree(&mut work, &paths, tag)?;
     out.topics = ids.len() as u64;
