@@ -719,7 +719,7 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
         assert_eq!(all.len(), 1, "{there} {only_says} {name}");
         // What stays the conversation's is known on the task, which promises no silence then.
         let help = crate::project::more::get(&r.core.store, &all[0].id).unwrap();
-        assert_eq!(help.help.unwrap().apart, !only_says);
+        assert_eq!(help.help.unwrap().apart.is_some(), !only_says);
     }
 }
 

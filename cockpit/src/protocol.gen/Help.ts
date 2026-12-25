@@ -11,9 +11,10 @@ export type Help = { remind?: RemindAt,
  */
 says?: string, 
 /**
- * A reminder of it was set in a conversation, and does more than remind: the task itself says nothing.
+ * When a reminder of it comes that was set in a conversation and does more than remind, unix ms: the task itself says
+ * nothing then.
  */
-apart?: boolean, 
+apart?: number, 
 /**
  * Theseus looks into it, or has.
  */

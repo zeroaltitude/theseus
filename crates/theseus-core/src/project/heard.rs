@@ -354,11 +354,10 @@ impl Core {
                         title: i.title.clone(),
                         due_at_ms: dated.map(|(ms, _)| ms),
                         help: Help {
-                            apart: true,
+                            apart: set.iter().filter_map(|x| x.due).max(),
                             by: HelpBy::Owner,
                             ..Help::default()
                         },
-                        apart_at: set.first().and_then(|x| x.due),
                         ..Noted::default()
                     });
                 }
@@ -733,7 +732,7 @@ impl Core {
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
             remind,
             says: None,
-            apart: false,
+            apart: None,
             look,
             looks: u32::from(look),
             by,
@@ -800,7 +799,6 @@ impl Core {
             help: h,
             reminds: None,
             if_none: false,
-            apart_at: None,
             takes: None,
             assumes,
             choices,

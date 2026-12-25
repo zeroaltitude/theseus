@@ -52,8 +52,6 @@ pub struct Noted {
     pub reminds: Option<RemindAt>,
     /// He asked to be reminded of a task that stood on his list, and named no time: this holds where it has no reminder yet.
     pub if_none: bool,
-    /// When the reminder comes that `help.apart` tells of.
-    pub apart_at: Option<u64>,
     /// The reminder that the turn set for it, by its execution and id: it is the task's own from now on, and that one goes.
     pub takes: Option<Wake>,
     /// What `help` goes by where it is assumed: it holds only while this still is.
@@ -87,8 +85,8 @@ pub fn noted(
             }
             continue;
         }
-        if let (Some(id), true) = (&n.task, n.help.apart) {
-            d.reminded_apart(id, n.apart_at)?;
+        if let (Some(id), true) = (&n.task, n.help.apart.is_some()) {
+            d.reminded_apart(id, n.help.apart)?;
             continue;
         }
         let id = match &n.task {
@@ -217,9 +215,9 @@ fn seen(t: &TaskRecord, more: &PlanMore) -> String {
     let again = t.evidence.iter().filter(|e| e.identity == "reopened");
     // Its reminder too: what he moved since is not moved back by an answer, and one that a conversation set since is there.
     let remind = more.help.as_ref().and_then(|h| h.remind);
-    let apart = more.help.as_ref().is_some_and(|h| h.apart);
+    let apart = more.help.as_ref().and_then(|h| h.apart);
     format!(
-        "{}:{}:{}:{}:{remind:?}:{apart}",
+        "{}:{}:{}:{}:{remind:?}:{apart:?}",
         crate::project::kept::said_yes_to(t, more, ""),
         ToDo::of(&t.owner) as u8,
         u8::from(t.state == TaskState::Suspended),
@@ -251,8 +249,9 @@ pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> 
     if let Some(d) = due.filter(|d| reminds != Some(*d)) {
         out.push_str(&format!(", for {}", at(d, now_ms)));
     }
-    if h.apart {
-        out.push_str(", with the reminder that is set already");
+    if let Some(ms) = h.apart {
+        let ms = at(ms, now_ms);
+        out.push_str(&format!(", with the reminder that is set already, on {ms}"));
     }
     if let Some(r) = reminds {
         out.push_str(&format!(", with a reminder on {}", at(r, now_ms)));
@@ -281,15 +280,13 @@ pub(in crate::project) fn became(
     if h.by == HelpBy::Nobody {
         return None;
     }
+    let on = |ms: u64| at(ms, theseus_protocol::now_unix_ms());
     let mut out = Vec::new();
     if let Some(ms) = h.reminds_at(due) {
-        let then = at(ms, theseus_protocol::now_unix_ms());
-        let beside = if h.apart {
-            ", beside what a conversation had set"
-        } else {
-            ""
-        };
-        out.push(format!("to be reminded of on {then}{beside}"));
+        let beside = h.apart.map_or(String::new(), |ms| {
+            format!(", beside what a conversation had set for {}", on(ms))
+        });
+        out.push(format!("to be reminded of on {}{beside}", on(ms)));
     }
     // Each look is a run of its own, and is said as one.
     match was.help.as_ref().map_or(0, |w| w.looks) {
@@ -299,10 +296,11 @@ pub(in crate::project) fn became(
     }
     let had = was.help.as_ref().is_some_and(|w| w.remind.is_some())
         || (was.help.is_none() && due.is_some());
-    if h.apart && h.remind.is_none() {
-        out.push(match was.help.as_ref().is_some_and(|w| w.apart) {
-            true => "with no reminder but what a conversation had set".into(),
-            false => "reminded of by what is set already, and not at its date".into(),
+    if let (Some(ms), None) = (h.apart, h.remind) {
+        let ms = on(ms);
+        out.push(match was.help.as_ref().and_then(|w| w.apart) == h.apart {
+            true => format!("with no reminder but what a conversation had set for {ms}"),
+            false => format!("reminded of on {ms} by what is set already, and not at its date"),
         });
     } else if h.keeps() && !theseus {
         out.push("only kept now, with nothing said of it".into());
@@ -320,10 +318,11 @@ pub(in crate::project) fn became(
 pub(super) const APART_STAYS: &str =
     "Left as it is, since the reminder is a conversation's: cancel it where your reminders are listed";
 
-/// Whether a conversation's reminder became known on the task with the change from `was`, none for a new task, to `after`.
+/// Whether a conversation's reminder became known on the task with the change from `was`, none for a new task, to `after`; it
+/// may have known of an earlier one.
 pub(super) fn newly_apart(was: Option<&Side>, after: &Side) -> bool {
-    let apart = |s: &Side| s.more.help.as_ref().is_some_and(|h| h.apart);
-    apart(after) && !was.is_some_and(apart)
+    let apart = |s: &Side| s.more.help.as_ref().and_then(|h| h.apart);
+    apart(after).is_some() && was.and_then(apart) != apart(after)
 }
 
 /// Whether that was all of the change: it cannot be taken back here, since the reminder itself stands.
@@ -400,7 +399,7 @@ impl Desk<'_> {
         h.remind = h.remind.filter(|_| named);
         // Its words go with a reminder that this takes the place of.
         h.says = h.says.filter(|_| named);
-        (h.apart, h.by) = (true, HelpBy::Owner);
+        (h.apart, h.by) = (comes, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
@@ -547,12 +546,14 @@ impl Desk<'_> {
                 if let Some(r) = remind {
                     self.may_remind(id, r)?;
                 }
+                // One that has come is no reminder any more.
+                h.apart = h.apart.filter(|ms| *ms > self.w.now_ms);
                 match how {
                     HelpHow::Keep if remind.is_some() => {
                         return no("what is only kept has no reminder: say one or the other")
                     }
                     // The reminder that a conversation set is not the task's: silence is not promised while it stands.
-                    HelpHow::Keep if h.apart && h.keeps() => {
+                    HelpHow::Keep if h.apart.is_some() && h.keeps() => {
                         return no(format!(
                             "{} says nothing itself. A reminder of it was set in a conversation: where that is still to \
                              come, cancel it where your reminders are listed",
@@ -684,7 +685,7 @@ impl Desk<'_> {
             m.help = Some(Help {
                 remind,
                 says: None,
-                apart: false,
+                apart: None,
                 look,
                 looks: u32::from(look),
                 by: HelpBy::Project,
