@@ -150,6 +150,15 @@ pub(crate) fn rig_menu() -> Rig {
     rig_with(REPORT.into(), vec![], true)
 }
 
+/// A check's answer: in a panel its form first, which fails the claim, then its report.
+fn checks(req: &ProviderRequest) -> Scripted {
+    let form = (req.tools.iter()).any(|t| t["name"] == "verdict_give");
+    match form && !answers_a_call(req) {
+        true => crate::test_support::gives("v1", "fail", &["the log leaves out the night tide"]),
+        false => Scripted::text("CHECKED: the claim holds; I counted 42 myself."),
+    }
+}
+
 fn rig_with(report: String, values: Vec<(String, String)>, menu: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("work");
@@ -160,15 +169,7 @@ fn rig_with(report: String, values: Vec<(String, String)>, menu: bool) -> Rig {
     let script = move |req: &ProviderRequest| {
         let (first, last) = (first_user(req), last_user(req));
         if first.starts_with("[Task ") && first.contains("CHECKBRIEF") {
-            let form = (req.tools.iter()).any(|t| t["name"] == "verdict_give");
-            if form && !answers_a_call(req) {
-                return crate::test_support::gives(
-                    "v1",
-                    "fail",
-                    &["the log leaves out the night tide"],
-                );
-            }
-            return Scripted::text("CHECKED: the claim holds; I counted 42 myself.");
+            return checks(req);
         }
         if first.starts_with("[Task ") && first.contains("Wait on the tide") {
             if answers_a_call(req) {
