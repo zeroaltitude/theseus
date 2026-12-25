@@ -39,9 +39,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use theseus_judge::builders::{ContentInput, DataNames, PIECE_CHARS};
-use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Pack, Urgency,
-};
+use theseus_judge::{Answer, Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Pack, Urgency};
 
 use super::{spend, Beside, JudgeService, ScrubWith};
 use crate::content::{self, ContentFlags, Flag, ItemKind, Label};
@@ -1361,7 +1359,7 @@ fn landings_of(
                         continue;
                     };
                     let yes = choice == "yes";
-                    let raises = yes && flag.raised_by(a.band.band) && j.mode != Mode::Measured;
+                    let raises = yes && flag.raised_by(a.band.band);
                     let row = AnswerRow {
                         question: flag.as_str(),
                         choice: choice.clone(),
