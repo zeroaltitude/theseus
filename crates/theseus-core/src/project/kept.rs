@@ -192,6 +192,7 @@ impl Side {
             &self.more,
             &now.more,
             (now.due_at_ms, now.whose() == Some(THESEUS_DOES)),
+            now.state == TaskState::Suspended,
         ));
         let others: Vec<&str> = [
             ("what it is for", self.objective != now.objective),

@@ -268,10 +268,12 @@ pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> 
 }
 
 /// What became of what is done about a task, in the words of its own line (`“A” is …`); none where nobody said a thing.
+/// `held`: he has paused the task, and no reminder of it is promised.
 pub(in crate::project) fn became(
     was: &PlanMore,
     now: &PlanMore,
     (due, theseus): (Option<u64>, bool),
+    held: bool,
 ) -> Option<String> {
     if was.help == now.help {
         return None;
@@ -287,7 +289,7 @@ pub(in crate::project) fn became(
     // A look leaves the reminder as it was, which may be paused where reminders are listed: nothing is said of it.
     let looks = h.looks > was.help.as_ref().map_or(0, |w| w.looks);
     let as_it_was = looks && help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
-    if let Some(ms) = h.reminds_at(due).filter(|_| !as_it_was) {
+    if let Some(ms) = h.reminds_at(due).filter(|_| !as_it_was && !held) {
         let beside = h.apart.as_ref().map_or(String::new(), |a| {
             format!(", beside what a conversation had set for {}", on(a.at_ms))
         });
