@@ -35,6 +35,18 @@ pub struct There {
     pub words: String,
     /// It ended, or was taken back: it is there, and is not made again.
     pub over: bool,
+    /// A reminder that the turn set, where a task may take it over: said once, at a time.
+    pub wake: Option<Wake>,
+}
+
+/// A pending reminder: whose execution's, which, and when.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wake {
+    pub execution: String,
+    pub id: String,
+    pub at_ms: u64,
+    /// What it says.
+    pub note: String,
 }
 
 /// What the call reads.
@@ -323,6 +335,7 @@ mod tests {
             task: None,
             words: words.into(),
             over,
+            wake: None,
         };
         let told = Told {
             said_at: "Mon 2026-10-12 10:00",

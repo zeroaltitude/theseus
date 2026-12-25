@@ -219,6 +219,8 @@ pub struct Written {
     pub told_before: bool,
     /// What an undo took back, that a message had told him of: the message is written over.
     pub taken_back: Option<PlanChange>,
+    /// The reminders of the turn's that are a task's own now: they go once this is written.
+    pub taken: Vec<super::heard::words::Wake>,
     /// A change whose question this answered, as it stands now: a message that asked it is written over.
     pub retold: Option<PlanChange>,
     now_ms: u64,

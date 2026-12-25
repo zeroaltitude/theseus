@@ -86,14 +86,17 @@ pub fn task_of(store: &crate::store::Store, id: &str) -> Result<Option<TaskRecor
 }
 
 /// What a task's reminder says; none where it has none: it ended, or he holds it.
-fn task_note(t: &TaskRecord) -> Option<String> {
+fn task_note(store: &crate::store::Store, t: &TaskRecord) -> Result<Option<String>> {
     let open = !t.state.is_closed() && t.state != TaskState::Suspended;
-    let text = format!("{MILESTONE_MARK} {}", t.title);
-    (open && t.kind == TaskKind::Item).then(|| {
+    let more = super::more::get(store, &t.id)?;
+    let says = more.help.and_then(|h| h.says);
+    let says = says.map_or(String::new(), |s| format!(": {}", s.trim()));
+    let text = format!("{MILESTONE_MARK} {}{says}", t.title);
+    Ok((open && t.kind == TaskKind::Item).then(|| {
         crate::scrub::safe::head(&text, MAX_NOTE_CHARS)
             .0
             .to_string()
-    })
+    }))
 }
 
 /// What a due notice says at `now`, or none when it is not so any more: a milestone's says it of a milestone and a project
@@ -114,7 +117,7 @@ pub fn says(
     if let Some(t) = tasks.iter().filter(|t| t.kind == TaskKind::Item).find(of) {
         // One whose date was moved a moment ago says nothing: the new date has a wake of its own.
         let come = reminds_at(store, t)?.is_some_and(|d| d <= now);
-        return Ok(task_note(t).filter(|_| come));
+        return Ok(task_note(store, t)?.filter(|_| come));
     }
     let Some(m) = (tasks.iter())
         .filter(|t| t.kind == TaskKind::Milestone)
@@ -216,14 +219,14 @@ pub fn sync_milestone(
 fn sync_task(
     kernel: &Kernel,
     t: &TaskRecord,
-    reminds: Option<u64>,
+    (reminds, note): (Option<u64>, Option<String>),
     (place, by): (&Place, &str),
 ) -> Result<Synced> {
     let (id, now) = (due_id(&t.id), kernel.now_ms());
     let pending = kernel.pending_wakes()?;
     let there = pending.iter().find(|(_, w)| w.id == id);
     let mut done = Synced::default();
-    match (there, reminds.zip(task_note(t))) {
+    match (there, reminds.zip(note)) {
         (Some((e, w)), Some((at, _))) if w.due_at_ms == at && e.id == place.execution_id => {}
         (Some((e, _)), Some((at, text))) => {
             kernel.cancel_wake(&e.id, &id, by)?;
@@ -279,7 +282,8 @@ pub fn sync_after(
     let fresh = |t: &TaskRecord| tasks.iter().find(|x| x.id == t.id).unwrap_or(t).clone();
     if changed.kind == TaskKind::Item {
         let t = fresh(changed);
-        return sync_task(kernel, &t, reminds_at(store, &t)?, (place, by));
+        let when = (reminds_at(store, &t)?, task_note(store, &t)?);
+        return sync_task(kernel, &t, when, (place, by));
     }
     let mut total = Synced::default();
     let mut add = |s: Synced| {
