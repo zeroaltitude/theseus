@@ -2,7 +2,7 @@
 //! two notes on one subject, the newer a correction linked `same_entity` to
 //! the older, as the memory pass writes its edges, and a science that
 //! prefers the newer. Jev's order puts the older first, yet the repack,
-//! live (`Memory::refill`) and in shadow (`Recalled.links`), reads the link
+//! live (`Memory::refill`), reads the link
 //! as the recall did and admits the newer alone.
 
 use std::sync::Arc;

@@ -354,12 +354,13 @@ impl Core {
         )?;
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
+        let written = self.review_written(&spec);
         let mut updated = None;
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
             .kernel
             .run_routine_now(&spec.execution_id, &spec.wake_id, |_, due| {
-                let (plan, next) = routine::plan(&env, &spec, due)?;
+                let (plan, next) = planned(&env, &spec, due, written.as_deref())?;
                 updated = Some(next);
                 Ok(plan)
             })
@@ -388,12 +389,16 @@ impl Core {
         )?;
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
+        let written = self.review_written(&spec);
         let mut updated = None;
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
             .kernel
             .run_routine_now(&spec.execution_id, &spec.wake_id, |_, due| {
-                let (plan, next) = routine::plan_trial(&env, &spec, due)?;
+                let (plan, next) = match &written {
+                    Some(text) => routine::plan_written(&env, &spec, due, text)?,
+                    None => routine::plan_trial(&env, &spec, due)?,
+                };
                 updated = Some(next);
                 Ok(plan)
             })
@@ -635,6 +640,24 @@ impl Core {
         n
     }
 
+    /// The week of the project whose weekly review `spec` is, as it is posted; none for any other routine. It is read before the
+    /// plan's lock is taken, and a project that is closed by then has none (`project::review::over`).
+    fn review_written(&self, spec: &RoutineSpec) -> Option<String> {
+        let id = crate::project::review::project_of(&self.store, &spec.session_id);
+        let id = id.ok().flatten()?;
+        let week = self.project_week(&theseus_protocol::next::WeekParams { id, days: None });
+        Some(match week {
+            Ok(w) => w.text,
+            Err(e) => {
+                tracing::warn!(error = %e.message, "a weekly review could not be written");
+                format!(
+                    "{}: its week could not be read ({}).",
+                    spec.title, e.message
+                )
+            }
+        })
+    }
+
     fn fire_routine_of(&self, e: &Execution) -> Result<usize> {
         let book = &self.runner.tools.routines;
         let Some(spec) = book.by_execution(&self.store, &e.id) else {
@@ -642,11 +665,12 @@ impl Core {
         };
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
+        let written = self.review_written(&spec);
         let mut updated: Vec<RoutineSpec> = Vec::new();
         // From the read of its project to the run's frame, no close comes between (`project::review::over`).
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self.kernel.fire_routines(&e.id, |_, due| {
-            let (plan, next) = routine::plan(&env, &spec, due)?;
+            let (plan, next) = planned(&env, &spec, due, written.as_deref())?;
             updated.push(next);
             Ok(plan)
         })?;
@@ -681,6 +705,19 @@ impl Core {
             );
         }
         Ok(fired.len())
+    }
+}
+
+/// A due routine's fire: a review's is its text.
+fn planned(
+    env: &routine::Env<'_>,
+    spec: &RoutineSpec,
+    due: &theseus_kernel::RoutineDue,
+    written: Option<&str>,
+) -> Result<(theseus_kernel::RoutinePlan, RoutineSpec)> {
+    match written {
+        Some(text) => routine::plan_written(env, spec, due, text),
+        None => routine::plan(env, spec, due),
     }
 }
 

@@ -94,6 +94,7 @@ impl Model {
             },
             acting: true,
             judgment: "jdg_test".into(),
+            pack: crate::judge::task_words::PACK.into(),
             answer: "restricts".into(),
             at_ms: 0,
         };

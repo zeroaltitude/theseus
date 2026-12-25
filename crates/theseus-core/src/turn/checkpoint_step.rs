@@ -440,6 +440,7 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
+                helpers: false,
                 placed: false,
                 joined: false,
                 task: a.task,

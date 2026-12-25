@@ -88,6 +88,26 @@ pub(crate) struct Patch {
     /// A task that ended is open again (issue 157).
     #[serde(default)]
     pub(crate) reopen: Option<bool>,
+    /// What it has beside its record (`project/more.rs`): `first`, `normal`, `later` or `none`; when it may begin; notes;
+    /// links.
+    #[serde(default)]
+    pub(crate) priority: Option<String>,
+    #[serde(default)]
+    pub(crate) start: Option<String>,
+    #[serde(default)]
+    pub(crate) notes: Option<String>,
+    #[serde(default)]
+    pub(crate) links: Option<Vec<theseus_protocol::plan::PlanLink>>,
+    /// What Theseus does about it, in the owner's words: `keep`, `remind`, `look`; or `pause`, `resume`. And when it reminds.
+    #[serde(default)]
+    pub(crate) help: Option<String>,
+    #[serde(default)]
+    pub(crate) remind: Option<String>,
+    /// Where it stands in the owner's order: right before or after another task.
+    #[serde(default)]
+    pub(crate) before: Option<String>,
+    #[serde(default)]
+    pub(crate) after: Option<String>,
 }
 
 impl Patch {
@@ -101,6 +121,18 @@ impl Patch {
         }
     }
 
+    /// Whether it says anything that is kept beside a planned task's record.
+    pub(crate) fn beside(&self) -> bool {
+        self.priority.is_some()
+            || self.start.is_some()
+            || self.notes.is_some()
+            || self.links.is_some()
+            || self.help.is_some()
+            || self.remind.is_some()
+            || self.before.is_some()
+            || self.after.is_some()
+    }
+
     fn is_empty(&self) -> bool {
         self.title.is_none()
             && self.deps.is_none()
@@ -110,6 +142,7 @@ impl Patch {
             && self.parent.is_none()
             && self.reopen.is_none()
             && self.needs.is_none()
+            && !self.beside()
             && self.layer1().is_none()
     }
 }
@@ -516,6 +549,14 @@ impl Tool for TaskUpdate {
                         "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`."},
                         "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},
                         "reopen": {"type": "boolean"},
+                        "priority": {"enum": ["first", "normal", "later", "none"]},
+                        "start": {"type": "string", "description": "Not before; as `due`."},
+                        "help": {"enum": ["keep", "remind", "look", "pause", "resume"], "description": "What you do about a task of theirs, when they say it: `look` finds out about it."},
+                        "remind": {"type": "string", "description": "When; as `due`."},
+                        "notes": {"type": "string"},
+                        "links": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}}, "required": ["url"]}},
+                        "before": {"type": "string", "description": "In their order, right before this task; or `after` it."},
+                        "after": {"type": "string"},
                         "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: it asks him at a card."},
                         "objective": {"type": "string", "description": "What it is for."},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
@@ -553,6 +594,13 @@ impl Tool for TaskUpdate {
             ("due", i.patch.due.is_some()),
             ("parent", i.patch.parent.is_some()),
             ("reopen", i.patch.reopen.is_some()),
+            ("priority", i.patch.priority.is_some()),
+            ("start", i.patch.start.is_some()),
+            ("help", i.patch.help.is_some()),
+            ("remind", i.patch.remind.is_some()),
+            ("notes", i.patch.notes.is_some()),
+            ("links", i.patch.links.is_some()),
+            ("order", i.patch.before.is_some() || i.patch.after.is_some()),
             ("budget_usd", i.patch.budget_usd.is_some()),
             ("objective", i.patch.objective.is_some()),
             ("acceptance", i.patch.acceptance.is_some()),
@@ -978,10 +1026,11 @@ fn narrowed<'a>(
         id: rec.id.clone(),
         patch: theseus_protocol::plan::PlanPatch {
             objective: i.patch.objective.clone(),
-            acceptance: i.patch.acceptance,
+            acceptance: i.patch.acceptance.clone(),
             ..Default::default()
         },
     };
+    let accepted = i.patch.acceptance;
     let seen = acts::Asked {
         renews: Some((tc.execution_id.into(), lease_ms)),
         narrows: Some((rec.id.clone(), i.said.clone().unwrap_or_default())),
@@ -1004,10 +1053,15 @@ fn narrowed<'a>(
         .push(super::words::words_record(&words).map_err(|e| format!("{e:#}"))?);
     done.records.extend(held.records);
     done.locks.extend(held.locks);
-    let objective = i.patch.objective.as_ref().unwrap_or(&rec.objective);
+    let line = accepted.as_ref().and_then(|a| a.last());
+    let (what, now) = match (&i.patch.objective, line) {
+        (Some(o), _) => ("objective", o),
+        (None, Some(l)) => ("acceptance, a line more,", l),
+        (None, None) => ("objective", &rec.objective),
+    };
     done.text = format!(
         "{} {}",
-        by_words_text(&rec.id, words.version, objective),
+        by_words_text((&rec.id, words.version), what, now),
         done.text
     );
     Ok(done)
@@ -1106,9 +1160,9 @@ fn patched(
 /// What the model is told of a change made in the owner's own words: what
 /// was accepted, so the reply can say it back, and the task hears it at its
 /// next step.
-fn by_words_text(id: &str, version: u64, objective: &str) -> String {
+fn by_words_text((id, version): (&str, u64), what: &str, now: &str) -> String {
     format!(
-        "Version {version} of task {id}'s objective accepted, in the operator's own words: \"{objective}\". \
+        "Version {version} of task {id}'s {what} accepted, in the operator's own words: \"{now}\". \
          Accepted, not yet heard: the task hears it at its next step."
     )
 }
@@ -1308,6 +1362,8 @@ pub struct Item<'i> {
     pub acceptance: &'i [String],
     pub parent: Option<&'i str>,
     pub deps: &'i [String],
+    /// Its priority and when it may begin (`project/more.rs`).
+    pub more: theseus_protocol::plan::MorePatch,
     pub arrangement: Option<&'i crate::arrangement::Input>,
     /// Who started it (theseus-o1h3f.1); none is the owner's.
     pub own: Option<&'i crate::task_self::Own>,

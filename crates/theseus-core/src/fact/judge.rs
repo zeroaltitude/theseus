@@ -345,7 +345,7 @@ impl Fact for JudgeCircuit<'_> {
     }
 }
 
-/// Shadow judgments shed for want of a free in-flight permit since the
+/// Judgments nobody waited for that were shed for want of a free in-flight permit since the
 /// last such row (one a minute at most).
 pub struct JudgeShed {
     pub shed: u64,

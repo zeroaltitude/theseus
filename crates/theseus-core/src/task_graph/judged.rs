@@ -45,9 +45,16 @@ pub struct Judged {
     pub change: JudgedChange,
     pub acting: bool,
     pub judgment: String,
+    /// The version that judged (none in a record from before it was kept: the pack itself).
+    #[serde(default = "own_pack")]
+    pub pack: String,
     /// The option the judge chose, before the band: `restricts`, `other`, ….
     pub answer: String,
     pub at_ms: u64,
+}
+
+fn own_pack() -> String {
+    crate::judge::task_words::PACK.into()
 }
 
 /// The one change one message authorised.
@@ -148,6 +155,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         },
         acting: true,
         judgment: j.id.clone(),
+        pack: j.pack.clone(),
         answer: answer
             .and_then(|a| a.ran())
             .unwrap_or("unanswered")
@@ -414,16 +422,16 @@ fn outside_viewed(store: &crate::store::Store, turn: &str, nodes: &[crate::node:
     })
 }
 
-/// Whether the ladder lets `task_words.v1` act for `session` NOW: its rows
+/// Whether the ladder lets `pack`, the version of `task_words` that judged,
+/// act for `session` NOW: its rows
 /// read from the store at this moment and folded, so a rollback or an `off`
 /// written since the judgment was asked takes the act back. A row that
 /// cannot be read is no permission.
-pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
+pub fn acts_now(store: &crate::store::Store, session: &str, pack: &str) -> bool {
     use crate::judge::ladder::{fold, given_of, scope};
-    use crate::judge::task_words::PACK;
     // Strictly: a rollback row that cannot be read is no permission, never
     // a row skipped.
-    let Ok(records) = store.inner().scan_scope_strict(&scope(PACK), 0, usize::MAX) else {
+    let Ok(records) = store.inner().scan_scope_strict(&scope(pack), 0, usize::MAX) else {
         return false;
     };
     let mut rows = Vec::new();
@@ -438,18 +446,18 @@ pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
         else {
             return false;
         };
-        if m.pack == PACK {
+        if m.pack == pack {
             m.position = r.position;
             m.at_unix_ms = row.at_unix_ms;
             rows.push(m);
         }
     }
     let s = fold(
-        crate::judge::wired_mode(PACK),
+        crate::judge::wired_mode(pack),
         &rows,
         theseus_protocol::now_unix_ms(),
     );
-    given_of(s.rung.acts_as(), s.share, PACK, session).on()
+    given_of(s.rung.acts_as(), s.share, pack, session).on()
 }
 
 /// Theseus's own check flagged what the session read as steering it; a

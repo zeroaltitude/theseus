@@ -169,6 +169,10 @@ impl JudgeService {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
             return Vec::new();
         };
+        // With the notices off its answer is heard in one place: the risk beside a call he is told of.
+        if !call.notified && !self.cfg.notices_on() {
+            return Vec::new();
+        }
         // The version standing in the root's place (25f); the judgment's id
         // stays the root's, so a press finds it.
         let placed = self.placed(SECURITY_PACK, &call.session_id);
@@ -383,7 +387,8 @@ async fn judge_gate(
         let spent = j.cost_micros.unwrap_or(if unknown { reserved } else { 0 });
         svc.budget.settle(&today, reserved, spent, called, failed);
     }
-    if let Some(n) = super::notice::flagged(&call, &judgments) {
+    let flagged = super::notice::flagged(&call, &judgments);
+    if let Some(n) = flagged.filter(|_| svc.cfg.notices_on()) {
         // Its frame and post are the blocking half; the call ran already.
         let (s, c, k) = (svc.clone(), call.clone(), sink.clone());
         let _ = tokio::task::spawn_blocking(move || s.post_notice(&c, &n, k.as_ref())).await;

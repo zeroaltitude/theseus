@@ -14,10 +14,6 @@ export type ProjectCreateParams = { title: string, objective?: string, acceptanc
 due?: string, 
 /**
  * A weekly review's schedule, in a routine's words (`mon 08:00`). Absent or `none`: no review, which is the
- * default (issue 157), since each run costs.
+ * default (issue 157). It is written from the records and costs nothing.
  */
-review?: string, 
-/**
- * A review's run budget, dollars.
- */
-review_usd?: number, author?: string, discord?: DiscordOrigin, };
+review?: string, author?: string, discord?: DiscordOrigin, };

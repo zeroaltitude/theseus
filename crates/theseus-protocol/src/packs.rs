@@ -69,6 +69,9 @@ pub struct PackInfo {
     /// root no learned version displaces).
     #[serde(default)]
     pub standing: bool,
+    /// The learning loop writes new versions of it.
+    #[serde(default)]
+    pub learns: bool,
     /// The pack file's text, for the diff between versions.
     #[serde(default)]
     pub text: String,

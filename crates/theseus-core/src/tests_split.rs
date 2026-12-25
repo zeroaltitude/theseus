@@ -139,6 +139,26 @@ async fn a_corrected_turn_waits_for_its_split_and_the_split_decides() {
     assert_eq!(cue.data["split"], "splits_by_area");
 }
 
+/// Where no helper can be started (a place others read is not offered the tool), the split is not asked: a yes would
+/// have no use.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_place_that_cannot_start_helpers_is_not_asked_its_split() {
+    let jev = FakeJev::start().unwrap();
+    crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
+    say(&jev, "splits_by_area", 0.95);
+    let o = crate::tests_route_open::open(&jev, 1, |_| {});
+    let c = &o.r.core;
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    c.store.put_session(&rec.session_id, &rec).unwrap();
+    c.outbox
+        .bind_place("channel:555000111", &rec.session_id)
+        .unwrap();
+    turn(c, Some(&rec.session_id), OPEN, None).await;
+    let asked = |q: &str| (jev.seen().iter()).any(|s| s.body["questions"].get(q).is_some());
+    assert!(asked("route.v24/model") && !asked("split.v1/split"));
+    assert!(kinds(&c.store, "fan_out.cue").is_empty());
+}
+
 /// A slash command is no ask to divide: it is not judged, so nothing is asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slash_command_is_not_asked_whether_it_splits() {

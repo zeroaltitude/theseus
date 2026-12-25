@@ -801,7 +801,7 @@ impl TurnRunner {
         // does not wait for one (theseus-otny).
         let unreachable = self.judge.jev_unreachable();
         // A steered turn runs where the owner said: its wait, if any, is for the split alone.
-        let steering = t.route.steer.take().filter(|_| live);
+        let steering = t.route.steer.take();
         let routes = live && steering.is_none();
         t.route.defer_persist = true;
         let max_wait = Duration::from_millis(self.cfg.routing.max_wait_ms);
@@ -856,7 +856,8 @@ impl TurnRunner {
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
         // Jev's tool picks (issue 137), where the route's wait ends (`picks_after_route`).
-        self.picks_after_route(t, wait).await;
+        // A turn that asked no route waits for them itself.
+        self.picks_after_route(t, wait && routes).await;
         let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
         t.route.detour = detour;
@@ -888,13 +889,16 @@ impl TurnRunner {
         // Who answers, the coding hint and the fan-out cue, now decided, in the harness's block beside the
         // message: a block that changed is laid again, and the first compile is not the call's.
         let relaid = self.now_relaid(t, spec)?;
-        if live {
+        if routes {
             // A routed turn: the owner's pin of another profile within 10
             // minutes after it counts on route.v1's ladder (26a).
             let ran = decision
                 .as_ref()
                 .map_or(base.as_str(), |d| d.profile.as_str());
             self.judge.set_routed(t.tc.session_id, ran);
+        } else if live {
+            // His correction answered the routed turn before it.
+            self.judge.held(t.tc.session_id);
         }
         let again = (force, strip, overflow);
         let Some(d) = decision else {

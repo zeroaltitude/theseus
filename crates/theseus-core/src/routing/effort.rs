@@ -18,7 +18,7 @@
 //!   long conversation the request keeps the previous request's level unless
 //!   Jev's differs from it by two steps or more. The decision keeps both: `ran`
 //!   is the level Jev's answer came to, `sent` the one the request carries.
-//! - **The rest are recorded only**: a pinned turn, and a
+//! - **The rest is recorded only**: a
 //!   late verdict (one asked for the session's last message, which carries its
 //!   model, never its effort): the profile's own effort stands.
 

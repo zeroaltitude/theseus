@@ -5,7 +5,11 @@
  */
 export type Takes = { 
 /**
- * For every task it takes, together, since he said so.
+ * Which budget it is: each one he gives has its own account.
+ */
+id: string, 
+/**
+ * For every task it takes, together.
  */
 budget_micros: number, at_once: number, 
 /**

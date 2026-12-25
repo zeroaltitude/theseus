@@ -8,10 +8,9 @@
 
 use serde_json::{json, Value};
 use theseus_protocol::help::{HabitsResult, HelpHow, PlanAsk, Slot};
-use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::plan::{
-    ends_lines, tasks_of, ChangesResult, OpenGoes, PlanAct, PlanActParams, PlanActResult,
-    PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
+    ends_lines, tasks_of, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
+    PlanActResult, PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{TaskStage, HIS, THESEUS};
@@ -38,28 +37,33 @@ use crate::render::clip;
 use crate::rpc_client::CallError;
 
 /// Every custom id here: `plan:<what>:<…>`.
-const PREFIX: &str = "plan:";
+pub(super) const PREFIX: &str = "plan:";
 const ONLY_HERE: &str =
     "What you plan is shown and changed in your direct messages with me, and nowhere else.";
 /// The most a menu holds, and the most lines the Inbox shows.
 const MENU: usize = 25;
-const SHOWN: usize = 20;
+pub(super) const SHOWN: usize = 20;
 /// The components of a form, as Discord numbers them.
 const TEXT_INPUT: u64 = 4;
 const LABEL: u64 = 18;
 const TEXT_SHOWN: u64 = 10;
 
-/// `/project inbox`, `new`, `edit`, `close` and the group `task`.
+pub(super) const PROJECT: &str = "The project: pick one, or its id or title";
+pub(super) const TASK: &str = "The task: pick one, or its id";
+const DATE: &str = "When: 2026-11-03, fri, in 3d";
+
+/// An option that is picked as he types, and has to be there.
+pub(super) fn pick(name: &str, what: &str) -> StringBuilder {
+    text(name, what).required(true).autocomplete(true)
+}
+
+pub(super) fn text(name: &str, what: &str) -> StringBuilder {
+    StringBuilder::new(name, what)
+}
+
+/// `/project inbox`, `new`, `edit`, `close`, the group `task`, and what `plan_next.rs` has.
 pub(super) fn options() -> Vec<CommandOption> {
-    let pick = |name: &str, what: &str| {
-        StringBuilder::new(name, what)
-            .required(true)
-            .autocomplete(true)
-    };
-    let text = |name: &str, what: &str| StringBuilder::new(name, what);
-    let project = || pick("project", "The project: pick one, or its id or title");
-    let task = || pick("task", "The task: pick one, or its id");
-    let date = || text("date", "When: 2026-11-03, fri, in 3d");
+    let (project, date) = (|| pick("project", PROJECT), || text("date", DATE));
     vec![
         SubCommandBuilder::new(
             "inbox",
@@ -90,13 +94,27 @@ pub(super) fn options() -> Vec<CommandOption> {
                 (HelpHow::Look.act(), "look"),
             ]),
         )
-        .option(text("time", "For a reminder: which time").choices(Slot::ALL.map(|s| (s.said(), s.word()))))
-        .build(),
-        SubCommandGroupBuilder::new(
-            "task",
-            "Your tasks: add, do, mine, keep, remind, look, done, pause, resume, reopen, edit, move",
+        .option(
+            text("time", "For a reminder: which time")
+                .choices(Slot::ALL.map(|s| (s.said(), s.word()))),
         )
-        .subcommands([
+        .build(),
+        task_commands(),
+    ]
+    .into_iter()
+    .chain(super::plan_next::options())
+    .collect()
+}
+
+/// `/project task …`.
+fn task_commands() -> CommandOption {
+    let (task, date) = (|| pick("task", TASK), || text("date", DATE));
+    SubCommandGroupBuilder::new(
+        "task",
+        "Your tasks: add, do, mine, done, pause, resume, reopen, edit, set, order, move, links",
+    )
+    .subcommands(
+        super::plan_next::task_options().into_iter().chain([
             SubCommandBuilder::new(
                 "add",
                 "Write a task down, in the Inbox unless you say where",
@@ -114,15 +132,24 @@ pub(super) fn options() -> Vec<CommandOption> {
             .option(
                 text("whose", "Whose it is to do; left out, you are asked")
                     .choices([("mine", HIS), ("Theseus's", THESEUS)]),
-            ),
+            )
+            .option(text("priority", "How soon").choices([
+                ("first", "first"),
+                ("normal", "normal"),
+                ("later", "later"),
+            ])),
             SubCommandBuilder::new("do", "Have Theseus do a task; it shows the budget first")
                 .option(task())
                 .option(text("budget", "Its budget in dollars, for all its tries")),
             SubCommandBuilder::new("mine", "You do a task yourself").option(task()),
-            SubCommandBuilder::new("keep", "Just keep a task: nothing is said of it").option(task()),
+            SubCommandBuilder::new("keep", "Just keep a task: nothing is said of it")
+                .option(task()),
             SubCommandBuilder::new("remind", "Be reminded of a task")
                 .option(task())
-                .option(text("when", "When: sat 9:00, tomorrow 18:00, in 3h; empty: at its date")),
+                .option(text(
+                    "when",
+                    "When: sat 9:00, tomorrow 18:00, in 3h; empty: at its date",
+                )),
             SubCommandBuilder::new(
                 "look",
                 "Have Theseus look into a task: it only reads, and writes down what it found",
@@ -145,12 +172,12 @@ pub(super) fn options() -> Vec<CommandOption> {
             SubCommandBuilder::new("move", "Move a task, with what is under it")
                 .option(task())
                 .option(pick("to", "The Inbox, a project, a milestone or a task")),
-        ])
-        .build(),
-    ]
+        ]),
+    )
+    .build()
 }
 
-fn button(id: String, label: &str, style: ButtonStyle) -> Component {
+pub(super) fn button(id: String, label: &str, style: ButtonStyle) -> Component {
     Component::Button(Button {
         id: None,
         custom_id: Some(id),
@@ -163,7 +190,7 @@ fn button(id: String, label: &str, style: ButtonStyle) -> Component {
     })
 }
 
-fn row(components: Vec<Component>) -> Vec<Component> {
+pub(super) fn row(components: Vec<Component>) -> Vec<Component> {
     vec![Component::ActionRow(ActionRow {
         id: None,
         components,
@@ -185,7 +212,13 @@ const ASKED: usize = 4;
 /// What is under the message that tells him: the answers to what he is asked about the new tasks of it, and Undo. One thing
 /// has its answers as buttons beside Undo; several have a menu each. One that is answered has nothing any more.
 pub(crate) fn told_buttons(undo: &str, asks: &[PlanAsk]) -> Vec<Component> {
-    let back = || button(format!("{PREFIX}undo:{undo}"), "Undo", ButtonStyle::Secondary);
+    let back = || {
+        button(
+            format!("{PREFIX}undo:{undo}"),
+            "Undo",
+            ButtonStyle::Secondary,
+        )
+    };
     // With `:3` after it the undo names how much of the change he saw; an answer names the change.
     let change = undo.split(':').next().unwrap_or(undo);
     let open: Vec<&PlanAsk> = asks.iter().filter(|a| a.open()).take(ASKED).collect();
@@ -193,7 +226,11 @@ pub(crate) fn told_buttons(undo: &str, asks: &[PlanAsk]) -> Vec<Component> {
         let mut all: Vec<Component> = (a.choices.iter().enumerate().take(4))
             .map(|(n, c)| {
                 let id = format!("{PREFIX}answer:{n}:{}:{change}", a.task);
-                let style = if n == 0 { ButtonStyle::Primary } else { ButtonStyle::Secondary };
+                let style = if n == 0 {
+                    ButtonStyle::Primary
+                } else {
+                    ButtonStyle::Secondary
+                };
                 button(id, &clip(&c.label, 80), style)
             })
             .collect();
@@ -251,7 +288,7 @@ pub(crate) fn told(body: &Value) -> (String, String, crate::render::Buttons) {
 /// A press: the act its button stands for.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Press {
-    Act(PlanAct),
+    Act(Box<PlanAct>),
     /// "Have Theseus do it", of the task as it was shown, with the budget its button says.
     Start {
         id: String,
@@ -259,6 +296,13 @@ pub(crate) enum Press {
         cents: u32,
         /// What it goes on without, where its card asked that.
         without: Option<String>,
+    },
+    /// "Theseus takes the next one by itself", for the project as its card showed it: the mark of the tasks it named.
+    Take {
+        id: String,
+        cents: u32,
+        at_once: u32,
+        seen: String,
     },
     /// Nothing: what was asked is put away.
     Leave,
@@ -274,7 +318,7 @@ pub(crate) enum Press {
 
 pub(crate) fn parse(custom_id: &str) -> Option<Press> {
     let (what, rest) = custom_id.strip_prefix(PREFIX)?.split_once(':')?;
-    Some(Press::Act(match what {
+    Some(Press::Act(Box::new(match what {
         "undo" => PlanAct::Undo { id: rest.into() },
         "drop" => return Some(Press::Menu),
         "leave" => return Some(Press::Leave),
@@ -303,6 +347,15 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
                 without: p.next().map(Into::into),
             });
         }
+        "take" => {
+            let mut p = rest.splitn(4, ':');
+            return Some(Press::Take {
+                cents: p.next()?.parse().ok()?,
+                at_once: p.next()?.parse().ok()?,
+                seen: p.next()?.into(),
+                id: p.next()?.into(),
+            });
+        }
         "close" => {
             let mut p = rest.splitn(4, ':');
             let (how, open, seen, id) = (p.next()?, p.next()?, p.next()?, p.next()?);
@@ -322,7 +375,7 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
             }
         }
         _ => return None,
-    }))
+    })))
 }
 
 /// `/project task do`: what the run is told, what it may cost, and the button that says both.
@@ -353,6 +406,67 @@ fn start_card(
         ),
     ]);
     (text, buttons)
+}
+
+/// The act of a command that needs nothing read first.
+fn act_of(sub: &str, get: &dyn Fn(&str) -> Option<String>) -> PlanAct {
+    let ids = |k: &str| get(k).into_iter().collect::<Vec<String>>();
+    match sub {
+        "task order" => PlanAct::Order {
+            id: get("task").unwrap_or_default(),
+            before: get("before"),
+            after: get("after"),
+        },
+        "new" => PlanAct::New {
+            title: get("title").unwrap_or_default(),
+            objective: get("goal"),
+            acceptance: vec![],
+            due: get("date"),
+            milestones: vec![],
+        },
+        "task add" => PlanAct::Add {
+            to: get("to").unwrap_or_else(|| INBOX_NAME.into()),
+            title: get("title").unwrap_or_default(),
+            objective: get("why"),
+            acceptance: vec![],
+            due: get("date"),
+            milestone: false,
+            waits_for: vec![],
+            owner: get("whose"),
+            budget_usd: None,
+            more: MorePatch {
+                priority: get("priority"),
+                ..MorePatch::default()
+            },
+        },
+        "task mine" => PlanAct::Mine { ids: ids("task") },
+        "task keep" | "task remind" | "task look" => PlanAct::Edit {
+            id: get("task").unwrap_or_default(),
+            patch: PlanPatch {
+                more: MorePatch {
+                    help: Some(sub.trim_start_matches("task ").to_string()),
+                    remind: get("when"),
+                    ..MorePatch::default()
+                },
+                ..PlanPatch::default()
+            },
+        },
+        "task pause" => PlanAct::Pause { ids: ids("task") },
+        "task resume" => PlanAct::Resume { ids: ids("task") },
+        "task done" => PlanAct::Done {
+            ids: ids("task"),
+            note: None,
+        },
+        "task wont-do" => PlanAct::Drop {
+            ids: ids("task"),
+            with_parts: get("parts").is_some(),
+        },
+        "task reopen" => PlanAct::Reopen { ids: ids("ended") },
+        _ => PlanAct::Move {
+            ids: ids("task"),
+            to: get("to").unwrap_or_default(),
+        },
+    }
 }
 
 /// The buttons a close is answered with: where its open tasks go is in the button, so the list and the press are one.
@@ -413,7 +527,7 @@ fn inbox(plans: &Plans, news: &[PlanChange]) -> (String, Vec<Component>) {
         // How it stands, whole; its date where that says nothing of it.
         let stands = plans.stages.get(&t.id);
         let due = match (stands, t.due_at_ms) {
-            (Some(s), _) => format!(" · {}", clip(&s.line, 120)),
+            (Some(s), _) => format!(" · {}", clip(&s.said(), 160)),
             (None, Some(d)) => format!(" · due <t:{}:d>", d / 1000),
             (None, None) => String::new(),
         };
@@ -610,7 +724,7 @@ fn patch_of(
 }
 
 impl Shared {
-    async fn plans(&self) -> Result<Plans, CallError> {
+    pub(super) async fn plans(&self) -> Result<Plans, CallError> {
         let l: TaskListResult = (self.rpc)
             .call(method::TASK_LIST, TaskListParams::default())
             .await?;
@@ -625,6 +739,7 @@ impl Shared {
         let p = self.plans().await?;
         Ok(match name {
             "to" => p.places(),
+            "in" => p.projects(),
             "ended" => {
                 let mut over: Vec<&TaskRecord> = (tasks_of(&p.records, &p.apart).into_iter())
                     .filter(|t| t.state.is_closed())
@@ -660,13 +775,11 @@ impl Shared {
             }
             (
                 CommandOptionValue::SubCommand(_),
-                "inbox" | "new" | "edit" | "close" | "assumes",
-            ) => {
-                match super::project_trust::parsed(options) {
-                    Some((sub, args)) => (sub.to_string(), args),
-                    None => return false,
-                }
-            }
+                "inbox" | "new" | "edit" | "close" | "next" | "week" | "take" | "assumes",
+            ) => match super::project_trust::parsed(options) {
+                Some((sub, args)) => (sub.to_string(), args),
+                None => return false,
+            },
             _ => return false,
         };
         if !self.in_his_dm(discord.as_ref()) {
@@ -678,7 +791,6 @@ impl Shared {
                 .map(|(_, v)| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         };
-        let ids = |k: &str| get(k).into_iter().collect::<Vec<String>>();
         let act = match sub.as_str() {
             "inbox" => {
                 let read = async {
@@ -704,46 +816,24 @@ impl Shared {
                     .await;
                 return true;
             }
-            "new" => PlanAct::New {
-                title: get("title").unwrap_or_default(),
-                objective: get("goal"),
-                acceptance: vec![],
-                due: get("date"),
-                milestones: vec![],
-            },
-            "task add" => PlanAct::Add {
-                to: get("to").unwrap_or_else(|| INBOX_NAME.into()),
-                title: get("title").unwrap_or_default(),
-                objective: get("why"),
-                acceptance: vec![],
-                due: get("date"),
-                milestone: false,
-                waits_for: vec![],
-                owner: get("whose"),
-                budget_usd: None,
-                more: MorePatch::default(),
+            "next" | "week" | "take" | "task links" => {
+                let read = self.plan_read(&sub, &get).await;
+                let (text, buttons) = read.unwrap_or_else(|e| (refused(&e), vec![]));
+                self.plan_say(i, text, buttons, false).await;
+                return true;
+            }
+            "task set" => match self.plan_set(&get).await {
+                Ok(a) => a,
+                Err(e) => {
+                    self.plan_say(i, refused(&e), vec![], false).await;
+                    return true;
+                }
             },
             "task do" => {
                 let task = get("task").unwrap_or_default();
                 let (text, buttons) = self.plan_start_asked(&task, get("budget")).await;
                 self.plan_say(i, text, buttons, false).await;
                 return true;
-            }
-            "task mine" => PlanAct::Mine { ids: ids("task") },
-            "task keep" | "task remind" | "task look" => {
-                let how = sub.trim_start_matches("task ").to_string();
-                let more = MorePatch {
-                    help: Some(how),
-                    remind: get("when"),
-                    ..MorePatch::default()
-                };
-                PlanAct::Edit {
-                    id: get("task").unwrap_or_default(),
-                    patch: PlanPatch {
-                        more,
-                        ..PlanPatch::default()
-                    },
-                }
             }
             "assumes" => match get("kind") {
                 Some(kind) => PlanAct::Habit {
@@ -752,7 +842,9 @@ impl Shared {
                     slot: get("time"),
                 },
                 None => {
-                    let read = self.rpc.call::<_, HabitsResult>(method::PROJECT_HABITS, json!({}));
+                    let read = self
+                        .rpc
+                        .call::<_, HabitsResult>(method::PROJECT_HABITS, json!({}));
                     let text = match read.await {
                         Ok(r) => assumes(&r),
                         Err(e) => refused(&e),
@@ -761,21 +853,7 @@ impl Shared {
                     return true;
                 }
             },
-            "task pause" => PlanAct::Pause { ids: ids("task") },
-            "task resume" => PlanAct::Resume { ids: ids("task") },
-            "task done" => PlanAct::Done {
-                ids: ids("task"),
-                note: None,
-            },
-            "task wont-do" => PlanAct::Drop {
-                ids: ids("task"),
-                with_parts: get("parts").is_some(),
-            },
-            "task reopen" => PlanAct::Reopen { ids: ids("ended") },
-            _ => PlanAct::Move {
-                ids: ids("task"),
-                to: get("to").unwrap_or_default(),
-            },
+            other => act_of(other, &get),
         };
         let (text, undo) = self.plan_do(PlanActParams::of(act), who, discord).await;
         self.plan_say(i, text, undo, false).await;
@@ -852,7 +930,7 @@ impl Shared {
             return self.plan_say(i, ONLY_HERE.into(), vec![], false).await;
         }
         let p = match (press, &i.data) {
-            (Press::Act(a), _) => PlanActParams::of(a),
+            (Press::Act(a), _) => PlanActParams::of(*a),
             (Press::Leave, _) => {
                 return self
                     .plan_say(i, "Left as it is.".into(), vec![], true)
@@ -876,6 +954,18 @@ impl Shared {
                 p.versions = [(id, version)].into();
                 p
             }
+            (
+                Press::Take {
+                    id,
+                    cents,
+                    at_once,
+                    seen,
+                },
+                _,
+            ) => match self.plan_take(id, (cents, at_once), &seen).await {
+                Ok(act) => PlanActParams::of(act),
+                Err(text) => return self.plan_say(i, text, vec![], false).await,
+            },
             (Press::Menu, Some(InteractionData::MessageComponent(c))) => dropped(&c.values),
             (
                 Press::Answer {
@@ -923,7 +1013,10 @@ impl Shared {
                 };
                 self.plan_say(i, text, buttons, true).await;
             }
-            Ok(r) => self.plan_say(i, format!("✅ {}", r.said), vec![], false).await,
+            Ok(r) => {
+                self.plan_say(i, format!("✅ {}", r.said), vec![], false)
+                    .await
+            }
             Err(e) => self.plan_say(i, refused(&e), vec![], false).await,
         }
     }

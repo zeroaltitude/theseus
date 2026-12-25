@@ -43,6 +43,13 @@ impl From<No> for RpcFailure {
 #[error("{0}")]
 struct Refused(String);
 
+/// A task a project gives Theseus, as it is once that is written, and the frame's part that says so.
+pub(crate) struct TakenFrame {
+    pub task: TaskRecord,
+    pub records: Vec<theseus_store::NewRecord>,
+    pub changes: Vec<(&'static str, crate::fact::task_graph::Change)>,
+}
+
 /// An act's frame, about to be written: the locks it is written under, and what it says.
 pub(super) struct Ready<'a> {
     pub out: Written,
@@ -133,6 +140,13 @@ impl Core {
             let said = json!({"by": who.who(), "via": who.via()});
             let (mut records, changes) = out.frame(&rec, &home, &said)?;
             let mut post = None;
+            // The message that asked says what he answered, wherever he answered it.
+            if let Some(c) = out.retold.as_ref().filter(|c| c.post.is_some()) {
+                let body = crate::project::asked::undo_body(c);
+                let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
+                records.extend(more);
+                post = Some(a);
+            }
             if let Some(c) = &out.taken_back {
                 let body = crate::project::asked::told_body(c, &out.said);
                 let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
@@ -160,6 +174,17 @@ impl Core {
         his: bool,
         f: impl FnOnce(&World<'_>) -> R,
     ) -> R {
+        self.with_world_of(home, key, his, f)
+    }
+
+    /// The same for a task whose words came from the conversation `from`.
+    pub(crate) fn with_world_of<R>(
+        &self,
+        from: &str,
+        key: String,
+        his: bool,
+        f: impl FnOnce(&World<'_>) -> R,
+    ) -> R {
         let kc = &self.kernel;
         let when = |s: &str| crate::project::create::due_of(kc, s, "its date");
         let alive = |e: &str| {
@@ -178,11 +203,13 @@ impl Core {
             when: &when,
             alive: &alive,
             budget_micros: crate::project::drive::budget(kc),
+            look_micros: crate::project::look::budget(kc),
+            auto: self.cfg.tasks.auto(),
             max_milestones: self.runner.tools.projects.max_milestones,
             apart: crate::rsi::backlog::container(&self.store),
             key,
             origin: TaskOrigin {
-                session: home.to_string(),
+                session: from.to_string(),
                 principal: "operator".into(),
                 by_model: !his,
                 ..Default::default()
@@ -201,6 +228,19 @@ impl Core {
             rec.ok().flatten().and_then(|r| r.title).unwrap_or_default()
         };
         let doing = |task: &str| doing::get(&self.store, task).ok().flatten();
+        let start = |task: &str| crate::project::more::start_of(&self.store, task);
+        // Asked of the same project for each of its tasks: read once.
+        let pots =
+            std::cell::RefCell::new(std::collections::HashMap::<String, Option<bool>>::new());
+        let pot = |project: &str| {
+            *(pots.borrow_mut().entry(project.to_string()))
+                .or_insert_with(|| crate::project::takes::pot(&self.store, project))
+        };
+        let has_yes = |t: &TaskRecord, place: &str| {
+            crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
+        };
+        let looks = crate::project::look::all(&self.store).unwrap_or_default();
+        let help = |task: &str| crate::project::look::helping(&self.store, &looks, task);
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),
@@ -208,6 +248,10 @@ impl Core {
             held: &held,
             name: &name,
             doing: &doing,
+            start: &start,
+            pot: &pot,
+            has_yes: &has_yes,
+            help: &help,
         })
     }
 
@@ -246,6 +290,39 @@ impl Core {
         Ok(())
     }
 
+    /// What a look into `task` came to, put on it. The caller holds the plan's lock.
+    pub(crate) fn plan_looked(
+        &self,
+        task: &str,
+        how: &crate::project::look::Ended,
+    ) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        let tasks = graph::all(&self.store)?;
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::help::looked(w, tasks, (task, how), &hand)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let (records, changes) =
+            out.frame(&self.session_rec(&home), &home, &json!({"by": "Theseus"}))?;
+        self.store.append(&records)?;
+        self.engine_wrote(&home, &changes);
+        Ok(())
+    }
+
+    /// `project.habits`: what is assumed, and what he answered for each kind of thing, the latest first.
+    pub fn project_habits(&self) -> Result<theseus_protocol::help::HabitsResult, RpcFailure> {
+        let mut habits = crate::project::habits::all(&self.store)?;
+        habits.sort_by_key(|h| (h.assumed.is_none(), std::cmp::Reverse(h.at_ms)));
+        Ok(theseus_protocol::help::HabitsResult { habits })
+    }
+
     /// Why `task`'s run was not opened, for him. The caller holds the plan's lock.
     pub(crate) fn plan_not_opened(&self, task: &str, why: &str) -> anyhow::Result<()> {
         let home = self.home()?.session_id;
@@ -253,6 +330,80 @@ impl Core {
         let changes = self.engine_writes(&home, theseus_kernel::new_id("act"), (task, &how, 0))?;
         self.engine_wrote(&home, &changes);
         Ok(())
+    }
+
+    /// `task` taken for its project, whose next one it is, with this budget out of the project's: the frame's records, to be
+    /// written with its run's, and what to announce then. The caller holds the plan's lock.
+    pub(crate) fn plan_taken(
+        &self,
+        task: &str,
+        (of, budget_micros): (&crate::project::doing::Taken, u64),
+    ) -> anyhow::Result<TakenFrame> {
+        let home = self.home()?.session_id;
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        let tasks = graph::all(&self.store)?;
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::take_next(w, tasks, (task, of, budget_micros), &hand)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let by = json!({"by": "Theseus"});
+        let (records, changes) = out.frame(&self.session_rec(&home), &home, &by)?;
+        let task = (out.changed.into_iter().next())
+            .map(|(_, t, _)| t)
+            .ok_or_else(|| anyhow::anyhow!("nothing was taken"))?;
+        Ok(TakenFrame {
+            task,
+            records,
+            changes,
+        })
+    }
+
+    /// What a frame of the engine's changed, announced.
+    pub(crate) fn plan_announced(
+        &self,
+        changes: &[(&'static str, crate::fact::task_graph::Change)],
+    ) {
+        if let Ok(home) = self.home() {
+            self.engine_wrote(&home.session_id, changes);
+        }
+    }
+
+    /// One frame of the engine's, under the plan's lock.    /// Acts of Theseus's own hand outside a turn, one frame, and he is told in it: in his direct messages where `from` speaks
+    /// there, else in the list of what changed. The caller holds the plan's lock and the tasks'.
+    pub(crate) fn plan_told_act(
+        &self,
+        home: &str,
+        from: &str,
+        (acts, asked, hand): (&[PlanAct], &Asked, &Hand),
+        tasks: Vec<TaskRecord>,
+    ) -> anyhow::Result<()> {
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(home, key, false, |w| {
+                acts::write(w, tasks, acts, hand, asked)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let dm = self.outbox.target(from);
+        let dm = dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        let changes = self.written_and_told(home, from, out, dm)?;
+        self.engine_wrote(home, &changes);
+        Ok(())
+    }
+
+    /// An act by another hand than his, as a test has it.
+    #[cfg(test)]
+    pub(crate) fn act_by(&self, act: &PlanAct, hand: &Hand) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let _plan = self.store.lock_task(acts::LOCK);
+        let tasks = graph::all(&self.store)?;
+        let acts = std::slice::from_ref(act);
+        self.plan_told_act(&home, &home, (acts, &Asked::default(), hand), tasks)
     }
 
     /// One frame of the engine's, under the plan's lock.
@@ -274,15 +425,26 @@ impl Core {
         let from = (kept.asked_in)
             .or_else(|| from.map(|t| t.origin.session.clone()))
             .unwrap_or_default();
-        let mut out = self
+        let out = self
             .with_world(home, key, false, |w| acts::settle(w, tasks, what, &hand))
             .map_err(|n| Refused(n.words().to_string()))?;
         // Asked for in his direct messages, its end is told there, with Undo, beside the run's own report.
         let dm = self.outbox.target(&from);
         let dm = pressed || dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        self.written_and_told(home, &from, out, dm)
+    }
+
+    /// The frame of an act of Theseus's own, with the message that tells him of it where `dm` says so.
+    fn written_and_told(
+        &self,
+        home: &str,
+        from: &str,
+        mut out: Written,
+        dm: bool,
+    ) -> anyhow::Result<Vec<(&'static str, crate::fact::task_graph::Change)>> {
         let told = out.told().filter(|c| dm && !c.lines.is_empty());
         let post = match told.map(crate::project::asked::undo_body) {
-            Some(body) => Some(self.outbox.stage_to_operator(Some(&from), body)?),
+            Some(body) => Some(self.outbox.stage_to_operator(Some(from), body)?),
             None => None,
         };
         let (post, staged) = post.unzip();
@@ -299,7 +461,7 @@ impl Core {
         Ok(changes)
     }
 
-    fn engine_wrote(
+    pub(crate) fn engine_wrote(
         &self,
         home: &str,
         changes: &[(&'static str, crate::fact::task_graph::Change)],
@@ -338,7 +500,7 @@ impl Core {
     }
 
     /// The reminders of `t`, a project or a milestone, as its act left it; how many were cancelled. Then they are owed no more.
-    fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
+    pub(crate) fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
         // Most plain tasks have no date and never had one.
         let owes = |all: std::collections::BTreeMap<String, u64>| all.contains_key(&t.id);
         if t.kind.is_item() && !crate::project::kept::owed(&self.store).is_ok_and(owes) {
@@ -373,6 +535,11 @@ impl Core {
         self.tools.drive.poke();
         for (_, c) in changes {
             self.reminders_follow(&c.task, "Theseus");
+            if crate::project::is_project(&c.task) && c.task.state.is_closed() {
+                let (core, id) = (self.clone(), c.task.id.clone());
+                // Off the turn: its own conversation may be one of them, and is at work.
+                tokio::task::spawn_blocking(move || core.conversations_let_go(&id, "Theseus"));
+            }
             let Some(id) = (c.task.review.clone())
                 .filter(|_| crate::project::is_project(&c.task) && c.task.state.is_closed())
             else {
@@ -403,6 +570,9 @@ impl Core {
             self.reminders_follow(t, "Theseus");
         }
         for p in tasks.iter().filter(|t| crate::project::is_project(t)) {
+            if p.state.is_closed() {
+                self.conversations_let_go(&p.id, "Theseus");
+            }
             let review = p.review.as_deref().filter(|_| p.state.is_closed());
             let Some(Ok(spec)) = review.map(|id| self.runner.tools.routines.find(&self.store, id))
             else {
@@ -484,6 +654,14 @@ impl Core {
             if !t.state.is_closed() {
                 continue;
             }
+            match self.conversations_let_go(&t.id, &who.label) {
+                0 => {}
+                1 => said
+                    .push_str(" One conversation filed its work there, and is in no project now."),
+                n => said.push_str(&format!(
+                    " {n} conversations filed their work there, and are in no project now."
+                )),
+            }
             // The act is written: what follows it can fail, and he still has the act and its Undo.
             match self.review_stopped(t, &who).await {
                 Ok(Some(_)) => said.push_str(" Its weekly review has stopped."),
@@ -502,6 +680,7 @@ impl Core {
                 .collect(),
             undo: out.undo,
             ends: out.ends,
+            told: out.retold,
             brief: None,
         })
     }
@@ -542,7 +721,12 @@ impl Core {
         let mut d = doing::get(&self.store, &t.id)?.unwrap_or_default();
         d.say = say.map(str::to_string).filter(|s| !s.trim().is_empty());
         Ok(PlanActResult {
-            brief: Some(crate::project::drive::brief(t, &d, self.kernel.now_ms())),
+            brief: Some(crate::project::drive::brief(
+                t,
+                &crate::project::more::get(&self.store, &t.id)?,
+                &d,
+                self.kernel.now_ms(),
+            )),
             changed: named,
             ..Default::default()
         })

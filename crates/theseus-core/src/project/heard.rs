@@ -231,7 +231,9 @@ impl Core {
             match left {
                 true => all.retain(|x| x.node != h.node || x.turn != h.turn),
                 false => {
-                    let mine = all.iter_mut().find(|x| x.node == h.node && x.turn == h.turn);
+                    let mine = all
+                        .iter_mut()
+                        .find(|x| x.node == h.node && x.turn == h.turn);
                     if let Some(x) = mine {
                         x.tries += 1;
                         x.next_ms = self.kernel.now_ms() + AGAIN_MS;
@@ -423,11 +425,7 @@ impl Core {
             Ok(r) => (
                 r.model.clone(),
                 Some(r.usage.clone()),
-                words::parse(
-                    &r.content,
-                    &read.message,
-                    (read.did.len(), read.open.len()),
-                ),
+                words::parse(&r.content, &read.message, (read.did.len(), read.open.len())),
             ),
             Err(_) => (target.model.clone(), None, None),
         };
@@ -456,9 +454,8 @@ impl Core {
             let c = self.kernel.day_ceiling();
             c.day_of(c.now())
         };
-        let rows = theseus_store::blocking(|| {
-            self.synthesis_rows(LedgerKind::TodoNoted, Some(since))
-        })?;
+        let rows =
+            theseus_store::blocking(|| self.synthesis_rows(LedgerKind::TodoNoted, Some(since)))?;
         Ok(rows
             .iter()
             .filter_map(|r| r.data["cost_usd"].as_f64())
@@ -477,9 +474,9 @@ impl Core {
         };
         let mut out: Vec<Item> = Vec::new();
         for t in things {
-            let there = t.there.and_then(|n| {
-                (read.did.iter().chain(&read.open)).nth(n)
-            });
+            let there = t
+                .there
+                .and_then(|n| (read.did.iter().chain(&read.open)).nth(n));
             let made = there
                 .and_then(|x| x.task.as_ref())
                 .is_some_and(|id| read.made.iter().any(|m| m.id == *id));
@@ -545,7 +542,11 @@ impl Core {
             .and_then(|n| kinds.get(n).cloned());
         let kind = known_kind.or_else(|| Some(i.kind.clone()).filter(|k| !k.is_empty()));
         // A run may begin out of his words, or of what is assumed, only where nothing of others stands between.
-        let may_look = super::look::Looking::may_begin(false, !read.outside && !read.shared, self.cfg.tasks.auto());
+        let may_look = super::look::Looking::may_begin(
+            false,
+            !read.outside && !read.shared,
+            self.cfg.tasks.auto(),
+        );
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
             remind,
             look,
@@ -579,9 +580,7 @@ impl Core {
                 Some(a) if a.how == HelpHow::Remind => {
                     let slot = a.slot.unwrap_or(Slot::Then);
                     match offer::time_of(slot, now, due, &kc.zone) {
-                        Some(ms) => {
-                            (help(Some(RemindAt::At(ms)), false, HelpBy::Assumed), vec![])
-                        }
+                        Some(ms) => (help(Some(RemindAt::At(ms)), false, HelpBy::Assumed), vec![]),
                         // That time has passed today, or it has no date of its own.
                         None => (kept(), asks(Some(HelpHow::Remind))),
                     }
@@ -624,7 +623,10 @@ impl Core {
             outside: read.outside,
             ..Hand::default()
         };
-        let key = format!("act_{}", h.node.split_once('_').map_or(h.node.as_str(), |(_, t)| t));
+        let key = format!(
+            "act_{}",
+            h.node.split_once('_').map_or(h.node.as_str(), |(_, t)| t)
+        );
         let mut records = vec![record(&all)?];
         let asked = noted.iter().filter(|n| !n.choices.is_empty()).count();
         records.push(self.noted_row(h, worded, noted.len(), asked, None)?);
@@ -634,7 +636,7 @@ impl Core {
         if !noted.is_empty() {
             let tasks = graph::all(&self.store)?;
             let mut out = self
-                .with_world_of(&home, key, (false, &h.session), |w| {
+                .with_world_of(&h.session, key, false, |w| {
                     super::acts::help::noted(w, tasks, noted, &hand)
                 })
                 .map_err(|n| anyhow::anyhow!("{}", n.words()))
@@ -670,6 +672,8 @@ impl Core {
             self.reminders_follow(t, "Theseus");
         }
         self.tools.drive.poke();
+        // What was written down now is asked about for a project as what the turn itself wrote is.
+        self.tools.filing.push(&h.session);
         Ok(())
     }
 

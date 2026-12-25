@@ -2,6 +2,7 @@
 // world and see what they do. The real one is `theseus_core::project::acts`, and is tested there.
 import type { PlanAct, PlanActParams, PlanActResult, Stage, StageOffer, TaskInfo, TaskRecord, TaskStage } from '../../src/protocol.gen/index.ts'
 import type { Made } from './data.ts'
+import { refuse } from './server.ts'
 import { changeSaid, DROP, placeOf } from '../../src/lib/plans.ts'
 
 const ENDED = new Set(['done', 'failed', 'abandoned'])
@@ -31,10 +32,10 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
       : live ? live.state === 'waiting' ? say('blocked', 'Blocked: it asks you something', ['pause'], { asks: true, run: live.task_id }) : say('in_progress', 'In progress', ['pause'], { run: live.task_id })
       : dep ? dep.state === 'abandoned' ? say('blocked', `Blocked: “${dep.title}” ${DROP.past}. Go on without it?`, rest, { asks: true, without: dep.id }) : say('blocked', `Blocked by “${dep.title}”`, rest)
       : r.owner === 'theseus' ? say('ready', 'Ready, it starts as soon as a place is free', ['pause'])
-      : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `Yours since ${day(r.due_at_ms!)}` : 'Yours', ['done', 'start', 'pause', 'drop'])
+      : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `Yours since ${day(r.due_at_ms!)}` : 'Yours', ['done', 'start', 'look', 'remind', 'pause', 'drop'])
       : when && r.due_at_ms! > now ? say('scheduled', when, rest)
       : left && now - r.updated_at_ms < 86_400_000 ? say('in_progress', `In progress, on the list of “${talk}”`, rest)
-      : say('blocked', 'Yours to do, or Theseus\'s?', rest, { asks: true, unsaid: true })
+      : say('blocked', 'Yours to do, or Theseus\'s?', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'], { asks: true, unsaid: true })
   }
   return out
 }
@@ -48,7 +49,9 @@ It was written down ${r.origin.by_model ? 'by a conversation of yours, not by th
 
 export function planned(w: Made, now: number): (p: Record<string, unknown>) => PlanActResult {
   let n = 0
-  const undos = new Map<string, { records: TaskRecord[] }>()
+  /** What an act said is done about a task: how it stands is worked out again after each act. */
+  const helps = new Map<string, string>()
+  const undos = new Map<string, { records: TaskRecord[]; order: Record<string, string[]> }>()
   const get = (id: string): TaskRecord => { const r = w.records.find((x) => x.id === id || x.id.endsWith(id)); if (!r) throw Object.assign(new Error('none'), { words: 1 }); return r }
   const q = (l: readonly TaskRecord[]) => (l.length === 1 ? `“${l[0].title}”` : `${l.length} tasks`)
   const said = (l: readonly TaskRecord[], what: string) => changeSaid({ lines: [{ what, titles: l.map((r) => r.title), ids: l.map((r) => r.id) }] })
@@ -69,13 +72,65 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
       }
       case 'pause': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'suspended' }); return { said: said(l, 'paused'), changed: l } }
       case 'resume': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'accepted' }); return { said: said(l, 'not paused any more'), changed: l } }
+      case 'order': {
+        // Beside another, in what that one is in; what stood above them both is written down with it, as it was drawn.
+        const r = get(a.id), to = get((a.before ?? a.after)!)
+        const by = new Map(w.records.map((x) => [x.id, x]))
+        const of = (x: TaskRecord): string => { let y: TaskRecord | undefined = x; for (let i = 0; y && y.kind !== 'project' && i < 64; i++) y = y.parent ? by.get(y.parent) : undefined; return y?.id ?? 'tsk_inbox' }
+        const at = of(to)
+        const list = w.next.filter((id) => id !== r.id && of(get(id)) === at)
+        list.splice(list.indexOf(to.id) + (a.after ? 1 : 0), 0, r.id)
+        for (const l of Object.values(w.order)) if (l.includes(r.id)) l.splice(l.indexOf(r.id), 1)
+        w.order[at] = list
+        change(r, { parent: to.parent ?? 'tsk_inbox' })
+        return { said: `“${r.title}” is ${a.before ? 'before' : 'after'} “${to.title}” now.`, changed: [r] }
+      }
+      case 'take': {
+        const p = get(a.id)
+        const takes = a.budget_usd ? { budget_micros: a.budget_usd * 1e6, spent_micros: 0, held_micros: 0, at_once: a.at_once ?? 1, running: 0, line: `Theseus takes the next task by itself, ${a.at_once ?? 1} at a time: $0.00 of $${a.budget_usd.toFixed(2)} spent` } : undefined
+        w.takes[p.id] = takes
+        change(p, {})
+        return { said: takes ? `“${p.title}” is worked on by Theseus by itself now, ${a.at_once === 1 ? '1 task' : `${a.at_once} tasks`} at a time, for up to $${a.budget_usd!.toFixed(2)} in all.` : `“${p.title}” is not worked on by Theseus by itself any more.`, changed: [p] }
+      }
       case 'move': { const l = a.ids.map(get); for (const r of l) change(r, { parent: place(a.to) }); return { said: l.length === 1 ? `${q(l)} is ${words(place(a.to))} now.` : `${q(l)} are ${words(place(a.to))} now: ${l.map((r) => `“${r.title}”`).join(', ')}.`, changed: l } }
-      case 'edit': { const r = get(a.id); const was = r.title; const { due, waits_for, ...rest } = a.patch; void waits_for; change(r, { ...rest, ...(due != null ? { due_at_ms: due === 'none' ? undefined : dated(due) } : {}) }); return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] } }
+      case 'edit': {
+        const r = get(a.id)
+        const was = r.title
+        const { due, waits_for, priority, start, notes, links, help, remind, ...rest } = a.patch
+        const m = { ...w.more[r.id] }
+        if (priority != null) { if (priority === 'none') delete m.priority; else m.priority = priority as 'first' }
+        if (start != null) { if (start === 'none') delete m.start_at_ms; else m.start_at_ms = dated(start) }
+        if (notes != null) { if (notes) m.notes = notes; else delete m.notes }
+        if (links != null) m.links = links
+        if (help != null) {
+          m.help = { by: 'owner', look: help === 'look', ...(help === 'remind' ? { remind: remind && remind !== 'due' ? { at: dated(remind) } : 'due' } : {}) }
+          const line = help === 'look' ? 'Theseus looks into it' : help === 'keep' ? 'Kept: nothing is said of it' : 'Theseus reminds you'
+          w.stages[r.id] = { ...w.stages[r.id], helps: line }
+          helps.set(r.id, line)
+        }
+        w.more[r.id] = m
+        change(r, { ...rest, ...(waits_for ? { deps: waits_for } : {}), ...(due != null ? { due_at_ms: due === 'none' ? undefined : dated(due) } : {}) })
+        return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] }
+      }
       case 'add': case 'new': {
         const id = `tsk_made${++n}`
         const r: TaskRecord = { id, version: 1, title: a.title, objective: a.objective ?? a.title, acceptance: a.acceptance ?? [], state: 'accepted', deps: [], owner: (a.do === 'add' && a.owner) || 'agent', origin: { session: 'ses_talk1', principal: 'operator' }, evidence: [], created_at_ms: now, updated_at_ms: now, ...(a.do === 'new' ? { kind: 'project' as const } : { parent: place(a.to), ...(a.milestone ? { kind: 'milestone' as const } : {}) }), ...(a.due ? { due_at_ms: dated(a.due) } : {}) } as TaskRecord
         w.records.push(r)
         return { said: a.do === 'new' ? `The project “${r.title}” is made.` : `“${r.title}” is ${words(r.parent!).replace(/^in /, 'added to ')}.`, changed: [r] }
+      }
+      case 'answer': {
+        const c = w.changes.find((x) => x.id === a.id), ask = c?.asks?.find((x) => x.task === a.task)
+        if (!c || !ask || ask.answered) return refuse()
+        ask.answered = ask.choices[a.choice ?? 0].label
+        c.acts++
+        return { said: `“${ask.title}”: ${ask.answered}.`, changed: [change(get(a.task), {})], told: c }
+      }
+      case 'habit': {
+        const h = w.habits.find((x) => x.kind === a.kind)
+        if (!h) return refuse()
+        h.set = a.how !== 'ask'
+        h.assumed = a.how === 'ask' ? undefined : { how: a.how as 'keep', ...(a.slot ? { slot: a.slot as 'weekend' } : {}) }
+        return { said: a.how === 'ask' ? `You are asked again about ${h.kind}.` : `From now on, for ${h.kind}: ${a.how}.`, changed: [] }
       }
       case 'seen': { for (const c of w.changes) if (a.changes[c.id] === c.acts) c.seen = true; return { said: 'Seen.', changed: [] } }
       case 'close': {
@@ -97,17 +152,22 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
         if (!u) return { said: 'There is no such act to undo.', changed: [] }
         const back = u.records.filter((r) => JSON.stringify(r) !== JSON.stringify(w.records.find((x) => x.id === r.id)))
         w.records.splice(0, w.records.length, ...u.records)
+        for (const k of Object.keys(w.order)) delete w.order[k]
+        Object.assign(w.order, u.order)
         return { said: `Undone. As before: ${back.map((r) => `“${r.title}”`).join(', ')}.`, changed: back }
       }
     }
   }
   return (p) => {
-    const { act, look } = p as unknown as PlanActParams
-    const before = { records: structuredClone(w.records) }
+    const { act, look, versions } = p as unknown as PlanActParams
+    // One that has changed since it was looked at refuses the act, whichever of them it is.
+    if (Object.entries(versions ?? {}).some(([id, v]) => w.records.find((x) => x.id === id)?.version !== v)) refuse()
+    const before = { records: structuredClone(w.records), order: structuredClone(w.order) }
     const r = run(act, !!look)
     if (look) return r
     if (!['undo', 'seen'].includes(act.do)) { r.undo = `und_${++n}`; undos.set(r.undo, before) }
     w.again()
+    for (const [id, line] of helps) if (w.stages[id]) w.stages[id] = { ...w.stages[id], helps: line }
     return r
   }
 }

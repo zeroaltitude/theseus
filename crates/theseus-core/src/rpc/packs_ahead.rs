@@ -52,7 +52,7 @@ impl Core {
             }
             let has_row = !l.rows_of(&name).iter().all(|r| r.declined);
             let s = l.standing(&name);
-            if !is_placed(s.rung, has_row) {
+            if !is_placed(s.rung, has_row) || !j.may_stand(&name, &root) {
                 continue;
             }
             let ends = s.rung != Rung::Canary;

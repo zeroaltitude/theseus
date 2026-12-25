@@ -231,7 +231,8 @@ async fn a_capped_sweep_keeps_the_unfinished_window() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_selected_extractor_is_checked_against_the_remaining_run_cap() {
-    let r = rig(None, EVERY, people_on);
+    let jev = FakeJev::start().unwrap();
+    let r = rig(Some(&jev), EVERY, people_on);
     let target = r.core.people_extractor(0).await.unwrap();
     let result = r
         .core

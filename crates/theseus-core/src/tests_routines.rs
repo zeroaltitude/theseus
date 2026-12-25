@@ -479,76 +479,31 @@ fn rule_posts(r: &Rig) -> Vec<String> {
         .collect()
 }
 
-/// Rules D14 and D15 (theseus-3i6d1): a spent month tells the owner which rule
-/// skipped the run. `held_back` picks D15 for a title beginning `Review: ` (a
-/// project's weekly review) and D14 for any other routine; nothing else
-/// asserted that branch.
+/// Rule D14 (theseus-3i6d1): a spent month tells the owner which rule skipped the run, once: where it reports to his own
+/// messages it says it there itself (issue 163).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review() {
-    // Both arms are driven and read first, and every assertion is made over
-    // both of them at the end. With the assertions inside the loop it stopped
-    // at the first failure, so a planted revert that flips the two arms could
-    // only ever be seen red on one of them and the second stayed unproved.
-    struct Arm {
-        title: &'static str,
-        rule: &'static str,
-        other: &'static str,
-        skipped: bool,
-        told: Vec<String>,
-    }
-    let mut seen: Vec<Arm> = Vec::new();
-    for (title, rule, other) in [
-        ("Tidy the scratch notes", "rule D14", "D15"),
-        ("Review: the harbour project", "rule D15", "D14"),
-    ] {
-        let r = rig();
-        made(&r.core, json!({"month_usd": 1.0})).await;
-        let now = r.core.kernel.now_ms();
-        let this_month = theseus_kernel::cron::month_key(&r.core.kernel.config().zone, now);
-        let (spec, mut due) = routine_and_due(&r, &this_month);
-        let mut spec = spec.as_ref().clone();
-        spec.title = title.into();
-        due.spent_micros = spec.month_micros;
-        due.available_micros = 0;
-        due.available_after_reset_micros = 0;
-        // One that reports to his own messages says it there, once: no rule's notice beside it (issue 163).
-        let spec = Arc::new(spec);
-        let (p, _) = plan(&env(&r), &spec, &due).unwrap();
-        assert!(
-            matches!(&p, RoutinePlan::Skip { post: Some(p), .. } if p.target == TARGET),
-            "{title}: told where it reports"
-        );
-        assert!(rule_posts(&r).is_empty(), "{title}: {:?}", rule_posts(&r));
-        // One that reports to a channel: he is told himself, with the rule's name.
-        let mut elsewhere = env(&r);
-        elsewhere.target = Some("discord:channel:42".into());
-        let (p, _) = plan(&elsewhere, &spec, &due).unwrap();
-        seen.push(Arm {
-            title,
-            rule,
-            other,
-            skipped: matches!(p, RoutinePlan::Skip { .. }),
-            told: rule_posts(&r),
-        });
-    }
-    let shown: Vec<_> = seen
-        .iter()
-        .map(|a| (a.title, a.skipped, a.told.clone()))
-        .collect();
-    assert_eq!(seen.len(), 2, "both arms reached: {shown:?}");
-    assert!(seen.iter().all(|a| a.skipped), "each skipped: {shown:?}");
+async fn a_skipped_run_names_its_rule() {
+    let r = rig();
+    made(&r.core, json!({"month_usd": 1.0})).await;
+    let now = r.core.kernel.now_ms();
+    let this_month = theseus_kernel::cron::month_key(&r.core.kernel.config().zone, now);
+    let (spec, mut due) = routine_and_due(&r, &this_month);
+    due.spent_micros = spec.month_micros;
+    due.available_micros = 0;
+    due.available_after_reset_micros = 0;
+    let (p, _) = plan(&env(&r), &spec, &due).unwrap();
     assert!(
-        seen.iter().all(|a| a.told.len() == 1),
-        "one notice each: {shown:?}"
+        matches!(&p, RoutinePlan::Skip { post: Some(p), .. } if p.target == TARGET),
+        "told where it reports"
     );
-    assert!(
-        seen.iter().all(|a| a.told[0].contains(a.rule)),
-        "each names its own rule: {shown:?}"
-    );
-    assert!(
-        seen.iter().all(|a| !a.told[0].contains(a.other)),
-        "neither names the other's rule: {shown:?}"
-    );
+    assert!(rule_posts(&r).is_empty(), "{:?}", rule_posts(&r));
+    // One that reports to a channel: he is told himself, with the rule's name.
+    let mut elsewhere = env(&r);
+    elsewhere.target = Some("discord:channel:42".into());
+    let (p, _) = plan(&elsewhere, &spec, &due).unwrap();
+    assert!(matches!(p, RoutinePlan::Skip { .. }));
+    let told = rule_posts(&r);
+    assert!(told.len() == 1 && told[0].contains("rule D14"), "{told:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -205,6 +205,7 @@ impl Core {
                 parent: None,
                 root: None,
                 standing: j.placed_read(&j.root_of(&pack), "") == pack,
+                learns: crate::judge::lineage::REWRITTEN.contains(&pack.as_str()),
                 text: theseus_judge::pack::EMBEDDED
                     .iter()
                     .find(|(n, _)| *n == pack)
@@ -221,7 +222,7 @@ impl Core {
         // Learned versions (25f): off until a row places them.
         for v in j.lineage().all(&self.store) {
             let mut p = info(v.name(), crate::config::PackMode::Off);
-            if l.rows_of(&p.pack).iter().all(|r| r.declined) {
+            if l.rows_of(&p.pack).iter().all(|r| r.declined) || !j.may_stand(&p.pack, &v.root) {
                 p.mode = "off".into();
                 p.acts = "off".into();
                 p.why = format!("learned; not placed ({})", v.proposal);

@@ -83,10 +83,10 @@ pub fn answered(all: &mut Vec<Habit>, kind: &str, title: &str, a: HabitAnswer, n
         });
         // The one he was asked about longest ago makes room, unless he set it.
         if all.len() > KINDS {
-            let oldest = (all.iter().enumerate())
+            let others = all.len() - 1;
+            let oldest = (all.iter().enumerate().take(others))
                 .filter(|(_, h)| !h.set)
                 .min_by_key(|(_, h)| h.at_ms)
-                .filter(|(n, _)| *n + 1 < all.len())
                 .map(|(n, _)| n);
             if let Some(n) = oldest {
                 all.remove(n);

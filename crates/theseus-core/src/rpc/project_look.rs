@@ -42,6 +42,9 @@ pub struct PlannedRow {
     pub title: Hand,
     /// The project it is in at some depth; none for the Inbox.
     pub project: Option<String>,
+    /// What it has beside its record, and whether its day is over.
+    pub more: theseus_protocol::plan::PlanMore,
+    pub late: bool,
 }
 
 impl Core {
@@ -74,11 +77,19 @@ impl Core {
         let apart: Vec<String> = apart.into_iter().collect();
         let mut rows = theseus_protocol::plan::tasks_of(&records, &apart);
         rows.retain(|t| shown(t) && !(inbox && in_a_project(&records, t)));
-        rows.sort_by_key(|t| (t.state.is_closed(), std::cmp::Reverse(t.created_at_ms)));
+        let beside = project::more::Beside::read(&self.store)?;
+        let order = project::next::ordered(&records, &beside, None);
+        let at = |t: &TaskRecord| order.iter().position(|id| *id == t.id);
+        rows.sort_by_key(|t| {
+            let at = at(t).unwrap_or(usize::MAX);
+            (t.state.is_closed(), at, std::cmp::Reverse(t.created_at_ms))
+        });
         let more = rows.len().saturating_sub(limit);
         rows.truncate(limit);
         let hands = crate::task_graph::title_hands(&self.store, &rows)?;
         let rows = rows.into_iter().zip(hands).map(|(t, title)| PlannedRow {
+            late: project::next::late(t, self.kernel.now_ms()),
+            more: beside.of(&t.id).cloned().unwrap_or_default(),
             task: t.clone(),
             title,
             project: project::project_of(&records, t).map(|p| p.id.clone()),

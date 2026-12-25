@@ -16,6 +16,8 @@ struct Rig {
     alive: Vec<String>,
     reached: Vec<String>,
     n: std::cell::Cell<u64>,
+    /// `[tasks] start = "auto"`.
+    auto: std::cell::Cell<bool>,
 }
 
 fn his() -> Hand {
@@ -115,6 +117,7 @@ fn add(to: &str, title: &str) -> A {
         waits_for: vec![],
         owner: None,
         budget_usd: None,
+        more: MorePatch::default(),
     }
 }
 
@@ -168,6 +171,7 @@ fn rig() -> Rig {
         alive: vec![],
         reached: vec![],
         n: std::cell::Cell::new(0),
+        auto: std::cell::Cell::new(false),
     }
 }
 
@@ -191,6 +195,8 @@ impl Rig {
             // How a task stands is `tests_drive`'s to try, on a whole daemon.
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
+            look_micros: 500_000,
+            auto: self.auto.get(),
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
             apart: Some("tsk_self".into()),
@@ -542,6 +548,7 @@ fn an_undo_leaves_what_still_holds_something() {
         waits_for: vec![],
         owner: None,
         budget_usd: None,
+        more: MorePatch::default(),
     };
     let mine = r.act(add("Lit"), &theseus()).changed[0].1.id.clone();
     let other = r.act(add("Oil"), &theseus()).changed[0].1.id.clone();
@@ -1162,3 +1169,205 @@ fn a_dead_wait_is_his_to_let_go_and_given_again_is_told() {
     r.act(wait(&[]), &his());
     assert!(r.get("rope").deps.is_empty());
 }
+
+// ---------------------------------------------------------------- what a task has beside its record, and his order
+
+fn more(id: &str, m: MorePatch) -> A {
+    A::Edit {
+        id: format!("tsk_{id}"),
+        patch: PlanPatch {
+            more: m,
+            ..Default::default()
+        },
+    }
+}
+
+fn priority(id: &str, p: &str) -> A {
+    let priority = Some(p.to_string());
+    more(
+        id,
+        MorePatch {
+            priority,
+            ..Default::default()
+        },
+    )
+}
+
+fn before(id: &str, by: &str) -> A {
+    A::Order {
+        id: format!("tsk_{id}"),
+        before: Some(format!("tsk_{by}")),
+        after: None,
+    }
+}
+
+impl Rig {
+    /// The open tasks of the harbour as they come next.
+    fn next(&self) -> Vec<String> {
+        let beside = crate::project::more::Beside::read(&self.store).unwrap();
+        let all = next::ordered(&self.tasks, &beside, Some("tsk_harbour"));
+        all.iter()
+            .map(|id| id.trim_start_matches("tsk_").to_string())
+            .collect()
+    }
+
+    fn more(&self, id: &str) -> PlanMore {
+        crate::project::more::get(&self.store, &format!("tsk_{id}")).unwrap()
+    }
+}
+
+/// KEY: a task is put where he puts it, with what stood above it; a priority given later takes it out of his order; each is
+/// taken back whole, and an undo never goes behind what he did to the order since.
+#[test]
+fn his_order_is_kept_and_given_back() {
+    let mut r = rig();
+    assert_eq!(r.next(), ["chart", "depths", "paint"]);
+    let u = r.act(before("paint", "depths"), &his());
+    assert_eq!(
+        u.said,
+        "“paint” is in “harbour › chart” now. “paint” is right before “depths” in your order now."
+    );
+    // It went where that one is, and what stood above stays above.
+    assert_eq!(r.next(), ["chart", "paint", "depths"]);
+    let paint = |r: &Rig| {
+        let t = r.tasks.iter().find(|t| t.id == "tsk_paint").unwrap();
+        (t.parent.clone().unwrap(), t.version)
+    };
+    assert_eq!(paint(&r).0, "tsk_chart");
+    let first = r.act(priority("paint", "first"), &his());
+    assert_eq!(first.said, "“paint” is of priority “first” now.");
+    assert_eq!(
+        r.next(),
+        ["chart", "paint", "depths"],
+        "chart is in his order still"
+    );
+    r.act(undo(first.undo), &his());
+    assert_eq!(r.more("paint").priority, None);
+    r.act(undo(u.undo), &his());
+    assert_eq!(
+        (r.next(), paint(&r).0),
+        (
+            vec!["chart".into(), "depths".into(), "paint".to_string()],
+            "tsk_harbour".into()
+        )
+    );
+    // Put again, and put back by his own hand: the old undo leaves the order as he has it.
+    let again = r.act(before("depths", "chart"), &his()).undo;
+    assert!(r.no(before("paint", "paint"), &his()).contains("itself"));
+    r.act(before("paint", "depths"), &his());
+    r.act(
+        A::Order {
+            id: "tsk_paint".into(),
+            before: None,
+            after: None,
+        },
+        &his(),
+    );
+    let now = r.next();
+    r.try_(undo(again), &his()).ok();
+    assert_eq!(r.next(), now);
+}
+
+/// A move to another place leaves the order of the old one: moved back, a task goes by priority and date.
+#[test]
+fn a_task_that_moves_leaves_the_order_it_stood_in() {
+    let mut r = rig();
+    r.act(before("paint", "chart"), &his());
+    assert_eq!(r.next()[0], "paint");
+    r.act(to(&["paint"], "inbox"), &his());
+    r.act(to(&["paint"], "harbour"), &his());
+    assert_eq!(r.next(), ["chart", "depths", "paint"]);
+}
+
+/// What an edit says of what is beside the record is told, taken back and refused where it cannot be; a turn's notes keep whose
+/// they are.
+#[test]
+fn priority_start_notes_and_links_are_changed_as_a_title_is() {
+    let mut r = rig();
+    let link = wire::PlanLink {
+        url: "https://harbour.example/a".into(),
+        title: None,
+    };
+    let all = MorePatch {
+        priority: Some("later".into()),
+        start: Some("fri".into()),
+        notes: Some("Bring the rope.".into()),
+        links: Some(vec![link]),
+        ..Default::default()
+    };
+    let out = r.act(more("chart", all), &theseus());
+    assert!(
+        out.said
+            .starts_with("“chart” is of priority “later” now, not to begin before "),
+        "{}",
+        out.said
+    );
+    assert!(
+        out.said.ends_with("changed in its notes and its links."),
+        "{}",
+        out.said
+    );
+    assert!(out.told().is_some(), "he is told of what another hand did");
+    assert_eq!(marks(&r.store, "tsk_chart").unwrap().noted_by, ["ses_talk"]);
+    assert_eq!(r.more("chart").start_at_ms, Some(NOW + 5));
+    r.act(undo(out.undo), &his());
+    assert!(r.more("chart").is_empty());
+    let bad = |p: &str| r.no(priority("chart", p), &his());
+    assert!(bad("p1").contains("`first`, `normal`, `later` or `none`"));
+    assert!(r
+        .no(priority("spring", "first"), &his())
+        .contains("a milestone and a project have a date"));
+    // An edit that says nothing new is no change.
+    assert_eq!(
+        r.act(priority("chart", "none"), &his()).said,
+        "It is so already: nothing changed."
+    );
+}
+
+/// A project has Theseus take its next task by his own hand alone, and the same press twice is one budget; closed and opened
+/// again by an undo, it takes nothing by itself.
+#[test]
+fn a_projects_budget_is_his_to_give_and_does_not_come_back_by_itself() {
+    let mut r = rig();
+    let take = |usd: Option<f64>| A::Take {
+        id: "tsk_harbour".into(),
+        budget_usd: usd,
+        at_once: None,
+        tasks: Some(ids(&["chart"])),
+    };
+    assert!(r.no(take(Some(5.0)), &theseus()).contains("Only the owner"));
+    r.act(take(Some(5.0)), &his());
+    let yes = |r: &Rig, id: &str| {
+        let t = r
+            .tasks
+            .iter()
+            .find(|t| t.id == format!("tsk_{id}"))
+            .unwrap();
+        crate::project::kept::has_yes(&r.store, t, "tsk_harbour").unwrap()
+    };
+    assert_eq!(
+        (yes(&r, "chart"), yes(&r, "paint")),
+        (true, false),
+        "to those he was shown"
+    );
+    r.act(retitle("chart", "Chart it"), &theseus());
+    assert!(!yes(&r, "chart"), "another hand reworded it");
+    let mut r2 = rig();
+    r2.act(take(Some(5.0)), &his());
+    r2.act(retitle("chart", "Chart it"), &his());
+    assert!(yes(&r2, "chart"), "his own word goes with it");
+    let shut = A::Close {
+        id: "tsk_harbour".into(),
+        how: ProjectEnd::Done,
+        open: Some(OpenGoes::Drop),
+        reason: None,
+        seen: None,
+    };
+    let u = r2.act(shut, &his()).undo;
+    r2.act(undo(u), &his());
+    assert!(r2.more("harbour").takes.is_none());
+    assert!(!yes(&r2, "chart"));
+}
+
+#[path = "acts/tests_help.rs"]
+mod help;

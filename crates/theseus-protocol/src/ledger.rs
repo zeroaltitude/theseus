@@ -498,6 +498,15 @@ impl LedgerKind {
     /// Kinds renamed after rows were stored under the old name, as (now,
     /// before). A query for either name reads both.
     pub const RENAMED: &[(LedgerKind, &str)] = &[(LedgerKind::ActionDeclined, "action.denied")];
+
+    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176).
+    pub const GONE: &[&str] = &[
+        "recall.shadow",
+        "route.replay.judged",
+        "rubric.created",
+        "synthesis.scored",
+        "task.draft",
+    ];
 }
 
 impl std::fmt::Display for LedgerKind {

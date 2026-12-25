@@ -980,7 +980,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   its gate; a question holds the gate until its answer is made, and anything that asks a server outside an `Asked` must
   take it too, `Board::hold`). Never send a checkout's path to a server, nor a build script's, manifest's or proc-macro
   crate's text; put a document back with `Client::release`, never a bare close (rust-analyzer drops a closed file). The tools (`lsp/tools.rs`) are async reads
-  addressed by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
+  addressed by the symbol's name alone (`lsp/names.rs`: the checkout's text says which files hold it, their outlines which
+  define it; `workspace/symbol` only where there is no project), or by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
   `lsp.rename.plan` keeps the edit by digest, `lsp.rename` writes exactly it, its files the plan's resources). Every
   file a server names is read under the session's own rule (`lsp/readable.rs`). An edit's late errors ride on the
   session's next result, whatever its tool (`lsp/edits.rs`, `ToolRuntime::lsp_late`). A cancel or `/stop` aborts the
@@ -1603,8 +1604,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     press's frame) before its row is written. A notified call's score, v3's `risky` and the pack's mode, follows its
     notice as `judge.scored`. Tests: `tests_security.rs`.
   - **v3's live notices** (step 24's notices, theseus-0j2.13; the owner's decision of 2026-10-04): `notice.rs`.
-    The pack is on while `[judge.packs."security.v3"] notices` is (the default), and while its
-    day's brake has not fired; else a call is not asked about. When v3, live, answers `risky`
+    The pack is on until its
+    day's brake fires; with `[judge.packs."security.v3"] notices = false` it is asked only of a call the owner is told
+    of, whose risk stands beside it. When v3, live, answers `risky`
     act-true for an open call that no question made wait (`notice::flagged`), the gate's task posts once the
     judgments land, never on the call's path: one frame with the post to the owner (`Outbox::stage_to_operator`,
     kind `jev_notice`, which the Discord courier posts to the owner's DM alone) and its `tool.notified` row
@@ -2139,8 +2141,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   - **The ladder** (step 26a, `judge/ladder/`): each pack version's mode as `pack.mode` rows scoped per pack id
     (`pack:<id>`, a few rows), read once after serving (`Core::warm_ladder`, `JudgeService::read_ladder`), or by an
     RPC (`pack.*`, `judge.label`) or the nightly check, then kept (`Ladder`; with no row, `WIRED`'s line). No point
-    reads it (theseus-289c): before the warm read, `Ladder::given` answers `Ladder::unread`, the wired line under
-    the config with every pack off (a row may have rolled one back; nothing is asked that cannot count),
+    reads it (theseus-289c): before the warm read, `Ladder::given` answers
+    every pack off (a row may have rolled one back; nothing is asked that cannot count),
     `placed` the root, health's lines say so (`… off (until the ladder is read; then live)`), and route_base
     keeps a session's move for the read ladder. The warm read writes the adoptions in one frame, a quiet stretch
     after serving and between turns (`memory_pass::turns`). A new local day starts empty, reading nothing: every
@@ -2988,7 +2990,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   turn's `RouteState.injection` when it is fixed before `defer_tools` (a verdict landed by then; else ordinary; a routed
   recompile takes the fixed one); the three alike are one ceiling for all. The census's fresh request is ordinary.
   The `families.v1` call is made on every routed
-  prompt, a model with tool search included unless the route pack is below canary (the owner's decision of 2026-10-21:
+  prompt, a model with tool search included unless the route pack is off (the owner's decision of 2026-10-21:
   always try to categorize each toolset), so `families_start` is not narrowed. Tests: `tests_families.rs` (the two that
   read Jev's answer set `judge_wait_ms` to 2,000 in their rig, so the answer is waited for, not raced).
 - **A past turn replayed by hand** (theseus-pw1q.12; store format 34; `own_bench/`, `compiler/cache.rs`,

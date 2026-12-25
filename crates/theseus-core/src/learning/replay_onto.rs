@@ -272,12 +272,14 @@ impl Core {
             kernel: self.kernel.clone(),
             // An imported session is replayed as no thread's own session.
             route: PackMode::Off,
+            helpers: false,
             placed: false,
             joined: false,
             task: false,
             own: false,
             persona: Default::default(),
             capture: false,
+            todo: false,
             data_names: Default::default(),
             attachments: Vec::new(),
         };

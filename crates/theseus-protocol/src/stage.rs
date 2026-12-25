@@ -429,7 +429,18 @@ impl Why {
             Why::Back => vec![O::Done, O::Start, O::Mine, O::Pause, O::Drop],
             // It waits for his answer, which a pause would lose.
             Why::ChangeWaits | Why::Marked => vec![O::Start, O::Mine, O::Done, O::Drop],
-            Why::His | Why::DatePassed(_) => vec![O::Done, O::Start, O::Pause, O::Drop],
+            Why::His | Why::DatePassed(_) => {
+                vec![O::Done, O::Start, O::Look, O::Remind, O::Pause, O::Drop]
+            }
+            Why::Unsaid => vec![
+                O::Start,
+                O::Look,
+                O::Mine,
+                O::Remind,
+                O::Done,
+                O::Pause,
+                O::Drop,
+            ],
             _ => vec![O::Start, O::Mine, O::Done, O::Pause, O::Drop],
         }
     }
@@ -442,6 +453,7 @@ impl Why {
             unsaid: *self == Why::Unsaid,
             run: None,
             without: None,
+            helps: None,
             offers: self.offers(),
         }
     }
@@ -455,8 +467,12 @@ impl Why {
 pub enum StageOffer {
     /// Have Theseus do it.
     Start,
+    /// Have Theseus look into it: it only reads.
+    Look,
     /// I'll do it.
     Mine,
+    /// Remind me: when is asked.
+    Remind,
     Done,
     Pause,
     Resume,
@@ -464,9 +480,11 @@ pub enum StageOffer {
 }
 
 impl StageOffer {
-    pub const ALL: [StageOffer; 6] = [
+    pub const ALL: [StageOffer; 8] = [
         StageOffer::Start,
+        StageOffer::Look,
         StageOffer::Mine,
+        StageOffer::Remind,
         StageOffer::Done,
         StageOffer::Pause,
         StageOffer::Resume,
@@ -477,7 +495,9 @@ impl StageOffer {
     pub fn word(self) -> &'static str {
         match self {
             StageOffer::Start => "Have Theseus do it",
+            StageOffer::Look => "Look into it",
             StageOffer::Mine => "I'll do it",
+            StageOffer::Remind => "Remind me",
             StageOffer::Done => "Done",
             StageOffer::Pause => "Pause",
             StageOffer::Resume => "Resume",
@@ -507,9 +527,23 @@ pub struct TaskStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub without: Option<String>,
+    /// What Theseus does about it beside that: reminds him, looks into it, or only keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub helps: Option<String>,
     /// The first buttons; none where no press of his would hold.
     #[serde(default)]
     pub offers: Vec<StageOffer>,
+}
+
+impl TaskStage {
+    /// How it stands, and what Theseus does about it: `Yours · Theseus reminds you Sat 26 Dec, 09:00`.
+    pub fn said(&self) -> String {
+        match &self.helps {
+            Some(h) => format!("{} · {h}", self.line),
+            None => self.line.clone(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the steps

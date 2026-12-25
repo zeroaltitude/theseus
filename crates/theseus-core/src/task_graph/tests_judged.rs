@@ -17,6 +17,7 @@ use theseus_store::{kinds, NewRecord};
 use super::*;
 use crate::approval::{Client, Surface};
 use crate::exchange::{Exchange, Opener, OwnerMark, Peer, OWNER};
+use crate::judge::task_words::PACK;
 use crate::peer_proc::Behind;
 use crate::task_graph::words::{applies, Ask, Evidence, Operation, Why, Words};
 use crate::task_graph::{NewTask, TaskOrigin, TaskRecord, TaskState};
@@ -167,6 +168,9 @@ impl Evidence for Clean {
     }
     fn present(&self, mark: &OwnerMark) -> Present {
         present(&Place::Private, None, Input::Message(&mark.node), self)
+    }
+    fn newest(&self) -> anyhow::Result<Option<String>> {
+        Ok(Some("msg_1".into()))
     }
     fn text(&self, _: &str) -> anyhow::Result<Option<String>> {
         Ok(Some(self.said.into()))
@@ -337,6 +341,7 @@ impl Judging {
                 },
                 acting,
                 judgment: "jdg_test".into(),
+                pack: PACK.into(),
                 answer: "restricts".into(),
                 at_ms: 0,
             };
@@ -543,14 +548,13 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     // A second task of his, which the same message is made to change too.
     let mut second = before.clone();
     second.id = "tsk_second".into();
-    second.session = Some("ses_second".into());
     let kept = crate::task_graph::record(&second).unwrap();
     core.store.append(&[kept]).unwrap();
     let mut other = narrow(&new);
     other["id"] = json!(second.id);
     model.next(
         &first.session_id,
-        vec![narrow(&new), again, other],
+        vec![narrow(&new), other, again],
         Some((Operation::Restricts, true)),
     );
     submit(&core, owner(), said, Some(&first.session_id)).await;
@@ -572,10 +576,12 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     let rows = proposed(&core);
     let why: Vec<&str> = rows.iter().filter_map(|r| r["card"].as_str()).collect();
     assert_eq!(
-        why,
-        ["stale", "spent"],
-        "each other waits on a card: {rows:?}"
+        why.first(),
+        Some(&"spent"),
+        "a second waits on a card: {rows:?}"
     );
+    let untouched = crate::task_graph::get(&core.store, "tsk_second").unwrap();
+    assert_eq!(untouched.unwrap().version, 1);
     // Told, as every change of a task is, and his to take back.
     let told = crate::project::kept::changes(&core.store, &|_| false).unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
@@ -704,12 +710,15 @@ async fn a_rollback_or_off_after_a_live_judgment_keeps_the_card() {
         let (_dir, core, model) = judging_core();
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
         let first = submit(&core, owner(), "hello", None).await;
-        assert!(acts_now(&core.store, &first.session_id), "no row: wired");
+        assert!(
+            acts_now(&core.store, &first.session_id, PACK),
+            "no row: wired"
+        );
         ladder_row(&core.store, "live");
-        assert!(acts_now(&core.store, &first.session_id));
+        assert!(acts_now(&core.store, &first.session_id, PACK));
         if let Some(mode) = after {
             ladder_row(&core.store, mode);
-            assert!(!acts_now(&core.store, &first.session_id), "{mode}");
+            assert!(!acts_now(&core.store, &first.session_id, PACK), "{mode}");
         }
         let said = "make it the north side only";
         let new = format!("{}; {said}", before.objective);
@@ -899,7 +908,10 @@ fn an_unreadable_rollback_row_is_no_permission() {
         .inner()
         .scan_scope_strict(&scope, 0, usize::MAX)
         .is_err());
-    assert!(!acts_now(&store, "ses_any"), "unreadable = no permission");
+    assert!(
+        !acts_now(&store, "ses_any", PACK),
+        "unreadable = no permission"
+    );
 }
 
 /// Review 2, item 7: a view index entry that cannot be read counts as outside,

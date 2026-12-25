@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use theseus_protocol::modes::PlanState;
-use theseus_protocol::plan::{PlanAct, PlanPatch, INBOX, INBOX_NAME};
+use theseus_protocol::plan::{MorePatch, PlanAct, PlanPatch, INBOX, INBOX_NAME};
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord};
@@ -121,43 +121,7 @@ pub fn of_edit(
             if i.patch.needs.is_some() {
                 return Err(ONLY_ITS_RUN.into());
             }
-            let mut acts = Vec::new();
-            let to_do = i.patch.owner.as_deref().map(to_do).transpose()?;
-            if i.patch.reopen == Some(true) {
-                acts.push(PlanAct::Reopen {
-                    ids: vec![id.clone()],
-                });
-            }
-            if let Some(to) = i.patch.parent {
-                acts.push(PlanAct::Move {
-                    ids: vec![id.clone()],
-                    to,
-                });
-            }
-            let patch = PlanPatch {
-                title: i.patch.title,
-                objective: i.patch.objective,
-                acceptance: i.patch.acceptance,
-                due: i.patch.due,
-                waits_for: i.patch.deps,
-            };
-            if !patch.is_empty() {
-                let id = id.clone();
-                acts.push(PlanAct::Edit { id, patch });
-            }
-            // Last: whoever does it does it as it is by then.
-            let ids = vec![id];
-            match to_do {
-                Some(ToDo::Theseus) => acts.push(PlanAct::Start {
-                    ids,
-                    budget_usd: None,
-                    say: None,
-                    without: None,
-                }),
-                Some(_) => acts.push(PlanAct::Mine { ids }),
-                None => {}
-            }
-            (i.version, acts)
+            (i.version, acts_of(id, i.patch)?)
         }
         tools::SPLIT => {
             let i = tools::split_in(input)?;
@@ -171,6 +135,7 @@ pub fn of_edit(
                 waits_for: vec![],
                 owner: None,
                 budget_usd: None,
+                more: MorePatch::default(),
             };
             seen.touches = Some(t.id.clone());
             (i.version, i.into.into_iter().map(add).collect())
@@ -183,6 +148,67 @@ pub fn of_edit(
     };
     tools::cas(tc, t, version)?;
     Ok(Some((acts, seen)))
+}
+
+/// `task.update`'s patch of the task `id`, as acts.
+fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
+    let mut acts = Vec::new();
+    let to_do = p.owner.as_deref().map(to_do).transpose()?;
+    let ids = vec![id.clone()];
+    if p.reopen == Some(true) {
+        acts.push(PlanAct::Reopen { ids: ids.clone() });
+    }
+    if let Some(to) = p.parent {
+        let ids = ids.clone();
+        acts.push(PlanAct::Move { ids, to });
+    }
+    // `pause` and `resume` are said where the other helps are, and are acts of their own.
+    let help = match p.help.as_deref() {
+        Some("pause") => {
+            acts.push(PlanAct::Pause { ids: ids.clone() });
+            None
+        }
+        Some("resume") => {
+            acts.push(PlanAct::Resume { ids: ids.clone() });
+            None
+        }
+        _ => p.help,
+    };
+    let patch = PlanPatch {
+        title: p.title,
+        objective: p.objective,
+        acceptance: p.acceptance,
+        due: p.due,
+        waits_for: p.deps,
+        more: MorePatch {
+            priority: p.priority,
+            start: p.start,
+            notes: p.notes,
+            links: p.links,
+            help,
+            remind: p.remind,
+        },
+    };
+    if !patch.is_empty() {
+        let id = id.clone();
+        acts.push(PlanAct::Edit { id, patch });
+    }
+    if p.before.is_some() || p.after.is_some() {
+        let (before, after) = (p.before, p.after);
+        acts.push(PlanAct::Order { id, before, after });
+    }
+    // Last: whoever does it does it as it is by then.
+    match to_do {
+        Some(ToDo::Theseus) => acts.push(PlanAct::Start {
+            ids,
+            budget_usd: None,
+            say: None,
+            without: None,
+        }),
+        Some(_) => acts.push(PlanAct::Mine { ids }),
+        None => {}
+    }
+    Ok(acts)
 }
 
 fn to_do(s: &str) -> Result<ToDo, String> {
@@ -355,7 +381,8 @@ pub fn of_create(
     if owner.is_some() && item.kind != TaskKind::Item {
         return Err("a task is somebody's to do; a project and a milestone are not".into());
     }
-    let to = to.or_else(|| owner.is_some().then(|| INBOX.to_string()));
+    let is_said = owner.is_some() || !item.more.is_empty();
+    let to = to.or_else(|| is_said.then(|| INBOX.to_string()));
     let here = match item.kind {
         TaskKind::Item => to.as_deref().is_some_and(|p| {
             planned_under(&all, p) || by_id(&all, p).is_some_and(|p| is_act(tc, &all, p))
@@ -365,7 +392,7 @@ pub fn of_create(
     if !here {
         // Somebody's task goes where the plan is.
         return match (owner, item.due) {
-            (None, None) => Ok(None),
+            (None, None) if item.more.is_empty() => Ok(None),
             _ => Err("a task that is somebody's, or has a date, goes to `inbox`, a project or a task there: leave `parent` out".into()),
         };
     }
@@ -398,6 +425,7 @@ pub fn of_create(
             waits_for: item.deps.to_vec(),
             owner: item.owner.map(str::to_string),
             budget_usd: item.budget_usd,
+            more: item.more.clone(),
         },
         (TaskKind::Item, None) => return Ok(None),
     }))
@@ -511,6 +539,7 @@ fn stage_of(
         let key = format!("{}{session}", crate::rpc::task_pause::KEY);
         tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
     };
+    let looks = super::look::all(tc.store).unwrap_or_default();
     let r = Reads {
         now_ms: theseus_protocol::now_unix_ms(),
         auto: true,
@@ -518,6 +547,10 @@ fn stage_of(
         held: &paused,
         name: &|_| String::new(),
         doing: &|_| None,
+        start: &|id| super::more::start_of(tc.store, id),
+        pot: &|p| super::takes::pot(tc.store, p),
+        has_yes: &|t, place| super::kept::has_yes(tc.store, t, place).unwrap_or(false),
+        help: &|id| super::look::helping(tc.store, &looks, id),
     };
     r.why(&Tree::of(all), t, d).stage()
 }
@@ -568,6 +601,8 @@ pub fn act<'a>(
         when: &when,
         alive: &alive,
         budget_micros: super::drive::budget(tc.kernel),
+        look_micros: super::look::budget(tc.kernel),
+        auto: tc.places.cfg.tasks.auto(),
         max_milestones: ext.map_or(MILESTONES, |(_, c)| c.max_milestones),
         apart: crate::rsi::backlog::container(tc.store),
         key: call.to_string(),
@@ -586,6 +621,13 @@ pub fn act<'a>(
     )?;
     let mut out = written(&w, all, (acts, seen), &hand)?;
     let mut done = Done::default();
+    // What he answered in words is said in the message that asked, and in no second one.
+    if let Some(c) = out.retold.as_ref().filter(|c| c.post.is_some()) {
+        let from = c.session.as_deref();
+        let (post, more) = (tc.outbox.stage_to_operator(from, undo_body(c))).map_err(fail)?;
+        done.records.extend(more);
+        done.posts.push(post);
+    }
     let mut how = "";
     if let Some(told) = out.told() {
         let nothing = told.lines.is_empty();
@@ -632,7 +674,6 @@ pub fn act<'a>(
         true => format!("{}{how}", out.said),
         false => format!("{}{how} [{}]", out.said, ids.join(", ")),
     };
-    let made = out.changed.first().map(|(_, t, _)| t);
     if let Some(PlanAct::Add { owner: Some(o), .. }) = acts.first() {
         done.text.push_str(match ToDo::named(o) {
             Some(ToDo::Theseus) => " A run of its own does it once it may start, and they are told what came of it: set no wake for it.",
@@ -640,18 +681,34 @@ pub fn act<'a>(
         });
     }
     let review = (review.filter(|r| super::review::asked(r))).zip(ext);
-    if let (Some((schedule, (book, cfg))), Some(p)) = (review, made) {
-        let new = super::review::request(cfg, (&p.id, &p.title), schedule, None);
-        let frame = std::mem::take(&mut done.records);
-        let by = format!("model:{}", tc.session_id);
-        let spec = super::review::with_project((tc.kernel, tc.store, book), &new, &by, p, frame)?;
-        done.text.push_str(&format!(
-            " Its weekly review is routine {} ({}).",
-            crate::routine::short(&spec.session_id),
-            spec.schedule
-        ));
+    if let (Some(review), Some((_, p, _))) = (review, out.changed.first()) {
+        with_review(tc, p, review, (&hand, &mut done))?;
     }
     Ok(done)
+}
+
+/// The weekly review a new project is made with, in one frame with it: where he asks for it.
+fn with_review(
+    tc: &TurnCtx<'_>,
+    p: &TaskRecord,
+    (schedule, (book, cfg)): (&str, super::Ext<'_>),
+    (hand, done): (&Hand, &mut Done<'_>),
+) -> Result<(), String> {
+    if !hand.there {
+        return Err("a weekly review is posted to the owner every week: it is added where he asks for it, in a turn of his. \
+                    Leave `review` out"
+            .into());
+    }
+    let new = super::review::request(cfg, (&p.id, &p.title), schedule);
+    let frame = std::mem::take(&mut done.records);
+    let by = format!("model:{}", tc.session_id);
+    let spec = super::review::with_project((tc.kernel, tc.store, book), &new, &by, p, frame)?;
+    done.text.push_str(&format!(
+        " Its weekly review is routine {} ({}).",
+        crate::routine::short(&spec.session_id),
+        spec.schedule
+    ));
+    Ok(())
 }
 
 /// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).

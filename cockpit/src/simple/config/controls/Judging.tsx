@@ -14,6 +14,7 @@ export function Judging() {
   const packs = data?.packs.map((p) => p.pack) ?? []
   const [pack, setPack] = useState('')
   const chosen = pack || packs[0] || ''
+  const learns = data?.packs.find((p) => p.pack === chosen)?.learns ?? false
   const [since, setSince] = useState('')
   return (
     <Panel help="simple.config.judging" title="The judging model: learn, fill in" icon={<GraduationCap size={13} />} bodyClassName="flex flex-col gap-4 p-4">
@@ -21,7 +22,8 @@ export function Judging() {
         <select value={chosen} onChange={(e) => setPack(e.target.value)} aria-label="which pack" className={FIELD}>
           {packs.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
-        <ActButton verb="judge_learn" params={{ pack: chosen }} label="Learn now" effect={learnWords(chosen)} disabled={!chosen} submit="Yes, run it" words={(r) => r.said || r.decision} />
+        <ActButton verb="judge_learn" params={{ pack: chosen }} label="Learn now" effect={learnWords(chosen)} disabled={!learns} submit="Yes, run it" words={(r) => r.said || r.decision} />
+        {chosen && !learns && <span className="text-[11px] text-ink-faint">the learning loop rewrites only {data?.packs.filter((p) => p.learns).map((p) => p.pack).join(' and ')}</span>}
         <span className="mx-1 text-ink-faint">·</span>
         <input value={since} onChange={(e) => setSince(e.target.value)} placeholder="since day, 2026-10-01" aria-label="the first day to judge again" className={`${FIELD} w-[190px]`} />
         <ActButton verb="judge_backfill" params={{ pack: chosen, since: since.trim() }} label="Judge past events again" effect={backfillWords(chosen, since.trim())} disabled={!chosen || !isDay(since)} submit="Yes, spend the money"

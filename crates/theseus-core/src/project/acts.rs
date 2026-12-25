@@ -25,8 +25,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::json;
 use theseus_protocol::plan::{
-    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanName, PlanPatch, INBOX, INBOX_NAME,
+    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanMore, PlanName, PlanPatch, INBOX,
+    INBOX_NAME,
 };
+use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{self, may_step, Left, Stage, ToDo, Who};
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskOrigin, TaskRecord, TaskState};
@@ -37,12 +39,19 @@ use super::kept::{
     changes, changes_record, ended, marks, meta, undo_name, undoing, Marks, Side, UndoOne, Undoing,
     HIS, MARKS, UNDO,
 };
+use super::more::Order;
+use super::next;
 use super::planned::{
     by_id, of_a_run, planned, planned_under, taken_up, TAKEN_NOTE, TAKEN_PART, TAKEN_UP,
 };
 use crate::fact::task_graph::{self as facts, Change};
 use crate::store::Store;
 use crate::task_graph::{self as graph, steps, NewTask};
+
+mod beside;
+pub mod help;
+
+pub use beside::take_next;
 
 /// The lock every change of what is planned is made under (`Store::lock_task`), before any task's own.
 pub const LOCK: &str = "plan";
@@ -116,6 +125,10 @@ pub struct World<'a> {
     pub alive: &'a dyn Fn(&str) -> bool,
     /// What a task of Theseus's gets for all its tries where nobody names a budget (`drive::BUDGET`), in micros.
     pub budget_micros: u64,
+    /// What looking into a task may cost, in micros (`look::budget`).
+    pub look_micros: u64,
+    /// `[tasks] start = "auto"`: what his own words ask for may begin without a press.
+    pub auto: bool,
     /// The most milestones a project is made with.
     pub max_milestones: usize,
     /// The self loop's own list, which no act touches.
@@ -143,6 +156,8 @@ pub struct Asked {
     pub touches: Option<String>,
     /// Where what a tool makes says it began, when it says more than the call does.
     pub origin: Option<TaskOrigin>,
+    /// What it adds is what he said, word for word, and he meant it (build 297's capture): as if he had written it himself.
+    pub his_words: bool,
     /// How many pieces its words were put together from.
     pub pieces: usize,
     /// What the run of a task says of it, in place of an act.
@@ -204,6 +219,8 @@ pub struct Written {
     pub told_before: bool,
     /// What an undo took back, that a message had told him of: the message is written over.
     pub taken_back: Option<PlanChange>,
+    /// A change whose question this answered, as it stands now: a message that asked it is written over.
+    pub retold: Option<PlanChange>,
     now_ms: u64,
     pub undo: Option<String>,
     pub ends: Option<PlanEnds>,
@@ -299,6 +316,19 @@ struct Desk<'w> {
     doing: BTreeMap<String, Doing>,
     /// What was Theseus's already, and is given it again.
     again: Vec<String>,
+    /// What tasks have beside their records, and his orders, where this changes them (`beside.rs`).
+    more: BTreeMap<String, PlanMore>,
+    orders: BTreeMap<String, Order>,
+    /// The tasks he says yes to by this, as they are after it, for a project's next task (`kept::has_yes`).
+    yes: BTreeSet<String>,
+    /// The tasks this puts in his order, and where, in words.
+    placed: BTreeMap<String, String>,
+    /// It is told by what comes of it: no line for him, and nothing to take back.
+    quiet: bool,
+    /// What Theseus does about a task (`help.rs`).
+    helping: help::Helping,
+    /// It pauses, or lets go on, by his own word: his step, though the hand is not (`check_step`).
+    pauses: bool,
     asked: Asked,
     there: Option<TaskRecord>,
     made: usize,
@@ -362,6 +392,7 @@ pub fn settle(
     let mut kept = d.kept(task)?;
     kept.settled = !matches!(how, Settled::Said(_));
     kept.spent_micros = kept.spent_micros.saturating_add(spent);
+    let pot = beside::spent_of(&d, &kept, spent)?;
     let mut shown = vec![];
     let entry = match how {
         Settled::Said(s) => {
@@ -411,7 +442,9 @@ pub fn settle(
         t.claim = None;
     }
     d.check()?;
-    d.done(None, &[])
+    let mut out = d.done(None, &[])?;
+    out.metas.extend(pot);
+    Ok(out)
 }
 
 fn stale() -> No {
@@ -431,7 +464,11 @@ fn name_of(a: &PlanAct) -> &'static str {
         PlanAct::Pause { .. } => "pause",
         PlanAct::Resume { .. } => "resume",
         PlanAct::Move { .. } => "move",
+        PlanAct::Order { .. } => "order",
+        PlanAct::Take { .. } => "take",
         PlanAct::Close { .. } => "close",
+        PlanAct::Answer { .. } => "answer",
+        PlanAct::Habit { .. } => "habit",
         PlanAct::Undo { .. } => "undo",
         PlanAct::Seen { .. } => "seen",
     }
@@ -486,6 +523,13 @@ impl<'w> Desk<'w> {
             marks: BTreeMap::new(),
             doing: BTreeMap::new(),
             again: Vec::new(),
+            more: BTreeMap::new(),
+            orders: BTreeMap::new(),
+            yes: BTreeSet::new(),
+            placed: BTreeMap::new(),
+            quiet: false,
+            helping: help::Helping::default(),
+            pauses: false,
             asked: asked.clone(),
             there: None,
             made: 0,
@@ -587,7 +631,11 @@ impl Desk<'_> {
     fn resolved(&self, a: &PlanAct) -> Result<PlanAct, No> {
         let mut a = a.clone();
         match &mut a {
-            PlanAct::New { .. } | PlanAct::Undo { .. } | PlanAct::Seen { .. } => {}
+            PlanAct::New { .. }
+            | PlanAct::Undo { .. }
+            | PlanAct::Seen { .. }
+            | PlanAct::Habit { .. } => {}
+            PlanAct::Answer { task, .. } => *task = self.task(task)?,
             PlanAct::Add { to, waits_for, .. } => {
                 *to = self.place(to)?;
                 for d in waits_for {
@@ -627,6 +675,18 @@ impl Desk<'_> {
                 *ids = self.tasks(ids)?;
                 *to = self.place(to)?;
             }
+            PlanAct::Order { id, before, after } => {
+                *id = self.task(id)?;
+                for by in [before, after].into_iter().flatten() {
+                    *by = self.task(by)?;
+                }
+            }
+            PlanAct::Take { id, tasks, .. } => {
+                *id = self.project(id)?;
+                for t in tasks.iter_mut().flatten() {
+                    *t = self.task(t)?;
+                }
+            }
             PlanAct::Close { id, .. } => *id = self.project(id)?,
         }
         Ok(a)
@@ -652,7 +712,15 @@ impl Desk<'_> {
             PlanAct::Pause { ids } => self.pause(ids, true)?,
             PlanAct::Resume { ids } => self.pause(ids, false)?,
             PlanAct::Move { ids, to } => self.moved(ids, to)?,
+            PlanAct::Order { id, before, after } => {
+                self.ordered(id, (before.as_deref(), after.as_deref()))?;
+            }
+            PlanAct::Take { .. } => self.takes(a)?,
             PlanAct::Close { .. } => self.close(a)?,
+            PlanAct::Answer { .. } => self.answer(a)?,
+            PlanAct::Habit { kind, how, slot } => {
+                return self.habit(kind, how, slot.as_deref()).map(Some)
+            }
             PlanAct::Undo { id } => return self.undo(id).map(Some),
             PlanAct::Seen { .. } => return Ok(Some("Seen.".into())),
         }
@@ -747,6 +815,7 @@ impl Desk<'_> {
             waits_for,
             owner,
             budget_usd,
+            more,
         } = a
         else {
             unreachable!("asked for Add alone")
@@ -763,7 +832,7 @@ impl Desk<'_> {
         }
         self.take_in_person(to)?;
         // Somebody's, or with a date, it is of his plan, and so is what it is part of.
-        if (owner.is_some() || due.is_some()) && !planned_under(&self.now, to) {
+        if (owner.is_some() || due.is_some() || !more.is_empty()) && !planned_under(&self.now, to) {
             return no("a task that is somebody's, or has a date, goes to `inbox`, a project or a task there");
         }
         let objective = match objective {
@@ -795,7 +864,15 @@ impl Desk<'_> {
             }
             _ => {}
         }
+        let id = t.id.clone();
         self.now.push(t);
+        self.patch_more(&id, more)?;
+        // He wrote it himself, or it is what he said, word for word.
+        if self.hand.his || self.asked.his_words {
+            self.yes.insert(id.clone());
+        }
+        self.patch_help(&id, more)?;
+        self.comes_into(&id)?;
         Ok(None)
     }
 
@@ -1040,12 +1117,13 @@ impl Desk<'_> {
 
     /// Held, or let go: by him alone.
     fn pause(&mut self, ids: &[String], on: bool) -> Result<(), No> {
-        if !self.hand.his {
+        if !self.hand.is_his_word() {
             return Err(No::NotHis(
-                "Only the owner pauses a task or lets it go on, by his own hand. Nothing changed."
+                "Only the owner pauses a task or lets it go on, by his own hand or in his own words. Nothing changed."
                     .into(),
             ));
         }
+        self.pauses = true;
         for id in ids {
             self.open(id)?;
             if self.get(id)?.kind != TaskKind::Item {
@@ -1134,9 +1212,20 @@ impl Desk<'_> {
             return no("say what to change");
         }
         self.open(id)?;
+        // How soon it goes is no part of what its run is told.
+        let of_words = PlanPatch {
+            more: MorePatch {
+                priority: None,
+                start: None,
+                help: None,
+                remind: None,
+                ..p.more.clone()
+            },
+            ..p.clone()
+        };
         // What a run of Theseus's works on stays what it was told: what comes of it is the answer to that. Its own run may
         // say what done means, once, where nobody has.
-        if ToDo::of(&self.get(id)?.owner) == ToDo::Theseus {
+        if ToDo::of(&self.get(id)?.owner) == ToDo::Theseus && !of_words.is_empty() {
             let own = self.hand.turn.as_ref().map(|(s, _)| s.as_str());
             let its = self.kept(id)?.at_work().is_some_and(|run| Some(run) == own);
             let first = self.get(id)?.acceptance.is_empty()
@@ -1191,7 +1280,10 @@ impl Desk<'_> {
         if (&now.objective, &now.acceptance) != (&was.objective, &was.acceptance) {
             self.marks.insert(id.into(), goal);
         }
-        match self.hand.is_his_word() {
+        self.patch_more(id, &p.more)?;
+        self.patch_help(id, &p.more)?;
+        self.dated(id, p)?;
+        match self.hand.is_his_word() || of_words.is_empty() {
             true => Ok(()),
             false => self.asks(id, doing::CHANGED),
         }
@@ -1277,7 +1369,8 @@ impl Desk<'_> {
         self.take_up(to)?;
         for id in ids {
             self.take_up(id)?;
-            self.at(id)?.parent = Some(to.to_string());
+            self.goes_to(id, Some(to.to_string()))?;
+            self.comes_into(id)?;
         }
         Ok(())
     }
@@ -1302,11 +1395,14 @@ impl Desk<'_> {
                 "More was changed in that turn since. Nothing was undone: look again.".into(),
             ));
         }
+        let asks_again = self.assumed_back(&u)?;
         let entry = self.note("undone", None);
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
         let mut same = self.as_left(&u)?;
+        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
+        let ordered = same.len() == u.entries.len() && self.orders_back(&u)?;
         let shut = self.under_an_end(&mut same);
         let stays = self.still_holds(&same);
         for e in &u.entries {
@@ -1320,6 +1416,7 @@ impl Desk<'_> {
                 {
                     Some(&mut left)
                 }
+                id if self.looked_into(id)? => Some(&mut left),
                 _ => None,
             };
             if let Some(kept) = kept {
@@ -1344,11 +1441,7 @@ impl Desk<'_> {
                         }
                         false => back.push(t.title.clone()),
                     }
-                    if b.title_by != e.after.title_by {
-                        let by = b.title_by.clone().unwrap_or_default();
-                        self.titles.insert(e.id.clone(), by);
-                    }
-                    self.marks.insert(e.id.clone(), b.marks.clone());
+                    self.beside_back(&e.id, (b, &e.after), !was_open);
                 }
                 None => {
                     t.state = TaskState::Abandoned;
@@ -1373,8 +1466,13 @@ impl Desk<'_> {
             ("Kept, since something in it is still open", holds),
             ("Left as it is, since its project has ended", over),
         ];
-        if ids.is_empty() {
+        if ids.is_empty() && !ordered {
             let none = undone("Nothing was undone.", kept);
+            // What was assumed is not assumed again, also where the task itself has to stay.
+            if let Some(again) = asks_again {
+                self.helping.only_habit = true;
+                return Ok(format!("{none} {again}"));
+            }
             return Err(No::Stale(none));
         }
         let fell = self.fall(&ids)?;
@@ -1385,10 +1483,35 @@ impl Desk<'_> {
             ("In the Inbox, since what it was in has ended", fell),
         ];
         let mut said = undone("Undone.", now.into_iter().chain(kept));
+        if ordered {
+            said.push_str(" Your order is as before.");
+        }
+        if let Some(again) = asks_again {
+            said.push_str(&format!(" {again}"));
+        }
         if review {
             said.push_str(" Its weekly review has stopped and does not come back.");
         }
         Ok(said)
+    }
+
+    /// What is kept beside the record of `id`, as it was in `was`; `shut`: it had ended until now. No yes for a project's next
+    /// task comes back with it, and a project that is open again takes none by itself: he says so again.
+    fn beside_back(&mut self, id: &str, (was, after): (&Side, &Side), shut: bool) {
+        if was.title_by != after.title_by {
+            let by = was.title_by.clone().unwrap_or_default();
+            self.titles.insert(id.into(), by);
+        }
+        let marks = Marks {
+            yes: None,
+            ..was.marks.clone()
+        };
+        self.marks.insert(id.into(), marks);
+        let mut more = was.more.clone();
+        more.takes = more.takes.filter(|_| !shut);
+        if more != after.more {
+            self.more.insert(id.into(), more);
+        }
     }
 
     /// Of these open again, what was in something that has ended since goes to the Inbox, and what is in it goes with it; their
@@ -1563,7 +1686,11 @@ impl Desk<'_> {
     fn changed(&self) -> Vec<&TaskRecord> {
         self.now
             .iter()
-            .filter(|t| by_id(&self.was, &t.id) != Some(*t))
+            .filter(|t| {
+                by_id(&self.was, &t.id) != Some(*t)
+                    || self.more.contains_key(&t.id)
+                    || self.placed.contains_key(&t.id)
+            })
             .collect()
     }
 
@@ -1583,7 +1710,11 @@ impl Desk<'_> {
             return Ok(());
         };
         let ends = from.is_none() && to.has_ended();
-        if ends || may_step(from, to, self.hand.who()) {
+        let who = match self.pauses {
+            true => Who::Owner,
+            false => self.hand.who(),
+        };
+        if ends || may_step(from, to, who) {
             return Ok(());
         }
         no(format!(
@@ -1727,17 +1858,48 @@ impl Desk<'_> {
         if let Some(by) = self.titles.get(&t.id) {
             after.title_by = Some(by.clone()).filter(|b| !b.is_empty());
         }
+        if let Some(m) = self.more.get(&t.id) {
+            after.more = m.clone();
+        }
         let rev = after.marks.rev + 1;
         if let Some(m) = self.marks.get(&t.id) {
             after.marks = m.clone();
         }
         after.marks.rev = rev;
+        self.yes_after(t, before.as_ref(), &mut after)?;
         Ok(UndoOne {
             id: t.id.clone(),
             kind: t.kind,
             before,
             after,
         })
+    }
+
+    /// His yes to a task that this act changes, for a project's next task (`kept::has_yes`): one he had said stays, to the
+    /// task as he makes it, where he changes it by his own hand. Any other change leaves it a yes to what was. One that ended,
+    /// or whose act he takes back, has none: he says it again.
+    fn yes_after(&self, t: &TaskRecord, before: Option<&Side>, after: &mut Side) -> Result<()> {
+        let was = by_id(&self.was, &t.id).filter(|_| before.is_some());
+        let had = match was {
+            Some(w) if self.hand.his && !w.state.is_closed() => {
+                let place = next::place_of(w, &|id| by_id(&self.was, id));
+                super::kept::has_yes(self.w.store, w, &place)?
+            }
+            _ => false,
+        };
+        let ended = was.is_some_and(|w| w.state.is_closed());
+        if self.yes.contains(&t.id) || had {
+            after.marks.yes = Some(self.yes_to(t, &after.more));
+        } else if ended || after.state.is_closed() {
+            after.marks.yes = None;
+        }
+        Ok(())
+    }
+
+    /// What a yes to `t` as it is now is to.
+    fn yes_to(&self, t: &TaskRecord, more: &PlanMore) -> String {
+        let place = next::place_of(t, &|id| by_id(&self.now, id));
+        super::kept::said_yes_to(t, more, &place)
     }
 
     fn said_of(&self, u: &Undoing) -> Vec<wire::PlanLine> {
@@ -1748,11 +1910,14 @@ impl Desk<'_> {
             };
             let whose = ToDo::of(&t.owner);
             let due = t.due_at_ms.filter(|_| new);
-            let due = due.map(|d| super::stage::at(d, self.w.now_ms));
-            let mut out = match (whose, due) {
-                (ToDo::Unsaid, _) | (_, None) => String::new(),
-                (ToDo::Theseus, Some(d)) => format!(" on {d}"),
-                (ToDo::His, Some(d)) => format!(", with a reminder on {d}"),
+            let day = || due.map(|d| super::stage::at(d, self.w.now_ms));
+            let mut out = match whose {
+                ToDo::Unsaid => String::new(),
+                ToDo::Theseus => day().map_or(String::new(), |d| format!(" on {d}")),
+                ToDo::His => {
+                    let help = self.beside(id).ok().and_then(|m| m.help).filter(|_| new);
+                    help::beside_new(help.as_ref(), due, self.w.now_ms)
+                }
             };
             let kept = self.kept(id).ok().filter(|_| whose == ToDo::Theseus);
             if let Some(b) = kept.and_then(|d| d.budget_micros) {
@@ -1761,6 +1926,8 @@ impl Desk<'_> {
             out
         };
         let mut lines = u.lines(&|p| self.place_words(p), &more);
+        let title = |id: &str| by_id(&self.now, id).map(|t| t.title.clone());
+        lines.extend(beside::placed_lines(&u.placed, &title));
         // Said again to one that is Theseus's already: its words are the same, and it may start all the same.
         for id in &u.again {
             let said = (lines.iter())
@@ -1791,7 +1958,9 @@ impl Desk<'_> {
                 Some(w) if t.state.is_closed() && !w.state.is_closed() => "closed",
                 Some(_) => "updated",
             };
-            let fields = was.map_or(vec![], |w| fields(w, &t));
+            let mut fields = was.map_or(vec![], |w| fields(w, &t));
+            fields.extend(self.more.contains_key(&t.id).then_some("beside"));
+            fields.extend(self.placed.contains_key(&t.id).then_some("order"));
             let added =
                 t.evidence.len() - was.map_or(0, |w| w.evidence.len()).min(t.evidence.len());
             let mut more = json!({"added": added});
@@ -1830,18 +1999,14 @@ impl Desk<'_> {
     fn done(mut self, said: Option<String>, acts: &[PlanAct]) -> Result<Written, No> {
         let mut now = Undoing::default();
         for t in self.changed() {
-            now.entries.push(self.sides(t).map_err(broken)?);
-        }
-        now.again.extend(self.again.iter().cloned());
-        let (id, had, dropped) = self.turns_undo().map_err(broken)?;
-        // Words a turn puts back as they were before it are again whose they were.
-        for e in &mut now.entries {
-            let first = had.entries.iter().find(|x| x.id == e.id);
-            let whole = first.filter(|x| e.before.as_ref().is_some_and(|b| x.after.alike(b)));
-            if let Some(b) = whole.and_then(|x| x.before.as_ref()) {
-                e.after.words_of(b);
+            if !self.only_placed(t) {
+                now.entries.push(self.sides(t).map_err(broken)?);
             }
         }
+        self.orders_changed(&mut now)?;
+        now.again.extend(self.again.iter().cloned());
+        let (id, had, dropped) = self.turns_undo().map_err(broken)?;
+        now.words_put_back(&had);
         let act = acts.first().map_or("", name_of);
         let lines = self.said_of(&now);
         let mut out = Written {
@@ -1866,8 +2031,13 @@ impl Desk<'_> {
             |t: &TaskRecord| by_id(&self.was, &t.id).is_some_and(|w| w.due_at_ms.is_some());
         let dated = (out.changed.iter())
             .filter(|(_, t, _)| !t.kind.is_item() || t.due_at_ms.is_some() || had_one(t));
-        let owed: BTreeMap<String, u64> =
+        let mut owed: BTreeMap<String, u64> =
             dated.map(|(_, t, _)| (t.id.clone(), t.version)).collect();
+        for (_, t, _) in out.changed.iter().filter(|(_, t, _)| t.kind.is_item()) {
+            if self.reminds_anew(t)? {
+                owed.insert(t.id.clone(), t.version);
+            }
+        }
         if !owed.is_empty() {
             let mut all = super::kept::owed(self.w.store).map_err(broken)?;
             all.extend(owed);
@@ -1886,6 +2056,11 @@ impl Desk<'_> {
         for (id, d) in &self.doing {
             out.metas.push(doing::record(id, d).map_err(broken)?);
         }
+        self.beside_metas(&mut out, &now)?;
+        self.help_metas(&mut out)?;
+        if self.quiet {
+            return Ok(out);
+        }
         // What a run left that ended nothing is in the task's history, and is no act he takes back.
         if acts.is_empty()
             && !now
@@ -1896,6 +2071,7 @@ impl Desk<'_> {
             return Ok(out);
         }
         match acts.first() {
+            Some(PlanAct::Undo { .. }) if self.helping.only_habit => return Ok(out),
             Some(PlanAct::Undo { id }) => {
                 let id = undo_name(id).0;
                 if let Some(mut u) = undoing(self.w.store, id).map_err(broken)? {
@@ -1919,8 +2095,11 @@ impl Desk<'_> {
             }
             _ => {}
         }
-        match now.entries.is_empty() {
-            false => self.keep_undo(&mut out, (id, had, dropped), now)?,
+        match now.entries.is_empty() && now.orders.is_empty() {
+            false => {
+                let whole = self.keep_undo(&mut out, (id, had, dropped), now)?;
+                self.answers_told(&mut out, Some(&whole))?;
+            }
             // Asked again: what gives back the first is what gives this back.
             true if out.there.is_some() && had.acts > 0 => out.undo = Some(id),
             true => {}
@@ -1955,6 +2134,11 @@ impl Desk<'_> {
     /// The undo this act goes into: its id, what its turn did before it, and how many tasks the turn dropped in those he
     /// took back already. A turn has one, and one more after each time he took it back.
     fn turns_undo(&self) -> Result<(String, Undoing, usize)> {
+        // An answer to what he was asked about a change goes into that change's own undo.
+        if let Some(id) = &self.helping.folds {
+            let had = undoing(self.w.store, id)?.unwrap_or_default();
+            return Ok((id.clone(), had, 0));
+        }
         let key = match &self.hand.turn {
             Some((_, turn)) => turn.as_str(),
             None => self.w.key.as_str(),
@@ -1978,7 +2162,7 @@ impl Desk<'_> {
         out: &mut Written,
         (id, mut whole, dropped): (String, Undoing, usize),
         now: Undoing,
-    ) -> Result<(), No> {
+    ) -> Result<Undoing, No> {
         whole.take(now);
         if self.hand.turn.is_some() && !self.hand.there {
             let ends = |t: &(&str, TaskRecord, Option<u64>)| {
@@ -1994,8 +2178,8 @@ impl Desk<'_> {
         out.metas
             .push(meta(&format!("{UNDO}{id}"), &whole).map_err(broken)?);
         out.undo = Some(id.clone());
-        if self.hand.his {
-            return Ok(());
+        if self.hand.his || self.helping.folds.is_some() {
+            return Ok(whole);
         }
         let mut all = changes(self.w.store, self.w.reached).map_err(broken)?;
         let at = (all.iter().position(|c| c.id == id)).unwrap_or_else(|| {
@@ -2018,7 +2202,7 @@ impl Desk<'_> {
         c.seen = c.lines.is_empty();
         out.told = Some(id);
         out.changes = Some(all);
-        Ok(())
+        Ok(whole)
     }
 }
 

@@ -37,6 +37,7 @@ pub mod defcon;
 pub mod delay;
 pub mod exchange_end;
 pub mod families;
+pub mod filing;
 pub mod focus;
 pub mod gate;
 pub mod heard;
@@ -173,7 +174,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 28] = [
+pub const ASKED_IN_PLACE: [&str; 31] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -188,6 +189,9 @@ pub const ASKED_IN_PLACE: [&str; 28] = [
     allow_said::PACK,
     call_kind::PACK,
     task_words::PACK,
+    filing::PACK,
+    help::TODO_PACK,
+    help::PACK,
     crate::config::UNDO_PACK,
     content::PACK,
     LOOP_PACK,

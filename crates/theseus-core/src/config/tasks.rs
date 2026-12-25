@@ -75,7 +75,9 @@ impl TasksConfig {
 
     pub fn validate(&self) -> Result<()> {
         if !(self.notes_usd_per_day.is_finite() && self.notes_usd_per_day >= 0.0) {
-            anyhow::bail!("[tasks] notes_usd_per_day is dollars a day, 0 or more (0 listens for no tasks)");
+            anyhow::bail!(
+                "[tasks] notes_usd_per_day is dollars a day, 0 or more (0 listens for no tasks)"
+            );
         }
         Ok(())
     }

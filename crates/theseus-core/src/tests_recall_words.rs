@@ -104,7 +104,7 @@ async fn one_turn(
 }
 
 /// The vector search behind a busy embedder: the word hits arrive in a few
-/// ms, the deadline passes, and they rank and pack as usual, in shadow and in
+/// ms, the deadline passes, and they rank and pack as usual, in
 /// front of the model, marked `words_only` with the vector source skipped
 /// and why. The recall waits no longer than its deadline for them.
 #[tokio::test]

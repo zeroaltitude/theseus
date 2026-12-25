@@ -323,6 +323,8 @@ mod tests_classify_before;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]
+mod tests_code_by_name;
+#[cfg(test)]
 mod tests_code_pointers;
 #[cfg(test)]
 mod tests_code_read_gap;
@@ -536,6 +538,8 @@ mod tests_names;
 mod tests_names_label;
 #[cfg(test)]
 mod tests_native_hint;
+#[cfg(test)]
+mod tests_next;
 #[cfg(test)]
 mod tests_notice_book;
 #[cfg(test)]
@@ -848,6 +852,8 @@ mod tests_tier_manifest;
 mod tests_tier_work;
 #[cfg(test)]
 mod tests_tiering;
+#[cfg(test)]
+mod tests_todo;
 #[cfg(test)]
 mod tests_tool_recall;
 #[cfg(test)]

@@ -147,7 +147,8 @@ impl Core {
             .map_or(0.0, |m| m.spent_usd);
         let mine = self.people_sync_spent(&today)?;
         let cap = usd_to_micros((cfg.sweep_usd_per_day - swept - mine).max(0.0));
-        let (plan, nothing) = theseus_store::blocking(|| self.people_sync_plan(&todo, now))?;
+        let (mut plan, nothing) = theseus_store::blocking(|| self.people_sync_plan(&todo, now))?;
+        plan.retain(|d| self.people_judged_in(&d.sid));
         out.done = nothing;
         // A session whose new nodes hold no line only has its mark moved.
         let (read, bare): (Vec<Due>, Vec<Due>) =

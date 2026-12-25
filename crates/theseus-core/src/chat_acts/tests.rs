@@ -201,6 +201,7 @@ fn another_persons_steer_ends_the_turns_claim_and_its_offer() {
         waiting: vec![],
         held: vec![],
         project: None,
+        help: vec![],
     };
     board
         .offered

@@ -1,0 +1,322 @@
+//! What Theseus does about a task, on records alone (issue 167): whose word sets it, what a question holds, and what an undo
+//! gives back. On a whole daemon it is `tests_todo`'s.
+
+use super::super::help::{noted, Noted};
+use super::*;
+use crate::project::look;
+use theseus_protocol::help::{Help, HelpBy, HelpChoice, HelpHow, RemindAt, Slot};
+
+fn help(id: &str, how: &str, when: Option<&str>) -> A {
+    A::Edit {
+        id: format!("tsk_{id}"),
+        patch: PlanPatch {
+            more: MorePatch {
+                help: Some(how.into()),
+                remind: when.map(Into::into),
+                ..MorePatch::default()
+            },
+            ..PlanPatch::default()
+        },
+    }
+}
+
+fn of(r: &Rig, id: &str) -> Option<Help> {
+    let m = crate::project::more::get(&r.store, &format!("tsk_{id}"));
+    m.unwrap().help
+}
+
+/// Theseus's, in the turn his message began; and the same where it read what others wrote.
+fn outside() -> Hand {
+    Hand {
+        outside: true,
+        ..theseus()
+    }
+}
+
+/// KEY: his hand and his own words say what is done about a task, and nobody else's do.
+#[test]
+fn only_his_word_says_what_is_done_about_a_task() {
+    let mut r = rig();
+    for hand in [alone("9"), outside()] {
+        for how in ["keep", "look"] {
+            assert!(r
+                .no(help("rope", how, None), &hand)
+                .contains("the owner's to say"));
+        }
+    }
+    r.act(help("rope", "remind", Some("fri")), &theseus());
+    let h = of(&r, "rope").unwrap();
+    assert_eq!(
+        (h.remind, h.by),
+        (Some(RemindAt::At(NOW + 5)), HelpBy::Owner)
+    );
+    assert_eq!(
+        r.get("rope").owner,
+        stage::HIS,
+        "whose it is, is said with it"
+    );
+    // Looking into it holds beside a reminder; keeping it lets go of both.
+    let out = r.act(help("rope", "look", None), &his());
+    assert!(
+        out.said.contains("looked into by Theseus now"),
+        "{}",
+        out.said
+    );
+    let h = of(&r, "rope").unwrap();
+    assert!(h.look && h.remind.is_some());
+    r.act(help("rope", "keep", None), &his());
+    assert!(of(&r, "rope").unwrap().keeps());
+    assert!(
+        look::all(&r.store).unwrap().is_empty(),
+        "one that had not begun is not begun"
+    );
+    // Without a time and without a date there is nothing to remind at.
+    assert!(r
+        .no(help("rope", "remind", None), &his())
+        .contains("say when"));
+    assert!(r
+        .no(help("spring", "keep", None), &his())
+        .contains("milestone"));
+    assert!(r
+        .no(help("rope", "fetch", None), &his())
+        .contains("not `fetch`"));
+}
+
+/// KEY: out of his words a look begins by itself only where `[tasks] start` says so; a press always may, and one at a time.
+#[test]
+fn a_look_begins_on_a_press_or_on_his_word_with_auto() {
+    let mut r = rig();
+    assert!(r
+        .no(help("rope", "look", None), &theseus())
+        .contains("presses"));
+    r.auto.set(true);
+    r.act(help("rope", "look", None), &theseus());
+    let all = look::all(&r.store).unwrap();
+    let l = &all["tsk_rope"];
+    assert_eq!(
+        (l.pressed, l.his_word, l.budget_micros),
+        (false, true, 500_000)
+    );
+    assert!(r.no(help("rope", "look", None), &his()).contains("already"));
+    let paint = r.tasks.iter_mut().find(|t| t.id == "tsk_paint").unwrap();
+    paint.owner = stage::THESEUS.into();
+    assert!(r
+        .no(help("paint", "look", None), &his())
+        .contains("Theseus's to do"));
+}
+
+impl Rig {
+    /// What a message of his named, written down in the turn `t`.
+    fn noted(&mut self, t: &str, things: &[Noted]) -> Written {
+        let when = |_: &str| Ok(NOW + 5);
+        self.n.set(self.n.get() + 1);
+        let w = World {
+            store: &self.store,
+            now_ms: NOW + self.n.get(),
+            when: &when,
+            alive: &|_| false,
+            stage: &|_, _, _| None,
+            budget_micros: 5_000_000,
+            look_micros: 500_000,
+            auto: self.auto.get(),
+            max_milestones: 3,
+            reached: &|_| false,
+            apart: None,
+            key: format!("act_n{:04}", self.n.get()),
+            origin: TaskOrigin {
+                session: "ses_talk".into(),
+                by_model: true,
+                ..Default::default()
+            },
+        };
+        let out =
+            noted(&w, self.tasks.clone(), things, &turn(t)).unwrap_or_else(|e| panic!("{e:?}"));
+        for (_, t, _) in &out.changed {
+            self.tasks.retain(|x| x.id != t.id);
+            self.tasks.push(t.clone());
+        }
+        let mut metas = out.metas.clone();
+        metas.extend(out.changes.clone().map(|c| changes_record(c, 0).unwrap()));
+        self.store.append(&metas).unwrap();
+        out
+    }
+}
+
+fn mentioned(title: &str) -> Noted {
+    let choice = |how, at_ms| HelpChoice {
+        label: String::new(),
+        how,
+        at_ms,
+        slot: at_ms.map(|_| Slot::Weekend),
+    };
+    Noted {
+        title: title.into(),
+        help: Help {
+            kind: Some("errands".into()),
+            ..Help::default()
+        },
+        choices: vec![
+            choice(HelpHow::Remind, Some(NOW + 1_000)),
+            choice(HelpHow::Do, None),
+            choice(HelpHow::Keep, None),
+        ],
+        ..Noted::default()
+    }
+}
+
+fn answer(change: &str, task: &str, choice: u32) -> A {
+    A::Answer {
+        id: change.into(),
+        task: task.into(),
+        choice: Some(choice),
+        how: None,
+        when: None,
+    }
+}
+
+/// KEY: the question is about the task as it stood: a press on an old button does not stand for other words, and one that was
+/// undone or ended is not answered; where it lies may change.
+#[test]
+fn a_question_is_about_the_task_as_it_stood() {
+    let mut r = rig();
+    let things = [
+        mentioned("Buy nails"),
+        mentioned("Oil the gate"),
+        mentioned("Mend the net"),
+    ];
+    let out = r.noted("7", &things);
+    let c = out.told().unwrap().clone();
+    let ids: Vec<String> = c.asks.iter().map(|a| a.task.clone()).collect();
+    assert_eq!(ids.len(), 3);
+    let end = |id: &str| id.trim_start_matches("tsk_").to_string();
+    r.act(retitle(&end(&ids[0]), "Buy a boat"), &his());
+    let no = r.no(answer(&c.id, &ids[0], 1), &his());
+    assert!(no.contains("not as it was when you were asked"), "{no}");
+    r.act(to(&[&end(&ids[1])], "harbour"), &his());
+    let out = r.act(answer(&c.id, &ids[1], 1), &his());
+    assert!(
+        out.retold.is_some() && out.said.contains("Theseus's to do"),
+        "{}",
+        out.said
+    );
+    assert_eq!(r.get(&end(&ids[1])).owner, stage::THESEUS);
+    r.act(done(&[&end(&ids[2])]), &his());
+    assert!(r.try_(answer(&c.id, &ids[2], 0), &his()).is_err());
+    // No other hand answers it.
+    assert!(r
+        .no(answer(&c.id, &ids[0], 2), &alone("8"))
+        .contains("Only the owner"));
+}
+
+/// KEY: a time that has passed is no other day's.
+#[test]
+fn an_offer_whose_time_has_passed_is_refused() {
+    let mut r = rig();
+    let out = r.noted("7", &[mentioned("Buy nails")]);
+    let c = out.told().unwrap().clone();
+    r.n.set(5_000);
+    let no = r.no(answer(&c.id, &c.asks[0].task, 0), &his());
+    assert!(no.contains("That time is over"), "{no}");
+}
+
+/// The answer is a part of what asked: one Undo takes both back; and what was made twice is there once.
+#[test]
+fn one_undo_takes_back_the_task_and_the_answer() {
+    let mut r = rig();
+    let c = r
+        .noted("7", &[mentioned("Buy nails")])
+        .told()
+        .unwrap()
+        .clone();
+    let task = c.asks[0].task.clone();
+    let out = r.act(answer(&c.id, &task, 0), &his());
+    let now = out.retold.unwrap();
+    assert!(now.said().contains("with a reminder on"), "{}", now.said());
+    assert_eq!(out.undo.as_deref(), Some(c.id.as_str()));
+    r.act(undo(Some(now.undo())), &his());
+    assert_eq!(
+        r.state(task.trim_start_matches("tsk_")),
+        TaskState::Abandoned
+    );
+    // It counted for its kind, and says nothing yet of the next.
+    let all = crate::project::habits::all(&r.store).unwrap();
+    assert_eq!((all[0].kind.as_str(), all[0].answers.len()), ("errands", 1));
+}
+
+/// What was assumed is assumed no more after an Undo, also where the task has to stay; and it says so.
+#[test]
+fn an_undo_takes_the_assumption_off_where_the_task_stays() {
+    let mut r = rig();
+    let mut n = mentioned("Buy nails");
+    n.choices = vec![];
+    n.help.by = HelpBy::Assumed;
+    let c = r.noted("7", &[n]).told().unwrap().clone();
+    assert!(
+        c.asks.is_empty() && c.said().contains("as you always answered for errands"),
+        "{}",
+        c.said()
+    );
+    let id = c.lines[0].ids[0].trim_start_matches("tsk_").to_string();
+    r.act(retitle(&id, "Buy brass nails"), &his());
+    let out = r.act(undo(Some(c.undo())), &his());
+    assert!(out.said.contains("Nothing was undone"), "{}", out.said);
+    assert!(
+        out.said.contains("You are asked again about"),
+        "{}",
+        out.said
+    );
+    assert_eq!(r.state(&id), TaskState::Accepted);
+}
+
+/// A project may say what is done about its tasks: what he puts there takes it, unless it has a word of its own; what
+/// Theseus puts there with nobody there does not.
+#[test]
+fn what_comes_into_a_project_starts_as_it_says() {
+    let mut r = rig();
+    r.act(help("harbour", "keep", None), &his());
+    r.act(to(&["rope"], "harbour"), &his());
+    let h = of(&r, "rope").unwrap();
+    assert_eq!((h.keeps(), h.by), (true, HelpBy::Project));
+    r.act(add("tsk_harbour", "Count the lamps"), &alone("3"));
+    let made = r
+        .tasks
+        .iter()
+        .find(|t| t.title == "Count the lamps")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(of(&r, made.trim_start_matches("tsk_")), None);
+    let none = A::Edit {
+        id: "tsk_harbour".into(),
+        patch: PlanPatch {
+            more: MorePatch {
+                help: Some("none".into()),
+                ..MorePatch::default()
+            },
+            ..PlanPatch::default()
+        },
+    };
+    r.act(none, &his());
+    assert_eq!(of(&r, "harbour"), None);
+}
+
+/// He pauses and lets go on in his own words too; what read others' words, or nobody's turn, does not.
+#[test]
+fn he_pauses_a_task_in_his_own_words() {
+    let mut r = rig();
+    let pause = || A::Pause {
+        ids: ids(&["rope"]),
+    };
+    for hand in [alone("4"), outside()] {
+        assert!(r.no(pause(), &hand).contains("in his own words"));
+    }
+    r.act(pause(), &theseus());
+    assert_eq!(r.state("rope"), TaskState::Suspended);
+    r.act(
+        A::Resume {
+            ids: ids(&["rope"]),
+        },
+        &theseus(),
+    );
+    assert_eq!(r.state("rope"), TaskState::Accepted);
+}

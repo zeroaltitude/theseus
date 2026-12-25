@@ -157,6 +157,9 @@ impl Evidence for Fake {
             self,
         )
     }
+    fn newest(&self) -> Result<Option<String>> {
+        Ok(self.current.last().cloned())
+    }
     fn text(&self, node: &str) -> Result<Option<String>> {
         Ok(self.texts.get(node).cloned())
     }
@@ -283,6 +286,38 @@ fn actually_do_y_instead_labelled_narrows_keeps_the_card() {
         decide(&ev, &task(), &narrowing("msg_y", &new)),
         Err(Why::Misjudged)
     );
+}
+
+/// Only the newest thing he said in the exchange narrows a task with no card (issue 176): what he said before it, he may
+/// have taken back. And a mark before a word of his, which can turn it, is never left out unseen.
+#[test]
+fn only_his_newest_words_and_whole_ones_narrow_with_no_card() {
+    let said = "only the north side";
+    let new = format!("{OBJECTIVE}; {said}");
+    let mut ev = Fake::saying("msg_1", said).judged(judgment("msg_1", TASK, Operation::Restricts));
+    let ask = narrowing("msg_1", &new);
+    assert_eq!(decide(&ev, &task(), &ask), Ok(Kind::Narrows));
+    ev.current.push("msg_2".into());
+    assert_eq!(decide(&ev, &task(), &ask), Err(Why::NotCurrent));
+    for (his, wrote, kept) in [
+        ("Staging only.", "Staging only", true),
+        ("- not production", "not production", false),
+        ("- not production", "- not production", true),
+        ("staging hosts", "!staging hosts", false),
+        (
+            "the tables marked \"old\"",
+            "the tables marked \"old\"",
+            true,
+        ),
+        ("staging (not production)", "staging (not production)", true),
+        ("!staging hosts", "staging hosts", false),
+        ("\"staging only\"", "staging only", false),
+    ] {
+        let ev = Fake::saying("msg_3", his).judged(judgment("msg_3", TASK, Operation::Restricts));
+        let new = format!("{OBJECTIVE}; {wrote}");
+        let got = decide(&ev, &task(), &narrowing("msg_3", &new));
+        assert_eq!(got.is_ok(), kept, "{his}: {got:?}");
+    }
 }
 
 /// Review, finding 2: his "ok" about something else, labelled `pauses`; and
@@ -703,6 +738,9 @@ impl Evidence for WithJudgment<'_> {
     fn present(&self, mark: &OwnerMark) -> Present {
         self.0.present(mark)
     }
+    fn newest(&self) -> Result<Option<String>> {
+        self.0.newest()
+    }
     fn text(&self, node: &str) -> Result<Option<String>> {
         self.0.text(node)
     }
@@ -770,6 +808,27 @@ async fn the_records_of_real_turns_keep_the_card() {
     assert_eq!(
         decide(&records(&core, &first), &rec, &narrowing(&node, &new)),
         Err(Why::NoJudgment)
+    );
+
+    // He says more while the turn runs: his message joins it, and the stored exchange does not hold it yet. What he
+    // said before it narrows nothing without a card any more.
+    let ev = WithJudgment(records(&core, &first), restricts(&node));
+    assert_eq!(
+        decide(&ev, &rec, &narrowing(&node, &new)),
+        Ok(Kind::Narrows)
+    );
+    let joined = crate::node::Node::user(
+        &first.session_id,
+        Some(&first.turn_id),
+        "local",
+        "no, leave it as it was",
+    );
+    core.store.append(&[joined.record().unwrap()]).unwrap();
+    let ex = crate::exchange::exchange(&core.store, &first.turn_id).unwrap();
+    assert!(!ex.unwrap().messages.contains(&joined.id));
+    assert_eq!(
+        decide(&ev, &rec, &narrowing(&node, &new)),
+        Err(Why::NotCurrent)
     );
 
     // His message of the turn before is not of this exchange.

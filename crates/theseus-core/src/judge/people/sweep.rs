@@ -202,7 +202,8 @@ impl Core {
         cap: Micros,
         out: &mut Swept,
     ) -> anyhow::Result<()> {
-        let plan = theseus_store::blocking(|| self.sweep_plan(from_ms, now))?;
+        let mut plan = theseus_store::blocking(|| self.sweep_plan(from_ms, now))?;
+        plan.retain(|d| self.people_judged_in(&d.sid));
         // The tender has its own cadence and no client waiting on it, so it
         // takes no wall-clock deadline: that is the nightly sync's alone.
         self.pass_plan(plan, "sweep", (cap, None), out).await

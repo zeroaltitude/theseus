@@ -79,6 +79,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
     ("task_words.v1", include_str!("../packs/task_words.v1.toml")),
+    ("filing.v1", include_str!("../packs/filing.v1.toml")),
     // v2 since issue 117: `real` also says a place, a role word and a tool's printed code are not people.
     ("people.v2", include_str!("../packs/people.v2.toml")),
     (
@@ -498,6 +499,8 @@ pub enum Builder {
     /// `task_words.v1`'s: one message of the operator's and the one task it
     /// addresses (issue 44).
     TaskWords,
+    /// `filing.v1`'s: one new task, and the open projects it may be part of (issue 157).
+    Filing,
     /// `stuck.v1`'s: a turn's last rounds with no check passed (issue 174).
     Stuck,
     /// `help.v1`'s: one thing the owner mentioned, and what may be done about it (issue 167).

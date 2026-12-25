@@ -87,7 +87,7 @@ stop_details: unknown,
  */
 continuation: boolean, 
 /**
- * The notes recall put in front of the model this turn (M6 30b: canary and live; never shadow).
+ * The notes recall put in front of the model this turn (M6 30b).
  */
 recalled?: number, 
 /**

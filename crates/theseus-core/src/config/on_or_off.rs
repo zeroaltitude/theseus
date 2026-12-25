@@ -10,6 +10,19 @@ use toml::{Table, Value};
 const LIMIT_WAS: &str = "shadow_limit_usd_per_day";
 const LIMIT: &str = "limit_usd_per_day";
 
+/// The packs that were asked for a share of their events (`sample`).
+const SHARED: [&str; 9] = [
+    "classify",
+    "route",
+    "effort",
+    "work",
+    "split",
+    "directive",
+    "onto",
+    "security",
+    "rerank",
+];
+
 /// Reads the old words in `doc` as what they mean now; what the start says of each.
 pub fn read(doc: &mut Table) -> Vec<String> {
     let mut told = Vec::new();
@@ -78,17 +91,27 @@ fn pack(name: &str, line: &mut Table, told: &mut Vec<String>) {
     let rung = line.get("rung").and_then(Value::as_str);
     if let Some(was @ ("shadow" | "canary")) = rung {
         told.push(format!(
-            "judge.packs.{name:?}.rung = {was:?} reads as \"off\" now: a judgment is on or off, and one that does not \
-             count is not asked. Write \"off\", or remove the line to have it on"
+            "judge.packs.{name:?}.rung = {was:?} reads as \"off\" now: a judgment is on or off, and this one is not \
+             asked any more. Write \"off\", or remove the line to have it on"
         ));
         line.insert("rung".into(), "off".into());
     }
-    // The share of what was asked in shadow; a judgment that acts was asked every time, whatever it said.
-    if line.remove("sample").is_some() {
-        told.push(format!(
-            "judge.packs.{name:?}.sample is retired: a judgment that is on is asked every time; remove it"
-        ));
+    let Some(share) = line.remove("sample") else {
+        return;
+    };
+    // None of its events: never asked, where the share was read. The other packs were asked whatever it said.
+    let none = share.as_float() == Some(0.0) || share.as_integer() == Some(0);
+    let off = none && SHARED.contains(&name.split('.').next().unwrap_or(name));
+    if off {
+        line.insert("rung".into(), "off".into());
     }
+    told.push(format!(
+        "judge.packs.{name:?}.sample is retired: {}",
+        match off {
+            true => "0 reads as rung = \"off\" now. Write that, and remove it",
+            false => "a judgment that is on is asked every time, not for a share of its events. Remove it",
+        }
+    ));
 }
 
 /// What became of the setting `path`, for a reader who asks for it by the old name; none for any other.
@@ -162,6 +185,19 @@ mod tests {
                 "{told:?}"
             );
         }
+        for (share, on) in [
+            ("0", PackMode::Off),
+            ("0.0", PackMode::Off),
+            ("0.1", PackMode::Live),
+        ] {
+            let classify = crate::judge::inbound::CLASSIFY_PACK;
+            let (cfg, told) = load(&format!("[judge.packs.{classify:?}]\nsample = {share}\n"));
+            assert_eq!(cfg.judge.mode_of(classify, PackMode::Live), on, "{share}");
+            assert!(
+                told.len() == 1 && told[0].contains("sample is retired"),
+                "{told:?}"
+            );
+        }
         for on in [
             "[judge]\nmax_mode = \"live\"\n".to_string(),
             format!("[judge.packs.{pack:?}]\nsample = 0.5\n"),
@@ -175,6 +211,10 @@ mod tests {
                 "{on}"
             );
         }
+        // The undo guard was asked whatever a share said, so it stays on.
+        let undo = crate::config::UNDO_PACK;
+        let (cfg, _) = load(&format!("[judge.packs.{undo:?}]\nsample = 0\n"));
+        assert_eq!(cfg.judge.mode_of(undo, PackMode::Live), PackMode::Live);
         let (cfg, told) = load("[threads]\npersona_engage = \"shadow\"\n");
         assert_eq!(cfg.threads.persona_engage, PersonaEngage::Off);
         assert!(

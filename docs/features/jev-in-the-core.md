@@ -19,8 +19,8 @@ small model and a hard refactor to a large one at high effort, and the answer to
   [§3.7 Judgments (Jev) as a core service](../spec/03-part1-s3.md#37-judgments-jev-as-a-core-service).
 - **Beside the compile, never before it.** The route question starts as the message arrives; the turn compiles on
   the session's profile and waits at most `[routing] max_wait_ms` more (`crates/theseus-core/src/turn/route_step.rs`).
-  A late verdict applies to the next message. Jev slow or down, its breaker open, a slash command or a pinned turn:
-  no wait, and the turn keeps its own model and recall's own order.
+  A late verdict applies to the next message. Jev slow or down, its breaker open, or a slash command: no wait. A turn whose
+  model you chose waits only to hear whether its work splits, and the turn keeps its own model and recall's own order.
 - **Every judgment is recorded** with its pack, state hash, answers, probabilities, latency and the action taken
   (`crates/theseus-core/src/judge/`). `theseus why` says which model a turn ran on and why; `theseus judge log`
   lists the judgments; `theseus judge` shows their cost.

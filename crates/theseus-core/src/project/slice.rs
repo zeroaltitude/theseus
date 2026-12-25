@@ -99,10 +99,10 @@ fn headline(p: &TaskRecord, n: &theseus_protocol::projects::ProjectProgress) -> 
 }
 
 /// The slice of `project` at `now_ms`, in the zone `at` reads; None when no
-/// such task is among `tasks`.
+/// such task is among `tasks`. `order`: its open tasks as they come next (`next.rs`).
 pub fn render(
     tasks: &[TaskRecord],
-    project: &str,
+    (project, order): (&str, &[String]),
     now_ms: u64,
     at: &dyn Fn(u64) -> Local,
 ) -> Option<Shown> {
@@ -122,7 +122,7 @@ pub fn render(
     for t in open_ms.iter().take(MAX_MILESTONES) {
         cand.push((1, milestone_line(t, now_ms, at)));
     }
-    let steps: Vec<&TaskRecord> = subtree(tasks, &p.id)
+    let mut steps: Vec<&TaskRecord> = subtree(tasks, &p.id)
         .into_iter()
         .filter(|t| t.kind == TaskKind::Item && !t.state.is_closed())
         .filter(|t| super::planned::planned(tasks, t))
@@ -132,6 +132,8 @@ pub fn render(
             (t.deps.iter()).all(|d| of(d).is_none_or(|x| x.state == TaskState::Done))
         })
         .collect();
+    let at = |t: &TaskRecord| order.iter().position(|id| *id == t.id);
+    steps.sort_by_key(|t| at(t).unwrap_or(usize::MAX));
     for t in steps.iter().take(MAX_STEPS) {
         cand.push((
             2,
@@ -210,5 +212,12 @@ pub fn shown(
             return None;
         }
     };
-    render(&tasks, project, kernel.now_ms(), &crate::wake::local)
+    let beside = super::more::Beside::read(store).unwrap_or_default();
+    let order = super::next::ordered(&tasks, &beside, Some(project));
+    render(
+        &tasks,
+        (project, &order),
+        kernel.now_ms(),
+        &crate::wake::local,
+    )
 }

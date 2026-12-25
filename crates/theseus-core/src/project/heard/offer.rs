@@ -55,12 +55,7 @@ pub fn times(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slo
 }
 
 /// The time of `slot` for a thing with this date, where it is still ahead.
-pub fn time_of(
-    slot: Slot,
-    now_ms: u64,
-    due: Option<(u64, bool)>,
-    zone: &TimeZone,
-) -> Option<u64> {
+pub fn time_of(slot: Slot, now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Option<u64> {
     let all = times(now_ms, due, zone);
     all.into_iter().find(|(s, _)| *s == slot).map(|(_, ms)| ms)
 }
@@ -149,12 +144,14 @@ mod tests {
     use super::*;
 
     fn labels(c: &[HelpChoice]) -> Vec<&str> {
-        c.iter().map(|c| c.label.split(',').next().unwrap()).collect()
+        c.iter()
+            .map(|c| c.label.split(',').next().unwrap())
+            .collect()
     }
 
     /// A place's zone and a morning in it, so that the machine's own clock says nothing here.
     fn morning() -> (TimeZone, u64) {
-        let zone = theseus_kernel::when::system_zone();
+        let zone = theseus_kernel::KernelConfig::default().zone;
         let now = theseus_kernel::when::parse_calendar("2026-10-14 10:00", 0, &zone);
         (zone, now.unwrap().unwrap())
     }
@@ -170,12 +167,21 @@ mod tests {
             ..Judged::default()
         };
         use HelpHow::{Do, Keep, Look, Remind};
-        let milk = judged(&[Remind, Keep, Look, Do], &[Slot::Weekend, Slot::ThisEvening]);
+        let milk = judged(
+            &[Remind, Keep, Look, Do],
+            &[Slot::Weekend, Slot::ThisEvening],
+        );
         let c = choices(&milk, None, &t, now, "$5.00");
-        assert_eq!(labels(&c), ["This evening", "Sat 17 Oct", "Look into it", "Just keep it"]);
+        assert_eq!(
+            labels(&c),
+            ["This evening", "Sat 17 Oct", "Look into it", "Just keep it"]
+        );
         let course = judged(&[Look, Remind, Do, Keep], &[Slot::Tomorrow]);
         let c = choices(&course, None, &t, now, "$5.00");
-        assert_eq!(labels(&c), ["Look into it", "Tomorrow morning", "Just keep it"]);
+        assert_eq!(
+            labels(&c),
+            ["Look into it", "Tomorrow morning", "Just keep it"]
+        );
         let table = judged(&[Do, Look], &[]);
         let c = choices(&table, None, &t, now, "$5.00");
         assert_eq!(c[0].label, "Have Theseus do it, up to $5.00");
@@ -191,11 +197,12 @@ mod tests {
     fn a_dated_thing_is_offered_times_before_it() {
         let (zone, now) = morning();
         let on = |w: &str| {
-            theseus_kernel::when::parse_calendar(w, now, &zone).unwrap().unwrap()
+            theseus_kernel::when::parse_calendar(w, now, &zone)
+                .unwrap()
+                .unwrap()
         };
-        let slots = |due| -> Vec<Slot> {
-            times(now, due, &zone).into_iter().map(|(s, _)| s).collect()
-        };
+        let slots =
+            |due| -> Vec<Slot> { times(now, due, &zone).into_iter().map(|(s, _)| s).collect() };
         assert_eq!(
             slots(Some((on("2026-10-16 15:00"), true))),
             [Slot::HourBefore, Slot::EveningBefore, Slot::Then]
@@ -206,7 +213,10 @@ mod tests {
         );
         assert_eq!(slots(Some((on("2026-10-14 10:30"), true))), [Slot::Then]);
         let evening = on("2026-10-14 19:00");
-        let late: Vec<Slot> = times(evening, None, &zone).into_iter().map(|(s, _)| s).collect();
+        let late: Vec<Slot> = times(evening, None, &zone)
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect();
         assert!(!late.contains(&Slot::ThisEvening), "{late:?}");
     }
 }

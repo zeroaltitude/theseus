@@ -10,6 +10,8 @@
 //! - **Never twice:** the frame that opens a run writes it into what is kept of the task (`doing.rs`), and the frame that
 //!   works its end in marks it. The other doors a run comes through refuse a task that is Theseus's
 //!   (`planned::takes_a_run`).
+//! - **In the order of what comes next** (`next.rs`), and after what is his already, the next task of each project that gives
+//!   him its tasks by itself (`takes.rs`).
 //! - **It never starts on a guess:** `Doing::asks_first` says when the owner is asked instead, and a name in the record
 //!   with no word kept of it is nobody's word.
 
@@ -19,13 +21,17 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use theseus_kernel::{usd, ExecState, Micros};
+use theseus_protocol::plan::PlanMore;
 use theseus_protocol::stage::{Left, ToDo, Why, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
+use theseus_store::NewRecord;
 
 use super::acts::{Settled, LOCK};
 use super::doing::{self, Doing, Verdict, TRIES};
+use super::more::Beside;
 use super::planned::planned;
 use super::stage::{day, Tree};
+use super::takes::Turn;
 use crate::rpc::Core;
 use crate::task_graph as graph;
 
@@ -47,18 +53,18 @@ impl Due {
         self.0.store(0, Ordering::Release);
     }
 
-    fn is(&self, now_ms: u64) -> bool {
+    pub(super) fn is(&self, now_ms: u64) -> bool {
         self.0.load(Ordering::Acquire) <= now_ms
     }
 
-    fn at(&self, ms: u64) {
+    pub(super) fn at(&self, ms: u64) {
         // What came while it looked is looked at next.
         let _ = self
             .0
             .compare_exchange(LOOKING, ms, Ordering::AcqRel, Ordering::Acquire);
     }
 
-    fn looks(&self) {
+    pub(super) fn looks(&self) {
         self.0.store(LOOKING, Ordering::Release);
     }
 }
@@ -84,7 +90,7 @@ enum One {
 }
 
 /// No time that a clock reaches.
-const NEVER: u64 = LOOKING - 1;
+pub(super) const NEVER: u64 = LOOKING - 1;
 
 impl Core {
     /// The driver's tick.
@@ -119,8 +125,11 @@ impl Core {
     }
 
     fn drive_once(&self, bad: &mut HashSet<String>) -> Result<Step> {
-        // Nothing more is read where nothing is Theseus's.
-        if !graph::all(&self.store)?.iter().any(is_theseus) {
+        // Nothing more is read where nothing is Theseus's, and no project gives him its next task.
+        let takes = Beside::read(&self.store)?.takes_any();
+        let looks = super::look::all(&self.store)?;
+        let none = !graph::all(&self.store)?.iter().any(is_theseus);
+        if !takes && looks.is_empty() && none {
             return Ok(Step::Rests(NEVER));
         }
         // Read before the lock: it may open a session.
@@ -128,14 +137,25 @@ impl Core {
         let plan = self.store.lock_task(LOCK);
         let all = graph::all(&self.store)?;
         let tree = Tree::of(&all);
-        let mut next = match bad.is_empty() {
+        // What he has Theseus look into comes first: it is short, and he waits for it (`look.rs`).
+        let looks_on = match self.look_step(&all, &home)? {
+            super::look::Step::Took => return Ok(Step::Took),
+            super::look::Step::Rests(at_work) => at_work,
+        };
+        let mut next = match bad.is_empty() && !looks_on {
             true => NEVER,
             false => self.kernel.now_ms() + LOOK_MS,
         };
-        for t in all.iter().filter(|t| is_theseus(t) && planned(&all, t)) {
-            if bad.contains(&t.id) {
-                continue;
-            }
+        // What comes first is opened first, and stands before the others in the kernel's queue.
+        let beside = Beside::read(&self.store)?;
+        let order = super::next::ordered(&all, &beside, None);
+        let at = |t: &TaskRecord| order.iter().position(|id| *id == t.id);
+        let mut its: Vec<&TaskRecord> = (all.iter())
+            .filter(|t| is_theseus(t) && planned(&all, t) && !bad.contains(&t.id))
+            .collect();
+        // What has ended and is not in the order: its run may still be worked in.
+        its.sort_by_key(|t| at(t).unwrap_or(usize::MAX));
+        for t in its {
             let took = match self.drive_one(t, (&all, &tree), &home) {
                 Ok(One::Rests(until)) => {
                     next = next.min(until);
@@ -153,6 +173,24 @@ impl Core {
                 bad.insert(t.id.clone());
             }
             return Ok(Step::Took);
+        }
+        match self.next_taken(&all, &tree, (&beside, &order))? {
+            // One that could not be taken a moment ago is looked at again in a minute.
+            Turn::Next { task, .. } if bad.contains(&task) => {
+                next = next.min(self.kernel.now_ms() + LOOK_MS);
+            }
+            Turn::Next {
+                task,
+                of,
+                budget_micros,
+            } => {
+                if let Err(e) = self.open_taken(&task, (&of, budget_micros), &all, &home) {
+                    tracing::warn!(error = %format!("{e:#}"), task = %task, "a project's next task was not taken: again in a minute");
+                    bad.insert(task);
+                }
+                return Ok(Step::Took);
+            }
+            Turn::None(at) => next = next.min(at.unwrap_or(NEVER)),
         }
         Ok(Step::Rests(next))
     }
@@ -184,10 +222,13 @@ impl Core {
         }
         match self.with_reads(|r| r.why(tree, t, Some(&d))) {
             Why::Starting => {
-                self.open_for(t, d, all, home)?;
+                self.open_for(t, d, (all, home), &[])?;
                 Ok(One::Opened)
             }
-            Why::Dated(_) => Ok(One::Rests(t.due_at_ms.unwrap_or(NEVER))),
+            Why::Dated(_) => {
+                let start = super::more::get(&self.store, &t.id)?.start_at_ms;
+                Ok(One::Rests(start.or(t.due_at_ms).unwrap_or(NEVER)))
+            }
             _ => Ok(One::Rests(NEVER)),
         }
     }
@@ -203,8 +244,10 @@ impl Core {
         let exec = run.as_ref().and_then(graph::execution_of);
         let e = exec.map(|id| self.kernel.execution(&id)).transpose()?;
         let Some(e) = e.flatten() else {
-            // Gone, and what it did is not known: that is for him to say.
-            return Ok(Some((Settled::Left(Left::Stopped), 0)));
+            // Gone, and what it did is not known: that is for him to say. Nor is what it spent: of a project's budget, all of it.
+            let spent = d.taken.as_ref().and(d.budget_micros).unwrap_or(0);
+            let spent = spent.saturating_sub(d.spent_micros);
+            return Ok(Some((Settled::Left(Left::Stopped), spent)));
         };
         if !e.state.is_terminal() {
             return Ok(None);
@@ -253,31 +296,46 @@ impl Core {
         }
     }
 
+    /// A project's next task, taken and its run opened in one frame: there is no moment in which it is taken and nothing works on
+    /// it, so what is counted as at work is all there is.
+    fn open_taken(
+        &self,
+        task: &str,
+        (of, budget_micros): (&doing::Taken, Micros),
+        all: &[TaskRecord],
+        home: &crate::wake_home::Home,
+    ) -> Result<()> {
+        let taken = self.plan_taken(task, (of, budget_micros))?;
+        let d = Doing {
+            at_ms: self.kernel.now_ms(),
+            budget_micros: Some(budget_micros),
+            settled: true,
+            taken: Some(of.clone()),
+            ..Doing::default()
+        };
+        self.open_for(&taken.task, d, (all, home), &taken.records)?;
+        self.plan_announced(&taken.changes);
+        Ok(())
+    }
+
     /// Open `t`'s run, in the frame that writes it into what is kept of `t`; or keep why it cannot start, for him.
     fn open_for(
         &self,
         t: &TaskRecord,
         mut d: Doing,
-        all: &[TaskRecord],
-        home: &crate::wake_home::Home,
+        (all, home): (&[TaskRecord], &crate::wake_home::Home),
+        first: &[NewRecord],
     ) -> Result<()> {
         let whole = d.budget_micros.unwrap_or_else(|| budget(&self.kernel));
         d.budget_micros = Some(whole);
         let left = whole.saturating_sub(d.spent_micros);
         d.tries += 1;
         (d.said, d.left, d.settled) = (None, None, false);
-        let brief = brief(t, &d, self.kernel.now_ms());
+        let more = super::more::get(&self.store, &t.id)?;
+        let brief = brief(t, &more, &d, self.kernel.now_ms());
         // The marks of every conversation its words came from go with them.
-        let (goal, done) = super::kept::goal_hands(&self.store, t)?;
-        let title = graph::title_hand(&self.store, t)?;
-        let mut from: Vec<String> = [goal, done, title]
-            .into_iter()
-            .filter_map(|h| match h {
-                crate::content::Hand::Model(s) => Some(s),
-                _ => None,
-            })
-            .collect();
-        from.push(t.origin.session.clone());
+        let mut from = super::kept::words_from(&self.store, t)?;
+        from.extend(super::kept::marks(&self.store, &t.id)?.noted_by);
         let opened = self.open_under(
             (&t.title, &brief, left),
             home,
@@ -286,12 +344,18 @@ impl Core {
             &|session| {
                 let mut d = d.clone();
                 d.run = Some(session.to_string());
-                doing::record(&t.id, &d)
+                let mut all = first.to_vec();
+                all.push(doing::record(&t.id, &d)?);
+                Ok(all)
             },
         );
         let Err(why) = opened else {
             return Ok(());
         };
+        // It is his turn all the same, and he is asked.
+        if !first.is_empty() {
+            self.store.append(first)?;
+        }
         // He is asked, and it is not tried again by itself.
         let why = why
             .trim_start_matches("Not started: ")
@@ -310,8 +374,12 @@ fn is_theseus(t: &TaskRecord) -> bool {
     t.owner == THESEUS && t.session.is_none() && t.kind == TaskKind::Item
 }
 
-/// Whether the run in `session` has spent what its task has for it: no call is made past it (`turn/pursuit_step.rs`).
+/// Whether the run in `session` has spent what its task has for it, or what a look has: no call is made past it
+/// (`turn/pursuit_step.rs`).
 pub fn spent(store: &crate::store::Store, session: &str, spent: Micros) -> bool {
+    if super::look::over(store, session, spent.saturating_add(1)) {
+        return true;
+    }
     let run = graph::get(store, &graph::of_session(session));
     let task = run.ok().flatten().and_then(|r| r.parent);
     let kept = task.and_then(|t| doing::get(store, &t).ok().flatten());
@@ -338,7 +406,7 @@ pub fn owes_word(all: &[TaskRecord], store: &crate::store::Store, session: &str)
 }
 
 /// What the run of `t` is told: the task's words, whose they are, and how it ends.
-pub fn brief(t: &TaskRecord, d: &Doing, now_ms: u64) -> String {
+pub fn brief(t: &TaskRecord, more: &PlanMore, d: &Doing, now_ms: u64) -> String {
     let id = &t.id;
     let mut out = format!(
         "Carry this task of the owner's to its end. In the task graph it is {id}.\n\n# {}\n",
@@ -358,6 +426,16 @@ pub fn brief(t: &TaskRecord, d: &Doing, now_ms: u64) -> String {
             "\nIt does not say what done means: before you begin, write one line that does (`task_update` on {id}, \
              `acceptance`).\n"
         )),
+    }
+    if let Some(notes) = &more.notes {
+        out.push_str(&format!("\nThe notes on it:\n{notes}\n"));
+    }
+    if !more.links.is_empty() {
+        out.push_str("\nIts links:\n");
+        for l in &more.links {
+            let title = l.title.as_ref().map_or(String::new(), |t| format!("{t}: "));
+            out.push_str(&format!("- {title}{}\n", l.url));
+        }
     }
     if let Some(say) = &d.say {
         out.push_str(&format!("\nThe owner says with it: {say}\n"));

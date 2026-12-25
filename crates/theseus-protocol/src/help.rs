@@ -211,9 +211,10 @@ pub struct HelpChoice {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanAsk {
-    /// The task, by its whole id, and as it stood when he was asked: another version is another question.
+    /// The task, by its whole id, and the mark of its words and date as he was asked: with others it is another question. Where
+    /// it lies may change.
     pub task: String,
-    pub version: u64,
+    pub seen: String,
     pub title: String,
     /// The first one is what fits best.
     pub choices: Vec<HelpChoice>,
@@ -321,7 +322,11 @@ mod tests {
         assert_eq!(reminds_at(None, None), None);
         let kept = Help::default();
         assert!(kept.keeps());
-        assert_eq!(reminds_at(Some(&kept), due), None, "kept: also not at its date");
+        assert_eq!(
+            reminds_at(Some(&kept), due),
+            None,
+            "kept: also not at its date"
+        );
         let at = |r| Help {
             remind: Some(r),
             ..Help::default()
@@ -341,7 +346,7 @@ mod tests {
     fn one_thing_is_asked_about_and_several_together() {
         let ask = |title: &str, how, answered: Option<&str>| PlanAsk {
             task: title.into(),
-            version: 1,
+            seen: String::new(),
             title: title.into(),
             choices: vec![HelpChoice {
                 label: String::new(),

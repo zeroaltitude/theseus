@@ -216,6 +216,14 @@ impl Core {
         self.propose_people_on(s, extractor, None).await
     }
 
+    /// Whether anyone would judge the names a pass over `sid` finds: off there (a canary's control arm, say), no model
+    /// is asked for, or paid.
+    pub(super) fn people_judged_in(&self, sid: &str) -> bool {
+        let j = &self.runner.judge;
+        theseus_store::blocking(|| j.read_ladder());
+        j.mode_for(&j.placed(PACK, sid), sid).on()
+    }
+
     /// Execute exactly the extractor the run admitted, under its remaining cap.
     pub(crate) async fn propose_people_on(
         &self,
@@ -343,8 +351,6 @@ impl JudgeService {
         kept: Vec<(PersonCandidate, Vec<String>)>,
         o: &Ontology,
     ) -> (Vec<String>, Micros, bool) {
-        // A pass is a job, on no turn's path: it reads the ladder itself when it runs before the warm read.
-        theseus_store::blocking(|| self.read_ladder());
         // The version standing in people's place (issue 118).
         let name = self.placed(PACK, sid);
         if kept.is_empty() || self.mode_for(&name, sid).mode == PackMode::Off {

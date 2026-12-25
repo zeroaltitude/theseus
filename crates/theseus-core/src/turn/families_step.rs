@@ -62,6 +62,9 @@ impl TurnRunner {
         if self.tool_search(&t.target.model) && route == PackMode::Off {
             return;
         }
+        if self.keeps_its_set(t, route) {
+            return;
+        }
         let sid = t.tc.session_id;
         let digest = digest_of(&t.route.ask);
         if let Some((d, set)) = self.tools.defer.judged(sid) {

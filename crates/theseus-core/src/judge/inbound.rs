@@ -307,6 +307,8 @@ pub struct Inbound {
     /// Whether the route is asked for this turn, as the turn decides it
     /// (`[routing]`, the judge's ladder): off where a person chose the model.
     pub route: PackMode,
+    /// The turn's place offers the helpers' tool, so an answer that the work splits has a use.
+    pub helpers: bool,
     /// The owner's correction says where this turn runs (`route.correct`), so
     /// the route is not asked (issue 176).
     pub placed: bool,
@@ -459,7 +461,10 @@ impl JudgeService {
                 super::help::TODO_PACK => msg.todo,
                 ONTO_PACK => self.onto_wanted(msg),
                 // A task's message is its parent's brief, never a person's ask to divide.
-                SPLIT_PACK => !msg.task && !msg.joined,
+                // Nor is it asked where no helper can be started, or where the answer could only come too late.
+                SPLIT_PACK => {
+                    msg.helpers && !msg.task && !msg.joined && (routed || !self.jev_unreachable())
+                }
                 _ => true,
             })
             .map(|root| self.placed(root, &msg.session_id))
@@ -1125,8 +1130,7 @@ struct Ready {
 /// answer beside it, sure when its band reached the question's confirm bar
 /// (theseus-qe3v). route.v10 answers `model` and `effort` instead of `mode`
 /// and `reply_effort` (theseus-h66v4): the verdict then carries those answers,
-/// the pick standing as its `mode` word. A turn the owner's correction places
-/// is not asked the model: its verdict has no `mode` word and no `model`.
+/// the pick standing as its `mode` word.
 ///
 /// The pack's `data` question is not read.
 pub fn verdict(j: &theseus_judge::Judgment, turn: &str) -> Option<crate::routing::Verdict> {
@@ -1162,7 +1166,6 @@ pub fn verdict(j: &theseus_judge::Judgment, turn: &str) -> Option<crate::routing
     let (mode, confidence) = match (choice("mode"), &model) {
         (Some((mode, confidence, ..)), _) => (mode, confidence),
         (None, Some(m)) => (m.choice.clone(), m.confidence),
-        // A turn a correction places asks no `model`; its other answers are still its own.
         (None, None) => (String::new(), 0.0),
     };
     // route.v10's route pack asks no effort: `effort.v1` answers it in a judgment of its own,
@@ -1430,12 +1433,53 @@ async fn judge_inbound(
         let _ = w.await;
     }
     let Some(svc) = me.upgrade() else { return };
-    // The point settles as one: its reservation, what its judgments cost
-    // together (a call whose usage is unknown at its reservation), and one
-    // call, or one skip, whatever the packs that rode it.
+    settle_as_one(&svc, &today, need, &judgments);
+    // The owner's words, acted on once the batch has settled (theseus-slvl.5):
+    // `directive.v3` rode this request, so no call was added for it.
+    capture_after(&svc, (heard, said), &judgments).await;
+    mentioned(&svc, said_in, turn, &judgments);
+}
+
+/// What he mentions as his own to do is kept for when the turn has ended (`project/heard.rs`).
+fn mentioned(
+    svc: &JudgeService,
+    (session, node): (String, String),
+    turn: String,
+    judgments: &[theseus_judge::Judgment],
+) {
+    let yes = judgments.iter().find(|j| super::help::names_a_thing(j));
+    let (Some(j), Some(core)) = (yes, svc.core()) else {
+        return;
+    };
+    let h = crate::project::heard::Heard {
+        session,
+        turn,
+        node,
+        at_ms: theseus_protocol::now_unix_ms(),
+        judgment: Some(j.id.clone()),
+        ..Default::default()
+    };
+    let kept = theseus_store::blocking(|| crate::project::heard::hear(&core.store, h));
+    match kept {
+        Ok(()) => core.tools.heard.poke(),
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "what he mentioned was not kept");
+        }
+    }
+}
+
+/// The point settles as one: its reservation, what its judgments cost
+/// together (a call whose usage is unknown at its reservation), and one
+/// call, or one skip, whatever the packs that rode it.
+fn settle_as_one(
+    svc: &JudgeService,
+    today: &str,
+    need: theseus_judge::price::Micros,
+    judgments: &[theseus_judge::Judgment],
+) {
     let (mut called, mut failed, mut unknown) = (false, false, false);
     let mut spent = 0;
-    for j in &judgments {
+    for j in judgments {
         match &j.outcome {
             Outcome::Answered => called = true,
             Outcome::Failed { usage_unknown, .. } => {
@@ -1449,30 +1493,7 @@ async fn judge_inbound(
     if unknown {
         spent = need;
     }
-    svc.budget.settle(&today, need, spent, called, failed);
-    // The owner's words, acted on once the batch has settled (theseus-slvl.5):
-    // `directive.v3` rode this request, so no call was added for it.
-    capture_after(&svc, (heard, said), &judgments).await;
-    // What he mentions as his own to do is kept for when the turn has ended (`project/heard.rs`).
-    let yes = judgments.iter().find(|j| super::help::names_a_thing(j));
-    if let (Some(j), Some(core)) = (yes, svc.core()) {
-        let (session, node) = said_in;
-        let h = crate::project::heard::Heard {
-            session,
-            turn,
-            node,
-            at_ms: theseus_protocol::now_unix_ms(),
-            judgment: Some(j.id.clone()),
-            ..Default::default()
-        };
-        let kept = theseus_store::blocking(|| crate::project::heard::hear(&core.store, h));
-        match kept {
-            Ok(()) => core.tools.heard.poke(),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "what he mentioned was not kept");
-            }
-        }
-    }
+    svc.budget.settle(today, need, spent, called, failed);
 }
 
 /// How long an early `directive.v3` waits for its turn to write the message.

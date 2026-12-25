@@ -17,6 +17,7 @@
 //! the cached prefix.
 
 use crate::compiler::RequestSpec;
+use crate::config::PackMode;
 use crate::fact::fan_out::FanOutCue;
 use crate::routing::Pick;
 use crate::tools_defer::{family, fit::Fit, want};
@@ -87,6 +88,17 @@ impl TurnRunner {
             share / 2,
             floor,
         )
+    }
+
+    /// Whether the turn is offered the tool that starts helpers: by its place, and by its own set where it stays on its
+    /// profile (`route` off).
+    pub(in crate::turn) fn offers_helpers(&self, t: &Turn<'_>, route: PackMode) -> bool {
+        const START: &str = crate::task::FAN_OUT;
+        let defs = self.tools.definitions_for(t.tc.place());
+        let named = |d: &serde_json::Value| self.canonical_of(d.get("name")?.as_str()?);
+        let placed = defs.iter().any(|d| named(d).as_deref() == Some(START));
+        let own = || self.allowed_for(t, &t.target.profile);
+        placed && (route == PackMode::Live || own().is_none_or(|a| a.has(START)))
     }
 
     /// Look, write the row, and on a fire note it on the turn (the tail

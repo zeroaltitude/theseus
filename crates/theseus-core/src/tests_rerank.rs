@@ -1,6 +1,6 @@
-//! The `+rerank` arm in shadow (M6 step 32c; design §3.2's 32c row), through
+//! The `+rerank` arm (M6 step 32c; design §3.2's 32c row), through
 //! whole cores against the fake Jev and a stand-in index: a fake Jev
-//! reorders what would be admitted; a timeout falls back to the fused
+//! reorders what is admitted; a timeout falls back to the fused
 //! order; the spend is the judge's, as `purpose: recall`; only candidates
 //! that passed the place filter reach Jev, over generated stores; a slow,
 //! failing, or rate-limited Jev changes no turn's request bytes, duration,

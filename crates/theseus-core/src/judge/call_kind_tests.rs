@@ -99,7 +99,7 @@ fn a_sure_post_is_groupable_belongs_to_its_group_and_is_hinted() {
 }
 
 /// Any doubt keeps a call out of every group: `final` true or merely unsure, the kind under its confirm bar or
-/// `other`, `same` under its confirm bar, or a judgment in shadow.
+/// `other`, or `same` under its confirm bar.
 #[test]
 fn any_doubt_keeps_a_call_out_of_every_group() {
     let with = |q: &str, a: Answer| {

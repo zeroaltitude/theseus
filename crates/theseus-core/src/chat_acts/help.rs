@@ -166,18 +166,15 @@ impl Board {
             return open;
         }
         let tasks = crate::task_graph::all(&core.store).unwrap_or_default();
-        open.retain(|o| {
-            tasks
-                .iter()
-                .any(|t| t.id == o.task && !t.state.is_closed())
-        });
+        open.retain(|o| tasks.iter().any(|t| t.id == o.task && !t.state.is_closed()));
         open.truncate(MOST);
         open
     }
 
     /// Whether this turn was offered the answer: a short reply to it needs the tool, however quick it could be.
     pub(crate) fn help_offered(&self, session: &str, turn: &str) -> bool {
-        self.offered(session, turn).is_some_and(|o| !o.help.is_empty())
+        self.offered(session, turn)
+            .is_some_and(|o| !o.help.is_empty())
     }
 
     /// His answers, each to the question that was open when the turn began.
@@ -189,7 +186,9 @@ impl Board {
     ) -> Result<Planned<'a>, String> {
         let (_, offered) = self.standing(tc)?;
         if tc.class == crate::places::PlaceClass::Shared || !offered.said.owner_input {
-            return Err("this is the operator's own to answer, in private. Nothing changed.".into());
+            return Err(
+                "this is the operator's own to answer, in private. Nothing changed.".into(),
+            );
         }
         let a: Args = parse(input)?;
         let mut acts = Vec::new();
@@ -242,7 +241,10 @@ mod tests {
         assert_eq!(d["name"], WIRE);
         assert_eq!(theseus_tools::wire_name(TASK_HELP), WIRE);
         let said = d["description"].as_str().unwrap();
-        assert!(said.contains("“Buy rope” (offered: This evening, 18:00; Just keep it)"), "{said}");
+        assert!(
+            said.contains("“Buy rope” (offered: This evening, 18:00; Just keep it)"),
+            "{said}"
+        );
     }
 
     /// A reminder with no time is asked for, and never guessed.
@@ -253,6 +255,9 @@ mod tests {
         assert!(plan(json!({"answers": [{"task": "abc", "how": "remind"}]})).is_err());
         assert!(plan(json!({"answers": [{"task": "abc", "how": "fetch"}]})).is_err());
         assert!(plan(json!({"answers": []})).is_err());
-        assert!(plan(json!({"answers": [{"task": "abc", "how": "remind", "when": "sat 9:00"}]})).is_ok());
+        assert!(
+            plan(json!({"answers": [{"task": "abc", "how": "remind", "when": "sat 9:00"}]}))
+                .is_ok()
+        );
     }
 }

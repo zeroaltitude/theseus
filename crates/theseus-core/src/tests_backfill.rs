@@ -80,7 +80,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     assert!(rows(c, "judge:loop", LedgerKind::JudgeBackfill).is_empty());
 }
 
-/// From the owner's terminal, a backfill judges each event once, in shadow, keyed by
+/// From the owner's terminal, a backfill judges each event once, as a measurement, keyed by
 /// its event, with the live point's context and the event's time, which
 /// the report's split reads; a second run writes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

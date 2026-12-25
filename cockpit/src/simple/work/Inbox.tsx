@@ -9,6 +9,7 @@ import { ago } from '@/lib/figures'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
 import { AddLine, Bulk, QuickDone, Said, Whose } from '@/plan/Acts'
+import { Assumes } from '@/plan/Help'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
 import { Shell } from './Lists'
@@ -40,6 +41,7 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
       <Said except={[sel]} className="wk-said" />
       {!of.rows.length && <Empty icon={InboxIcon}>Nothing is waiting here.</Empty>}
       <div className="wk-lines">{of.rows.map(({ e, depth, away }) => <TaskLine key={e.id} e={e} depth={depth} now={now} current={sel === e.id} onPick={onPick} c={away ? undefined : c} />)}</div>
+      <Assumes />
       {drawers.length > 0 && (
         <section className="wk-drawers" aria-label="What ended">
           <div className="wk-drawer-row">{drawers.map((d) => <button key={d.id} type="button" className="wk-drawer" aria-expanded={open.has(d.id)} onClick={() => flip(d.id)}><ChevronRight size={13} aria-hidden className="wk-chev" />{d.label} <span className="num">{d.list.length}</span></button>)}</div>

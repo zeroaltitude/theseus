@@ -3,7 +3,7 @@
 //! message, a fresh state directory), on `bench/theseus-bench-routed.toml`
 //! with the stand-in model and the fake Jev in place of the two services.
 //! - the first message of a fresh daemon is routed by Jev's verdict, live
-//!   (not in shadow because the ladder is not yet read);
+//!   (the ladder is read before it is asked);
 //! - the Jev key reaches Jev as a bearer token and nothing else: not the
 //!   stand-in model, not a file under the trial's directory, not a ledger
 //!   row, not a job's environment, not the CLI's output;

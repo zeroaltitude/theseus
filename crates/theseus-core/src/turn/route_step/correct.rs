@@ -204,7 +204,8 @@ impl TurnRunner {
     /// The inbound point's part: a correction waiting for this session's
     /// next turn (`route.correct`) steers it. A persona's steer needs no
     /// route to apply; a profile's waits for a turn the route is asked for
-    /// (`routes`). Read before anything is asked, so nothing is asked that
+    /// (`routes`), and goes where he has chosen the model since, his later
+    /// word. Read before anything is asked, so nothing is asked that
     /// the owner has answered (issue 176).
     pub(in crate::turn) fn correction_point(&self, t: &mut Turn<'_>, routes: bool) {
         let sid = t.tc.session_id;
@@ -212,6 +213,9 @@ impl TurnRunner {
         let due = |s: &Steering| routes || matches!(s.steer, Steer::Persona(_));
         while let Some(s) = corrections.take_pending_if(sid, due) {
             Self::set_steer(t, s);
+        }
+        if t.target.chosen.is_some() {
+            corrections.forget(sid);
         }
     }
 

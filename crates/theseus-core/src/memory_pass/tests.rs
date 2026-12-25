@@ -965,7 +965,7 @@ async fn a_correction_supersedes_the_fact_and_recall_prefers_it() {
     );
 }
 
-/// A whole core with memory in shadow and the stand-in index, whose model
+/// A whole core with memory and the stand-in index, whose model
 /// answers each call after `delay_ms`.
 fn slow_core(delay_ms: u64) -> (Arc<crate::Core>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

@@ -69,8 +69,7 @@ pub fn config_for(base: &toml::Table, arm: &str) -> toml::Table {
     }
     table(&mut t, "index").insert("enabled".into(), (arm != "none").into());
     // Jev must not choose the answering model: every cell runs on the named
-    // profile. `enabled = false` and `rung = "shadow"` each stop it (both,
-    // so a later default cannot turn it back on); a running task's model
+    // profile. `enabled = false` stops it; a running task's model
     // checkpoints are routing too. The base's other routing keys are kept.
     let r = table(&mut t, "routing");
     r.insert("enabled".into(), false.into());

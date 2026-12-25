@@ -184,7 +184,7 @@ pub enum Why {
     NotMarked,
     /// The mark says it was not the owner in person.
     NotHim,
-    /// The message is not of this session's current exchange.
+    /// The message is not of this session's current exchange, or he has said more in it since.
     NotCurrent,
     /// The gate does not find the owner alone here.
     NotAlone,
@@ -250,6 +250,9 @@ pub trait Evidence {
     fn exchange(&self) -> Result<Option<Exchange>>;
     /// [`present_in_person`] for the message `mark` marks.
     fn present(&self, mark: &OwnerMark) -> Present;
+    /// The newest message of a person in the session, from its own records: one that joined the turn is not in the
+    /// stored exchange until the turn ends.
+    fn newest(&self) -> Result<Option<String>>;
     /// The words of the message `node`.
     fn text(&self, node: &str) -> Result<Option<String>>;
     /// Text from outside was read since his last message.
@@ -274,10 +277,16 @@ fn plain(s: &str) -> String {
         .to_string()
 }
 
-/// `part` is the whole of his message, word for word, and says something.
+/// `part` is the whole of his message, word for word, and says something. What joins it to an objective is taken off its
+/// front, and what ends a sentence off both; a mark before a word (`-prod`, `!staging`) can turn it, so it counts.
 fn whole(part: &str, his: &str) -> bool {
-    let part = plain(part);
-    part.chars().count() >= QUOTE_MIN && part == plain(his)
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let end = |s: String| s.trim_end_matches([';', ',', ':', '.', '!']).to_string();
+    let part =
+        end(words(part.trim_start_matches([
+            ' ', '\n', ';', ',', ':', '.', '—', '–',
+        ])));
+    plain(&part).chars().count() >= QUOTE_MIN && part == end(words(his))
 }
 
 /// What a narrowing of `old` to `new` adds, when it keeps all of `old`.
@@ -364,6 +373,7 @@ pub fn could<'a>(
             ex.session_id == ev.session()
                 && mark.ran_session == ev.session()
                 && (ex.ask.as_deref() == Some(said) || ex.messages.iter().any(|m| m == said))
+                && matches!(ev.newest(), Ok(Some(n)) if n == said)
         }
         _ => false,
     };
@@ -520,6 +530,15 @@ impl Evidence for Records<'_> {
         present_in_person(&place, target.as_deref(), &mark.node, self.store)
     }
 
+    fn newest(&self) -> Result<Option<String>> {
+        use crate::node::{Body, Origin};
+        let said = |n: &crate::node::Node| {
+            n.origin == Origin::Operator && matches!(n.body, Body::UserMessage { .. })
+        };
+        let nodes = self.store.session_nodes(self.session)?;
+        Ok((nodes.into_iter().rev()).find_map(|(_, n)| said(&n).then_some(n.id)))
+    }
+
     fn text(&self, node: &str) -> Result<Option<String>> {
         Ok(match self.store.get_node(node)? {
             Some((_, n)) if n.session_id == self.session => match n.body {
@@ -548,8 +567,8 @@ impl Evidence for Records<'_> {
 
     /// Asked while the pack was on, AND the ladder has it on now.
     fn acting(&self, node: &str) -> bool {
-        matches!(super::judged::judged(self.store, node), Ok(Some(j)) if j.acting)
-            && super::judged::acts_now(self.store, self.session)
+        matches!(super::judged::judged(self.store, node), Ok(Some(j))
+            if j.acting && super::judged::acts_now(self.store, self.session, &j.pack))
     }
 }
 

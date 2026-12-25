@@ -268,8 +268,9 @@ impl Corrections {
         lock(&self.pending).insert(session.to_string(), s);
     }
 
-    pub fn take_pending(&self, session: &str) -> Option<Steering> {
-        lock(&self.pending).remove(session)
+    /// The session's pending correction, dropped.
+    pub fn forget(&self, session: &str) {
+        lock(&self.pending).remove(session);
     }
 
     /// The session's pending steer, taken only when `want` says so.

@@ -22,8 +22,8 @@ Neither decides the pack. `judge::quick` reads them from the route judgment, and
 - the judgment acts and was answered;
 - each answer is at its question's `confirm` bar (0.60) or over it;
 - the verdict is this turn's own (not a late one carried from an earlier message);
-- the turn is neither pinned nor steered. A pinned turn is not asked them at all
-  (`judge::inbound::unasked_when_pinned`), as it is asked no `model`;
+- the turn is neither pinned nor steered. Such a turn is not asked them at all, as it
+  is asked no `model`;
 - the turn is not a task's brief: a task's first turn is work, compiled whole. A job's model pick
   (`judge::job`) is not asked them, and a task's checkpoint reads its verdict alone.
 

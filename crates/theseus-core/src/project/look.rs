@@ -91,6 +91,16 @@ pub fn over(store: &Store, session: &str, spent: Micros) -> bool {
     mine.is_some_and(|l| spent > l.budget_micros)
 }
 
+/// What `task`'s page and lines say of it.
+pub fn helping(store: &Store, looks: &Looks, task: &str) -> super::stage::Helping {
+    let m = super::more::get(store, task).unwrap_or_default();
+    super::stage::Helping {
+        more: m.help,
+        found: m.found.is_some_and(|f| !f.failed),
+        looks: looks.get(task).map(|l| l.run.clone()),
+    }
+}
+
 /// What a look came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
@@ -133,7 +143,10 @@ fn lines(text: &str) -> String {
     let text = text.trim();
     match crate::scrub::safe::head(text, FOUND_CHARS) {
         (whole, false) => whole.to_string(),
-        (cut, true) => (cut.rsplit_once('\n')).map_or(cut, |(lines, _)| lines).trim_end().to_string(),
+        (cut, true) => (cut.rsplit_once('\n'))
+            .map_or(cut, |(lines, _)| lines)
+            .trim_end()
+            .to_string(),
     }
 }
 
@@ -150,7 +163,7 @@ impl Core {
     pub(super) fn look_step(
         &self,
         tasks: &[TaskRecord],
-        home: &dyn Fn() -> Result<crate::wake_home::Home>,
+        home: &crate::wake_home::Home,
     ) -> Result<Step> {
         let looks = all(&self.store)?;
         let mut at_work = false;
@@ -167,7 +180,7 @@ impl Core {
                 // What he holds waits; what has ended needs none.
                 (None, Some(t)) if t.state == TaskState::Suspended => {}
                 (None, Some(t)) if !t.state.is_closed() => {
-                    self.look_open(t, l, tasks, &home()?)?;
+                    self.look_open(t, l, tasks, home)?;
                     return Ok(Step::Took);
                 }
                 (None, _) => {
@@ -267,22 +280,35 @@ mod tests {
         let may = Looking::may_begin;
         assert!(may(true, false, false), "a press, whatever is set");
         assert!(may(false, true, true));
-        assert!(!may(false, true, false), "his words where he is asked before every start");
+        assert!(
+            !may(false, true, false),
+            "his words where he is asked before every start"
+        );
         assert!(!may(false, false, true), "nobody's word");
     }
 
     #[test]
     fn what_it_found_is_whole_lines() {
         assert_eq!(lines("  a\nb \n"), "a\nb");
-        let long = format!("{}\n{}\n{}", "a".repeat(700), "b".repeat(700), "c".repeat(700));
-        assert_eq!(lines(&long), format!("{}\n{}", "a".repeat(700), "b".repeat(700)));
+        let long = format!(
+            "{}\n{}\n{}",
+            "a".repeat(700),
+            "b".repeat(700),
+            "c".repeat(700)
+        );
+        assert_eq!(
+            lines(&long),
+            format!("{}\n{}", "a".repeat(700), "b".repeat(700))
+        );
         assert_eq!(lines(&"x".repeat(2_000)).len(), FOUND_CHARS);
     }
 
     /// Every tool of a look is one there is, and none of them writes, sends or runs.
     #[test]
     fn a_look_is_offered_what_reads() {
-        for bad in ["proc.", "fs.write", "fs.edit", "mail", "gmail", "put", "send", "task", "request"] {
+        for bad in [
+            "proc.", "fs.write", "fs.edit", "mail", "gmail", "put", "send", "task", "request",
+        ] {
             assert!(!TOOLS.iter().any(|t| t.contains(bad)), "{bad}");
         }
     }

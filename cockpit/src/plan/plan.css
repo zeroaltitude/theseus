@@ -68,6 +68,27 @@ textarea.pl-field { resize: vertical; }
 .pl-sheet input[type="datetime-local"] { flex: 0 1 220px; }
 .pl-whose .pl-sheet { margin-top: 8px; }
 
+/* What a task has beside its words: one of three, the tasks it waits for, its links with how they stand. */
+.pl-pick { display: flex; flex-wrap: wrap; gap: 5px; }
+.pl-pick .pl-btn[aria-pressed="true"] { font-weight: 600; color: var(--color-hull); background: var(--color-ink); }
+.pl-waits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pl-waits > .pl-field { flex: 1 1 200px; }
+.pl-waits > .pl-list { flex-basis: 100%; }
+.pl-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 28px; padding: 1px 2px 1px 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
+.pl-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-links { display: grid; gap: 6px; }
+.pl-links li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; font-size: 13.5px; }
+.pl-links a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--color-live); }
+.pl-links a > span { overflow-wrap: anywhere; }
+.pl-links a:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.pl-links a > svg { flex: none; }
+.pl-links em { font-style: normal; font-size: 12px; font-weight: 550; color: var(--color-ink-dim); }
+.pl-links em[data-state="open"] { color: var(--color-ok); }
+.pl-links em[data-state="merged"] { color: var(--color-think); }
+.pl-links small { flex-basis: 100%; font-size: 12px; color: var(--color-ink-faint); }
+.pl-week b { font-weight: 550; color: var(--color-ink); }
+.pl-week li > span { color: var(--color-ink-dim); }
+
 /* One line that becomes a task. */
 .pl-add { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 4px 10px 4px 13px; color: var(--color-ink-faint); }
 .pl-add > input { flex: 1; min-width: 0; background: none; outline: none; font-size: 13.5px; color: var(--color-ink); }
@@ -97,3 +118,15 @@ html.simple:root .pl-quick { background: var(--color-hull); }
 .pl-told p + p { margin-top: 4px; }
 .pl-told p > svg { flex: none; translate: 0 2px; color: var(--color-think); }
 .pl-told p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* The question about a new task: its answers wrap under it on a narrow column, each big enough for a thumb. */
+.pl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; padding-block: .25rem; }
+.pl-ask > span { flex-basis: max-content; max-width: 100%; }
+.pl-found p { overflow-wrap: anywhere; }
+.pl-found a { color: var(--color-brass); text-decoration: underline; text-underline-offset: 2px; }
+.pl-found svg { display: inline; vertical-align: -1px; margin-inline: 2px; }
+.pl-assumes { margin-block: .75rem; }
+.pl-assumes > summary { cursor: pointer; }
+.pl-assume { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding-block: .375rem; }
+.pl-assume > label { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.pl-assume > select { flex: 0 1 auto; max-width: 100%; }

@@ -180,9 +180,12 @@ pub fn parse(content: &[Value], message: &str, (did, open): (usize, usize)) -> O
             when: some(get("when")),
             remind: some(get("remind")),
             there: index('D', did, 0).or_else(|| index('T', open, did)),
-            kind: safe::head(&get("kind").to_lowercase(), super::super::habits::KIND_CHARS)
-                .0
-                .to_string(),
+            kind: safe::head(
+                &get("kind").to_lowercase(),
+                super::super::habits::KIND_CHARS,
+            )
+            .0
+            .to_string(),
         };
         if !out.iter().any(|x| x.title == thing.title) {
             out.push(thing);
@@ -239,7 +242,10 @@ mod tests {
         let titles: Vec<&str> = got.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, ["Buy milk", "The boat wants paint"]);
         assert_eq!(got[0].kind, "things to buy");
-        assert_eq!(parse(&[json!({"type": "text", "text": "none"})], m, (0, 0)), None);
+        assert_eq!(
+            parse(&[json!({"type": "text", "text": "none"})], m, (0, 0)),
+            None
+        );
         assert_eq!(parse(&answer(json!([])), m, (0, 0)), Some(vec![]));
     }
 
@@ -263,8 +269,15 @@ mod tests {
         let said = crate::wake::parse_at("2026-10-12T17:00:00Z").unwrap();
         let at = |s: &str| crate::wake::parse_at(s).unwrap();
         let read = |t: &str| date(t, said, &zone, 400 * 86_400_000);
-        assert_eq!(read("2026-10-13 15:00"), Some((at("2026-10-13T22:00:00Z"), true)));
-        assert_eq!(read("2026-10-12"), Some((at("2026-10-12T16:00:00Z"), false)), "today");
+        assert_eq!(
+            read("2026-10-13 15:00"),
+            Some((at("2026-10-13T22:00:00Z"), true))
+        );
+        assert_eq!(
+            read("2026-10-12"),
+            Some((at("2026-10-12T16:00:00Z"), false)),
+            "today"
+        );
         assert_eq!(read("2026-10-12 09:00"), None, "over when he said it");
         assert_eq!(read("next month"), None);
     }
@@ -289,7 +302,10 @@ mod tests {
         let c = crate::catalog::Catalog::builtin();
         let r = build(c.forcing("claude-haiku-5-5"));
         let text = r.messages[0]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("D1: Buy eggs (taken back, or over)"), "{text}");
+        assert!(
+            text.contains("D1: Buy eggs (taken back, or over)"),
+            "{text}"
+        );
         assert!(text.contains("T1: Paint the shed\n") || text.ends_with("T1: Paint the shed"));
         assert!(text.contains("[masked]") && !text.contains("key-7f3a"));
     }

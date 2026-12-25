@@ -56,7 +56,11 @@ without?: string, } | { "do": "pause", ids: Array<string>, } | { "do": "resume",
 /**
  * A project, a milestone, a task, or `inbox`.
  */
-to: string, } | { "do": "order", id: string, before?: string, after?: string, } | { "do": "take", id: string, budget_usd?: number, at_once?: number, } | { "do": "close", id: string, how: ProjectEnd, 
+to: string, } | { "do": "order", id: string, before?: string, after?: string, } | { "do": "take", id: string, budget_usd?: number, at_once?: number, 
+/**
+ * The tasks a new budget is a yes to: those he was shown. Left out, all that are open there and nobody's.
+ */
+tasks?: Array<string>, } | { "do": "close", id: string, how: ProjectEnd, 
 /**
  * Where its open tasks go. A project is not closed as done over open tasks until this says.
  */

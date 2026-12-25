@@ -112,6 +112,9 @@ pub struct NextRow {
     pub due: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub late: bool,
+    /// Nobody said whose it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nobodys: bool,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -148,6 +151,11 @@ impl NextRow {
 }
 
 impl NextResult {
+    /// Those that nobody was given yet: what a project's budget is a yes to, shown before he gives it.
+    pub fn nobodys(&self) -> impl Iterator<Item = &NextRow> {
+        self.rows.iter().filter(|r| r.nobodys)
+    }
+
     /// What stands over the rows, the same on every surface.
     pub fn head(&self) -> String {
         let n = self.rows.len() as u32 + self.more;
@@ -298,6 +306,7 @@ mod tests {
             due_at_ms: None,
             due: due.map(Into::into),
             late,
+            nobodys: false,
         };
         let r = NextResult {
             ask: NextAsk::Late,

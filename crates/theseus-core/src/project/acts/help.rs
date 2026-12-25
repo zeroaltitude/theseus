@@ -9,7 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use theseus_protocol::help::{Habit, HabitAnswer, Help, HelpBy, HelpChoice, HelpHow, PlanAsk, RemindAt, Slot};
+use theseus_protocol::help::{
+    Habit, HabitAnswer, Help, HelpBy, HelpChoice, HelpHow, PlanAsk, RemindAt, Slot,
+};
 use theseus_protocol::plan::{PlanAct, PlanChange, PlanMore, INBOX};
 use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::stage::{self, ToDo};
@@ -123,11 +125,22 @@ pub fn looked(
         let mut m = d.beside(task)?;
         m.found = Some(f.clone());
         d.more.insert(task.into(), m);
-        let what = if f.failed { "looked into, in vain" } else { "looked into" };
+        let what = if f.failed {
+            "looked into, in vain"
+        } else {
+            "looked into"
+        };
         let entry = d.note(what, None);
         d.at(task)?.evidence.push(entry);
     }
     d.done(None, &[])
+}
+
+/// The mark of what a task says, for a question about it: its words and its date, and not where it lies.
+fn seen(t: &TaskRecord) -> String {
+    use sha2::{Digest, Sha256};
+    let all = serde_json::json!([t.title, t.objective, t.acceptance, t.due_at_ms]);
+    hex::encode(&Sha256::digest(all.to_string())[..8])
 }
 
 /// `a reminder on Sat 26 Dec, 09:00`, `kept, and nothing said of it`: what an answer came to, for the message that asked.
@@ -167,7 +180,11 @@ pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> 
 }
 
 /// What became of what is done about a task, in the words of its own line (`“A” is …`); none where nobody said a thing.
-pub(in crate::project) fn became(was: &PlanMore, now: &PlanMore, due: Option<u64>) -> Option<String> {
+pub(in crate::project) fn became(
+    was: &PlanMore,
+    now: &PlanMore,
+    due: Option<u64>,
+) -> Option<String> {
     if was.help == now.help {
         return None;
     }
@@ -224,7 +241,10 @@ impl Desk<'_> {
         }
         let mut looks = self.looks()?;
         if looks.contains_key(id) {
-            return no(format!("Theseus looks into {} already", named(self.get(id)?)));
+            return no(format!(
+                "Theseus looks into {} already",
+                named(self.get(id)?)
+            ));
         }
         looks.insert(
             id.into(),
@@ -257,9 +277,17 @@ impl Desk<'_> {
                 return Ok(());
             }
             (Some(h), _) => match HelpHow::named(h) {
-                Some(HelpHow::Do) => return no("that Theseus does a task is said by whose it is (`owner`: `theseus`)"),
+                Some(HelpHow::Do) => {
+                    return no(
+                        "that Theseus does a task is said by whose it is (`owner`: `theseus`)",
+                    )
+                }
                 Some(h) => h,
-                None => return no(format!("what Theseus does about a task is `keep`, `remind` or `look`, not `{h}`")),
+                None => {
+                    return no(format!(
+                        "what Theseus does about a task is `keep`, `remind` or `look`, not `{h}`"
+                    ))
+                }
             },
         };
         let at_ms = match when {
@@ -286,7 +314,9 @@ impl Desk<'_> {
         let mut h = m.help.clone().unwrap_or_default();
         h.by = HelpBy::Owner;
         match self.get(id)?.kind {
-            TaskKind::Milestone => return no("a milestone reminds by its date, and nothing else is done about it"),
+            TaskKind::Milestone => {
+                return no("a milestone reminds by its date, and nothing else is done about it")
+            }
             // What comes into it starts so.
             TaskKind::Project => {
                 if at_ms.is_some() {
@@ -300,11 +330,17 @@ impl Desk<'_> {
                 let due = self.get(id)?.due_at_ms;
                 match how {
                     HelpHow::Remind if at_ms.or(due).is_none() => {
-                        return no(format!("say when to remind him of {}", named(self.get(id)?)))
+                        return no(format!(
+                            "say when to remind him of {}",
+                            named(self.get(id)?)
+                        ))
                     }
                     HelpHow::Remind => h.remind = Some(at_ms.map_or(RemindAt::Due, RemindAt::At)),
                     HelpHow::Look if whose == ToDo::Theseus => {
-                        return no(format!("{} is Theseus's to do: it finds out what it needs", named(self.get(id)?)))
+                        return no(format!(
+                            "{} is Theseus's to do: it finds out what it needs",
+                            named(self.get(id)?)
+                        ))
                     }
                     HelpHow::Look => {
                         self.look_into(id)?;
@@ -335,7 +371,10 @@ impl Desk<'_> {
     /// own word alone, and never a run that would not begin by itself anyway.
     pub(super) fn comes_into(&mut self, id: &str) -> Result<(), No> {
         let t = self.get(id)?;
-        if t.kind != TaskKind::Item || !self.hand.is_his_word() || ToDo::of(&t.owner) == ToDo::Theseus {
+        if t.kind != TaskKind::Item
+            || !self.hand.is_his_word()
+            || ToDo::of(&t.owner) == ToDo::Theseus
+        {
             return Ok(());
         }
         let due = t.due_at_ms;
@@ -373,6 +412,28 @@ impl Desk<'_> {
         Ok(())
     }
 
+    /// A date he gives a task that nobody said a word about is when he is reminded of it, as it is for every task.
+    pub(super) fn dated(
+        &mut self,
+        id: &str,
+        p: &theseus_protocol::plan::PlanPatch,
+    ) -> Result<(), No> {
+        let given = p.due.is_some() && self.get(id)?.due_at_ms.is_some();
+        if !given || !self.hand.is_his_word() || self.get(id)?.kind != TaskKind::Item {
+            return Ok(());
+        }
+        let mut m = self.beside(id)?;
+        let unsaid = m
+            .help
+            .as_ref()
+            .is_some_and(|h| h.by == HelpBy::Nobody && h.keeps());
+        if unsaid {
+            m.help = None;
+            self.more.insert(id.into(), m);
+        }
+        Ok(())
+    }
+
     /// The change with an open question about `id`.
     fn asked_in(&self, id: &str) -> Result<Option<String>, No> {
         let all = changes(self.w.store, self.w.reached).map_err(broken)?;
@@ -393,7 +454,9 @@ impl Desk<'_> {
             unreachable!("asked for Answer alone")
         };
         if !self.hand.is_his_word() {
-            return Err(No::NotHis("Only the owner answers that. Nothing changed.".into()));
+            return Err(No::NotHis(
+                "Only the owner answers that. Nothing changed.".into(),
+            ));
         }
         let all = changes(self.w.store, self.w.reached).map_err(broken)?;
         let gone = || No::Words("there is no such question. Nothing changed.".into());
@@ -406,7 +469,7 @@ impl Desk<'_> {
             )));
         }
         let t = self.get(task)?.clone();
-        if c.undone || t.state.is_closed() || t.version != ask.version {
+        if c.undone || t.state.is_closed() || seen(&t) != ask.seen {
             return Err(No::Stale(format!(
                 "“{}” is not as it was when you were asked. Nothing changed: say it on the task itself.",
                 ask.title
@@ -417,9 +480,14 @@ impl Desk<'_> {
             None => {
                 let how = how.as_deref().map(str::trim).unwrap_or("remind");
                 let how = HelpHow::named(how).ok_or_else(|| {
-                    No::Words(format!("an answer is `keep`, `remind`, `look` or `do`, not `{how}`"))
+                    No::Words(format!(
+                        "an answer is `keep`, `remind`, `look` or `do`, not `{how}`"
+                    ))
                 })?;
-                let when = when.as_deref().map(str::trim).filter(|w| !matches!(*w, "" | "due"));
+                let when = when
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|w| !matches!(*w, "" | "due"));
                 HelpChoice {
                     label: String::new(),
                     how,
@@ -466,25 +534,40 @@ impl Desk<'_> {
         (how, at_ms, slot): (HelpHow, Option<u64>, Option<Slot>),
     ) -> Result<(), No> {
         let words = answer_words(how, at_ms, self.w.now_ms);
-        self.helping
-            .answers
-            .push((change.into(), id.into(), words));
+        self.helping.answers.push((change.into(), id.into(), words));
         // A time of his own is no kind of time: it says nothing of the next one.
         let counts = how != HelpHow::Remind || slot.is_some();
-        let kind = self.beside(id)?.help.and_then(|h| h.kind).filter(|_| counts);
+        let kind = self
+            .beside(id)?
+            .help
+            .and_then(|h| h.kind)
+            .filter(|_| counts);
         if let Some(kind) = kind {
             let mut all = self.habits()?;
             let title = self.get(id)?.title.clone();
-            habits::answered(&mut all, &kind, &title, HabitAnswer { how, slot }, self.w.now_ms);
+            habits::answered(
+                &mut all,
+                &kind,
+                &title,
+                HabitAnswer { how, slot },
+                self.w.now_ms,
+            );
             self.helping.habits = Some(all);
         }
         Ok(())
     }
 
     /// `Habit`: what is assumed for a kind of thing, set by his hand or in his words.
-    pub(super) fn habit(&mut self, kind: &str, how: &str, slot: Option<&str>) -> Result<String, No> {
+    pub(super) fn habit(
+        &mut self,
+        kind: &str,
+        how: &str,
+        slot: Option<&str>,
+    ) -> Result<String, No> {
         if !self.hand.is_his_word() {
-            return Err(No::NotHis("Only the owner says what is assumed. Nothing changed.".into()));
+            return Err(No::NotHis(
+                "Only the owner says what is assumed. Nothing changed.".into(),
+            ));
         }
         let to = habits::named(how, slot)?;
         let mut all = self.habits()?;
@@ -584,7 +667,7 @@ impl Written {
                 let (_, choices) = asks.iter().find(|(id, _)| *id == t.id)?;
                 let ask = PlanAsk {
                     task: t.id.clone(),
-                    version: t.version,
+                    seen: seen(t),
                     title: t.title.clone(),
                     choices: choices.clone(),
                     answered: None,

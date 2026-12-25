@@ -38,6 +38,9 @@ const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
 /// act, a fragment, thinking aloud, a complaint about the last reply; all `none`), true positives that must still be
 /// kept, and `h_`, the holdout written and frozen before v3 was measured. Invented names only.
 const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
+/// `filing.v1`'s (issue 157): tasks that are a project's own work, errands, shared words that are no reason, and tasks too vague
+/// to tell; the labels were written before the first measurement.
+const FILING_V1: &str = include_str!("../fixtures/eval/filing.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
@@ -85,7 +88,7 @@ const TODO_V1: &str = include_str!("../fixtures/eval/todo.v1.json");
 const HELP_V1: &str = include_str!("../fixtures/eval/help.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 25] = [
+pub const PACKS: [&str; 26] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -111,6 +114,7 @@ pub const PACKS: [&str; 25] = [
     "stuck.v1",
     "todo.v1",
     "help.v1",
+    "filing.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -153,6 +157,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "stuck.v1" => STUCK_V1,
         "todo.v1" => TODO_V1,
         "help.v1" => HELP_V1,
+        "filing.v1" => FILING_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))

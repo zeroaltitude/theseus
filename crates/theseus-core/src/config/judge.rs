@@ -190,7 +190,8 @@ pub struct JudgePackConfig {
     #[serde(default, rename = "rung", skip_serializing_if = "Option::is_none")]
     pub mode: Option<PackMode>,
     /// The gate pack's live notices (step 24's notices): on by default
-    /// with the judge; `false` turns the pack off. Refused on any other
+    /// with the judge; `false` sends none, and the pack is asked only of a
+    /// call the owner is told of ([`JudgeConfig::notices_on`]). Refused on any other
     /// pack but the ones asked before it (`security.v5`, `security.v4`,
     /// `security.v3`: [`PREVIOUS_NOTICES_PACKS`]), whose lines still switch them when the
     /// pack's own says nothing.
@@ -404,13 +405,11 @@ impl JudgeConfig {
 
     /// Whether `pack` is on: where the ladder has it on (`given`), and neither
     /// the judge's switch nor its own line ([`Self::field`]) turns it off: its
-    /// `rung`, for the gate's pack its `notices`, for the undo pack
-    /// `reversibility`. Read here so the ladder's answer, health and each
+    /// `rung`, or for the undo pack `reversibility`. Read here so the ladder's answer, health and each
     /// point agree (26a).
     pub fn mode_of(&self, pack: &str, given: PackMode) -> PackMode {
         let off = !self.enabled
             || self.field(pack, |p| p.mode) == Some(PackMode::Off)
-            || self.field(pack, |p| p.notices) == Some(false)
             || (pack == UNDO_PACK && !self.reversibility);
         match off {
             true => PackMode::Off,
@@ -419,8 +418,9 @@ impl JudgeConfig {
     }
 
     /// Whether the gate pack's notices are switched on: its line's
-    /// `notices`, else a previous pack's ([`Self::field`]), on by default. Its
-    /// mode still decides ([`Self::mode_of`]).
+    /// `notices`, else a previous pack's ([`Self::field`]), on by default.
+    /// Off, the pack is asked only of a call the owner is told of, whose risk
+    /// stands beside it.
     pub fn notices_on(&self) -> bool {
         self.field(NOTICES_PACK, |p| p.notices).unwrap_or(true)
     }
@@ -617,7 +617,10 @@ mod tests {
         let notices = cfg("enabled = true\n[packs.\"security.v6\"]\nnotices = false").unwrap();
         notices.validate(&secrets).unwrap();
         assert!(!notices.notices_on());
-        assert_eq!(notices.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Off);
+        assert_eq!(
+            notices.mode_of(NOTICES_PACK, PackMode::Live),
+            PackMode::Live
+        );
         assert!(cfg("").unwrap().notices_on(), "on by default");
         let e = cfg("[packs.\"security.v1\"]\nnotices = true")
             .unwrap()
@@ -655,7 +658,7 @@ mod tests {
         let old = cfg("enabled = true\n[packs.\"security.v5\"]\nnotices = false").unwrap();
         old.validate(&secrets).unwrap();
         assert!(!old.notices_on());
-        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Off);
+        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         assert!(old.retired().is_empty(), "it is read: not retired");
         let said = old.moved();
         assert_eq!(said.len(), 1, "one sentence for its one line: {said:?}");
@@ -705,7 +708,7 @@ mod tests {
         let v4 = cfg("enabled = true\n[packs.\"security.v4\"]\nnotices = false").unwrap();
         v4.validate(&secrets).unwrap();
         assert!(!v4.notices_on());
-        assert_eq!(v4.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Off);
+        assert_eq!(v4.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         assert!(v4.retired().is_empty(), "it is read: not retired");
         // A v5 line that sets a key stands before v4's for that key.
         let both = cfg(

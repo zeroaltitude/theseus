@@ -10,7 +10,7 @@ line: string,
  */
 memory: string, 
 /**
- * Jev: routing live or in shadow, or `off` and why.
+ * Jev: routing on or off, or `off` and why.
  */
 jev: string, 
 /**

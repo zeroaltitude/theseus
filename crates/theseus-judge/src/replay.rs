@@ -97,6 +97,7 @@ pub fn builder_identity(pack: &Pack) -> (&'static str, u32) {
         Builder::Compare => ("compare", COMPARE_VERSION),
         Builder::Heard => ("heard", HEARD_VERSION),
         Builder::TaskWords => ("task_words", crate::builders::TASK_WORDS_VERSION),
+        Builder::Filing => ("filing", crate::builders::FILING_VERSION),
         Builder::Stuck => ("stuck", crate::builders::STUCK_VERSION),
         Builder::Help => ("help", crate::builders::HELP_VERSION),
         Builder::SameThing => ("same_thing", SAME_THING_VERSION),

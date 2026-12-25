@@ -169,6 +169,7 @@ mod tests {
                 share: Some(1.0),
                 acts: "canary".into(),
                 wired: "live".into(),
+                learns: false,
                 why: "canary 1.0 (owner: forced by the owner)".into(),
                 rules: vec!["nudge_loop".into()],
                 rows: vec![PackModeRow {

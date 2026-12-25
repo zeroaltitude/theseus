@@ -766,7 +766,9 @@ impl JudgeService {
         // health never reads it itself. A pause today reads as paused,
         // though the ladder takes it as a day's brake; any other move down
         // as off (26a).
-        if self.cfg.mode_of(SECURITY_PACK, PackMode::Live) != PackMode::Live {
+        if self.cfg.mode_of(SECURITY_PACK, PackMode::Live) != PackMode::Live
+            || !self.cfg.notices_on()
+        {
             return "off".into();
         }
         let today = spend::local_day(self.brake.now_ms());

@@ -422,7 +422,7 @@ fn a_read_that_names_nothing_is_not_worth_asking_and_one_that_does_is() {
 }
 
 /// `undo.v2` (issue 46) changes only the advice its shapes give. Every decision the gate makes from a
-/// judgment is undo.v1's: for each verdict, each shape, at, under and over each bar, live and in shadow, with
+/// judgment is undo.v1's: for each verdict, each shape, at, under and over each bar, in each mode, with
 /// the floor and without, the verdict, the shape read, whether it holds and whether it raises are equal. Only
 /// the `write_then_rename` sentence the hold shows differs.
 #[test]
@@ -494,7 +494,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
 }
 
 /// `undo.v3` (issue 97) changes words, and asks `sends`, which decides nothing. Every decision the gate makes from a
-/// judgment is undo.v2's: for each verdict, each shape, at, under and over each bar, live and in shadow, with the
+/// judgment is undo.v2's: for each verdict, each shape, at, under and over each bar, in each mode, with the
 /// floor and without, the verdict, the shape read, whether it holds and whether it raises are equal, and so is each
 /// shape's sentence. What `sends` answers changes none of them; it is read for the card's words only.
 #[test]

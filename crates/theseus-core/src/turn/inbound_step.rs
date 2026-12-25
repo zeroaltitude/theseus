@@ -63,7 +63,7 @@ impl TurnRunner {
             self.families_start(t, route);
             // Jev's pick of the tools the message needs (issue 137), whoever chose the model. A joined message's turn
             // has settled its tools.
-            self.picks_start(t);
+            self.picks_start(t, route);
         }
         // A pin after a routed turn counts on route.v1's ladder (26a). A held turn's lands nothing:
         // `route_base` has already told the ladder that the routed turn before it is not the last.
@@ -85,8 +85,9 @@ impl TurnRunner {
         // What he mentions as something of his own to do (issue 167): wherever it is he himself.
         let todo = self.standing.expected.take_his(t.tc.session_id, text) && t.tc.task.is_none();
         // The owner's correction by a press or a reaction (theseus-q31l): it
-        // places the turn, or the persona, and neither is asked again.
-        if !steered {
+        // places the turn, or the persona, and neither is asked again. A slash
+        // command is not the message he meant: the correction waits for that.
+        if !steered && !crate::judge::inbound::slash_command(text) {
             self.correction_point(t, route == PackMode::Live);
         }
         let early = self
@@ -101,6 +102,7 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
+                helpers: !steered && self.offers_helpers(t, route),
                 placed: t.route.steer.is_some(),
                 joined: steered,
                 task: t.tc.task.is_some(),
