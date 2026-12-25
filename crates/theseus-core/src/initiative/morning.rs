@@ -258,7 +258,7 @@ impl Core {
             let (text, said) = fitted(&before.join("\n\n"), &today, head);
             spoken.text = text;
             // His events and his tasks reach his direct messages, and no other place and no ledger row.
-            let private = today != MorningDay::default();
+            let private = !today.is_empty();
             self.initiative_post_with("morning", &spoken, private, |post| match said {
                 0 => Ok(vec![mark]),
                 n => Ok(vec![mark, self.plan_words_said(&owed[..n], post)?]),

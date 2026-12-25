@@ -21,6 +21,8 @@ const OWED: usize = 6;
 const NEEDS: usize = 3;
 /// What a message may hold on Discord, less a little: it counts in UTF-16.
 const ROOM: usize = 1_950;
+/// What of it is the day's, where what stands before it would take all.
+const DAYS: usize = 700;
 
 /// The day as the note says it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -99,7 +101,8 @@ impl MorningDay {
         out
     }
 
-    fn is_empty(&self) -> bool {
+    /// Whether it holds no word of his day.
+    pub fn is_empty(&self) -> bool {
         self.on.is_empty() && self.needs.is_empty() && self.owed.is_empty()
     }
 
@@ -143,10 +146,10 @@ fn long(s: &str) -> usize {
 /// whole lines, only where it leaves no room by itself.
 pub(crate) fn fitted(before: &str, day: &MorningDay, head: usize) -> (String, usize) {
     let room = ROOM.saturating_sub(head);
-    let before = whole_lines(before.trim_end(), room);
     if day.is_empty() {
-        return (before, 0);
+        return (whole_lines(before.trim_end(), room), 0);
     }
+    let before = whole_lines(before.trim_end(), room.saturating_sub(DAYS));
     let mut most = (
         day.on.len().min(ON),
         day.owed.len().min(OWED),
@@ -358,11 +361,7 @@ mod tests {
         let m = MorningDay::of(&day(vec![], vec![]), NOW, &|_| false, &many);
         let (text, n) = fitted("", &m, 40);
         assert_eq!((n, text.contains("and 3 more")), (6, true), "{text}");
-        assert_eq!(
-            fitted(&"x".repeat(1_890), &m, 40).1,
-            0,
-            "what does not fit is not said"
-        );
+        assert_eq!(fitted("", &m, 1_900).1, 0, "what does not fit is not said");
     }
 
     /// Whatever the titles, the night's lines and the head come to, it is one message that Discord takes, and what is left
@@ -387,11 +386,16 @@ mod tests {
             .join("\n");
         let (text, _) = fitted(&night, &m, 60);
         assert!(long(&text) + 60 <= 2_000);
-        assert!(text.ends_with("more lines, in `theseus ledger`"), "{text}");
-        // A little room left shows less of the day, never half a line.
-        let (text, _) = fitted(&"x".repeat(1_700), &m, 60);
         assert!(
-            long(&text) + 60 <= 2_000 && text.contains("and 40 more, on Work"),
+            text.contains(" more lines\n\n**Today, ") && text.contains("more, on Work"),
+            "{text}"
+        );
+        let (alone, _) = fitted(&night, &MorningDay::default(), 60);
+        assert!(long(&alone) + 60 <= 2_000 && alone.ends_with(" more lines"));
+        // A little room left shows less of the day, never half a line.
+        let (text, _) = fitted(&"x".repeat(1_200), &m, 60);
+        assert!(
+            long(&text) + 60 <= 2_000 && text.contains(" more, on Work"),
             "{text}"
         );
     }

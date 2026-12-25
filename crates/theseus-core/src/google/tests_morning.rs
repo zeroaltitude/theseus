@@ -384,10 +384,9 @@ async fn morning_note_counts_unread_and_drafts_waiting() {
     assert_eq!(spoke[0]["text"], SAID);
 }
 
-/// A Google read that fails leaves its line out and says so; it never stops
-/// the note.
+/// A Google read that fails leaves its lines out; it never stops the note.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
+async fn a_failed_google_read_never_blocks_the_note() {
     let m = rig(true, said(), |_| {}).await;
     m.fake.json(
         "GET",
@@ -405,11 +404,15 @@ async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
         "t1",
         vec![unread("m1", "Dana <dana@example.test>", "Contract")],
     );
-    let brief = note(&m, &m.model).await;
-    assert!(brief.contains("mail unreachable"), "{brief}");
+    assert!(m.core.post_morning_at(morning()));
+    done(&m.core).await;
     assert!(
         text(&m.core).contains("Standup"),
         "the day is said all the same"
+    );
+    assert!(
+        m.model.requests().is_empty(),
+        "there is nothing else to word"
     );
 }
 

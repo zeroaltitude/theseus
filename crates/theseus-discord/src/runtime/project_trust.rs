@@ -419,8 +419,8 @@ mod tests {
         assert_eq!(
             subs,
             [
-                "trust", "untrust", "trusted", "item", "show", "attach", "detach", "inbox", "new",
-                "edit", "close", "task"
+                "trust", "untrust", "trusted", "item", "show", "attach", "detach", "inbox",
+                "today", "new", "edit", "close", "task", "next", "week", "take"
             ]
         );
         for name in ["trust", "untrust"] {
