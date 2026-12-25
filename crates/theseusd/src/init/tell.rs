@@ -144,8 +144,8 @@ mod tests {
         );
         // A key that is still the template's own words is none, and neither is one of a judge that is turned off.
         for text in [
-            "[secrets]\njev_api_key = \"op://<your vault>/<item>/key\"\n",
-            "[judge]\nenabled = false\n\n[secrets]\njev_api_key = \"file:/y\"\n",
+            "[secrets]\nanthropic_api_key = \"file:/x\"\njev_api_key = \"op://<your vault>/<item>/key\"\n",
+            "[judge]\nenabled = false\n\n[secrets]\nanthropic_api_key = \"file:/x\"\njev_api_key = \"file:/y\"\n",
         ] {
             assert!(of(text, None).contains("Nothing checks"), "{text}");
         }
