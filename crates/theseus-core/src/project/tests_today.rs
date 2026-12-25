@@ -357,6 +357,7 @@ fn what_theseus_does_is_said_in_a_few_words() {
         now: MON - HOUR,
         also: None,
         taken: false,
+        silent: false,
     };
     let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), &about(due));
     let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), &about(on));
@@ -531,6 +532,22 @@ fn a_line_says_who_begins_and_that_he_is_reminded_too() {
     );
     let later = w.days(MON + 16 * HOUR, 1).days[0].lines();
     assert_eq!(later[2], "17:00 ROPE: Theseus starts on it");
+    // He has paused that reminder by itself: the task goes on, and nothing is promised.
+    let held = |id: &str| WakeInfo {
+        paused: true,
+        ..reminder(&remind::due_id(id), "⚑ it", MON + 15 * HOUR)
+    };
+    w.wakes = vec![held("rope")];
+    let line = |w: &World| w.days(MON + 9 * HOUR, 1).days[0].lines();
+    assert_eq!(line(&w)[2], "17:00 ROPE: Theseus starts on it");
+    w.list.records[2].owner = "owner".into();
+    assert_eq!(line(&w)[2], "17:00 ROPE: yours, its reminder paused");
+    w.wakes[0].paused = false;
+    assert_eq!(
+        line(&w)[2],
+        "17:00 ROPE: yours",
+        "or what its stage says of it"
+    );
 }
 
 /// A calendar that could not be read gives no events, also not those it knew before; a busy block clashes with nothing; and a

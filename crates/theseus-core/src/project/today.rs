@@ -92,6 +92,8 @@ pub struct About<'a> {
     pub also: Option<String>,
     /// Theseus begins it by itself when its time comes: its project lets it, he has said yes to it, and there is money.
     pub taken: bool,
+    /// He has paused its reminder by itself (Ops, Wakes): none goes until he lets it go on.
+    pub silent: bool,
 }
 
 /// What Theseus does about a task, by how it stands and what the line is about: `Theseus is on it`, `Theseus reminds you`,
@@ -101,7 +103,7 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
     let on = a.on;
     let keeps = his_help(t, a.help).is_some_and(Help::keeps);
     let its = ToDo::of(&t.owner) == ToDo::Theseus;
-    let then = remind::of(a.help, t).filter(|ms| on != On::Start && *ms > a.now);
+    let then = remind::of(a.help, t).filter(|ms| on != On::Start && *ms > a.now && !a.silent);
     let reminded = then.is_some() && then == t.due_at_ms;
     let dated = matches!(on, On::Start | On::Due { .. } | On::Both);
     let does = match (s.stage, on) {
@@ -122,6 +124,8 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
             return "Theseus reminds you".into()
         }
         // His, and what is done about it beside that, its reminder too.
+        (Stage::Scheduled, _) if a.silent && dated => return SILENT.into(),
+        (Stage::WithYou, _) if a.silent => return SILENT.into(),
         (Stage::Scheduled, _) if dated => return yours(s, keeps),
         (Stage::WithYou, _) => return yours(s, keeps),
         _ => s.line.clone(),
@@ -131,6 +135,8 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
         None => does,
     }
 }
+
+const SILENT: &str = "yours, its reminder paused";
 
 fn yours(s: &TaskStage, keeps: bool) -> String {
     let said = s.helps.clone().filter(|_| !keeps);
@@ -178,6 +184,12 @@ impl<'a> Lines<'a> {
         self.r.list.more.get(&t.id)?.help.as_ref()
     }
 
+    /// He has paused its reminder, and not the task.
+    fn silent(&self, t: &TaskRecord) -> bool {
+        let id = remind::due_id(&t.id);
+        self.r.wakes.iter().any(|w| w.paused && w.wake_id == id)
+    }
+
     /// Theseus looks into it now: one that he holds waits.
     fn looks(&self, t: &TaskRecord) -> bool {
         (self.r.looks)(&t.id) && t.state != TaskState::Suspended
@@ -199,6 +211,7 @@ impl<'a> Lines<'a> {
             now: self.now,
             also: also.filter(|ms| Some(*ms) != at).map(r.hm),
             taken: (r.taken)(&t.id),
+            silent: self.silent(t),
         };
         let what = |s: &TaskStage| does(t, s, &about);
         DayItem {
@@ -248,7 +261,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let keeps = his_help(t, help).is_some_and(Help::keeps);
         // As its wake goes (`remind.rs`): none of one that he holds, and one that has gone is said.
         let reminds = remind::of(help, t).filter(|ms| help.is_some() && *ms > now);
-        let reminds = reminds.filter(|_| t.state != TaskState::Suspended);
+        let reminds = reminds.filter(|_| t.state != TaskState::Suspended && !lines.silent(t));
         let reminds = day(reminds).zip(reminds);
         let also = |on: usize| reminds.filter(|(d, _)| *d == on).map(|(_, ms)| ms);
         // Of one that he only keeps it is not said that it is late.
