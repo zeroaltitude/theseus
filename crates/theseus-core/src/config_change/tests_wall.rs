@@ -82,7 +82,6 @@ const CALLERS: &[(&str, &[&str])] = &[
         &["rex.list", "rex.read", "rex.open", "rex.type", "rex.key"],
     ),
     ("sudo.rs", &["proc.sudo"]),
-    ("toolrun/own_command.rs", &[]),
 ];
 
 /// The tools driven in their own rigs, with where.

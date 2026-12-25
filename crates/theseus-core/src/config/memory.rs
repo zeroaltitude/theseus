@@ -155,7 +155,7 @@ pub struct MemoryConfig {
     /// is no bar.
     #[serde(default)]
     pub recall_subject_bar: f64,
-    /// Whether external text (a fetched page, a listed program's output) may
+    /// Whether external text (a fetched page, somebody's mail) may
     /// be recalled: on by default since issue 126 (the owner: outside content
     /// belongs in memory, within its size limits). It stays marked outside
     /// text, within the pack's item and total budgets; text an injection

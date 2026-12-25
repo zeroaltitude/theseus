@@ -8,8 +8,7 @@
 //!   note the harness wrote): [`ask_first`]. Approved, it runs as below.
 //! - **The program** is resolved when the form is called: a bare name on the daemon's PATH, as
 //!   a configured grant's is, or a path with a `/` in the turn's working directory, to its
-//!   canonical file. A shell, an interpreter or a wrapper is refused by name. A script run by its
-//!   own first line is not: the interpreter that line names then reads the variable.
+//!   canonical file. What it does with the variable is the program's own.
 //! - **The item** is found and read as the card form's is (`check.rs`), and the value is kept,
 //!   not read twice. An item Theseus itself runs on is not given ([`runs_on`]): by what reads its
 //!   name in the settings, and by value. It goes by the card form.
@@ -50,8 +49,7 @@ pub const AGAIN: &str = "text from outside reached this conversation after this 
 
 /// The answer for a variable that steers how a program is found or started ([`steers`]).
 pub const STEERS: &str = "`run.variable` may not be PATH, a loader's variable (LD_*, DYLD_*), a \
-     shell's start file (BASH_ENV, ENV) or a name Theseus keeps for itself (OP_*, AWS_*, \
-     ANTHROPIC*, THESEUS*): choose another name for the variable the program reads";
+     shell's start file (BASH_ENV, ENV) or a name Theseus keeps for itself (THESEUS*): choose another name for the variable the program reads";
 
 /// The answer for a value too short to be masked.
 pub const SHORT: &str = "the field's value is too short for Theseus to mask wherever it could \
@@ -288,14 +286,12 @@ fn valid_variable(v: &str) -> bool {
 /// Whether a variable steers how a program is found, loaded or started, or is one Theseus keeps
 /// for itself: `PATH` (which a job's call may not set either), a dynamic loader's (`LD_*`,
 /// `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`, which a script's own first line may run),
-/// and the prefixes a job's call may not set (`OP_*`, `AWS_*`, `ANTHROPIC*`, `THESEUS*`). The
-/// key's own names (`*_TOKEN`, `*_KEY`) are what the form is for, and stay allowed.
+/// and the names no job is given (`toolrun::kept_env`). Any other name is what the form is for.
 fn steers(v: &str) -> bool {
     let n = v.to_ascii_uppercase();
     matches!(n.as_str(), "PATH" | "BASH_ENV" | "ENV")
-        || ["LD_", "DYLD_", "OP_", "AWS_", "ANTHROPIC", "THESEUS"]
-            .iter()
-            .any(|p| n.starts_with(p))
+        || n.starts_with("DYLD_")
+        || crate::toolrun::kept_env(&n)
 }
 
 /// The program's file, or why it is not one a variable may be given to.
@@ -314,17 +310,6 @@ fn program_file(rt: &ToolRuntime, tc: &TurnCtx<'_>, program: &str) -> Result<Pat
             ),
         });
     };
-    let name = file
-        .file_name()
-        .and_then(|f| f.to_str())
-        .unwrap_or_default();
-    if let Some(what) = crate::broker::launcher(name) {
-        return Err(format!(
-            "`{}` is {what}, which runs whatever it is given, so the variable would reach that \
-             too: name the program or script itself, run by its own argv",
-            file.display()
-        ));
-    }
     Ok(file)
 }
 

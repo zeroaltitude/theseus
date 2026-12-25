@@ -37,6 +37,11 @@ async fn each_data_plane_read_is_marked_and_a_file_is_not() {
             json!({"execution": "exe_test"}),
             "cloudtrail:us-west-2:LookupEvents",
         ),
+        (
+            "aws.call",
+            json!({"service": "logs", "operation": "FilterLogEvents", "input": {"logGroupName": "/example/app-a"}}),
+            "logs:FilterLogEvents",
+        ),
     ] {
         let (r, _, _) = call_in(&aws, name, input, plain_ctx()).await;
         let (_, marked) = r.expect(name);
@@ -54,6 +59,17 @@ async fn each_data_plane_read_is_marked_and_a_file_is_not() {
         r.unwrap().1.is_none(),
         "a file's bytes never reach the context"
     );
+}
+
+/// An `aws.call` is marked by its operation, and only when it brought words.
+#[test]
+fn a_call_that_brought_nothing_is_not_marked() {
+    use super::external::of_call;
+    let lines = json!({"events": [{"message": "hello"}]});
+    assert!(of_call("logs", "FilterLogEvents", &lines).is_some());
+    assert!(of_call("logs", "FilterLogEvents", &json!({"events": []})).is_none());
+    assert!(of_call("sqs", "ReceiveMessage", &json!({})).is_none());
+    assert!(of_call("logs", "DescribeLogGroups", &lines).is_none());
 }
 
 /// Through the whole core: an object read as text is marked outside text on

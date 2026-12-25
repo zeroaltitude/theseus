@@ -622,7 +622,6 @@ async fn a_place_scope_names_a_bound_places_target() {
         .is_empty());
 }
 
-mod ack;
 mod framing;
 mod surface;
 

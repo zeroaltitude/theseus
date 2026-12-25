@@ -158,7 +158,6 @@ pub mod session;
 pub(crate) mod shelves;
 pub mod signing;
 pub mod standing;
-pub mod standing_ack;
 pub mod standing_proposals;
 mod started;
 pub mod startup;

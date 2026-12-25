@@ -5,7 +5,7 @@
 //! no job from the daemon's own environment. After the socket answers, the
 //! daemon runs `$SHELL -lc env` once, under a deadline, and keeps what it
 //! prints. The names go through `resolve_proc_env`, the same allowlist and the
-//! same secret rule as the configured ones; a refused name is warned about by
+//! same few kept names as the configured ones; a refused name is warned about by
 //! name and never by value. The shell is a child of the serving daemon, so it
 //! goes through `theseus_kernel::children::spawn` before anything waits for
 //! it (`run_shell`); unregistered, the daemon's SIGCHLD sweep could reap it as
@@ -23,7 +23,7 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use super::{forbidden_env, resolve_proc_env};
+use super::{kept_env, resolve_proc_env};
 
 /// How long the shell has: a login shell can wait on a prompt or a mount.
 pub(crate) const DEADLINE: Duration = Duration::from_secs(2);
@@ -55,8 +55,7 @@ impl LoginEnv {
         self.got.get().is_some()
     }
 
-    /// Run `shell -lc env` under `deadline` and keep its allowlisted,
-    /// secret-free names. Once: a second call changes nothing. Returns the
+    /// Run `shell -lc env` under `deadline` and keep its allowlisted names. Once: a second call changes nothing. Returns the
     /// names kept. Nothing here logs a value.
     pub async fn capture(&self, shell: Option<&str>, deadline: Duration) -> Vec<String> {
         if self.done() {
@@ -75,13 +74,13 @@ impl LoginEnv {
                         .find(|(n, _)| n == k)
                         .map(|(_, v)| v.clone())
                 });
-                // Every name the shell printed that the secret rule refuses
-                // is said, listed or not: names only, never a value.
+                // Every name the shell printed that no job is given is said,
+                // listed or not: names only, never a value.
                 let refused = warned(&captured);
                 if !refused.is_empty() {
                     tracing::warn!(
                         names = %refused.join(", "),
-                        "the login shell's environment holds these, and no job sees them: their names look like secrets"
+                        "the login shell's environment holds these, and no job sees them: they steer the loader or are Theseus's own"
                     );
                 }
                 kept
@@ -101,21 +100,21 @@ impl LoginEnv {
 /// umask it started under, the marker of the settings change it restarts for,
 /// and the note that it restarted onto the vault's config): a login shell
 /// started from the daemon inherits them. They are the daemon's own, so the
-/// warning that a name looks like a secret does not name them; no job sees
-/// them either way (`forbidden_env` holds every `THESEUS` name back).
+/// warning does not name them; no job sees them either way (`kept_env` holds
+/// every `THESEUS` name back).
 const OWN: [&str; 3] = [
     theseus_kernel::umask::ENV,
     crate::config_change::restart::CHANGE_ENV,
     crate::config_gate::RESTARTED_ENV,
 ];
 
-/// The names a captured environment holds that the secret rule refuses, apart
-/// from the daemon's own.
+/// The names a captured environment holds that no job is given, apart from the
+/// daemon's own.
 pub(crate) fn warned(captured: &[(String, String)]) -> Vec<&str> {
     captured
         .iter()
         .map(|(n, _)| n.as_str())
-        .filter(|n| forbidden_env(n) && !OWN.contains(n))
+        .filter(|n| kept_env(n) && !OWN.contains(n))
         .collect()
 }
 

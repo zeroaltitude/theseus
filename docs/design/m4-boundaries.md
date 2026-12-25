@@ -491,7 +491,7 @@ nothing real? The third kind is not built, and is removed where found.
 
 | site | what it does | the position's verdict |
 |---|---|---|
-| `external::PROGRAMS` / `Listed` (`gh`), applied at `toolrun/job.rs` and in `term/` | marks a result `external` | kept: it is not a hold, and what it buys is Jev's attention on the content |
+| `external::PROGRAMS` / `Listed` (`gh`), applied at `toolrun/job.rs` and in `term/` | marks a result `external` | gone (issue 174): outside text goes by the tool, `docs/design/outside-text.md`. Then: kept, it is not a hold, and what it buys is Jev's attention on the content |
 | `external::read_any`, at `toolrun.rs`'s `judge_at_gate` | asks `security.v3` to judge the call | kept: this **is** the Jev classification the position keeps |
 | `external::first` | names the first outside text in Jev's security state | kept: a fact in the record, no effect on the session |
 | the index's `external` flag | recall does not draw outside text into a prompt unless asked | kept: about what the text is (a stranger's words), not a hold |

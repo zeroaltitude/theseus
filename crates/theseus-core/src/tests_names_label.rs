@@ -1,47 +1,7 @@
-//! `[privacy] sensitive_names` (theseus-gyjyo.4, theseus-oejh3): a name is a
-//! label source, not a tripwire. An item that holds one raises `confidential`
-//! on its session where it enters, and a pack whose text holds one is said at
-//! start by the pack, never by the name. The rig is `tests_route`'s.
+//! `[privacy] sensitive_names` (theseus-oejh3): a pack whose text holds a listed
+//! name is said at start by the pack, never by the name. The rig is `tests_route`'s.
 
-use crate::content::{Flag, ItemKind};
-use crate::node::Node;
-use crate::session::SessionRecord;
 use crate::tests_route::rig;
-use theseus_protocol::SessionKind;
-
-/// Test 13: a names hit is a label (theseus-gyjyo.4). An item that holds a
-/// sensitive name raises `confidential` on its session at its entry, with no
-/// judge behind it, and names the word as its source.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_names_hit_is_a_label() {
-    let named = "Rename the call sites in Examplecorp's billing module.";
-    let r = rig(None, 1, |c| {
-        c.privacy.sensitive_names = vec!["Examplecorp".into()];
-    });
-    let rec = SessionRecord::new(SessionKind::Conversation, None);
-    r.core.store.put_session(&rec.session_id, &rec).unwrap();
-    let sid = rec.session_id;
-    let node = Node::user(&sid, Some("trn_1"), "cli", named);
-    r.core.store.append(&[node.record().unwrap()]).unwrap();
-    let item = crate::judge::content::ContentItem::of_message(
-        &node,
-        ItemKind::OperatorMessage,
-        "operator message",
-    )
-    .unwrap();
-    r.core.runner.judge.ask_content(&sid, vec![item]);
-    let rec = r
-        .core
-        .store
-        .get_session::<SessionRecord>(&sid)
-        .unwrap()
-        .unwrap();
-    let flags = rec.data.as_deref().cloned().unwrap_or_default();
-    assert_eq!(
-        flags.label(Flag::Confidential).map(|l| l.source.as_str()),
-        Some("name: Examplecorp")
-    );
-}
 
 /// A configured name that an embedded pack's text holds is said at start by
 /// the pack and the number of hits, never by the name (theseus-oejh3).

@@ -203,6 +203,24 @@ impl State {
         if q.starts_with("mutation") {
             return self.mutation(q, v);
         }
+        if q.contains("issueOrPullRequest(number") {
+            let repo = format!("{}/{}", s("o"), s("n"));
+            let n = v["p"].as_u64().unwrap_or(0);
+            let Some((_, author)) = self.prs.get(&(repo.clone(), n)) else {
+                return Ok(json!({"repository": {"issueOrPullRequest": null}}));
+            };
+            let said = |c: &String| json!({"id": c, "body": format!("{}{}", self.comments[c].body, self.plant), "author": {"login": "reviewer"}});
+            let threads: Vec<Value> = (self.threads.iter())
+                .filter(|(_, t)| t.repo == repo && t.pr == n)
+                .map(|(id, t)| {
+                    json!({"id": id, "isResolved": t.resolved, "path": "src/tide.rs", "line": 7,
+                    "comments": {"nodes": t.comments.iter().map(said).collect::<Vec<_>>()}})
+                })
+                .collect();
+            return Ok(json!({"repository": {"issueOrPullRequest": {
+                "__typename": "PullRequest", "title": "Tides", "state": "OPEN", "body": "Adds the tides.",
+                "author": {"login": author}, "reviewThreads": {"totalCount": 9, "nodes": threads}}}}));
+        }
         if q.contains("pullRequest(number") {
             let key = (
                 format!("{}/{}", s("o"), s("n")),

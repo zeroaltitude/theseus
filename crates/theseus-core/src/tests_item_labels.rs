@@ -333,34 +333,7 @@ fn replies(c: &Core, sid: &str) -> Vec<String> {
         .collect()
 }
 
-/// **1. A reply that repeats a configured sensitive name** settles its turn: the name's label is kept on the
-/// reply's item (no model raised it), and its session carries nothing. It used to take the session's lock a
-/// second time, on the thread that held it for the turn's last frame, and panic.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reply_holding_a_sensitive_name_settles_and_is_labelled_on_its_item() {
-    let jev = FakeJev::start().unwrap();
-    jev_says_personal(&jev);
-    let r = rig_on(texts(4), Some(&jev), |c| {
-        inbound_only(c);
-        c.judge.total_secs = 5;
-        c.judge.packs.remove(crate::judge::content::PACK);
-        // The stand-in's replies read `Done: answer N.`.
-        c.privacy.sensitive_names = vec!["answer".into()];
-    });
-    let c: &Arc<Core> = &r.core;
-    let sid = session(c);
-    crate::test_support::turn(c, &sid, "What is the plan for today?").await;
-    let (_, reply) = message_and_reply(c, &sid);
-    let v = landed(c, &reply).await;
-    let f = (v.flags.iter().find(|f| f.flag == "confidential")).unwrap_or_else(|| panic!("{v:?}"));
-    assert_eq!(f.pack, item_labels::DETERMINISTIC, "{v:?}");
-    assert!(
-        flags(c, &sid).labels.is_empty(),
-        "the session carries nothing"
-    );
-}
-
-/// **2. Each reply is judged under its own node, with its own text.** A turn that writes a message before a
+/// **1. Each reply is judged under its own node, with its own text.** A turn that writes a message before a
 /// tool call and then `Done.`: the first message holds the personal words and is labelled; `Done.` is
 /// clean. (The turn's joined output used to be judged under its last node.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -384,7 +357,7 @@ async fn each_reply_of_a_turn_is_judged_by_its_own_text() {
     );
 }
 
-/// **3. A removal in a fork is the fork's.** A session's message is labelled `personal`; a fork of it carries
+/// **2. A removal in a fork is the fork's.** A session's message is labelled `personal`; a fork of it carries
 /// the label; the owner removes it in the fork. Read from its own session the item still says `personal`,
 /// as that session still carries it; read from the fork it says removed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -56,6 +56,7 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::UndoInput;
@@ -93,6 +94,9 @@ pub const FINAL: &str = "irreversible_final";
 /// The most the gate waits for the verdict: the pack's own `on_path_p95`
 /// rollback bar. A verdict later than this acts on nothing.
 pub const WAIT: Duration = Duration::from_millis(300);
+
+/// The most pieces of one long command that are waited for side by side, each for its own [`WAIT`].
+const AT_ONCE: usize = 6;
 
 /// What a rig of the tests gave the wait instead of [`WAIT`], in milliseconds (0: nothing, the wait is [`WAIT`]).
 #[cfg(test)]
@@ -154,9 +158,6 @@ pub struct UndoVerdict {
     /// override route, which is the card's own condition — and is carried so
     /// the judgment's row can say the model's answer was not what decided.
     pub floored: bool,
-    /// Whether that floor was the unseen tail's (`floor::unseen`, issue 97): the judge was shown only the head of a
-    /// program call, so the hold asks for smaller calls rather than for a reshaping.
-    pub unseen: bool,
 }
 
 impl UndoVerdict {
@@ -195,7 +196,6 @@ impl UndoVerdict {
             sends: sends_of(pack, j),
             p: a.band.value,
             floored: false,
-            unseen: false,
         })
     }
 
@@ -240,8 +240,21 @@ impl UndoVerdict {
                 sends: sends_of(pack, j),
                 p,
                 floored: true,
-                unseen: false,
             }),
+        }
+    }
+
+    /// The stricter of two pieces' verdicts on one call ([`state::UndoCall::pieces`]): final, then to be reshaped,
+    /// then reversible; the earlier piece's where they are alike.
+    pub fn stricter(self, other: Self) -> Self {
+        let rank = |v: &Self| match v.says {
+            Says::Reversible => 0,
+            Says::Reshapeable => 1,
+            Says::Final => 2,
+        };
+        match rank(&other) > rank(&self) {
+            true => other,
+            false => self,
         }
     }
 
@@ -347,10 +360,12 @@ impl JudgeService {
         self.mode_for(&self.placed(PACK, session), session).on()
     }
 
-    /// Ask `undo.v1` about one planned call, and wait at most [`WAIT`] for
-    /// the answer. `None`: nothing was asked, Jev gave no answer in time, or
-    /// the answer fails open. The call is left to finish and be recorded
-    /// either way.
+    /// Ask the pack about one planned call, and wait at most [`WAIT`] for the
+    /// answer. A program call too long for one state is asked in pieces, a few at
+    /// a time, and the strictest answer holds (issue 174); a piece with no answer
+    /// in its time holds nothing by itself. `None`: nothing was asked, Jev gave
+    /// no answer in time, or every answer fails open. The asks are left to
+    /// finish and be recorded either way.
     pub async fn judge_undo(&self, call: state::UndoCall) -> Option<UndoVerdict> {
         let session = call.session_id.clone();
         if !self.undo_on(&session) {
@@ -358,9 +373,22 @@ impl JudgeService {
         }
         let pack = self.pack(&self.placed(PACK, &session))?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
-        let (tx, rx) = oneshot::channel();
-        rt.spawn(judge_one(self.me.clone(), pack, call, tx));
-        tokio::time::timeout(wait(), rx).await.ok()?.ok()
+        let pieces = call.pieces(&ScrubWith(self.scrubber.clone()));
+        let asked = pieces.into_iter().map(|piece| {
+            let (rt, me, pack) = (rt.clone(), self.me.clone(), pack.clone());
+            async move {
+                let (tx, rx) = oneshot::channel();
+                rt.spawn(judge_one(me, pack, piece, tx));
+                tokio::time::timeout(wait(), rx).await
+            }
+        });
+        let said: Vec<_> = futures_util::stream::iter(asked)
+            .buffered(AT_ONCE)
+            .collect()
+            .await;
+        (said.into_iter())
+            .filter_map(|v| v.ok()?.ok())
+            .reduce(UndoVerdict::stricter)
     }
 
     /// The blocking half: the tree probed for each target's recovery word,
@@ -379,7 +407,7 @@ impl JudgeService {
         pack: Arc<Pack>,
         call: &state::UndoCall,
         today: &str,
-    ) -> Option<(Prepared, super::Beside, bool, bool)> {
+    ) -> Option<(Prepared, super::Beside, bool)> {
         let mut probe = state::NoGitUnder {
             inner: theseus_judge::builders::GitCli::default(),
             root: call.no_git_under.clone(),
@@ -395,7 +423,6 @@ impl JudgeService {
             &call.session_id,
             &theseus_judge::judge::new_id(),
         );
-        let unseen = floor::unseen(call, &state.state);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -414,7 +441,7 @@ impl JudgeService {
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
         let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
-        Some((Prepared { built, ask, need }, beside, floor, unseen))
+        Some((Prepared { built, ask, need }, beside, floor))
     }
 }
 
@@ -435,7 +462,7 @@ async fn judge_one(
         .await
         .ok()
         .flatten();
-    let Some((Prepared { built, ask, need }, beside, floor, unseen)) = prepared else {
+    let Some((Prepared { built, ask, need }, beside, floor)) = prepared else {
         return;
     };
     let wrote = beside.spawn(&me);
@@ -454,10 +481,7 @@ async fn judge_one(
     let ms = t0.elapsed().as_millis() as u64;
     let mut tx = Some(tx);
     for j in &mut judgments {
-        let verdict = UndoVerdict::with_floor(&pack, j, floor || unseen).map(|v| UndoVerdict {
-            unseen: unseen && v.floored,
-            ..v
-        });
+        let verdict = UndoVerdict::with_floor(&pack, j, floor);
         let says = verdict.as_ref().map(|v| says_str(v.says));
         // What the MODEL said, beside what was acted on: a floored hold is
         // the one row where those differ, and the learning ledger needs both
@@ -470,7 +494,7 @@ async fn judge_one(
         if let Some(o) = j.context.as_object_mut() {
             o.insert(
                 "undo".into(),
-                json!({"says": says, "taken": taken, "ms": ms, "floored": floored, "unseen": unseen}),
+                json!({"says": says, "taken": taken, "ms": ms, "floored": floored}),
             );
         }
         built.judge.sink().record(j);

@@ -11,9 +11,9 @@
 //!   it), and the gate never guesses what a command is for (NOTIFY OVER
 //!   BLOCK). The line is result metadata: the model reads it where it looks
 //!   next, and the call it names is ready to copy.
-//! - **What it reads.** The call's argv by words, as `external::Listed`
-//!   does: `argv[0]` by file name, or a shell's or a launcher's command
-//!   split on its quotes and operators, in every step of a batch. The first
+//! - **What it reads.** The call's argv by words, to name the call and never
+//!   to decide anything: `argv[0]` by file name, or a shell's command split on
+//!   its quotes and operators, in every step of a batch. The first
 //!   `theseus` whose subcommand the history tool answers names the line; a
 //!   query held in a shell variable gives the call's shape with no value.
 //! - **What it maps.** `memory search` and `memory index search` with words
@@ -47,11 +47,9 @@ pub fn hint(input: &Value, now_ms: u64) -> Option<String> {
     let first = file_name(argv.first()?);
     let words: Vec<String> = match first {
         "theseus" => argv.iter().map(|a| (*a).to_string()).collect(),
-        // A shell's or a launcher's command, by its words; any other
-        // program's arguments are its own (`git log --grep 'theseus …'`).
-        _ if crate::broker::launcher(first).is_some() => {
-            argv[1..].iter().flat_map(|a| split(a)).collect()
-        }
+        // A shell's command, by its words; any other program's arguments are
+        // its own (`git log --grep 'theseus …'`).
+        "sh" | "bash" | "zsh" => argv[1..].iter().flat_map(|a| split(a)).collect(),
         _ => return None,
     };
     let call = words

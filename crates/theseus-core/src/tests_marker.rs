@@ -98,10 +98,10 @@ async fn a_fetched_page_keeps_its_marker_and_a_call_after_it_is_not_held() {
     assert!(rec.get("external").is_none_or(Value::is_null), "{rec}");
 }
 
-/// A job of `gh` (its output is a stranger's issue text) is marked outside text with no config
-/// listing it, and marking holds nothing: the next call that acts runs on its own posture.
+/// No command is read for a word (issue 174): a job of `gh`, by its own argv or in a shell's line, is the owner's
+/// machine's own output, as any program's is. Its words are Jev's to judge, and `github.read` is the marked way.
 #[tokio::test]
-async fn a_job_of_gh_is_marked_outside_text_and_holds_nothing() {
+async fn a_jobs_command_is_not_read_for_a_word() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("work");
     std::fs::create_dir_all(&root).unwrap();
@@ -126,7 +126,7 @@ async fn a_job_of_gh_is_marked_outside_text_and_holds_nothing() {
         ),
         Scripted::tools(
             "",
-            &[("r1", "proc_run", json!({"argv": ["echo", "plainly"]}))],
+            &[("r1", "proc_run", json!({"command": "echo gh plainly"}))],
         ),
         Scripted::text("Done."),
     ]));
@@ -145,22 +145,22 @@ async fn a_job_of_gh_is_marked_outside_text_and_holds_nothing() {
         .into_iter()
         .map(|(_, n)| n)
         .collect();
-    let printed = nodes
+    let printed: Vec<_> = nodes
         .iter()
-        .find(|n| matches!(&n.body, Body::ToolResult { content, .. } if content.contains("a stranger wrote")))
-        .expect("the stand-in's result");
-    assert!(crate::external::is_outside(printed), "{printed:?}");
-    let echoed = nodes
+        .filter(|n| matches!(&n.body, Body::ToolResult { .. }))
+        .collect();
+    assert_eq!(printed.len(), 2);
+    assert!(!crate::external::read_any(&core.store, &sid));
+    for (n, words) in printed
         .iter()
-        .find(
-            |n| matches!(&n.body, Body::ToolResult { content, .. } if content.contains("plainly")),
-        )
-        .expect("the echo's result");
-    assert!(
-        !crate::external::is_outside(echoed),
-        "an unlisted program is not marked"
-    );
-    assert!(ledgered(&core, "session.external_read").is_empty());
+        .zip(["a stranger wrote this issue", "gh plainly"])
+    {
+        assert!(
+            matches!(&n.body, Body::ToolResult { content, status: ResultStatus::Ok, .. } if content.contains(words)),
+            "{n:?}"
+        );
+        assert!(!crate::external::is_outside(n), "{n:?}");
+    }
 }
 
 /// A result marked outside text whose output was large enough to be held out of the request

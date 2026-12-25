@@ -445,25 +445,11 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # as argv[0], found as exec finds it on the daemon's PATH), never through
 # `sh -c "gh ..."`: a shell would hand the variable to every program it runs,
 # and the tool result says so.
-# Nor does a program the call could make run another: a call that sets its own
-# environment gets no grant; gh gets it only for its own commands (api, pr,
-# repo, ...), never an alias, an extension, or --web's browser; git only for
-# clone, fetch, ls-remote, pull, push, and remote, never an alias, -c, or a
-# program an option or a URL names; cargo only for login, logout, owner,
-# search, yank, and publish --no-verify, which build nothing; and npm only for
-# its registry commands (publish --ignore-scripts, view, whoami, owner, ...),
-# which run no package's scripts.
-# A grant to a launcher fails to load: a shell, an interpreter, a program that
-# runs the command it is given (env, sudo, xargs, timeout, ...), or a runner of
-# a project's scripts (make, just, npx, pip, ...) would hand the variable to
-# whatever the call names. That list can't be finished (find -exec, an
-# editor), so grant only to a program whose commands run nothing you didn't
-# choose. A granted git, and the git a granted gh runs, runs no hooks and no
-# fsmonitor program (both pinned off over every config file; git 2.31 or
-# later), so your own hooks don't run for them either. What else a granted
-# program runs on its own account (a credential helper or core.sshCommand its
-# config names, ssh's own config) still gets the variable, so the secret's
-# posture is your control.
+# What the program does with it is the program's own: you named it, so nothing
+# reads its arguments or its kind to keep the value from it (issue 174). Grant to
+# a shell or an interpreter and whatever it runs gets the variable. A granted git,
+# and the git a granted gh runs, runs no hooks and no fsmonitor program of a
+# repository's (both pinned off over every config file; git 2.31 or later).
 # web.search is granted its key ([tools.web] search_key_secret) the same way,
 # so each search runs at no looser a posture than that secret's.
 # [broker.programs.gh]
@@ -613,7 +599,7 @@ parallel_reads = 32                     # the most reads of one response that ru
 parallel_writes = 16                    # the most writes, to different paths, of one response that run at once
 proc_timeout_secs = 3600                # default proc.run limit on silence, when a call names none: a job that has printed nothing this long is stopped, and one still printing is let run on (and told) until 24 times it
 proc_timeout_max_secs = 3600            # ceiling a call may ask for (its silence limit; the run's own ceiling is 24 times it)
-proc_env = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TZ", "CARGO_HOME", "RUSTUP_HOME", "SHELL", "LOGNAME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "VIRTUAL_ENV", "PYTHONPATH", "PYENV_ROOT", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "NVM_DIR", "NVM_BIN", "NODE_PATH", "NPM_CONFIG_PREFIX", "JAVA_HOME", "JDK_HOME", "MAVEN_HOME", "GRADLE_HOME", "GOPATH", "GOROOT", "PKG_CONFIG_PATH"]  # the ONLY variables a job sees (the toolchain's paths; a name that looks like a secret is dropped, and warned about)
+proc_env = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TZ", "CARGO_HOME", "RUSTUP_HOME", "SHELL", "LOGNAME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "VIRTUAL_ENV", "PYTHONPATH", "PYENV_ROOT", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "NVM_DIR", "NVM_BIN", "NODE_PATH", "NPM_CONFIG_PREFIX", "JAVA_HOME", "JDK_HOME", "MAVEN_HOME", "GRADLE_HOME", "GOPATH", "GOROOT", "PKG_CONFIG_PATH"]  # the ONLY variables a job sees (the toolchain's paths): a name you add reaches every job, a key's too; only the loader's (LD_*) and Theseus's own are dropped, and warned about
 job_output_max_bytes = 67108864         # a job's raw output file keeps at most this much (64 MiB); past it the job runs on, and its result says how much was dropped
 job_pids_max = 4096                     # the most processes and threads one L0 job may have at once, where the daemon's cgroup is delegated (its unit's Delegate=yes); past it a fork fails, and its result says so; 0: no cap
 max_jobs = 200                          # the most jobs in flight at once over the whole daemon; a call that would pass it is REFUSED with a named reason, never queued, and the refusal names this key; 0: no cap
@@ -1377,7 +1363,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # rerank_wait_ms = 200                    # how long a recall in front of the model waits for Jev's rerank (rerank.v1 live), 1 to 600; past it, recall's own order stands
 # recall_floor = 0.0                      # the relevance floor: a candidate whose fused score is under this share (0 to 1) of the best its answering sources allow is not admitted, and a pack of none brings no Recall node; 0 admits all
 # recall_subject_bar = 0.0                # the share (0 to 1) of that best a candidate about another subject of the question's kind must reach (a host, path or crate the question did not name); 0: no bar
-# include_external = true                 # outside text (pages, fetched files, listed output) may be recalled, marked so; an injection-labelled item never is
+# include_external = true                 # outside text (pages, mail, issues) may be recalled, marked so; an injection-labelled item never is
 # assembled_budget_tokens = 4000          # the recall section a task's first compile carries (live)
 # The nightly dream ([ontology] dream_guidance) writes a category's first
 # guidance. The nightly synthesis writer these keys once served is retired
@@ -2002,13 +1988,10 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # later message is steered by another's. A `[routing.corrections]` section from before still
 # loads: it is ignored, and the daemon says so once at startup.
 # Sensitive names (theseus-oejh3, theseus-gyjyo.4): organisations, clients, projects and people
-# that mark your employer's work. An item that holds one (a message you send, a tool result, a
-# file read, a page fetched) raises a `confidential` label on its session at the moment it
-# enters, with the word as the label's source and no model call. That is all it does: the label
-# is the one in `[content_based_security]` below, shown to you with its Remove button, and gone
-# when you remove it. Nothing refuses a request for a name,
-# so removing the label is the whole of your say. Jev's content pack is told the list too, as its
-# private names. Matching is case-insensitive and on
+# that mark your employer's work. Jev's content pack is told the list as its private names and
+# judges each item; holding a name labels nothing by itself. The calendar's mirror and the gate on
+# what becomes public read it too.
+# Matching is case-insensitive and on
 # whole words, a name of several words as a run of them: `examplecorp` matches "ExampleCorp's
 # plan" and "examplecorp-internal" and not "examplecorpse" or "examplecorpinc" (so `examplecorpinc`
 # is listed for examplecorpinc.com), and `example-repo` matches as a unit, never the word
@@ -2039,9 +2022,8 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # and nothing is refused (`injection = "notify"` below; write `injection = "refuse"` to have its
 # session's calls that act refused until you clear the label with
 # `theseus content remove <session> injection`, or the button on the message).
-# The injection question is never asked of your own messages. The
-# sensitive-names list above and a Google result (`[google]`) raise `confidential` the same way, with no
-# model call.
+# The injection question is never asked of your own messages. A Google result
+# (`[google]`) raises `confidential` with no model call.
 # `[policy] external_text` and `external_programs` were retired with the external-text hold, and a
 # config that names either fails to load, naming this table. What is left of that hold is `outside`
 # below: the looks, the settings read and the profile tools, after outside text or with the flag.
@@ -2129,7 +2111,8 @@ warn_days = 30                          # warn when the token expires within thi
 # The typed review acts (issue 92): reply to a review thread, resolve or unresolve it, comment on a
 # pull request, delete your own comment. The daemon calls GitHub with the token above; no job sees it.
 # Only in the repositories named here (default none: no act is offered); each call waits for your
-# press, whose second button allows one repository and one pull-request author for 8 hours.
+# press, whose second button allows one repository and one pull-request author for 8 hours. With them
+# comes github.read: one issue or pull request of any repository the token sees, asking nothing.
 # [github.acts]
 # repos = ["example/repo"]              # owner/name; Theseus can propose adding one: it takes your own press of Approve, no code
 # endpoint = "http://127.0.0.1:7498"    # tests and scratch daemons only: a stand-in for GitHub on this machine

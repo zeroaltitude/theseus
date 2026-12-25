@@ -24,8 +24,7 @@ commands"); sudo is its own tool (`proc.sudo`), outside the mask.
 - **the 1Password CLI's daemon socket** (`sandbox::vault_daemon_socket`, `$XDG_RUNTIME_DIR/op-daemon.sock`), beside
   its credentials in `~/.config/op`. It is the mask's alone: no file tool is given a socket;
 - **the daemon's socket** (`Sandbox::hide`, from `theseusd`'s start): a shell child cannot reach the daemon through
-  its socket, so the CLI inside a job finds no daemon there (`toolrun/own_command.rs` still answers a `theseus <look>`
-  line with its look tool before anything runs). The daemon's loopback web port is network, which the mask leaves as
+  its socket, so the CLI inside a job finds no daemon there. The daemon's loopback web port is network, which the mask leaves as
   at L0: see "What it does not do";
 - **the owner's terminal multiplexers' control sockets** (`sandbox::multiplexers`): Rex's runtime directory
   (`$XDG_RUNTIME_DIR/rex`), herdr's (`$XDG_CONFIG_HOME/herdr`, holding `herdr.sock`) and a socket
@@ -178,7 +177,7 @@ In the child, between its clone (`theseus_kernel::spawn`, a wrapper's L0 command
 
 The wrapper that does this runs outside every mask and sandbox, so it never starts with a variable that steers the
 dynamic loader (`LD_AUDIT`, `LD_PRELOAD` and every other `LD_*`, `GLIBC_TUNABLES`, `GCONV_PATH`): `job::loader_var`,
-left out of its environment by `spawn_detached`, and refused in a tool call's `env` (`toolrun::forbidden_env`), since
+left out of its environment by `spawn_detached`, and refused in a tool call's `env` (`toolrun::kept_env`), since
 what such a variable loads would run in the wrapper before any mask is made (review r1's B1).
 
 So a hidden file reads empty and takes no write (`EROFS`), a hidden directory lists nothing, a hidden socket is no
