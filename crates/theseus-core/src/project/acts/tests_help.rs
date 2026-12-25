@@ -142,6 +142,7 @@ impl Rig {
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
             look_micros: 500_000,
+            taker: &|n| Err(format!("nobody is called {n}")),
             auto: self.auto.get(),
             max_milestones: 3,
             reached: &|_| false,

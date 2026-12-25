@@ -13,6 +13,7 @@ use theseus_protocol::plan::{
     ends_lines, tasks_of, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
     PlanActResult, PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
+use theseus_protocol::plan_more::{TakersParams, TakersResult};
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{TaskStage, HIS, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
@@ -125,7 +126,7 @@ fn task_commands() -> CommandOption {
     let (task, date) = (|| pick("task", TASK), || text("date", DATE));
     SubCommandGroupBuilder::new(
         "task",
-        "Your tasks: add, do, mine, done, pause, resume, reopen, edit, set, order, move, links",
+        "Your tasks: add, do, mine, give, done, pause, resume, reopen, edit, set, order, move, links",
     )
     .subcommands(
         super::plan_next::task_options().into_iter().chain([
@@ -156,6 +157,12 @@ fn task_commands() -> CommandOption {
                 .option(task())
                 .option(text("budget", "Its budget in dollars, for all its tries")),
             SubCommandBuilder::new("mine", "You do a task yourself").option(task()),
+            SubCommandBuilder::new(
+                "give",
+                "Give a task to a running task or a panel, which does it beside its own work",
+            )
+            .option(task())
+            .option(pick("run", "The running task or panel: pick one, or its id")),
             SubCommandBuilder::new("keep", "Just keep a task: nothing is said of it")
                 .option(task()),
             SubCommandBuilder::new("remind", "Be reminded of a task")
@@ -451,6 +458,10 @@ fn act_of(sub: &str, get: &dyn Fn(&str) -> Option<String>) -> PlanAct {
             },
         },
         "task mine" => PlanAct::Mine { ids: ids("task") },
+        "task give" => PlanAct::Give {
+            ids: ids("task"),
+            to: get("run").unwrap_or_default(),
+        },
         "task keep" | "task remind" | "task look" => PlanAct::Edit {
             id: get("task").unwrap_or_default(),
             patch: PlanPatch {
@@ -807,6 +818,22 @@ impl Shared {
                 open.into_iter().map(|t| choice(&p, t)).collect()
             }
         })
+    }
+
+    /// The choices of `run`: the running tasks and panels a task can be given to.
+    pub(super) async fn plan_takers(
+        &self,
+        discord: Option<&DiscordOrigin>,
+    ) -> Result<Vec<(String, String)>, CallError> {
+        let p = TakersParams {
+            discord: discord.cloned(),
+        };
+        let r: TakersResult = self.rpc.call(method::PROJECT_TAKERS, p).await?;
+        let name = |g: &theseus_protocol::plan_more::Given| match g.panel {
+            true => format!("the panel {}", clip(&g.name, 80)),
+            false => clip(&g.name, 90),
+        };
+        Ok(r.takers.iter().map(|g| (name(g), g.to.clone())).collect())
     }
 
     /// `/project inbox`: what is in no project, and what changed, with the menu that drops.

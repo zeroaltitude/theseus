@@ -1120,11 +1120,17 @@ fn graph_record(
     use crate::task_graph as g;
     let all = g::tools::nameable(tc)?;
     let parent = match i.parent.as_deref() {
-        Some(p) => Some(
-            crate::project::planned::takes_a_run(g::resolve(&all, p)?)?
-                .id
-                .clone(),
-        ),
+        Some(p) => {
+            let under = crate::project::planned::takes_a_run(g::resolve(&all, p)?)?;
+            // What he gave to another is not done twice.
+            let known = (tc.store, tc.kernel);
+            let kept =
+                crate::project::given::kept_for(tc.places.cfg, known, &under.id, tc.session_id);
+            if let Some(why) = kept {
+                return Err(why);
+            }
+            Some(under.id.clone())
+        }
         None => None,
     };
     for d in &i.deps {

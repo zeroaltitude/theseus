@@ -2,8 +2,8 @@
 // Ops's details, at any width. An act is one press; what it came to stands under it in Theseus's own words, with Undo.
 // Only a drop that takes parts with it, and a close, show their list first.
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Telescope, Undo2, X, type LucideIcon } from 'lucide-react'
-import type { ChangesResult, PlanAct, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TaskListResult, TaskRecord, TaskStage } from '@protocol'
+import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, HandHelping, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Telescope, Undo2, X, type LucideIcon } from 'lucide-react'
+import type { ChangesResult, PlanAct, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TakersResult, TaskListResult, TaskRecord, TaskStage } from '@protocol'
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
@@ -115,7 +115,7 @@ export function Whose({ of, small }: { of: readonly TaskRecord[]; small?: boolea
 
 export function TaskActs({ r, stage, projects, records, className }: { r: TaskRecord; /** how it stands, by the daemon */ stage?: TaskStage; className?: string } & Near) {
   const { act, busy, past } = usePlan()
-  const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | null>(null)
+  const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | 'give' | null>(null)
   const all = useAllMore()
   const more = all?.[r.id]
   // Theseus begins its own at that hour; one that its project may give it by itself, where he has said yes to it.
@@ -149,6 +149,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
       <div className="pl-row pl-rest">
         {has('reopen') && <button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'reopen', ids: [r.id] }, [r])}><RotateCcw size={13} aria-hidden /> Reopen</button>}
         {has('move') && !answers.includes('remind') && <button type="button" className="pl-btn" aria-expanded={open === 'remind'} disabled={busy} onClick={() => flip('remind')}><BellRing size={13} aria-hidden /> {r.owner === 'theseus' ? 'Start on…' : taken ? (starts ? 'Not before…' : 'Its date…') : 'Remind me…'}</button>}
+        {has('move') && r.state !== 'suspended' && <button type="button" className="pl-btn" aria-expanded={open === 'give'} disabled={busy} onClick={() => flip('give')}><HandHelping size={14} aria-hidden /> Give it to…</button>}
         {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy} onClick={() => flip('move')}><FolderInput size={14} aria-hidden /> Move to…</button>}
         {has('edit') && <button type="button" className="pl-btn" aria-expanded={open === 'edit'} disabled={busy} onClick={() => flip('edit')}><Pencil size={13} aria-hidden /> Edit</button>}
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
@@ -159,6 +160,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
       {open === 'remind' && <WhenSheet r={r} taken={taken} more={more} busy={busy} send={(a) => { setOpen(null); void act(a, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
+      {open === 'give' && <Takers now={more?.given?.to} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'give', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}
       {open === 'drop' && (
@@ -177,6 +179,24 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
 }
 
 const Names = ({ list }: { list: readonly TaskRecord[] }) => <ul className="pl-names">{list.map((t) => <li key={t.id}>{t.title}</li>)}</ul>
+
+/** Whom to give it to: the tasks and panels that are running now, in places that are his alone. */
+function Takers({ now, busy, onPick }: { /** who has it */ now?: string; busy: boolean; onPick: (to: string) => void }) {
+  const { data, error } = useRpc<TakersResult>('project.takers', {}, 0)
+  return (
+    <div className="pl-sheet pl-targets" role="group" aria-label="Give it to">
+      <p className="pl-hint">It does this beside its own work, and within its own budget. If it ends without it, the task is yours again.</p>
+      <div className="pl-list">
+        {(data?.takers ?? []).map((t) => (
+          <button key={t.to} type="button" disabled={busy || t.to === now} onClick={() => onPick(t.to)}>
+            <KindTile kind={t.panel ? 'panel' : 'task'} size="s" /><span>{t.name}{t.panel && <small> panel</small>}</span>{t.to === now && <em>it has it</em>}
+          </button>
+        ))}
+        {!data?.takers.length && <p className="pl-none">{error ? wordsOf(error) : data ? 'No task and no panel is running that could take it.' : 'Reading…'}</p>}
+      </div>
+    </div>
+  )
+}
 
 /** Where to: the Inbox, the open projects and their milestones, found by typing. */
 export function Targets({ of, projects, records, busy, onPick }: { of: readonly TaskRecord[]; busy: boolean; onPick: (to: string) => void } & Near) {

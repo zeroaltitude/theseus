@@ -604,7 +604,7 @@ impl Tool for TaskUpdate {
                     "properties": {
                         "title": {"type": "string"},
                         "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on, replacing the list."},
-                        "owner": {"type": "string", "description": "`owner` (theirs to do) or `theseus`."},
+                        "owner": {"type": "string", "description": "`owner` (theirs to do), `theseus`, or, as they say, a running task or panel by its name."},
                         "needs": {"type": "string", "description": "From its own run: what only the operator can give."},
                         "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`."},
                         "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},

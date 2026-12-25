@@ -66,6 +66,46 @@ pub struct Takes {
     pub at_ms: u64,
 }
 
+/// The running task or panel that he gave a task to: it does it beside its own work.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Given {
+    /// The run's session, or the panel's id.
+    pub to: String,
+    /// What it was called then.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panel: bool,
+    /// When he gave it; 0 in a list of whom he can give one to.
+    pub at_ms: u64,
+}
+
+impl Given {
+    /// `“Paint the buoys”`, `the panel “Reef survey”`.
+    pub fn said(&self) -> String {
+        match self.panel {
+            true => format!("the panel \u{201c}{}\u{201d}", self.name),
+            false => format!("\u{201c}{}\u{201d}", self.name),
+        }
+    }
+}
+
+/// `project.takers`: the running tasks and panels that a task of his can be given to. The owner in person.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TakersParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub discord: Option<crate::DiscordOrigin>,
+}
+
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TakersResult {
+    /// The newest first.
+    pub takers: Vec<Given>,
+}
+
 /// What a task has beside its record.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +134,10 @@ pub struct PlanMore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub found: Option<Found>,
+    /// The running task or panel that does it, where he gave it to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub given: Option<Given>,
 }
 
 impl PlanMore {

@@ -198,6 +198,13 @@ impl Rig {
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
             look_micros: 500_000,
+            taker: &|n| {
+                Ok(theseus_protocol::plan_more::Given {
+                    to: "ses_paint".into(),
+                    name: n.into(),
+                    ..Default::default()
+                })
+            },
             auto: self.auto.get(),
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
@@ -391,6 +398,25 @@ fn what_a_turn_makes_and_ends_is_told_as_it_is() {
     r.act(done(&["depths"]), &his());
     r.act(drop(&["paint", "rope", "chart"]), &alone("1"));
     assert!(r.no(end(&id, false), &alone("1")).contains("asked first"));
+}
+
+/// KEY: written down and given away in one turn, it is said to be with whom it was given to, and not his to do.
+#[test]
+fn what_is_added_and_given_in_one_turn_says_who_has_it() {
+    let mut r = rig();
+    let id = r.act(add("inbox", "Order tar"), &theseus()).changed[0]
+        .1
+        .id
+        .clone();
+    let give = A::Give {
+        ids: vec![id],
+        to: "Paint the buoys".into(),
+    };
+    r.act(give, &theseus());
+    assert_eq!(
+        r.news(),
+        ["\u{201c}Order tar\u{201d} is added to the Inbox, and with \u{201c}Paint the buoys\u{201d}."]
+    );
 }
 
 /// Nobody's hold outlives what ended it: taken back into its end, or taken up from the list it was held in.

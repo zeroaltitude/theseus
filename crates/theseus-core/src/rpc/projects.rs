@@ -23,7 +23,7 @@ use crate::project::acts::Asked;
 use crate::project::{self, remind};
 
 /// The projects' methods, routed by `rpc_prefixed`.
-pub(super) const OWN: [&str; 16] = [
+pub(super) const OWN: [&str; 17] = [
     method::PROJECT_CREATE,
     method::PROJECT_LIST,
     method::PROJECT_SHOW,
@@ -36,6 +36,7 @@ pub(super) const OWN: [&str; 16] = [
     method::PROJECT_ACT,
     method::PROJECT_CHANGES,
     method::PROJECT_TODAY,
+    method::PROJECT_TAKERS,
     method::PROJECT_HABITS,
     method::PROJECT_NEXT,
     method::PROJECT_LINKS,
@@ -101,6 +102,11 @@ impl Core {
             method::PROJECT_TODAY => {
                 let p = super::server::parse(params)?;
                 super::server::reply(self.project_today(p, conn).await?)
+            }
+            method::PROJECT_TAKERS => {
+                route(params, |p: theseus_protocol::plan_more::TakersParams| {
+                    self.project_takers(&conn.answerer(None, p.discord))
+                })
             }
             method::PROJECT_HABITS => route(params, |_: theseus_protocol::plan::ChangesParams| {
                 self.project_habits()

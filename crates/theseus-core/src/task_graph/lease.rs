@@ -214,6 +214,11 @@ pub fn claim<'a>(tc: &TurnCtx<'a>, input: &Value, lease_ms: u64) -> Result<Done<
             rec.id
         ));
     }
+    let known = (tc.store, tc.kernel);
+    if let Some(why) = crate::project::given::kept_for(tc.places.cfg, known, &rec.id, tc.session_id)
+    {
+        return Err(format!("Refused: {why}"));
+    }
     let now = tc.kernel.now_ms();
     if let Some(c) = rec.claim_at(now).filter(|c| c.by != tc.execution_id) {
         return Err(format!(
@@ -223,7 +228,11 @@ pub fn claim<'a>(tc: &TurnCtx<'a>, input: &Value, lease_ms: u64) -> Result<Done<
             rec.id
         ));
     }
-    cas(tc, &rec, i.version)?;
+    cas(tc, &rec, i.version).map_err(|e| {
+        let all = super::all(tc.store).unwrap_or_default();
+        let own = crate::project::given::still_yours(tc.store, &all, &rec, tc.session_id);
+        own.map_or(e.clone(), |own| format!("{e} {own}"))
+    })?;
     let renewed = rec.claim_at(now).is_some();
     let from = rec.version;
     rec.claim = Some(TaskClaim {

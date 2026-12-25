@@ -204,6 +204,19 @@ pub(crate) fn read(store: &crate::store::Store, id: &str) -> Option<Panel> {
     store.get_meta(&key(id)).ok().flatten()
 }
 
+/// `p`, and that each of its runs is of it, as its own steps write them.
+#[cfg(test)]
+pub(crate) fn put(store: &crate::store::Store, p: &Panel) {
+    store.put_meta(&key(&p.id), p).unwrap();
+    for r in &p.runs {
+        let m = Member {
+            panel: p.id.clone(),
+            role: r.role.clone(),
+        };
+        store.put_meta(&member_key(&r.session), &m).unwrap();
+    }
+}
+
 /// Every panel's id.
 pub(crate) fn ids(store: &crate::store::Store) -> anyhow::Result<Vec<String>> {
     let prefix = key("");
@@ -249,6 +262,17 @@ pub(crate) fn holds(
     let left = last.is_none_or(|at| kernel.now_ms().saturating_sub(at) >= LEFT_MS);
     Ok((p.ended.is_none() && !left)
         .then_some("its panel has not ended: the conversation may still go on with it"))
+}
+
+/// Whether the conversation of `p` may still go on with it: it has not ended, and something of it is at work, or was a while
+/// ago.
+pub(crate) fn goes_on(kernel: &theseus_kernel::Kernel, p: &Panel) -> bool {
+    let of = |r: &Run| kernel.execution(&r.execution).ok().flatten();
+    let runs: Vec<_> = p.runs.iter().filter_map(of).collect();
+    let last = runs.iter().map(|e| e.updated_at_ms).max();
+    p.ended.is_none()
+        && (runs.iter().any(|e| !e.state.is_terminal())
+            || last.is_some_and(|at| kernel.now_ms().saturating_sub(at) < LEFT_MS))
 }
 
 /// The place a task's session has in its panel; none for any other task, and until the panel's step is written.
@@ -1053,6 +1077,8 @@ fn inbox_for(
                 .ok()
                 .flatten()
                 .and_then(|r| r.node),
+            marks: None,
+            say: None,
         };
         if had.iter().any(|x| x.id == m.id) {
             continue;

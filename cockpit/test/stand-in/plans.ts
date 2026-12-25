@@ -64,6 +64,13 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
       case 'done': case 'drop': { const l = a.ids.map(get); for (const r of l) change(r, { state: a.do === 'done' ? 'done' : 'abandoned' }); return { said: said(l, a.do === 'done' ? 'done' : DROP.past), changed: l } }
       case 'reopen': { const l = a.ids.map(get); for (const r of l) change(r, { state: 'accepted' }); return { said: said(l, 'open again'), changed: l } }
       case 'mine': { const l = a.ids.map(get); for (const r of l) change(r, { owner: 'owner', state: 'accepted', parent: r.parent ?? 'tsk_inbox' }); return { said: said(l, 'yours to do now'), changed: l } }
+      case 'give': {
+        const l = a.ids.map(get)
+        const g = a.to === 'pnl_reef' ? { to: a.to, name: 'Reef survey', panel: true, at_ms: now } : { to: a.to, name: 'Find a lens for the harbour light', at_ms: now }
+        const who = g.panel ? `the panel “${g.name}”` : `“${g.name}”`
+        for (const r of l) { change(r, { owner: 'owner', state: 'accepted', parent: r.parent ?? 'tsk_inbox' }); w.more[r.id] = { ...w.more[r.id], given: g } as typeof w.more[string] }
+        return { said: said(l, `with ${who} now`), changed: l }
+      }
       case 'start': {
         const l = a.ids.map(get)
         if (look) return { said: '', changed: l, brief: briefOf(l[0]) }
@@ -167,6 +174,7 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
     if (look) return r
     if (!['undo', 'seen'].includes(act.do)) { r.undo = `und_${++n}`; undos.set(r.undo, before) }
     w.again()
+    for (const [id, m] of Object.entries(w.more)) if (m?.given && w.stages[id] && !['done', 'wont_do', 'paused'].includes(w.stages[id].stage)) w.stages[id] = { ...w.stages[id], stage: 'in_progress', line: `In progress, with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, asks: false, unsaid: false, offers: ['mine', 'start', 'done', 'drop'] }
     for (const [id, line] of helps) if (w.stages[id]) w.stages[id] = { ...w.stages[id], helps: line }
     return r
   }

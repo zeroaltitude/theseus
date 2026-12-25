@@ -87,6 +87,29 @@ pub(crate) fn with_agents(k: Known<'_>, session: &str) -> bool {
     e.and_then(|e| of(k, &e)).is_some_and(|s| s.others)
 }
 
+/// Whether `session`, or what it hangs under, was started by another program, and no person has it since. What Theseus opens
+/// by itself is none of these.
+pub(crate) fn of_a_program(k: Known<'_>, session: &str) -> bool {
+    let rec = k.store.get_session::<SessionRecord>(session);
+    let exec = rec.ok().flatten().and_then(|r| r.execution_id);
+    let mut at = exec.and_then(|id| k.kernel.execution(&id).ok().flatten());
+    for _ in 0..16 {
+        let Some(x) = at else { return false };
+        // That he looks at it makes it no less the program's: only his word in it does.
+        if has_written(k.store, &x.session_id) {
+            return false;
+        }
+        match own(k.store, k.kernel, &x) {
+            Some(s) if s.by == StartedBy::Agent => return true,
+            Some(s) if s.by == StartedBy::Owner => return false,
+            _ => {}
+        }
+        at = (x.parent.as_deref()).and_then(|id| k.kernel.execution(id).ok().flatten());
+    }
+    // Nobody can say whose it is.
+    true
+}
+
 /// Who started `e`'s session, and whether it is with Agents (`others`): the one rule, which every surface reads.
 pub(crate) fn of<'a>(known: impl Into<Known<'a>>, e: &Execution) -> Option<Started> {
     let k = known.into();

@@ -174,6 +174,13 @@ impl TurnRunner {
         if waiting.is_empty() {
             return Ok(());
         }
+        // The labels their words bring stand before the words do: a stop between the two leaves a label too many, never too few.
+        for marks in waiting.iter().filter_map(|m| m.marks.as_deref()) {
+            t.tc.store.update_session(sid, |rec| {
+                rec.data = crate::content::ContentFlags::merge(rec.data.take(), Some(marks));
+                Ok(vec![])
+            })?;
+        }
         let mut records = Vec::new();
         let mut nodes = Vec::new();
         for m in &waiting {

@@ -154,6 +154,12 @@ pub enum PlanAct {
     Mine {
         ids: Vec<String>,
     },
+    /// To a running task or a panel, by its id, the end of it, or its title: it hears of it, and does it beside its own work.
+    /// His own word alone. When that ends without having closed it, it is his again.
+    Give {
+        ids: Vec<String>,
+        to: String,
+    },
     /// "Have Theseus do it": Theseus's from now on. It is ready at once, unless Theseus must ask first or it waits for
     /// something; a task that failed is tried again.
     Start {

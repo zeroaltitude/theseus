@@ -176,6 +176,8 @@ pub struct StageFacts {
     pub run: Option<RunAt>,
     /// A conversation holds it: its name, empty where it has none.
     pub held: Option<String>,
+    /// He gave it to a running task or a panel, which goes on: who, in words.
+    pub given: Option<String>,
     /// The first thing it waits for that is not done.
     pub waits: Option<Waits>,
     pub left: Option<Left>,
@@ -199,6 +201,8 @@ pub enum Why {
     Paused(String),
     RunWorks,
     Held(String),
+    /// He gave it to a running task or a panel.
+    With(String),
     /// On a conversation's own list, while that is at it.
     OwnList(String),
     Queued,
@@ -289,6 +293,9 @@ impl Why {
             TaskState::Blocked => return Why::Marked,
             _ => {}
         }
+        if let Some(by) = f.given.as_ref().filter(|_| f.whose != ToDo::Theseus) {
+            return Why::With(by.clone());
+        }
         if let Some(by) = &f.held {
             return Why::Held(by.clone());
         }
@@ -333,7 +340,7 @@ impl Why {
         match self {
             Why::Ended(s, _) => *s,
             Why::Paused(_) => Stage::Paused,
-            Why::RunWorks | Why::Held(_) | Why::OwnList(_) => Stage::InProgress,
+            Why::RunWorks | Why::Held(_) | Why::With(_) | Why::OwnList(_) => Stage::InProgress,
             Why::Queued | Why::Starting | Why::Turn(_) => Stage::Ready,
             Why::RunAsks
             | Why::ChangeWaits
@@ -369,7 +376,7 @@ impl Why {
             Why::Turn(_) => Mover::Turn,
             Why::Queued => Mover::Queue,
             Why::Starting => Mover::Engine,
-            Why::RunWorks => Mover::RunEnds,
+            Why::RunWorks | Why::With(_) => Mover::RunEnds,
             Why::WaitsFor(_) => Mover::OtherEnds,
             // A claim has a lease; a list is left after a day; a date comes.
             Why::Held(_) | Why::OwnList(_) | Why::Asleep(_) | Why::Dated(_) => Mover::Clock,
@@ -394,6 +401,7 @@ impl Why {
             Why::RunWorks | Why::His => word.into(),
             Why::Held(by) if by.is_empty() => word.into(),
             Why::Held(by) => format!("{word}, in {}", quoted(by)),
+            Why::With(who) => format!("{word}, with {who}"),
             Why::OwnList(of) if of.is_empty() => format!("{word}, on a conversation's list"),
             Why::OwnList(of) => format!("{word}, on the list of {}", quoted(of)),
             Why::Queued => format!("{word}, it starts as soon as a place is free"),
@@ -426,6 +434,8 @@ impl Why {
             Why::Paused(_) => vec![O::Resume, O::Done, O::Drop],
             // Its run is stopped first, where it is shown.
             Why::RunWorks | Why::RunAsks | Why::Queued | Why::Asleep(_) => vec![O::Pause],
+            // To take it back is to do it himself, or to have Theseus do it.
+            Why::With(_) => vec![O::Mine, O::Start, O::Done, O::Drop],
             Why::Back => vec![O::Done, O::Start, O::Mine, O::Pause, O::Drop],
             // It waits for his answer, which a pause would lose.
             Why::ChangeWaits | Why::Marked => vec![O::Start, O::Mine, O::Done, O::Drop],
@@ -647,6 +657,12 @@ pub const STEPS: &[Step] = &[
         to: &[Stage::InProgress],
         by: "a conversation takes it and holds it",
         who: THESEUS_ALONE,
+    },
+    Step {
+        from: UNPAUSED,
+        to: &[Stage::InProgress],
+        by: "he gives it to a running task or a panel",
+        who: BOTH,
     },
     Step {
         from: &[Stage::Ready],

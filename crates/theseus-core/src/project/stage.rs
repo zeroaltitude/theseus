@@ -99,6 +99,8 @@ pub struct Reads<'a> {
     pub has_yes: &'a dyn Fn(&TaskRecord, &str) -> bool,
     /// What Theseus does about a task, and whether it looks into it now (`look.rs`).
     pub help: &'a dyn Fn(&str) -> Helping,
+    /// The running task or panel that has a task, in words, while that goes on (`given.rs`).
+    pub given: &'a dyn Fn(&str) -> Option<String>,
 }
 
 /// The records by id, and the runs right under each.
@@ -336,6 +338,7 @@ impl Reads<'_> {
             change_waits: t.proposal.is_some(),
             run,
             held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
+            given: (self.given)(&t.id),
             // What Theseus takes in its turn waits as what is Theseus's does: for its open parts too.
             waits: (self.waits(tree, t, turn.as_ref().map_or(whose, |_| ToDo::Theseus)))
                 .map(|(w, _)| w),
@@ -381,6 +384,10 @@ impl Reads<'_> {
                 .offers
                 .retain(|o| matches!(o, StageOffer::Resume | StageOffer::Pause)),
             None => {}
+        }
+        // An earlier run of Theseus's is not what it is about now.
+        if matches!(why, Why::With(_)) {
+            v.run = None;
         }
         // The one it was asked about, and only where that is what is asked.
         if matches!(why, Why::DeadWait(..)) {

@@ -183,7 +183,16 @@ impl Side {
                 None => "without a date now".into(),
             });
         }
-        if self.owner.is_some() && self.owner != now.owner {
+        let given = self.more.given != now.more.given;
+        let theseus = now.whose() == Some(THESEUS_DOES);
+        if let Some(g) = now.more.given.as_ref().filter(|_| given) {
+            out.push(format!("with {} now", g.said()));
+        } else if given && !theseus && self.owner == now.owner && !now.state.is_closed() {
+            out.push("yours to do again".into());
+        }
+        // Who has it says whose it is.
+        let whose = !given || now.more.given.is_none();
+        if whose && self.owner.is_some() && self.owner != now.owner {
             let whose = now.whose().unwrap_or("nobody's in particular");
             out.push(format!("{whose} now"));
         }
@@ -456,7 +465,14 @@ impl Undoing {
                             }
                         }
                     };
-                    let what = match e.after.whose() {
+                    // Written down and given away in the one turn: who has it says whose it is.
+                    let with = e
+                        .after
+                        .more
+                        .given
+                        .as_ref()
+                        .map(|g| format!("with {}", g.said()));
+                    let what = match with.as_deref().or(e.after.whose()) {
                         Some(whose) if e.kind.is_item() && !e.after.state.is_closed() => {
                             format!("{what}, and {whose}{}", more(&e.id, true))
                         }
