@@ -118,12 +118,12 @@ impl Promise {
         })
     }
 
-    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where that loop answered a note of
-    /// the harness with nothing, that of the message before it. The guard's own silent answer is a decline, not that.
+    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where the harness's notes got no word
+    /// and no call back, that of the message before them. A silent answer to the guard is a decline, not that.
     fn at(t: &Turn<'_>, i: u32, said: &str) -> Option<Self> {
-        let held = (t.promise.guard.as_ref()).is_some_and(|(_, at)| at + 1 == i);
-        match said.is_empty() && !held {
-            true => (t.nudge.before(i)).and_then(|(v, said)| Self::of(Some(v), said)),
+        match said.is_empty() && t.promise.guard.is_none() {
+            true => (t.nudge.standing(&t.output, t.tool_calls))
+                .and_then(|(v, said)| Self::of(Some(v), said)),
             false => Self::of(t.nudge.seen_at(i), said),
         }
     }

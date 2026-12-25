@@ -105,7 +105,7 @@ impl TurnRunner {
             json!({"pack": d.pack, "point": d.point, "judgment": d.id, "answered": got.is_some(),
                    "acts": got.as_ref().is_some_and(|v| v.acts), "wait_ms": wait.as_millis() as u64}),
         );
-        t.nudge.seen(i, got, said);
+        t.nudge.seen(i, got, said, t.tool_calls);
         Ok(())
     }
 }

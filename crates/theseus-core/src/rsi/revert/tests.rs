@@ -589,7 +589,8 @@ async fn an_automatic_undo_that_takes_a_test_away_asks_the_owner() {
         a = sys.argv\n\
         repo, base, head = (a[a.index(k) + 1] for k in ('--repo', '--base', '--head'))\n\
         gone = subprocess.run(['git', '-C', repo, 'diff', '--no-renames', '--diff-filter=D', '--name-only', base, head], capture_output=True, text=True).stdout.split()\n\
-        for g in gone: print(f'keel: test: {g}:1: test-removed: holds')\n\
+        gone = [g for g in gone if g.startswith('tests/')]\n\
+        for g in gone: print(f'keel: test: {g}:1: test-input: a file tests or checks read, removed')\n\
         print(f'keel: tests named: {len(gone)}')\n";
     r.land("guard", &[("scripts/keel-guard.py", guard)]);
     let m = r.land(

@@ -632,9 +632,9 @@ def parse_ts(src):
 
 TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/.+\.rs|test_[^/]+\.py)$")
 # Test code by its place: the files above, and what stands in a directory of tests (`tests_push/warts.rs`).
-TEST_PLACE = re.compile(r"(^|/)(tests?(_\w+)?/.+\.rs|\w+_tests?\.rs)$")
-# What tests and checks read or are run by, by its place.
-INPUT = re.compile(r"(^|/)(fixtures?|goldens?|snapshots?|testdata)/|\.golden\.|\.snap$|^scripts/(?!.*\.md$)|"
+TEST_PLACE = re.compile(r"(^|/)(tests?(_\w+)?/.+\.(rs|py)|\w+_tests?\.rs)$")
+# What tests and checks read or are run by, by its place: in a directory of tests, whatever is no test source itself.
+INPUT = re.compile(r"(^|/)(fixtures?|goldens?|snapshots?|testdata|tests?(_\w+)?)/|\.golden\.|\.snap$|^scripts/(?!.*\.md$)|"
                    r"^\.config/nextest\.toml$")
 CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*(?:test|(?:all|any)\s*\([^\]]*\btest\b[^\]]*)\s*\)\s*\]")
 MOD_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+;$")
@@ -727,7 +727,8 @@ def tests_named(tree, paths):
     place."""
     out, base, head = [], {}, {}
     for path in paths:
-        if not (path.endswith((".rs", ".py")) or TS_TEST_FILE.search(path)) or INPUT.search(path) and not TEST_FILE.search(path):
+        source = path.endswith((".rs", ".py")) or TS_TEST_FILE.search(path)
+        if not source or INPUT.search(path) and not (TEST_FILE.search(path) or TEST_PLACE.search(path) or TS_TEST_FILE.search(path)):
             if INPUT.search(path) and path not in KEEL_FILES and tree.old(path) is not None:
                 gone = "removed" if tree.new(path) is None else "changed"
                 out.append(("test-input", path, 1, f"a file tests or checks read, {gone}"))

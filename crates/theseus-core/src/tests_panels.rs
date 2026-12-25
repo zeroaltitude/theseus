@@ -545,8 +545,8 @@ async fn a_checks_history_reads_never_open_the_checked_tasks_session() {
     );
 }
 
-/// A panel in one ask (issue 148): a writer and its blinded reviewer, two rounds. Round 1's review has no `VERDICT:
-/// pass`, so round 2 opens the writer again, sent its own report and the review as messages (outside text, each
+/// A panel in one ask (issue 148): a writer and its blinded reviewer, two rounds. Round 1's review fails it, so round 2
+/// opens the writer again, sent its own report and the review with the findings of its form as messages (outside text, each
 /// derived from the node it copies), and the reviewer again, blind to both rounds of the writer. The panel ends when the
 /// rounds run out, with every verdict and each role's last report.
 #[tokio::test]
@@ -615,7 +615,9 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
         "{texts:?}"
     );
     assert!(
-        texts[1].contains("the review by task") && texts[1].contains("CHECKED"),
+        texts[1].contains("the review by task")
+            && texts[1].contains("CHECKED")
+            && texts[1].contains("the log leaves out the night tide"),
         "{texts:?}"
     );
     assert!(
@@ -736,7 +738,7 @@ fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
         Some("writer")
     );
     assert!(
-        rev.card.as_ref().unwrap().outcome.contains("not passed"),
+        rev.card.as_ref().unwrap().outcome.contains("Did not pass"),
         "{:?}",
         rev.card
     );

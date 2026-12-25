@@ -916,11 +916,12 @@ fn messages_for(tc: &TurnCtx<'_>, p: &Panel, name: &str) -> Vec<(Run, &'static s
             .collect();
         for r in reviewers {
             let failed =
-                (p.verdicts.iter()).any(|v| v.role == r.name && v.round == p.round - 1 && !v.pass);
-            if let (true, Some(run)) = (failed, p.latest(&r.name)) {
-                if let Some(t) = report_of(tc.store, tc.kernel, run) {
-                    out.push((run.clone(), "review", t));
-                }
+                (p.verdicts.iter()).find(|v| v.role == r.name && v.round == p.round - 1 && !v.pass);
+            if let (Some(v), Some(run)) = (failed, p.latest(&r.name)) {
+                // Its findings are on its form, and may be nowhere in its report.
+                let report = report_of(tc.store, tc.kernel, run).into_iter();
+                let said: Vec<String> = report.chain([v.line.clone()]).collect();
+                out.push((run.clone(), "review", said.join("\n\n")));
             }
         }
     }

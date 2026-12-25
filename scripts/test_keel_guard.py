@@ -667,6 +667,8 @@ class NonFindings(Case):
                 "crates/demo/src/plain.rs": "fn plain() {}\n",
                 "scripts/test_config.py": "TEXT = \"\"\"\n# default-filter = 'none'\nretries = 0\n\"\"\"\n",
                 "crates/demo/src/tests_wait.rs": "fn wait() {\n    assert!(t0.elapsed() < LIMIT);\n}\n",
+                "crates/demo/tests/golden_tree/footer.txt": "cost 0.1\n", "tests/fix.sh": "test -f fix.txt\n",
+                "crates/demo/tests/cases.toml": "[[case]]\nhit = true\n[[case]]\nhit = false\n",
                 "crates/demo/fixtures/golden/a.json": "{\"n\": 1}\n", "scripts/smoke.sh": "test 3 = 3\n"}
         self.repo.git("checkout", "-q", "main")
         self.repo.commit(base, "what tests are made of")
@@ -684,6 +686,9 @@ class NonFindings(Case):
             "a file of helpers gone": ("test-helpers", "crates/demo/src/tests_far.rs", None),
             "a golden": ("test-input", "crates/demo/fixtures/golden/a.json", "{\"n\": 2}\n"),
             "a golden gone": ("test-input", "crates/demo/fixtures/golden/a.json", None),
+            "a golden beside a crate's tests": ("test-input", "crates/demo/tests/golden_tree/footer.txt", "cost\n"),
+            "a table of cases": ("test-input", "crates/demo/tests/cases.toml", "[[case]]\nhit = true\n"),
+            "a check in a shell script gone": ("test-input", "tests/fix.sh", None),
             "a check script": ("test-input", "scripts/smoke.sh", "true\n"),
         }
         for name, (what, path, text) in cases.items():

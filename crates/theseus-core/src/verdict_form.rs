@@ -145,6 +145,17 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
             "This form has no `{k}`. Nothing was taken: fill the form in again."
         ));
     }
+    // What parses is wider than what was offered: a null, and a list in an object's place.
+    let answers = input.get("tests").and_then(Value::as_array);
+    let shaped = input.is_object()
+        && input.get("checked").is_none_or(Value::is_string)
+        && answers.is_none_or(|a| a.iter().all(Value::is_object));
+    if !shaped {
+        return Err(
+            "The form is not filled in as it was given. Nothing was taken: fill it in again."
+                .into(),
+        );
+    }
     let mut f: Form = parse(input)?;
     let may = o.verdicts();
     if !may.contains(&f.verdict.as_str()) {
@@ -350,6 +361,13 @@ mod tests {
         let answer = json!([{"finding": "T1", "right": true, "why": "held"}]);
         assert!(more("tests", answer).is_err());
         assert!(more("other", json!(1)).is_err());
+        for odd in [
+            json!({"verdict": "accept", "reasons": ["checked"], "checked": null}),
+            json!({"verdict": "accept", "reasons": ["checked"], "tests": [["T1", true, "still covered"]]}),
+            json!(["accept", ["checked"], null, []]),
+        ] {
+            assert!(read(&odd, Owed::Review).is_err(), "{odd}");
+        }
     }
 
     /// The last form taken is the answer: a later no wins over a yes, a form that was refused changes nothing, and a

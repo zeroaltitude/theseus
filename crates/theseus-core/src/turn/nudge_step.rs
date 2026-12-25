@@ -51,8 +51,9 @@ pub(super) struct Nudge {
     sent: Option<(TurnNudge, u32, String)>,
     /// The nudged turn's end was told to the ladder.
     landed: bool,
-    /// What the judge said of the last stop it was asked about: its loop, the answer, and the message it read.
-    seen: Option<(u32, StopVerdict, String)>,
+    /// What the judge said of the last stop it was asked about: its loop, the answer, the message it read, and the
+    /// turn's tool calls by then.
+    seen: Option<(u32, StopVerdict, String, u32)>,
 }
 
 impl Nudge {
@@ -62,15 +63,15 @@ impl Nudge {
     }
 
     /// What came back for loop `i`'s stop, which said `said`: none when no answer came in time.
-    pub(super) fn seen(&mut self, i: u32, v: Option<StopVerdict>, said: String) {
-        self.seen = v.map(|v| (i, v, said));
+    pub(super) fn seen(&mut self, i: u32, v: Option<StopVerdict>, said: String, calls: u32) {
+        self.seen = v.map(|v| (i, v, said, calls));
     }
 
-    /// Where loop `i` says nothing, the stop before it still stands: what the judge said of it, and its message.
-    pub(super) fn before(&self, i: u32) -> Option<(&StopVerdict, &str)> {
+    /// The message the judge read last, and what it said of it, while the turn has said and done nothing since.
+    pub(super) fn standing(&self, output: &str, calls: u32) -> Option<(&StopVerdict, &str)> {
         (self.seen.as_ref())
-            .filter(|(at, _, _)| at + 1 == i)
-            .map(|(_, v, said)| (v, said.as_str()))
+            .filter(|(_, _, said, by)| *by == calls && output.trim_end().ends_with(said.as_str()))
+            .map(|(_, v, said, _)| (v, said.as_str()))
     }
 
     /// Whether loop `i`'s stop was judged live: the turn's end judges no
@@ -83,8 +84,8 @@ impl Nudge {
     pub(super) fn seen_at(&self, i: u32) -> Option<&StopVerdict> {
         self.seen
             .as_ref()
-            .filter(|(at, _, _)| *at == i)
-            .map(|(_, v, _)| v)
+            .filter(|(at, ..)| *at == i)
+            .map(|(_, v, ..)| v)
     }
 
     /// The stop nudge went on once this turn: no end note after it.
@@ -211,5 +212,33 @@ impl TurnRunner {
         };
         let judge = self.judge.clone();
         tokio::task::spawn_blocking(move || judge.land(crate::judge::LOOP_PACK, event));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The last message the judge read stands however many notes got nothing back, until the turn says or does
+    /// something.
+    #[test]
+    fn a_message_stands_until_the_turn_says_or_does_more() {
+        let mut n = Nudge::default();
+        let v = StopVerdict {
+            acts: true,
+            ..Default::default()
+        };
+        n.seen(3, Some(v), "Next come the totals.".into(), 2);
+        assert_eq!(
+            n.standing("Read it.\n\nNext come the totals.\n\n", 2)
+                .unwrap()
+                .1,
+            "Next come the totals."
+        );
+        assert!(n.standing("Next come the totals.", 3).is_none(), "it acted");
+        let more = "Next come the totals.\n\nThey add up.";
+        assert!(n.standing(more, 2).is_none(), "it spoke");
+        n.seen(4, None, "Nobody read this.".into(), 2);
+        assert!(n.standing("Nobody read this.", 2).is_none());
     }
 }
