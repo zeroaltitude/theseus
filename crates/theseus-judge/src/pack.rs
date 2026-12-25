@@ -48,6 +48,9 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("loop.v3", include_str!("../packs/loop.v3.toml")),
     // Issue 174: whether a turn that keeps failing is getting anywhere.
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
+    // Issue 167: what the owner mentions becomes a task of his, and what is done about it.
+    ("todo.v1", include_str!("../packs/todo.v1.toml")),
+    ("help.v1", include_str!("../packs/help.v1.toml")),
     // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
     // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),
@@ -497,6 +500,8 @@ pub enum Builder {
     TaskWords,
     /// `stuck.v1`'s: a turn's last rounds with no check passed (issue 174).
     Stuck,
+    /// `help.v1`'s: one thing the owner mentioned, and what may be done about it (issue 167).
+    Help,
     /// `delay.v1`'s: one delayed piece of work, its elapsed and cost, and
     /// each progress signal with whether it moved (theseus-5x8ry).
     Delay,
@@ -644,6 +649,14 @@ pub enum Source {
     ToolOptions,
     /// One item when the person already said yes to work that goes on (`loop.v3`'s `asks_again`, issue 174).
     Agreed,
+    /// The times a reminder can be offered at (`help.v1`'s `when`, issue 167): at most six.
+    Times,
+    /// The kinds of thing the owner was asked about before, each with examples (`help.v1`'s `kind`): at most twelve.
+    HelpKinds,
+    /// One item when a task of his may be the thing already (`help.v1`'s `same`).
+    There,
+    /// One item when a date was read beside the thing (`help.v1`'s `dated`).
+    Dated,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is

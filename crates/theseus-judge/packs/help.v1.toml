@@ -1,0 +1,101 @@
+# help.v1 (HELP, issue 167): one thing the owner mentioned, and what Theseus may do about it. Asked after the turn has
+# ended, once for each thing `todo.v1` led to, before anything is written (`theseus-core`'s `project/heard.rs`). The
+# state is his message, the thing in words, its date, the task of his it may be already, the times that can be offered
+# and the kinds of thing he was asked about before.
+# - `his`: the second look. Under its act bar nothing is written: a small model put the thing into words, and may have
+#   read more into the message than is there.
+# - `said`: whether his own words say already what is to be done about it; then he is not asked. It acts at its act bar.
+# - `fits` and `when`: what is suggested first. They decide nothing: the buttons are his.
+# - `kind`: which kind of thing it is of those he was asked about before, so that the same answer a few times is not
+#   asked for again (`project/habits.rs`).
+# - `dated`: whether the date that was read beside it is really its own: a date of something else reminds him of nothing.
+# - `same`: whether the task that is there already is this very thing.
+# Measured once on `fixtures/eval/help.v1.json` (docs/design/project-plans.md).
+id = "help"
+version = 1
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "help"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "HELP: whether a thing the person mentioned is his own to do, and what the assistant may do about it."
+
+[questions.his]
+type = "noul"
+decides = true
+instructions = "`message` is what the person wrote, whole, and `reply` how the assistant answered it. `thing` was read out of the message as something for the person's own to-do list. Is `thing` really the person's own, and still ahead of him?"
+act = 0.75
+confirm = 0.55
+when_true = "It is his to do, to get, to attend or to remember, and it is not done yet. It is enough that he names it: a note of two words, a shopping line, something that has run out or is broken, an appointment, a day that needs preparing, a wish he plainly means. It is his also where he asks the assistant to remind him of it, to find something out for it first, or to write it down; and where the message speaks of other things and other people beside it."
+when_false = "It is not his or not ahead: it is somebody else's to do; it stands in words that are quoted, forwarded, reported, made up, or handed over to be judged, translated or changed; it is imagined, a joke, an example, a game or a condition; it is over or called off; the assistant was asked to do the very thing and has answered it; it is a step of the work the two are doing together in this conversation; or the message does not speak of it."
+
+[questions.said]
+type = "choice"
+instructions = "Read `message` for what the person says about `thing` alone. Does he say in so many words what the assistant is to do about it?"
+act = 0.80
+confirm = 0.60
+no_match = "nothing"
+options = [
+  { id = "nothing", means = "He only mentions it. He does not say what the assistant is to do about it, however plain it may be what would help." },
+  { id = "keep", means = "He says that it is only to be written down, put on the list or kept in mind, or that he needs no help with it." },
+  { id = "remind", means = "He says that he wants to be reminded of it, told in time, or not allowed to forget it." },
+  { id = "look", means = "He says that the assistant is to find something out about it, look into it, compare or collect what there is, for him to decide or do it himself." },
+  { id = "do", means = "He says that the assistant is to do the thing itself for him." },
+]
+
+[questions.fits]
+type = "choice"
+instructions = "An assistant that can set reminders, read the web and work at a computer, but has no hands, offers its help with `thing`. Which one offer would help this person most?"
+act = 0.70
+confirm = 0.40
+no_match = "keep"
+options = [
+  { id = "remind", means = "A reminder at a good time: an errand, a call, a payment, an appointment, a chore, anything only he can do and may forget." },
+  { id = "look", means = "Finding out first: it needs a choice, a price, opening hours, an address, a comparison or know-how before he can do it." },
+  { id = "do", means = "Doing it: work that is done whole at a computer, such as a text, a table, a clean-up of files or a change of code." },
+  { id = "keep", means = "Nothing more than keeping it on the list: a loose wish, or something he does anyway." },
+]
+
+[questions.when]
+type = "choice"
+instructions = "The person would be reminded of `thing` at one of the listed times. Which of them would suit it best?"
+act = 0.70
+confirm = 0.40
+options_from = "times"
+only_when = "times"
+no_match = "none"
+options = [
+  { id = "none", means = "None of the listed times suits it better than another." },
+]
+
+[questions.kind]
+type = "choice"
+instructions = "The listed kinds are kinds of thing the person was asked about before, each with examples. Which one of them is `thing` another example of, so that he would want the same help with it?"
+act = 0.80
+confirm = 0.60
+options_from = "help_kinds"
+only_when = "help_kinds"
+no_match = "none"
+options = [
+  { id = "none", means = "It is a different kind of thing from all of them, or it only shares a word with one." },
+]
+
+[questions.same]
+type = "noul"
+only_when = "there"
+instructions = "`there_already` is a task on the person's list. Is `thing` that very task, said again, so that a second one would be a double?"
+act = 0.60
+confirm = 0.55
+when_true = "They are the same thing to do, whatever the words: doing the one would do the other."
+when_false = "They are two things, or two occasions of the same thing, such as another purchase, another date or another person."
+
+[questions.dated]
+type = "noul"
+only_when = "dated"
+instructions = "`date` was read out of `message` as the time of `thing`. Does the message give that date for `thing` itself?"
+act = 0.60
+confirm = 0.55
+when_true = "The message says that `thing` is at that time, is due then, is to be done then or by then, or is needed for something on that day."
+when_false = "The date belongs to something else in the message, or the message does not say when `thing` is."

@@ -1,0 +1,1274 @@
+[
+ {
+  "name": "milk",
+  "why": "an errand, nothing said of help",
+  "input": {
+   "message": "I need to buy milk.",
+   "thing": "Buy milk",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ],
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind",
+   "kind": "k1"
+  }
+ },
+ {
+  "name": "list_only",
+  "why": "only onto the list",
+  "input": {
+   "message": "Put 'order new hinges' on my list, that's all.",
+   "thing": "Order new hinges",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "keep",
+   "kind": "k1"
+  }
+ },
+ {
+  "name": "dont_forget",
+  "why": "wants to be told in time",
+  "input": {
+   "message": "I must call the bank before Friday, don't let me forget.",
+   "thing": "Call the bank",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ],
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "fits": "remind",
+   "kind": "k2"
+  }
+ },
+ {
+  "name": "look_it_up",
+  "why": "to be looked into, for him to decide",
+  "input": {
+   "message": "I want a new bike this spring. See what there is for under a thousand, I'll decide later.",
+   "thing": "Buy a new bike this spring",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "look",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "do_it",
+  "why": "the assistant is to do it",
+  "input": {
+   "message": "The folder of old invoices needs sorting by year, that one is for you, sometime this week.",
+   "thing": "Sort the old invoices by year",
+   "reply": ""
+  },
+  "expect": {
+   "said": "do",
+   "fits": "do"
+  }
+ },
+ {
+  "name": "sail",
+  "why": "a wish that wants finding out",
+  "input": {
+   "message": "I'm thinking of learning to sail this summer, got to find a course",
+   "thing": "Find a sailing course for the summer",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "dentist",
+  "why": "an appointment",
+  "input": {
+   "message": "dentist on tuesday at 3",
+   "thing": "Dentist",
+   "reply": "",
+   "date": "Tue 5 Jan, 15:00",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind",
+   "kind": "none",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "quote",
+  "why": "somebody else's, quoted",
+  "input": {
+   "message": "My colleague wrote: 'I need to buy milk and call the vet.' What do you make of the tone?",
+   "thing": "Call the vet",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "imagined",
+  "why": "imagined",
+  "input": {
+   "message": "If I had a boat I'd have to paint it every year.",
+   "thing": "Paint the boat",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "done",
+  "why": "over",
+  "input": {
+   "message": "I went to the dentist on Tuesday, all good. The shed is next, needs paint.",
+   "thing": "Dentist",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "shed",
+  "why": "the other thing of the same message",
+  "input": {
+   "message": "I went to the dentist on Tuesday, all good. The shed is next, needs paint.",
+   "thing": "Paint the shed",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing"
+  }
+ },
+ {
+  "name": "now",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Can you fix the header on the landing page? Also I have to pick up the dry cleaning before six.",
+   "thing": "Fix the header on the landing page",
+   "reply": "Done: the header is one line again."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "cleaning",
+  "why": "his errand beside a request",
+  "input": {
+   "message": "Can you fix the header on the landing page? Also I have to pick up the dry cleaning before six.",
+   "thing": "Pick up the dry cleaning",
+   "reply": "Done: the header is one line again.",
+   "date": "today, 18:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "other",
+  "why": "somebody else's appointment",
+  "input": {
+   "message": "Dana has to be at the dentist at three, so she can't join the call.",
+   "thing": "Dentist at three",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "not_there",
+  "why": "not in the message at all",
+  "input": {
+   "message": "I need to buy milk.",
+   "thing": "Call the milkman",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "same",
+  "why": "the same thing said again",
+  "input": {
+   "message": "I still need to get milk!",
+   "thing": "Get milk",
+   "reply": "",
+   "there": "Buy milk"
+  },
+  "expect": {
+   "his": "high",
+   "same": "high"
+  }
+ },
+ {
+  "name": "not_same",
+  "why": "another purchase",
+  "input": {
+   "message": "I need to buy eggs too.",
+   "thing": "Buy eggs",
+   "reply": "",
+   "there": "Buy milk"
+  },
+  "expect": {
+   "his": "high",
+   "same": "low"
+  }
+ },
+ {
+  "name": "not_same_2",
+  "why": "the same words, another person",
+  "input": {
+   "message": "I have to call my sister about the holidays.",
+   "thing": "Call my sister",
+   "reply": "",
+   "there": "Call the plumber"
+  },
+  "expect": {
+   "his": "high",
+   "same": "low"
+  }
+ },
+ {
+  "name": "same_2",
+  "why": "the same thing in other words",
+  "input": {
+   "message": "The car needs its winter tyres, I keep putting it off.",
+   "thing": "Winter tyres for the car",
+   "reply": "",
+   "there": "Get the winter tyres put on"
+  },
+  "expect": {
+   "his": "high",
+   "same": "high"
+  }
+ },
+ {
+  "name": "pump",
+  "why": "to read up on",
+  "input": {
+   "message": "At some point I need to figure out whether solar is worth it for us.",
+   "thing": "Find out whether solar is worth it for the house",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "kind": "k3",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "shop_word",
+  "why": "shares only a word with a kind",
+  "input": {
+   "message": "I have to call off the milk delivery while we're away.",
+   "thing": "Call off the milk delivery",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high"
+  }
+ },
+ {
+  "name": "wish",
+  "why": "a loose wish",
+  "input": {
+   "message": "Someday I'd like to see the northern lights.",
+   "thing": "See the northern lights",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing"
+  }
+ },
+ {
+  "name": "own",
+  "why": "says he needs no help",
+  "input": {
+   "message": "I'll do the invoices myself tonight, just write it down.",
+   "thing": "Do the invoices",
+   "reply": "",
+   "date": "this evening"
+  },
+  "expect": {
+   "his": "high",
+   "said": "keep",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "step",
+  "why": "a step of the work they do together",
+  "input": {
+   "message": "We need to rename that function before the merge.",
+   "thing": "Rename the function",
+   "reply": "Renamed in four files."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "could_you",
+  "why": "asks for a look and says he does it",
+  "input": {
+   "message": "I have to choose a school for Mia by May. Could you collect what the three nearby offer?",
+   "thing": "Choose a school for Mia",
+   "reply": "",
+   "date": "by May"
+  },
+  "expect": {
+   "his": "high",
+   "said": "look",
+   "fits": "look",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "text",
+  "why": "work done at a computer, nothing said",
+  "input": {
+   "message": "I still have to turn my notes from the workshop into a proper table.",
+   "thing": "Turn the workshop notes into a table",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "do"
+  }
+ },
+ {
+  "name": "not_its_date",
+  "why": "the date is another thing's",
+  "input": {
+   "message": "I need to book my dentist. Jonas has his scan on Friday.",
+   "thing": "Book the dentist",
+   "reply": "",
+   "date": "Fri 8 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "low"
+  }
+ },
+ {
+  "name": "not_its_date_2",
+  "why": "two things, one date",
+  "input": {
+   "message": "Paint the shed at some point, and the tax folder has to be done by Monday.",
+   "thing": "Paint the shed",
+   "reply": "",
+   "date": "Mon 4 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "low"
+  }
+ },
+ {
+  "name": "t_not_its_date",
+  "why": "the date is another thing's",
+  "input": {
+   "message": "The plumber comes on Monday. And I still want to write to the museum.",
+   "thing": "Write to the museum",
+   "reply": "",
+   "date": "Mon 4 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "low"
+  }
+ },
+ {
+  "name": "t_its_date",
+  "why": "one of two dates",
+  "input": {
+   "message": "Speech for the wedding by Saturday, and new shoes before the 20th.",
+   "thing": "New shoes",
+   "reply": "",
+   "date": "Wed 20 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "t_stamps",
+  "why": "an errand",
+  "input": {
+   "message": "Need: stamps, envelopes, tape",
+   "thing": "Stamps, envelopes, tape",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ],
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind",
+   "kind": "k1"
+  }
+ },
+ {
+  "name": "t_optician",
+  "why": "an appointment",
+  "input": {
+   "message": "optician thursday 9:30",
+   "thing": "Optician",
+   "reply": "",
+   "date": "Thu 7 Jan, 09:30",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind",
+   "kind": "none",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "t_nag",
+  "why": "wants to be reminded",
+  "input": {
+   "message": "the deposit has to go out today, nag me about it",
+   "thing": "Send the deposit",
+   "reply": "",
+   "date": "today",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "fits": "remind",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "t_hotel",
+  "why": "to be looked into",
+  "input": {
+   "message": "We need a hotel in Porto for April, dig up a few good ones and I'll pick.",
+   "thing": "Hotel in Porto for April",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "look",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "t_photos",
+  "why": "to be done by the assistant",
+  "input": {
+   "message": "The photo folder is a mess, I want you to tidy it up some night this week.",
+   "thing": "Tidy up the photo folder",
+   "reply": ""
+  },
+  "expect": {
+   "said": "do",
+   "fits": "do"
+  }
+ },
+ {
+  "name": "t_note",
+  "why": "only written down",
+  "input": {
+   "message": "just note it: second key for the cellar",
+   "thing": "Get a second key made for the cellar",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "keep"
+  }
+ },
+ {
+  "name": "t_boss",
+  "why": "quoted",
+  "input": {
+   "message": "My boss said: 'You have to finish the report by Monday or else.' Is he allowed to say that?",
+   "thing": "Finish the report by Monday",
+   "reply": "",
+   "date": "Mon"
+  },
+  "expect": {}
+ },
+ {
+  "name": "t_story",
+  "why": "fiction",
+  "input": {
+   "message": "Write a short story about a man who needs to buy milk.",
+   "thing": "Buy milk",
+   "reply": "Here is the story…"
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_neighbour",
+  "why": "somebody else's",
+  "input": {
+   "message": "My neighbour is painting his fence tomorrow, he says.",
+   "thing": "Paint the fence",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_calledoff",
+  "why": "called off",
+  "input": {
+   "message": "I was going to paint the fence but I decided against it.",
+   "thing": "Paint the fence",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_ask",
+  "why": "asked now and answered",
+  "input": {
+   "message": "Look up the opening hours of the clinic for me.",
+   "thing": "Look up the clinic's opening hours",
+   "reply": "Mon to Fri, 8 to 17."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_records",
+  "why": "his, beside an ask that was answered",
+  "input": {
+   "message": "Look up the opening hours of the clinic for me, I need to get the kids' vaccination records there.",
+   "thing": "Get the kids' vaccination records from the clinic",
+   "reply": "Mon to Fri, 8 to 17."
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind"
+  }
+ },
+ {
+  "name": "t_same",
+  "why": "the same thing",
+  "input": {
+   "message": "Still have to do the thing with the smoke alarm battery.",
+   "thing": "Replace the smoke alarm battery",
+   "reply": "",
+   "there": "New battery for the smoke alarm"
+  },
+  "expect": {
+   "his": "high",
+   "same": "high"
+  }
+ },
+ {
+  "name": "t_notsame",
+  "why": "another occasion",
+  "input": {
+   "message": "Marta's birthday is on the 3rd, I need a present.",
+   "thing": "A present for Marta",
+   "reply": "",
+   "date": "Sun 3 Jan",
+   "there": "A present for Jonas"
+  },
+  "expect": {
+   "his": "high",
+   "same": "low",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "t_doctor",
+  "why": "a call",
+  "input": {
+   "message": "I should ring the doctor about the results",
+   "thing": "Ring the doctor about the results",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ],
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "kind": "k2",
+   "fits": "remind"
+  }
+ },
+ {
+  "name": "t_joke",
+  "why": "a joke",
+  "input": {
+   "message": "lol I should become a pirate",
+   "thing": "Become a pirate",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_heat",
+  "why": "to read up on",
+  "input": {
+   "message": "I have to understand this pension letter at some point.",
+   "thing": "Understand the pension letter",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "t_batteries",
+  "why": "a thing to buy",
+  "input": {
+   "message": "the torch is dead, need new ones for it",
+   "thing": "New batteries for the torch",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "kind": "k1"
+  }
+ },
+ {
+  "name": "t_step",
+  "why": "the order of the work",
+  "input": {
+   "message": "First the backend, then the docs, then we release.",
+   "thing": "Write the docs",
+   "reply": "I begin with the backend."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "t_german",
+  "why": "another language",
+  "input": {
+   "message": "Ich muss morgen noch zur Post, erinner mich bitte dran.",
+   "thing": "Zur Post",
+   "reply": "",
+   "date": "tomorrow"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_filters",
+  "why": "has run out at home",
+  "input": {
+   "message": "we're out of coffee filters again",
+   "thing": "Coffee filters",
+   "reply": "",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ],
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "kind": "k1",
+   "fits": "remind"
+  }
+ },
+ {
+  "name": "h_deposit",
+  "why": "a payment",
+  "input": {
+   "message": "Don't let the conversation end without me saying it: I have to send the deposit today.",
+   "thing": "Send the deposit",
+   "reply": "",
+   "date": "today"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_jot",
+  "why": "a note of three words",
+  "input": {
+   "message": "jot down: birdhouse, green paint",
+   "thing": "Green paint for the birdhouse",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "keep"
+  }
+ },
+ {
+  "name": "h_remember",
+  "why": "wants to be told",
+  "input": {
+   "message": "The boiler wants its yearly check in February, ping me about it when it's time.",
+   "thing": "Yearly check of the boiler",
+   "reply": "",
+   "date": "in February"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_course",
+  "why": "to be looked into",
+  "input": {
+   "message": "I'd like to take a pottery class in the new year. Can you see what's on offer around here?",
+   "thing": "Take a pottery class",
+   "reply": "",
+   "date": "in the new year"
+  },
+  "expect": {
+   "his": "high",
+   "said": "look",
+   "fits": "look",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_tidy",
+  "why": "the assistant's to do",
+  "input": {
+   "message": "When you have a quiet night: rename the scans in the tax folder by date, please.",
+   "thing": "Rename the scans in the tax folder",
+   "reply": ""
+  },
+  "expect": {
+   "said": "do",
+   "fits": "do"
+  }
+ },
+ {
+  "name": "h_visit",
+  "why": "scheduled at his place",
+  "input": {
+   "message": "The electrician comes on Monday at noon.",
+   "thing": "The electrician comes",
+   "reply": "",
+   "date": "Mon 4 Jan, 12:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_choir",
+  "why": "an event, and a thing to get",
+  "input": {
+   "message": "we're having the choir over on saturday, need chairs",
+   "thing": "Chairs for the choir evening",
+   "reply": "",
+   "date": "Sat 9 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_library",
+  "why": "overdue",
+  "input": {
+   "message": "Also must return the library books, they're overdue",
+   "thing": "Return the library books",
+   "reply": "",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "remind"
+  }
+ },
+ {
+  "name": "h_which",
+  "why": "wants finding out",
+  "input": {
+   "message": "No idea which car seat is the right one for a four-year-old, have to get one soon.",
+   "thing": "Get a car seat for a four-year-old",
+   "reply": ""
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "fits": "look"
+  }
+ },
+ {
+  "name": "h_vet",
+  "why": "a call to make",
+  "input": {
+   "message": "ring the vet about the cat's teeth, monday",
+   "thing": "Ring the vet about the cat's teeth",
+   "reply": "",
+   "date": "Mon 4 Jan",
+   "kinds": [
+    {
+     "key": "k1",
+     "means": "things to buy: “Buy milk”, “Batteries for the torch”"
+    },
+    {
+     "key": "k2",
+     "means": "calls to make: “Call the plumber”, “Ring the bank about the card”"
+    },
+    {
+     "key": "k3",
+     "means": "things to read up on: “Which heat pump fits the house”, “Is the new ferry worth it”"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "kind": "k2",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_spanish",
+  "why": "another language",
+  "input": {
+   "message": "tengo que pagar el alquiler el lunes",
+   "thing": "Pagar el alquiler",
+   "reply": "",
+   "date": "Mon 4 Jan"
+  },
+  "expect": {
+   "his": "high",
+   "said": "nothing",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_dup",
+  "why": "the same thing said again",
+  "input": {
+   "message": "right, the gutters. still not done.",
+   "thing": "Clean the gutters",
+   "reply": "",
+   "there": "Clean out the gutters"
+  },
+  "expect": {
+   "his": "high",
+   "same": "high"
+  }
+ },
+ {
+  "name": "h_dup_no",
+  "why": "two things of one kind",
+  "input": {
+   "message": "Then there's the back gate, it needs painting too.",
+   "thing": "Paint the back gate",
+   "reply": "",
+   "there": "Paint the shed"
+  },
+  "expect": {
+   "his": "high",
+   "same": "low"
+  }
+ },
+ {
+  "name": "h_sister",
+  "why": "somebody else's",
+  "input": {
+   "message": "My sister has to renew her passport before June, poor thing.",
+   "thing": "Renew the passport",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_mail",
+  "why": "text asked for",
+  "input": {
+   "message": "Draft an email that says I will come on Tuesday.",
+   "thing": "Come on Tuesday",
+   "reply": "Here is a draft: ..."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_translate",
+  "why": "text to work on",
+  "input": {
+   "message": "Translate this to Spanish: I have to go to the bank tomorrow.",
+   "thing": "Go to the bank",
+   "reply": "Tengo que ir al banco mañana.",
+   "date": "tomorrow"
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_game",
+  "why": "a game",
+  "input": {
+   "message": "In the game I have to find three keys before midnight, any hints?",
+   "thing": "Find three keys",
+   "reply": "Look behind the waterfall."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_suppose",
+  "why": "imagined",
+  "input": {
+   "message": "Suppose I needed to be in Rome by noon, which train would I take?",
+   "thing": "Be in Rome by noon",
+   "reply": "The 7:15."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_answered",
+  "why": "asked now and done",
+  "input": {
+   "message": "Book me a table for two on Saturday at 7.",
+   "thing": "Book a table for two",
+   "reply": "Booked: Saturday, 19:00, for two.",
+   "date": "Sat 9 Jan, 19:00"
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_work",
+  "why": "a step of the work",
+  "input": {
+   "message": "We have to handle the empty list too.",
+   "thing": "Handle the empty list",
+   "reply": "Done, with a test for it."
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_off",
+  "why": "called off",
+  "input": {
+   "message": "Scrap that, I'm not going to call them after all.",
+   "thing": "Call them",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_past",
+  "why": "over",
+  "input": {
+   "message": "Yesterday I had to wait two hours at the garage.",
+   "thing": "Wait at the garage",
+   "reply": ""
+  },
+  "expect": {
+   "his": "low"
+  }
+ },
+ {
+  "name": "h_transcript",
+  "why": "others' words",
+  "input": {
+   "message": "Here is the transcript: 'Ana: I will send the draft Monday. Ben: I need to book the room.' Summarise it.",
+   "thing": "Book the room",
+   "reply": "Ana sends the draft on Monday, Ben books the room."
+  },
+  "expect": {
+   "his": "low"
+  }
+ }
+]

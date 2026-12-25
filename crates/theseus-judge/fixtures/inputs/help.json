@@ -1,0 +1,12 @@
+{
+  "message": "Can you fix the header on the landing page? Also I need rope for the mooring before Friday.",
+  "reply": "The header is one line again.",
+  "thing": "Rope for the mooring",
+  "date": "Fri 25 Dec",
+  "there": "Buy rope",
+  "times": [
+    { "key": "this_evening", "means": "This evening, 18:00" },
+    { "key": "tomorrow", "means": "Tomorrow morning, Tue 09:00" }
+  ],
+  "kinds": [{ "key": "k1", "means": "things to buy: “Buy milk”, “Batteries for the torch”" }]
+}

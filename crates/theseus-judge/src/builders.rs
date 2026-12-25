@@ -69,6 +69,8 @@ pub const ALLOW_SAID_VERSION: u32 = 1;
 pub const TASK_WORDS_VERSION: u32 = 1;
 /// `stuck.v1`'s builder (module `stuck`, issue 174).
 pub const STUCK_VERSION: u32 = 1;
+/// `help.v1`'s builder (module `help`, issue 167).
+pub const HELP_VERSION: u32 = 1;
 
 /// `call_kind.v1`'s builder (module `call_kind`, issue 98).
 pub const CALL_KIND_VERSION: u32 = 1;
@@ -506,6 +508,8 @@ pub enum Input {
     TaskWords(TaskWordsInput),
     /// `stuck.v1`'s (issue 174): a turn's last rounds with no check passed.
     Stuck(StuckInput),
+    /// `help.v1`'s (issue 167): one thing the owner mentioned, and what may be done about it.
+    Help(HelpInput),
     /// `allow_said.v1`'s (chat-acts-are-tools, S43-1): the operator's latest
     /// message and the held call the assistant decided it means.
     AllowSaid(AllowSaidInput),
@@ -573,6 +577,7 @@ impl Input {
             Input::Content(_) => Builder::Content,
             Input::TaskWords(_) => Builder::TaskWords,
             Input::Stuck(_) => Builder::Stuck,
+            Input::Help(_) => Builder::Help,
             Input::Delay(_) => Builder::Delay,
             Input::Defcon(_) => Builder::Defcon,
             Input::Precedence(_) => Builder::Precedence,
@@ -605,6 +610,7 @@ impl Input {
             Builder::Heard => Input::Heard(serde_json::from_str(json)?),
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
             Builder::Stuck => Input::Stuck(serde_json::from_str(json)?),
+            Builder::Help => Input::Help(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
             Builder::CallKind => Input::CallKind(serde_json::from_str(json)?),
             Builder::Focus => Input::Focus(serde_json::from_str(json)?),
@@ -669,6 +675,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::Heard(i) => heard::heard(i, cap, scrub),
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
         Input::Stuck(i) => stuck::stuck(i, cap, scrub),
+        Input::Help(i) => help::help(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
         Input::CallKind(i) => call_kind::call_kind(i, cap, scrub),
         Input::Focus(i) => focus::focus(i, cap, scrub),
@@ -900,6 +907,7 @@ pub mod delay;
 mod families;
 mod focus;
 mod heard;
+mod help;
 mod memory;
 mod people;
 pub mod precedence;
@@ -923,6 +931,7 @@ pub use cross::{CrossInput, CrossNote, CROSS_NOTES};
 pub use families::{FamiliesInput, FamilyItem, FamilyTool, FAMILIES_MAX, FAMILY_TOOLS};
 pub use focus::{FocusInput, RecentTopic, FOCUS_TOPICS};
 pub use heard::{HeardInput, HeardOverlap, SAID};
+pub use help::{HelpInput, HelpOption, HELP_KINDS};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};
 pub use people::{HeldPerson, PeopleInput, PeopleSeenInput, PersonCandidate, PEOPLE, SEEN};
 pub use rerank::{RerankInput, RerankNote, RERANK_NOTES};

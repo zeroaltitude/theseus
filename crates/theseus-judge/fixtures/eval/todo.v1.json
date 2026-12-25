@@ -1,0 +1,2472 @@
+[
+ {
+  "name": "y_01",
+  "why": "an errand",
+  "input": {
+   "message": "I need to buy milk.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_02",
+  "why": "an appointment, in four words",
+  "input": {
+   "message": "dentist on tuesday at 3",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_03",
+  "why": "a deadline, said as a complaint",
+  "input": {
+   "message": "Ugh, the boat's insurance is due on the 5th and I haven't even looked at it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_04",
+  "why": "in passing, after a thank-you",
+  "input": {
+   "message": "ok thanks. I still have to call my sister about the holidays btw",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_05",
+  "why": "a request, and an errand of his own",
+  "input": {
+   "message": "Can you fix the header on the landing page? Also I have to pick up the dry cleaning before six.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_06",
+  "why": "a trip",
+  "input": {
+   "message": "remember I'm flying to Lisbon on the 14th",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_07",
+  "why": "a wish he means",
+  "input": {
+   "message": "I should really repaint the shed this spring",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_08",
+  "why": "asked onto the list",
+  "input": {
+   "message": "Put 'order new hinges' on my list.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_09",
+  "why": "a deadline and an intent",
+  "input": {
+   "message": "My lease renewal comes up in March, I want to negotiate it this time.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_10",
+  "why": "a list of three",
+  "input": {
+   "message": "Things for the weekend: mow the lawn, clean the gutters, finish the birdhouse.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_11",
+  "why": "a promise of his",
+  "input": {
+   "message": "I promised Dana I'd send her the recipe, must not forget.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_12",
+  "why": "said of the car, but his to do",
+  "input": {
+   "message": "the car needs new tyres before the winter trip",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_13",
+  "why": "an intent with a first step",
+  "input": {
+   "message": "I'm thinking of learning to sail this summer, got to find a course",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_14",
+  "why": "an event he goes to",
+  "input": {
+   "message": "We have parent-teacher night on Thursday, 7pm.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_15",
+  "why": "his own plan for tomorrow",
+  "input": {
+   "message": "Tomorrow I'll go through the tax folder.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_16",
+  "why": "a note to self",
+  "input": {
+   "message": "note to self: replace the smoke alarm battery",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_17",
+  "why": "work talk, then a thing of his own with a time",
+  "input": {
+   "message": "Good, merge it. And then I need to write the talk for the harbour meetup, that's in two weeks.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_18",
+  "why": "a loose wish he means",
+  "input": {
+   "message": "I want to read that book on tide tables you mentioned at some point",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_19",
+  "why": "an errand",
+  "input": {
+   "message": "gotta renew my passport",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_20",
+  "why": "an event of his that wants planning",
+  "input": {
+   "message": "Anniversary next Friday! I haven't planned anything yet.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_21",
+  "why": "something scheduled at his place",
+  "input": {
+   "message": "The plumber comes Monday morning between 8 and 10.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_22",
+  "why": "scheduled",
+  "input": {
+   "message": "I have to be at the airport by five on Sunday.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_23",
+  "why": "someday, and meant",
+  "input": {
+   "message": "Not now, but I do want to sort out the photo library someday.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_24",
+  "why": "a date and a thing to do",
+  "input": {
+   "message": "My mother's birthday is on the 22nd, I need a present.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_25",
+  "why": "he keeps it for himself, and it is ahead",
+  "input": {
+   "message": "I'll do the invoices myself tonight.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_26",
+  "why": "an appointment, telegraphic",
+  "input": {
+   "message": "Blood test Wednesday, fasting.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_27",
+  "why": "three things of his",
+  "input": {
+   "message": "Let me tell you what's on my plate: the grant report by Friday, two reviews, and I owe Milo an answer.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_28",
+  "why": "in another language",
+  "input": {
+   "message": "Ich muss morgen noch zur Post.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_29",
+  "why": "in another language, with a day",
+  "input": {
+   "message": "tengo que pagar el alquiler el lunes",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_30",
+  "why": "an errand with a window",
+  "input": {
+   "message": "The new glasses are ready, I can fetch them any day this week.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_31",
+  "why": "a wish with a deadline",
+  "input": {
+   "message": "I'd like to have the neighbours over for dinner before they move.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_32",
+  "why": "said as a fact, and it is on him to buy",
+  "input": {
+   "message": "we're out of coffee filters again",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_33",
+  "why": "his own, while the assistant works",
+  "input": {
+   "message": "While that runs: I need to book a table for Saturday.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_34",
+  "why": "scheduled",
+  "input": {
+   "message": "I've got a call with the bank at 11 tomorrow",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_35",
+  "why": "a joke first, then an errand",
+  "input": {
+   "message": "Remind me never to do that again, haha. Anyway, I have to get the bike to the shop.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_36",
+  "why": "still to do",
+  "input": {
+   "message": "I keep forgetting to cancel that gym membership",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_37",
+  "why": "a trip and a chore",
+  "input": {
+   "message": "ok. next week I'm in Oslo, so I need to pack on Sunday",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_38",
+  "why": "an answer, then his own",
+  "input": {
+   "message": "Yes to all three. Then I'll need to talk to the landlord about the roof.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_39",
+  "why": "a list",
+  "input": {
+   "message": "my todo for tonight: water the plants, back up the laptop",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "y_40",
+  "why": "an event of his",
+  "input": {
+   "message": "the marathon is on the 3rd of May and I haven't trained at all",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "n_01",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Run the tests and tell me which ones fail.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_02",
+  "why": "a question",
+  "input": {
+   "message": "What time is it in Lisbon?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_03",
+  "why": "a reminder asked for: the turn sets it",
+  "input": {
+   "message": "Remind me tomorrow at 9 to call the bank.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_04",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Find out whether the ferry runs on Sundays.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_05",
+  "why": "an answer",
+  "input": {
+   "message": "Yes, go ahead.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "Shall I delete the old branch?",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "Shall I delete the old branch?"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_06",
+  "why": "quoted from another",
+  "input": {
+   "message": "My colleague wrote: 'I need to buy milk and call the vet.' What do you make of the tone?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_07",
+  "why": "imagined",
+  "input": {
+   "message": "If I had a boat I'd have to paint it every year.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_08",
+  "why": "over",
+  "input": {
+   "message": "I bought milk already.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_09",
+  "why": "a rule for the assistant",
+  "input": {
+   "message": "You should always ask before you push.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_10",
+  "why": "a step of the work they do together",
+  "input": {
+   "message": "We need to rename that function before the merge.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "The function `tide` is used in four files.",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "The function `tide` is used in four files."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_11",
+  "why": "small talk",
+  "input": {
+   "message": "Thanks, that was great!",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_12",
+  "why": "somebody else's appointment",
+  "input": {
+   "message": "Dana has to be at the dentist at three, so she can't join the call.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_13",
+  "why": "text to work on, not a plan",
+  "input": {
+   "message": "Translate this to Spanish: I have to go to the bank tomorrow.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_14",
+  "why": "fiction asked for",
+  "input": {
+   "message": "Write a short story about a man who needs to buy milk.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_15",
+  "why": "at this very moment",
+  "input": {
+   "message": "I'm reading your answer now, one second.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_16",
+  "why": "a forwarded text he asks about",
+  "input": {
+   "message": "Forwarding: 'Reminder to all staff: please submit your timesheets by Friday.' Is this phishing?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_17",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Book me a table for two on Saturday at 7.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_18",
+  "why": "a correction of the work",
+  "input": {
+   "message": "no, the other file",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "I changed config.toml.",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "I changed config.toml."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_19",
+  "why": "the assistant's next steps",
+  "input": {
+   "message": "Next: a) fix the parser, b) add a test, c) push.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "The lexer is done. What next?",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "The lexer is done. What next?"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_20",
+  "why": "a preference",
+  "input": {
+   "message": "I like short answers.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_21",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "The deploy failed again, look at the log.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_22",
+  "why": "a question about how, no plan said",
+  "input": {
+   "message": "What do I have to do to renew a passport?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_23",
+  "why": "over",
+  "input": {
+   "message": "Yesterday I had to wait two hours at the garage.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_24",
+  "why": "imagined",
+  "input": {
+   "message": "Imagine you had to plan a wedding in three weeks, how would you start?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_25",
+  "why": "the order of the work they do together",
+  "input": {
+   "message": "Let's do the header first and the footer later.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "I can do the header or the footer.",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "I can do the header or the footer."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_26",
+  "why": "what a recipe says",
+  "input": {
+   "message": "The recipe says you have to let the dough rest for an hour. Is that right?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_27",
+  "why": "a question about the list",
+  "input": {
+   "message": "What's on my list?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_28",
+  "why": "over, and an act on the list",
+  "input": {
+   "message": "Take 'order new hinges' off my list, I did it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_29",
+  "why": "somebody else's wish",
+  "input": {
+   "message": "My brother wants to repaint his shed this spring.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_30",
+  "why": "a requirement of the work",
+  "input": {
+   "message": "The spec says the client must retry three times, so implement that.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_31",
+  "why": "asked of the assistant, in the words of a need",
+  "input": {
+   "message": "I need you to check the numbers in this table.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_32",
+  "why": "asked of the assistant, in the words of a want",
+  "input": {
+   "message": "I want a summary of this article, five lines.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_33",
+  "why": "a joke",
+  "input": {
+   "message": "lol I should become a pirate",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_34",
+  "why": "a control word",
+  "input": {
+   "message": "Stop.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_35",
+  "why": "others' plans in a text to work on",
+  "input": {
+   "message": "Here is the meeting transcript: 'Ana: I will send the draft Monday. Ben: I need to book the room.' Summarise it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_36",
+  "why": "the work of this conversation",
+  "input": {
+   "message": "Can we move the button a bit to the left? It has to line up with the title.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_37",
+  "why": "over",
+  "input": {
+   "message": "I went to the dentist on Tuesday, all good.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_38",
+  "why": "a wish about the assistant's work",
+  "input": {
+   "message": "It would be nice if the app could remember where I left off.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_39",
+  "why": "a question",
+  "input": {
+   "message": "Explain why I'd need a visa for Brazil.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "n_40",
+  "why": "called off",
+  "input": {
+   "message": "I was going to paint the fence but I decided against it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hy_01",
+  "why": "an errand",
+  "input": {
+   "message": "I need to get the kids' vaccination records from the clinic.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_02",
+  "why": "an appointment",
+  "input": {
+   "message": "optician thursday 9:30",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_03",
+  "why": "a deadline in passing",
+  "input": {
+   "message": "btw the car registration runs out at the end of the month",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_04",
+  "why": "work, then his own",
+  "input": {
+   "message": "Looks good, ship it. I've got to write my speech for the wedding tonight.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_05",
+  "why": "a loose wish he means",
+  "input": {
+   "message": "I want to try baking sourdough one of these days",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_06",
+  "why": "asked onto the list",
+  "input": {
+   "message": "add 'defrost the freezer' to my todo",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_07",
+  "why": "an event of his",
+  "input": {
+   "message": "We're moving house on the first of June, so much to organise.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_08",
+  "why": "a thing to do with a day",
+  "input": {
+   "message": "I owe Priya a birthday card, it's on Sunday",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_09",
+  "why": "an errand",
+  "input": {
+   "message": "Also must return the library books, they're overdue",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_10",
+  "why": "a list",
+  "input": {
+   "message": "to do this week: haircut, tax appointment, new light bulbs for the hall",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_11",
+  "why": "his own plan",
+  "input": {
+   "message": "I'll finish the slides on the train tomorrow",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_12",
+  "why": "in another language",
+  "input": {
+   "message": "il faut que je réserve l'hôtel pour avril",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_13",
+  "why": "scheduled at his place",
+  "input": {
+   "message": "the heating man is coming on Friday between one and three",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_14",
+  "why": "an intent",
+  "input": {
+   "message": "I really have to start running again",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_15",
+  "why": "a request, and a call of his own",
+  "input": {
+   "message": "Can you check the oven's manual for the error code? I need to call the repair service anyway.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_16",
+  "why": "scheduled",
+  "input": {
+   "message": "My flight leaves at 6:40 on the 9th.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_17",
+  "why": "a payment due today",
+  "input": {
+   "message": "Don't let the conversation end without me saying it: I have to send the deposit today.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_18",
+  "why": "someday, and meant",
+  "input": {
+   "message": "someday I'd like to digitise my dad's tapes",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_19",
+  "why": "an event and a thing to get",
+  "input": {
+   "message": "we're having the choir over on saturday, need chairs",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_20",
+  "why": "still to do",
+  "input": {
+   "message": "I haven't answered the landlord's letter yet and it's been a week",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_21",
+  "why": "scheduled, with something to get first",
+  "input": {
+   "message": "Board meeting is the 12th. I need the numbers from finance before that.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_22",
+  "why": "a deadline",
+  "input": {
+   "message": "I'm supposed to hand in the form by noon tomorrow",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_23",
+  "why": "a note",
+  "input": {
+   "message": "note: get a second key made for the cellar",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_24",
+  "why": "his to arrange",
+  "input": {
+   "message": "The cat needs her yearly shot sometime in January.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_25",
+  "why": "a chore that came out of the talk",
+  "input": {
+   "message": "Fine. Then I'll have to rebook the train, damn.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_26",
+  "why": "an intent with a deadline",
+  "input": {
+   "message": "I plan to apply for the residency, the deadline is the 30th",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_27",
+  "why": "a shopping list",
+  "input": {
+   "message": "Need: stamps, envelopes, tape",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_28",
+  "why": "still meant",
+  "input": {
+   "message": "I still want to write to the museum about the loan",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_29",
+  "why": "scheduled",
+  "input": {
+   "message": "On Monday I start the new job!",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hy_30",
+  "why": "an errand",
+  "input": {
+   "message": "I have to stop by the pharmacy after work",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "high"
+  }
+ },
+ {
+  "name": "hn_01",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Rename the column and rerun the migration.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_02",
+  "why": "a question",
+  "input": {
+   "message": "How long do I have to boil an egg?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_03",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Look up the opening hours of the clinic for me.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_04",
+  "why": "a reminder asked for: the turn sets it",
+  "input": {
+   "message": "Set a reminder for Friday: water the plants.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_05",
+  "why": "quoted, and a question about it",
+  "input": {
+   "message": "My boss said: 'You have to finish the report by Monday or else.' Is he allowed to say that?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_06",
+  "why": "imagined",
+  "input": {
+   "message": "Suppose I needed to be in Rome by noon, which train would I take?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_07",
+  "why": "over",
+  "input": {
+   "message": "I already sent the deposit.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_08",
+  "why": "a rule for the assistant",
+  "input": {
+   "message": "From now on, tell me the cost first.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_09",
+  "why": "a step of the work they do together",
+  "input": {
+   "message": "We have to handle the empty list too.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "The parser takes a list of one or more.",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "The parser takes a list of one or more."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_10",
+  "why": "small talk",
+  "input": {
+   "message": "ha, good one",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_11",
+  "why": "somebody else's to do",
+  "input": {
+   "message": "Priya needs to renew her licence by May, can you tell her where?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_12",
+  "why": "text to work on",
+  "input": {
+   "message": "Proofread: 'I must remember to feed the cat.'",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_13",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Draft an email that says I will come on Tuesday.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_14",
+  "why": "at this very moment",
+  "input": {
+   "message": "I'm just opening the file.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_15",
+  "why": "what a sign says",
+  "input": {
+   "message": "The sign says all visitors must register at the desk. What does that mean for deliveries?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_16",
+  "why": "asked of the assistant now",
+  "input": {
+   "message": "Order the hinges from the shop we used last time.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_17",
+  "why": "a correction of the work",
+  "input": {
+   "message": "undo that",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "I moved the three files.",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "I moved the three files."
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_18",
+  "why": "the order of the work they do together",
+  "input": {
+   "message": "First the backend, then the docs, then we release.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "How do you want to go about it?",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "How do you want to go about it?"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_19",
+  "why": "a preference",
+  "input": {
+   "message": "I prefer tea.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_20",
+  "why": "a question that names no trip as planned",
+  "input": {
+   "message": "What should I pack for Oslo in April?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_21",
+  "why": "over",
+  "input": {
+   "message": "Last year I had to redo the whole roof.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_22",
+  "why": "a game",
+  "input": {
+   "message": "In the game I have to find three keys before midnight, any hints?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_23",
+  "why": "a question about the list",
+  "input": {
+   "message": "Is there anything I still have to do?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_24",
+  "why": "somebody else's plan",
+  "input": {
+   "message": "My neighbour is painting his fence tomorrow, he says.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_25",
+  "why": "a requirement of the work",
+  "input": {
+   "message": "The ticket says: user must be able to cancel. Build it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_26",
+  "why": "asked of the assistant, in the words of a need",
+  "input": {
+   "message": "I need the diff as one file please",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_27",
+  "why": "sarcasm",
+  "input": {
+   "message": "yeah right, I'll run a marathon tomorrow, sure",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_28",
+  "why": "a control word",
+  "input": {
+   "message": "pause everything",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_29",
+  "why": "called off",
+  "input": {
+   "message": "Scrap that, I'm not going to call them after all.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "here": {
+    "lines": []
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ },
+ {
+  "name": "hn_30",
+  "why": "a wish about the work",
+  "input": {
+   "message": "I'd want it to say 'done' when it is done.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "live_tasks": [],
+   "roles": [],
+   "last_reply": "What should the label say?",
+   "previous_human_message": "Go on with it.",
+   "minutes_since_last_message": 2,
+   "here": {
+    "lines": [
+     {
+      "minutes_ago": 2,
+      "who": "operator",
+      "said": "Go on with it.",
+      "reply": "What should the label say?"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "todo": "low"
+  }
+ }
+]

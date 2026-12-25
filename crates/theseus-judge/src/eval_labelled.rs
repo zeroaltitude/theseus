@@ -78,9 +78,14 @@ const LOOP_V3: &str = include_str!("../fixtures/eval/loop.v3.json");
 /// `stuck.v1`'s set (issue 174): invented rounds of a turn, going round in circles (`s_`) or getting somewhere (`g_`);
 /// `h_` is the holdout.
 const STUCK_V1: &str = include_str!("../fixtures/eval/stuck.v1.json");
+/// `todo.v1`'s set (issue 167): invented messages that name a thing the person means to do (`y_`) or do not (`n_`); `hy_`
+/// and `hn_` are the holdout.
+const TODO_V1: &str = include_str!("../fixtures/eval/todo.v1.json");
+/// `help.v1`'s (issue 167): one thing out of an invented message each; `h_` is the holdout.
+const HELP_V1: &str = include_str!("../fixtures/eval/help.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 23] = [
+pub const PACKS: [&str; 25] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -104,6 +109,8 @@ pub const PACKS: [&str; 23] = [
     "focus.v1",
     "loop.v3",
     "stuck.v1",
+    "todo.v1",
+    "help.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,6 +151,8 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "focus.v1" => FOCUS_V1,
         "loop.v3" => LOOP_V3,
         "stuck.v1" => STUCK_V1,
+        "todo.v1" => TODO_V1,
+        "help.v1" => HELP_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))
