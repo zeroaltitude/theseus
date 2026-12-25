@@ -657,6 +657,52 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
     }
 }
 
+/// KEY (review 7): the dentist stands on his list, and the turn set his reminder for it: it is there once, and he is reminded
+/// once, whichever of the two the call names; and one that is to take a turn stays, with no second one at the date.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
+    for (there, only_says) in [("D1", true), ("T1", true), ("D1", false)] {
+        let day = |n: u64| {
+            let l = crate::wake::local(theseus_protocol::now_unix_ms() + n * 86_400_000);
+            format!("{}-{:02}-{:02}", l.year, l.month, l.day)
+        };
+        let j = jev();
+        j.script("same", Jev::Noul(0.95));
+        j.script("reminded", Jev::Noul(0.95));
+        let one = json!({"piece": "the dentist", "title": "the dentist", "when": format!("{} 23:00", day(4)),
+                         "remind": "", "there": there, "kind": "appointments"});
+        let r = rig_judged(
+            &j,
+            move |req| {
+                if asks_for_the_form(req) {
+                    let things = json!({"things": [one]});
+                    return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+                }
+                if answers_a_call(req) {
+                    return Scripted::text("Done.");
+                }
+                let wake = json!({"after": "72h", "note": "Dentist at three.", "for": "owner", "say_only": only_says});
+                Scripted::tools("", &[("t_wake", "wake_at", wake)])
+            },
+            |_| {},
+        );
+        let s = parent_session(&r.core);
+        let due = format!("{} 23:00", day(4));
+        let add =
+            json!({"do": "add", "to": "inbox", "title": "Dentist", "owner": "owner", "due": due});
+        his(&r, add).await;
+        assert_eq!(reminders(&r), ["⚑ Dentist"]);
+        he_says(&r, &s, "I still have the dentist, remind me the day before").await;
+        until(&r, "it was looked at", || worked_through(&r)).await;
+        let wants = match only_says {
+            true => "⚑ Dentist: Dentist at three.",
+            false => "Dentist at three.",
+        };
+        until(&r, "one reminder", || reminders(&r) == [wants]).await;
+        assert_eq!(planned(&r).len(), 1, "{there} {only_says}");
+    }
+}
+
 /// KEY (review 4): what the answer gave him already is not looked into again, though he always had such things looked into.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_was_given_is_not_looked_into_by_habit() {

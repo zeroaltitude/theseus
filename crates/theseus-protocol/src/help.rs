@@ -93,6 +93,9 @@ pub struct Help {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub says: Option<String>,
+    /// A reminder of it was set in a conversation, and does more than remind: the task itself says nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
     /// Theseus looks into it, or has.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look: bool,

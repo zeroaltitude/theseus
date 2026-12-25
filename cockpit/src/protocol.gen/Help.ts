@@ -7,6 +7,14 @@ import type { RemindAt } from "./RemindAt";
  */
 export type Help = { remind?: RemindAt, 
 /**
+ * What the reminder says beside the task's title, where a conversation had set it with words of its own.
+ */
+says?: string, 
+/**
+ * A reminder of it was set in a conversation, and does more than remind: the task itself says nothing.
+ */
+apart?: boolean, 
+/**
  * Theseus looks into it, or has.
  */
 look?: boolean, 
