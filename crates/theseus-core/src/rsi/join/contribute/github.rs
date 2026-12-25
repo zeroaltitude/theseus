@@ -87,6 +87,12 @@ pub struct Pull {
     pub open: bool,
     /// The commit its branch holds.
     pub head: String,
+    /// The branch it is to come into.
+    pub base: String,
+    /// Where it comes from: `owner:branch`.
+    pub from: String,
+    /// When it was closed, as GitHub tells it: each closing is another.
+    pub closed: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
 }
@@ -148,10 +154,14 @@ impl GitHub {
             }
         })?;
         let (status, headers) = (resp.status(), resp.headers().clone());
-        let text = resp.text().await.unwrap_or_default();
-        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let v = (resp.text().await.ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok());
         if status.is_success() {
-            return Ok((headers, v));
+            // An answer that broke off says nothing: not even that there is nothing.
+            return v.map(|v| (headers, v)).ok_or_else(|| Failed {
+                message: "GitHub's answer could not be read".into(),
+                status: None,
+                unknown: method != Method::GET,
+            });
         }
         // Never GitHub's own words: an answer may quote what it was sent.
         let code = status.as_u16();
@@ -223,7 +233,11 @@ impl GitHub {
     ) -> Result<Option<Pull>, Failed> {
         let path = format!("/repos/{root}/pulls?state=all&head={fork_owner}:{branch}&per_page=1");
         let (_, v) = self.call(Method::GET, &path, None).await?;
-        Ok(v.get(0).and_then(pull_of))
+        let unread = || before("GitHub's list of pull requests could not be read".into());
+        match v.as_array().ok_or_else(unread)?.first() {
+            None => Ok(None),
+            Some(p) => pull_of(p).map(Some).ok_or_else(unread),
+        }
     }
 
     /// Open a pull request on `root`'s main from `fork_owner`'s `branch`.
@@ -251,6 +265,24 @@ impl GitHub {
         let (_, v) = self
             .call(Method::GET, &format!("/repos/{root}/pulls/{number}"), None)
             .await?;
+        pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
+    }
+
+    /// Give a pull request its whole text, and open or close it (`open`; none leaves that as it is): one request, which
+    /// asked twice leaves what it left the first time.
+    pub async fn set_pull(
+        &self,
+        root: &str,
+        number: u64,
+        text: &str,
+        open: Option<bool>,
+    ) -> Result<Pull, Failed> {
+        let mut body = json!({"body": text});
+        if let Some(open) = open {
+            body["state"] = json!(if open { "open" } else { "closed" });
+        }
+        let path = format!("/repos/{root}/pulls/{number}");
+        let (_, v) = self.call(Method::PATCH, &path, Some(body)).await?;
         pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
     }
 
@@ -292,15 +324,23 @@ fn repo_of(v: &Value, asked: &str) -> Repo {
     }
 }
 
+/// A pull request as GitHub tells of it; none when it lacks anything that is decided on.
 fn pull_of(v: &Value) -> Option<Pull> {
     // A list names when it was merged; one asked by number says `merged` too.
     let merged = v["merged"].as_bool() == Some(true) || v["merged_at"].is_string();
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
     Some(Pull {
         number: v["number"].as_u64()?,
-        url: v["html_url"].as_str()?.to_string(),
-        open: v["state"] == "open",
-        head: v["head"]["sha"].as_str().unwrap_or("").to_string(),
-        merged: merged.then(|| v["merge_commit_sha"].as_str().unwrap_or("").to_string()),
+        url: text(&v["html_url"])?,
+        open: text(&v["state"])? == "open",
+        head: text(&v["head"]["sha"])?,
+        base: text(&v["base"]["ref"])?,
+        from: text(&v["head"]["label"])?,
+        closed: text(&v["closed_at"]).unwrap_or_default(),
+        merged: match merged {
+            true => Some(text(&v["merge_commit_sha"])?),
+            false => None,
+        },
     })
 }
 

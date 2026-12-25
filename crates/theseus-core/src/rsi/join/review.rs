@@ -126,7 +126,7 @@ fn public(a: &Ask) -> String {
         return String::new();
     };
     format!(
-        "\n\nIf it is accepted, this change is proposed to a public project that is not this person's: its files, and \
+        "\n\nIf it is accepted, this change goes to a public project: its files, and \
          the title and text below, would be read by anyone. Answer reject if any of them says anything of a particular \
          person's life, work, messages, names, places, machines or files; an example made up for a test must be plainly \
          made up. The report and the evidence above stay here and are not sent.\n\n<title>\n{title}\n</title>\n\

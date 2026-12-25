@@ -106,7 +106,7 @@ impl Core {
             ];
             let clean = self.contribute_private(&parts, Some(item), &|_, _| false)?;
             let step = match clean {
-                Err(why) => Step::Stopped(why),
+                Err(why) => Step::Stopped(why.why().into()),
                 Ok(()) => Step::Asked(self.contribute_ask(&Card {
                     ask: Ask::Report {
                         root: root.clone(),
@@ -114,6 +114,7 @@ impl Core {
                         text: text.clone(),
                     },
                     branch: format!("report-{item}"),
+                    head: String::new(),
                     item: item.clone(),
                     title: title.clone(),
                     question: format!(
@@ -179,16 +180,16 @@ impl Core {
         };
         let asked = r.step.clone();
         let hub = match self.contribute_key().await {
-            Ok(h) => h,
-            Err(why) => {
-                tracing::info!(%why, "self-contribute: a report waits");
+            Ok((hub, ..)) => hub,
+            Err(no) => {
+                tracing::info!(why = %no.why, "self-contribute: a report waits");
                 return Ok(());
             }
         };
         // Before it is sent: a stop in the middle is found as one.
         r.step = Step::Agreed;
         self.report_kept(r)?;
-        match hub.hub.open_issue(&root, &title, &text).await {
+        match hub.open_issue(&root, &title, &text).await {
             Ok((_, url)) => {
                 tell(&format!("It is told: {url}"));
                 r.step = Step::Done;

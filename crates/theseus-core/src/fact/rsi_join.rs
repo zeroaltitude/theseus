@@ -38,8 +38,8 @@ pub struct SelfReviewVerdict {
     pub proof_check: Option<String>,
     pub reasons: Vec<String>,
     pub cost_usd: f64,
-    /// The commit made for sending that the reviewer was given whole, where the change goes to a root that is
-    /// somebody else's (issue 160). Absent for any other review.
+    /// The commit made for sending that the reviewer was given whole (issues 160 and 172). Absent where it could not be
+    /// made ready, or its difference was too long to be given whole.
     pub public: Option<String>,
 }
 

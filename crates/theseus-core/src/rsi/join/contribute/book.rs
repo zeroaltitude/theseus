@@ -1,5 +1,5 @@
-//! What became of each change that is not joined to a main of the person's own (issue 160): one record in the store's
-//! META, written as each step ends, so a restart between two steps goes on with the next one.
+//! What became of each change (issues 160 and 172): one record in the store's META, written as each step ends, so a
+//! restart between two steps goes on with the next one.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,9 @@ pub struct Opened {
     pub number: u64,
     pub url: String,
     pub state: PullState,
+    /// Which closing `state` is of.
+    #[serde(default)]
+    pub closed: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +92,27 @@ pub struct Change {
     pub out: bool,
     /// Its end is in the ledger (`self.contributed`, `done`).
     pub ended: bool,
+    /// The merge of it that main is about to be moved to, or was: written before the push, so that a stop after it is
+    /// found for what it is (`ours`).
+    #[serde(default)]
+    pub merge: Option<Tried>,
+    /// It takes a merge back: whose word that was (`rsi::revert`).
+    #[serde(default)]
+    pub undo: Option<crate::rsi::revert::Cause>,
+    /// The closing of its pull request that his retry was about: that one is opened again, and no later one.
+    #[serde(default)]
+    pub again: Option<String>,
+    /// Nothing of it is left on GitHub but its pull request: that was told how it ended, and its branch is gone.
+    #[serde(default)]
+    pub gone: bool,
+}
+
+/// A merge made, gated and signed, as its row will say it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tried {
+    pub commit: String,
+    pub gate: String,
+    pub numbers: serde_json::Value,
 }
 
 impl Change {
@@ -96,6 +120,78 @@ impl Change {
     pub fn in_line(&self) -> bool {
         let handed = self.here == Step::Done && self.built.is_some();
         !self.out && (self.used.is_some() || handed)
+    }
+
+    /// `ask` is agreed to and goes up now. Another commit than the one before is another branch and pull request, and what
+    /// was known of those is not this one's.
+    pub fn agree(&mut self, ask: Ask) {
+        let is = |a: &Ask| match a {
+            Ask::Send {
+                sending,
+                root,
+                fork,
+                ..
+            } => Some((sending.commit.clone(), root.clone(), fork.clone())),
+            _ => None,
+        };
+        // Closed, and that is written: only his own retry comes back to it, and then it is opened again, however often
+        // that is cut off.
+        let closed = self
+            .pull
+            .as_ref()
+            .filter(|p| p.state == PullState::Declined);
+        if let Some(p) = closed.filter(|p| self.gone && !p.closed.is_empty()) {
+            self.again = Some(p.closed.clone());
+        }
+        if self.agreed.as_ref().and_then(is) != is(&ask) {
+            self.pull = None;
+            self.merge = None;
+            self.again = None;
+        }
+        self.agreed = Some(ask);
+        self.send = Step::Agreed;
+        self.gone = false;
+    }
+
+    /// It is there: its branch, and the pull request `p` where there is one.
+    pub fn is_up(&mut self, p: Option<Opened>) {
+        self.pull = p;
+        self.send = Step::Done;
+        self.waits = None;
+        self.again = None;
+    }
+
+    /// The commit GitHub merged its pull request as, by a hand's press.
+    pub fn by_hand(&self) -> Option<String> {
+        match self.pull.as_ref().map(|p| &p.state) {
+            Some(PullState::Accepted(m)) => Some(m.clone()),
+            _ => None,
+        }
+    }
+
+    /// A contributor's change that was to be proposed, whose pull request the key could not open: the person does.
+    pub fn opened_by_hand(&self) -> bool {
+        let proposes = matches!(
+            &self.agreed,
+            Some(Ask::Send {
+                propose: true,
+                joins: None,
+                ..
+            })
+        );
+        proposes && self.send == Step::Done && self.pull.is_none()
+    }
+
+    /// The commit that is his to press for: the one sent, where its card named protected things.
+    pub fn pressed(&self) -> Option<&str> {
+        match &self.agreed {
+            Some(Ask::Send {
+                sending,
+                joins: Some(j),
+                ..
+            }) if !j.protected.trim().is_empty() => Some(&sending.commit),
+            _ => None,
+        }
     }
 
     /// The commit a person names it by: the build that brought it in, which is its own alone.
@@ -145,8 +241,7 @@ impl Book {
         self.changes.iter_mut().find(|c| c.head == head)
     }
 
-    /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go, how its pull request
-    /// stands) is theirs and stays.
+    /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go) is theirs and stays.
     pub fn pass(&mut self, c: &Change) {
         let same = |o: &&mut Change| o.branch == c.branch && o.head == c.head;
         let Some(o) = self.changes.iter_mut().find(same) else {
@@ -158,15 +253,16 @@ impl Book {
         o.used = theirs.used;
         o.kept = theirs.kept;
         o.out = theirs.out;
-        o.pull = theirs.pull.or_else(|| c.pull.clone());
         if o.used.is_some() {
             o.here = Step::Done;
         }
     }
 
+    /// A contributor's pull requests that are open; those of a root of its own are the join's.
     pub fn open_pulls(&self) -> usize {
+        let theirs = |c: &&Change| !matches!(&c.agreed, Some(Ask::Send { joins: Some(_), .. }));
         let open = |c: &&Change| (c.pull.as_ref()).is_some_and(|p| p.state == PullState::Open);
-        self.changes.iter().filter(open).count()
+        self.changes.iter().filter(theirs).filter(open).count()
     }
 }
 

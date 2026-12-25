@@ -1,7 +1,7 @@
-//! What is sent of a change (issue 160): one commit, made for sending. Its parent is where the change left the root's
-//! main, its files are the reviewed change's, its message is the pull request's text, and its author is the account's
-//! no-reply address. The builder's own commits stay here: their messages name local things, and an earlier one may
-//! hold what a later one took out.
+//! What is sent of a change (issues 160 and 172): one commit, made for sending. Its parent is where the change left the
+//! root's main, its files are the reviewed change's, its message is the pull request's text, and its author is an address
+//! that may be public ([`super::road::Way::by`]). The builder's own commits stay here: their messages name local things,
+//! and an earlier one may hold what a later one took out.
 //!
 //! It is made from nothing but the change and the account, so the same change gives the same commit: the one the
 //! reviewer was shown, the one the card names, and the one that is pushed.
@@ -16,13 +16,13 @@ use crate::rsi::tree::Place;
 const TITLE: usize = 90;
 
 /// What would be sent, whole.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sending {
     /// The commit made for sending.
     pub commit: String,
     /// Where the change left the root's main.
     pub base: String,
-    /// The branch of the fork it goes to.
+    /// The branch it goes to.
     pub branch: String,
     pub title: String,
     pub text: String,
@@ -36,13 +36,20 @@ pub const PATHS: &str = "the files' names";
 /// Who a commit is by: a name and an address.
 pub type By<'a> = (&'a str, &'a str);
 
+/// What the builder said of its change, on one line, with no name of the loop's own.
+fn said_of(why: &str, item: &str) -> String {
+    let why = match item {
+        "" => why.to_string(),
+        _ => why.replace(&format!("({item})"), "").replace(item, ""),
+    };
+    let line = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.strip_prefix("self: ").unwrap_or(&line).to_string()
+}
+
 /// The change's one line, as a title: no name of the loop's own.
 pub fn title_of(why: &str, item: &str) -> String {
-    let line = why.lines().next().unwrap_or("").trim();
-    let line = line.replace(&format!("({item})"), "").replace(item, "");
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let line = line.strip_prefix("self: ").unwrap_or(&line);
-    let (head, cut) = crate::scrub::safe::head(line, TITLE);
+    let line = said_of(why.lines().next().unwrap_or(""), item);
+    let (head, cut) = crate::scrub::safe::head(&line, TITLE);
     match (head.trim(), cut) {
         ("", _) => "A fix Theseus made to itself".into(),
         (t, true) => format!("{t}…"),
@@ -50,25 +57,45 @@ pub fn title_of(why: &str, item: &str) -> String {
     }
 }
 
-/// The pull request's text: what the change is, how it was checked, who wrote it.
-fn text_of(title: &str, files: usize, size: &str, base: &str) -> String {
+/// How everything Theseus writes on GitHub ends.
+const BY: &str = "*— written by Theseus*";
+
+/// The pull request's text: what was wrong and what changed, how it was checked, whose yes it had, who wrote it.
+fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> String {
     format!(
-        "{title}\n\nTheseus found this fault in its own work and wrote the fix.\n\n\
+        "{said}Theseus found this fault in its own work and wrote the fix.\n\n\
          - Size: {files} file(s){size}.\n\
          - Checked before it was sent: a test in this change fails, or no longer builds, when the fix is taken out; \
          the project's gate passed on the change; a second model read the change and accepted it.\n\
-         - Written against {base}.\n\n\
-         The person this Theseus runs for chose to send it.\n\n*— written by Theseus*",
+         - Written against {base}.\n\n{yes}\n\n{BY}",
+        said = match said {
+            "" => String::new(),
+            s => format!("{s}\n\n"),
+        },
         size = match size {
             "" => String::new(),
             s => format!(", {s}"),
         },
+        yes = match ours {
+            true => "The maintainer said yes to it. Theseus merges it once the whole gate has passed on the merge with main.",
+            false => "The person this Theseus runs for chose to send it.",
+        },
     )
 }
 
-/// The text's own words, with nothing of a change in them.
+/// The pull request's whole text: `s`'s, with who read it, once somebody has.
+pub fn with_review(s: &Sending, review: &str) -> String {
+    let text = s.text.strip_suffix(BY).unwrap_or(&s.text);
+    format!("{text}{review}\n\n{BY}")
+}
+
+/// The texts' own words, with nothing of a change in them.
 pub fn template() -> String {
-    text_of("", 0, "", "")
+    format!(
+        "{} {}",
+        text_of("", 0, "", "", true),
+        text_of("", 0, "", "", false)
+    )
 }
 
 /// The ref the root's main is kept in, fetched from the root's own address and from nowhere else.
@@ -80,21 +107,68 @@ pub fn root_main(p: &Place, url: &str) -> Result<String> {
         .with_context(|| format!("the shared Theseus could not be read at {url}"))
 }
 
+/// Why a change cannot be sent as it is, whenever it is looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    /// It holds what cannot be read before it is sent.
+    NotText,
+    /// What it changed it changed back.
+    Empty,
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotText => {
+                "it holds a file that is not plain text, which cannot be read before it is sent"
+            }
+            Self::Empty => "it changes no file: there is nothing to send",
+        })
+    }
+}
+
+impl std::error::Error for Unfit {}
+
 /// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.
 fn exact(p: &Place, args: &[&str]) -> Result<String> {
     let o = p.git(&p.repo, args)?;
     if !o.status.success() {
         bail!("git {} failed", args.first().unwrap_or(&""));
     }
-    String::from_utf8(o.stdout).map_err(|_| {
-        anyhow::anyhow!(
-            "it holds a file that is not plain text, which cannot be read before it is sent"
-        )
-    })
+    String::from_utf8(o.stdout).map_err(|_| Unfit::NotText.into())
 }
 
-/// The commit made for sending `head`, against the root's `main`, by `by`.
-pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Result<Sending> {
+/// Who `s` is by and when, as anybody will read it.
+pub fn by_of(p: &Place, s: &Sending) -> Result<String> {
+    p.git_ok(
+        &p.repo,
+        &[
+            "show",
+            "-s",
+            "--date=iso",
+            "--format=%an <%ae>, %ad",
+            &s.commit,
+        ],
+    )
+}
+
+/// What a commit made for sending is made of.
+pub struct Of<'a> {
+    /// The reviewed head.
+    pub head: &'a str,
+    /// The builder's words of it, and the item they may name.
+    pub why: &'a str,
+    pub item: &'a str,
+    pub by: By<'a>,
+    /// This Theseus merges it itself: the branch is in the root, and its text says so.
+    pub ours: bool,
+}
+
+/// The commit made for sending `of`, against the root's `main`.
+pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
+    let (head, by) = (of.head, of.by);
+    let title = title_of(of.why, of.item);
+    let said = Some(said_of(of.why, of.item)).filter(|s| *s != title);
     let base = git::merge_base(p, main, head)?;
     let tree = p.git_ok(
         &p.repo,
@@ -106,7 +180,7 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
     )?;
     let files = names.lines().filter(|l| !l.trim().is_empty()).count();
     if files == 0 {
-        bail!("the change changes no file");
+        return Err(Unfit::Empty.into());
     }
     let stat = p.git_ok(
         &p.repo,
@@ -117,9 +191,40 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
         .map(|(_, s)| s.trim().to_string())
         .unwrap_or_default();
     // plain cut: a commit's first digits
-    let text = text_of(title, files, &size, base.get(..12).unwrap_or(&base));
+    let short = base.get(..12).unwrap_or(&base);
+    let text = text_of(&said.unwrap_or_default(), files, &size, short, of.ours);
     // The change's own time, in no zone: a clock would make each asking another commit.
     let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", head])?;
+    let commit = commit_of(p, (&tree, &base), (&title, &text), by, &at)?;
+    Ok(Sending {
+        branch: branch_of(&commit, of.ours),
+        commit,
+        base,
+        title,
+        text,
+        files,
+        size,
+    })
+}
+
+/// The branch of the commit `c`: named by it alone, so it says nothing of the item it came from.
+fn branch_of(c: &str, ours: bool) -> String {
+    // plain cut: a commit's first digits
+    let short = c.get(..8).unwrap_or(c);
+    match ours {
+        true => format!("self/{short}"),
+        false => format!("theseus/{short}"),
+    }
+}
+
+/// One commit of `tree` on `parent`, by `by` at `at` (unix seconds), unsigned: a signature holds the time it was made.
+fn commit_of(
+    p: &Place,
+    (tree, parent): (&str, &str),
+    (title, text): (&str, &str),
+    by: By<'_>,
+    at: &str,
+) -> Result<String> {
     let mut place = p.clone();
     for who in ["AUTHOR", "COMMITTER"] {
         for (k, v) in [
@@ -130,33 +235,42 @@ pub fn make(p: &Place, main: &str, head: &str, title: &str, by: By<'_>) -> Resul
             place.env.push((format!("GIT_{who}_{k}").into(), v.into()));
         }
     }
-    let body = text.split_once("\n\n").map_or("", |(_, b)| b);
-    let commit = place
-        .git_ok(
-            &p.repo,
-            &[
-                "-c",
-                "commit.gpgsign=false",
-                "commit-tree",
-                &tree,
-                "-p",
-                &base,
-                "-m",
-                title,
-                "-m",
-                body,
-            ],
-        )
-        .context("the commit made for sending")?;
+    let a = [
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        tree,
+        "-p",
+        parent,
+        "-m",
+        title,
+        "-m",
+        text,
+    ];
+    place
+        .git_ok(&p.repo, &a)
+        .context("the commit made for sending")
+}
+
+/// The commit that takes a merge back (issue 172), as something to send: `tree` on `base`, main's own state with the merge
+/// undone. What it holds was public before, so nothing of it is checked.
+pub fn undoing(
+    p: &Place,
+    (tree, base): (&str, &str),
+    (title, text): (&str, &str),
+    by: By<'_>,
+) -> Result<Sending> {
+    let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", base])?;
+    let text = format!("{text}\n\n{BY}");
+    let commit = commit_of(p, (tree, base), (title, &text), by, &at)?;
     Ok(Sending {
-        // plain cut: a commit's first digits
-        branch: format!("theseus/{}", commit.get(..8).unwrap_or(&commit)),
+        branch: branch_of(&commit, true),
         commit,
-        base,
+        base: base.to_string(),
         title: title.to_string(),
-        text: body.to_string(),
-        files,
-        size,
+        text,
+        files: 0,
+        size: String::new(),
     })
 }
 
@@ -204,7 +318,7 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
         ],
     )?;
     if numstat.lines().any(|l| l.starts_with("-\t-\t")) {
-        bail!("it holds a file that is not text, which cannot be read before it is sent");
+        return Err(Unfit::NotText.into());
     }
     let paths = exact(
         p,
@@ -267,6 +381,38 @@ mod tests {
         );
         assert_eq!(title_of("", "tsk_1"), "A fix Theseus made to itself");
         assert!(title_of(&"long ".repeat(60), "x").ends_with('…'));
+    }
+
+    #[test]
+    fn the_text_says_what_was_wrong_whole_and_whose_yes_it_had() {
+        let (ours, theirs) = (
+            text_of("It stopped twice.", 2, "+3 -1", "abc", true),
+            text_of("It stopped twice.", 2, "", "abc", false),
+        );
+        assert!(
+            ours.starts_with("It stopped twice.\n\nTheseus found this fault"),
+            "{ours}"
+        );
+        assert!(ours.contains("The maintainer said yes to it."), "{ours}");
+        assert!(
+            theirs.contains("The person this Theseus runs for chose to send it."),
+            "{theirs}"
+        );
+        let s = Sending {
+            commit: "c".into(),
+            base: "b".into(),
+            branch: "self/c".into(),
+            title: "t".into(),
+            text: ours,
+            files: 2,
+            size: String::new(),
+        };
+        let whole = with_review(&s, "The review, by a model: accepted.");
+        assert!(
+            whole.ends_with("accepted.\n\n*— written by Theseus*"),
+            "{whole}"
+        );
+        assert_eq!(whole.matches("written by Theseus").count(), 1);
     }
 
     #[test]

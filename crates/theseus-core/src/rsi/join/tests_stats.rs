@@ -104,10 +104,13 @@ async fn join(
         on_main(r, main);
     }
     let base = r.upstream_main();
-    let (_, head) = r.seed("trim-the-sails", files, SONNET);
+    r.seed("trim-the-sails", files, SONNET);
     let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
-    (base, head, r.upstream_main(), joined(r))
+    let merge = r.upstream_main();
+    // What was merged: the one commit made for sending.
+    let head = git(&r.f.upstream, &["rev-parse", &format!("{merge}^2")]);
+    (base, head, merge, joined(r))
 }
 
 /// The count is folded into the unsigned merge before main's gate: main's STATS.md (an old count) is

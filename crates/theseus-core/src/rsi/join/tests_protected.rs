@@ -6,7 +6,8 @@
 //! (`tests_publish::a_moved_head_voids_the_yes`), and main's keel guard takes a press only for the
 //! merge's own second parent (`scripts/test_keel_guard.py`, the press's cases).
 
-use super::publish::{self, NOT_THE_PRESS};
+use super::contribute::card::NOT_THE_PRESS;
+use super::contribute::PHASE;
 use super::tests::{rig_with, Rig, PROVED, SONNET};
 use super::tests_publish::{cards, owner_in_dm};
 use crate::config::self_improve::SelfInstall;
@@ -52,10 +53,7 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
 
     // To the card, with no hold before it: the only stop is the card's own wait.
     let pass = r.core.self_join_pass(&seams).await.unwrap();
-    assert!(
-        pass.stopped.iter().all(|(_, p)| p == publish::PHASE),
-        "{pass:?}"
-    );
+    assert!(pass.stopped.iter().all(|(_, p)| p == PHASE), "{pass:?}");
     assert_eq!(pass.parked.len(), 1, "{pass:?}");
     let c = card_of(&r, &branch);
     let body = c
@@ -94,7 +92,7 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
     r.core.self_join_pass(&seams).await.unwrap();
     assert_eq!(r.upstream_main(), main, "a refused yes joins nothing");
 
-    // His press in the DM: the merge's gate gets that head as the acknowledgement, and it joins.
+    // His press in the DM: the merge's gate gets the commit he pressed for as the acknowledgement, and it joins.
     r.core
         .confirm_action(&c.correlation_id, true, None, owner_in_dm())
         .unwrap();
@@ -102,7 +100,7 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
     assert_ne!(r.upstream_main(), main);
     assert!(
-        !pressed_logs(&r, &head).is_empty(),
+        !pressed_logs(&r, c.input["what"]["sending"]["commit"].as_str().unwrap()).is_empty(),
         "main's gate on the merge ran with the press for {head}"
     );
 }

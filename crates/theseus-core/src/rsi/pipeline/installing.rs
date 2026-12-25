@@ -24,6 +24,7 @@ use theseus_kernel::children::{self, Kind};
 use super::Installing;
 use crate::fact::rsi_pipeline::{Ended, Moved};
 use crate::rpc::Core;
+use crate::rsi::join::install::Started;
 use crate::rsi::join::root_install::Stage;
 
 /// How long systemd's answer about a unit is kept before it is asked again.
@@ -490,6 +491,33 @@ impl Core {
             InstallState::Busy(i) => Some(format!("another install is under way: {}", said(&i))),
             InstallState::NotKnown(why) => Some(why),
         }
+    }
+
+    /// Begin the install `what`, under way in the pipeline's view from here (issue 41) until it ends with no restart to
+    /// come; once its unit is accepted, the state names it and follows it. One at a time: a second one is not begun.
+    pub(crate) async fn install_started(
+        &self,
+        what: Installing,
+        start: impl FnOnce() -> anyhow::Result<Started> + Send + 'static,
+    ) -> anyhow::Result<Started> {
+        let slot = || {
+            let i = &self.rsi.pipeline.installing;
+            i.lock().unwrap_or_else(PoisonError::into_inner)
+        };
+        {
+            let mut now = slot();
+            if let Some(other) = now.as_ref() {
+                anyhow::bail!("another install is under way: {}", said(other));
+            }
+            *now = Some(what);
+        }
+        let started = crate::rsi::join::blocking(start).await;
+        match &started {
+            // From here systemd says whether it still runs.
+            Ok(Started::Unit(unit)) => self.install_handed_to(unit),
+            _ => *slot() = None,
+        }
+        started
     }
 
     /// The unit an install handed itself to (`join::joining`): its state names it from now on.

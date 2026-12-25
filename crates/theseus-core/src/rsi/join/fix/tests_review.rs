@@ -161,11 +161,8 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     assert_eq!(crate::rsi::join::tests_publish::owner_says_yes(&r.core), 1);
     let three = r.core.self_join_pass(&s).await.unwrap();
     let merge = &three.joined[0].1;
-    let parents = git(&r.f.upstream, &["rev-list", "--parents", "-n", "1", merge]);
-    assert!(
-        parents.ends_with(&fixed),
-        "the fixed head joined: {parents}"
-    );
+    let files = |c: &str| crate::rsi::tests_tree::files_of(&r.f.place.repo, c);
+    assert_eq!(files(&format!("{merge}^2")), files(&fixed), "as one commit");
 }
 
 /// After a fix at review, a second `fix` is a reject: the item returns, and no second fix is made.

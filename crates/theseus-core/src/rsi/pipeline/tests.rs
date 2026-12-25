@@ -582,7 +582,7 @@ async fn one_join_pass_at_a_time() {
     assert_eq!(j.rows("self.review.verdict").len(), 1);
     assert_eq!(j.rows("self.joined").len(), 1);
     let stops: Vec<_> = (j.rows("self.join.stopped").into_iter())
-        .filter(|d| d["phase"] != crate::rsi::join::publish::PHASE)
+        .filter(|d| d["phase"] != crate::rsi::join::contribute::PHASE)
         .collect();
     assert!(stops.is_empty(), "no second join tried: {stops:?}");
     assert_eq!(a.joined.len() + b.joined.len(), 1, "{a:?} {b:?}");
@@ -612,6 +612,44 @@ async fn one_join_pass_at_a_time() {
         y.unwrap().is_none(),
         "one asked while another runs is not run"
     );
+}
+
+/// While a card waits, a pass wakes no other (issue 173): the tender's loop, driven by what wakes it, comes to rest after
+/// the pass that asked. His answer wakes it, and so does what a pass moved.
+#[tokio::test]
+async fn a_join_that_waits_for_the_card_wakes_no_pass_of_its_own() {
+    use crate::rsi::join::tests::{rig, PROVED, SONNET};
+    use futures_util::FutureExt as _;
+    let j = rig(SelfMode::Act);
+    j.seed("trim-the-sails", PROVED, SONNET);
+    let seams = Seams {
+        probe: Arc::new(Stand::default()),
+        join: j.seams(),
+        ..Seams::default()
+    };
+    let woken = || j.core.rsi.pipeline.kick.notified().now_or_never().is_some();
+    // Passes until nothing wakes the next: the number of them, at most `most`.
+    let run = async |most: usize| {
+        for n in 1..=most {
+            j.core.pipeline_joined(&seams).await;
+            if !woken() {
+                return n;
+            }
+        }
+        panic!("each of {most} passes woke another");
+    };
+    let _ = woken();
+    // The first reviews and asks, and so moved something; the second only waits.
+    assert_eq!(run(5).await, 2);
+    assert_eq!(crate::rsi::join::tests_publish::cards(&j.core).len(), 1);
+    // However often it is looked at after that, it is once a look.
+    for _ in 0..3 {
+        assert_eq!(run(5).await, 1);
+    }
+    assert_eq!(crate::rsi::join::tests_publish::owner_says_yes(&j.core), 1);
+    assert!(woken(), "his answer is looked at at once");
+    assert_eq!(run(5).await, 2, "it joined, and then there is nothing");
+    assert_eq!(j.rows("self.joined").len(), 1);
 }
 
 /// A joined item's leftover tree is deleted by the next tick.
