@@ -1,6 +1,7 @@
 // What Theseus does about a task of his (GitHub issue 167): the one question about each new task it wrote down for him, what
 // looking into one found, and what is assumed of a kind of thing, which he reads and changes here.
 import { useId, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Telescope } from 'lucide-react'
 import type { Found as FoundOf, Habit, HabitsResult, PlanChange } from '@protocol'
 import { ago } from '@/lib/format'
@@ -9,11 +10,12 @@ import { useRpc } from '@/lib/rpc'
 import { usePlan } from './usePlan'
 
 /** The question about each new task: a press is the answer, and no answer keeps it as it is. */
-export function Asks({ of }: { of: Pick<PlanChange, 'id' | 'asks' | 'undone'> }) {
+export function Asks({ of }: { of: Pick<PlanChange, 'id' | 'asks' | 'undone' | 'lines'> }) {
   const { act, busy, past } = usePlan()
   const list = askedOf(of.asks)
   if (past || of.undone || !list.length) return null
-  const several = (of.asks?.length ?? 0) > 1
+  // One of several that is asked about is named, as every surface does (`theseus_protocol::help::asked`).
+  const several = (of.asks?.length ?? 0) > 1 || of.lines.reduce((n, l) => n + l.ids.length, 0) > 1
   return <>{list.map(({ ask, question }) => (
     <div key={ask.task} className="pl-ask" role="group" aria-label={`${ask.title}: ${question}`} data-testid="plan-ask">
       <span>{several && <b>{ask.title}: </b>}{question}</span>
@@ -41,13 +43,15 @@ const chosen = (h: Habit): string => (h.assumed ? (h.assumed.how === 'remind' ? 
 export function Assumes() {
   const { data } = useRpc<HabitsResult>('project.habits', {}, 0)
   const { act, busy, past } = usePlan()
+  // Another surface may have changed the list since.
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const id = useId()
   const all = data?.habits ?? []
   if (past || !all.length) return null
   const set = (h: Habit, to: string) => { const [how, slot] = to.split(':'); void act({ do: 'habit', kind: h.kind, how, ...(slot ? { slot } : {}) }) }
   return (
-    <details className="pl-assumes" data-testid="assumes" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="pl-assumes" data-testid="assumes" open={open} onToggle={(e) => { setOpen(e.currentTarget.open); if (e.currentTarget.open) void qc.invalidateQueries({ queryKey: ['project.habits'] }) }}>
       <summary>What Theseus assumes <span className="num">{all.filter((h) => h.assumed).length}</span></summary>
       <p className="pl-hint">After the same answer three times for a kind of thing, it is done without asking you, and you are told.</p>
       {all.map((h, i) => (

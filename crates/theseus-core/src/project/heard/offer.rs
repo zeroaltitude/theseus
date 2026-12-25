@@ -139,6 +139,18 @@ pub fn choices(
     out
 }
 
+/// The choices beside a reminder that he has asked for already, at `ms`: what fits best, or that reminder alone.
+pub fn beside_reminder(choices: Vec<HelpChoice>, ms: u64) -> Vec<HelpChoice> {
+    let first = choices.into_iter().next();
+    let only = HelpChoice {
+        label: "Only remind me".into(),
+        how: HelpHow::Remind,
+        at_ms: Some(ms),
+        slot: None,
+    };
+    first.into_iter().chain([only]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

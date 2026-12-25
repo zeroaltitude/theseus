@@ -33,6 +33,8 @@ pub(super) struct Helping {
     pub(super) folds: Option<String>,
     /// An undo that took back nothing but what is assumed.
     pub(super) only_habit: bool,
+    /// What a look found is put on its task: no act on the plan, so what he may take back stays as it was.
+    pub(super) found: bool,
     /// What a message of his named: he is told of it also where only a question is new.
     pub(super) notes: bool,
 }
@@ -107,7 +109,11 @@ pub fn noted(
             asks.push(PlanAsk {
                 task: id.clone(),
                 seen: seen(t, &m),
-                title: t.title.clone(),
+                // Two of one name are told apart by their dates.
+                title: match t.due_at_ms {
+                    Some(d) => format!("{}, {}", t.title, at(d, d)),
+                    None => t.title.clone(),
+                },
                 choices: choices.to_vec(),
                 answered: None,
             });
@@ -130,6 +136,7 @@ pub fn looked(
 ) -> Result<Written, No> {
     let mut d = Desk::new(w, tasks, hand, &Asked::default());
     d.quiet = true;
+    d.helping.found = true;
     let mut looks = d.looks()?;
     looks.remove(task);
     d.helping.looks = Some(looks);
@@ -219,8 +226,11 @@ pub(in crate::project) fn became(
             at(ms, theseus_protocol::now_unix_ms())
         ));
     }
-    if h.look && !was.help.as_ref().is_some_and(|w| w.look) {
-        out.push("looked into by Theseus now".into());
+    // Each look is a run of its own, and is said as one.
+    match was.help.as_ref().map_or(0, |w| w.looks) {
+        n if h.looks <= n => {}
+        0 => out.push("looked into by Theseus now".into()),
+        _ => out.push("looked into by Theseus once more now".into()),
     }
     if h.keeps() {
         out.push("only kept now, with nothing said of it".into());
@@ -296,7 +306,8 @@ impl Desk<'_> {
     }
 
     /// What of `p` says what Theseus does about `id`.
-    pub(super) fn patch_help(&mut self, id: &str, p: &MorePatch) -> Result<(), No> {
+    /// `alone`: nothing else of the task is changed with it.
+    pub(super) fn patch_help(&mut self, id: &str, p: &MorePatch, alone: bool) -> Result<(), No> {
         let (how, when) = (
             p.help.as_deref().map(str::trim),
             p.remind.as_deref().map(str::trim),
@@ -328,11 +339,23 @@ impl Desk<'_> {
             None | Some("" | "due") => None,
             Some(w) => Some((self.w.when)(w)?),
         };
-        self.help_to(id, how, at_ms)?;
-        // A question about it that is open is answered by this.
-        if let Some(c) = self.asked_in(id)? {
-            self.answered(id, &c, (how, at_ms, None))?;
+        let Some((change, ask)) = self.asked_in(id)? else {
+            return self.help_to(id, how, at_ms);
+        };
+        // A question about it that is open is answered by this, where it still is the question he was asked; by his own press
+        // it is as good as the button there. Else it is over, and says nothing of the next thing of its kind.
+        let fresh = alone && ask.seen == seen(self.get(id)?, &self.beside(id)?);
+        if fresh && self.hand.his {
+            self.helping.folds = Some(change.clone());
         }
+        self.help_to(id, how, at_ms)?;
+        if fresh {
+            let same = |c: &&HelpChoice| c.how == how && c.at_ms == at_ms;
+            let slot = ask.choices.iter().find(same).and_then(|c| c.slot);
+            return self.answered(id, &change, (how, at_ms, slot));
+        }
+        let words = answer_words(how, at_ms, self.w.now_ms);
+        self.helping.answers.push((change, id.into(), words));
         Ok(())
     }
 
@@ -369,6 +392,12 @@ impl Desk<'_> {
                             named(self.get(id)?)
                         ))
                     }
+                    HelpHow::Remind if at_ms.or(due).is_some_and(|ms| ms <= self.w.now_ms) => {
+                        return no(format!(
+                            "that time is over: say another to remind him of {}",
+                            named(self.get(id)?)
+                        ))
+                    }
                     HelpHow::Remind => h.remind = Some(at_ms.map_or(RemindAt::Due, RemindAt::At)),
                     HelpHow::Look if whose == ToDo::Theseus => {
                         return no(format!(
@@ -378,7 +407,12 @@ impl Desk<'_> {
                     }
                     HelpHow::Look => {
                         self.look_into(id)?;
+                        // One that nobody said a word about reminds at its date, and goes on doing so.
+                        if m.help.is_none() && due.is_some() {
+                            h.remind = Some(RemindAt::Due);
+                        }
                         h.look = true;
+                        h.looks += 1;
                     }
                     _ => {
                         (h.remind, h.look) = (None, false);
@@ -435,6 +469,7 @@ impl Desk<'_> {
             m.help = Some(Help {
                 remind,
                 look,
+                looks: u32::from(look),
                 by: HelpBy::Project,
                 kind: None,
             });
@@ -468,11 +503,14 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// The change with an open question about `id`.
-    fn asked_in(&self, id: &str) -> Result<Option<String>, No> {
+    /// The open question about `id`, and the change that asked it.
+    fn asked_in(&self, id: &str) -> Result<Option<(String, PlanAsk)>, No> {
         let all = changes(self.w.store, self.w.reached).map_err(broken)?;
-        let open = |c: &PlanChange| !c.undone && c.asks.iter().any(|a| a.task == id && a.open());
-        Ok(all.into_iter().rev().find(open).map(|c| c.id))
+        let open = |c: &PlanChange| {
+            let a = c.asks.iter().find(|a| a.task == id && a.open())?;
+            Some((c.id.clone(), a.clone()))
+        };
+        Ok(all.iter().rev().filter(|c| !c.undone).find_map(open))
     }
 
     /// His answer to the question `a` names.
@@ -656,7 +694,7 @@ impl Desk<'_> {
             let wanted = m.help.as_ref().is_some_and(|h| h.look);
             if !wanted || t.state.is_closed() || ToDo::of(&t.owner) == ToDo::Theseus {
                 gone.push(id.clone());
-            } else if l.mark.is_empty() || self.hand.is_his_word() {
+            } else if l.mark.is_empty() || self.goes_on(id, &l.mark)? {
                 l.mark = look::mark(t, &m);
             }
         }
@@ -665,6 +703,16 @@ impl Desk<'_> {
             self.helping.looks = Some(looks);
         }
         Ok(())
+    }
+
+    /// Whether the look he asked for at `mark` is of the task as this act found it, and the act is his own: then it goes on
+    /// with what he makes of the task. What another hand made of it in between is not approved by whatever he does next.
+    fn goes_on(&self, id: &str, mark: &str) -> Result<bool, No> {
+        let Some(was) = by_id(&self.was, id).filter(|_| self.hand.is_his_word()) else {
+            return Ok(false);
+        };
+        let more = crate::project::more::get(self.w.store, id).map_err(broken)?;
+        Ok(look::mark(was, &more) == mark)
     }
 
     /// The records of all that, for the act's frame.

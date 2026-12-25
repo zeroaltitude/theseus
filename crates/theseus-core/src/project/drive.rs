@@ -387,8 +387,7 @@ impl Core {
         let more = super::more::get(&self.store, &t.id)?;
         let brief = brief(t, &more, &d, self.kernel.now_ms());
         // The marks of every conversation its words came from go with them.
-        let mut from = super::kept::words_from(&self.store, t)?;
-        from.extend(super::kept::marks(&self.store, &t.id)?.noted_by);
+        let from = super::kept::words_from(&self.store, t)?;
         let opened = self.open_under(
             (&t.title, &brief, left),
             home,

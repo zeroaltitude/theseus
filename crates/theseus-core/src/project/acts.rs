@@ -878,7 +878,7 @@ impl Desk<'_> {
         if self.hand.his || self.asked.his_words {
             self.says_yes([id.clone()]);
         }
-        self.patch_help(&id, more)?;
+        self.patch_help(&id, more, true)?;
         self.comes_into(&id)?;
         Ok(None)
     }
@@ -1288,7 +1288,15 @@ impl Desk<'_> {
         }
         self.patch_more(id, &p.more)?;
         self.begins_in_time(id)?;
-        self.patch_help(id, &p.more)?;
+        let rest = PlanPatch {
+            more: MorePatch {
+                help: None,
+                remind: None,
+                ..p.more.clone()
+            },
+            ..p.clone()
+        };
+        self.patch_help(id, &p.more, rest.is_empty())?;
         self.dated(id, p)?;
         match self.hand.is_his_word() || of_words.is_empty() {
             true => Ok(()),
@@ -1560,6 +1568,8 @@ impl Desk<'_> {
         // A budget that was taken away, or replaced, is not given again by taking something else back.
         let still = |t: &Takes| after.more.takes.as_ref().is_some_and(|now| now.id == t.id);
         more.takes = more.takes.filter(|t| !shut && still(t));
+        // What a look found since is no part of what is taken back.
+        more.found = (super::more::get(self.w.store, id).ok()).and_then(|m| m.found);
         if more != after.more {
             self.more.insert(id.into(), more);
         }
@@ -1916,7 +1926,7 @@ impl Desk<'_> {
         if let Some(m) = self.more.get(&t.id) {
             after.more = m.clone();
         }
-        let rev = after.marks.rev + 1;
+        let rev = after.marks.rev + u64::from(!self.helping.found);
         if let Some(m) = self.marks.get(&t.id) {
             after.marks = m.clone();
         }

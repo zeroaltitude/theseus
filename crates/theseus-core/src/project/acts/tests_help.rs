@@ -44,6 +44,8 @@ fn only_his_word_says_what_is_done_about_a_task() {
                 .contains("the owner's to say"));
         }
     }
+    // The rig's Friday is a moment away.
+    r.n.set(0);
     r.act(help("rope", "remind", Some("fri")), &theseus());
     let h = of(&r, "rope").unwrap();
     assert_eq!(
@@ -106,8 +108,29 @@ fn a_look_begins_on_a_press_or_on_his_word_with_auto() {
 }
 
 impl Rig {
+    /// A look into `task` ended, and found `text`.
+    fn found(&mut self, task: &str, text: &str) {
+        let how = look::Ended::Found(theseus_protocol::help::Found {
+            text: text.into(),
+            ..Default::default()
+        });
+        let engine = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        self.frame(|w, tasks| super::super::help::looked(w, tasks, (task, &how), &engine));
+    }
+
     /// What a message of his named, written down in the turn `t`.
     fn noted(&mut self, t: &str, things: &[Noted]) -> Written {
+        self.frame(|w, tasks| noted(w, tasks, things, &turn(t)))
+    }
+
+    fn frame(
+        &mut self,
+        f: impl FnOnce(&World<'_>, Vec<TaskRecord>) -> Result<Written, super::super::No>,
+    ) -> Written {
         let when = |_: &str| Ok(NOW + 5);
         self.n.set(self.n.get() + 1);
         let w = World {
@@ -129,8 +152,7 @@ impl Rig {
                 ..Default::default()
             },
         };
-        let out =
-            noted(&w, self.tasks.clone(), things, &turn(t)).unwrap_or_else(|e| panic!("{e:?}"));
+        let out = f(&w, self.tasks.clone()).unwrap_or_else(|e| panic!("{e:?}"));
         for (_, t, _) in &out.changed {
             self.tasks.retain(|x| x.id != t.id);
             self.tasks.push(t.clone());
@@ -346,6 +368,99 @@ fn a_look_that_has_not_begun_goes_with_its_reason() {
     assert!(as_it_is(&r), "his own change is what he wants looked into");
     r.act(retitle("rope", "Order chain"), &alone("9"));
     assert!(pending(&r) && !as_it_is(&r));
+    // Nothing he does next approves that (review 2): not a pause and a resume, nor an act on another task.
+    r.act(
+        A::Pause {
+            ids: ids(&["rope"]),
+        },
+        &his(),
+    );
+    r.act(
+        A::Resume {
+            ids: ids(&["rope"]),
+        },
+        &his(),
+    );
+    r.act(done(&["paint"]), &his());
+    assert!(!as_it_is(&r));
+}
+
+/// KEY (review 2): a task of before that reminds at its date goes on doing so when it is looked into; and each look is said.
+#[test]
+fn a_look_leaves_the_reminder_and_is_said_each_time() {
+    let mut r = rig();
+    let dated = A::Edit {
+        id: "tsk_rope".into(),
+        patch: PlanPatch {
+            due: Some("fri".into()),
+            ..PlanPatch::default()
+        },
+    };
+    r.act(dated, &his());
+    assert_eq!(of(&r, "rope"), None);
+    let one = r.act(help("rope", "look", None), &his());
+    assert!(
+        one.said.contains("looked into by Theseus now"),
+        "{}",
+        one.said
+    );
+    assert_eq!(of(&r, "rope").unwrap().remind, Some(RemindAt::Due));
+    r.found("tsk_rope", "The chandler has it.");
+    let two = r.act(help("rope", "look", None), &his());
+    assert!(
+        two.said.contains("looked into by Theseus once more now"),
+        "{}",
+        two.said
+    );
+    // It ended, and what it found is no act: the Undo of the press holds, and that stays on the task.
+    r.found("tsk_rope", "It is out of stock.");
+    r.act(undo(two.undo), &his());
+    assert_eq!(of(&r, "rope").unwrap().looks, 1);
+    let found = crate::project::more::get(&r.store, "tsk_rope")
+        .unwrap()
+        .found;
+    assert_eq!(found.unwrap().text, "It is out of stock.");
+}
+
+/// KEY (review 2): what he sets on the task's page answers the question there, in the same message with the same Undo; once the
+/// task is another, it is only over, and teaches nothing.
+#[test]
+fn what_he_sets_on_the_task_answers_the_question() {
+    let mut r = rig();
+    let things = ["Buy nails", "Oil the gate"].map(mentioned);
+    let c = r.noted("7", &things).told().unwrap().clone();
+    let id = |n: usize| c.asks[n].task.trim_start_matches("tsk_").to_string();
+    let out = r.act(help(&id(0), "keep", None), &his());
+    assert_eq!(out.undo.as_deref(), Some(c.id.as_str()));
+    let now = out.retold.unwrap();
+    assert!(!now.asks[0].open() && now.asks[1].open());
+    let learnt = |r: &Rig| {
+        crate::project::habits::all(&r.store).unwrap()[0]
+            .answers
+            .len()
+    };
+    assert_eq!(learnt(&r), 1);
+    r.act(retitle(&id(1), "Compare bids"), &his());
+    let out = r.act(help(&id(1), "look", None), &his());
+    assert!(!out.retold.unwrap().asks[1].open());
+    assert_eq!(learnt(&r), 1);
+}
+
+/// A time that is over is no time to be reminded at.
+#[test]
+fn a_reminder_in_the_past_is_refused() {
+    let mut r = rig();
+    let dated = A::Edit {
+        id: "tsk_rope".into(),
+        patch: PlanPatch {
+            due: Some("fri".into()),
+            ..PlanPatch::default()
+        },
+    };
+    r.act(dated, &his());
+    r.n.set(5_000);
+    let no = r.no(help("rope", "remind", None), &his());
+    assert!(no.contains("that time is over"), "{no}");
 }
 
 /// KEY (review 1): an old button does not go behind a pause, a note or a reopening of his.

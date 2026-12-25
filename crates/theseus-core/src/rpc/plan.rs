@@ -448,7 +448,10 @@ impl Core {
     ) -> anyhow::Result<Vec<(&'static str, crate::fact::task_graph::Change)>> {
         let told = out.told().filter(|c| dm && !c.lines.is_empty());
         let post = match told.map(crate::project::asked::undo_body) {
-            Some(body) => Some(self.outbox.stage_to_operator(Some(from), body)?),
+            Some(body) => {
+                let from = crate::project::asked::own_place(&self.outbox, Some(from));
+                Some(self.outbox.stage_to_operator(from, body)?)
+            }
             None => None,
         };
         let (post, staged) = post.unzip();

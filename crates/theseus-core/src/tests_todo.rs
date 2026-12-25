@@ -323,6 +323,32 @@ async fn an_answer_about_a_channels_words_stays_out_of_the_channel() {
     assert_eq!(named, 0);
 }
 
+/// KEY (review 2): what he has Theseus do about a channel's words ends in no record of that channel either.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_done_about_a_channels_words_ends_outside_the_channel() {
+    let j = jev();
+    let fits = Jev::Choice {
+        option: "do".into(),
+        confidence: 0.9,
+    };
+    j.script("fits", fits);
+    let r = mentions(&j, milk(), true);
+    let _dm = parent_session(&r.core);
+    let talk = says_in_a_channel(&r, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (c, a) = asked(&r);
+    his(&r, answer(&c, &a, HelpHow::Do)).await;
+    until(&r, "its run has ended", || {
+        !matches!(stands(&r, &a.task).stage, Stage::Ready | Stage::InProgress)
+    })
+    .await;
+    let rows = r.core.store.scope_after(&talk, 0).unwrap();
+    let named = (rows.iter())
+        .filter(|x| String::from_utf8_lossy(&x.payload).contains("Buy milk"))
+        .count();
+    assert_eq!(named, 0);
+}
+
 /// KEY (review 1): the call names nothing, and the judge finds it on his list all the same: it is not made twice, nor again
 /// after he took it back.
 #[tokio::test(flavor = "multi_thread")]

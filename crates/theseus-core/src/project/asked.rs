@@ -730,7 +730,8 @@ fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
 /// The message that says what was changed, with its Undo.
 pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
     // The one question about the new ones of it stands under it (issue 167).
-    let text = match theseus_protocol::help::asked(&c.asks) {
+    let tasks = c.lines.iter().map(|l| l.ids.len()).sum();
+    let text = match theseus_protocol::help::asked(&c.asks, tasks) {
         Some(q) => format!("{} {q}", c.said()),
         None => c.said(),
     };
@@ -738,19 +739,24 @@ pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
            crate::outbox::ANNOUNCE_KEY: false})
 }
 
-/// The message about `c` written over with `body`: its frame's records are the change's own and never those of a conversation
-/// that others read, whoever's words began it.
+/// The message about `c` written over with `body`.
 pub fn retell(
     outbox: &crate::outbox::Outbox,
     c: &theseus_protocol::plan::PlanChange,
     body: Value,
 ) -> anyhow::Result<(theseus_kernel::Action, Vec<theseus_store::NewRecord>)> {
-    let own = |s: &&str| {
+    let from = c.session.as_deref();
+    outbox.stage_to_operator(own_place(outbox, from), body)
+}
+
+/// `session`, where what it posts is his alone: his direct messages, or a conversation that posts nowhere. What he is told of
+/// his tasks is never a record of a conversation that others read, whoever's words began it.
+pub fn own_place<'s>(outbox: &crate::outbox::Outbox, session: Option<&'s str>) -> Option<&'s str> {
+    session.filter(|s| {
         outbox
             .target(s)
             .is_none_or(|t| t.starts_with("discord:dm:"))
-    };
-    outbox.stage_to_operator(c.session.as_deref().filter(own), body)
+    })
 }
 
 /// The turn's message with nothing in it to take back: `said`, and no button.

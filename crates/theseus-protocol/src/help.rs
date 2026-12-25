@@ -92,11 +92,18 @@ pub struct Help {
     /// Theseus looks into it, or has.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look: bool,
+    /// How often he has had it looked into: each time is a run of its own.
+    #[serde(default, skip_serializing_if = "none_yet")]
+    pub looks: u32,
     pub by: HelpBy,
     /// What kind of thing it is, in a few words: his answers are kept by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub kind: Option<String>,
+}
+
+fn none_yet(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Help {
@@ -238,13 +245,13 @@ impl PlanAsk {
     }
 }
 
-/// What is asked under a list of what changed: one question for one thing, one for all of several; none when nothing is
-/// open.
-pub fn asked(asks: &[PlanAsk]) -> Option<String> {
+/// What is asked under a list of what changed in `tasks` tasks: one question for one thing, one for all of several; none when
+/// nothing is open.
+pub fn asked(asks: &[PlanAsk], tasks: usize) -> Option<String> {
     let open: Vec<&PlanAsk> = asks.iter().filter(|a| a.open()).collect();
     match open[..] {
         [] => None,
-        [a] if asks.len() == 1 => Some(a.question().to_string()),
+        [a] if asks.len() == 1 && tasks <= 1 => Some(a.question().to_string()),
         [a] => Some(format!("“{}”: {}", a.title, a.question())),
         _ => Some("Shall I do anything about them?".into()),
     }
@@ -361,20 +368,25 @@ mod tests {
         };
         let one = ask("Buy rope", HelpHow::Remind, None);
         assert_eq!(
-            asked(std::slice::from_ref(&one)).as_deref(),
+            asked(std::slice::from_ref(&one), 1).as_deref(),
             Some("Shall I remind you?")
         );
         let two = ask("A course", HelpHow::Look, None);
         assert_eq!(
-            asked(&[one, two.clone()]).as_deref(),
+            asked(&[one, two.clone()], 2).as_deref(),
             Some("Shall I do anything about them?")
         );
         let done = ask("Buy rope", HelpHow::Remind, Some("this evening"));
         assert_eq!(
-            asked(&[done.clone(), two]).as_deref(),
+            asked(&[done.clone(), two.clone()], 2).as_deref(),
             Some("“A course”: Shall I look into it?")
         );
-        assert_eq!(asked(&[done]), None);
+        assert_eq!(asked(&[done], 1), None);
+        // One of several that is asked about is named.
+        assert_eq!(
+            asked(&[two], 3).as_deref(),
+            Some("“A course”: Shall I look into it?")
+        );
     }
 
     #[test]

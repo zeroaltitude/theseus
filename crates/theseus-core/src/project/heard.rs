@@ -148,13 +148,13 @@ struct Read {
     did: Vec<There>,
     /// What is open on his list, those changed last first.
     open: Vec<There>,
-    /// Which tasks were his then, and which of them had ended: what is written goes by this list or not at all.
+    /// Which tasks were his then, each as it was: what is written goes by this list or not at all.
     list: List,
     /// The tasks the turn made for him itself, which nobody has said anything about.
     made: Vec<TaskRecord>,
 }
 
-type List = BTreeSet<(String, bool)>;
+type List = BTreeSet<(String, u64)>;
 
 /// Why nothing was made of a message this time, in a word of the code's own: it goes into the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,11 +356,11 @@ impl Core {
             .ok_or(Not::Now("changed"))
     }
 
-    /// Which tasks are his, and which of them have ended.
+    /// Which tasks are his, each at its version.
     fn his_list(tasks: &[TaskRecord]) -> List {
         (tasks.iter())
             .filter(|t| is_his(tasks, t))
-            .map(|t| (t.id.clone(), t.state.is_closed()))
+            .map(|t| (t.id.clone(), t.version))
             .collect()
     }
 
@@ -571,6 +571,7 @@ impl Core {
                 title: t.title.clone(),
                 due,
                 remind: date(&t.remind),
+                names_a_time: t.remind.is_some(),
                 there: there.map(|x| x.words.clone()),
                 kind: t.kind.clone(),
                 times: offer::times(now, due, &kc.zone),
@@ -590,6 +591,7 @@ impl Core {
                 title: m.title.clone(),
                 due,
                 remind: thing.and_then(|t| date(&t.remind)),
+                names_a_time: thing.is_some_and(|t| t.remind.is_some()),
                 there: None,
                 kind: thing.map(|t| t.kind.clone()).unwrap_or_default(),
                 times: offer::times(now, due, &kc.zone),
@@ -645,6 +647,7 @@ impl Core {
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
             remind,
             look,
+            looks: u32::from(look),
             by,
             kind: kind.clone(),
         };
@@ -656,20 +659,30 @@ impl Core {
         let mut assumes = None;
         // A time he names to be reminded at says that he wants to be.
         let said = j.said.or(j.reminded.then_some(HelpHow::Remind));
+        let requested = i.remind.map(|(ms, _)| ms);
+        let requested = requested.filter(|ms| j.reminded && *ms > now);
         let (h, choices) = match said {
             Some(HelpHow::Keep) => (help(None, false, HelpBy::Owner), vec![]),
-            Some(HelpHow::Remind) => match (i.remind, due) {
-                (Some((ms, _)), _) if j.reminded && ms > now => {
-                    (help(Some(RemindAt::At(ms)), false, HelpBy::Owner), vec![])
-                }
-                (None, Some((ms, _))) if ms > now => {
+            Some(HelpHow::Remind) => match (requested, due) {
+                (Some(ms), _) => (help(Some(RemindAt::At(ms)), false, HelpBy::Owner), vec![]),
+                (None, Some((ms, _))) if ms > now && !i.names_a_time => {
                     (help(Some(RemindAt::Due), false, HelpBy::Owner), vec![])
                 }
                 // He wants to be reminded, and when is not sure, or over: which time is the question.
                 _ => ask(Some(HelpHow::Remind)),
             },
-            Some(HelpHow::Look) if may_look => (help(None, true, HelpBy::Owner), vec![]),
-            Some(how) => ask(Some(how)),
+            Some(HelpHow::Look) if may_look => (
+                help(requested.map(RemindAt::At), true, HelpBy::Owner),
+                vec![],
+            ),
+            // The reminder he asked for beside it holds, whatever he answers about the rest.
+            Some(how) => match requested {
+                Some(ms) => (
+                    help(Some(RemindAt::At(ms)), false, HelpBy::Owner),
+                    offer::beside_reminder(asks(Some(how)), ms),
+                ),
+                None => ask(Some(how)),
+            },
             None => {
                 let done = assumed.and_then(|a| match a.how {
                     HelpHow::Keep => Some(help(None, false, HelpBy::Assumed)),
@@ -829,7 +842,9 @@ fn near(title: &str, read: &Read) -> Vec<String> {
         .collect();
     open.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
     let open = open.into_iter().take(NEAR).map(|(_, x)| x);
-    let did = read.did.iter().take(words::THINGS);
+    let mut did: Vec<&There> = read.did.iter().collect();
+    did.sort_by_key(|x| std::cmp::Reverse(words::shared(title, &x.words)));
+    let did = did.into_iter().take(words::THINGS);
     did.chain(open).map(|x| x.words.clone()).collect()
 }
 
@@ -839,8 +854,9 @@ struct Item {
     task: Option<String>,
     title: String,
     due: Option<(u64, bool)>,
-    /// The time he asks to be reminded at.
+    /// The time he asks to be reminded at; and that he named one at all, which may not read, or be over.
     remind: Option<(u64, bool)>,
+    names_a_time: bool,
     /// What is there already, in words, as the call named it; else what may be.
     there: Option<String>,
     near: Vec<String>,

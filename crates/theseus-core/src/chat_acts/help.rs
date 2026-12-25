@@ -106,7 +106,7 @@ impl Tool for TaskHelp {
                 return Err(format!("`{}` is answered twice: say which it is", one.task));
             }
             let how = match (one.choice, one.how.as_deref()) {
-                (Some(_), None) if one.when.is_none() => continue,
+                (Some(n), None) if n > 0 && one.when.is_none() => continue,
                 (None, Some(how)) => HelpHow::named(how)
                     .ok_or_else(|| format!("`how` is keep, remind, look or do, not `{how}`"))?,
                 _ => return Err("an answer is a `choice`, or a `how` with its `when`".into()),
@@ -243,6 +243,15 @@ impl Board {
                 return Err("these were asked apart, and each has its own Undo: answer them in a call each. Nothing \
                             changed."
                     .into());
+            }
+            if acts
+                .iter()
+                .any(|a| matches!(a, PlanAct::Answer { task, .. } if *task == o.task))
+            {
+                return Err(format!(
+                    "“{}” is answered twice: say which it is. Nothing changed.",
+                    o.title
+                ));
             }
             acts.push(PlanAct::Answer {
                 id: o.change.clone(),
