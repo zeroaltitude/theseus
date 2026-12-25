@@ -460,6 +460,7 @@ export type * from './NarrativeWatchParams';
 export type * from './NarrativeWatchResult';
 export type * from './NextAsk';
 export type * from './NextDue';
+export type * from './NextOf';
 export type * from './NextParams';
 export type * from './NextResult';
 export type * from './NextRow';

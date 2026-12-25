@@ -102,6 +102,18 @@ pub fn locate(
     Ok(Position::new(line0, utf16_column(row, start)))
 }
 
+/// Which of `symbol`'s matches on `row` starts at the UTF-16 column `column`, as [`locate`] counts them (from 1): what tells
+/// a definition's name from the same word later on its line. None where it is there once, or not at that column.
+pub fn occurrence_at(row: &str, symbol: &str, column: u32) -> Option<u32> {
+    let starts = matches(row, symbol);
+    let at = starts
+        .iter()
+        .position(|b| utf16_column(row, *b) == column)?;
+    (starts.len() > 1)
+        .then(|| u32::try_from(at + 1).ok())
+        .flatten()
+}
+
 /// The byte offsets where `symbol` starts on `row`: whole words when the
 /// symbol is word-shaped and the row has any, else every match.
 fn matches(row: &str, symbol: &str) -> Vec<usize> {
@@ -255,5 +267,19 @@ mod tests {
         assert_eq!(locate(TEXT, 1, "", None), Err(LocateError::EmptySymbol));
         let e = locate(TEXT, 1, "missing", None).unwrap_err();
         assert!(e.to_string().contains("def total(items):"), "{e}");
+    }
+
+    #[test]
+    fn a_definitions_name_is_told_from_the_same_word_later_on_its_line() {
+        let row = "/* 𝔁 */ pub fn spent(store: &Store, spent: Micros) -> bool {";
+        let col = |n: usize| utf16_column(row, row.match_indices("spent").nth(n).unwrap().0);
+        for n in [0, 1] {
+            let which = occurrence_at(row, "spent", col(n));
+            assert_eq!(which, Some(n as u32 + 1));
+            let at = locate(row, 1, "spent", which).unwrap();
+            assert_eq!(at.character, col(n));
+        }
+        assert_eq!(occurrence_at(row, "store", utf16_column(row, 21)), None);
+        assert_eq!(occurrence_at("fn once()", "once", 3), None);
     }
 }

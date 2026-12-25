@@ -28,8 +28,8 @@ pub struct Read<'a> {
     pub stage: &'a dyn Fn(&str) -> Option<TaskStage>,
     /// Whether what was spent could be read.
     pub cost_known: bool,
-    /// The runs involved in the project, and what each has spent in these days.
-    pub runs: &'a [(ProjectTask, u64)],
+    /// The runs involved in the project, and what each has spent in these days; none for one that was not at work in them.
+    pub runs: &'a [(ProjectTask, Option<u64>)],
     pub next: &'a NextResult,
 }
 
@@ -37,7 +37,7 @@ pub struct Read<'a> {
 fn moved(
     t: &TaskRecord,
     since: u64,
-    runs: &[(ProjectTask, u64)],
+    runs: &[(ProjectTask, Option<u64>)],
     all: &[TaskRecord],
 ) -> Option<String> {
     if t.state.is_closed() {
@@ -104,7 +104,7 @@ pub fn week(all: &[TaskRecord], p: &TaskRecord, r: &Read<'_>) -> WeekResult {
     still.sort_by_key(|(is_late, _)| !is_late);
     out.still = still.into_iter().map(|(_, r)| r).collect();
     out.cost_unknown = !r.cost_known;
-    for (_, spent) in r.runs.iter().filter(|(_, spent)| *spent > 0) {
+    for spent in r.runs.iter().filter_map(|(_, spent)| *spent) {
         out.runs += 1;
         out.cost_micros += spent;
     }
@@ -119,30 +119,53 @@ pub fn week(all: &[TaskRecord], p: &TaskRecord, r: &Read<'_>) -> WeekResult {
     out
 }
 
-/// `“Chart the moorings”: done`, a line each, and the rest counted.
-fn list(out: &mut String, head: &str, rows: &[WeekRow]) {
+/// Whether one message holds it: Discord takes 2,000 characters.
+pub(super) fn fits(text: &str) -> bool {
+    text.encode_utf16().count() <= 1_900
+}
+
+/// `- “Chart the moorings”: done`, each part no longer than a line of a list needs.
+pub(super) fn line(title: &str, what: &str) -> String {
+    let short = crate::scrub::safe::head_marked;
+    format!(
+        "- \u{201c}{}\u{201d}: {}",
+        short(title, 80),
+        short(what, 120)
+    )
+}
+
+/// A line each, and the rest counted.
+fn list(out: &mut String, head: &str, rows: &[WeekRow], most: usize) {
     out.push_str(&format!("\n\n**{head}**"));
-    for r in rows.iter().take(LINES) {
-        out.push_str(&format!("\n- \u{201c}{}\u{201d}: {}", r.title, r.what));
+    for r in rows.iter().take(most) {
+        out.push('\n');
+        out.push_str(&line(&r.title, &r.what));
     }
-    if rows.len() > LINES {
-        out.push_str(&format!("\n- and {} more", rows.len() - LINES));
+    if rows.len() > most {
+        out.push_str(&format!("\n- and {} more", rows.len() - most));
     }
 }
 
+/// All of it as it is posted: as many lines of each list as one message holds.
 fn text(w: &WeekResult, now_ms: u64) -> String {
+    let of = |most: usize| lines(w, now_ms, most);
+    let whole = (1..=LINES).rev().map(of).find(|t| fits(t));
+    whole.unwrap_or_else(|| of(1))
+}
+
+fn lines(w: &WeekResult, now_ms: u64, most: usize) -> String {
     let mut out = format!(
         "**{}**, {} to {}",
-        w.title,
+        crate::scrub::safe::head_marked(&w.title, 120),
         day(w.since_ms, now_ms),
         day(now_ms, now_ms)
     );
     match w.moved.is_empty() {
         true => out.push_str("\n\nNothing moved."),
-        false => list(&mut out, "Moved", &w.moved),
+        false => list(&mut out, "Moved", &w.moved, most),
     }
     if !w.still.is_empty() {
-        list(&mut out, "Did not move", &w.still);
+        list(&mut out, "Did not move", &w.still, most);
     }
     out.push_str(&match w.runs {
         _ if w.cost_unknown => "\n\nWhat it cost cannot be read just now.".to_string(),
@@ -156,7 +179,7 @@ fn text(w: &WeekResult, now_ms: u64) -> String {
     });
     match w.next.is_empty() {
         true => out.push_str("\n\nNothing in it can be begun now."),
-        false => list(&mut out, "Next, as proposed", &w.next),
+        false => list(&mut out, "Next, as proposed", &w.next, most),
     }
     out
 }
@@ -216,11 +239,12 @@ mod tests {
             ..Default::default()
         };
         let runs = [
-            (of("ses_run", Some(1)), 1_200_000),
-            (of("ses_old", Some(20)), 0),
+            (of("ses_run", Some(1)), Some(1_200_000)),
+            (of("ses_old", Some(20)), None),
         ];
         let next = NextResult {
             ask: NextAsk::Next,
+            project: None,
             rows: vec![NextRow {
                 id: "tsk_quiet".into(),
                 title: "quiet".into(),

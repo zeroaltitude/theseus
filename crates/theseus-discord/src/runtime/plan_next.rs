@@ -9,7 +9,6 @@ use theseus_protocol::method;
 use theseus_protocol::next::{NextAsk, NextParams, NextResult, WeekResult};
 use theseus_protocol::plan::{MorePatch, PlanAct, PlanActParams, PlanLink, PlanPatch};
 use theseus_protocol::plan_more::{LinkState, LinksResult};
-use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use twilight_model::application::command::CommandOption;
 use twilight_model::channel::message::component::{ButtonStyle, Component};
 use twilight_util::builder::command::SubCommandBuilder;
@@ -97,15 +96,19 @@ pub(super) fn task_options() -> Vec<SubCommandBuilder> {
     ]
 }
 
+/// The most tasks one budget is a yes to: as many as its card has room to name.
+const TAKES: usize = 12;
+
 /// The tasks a project's budget would be a yes to, each at the version it is shown at: those the card names, and no other. And
-/// the mark of that list.
+/// the mark of that list, and of the project as it is.
 fn takes_these(r: &NextResult) -> (BTreeMap<String, u64>, String) {
-    let shown: Vec<_> = r.nobodys().take(SHOWN).collect();
+    let shown: Vec<_> = r.nobodys().take(TAKES).collect();
     let mut mark: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in shown
+    let of = r.project.iter().flat_map(|p| p.version.to_le_bytes());
+    let rows = shown
         .iter()
-        .flat_map(|x| (x.id.bytes()).chain(x.version.to_le_bytes()))
-    {
+        .flat_map(|x| (x.id.bytes()).chain(x.version.to_le_bytes()));
+    for b in of.chain(rows) {
         mark = (mark ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
     }
     let ids = shown.iter().map(|x| (x.id.clone(), x.version)).collect();
@@ -121,8 +124,8 @@ fn take_card(
 ) -> (String, Vec<Component>) {
     let budget = format!("${}.{:02}", cents / 100, cents % 100);
     let (ids, seen) = takes_these(r);
-    let names: Vec<String> = (r.nobodys().take(SHOWN))
-        .map(|x| format!("- {}", clip(&x.title, 120)))
+    let names: Vec<String> = (r.nobodys().take(TAKES))
+        .map(|x| format!("- {}", clip(&x.title, 80)))
         .collect();
     let more = match r.nobodys().count() - ids.len() + r.more as usize {
         0 => String::new(),
@@ -141,7 +144,7 @@ fn take_card(
     let text = format!(
         "**{}**\nTheseus takes the next task of this project by itself, {at_once} at a time, for up to {budget} in all. What \
          spends, sends, publishes or deletes asks you first, as always.\n{these}",
-        clip(title, 200)
+        clip(title, 100)
     );
     let go = format!("{PREFIX}take:{cents}:{at_once}:{seen}:{id}");
     let buttons = row(vec![
@@ -156,11 +159,16 @@ fn take_card(
 }
 
 /// "Not any more", as a button: it is his press that ends it.
-fn take_off(project: &str) -> (String, Vec<Component>) {
-    let off = format!("{PREFIX}take:0:0:-:{project}");
+fn take_off(r: &NextResult) -> (String, Vec<Component>) {
+    let id = r.project.as_ref().map_or("", |p| p.id.as_str());
+    let off = format!("{PREFIX}take:0:0:{}:{id}", version_of(r));
     let buttons = row(vec![button(off, "Not any more", ButtonStyle::Primary)]);
-    let text = "Theseus takes no more of its tasks by itself. What it has begun goes on, within its own budget.";
+    let text = "Shall Theseus take no more tasks of this project by itself? What it has begun goes on, within its own budget.";
     (text.into(), buttons)
+}
+
+fn version_of(r: &NextResult) -> u64 {
+    r.project.as_ref().map_or(0, |p| p.version)
 }
 
 impl Shared {
@@ -211,7 +219,7 @@ impl Shared {
                 let sum = get("budget").unwrap_or_default();
                 let many = get("at_once").and_then(|n| n.parse().ok()).unwrap_or(1);
                 if sum == "off" {
-                    return Ok(take_off(&project));
+                    return Ok(take_off(&self.plan_nobodys(&project).await?));
                 }
                 let Ok(usd) = sum.trim_start_matches('$').parse::<f64>() else {
                     return Ok((
@@ -219,7 +227,8 @@ impl Shared {
                         vec![],
                     ));
                 };
-                let (p, r) = self.plan_nobodys(&project).await?;
+                let r = self.plan_nobodys(&project).await?;
+                let p = r.project.clone().unwrap_or_default();
                 let cents = (usd * 100.0).round().clamp(1.0, 1e7) as u32;
                 take_card(&p.id, &p.title, &r, (cents, many))
             }
@@ -227,20 +236,13 @@ impl Shared {
     }
 
     /// The project `name` names, and what is open in it.
-    async fn plan_nobodys(&self, name: &str) -> Result<(TaskRecord, NextResult), CallError> {
-        let plans = self.plans().await?;
+    async fn plan_nobodys(&self, name: &str) -> Result<NextResult, CallError> {
         let p = NextParams {
             ask: NextAsk::Open,
             project: Some(name.to_string()),
             limit: Some(200),
         };
-        let r: NextResult = self.rpc.call(method::PROJECT_NEXT, p).await?;
-        let named = |t: &&TaskRecord| {
-            t.kind == TaskKind::Project
-                && (t.id == name || t.id.ends_with(name) || t.title.eq_ignore_ascii_case(name))
-        };
-        let project = plans.records.iter().find(named).cloned();
-        Ok((project.unwrap_or_default(), r))
+        self.rpc.call(method::PROJECT_NEXT, p).await
     }
 
     /// `/project task set`: one more task it waits for and one more link join those there are; the rest is as he says it.
@@ -297,28 +299,30 @@ impl Shared {
         (cents, at_once): (u32, u32),
         seen: &str,
     ) -> Result<PlanActParams, String> {
-        if cents == 0 {
-            return Ok(PlanActParams::of(PlanAct::Take {
-                id,
-                budget_usd: None,
-                at_once: None,
-                tasks: None,
-            }));
-        }
-        let (_, now) = (self.plan_nobodys(&id).await).map_err(|e| refused(&e))?;
-        let (ids, mark) = takes_these(&now);
+        let now = (self.plan_nobodys(&id).await).map_err(|e| refused(&e))?;
+        let (mut ids, mark) = takes_these(&now);
+        let mark = if cents == 0 {
+            version_of(&now).to_string()
+        } else {
+            mark
+        };
         if mark != seen {
             return Err(
-                "⚠️ The project's tasks changed since you looked. Nothing changed: ask again."
-                    .into(),
+                "⚠️ The project changed since you looked. Nothing changed: ask again.".into(),
             );
         }
+        let gives = cents > 0;
         let mut p = PlanActParams::of(PlanAct::Take {
-            id,
-            budget_usd: Some(f64::from(cents) / 100.0),
-            at_once: Some(at_once),
-            tasks: Some(ids.keys().cloned().collect()),
+            id: id.clone(),
+            budget_usd: gives.then(|| f64::from(cents) / 100.0),
+            at_once: gives.then_some(at_once),
+            tasks: gives.then(|| ids.keys().cloned().collect()),
         });
+        if !gives {
+            ids.clear();
+        }
+        // The project too, as it was shown: another budget meanwhile refuses the press.
+        ids.insert(id, version_of(&now));
         p.versions = ids;
         Ok(p)
     }
@@ -380,5 +384,30 @@ mod tests {
         assert_eq!(seen, takes_these(&r).1);
         let more = listed(&[("Lamp", true), ("Rope", true), ("Bell", true)]);
         assert_ne!(seen, takes_these(&more).1);
+        // The project went on to another budget meanwhile.
+        let mut other = listed(&[("Lamp", true), ("Oars", false), ("Rope", true)]);
+        other.project = Some(theseus_protocol::next::NextOf {
+            version: 9,
+            ..Default::default()
+        });
+        assert_ne!(seen, takes_these(&other).1);
+    }
+
+    /// KEY (review 2): a card says yes to no task that it has no room to name.
+    #[test]
+    fn a_long_list_is_a_yes_to_what_is_named() {
+        let long: Vec<String> = (10..40)
+            .map(|n| format!("{n} {}", "mooring ".repeat(20)))
+            .collect();
+        let rows: Vec<(&str, bool)> = long.iter().map(|t| (t.as_str(), true)).collect();
+        let r = listed(&rows);
+        let (words, _) = take_card("tsk_harbour", &"Harbour ".repeat(30), &r, (2050, 1));
+        let (ids, _) = takes_these(&r);
+        assert!(words.chars().count() <= LONG, "{}", words.len());
+        assert_eq!(ids.len(), TAKES);
+        for id in ids.keys() {
+            assert!(words.contains(&id["tsk_".len()..][..60]), "{id}");
+        }
+        assert!(words.contains("18 more are open"), "{words}");
     }
 }

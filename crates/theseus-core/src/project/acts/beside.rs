@@ -126,8 +126,17 @@ impl Desk<'_> {
             self.leave_order(t)?;
         }
         self.at(id)?.parent = parent;
-        if other && self.hand.his {
-            self.yes.insert(id.to_string());
+        if other {
+            let run = self.hand.turn.as_ref().map(|(s, _)| s.clone());
+            for t in under.iter().filter(|_| run.is_some()) {
+                if self.kept(t)?.at_work() == run.as_deref() {
+                    return no("a run does not move its own task to another place");
+                }
+            }
+            self.no_yes.extend(under.iter().cloned());
+            if self.hand.his {
+                self.says_yes([id.to_string()]);
+            }
         }
         if other && !self.hand.is_his_word() {
             for t in &under {
@@ -202,35 +211,68 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// His orders that an undo gives back, all of them or none: only where all else it did was given back (`whole`) and nobody has
-    /// changed any of them since. Whether they were; none where it changed none. What was put back into another place (`ids`)
-    /// stands in the order of the one it left no more, and nothing that was put back has a yes, nor what is under it.
+    /// He says yes to `ids`, as they are after this.
+    pub(super) fn says_yes(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            self.no_yes.remove(&id);
+            self.yes.insert(id);
+        }
+    }
+
+    /// Whether his orders can be given back by an undo, all of them or none: only where all else it did is given back (`whole`)
+    /// and nobody has changed any of them since; none where it changed none.
+    pub(super) fn orders_same(&self, u: &Undoing, whole: bool) -> Result<Option<bool>, No> {
+        let mut same = whole;
+        let mut any = false;
+        for (place, (_, now)) in u.orders.iter().filter(changed) {
+            any = true;
+            same &= self.order_in(place)?.rev == now.rev;
+        }
+        Ok(any.then_some(same))
+    }
+
+    /// Whether where `id` stands in his order is part of what this act did with it.
+    pub(super) fn in_orders(u: &Undoing, id: &str) -> bool {
+        let has = |o: &Order| o.ids.iter().any(|x| x == id);
+        u.placed.contains_key(id) || u.orders.values().any(|(was, now)| has(was) && !has(now))
+    }
+
+    /// His orders given back where they can be (`same`); else what was taken away or put elsewhere (`ids`) stands in them no
+    /// more. Nothing that was put back has a yes, nor what is under it; and what is Theseus's there and is in another place now is
+    /// asked about again.
     pub(super) fn orders_back(
         &mut self,
         u: &Undoing,
-        whole: bool,
+        same: Option<bool>,
         ids: &[String],
-    ) -> Result<Option<bool>, No> {
+    ) -> Result<(), No> {
         for id in ids {
             let under = graph::subtree(&self.now, id).into_iter();
-            let under: Vec<String> = under.map(|t| t.id.clone()).collect();
-            self.no_yes.extend(under);
+            let under: Vec<(String, bool)> = under
+                .map(|t| (t.id.clone(), t.session.is_none() && !t.state.is_closed()))
+                .collect();
+            let one = u.entries.iter().find(|e| e.id == *id);
+            let moved = one
+                .and_then(|e| e.before.as_ref().map(|b| b.parent != e.after.parent))
+                .unwrap_or(false);
+            for (t, open) in under {
+                if moved && open {
+                    self.asks(&t, doing::AGAIN)?;
+                }
+                self.no_yes.insert(t);
+            }
         }
-        let changed = |(_, (was, now)): &(&String, &(Order, Order))| was.ids != now.ids;
         let theirs: Vec<_> = u.orders.iter().filter(changed).collect();
-        if theirs.is_empty() {
-            return Ok(None);
+        if same.is_none() {
+            return Ok(());
         }
-        let mut same = whole;
-        for (place, (_, now)) in &theirs {
-            same &= self.order_in(place)?.rev == now.rev;
-        }
-        if !same {
+        if same == Some(false) {
             for (place, _) in &theirs {
                 let mut order = self.order_in(place)?.ids;
                 let had = order.len();
-                for id in ids.iter().filter(|id| by_id(&self.now, id).is_some()) {
-                    if self.place_now(id)? != **place {
+                for id in ids {
+                    let gone = by_id(&self.now, id).is_none_or(|t| t.state.is_closed());
+                    if gone || self.place_now(id)? != **place {
                         order.retain(|x| x != id);
                     }
                 }
@@ -238,7 +280,7 @@ impl Desk<'_> {
                     self.orders_now(place, order)?;
                 }
             }
-            return Ok(Some(false));
+            return Ok(());
         }
         for (place, (was, _)) in theirs {
             self.orders_now(place, was.ids.clone())?;
@@ -246,7 +288,7 @@ impl Desk<'_> {
         for id in u.placed.keys().filter(|id| by_id(&self.now, id).is_some()) {
             self.placed.insert(id.clone(), String::new());
         }
-        Ok(Some(true))
+        Ok(())
     }
 
     /// Whether `u` took a budget away or put another in its place, which taking it back does not give again.
@@ -314,8 +356,8 @@ impl Desk<'_> {
                 let ids =
                     |v: Vec<&TaskRecord>| v.into_iter().map(|t| t.id.clone()).collect::<Vec<_>>();
                 let (yes, no) = (ids(yes), ids(no));
-                self.yes.extend(yes);
                 self.no_yes.extend(no);
+                self.says_yes(yes);
                 Some(Takes {
                     id: self.w.key.clone(),
                     budget_micros: theseus_kernel::usd_to_micros(*b),
@@ -445,4 +487,8 @@ pub(super) fn placed_lines(
             })
         })
         .collect()
+}
+
+fn changed((_, (was, now)): &(&String, &(Order, Order))) -> bool {
+    was.ids != now.ids
 }

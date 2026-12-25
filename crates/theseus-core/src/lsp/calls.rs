@@ -23,7 +23,7 @@ use theseus_tools::{
 use super::mirror::View;
 use super::readable::{all_left_out, left_out, Readable};
 use super::refs_group::{shown_line, PAGE_ROWS};
-use super::tools::{at_schema, deadline, locate, plan_read, At};
+use super::tools::{by_schema, deadline, locate, At, By};
 use super::{Asked, Board};
 
 /// The deepest a call hierarchy is walked.
@@ -163,33 +163,28 @@ impl Tool for Nav {
             false => {
                 "Where a trait, interface or abstract method is implemented, from the file's \
                  language server: exact, following types where fs_grep only matches text. Each \
-                 implementation with its line, in pages. Name the symbol by its file, its 1-based \
-                 line, and its text on that line."
+                 implementation with its line, in pages. The symbol's name is enough: {symbol: \
+                 \"Shape\"}."
             }
             true => {
                 "Who calls a function, or what it calls, from the file's language server: exact, \
                  where fs_grep only matches its name. Direction \"incoming\" (the default) or \
                  \"outgoing\", each call with its line, to a depth of 1 to 3 (default 1), in \
-                 pages. Name the function by its file, its 1-based line, and its text on that \
-                 line."
+                 pages. The function's name is enough: {symbol: \"Ledger::total\"}."
             }
         }
     }
 
     fn input_schema(&self) -> Value {
         let page = json!({"type": "integer", "minimum": 1, "description": "Which page of rows (60 each), from 1; the result names the next."});
-        let mut s = match self.calls {
-            false => at_schema(json!({ "page": page })),
-            true => at_schema(json!({
+        match self.calls {
+            false => by_schema(json!({ "page": page })),
+            true => by_schema(json!({
                 "direction": {"type": "string", "enum": ["incoming", "outgoing"], "description": "incoming: who calls it (default); outgoing: what it calls."},
                 "depth": {"type": "integer", "minimum": 1, "maximum": MAX_DEPTH, "description": "How many levels of calls (default 1)."},
                 "page": page
             })),
-        };
-        s["properties"]
-            .as_object_mut()
-            .map(|p| p.remove("include_declaration"));
-        s
+        }
     }
 
     fn class(&self) -> ToolClass {
@@ -212,18 +207,16 @@ impl Tool for Nav {
 
     fn plan(&self, input: &Value, ctx: &ToolCtx) -> Result<Plan, String> {
         let (input, _, depth, incoming) = taken(input, self.calls)?;
-        let a: At = parse(&input)?;
+        let by: By = parse(&input)?;
         if input.get("include_declaration").is_some() {
             return Err("invalid input: include_declaration is lsp.references' alone".into());
         }
-        let path = ctx.resolve(&a.path);
         let what = match (self.calls, incoming) {
             (false, _) => "implementations of".to_string(),
             (true, true) => format!("calls into (depth {depth})"),
             (true, false) => format!("calls out of (depth {depth})"),
         };
-        let summary = format!("{what} `{}` at {}:{}", a.symbol, path.display(), a.line);
-        plan_read(&self.board, path, summary)
+        by.plan(&self.board, ctx, &what)
     }
 
     fn run_async(&self, input: &Value, ctx: &ToolCtx) -> AsyncRun {
@@ -231,7 +224,8 @@ impl Tool for Nav {
             (self.board.clone(), input.clone(), ctx.clone(), self.calls);
         Box::pin(async move {
             let (input, page, depth, incoming) = taken(&input, calls).map_err(ToolFailure::new)?;
-            let a: At = parse(&input).map_err(ToolFailure::new)?;
+            let by: By = parse(&input).map_err(ToolFailure::new)?;
+            let a = board.located(&ctx, &by).await?;
             let (at, pos) = locate(&board, &ctx, &a).await?;
             let (live, server) = (&at.live, at.live.server());
             let reader = board.readable(&ctx);
@@ -279,7 +273,7 @@ impl Tool for Nav {
                 m.extend(more);
             }
             at.view.marked(&mut meta);
-            let text = at.answer(text).await?;
+            let text = at.answer(a.said(text)).await?;
             Ok((ToolOutput { text, meta }, None))
         })
     }

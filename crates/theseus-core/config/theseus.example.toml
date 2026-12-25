@@ -1578,6 +1578,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # `theseus projects`, `theseus project show <id>`.
 # [projects]
 # review_schedule = "mon 08:00"           # the weekly review, in a routine's words, when none is named
+# review_run_usd = 0.75                   # nothing spends these two any more: a review is written from the records
+# review_month_usd = 6
 # overdue_after_minutes = 1440            # how long after its date an open milestone is overdue
 # max_milestones = 32                     # the most milestones one task_create makes
 
