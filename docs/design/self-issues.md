@@ -29,30 +29,16 @@ holds it. A read that fails (no token, no answer, a body that is not a listing, 
 `[self_issues]` is **on by default** and reads nothing until `repo` names a repository. `endpoint` points the read at
 a loopback stand-in in tests. `file` is `self.open_work`'s listing only; the night does not read it.
 
-## The label is the lock
+## The label is a rule, not a wall
 
-Agents file issues under the owner's account, so the author lock alone does not tell his work from an agent's: the
-label does. No Theseus session may put it on an issue or file an issue carrying it:
+Agents file issues under the owner's account, so the author alone does not tell his work from an agent's: the label
+does, and it is his to put on. No tool of Theseus's own labels an issue or creates one (`github_acts` replies to,
+resolves and comments on review threads, and deletes the owner's own comments). A command, a script or an MCP server
+that holds his GitHub login could put the label on. Until issue 174 the gate read each call for the label's words and
+refused it; a script hid the words all the same, and the check is gone.
 
-- **The typed GitHub acts** (`github_acts`) reply to, resolve and comment on review threads and delete the owner's
-  own comments. None labels an issue or creates one.
-- **The gate refuses the writes that name it** (`issues::label_refusal`, asked beside the other owner-only refusals,
-  before any approval): a program or a terminal whose text writes to GitHub (`gh issue create --label`, `gh issue
-  edit --add-label`, `gh pr edit --add-label`, `gh api …/labels -f …`, a GraphQL mutation, a POST to GitHub's API by
-  `curl`); an HTTP request to a GitHub host whose method is not a read; and any MCP tool whose name is not a read
-  (list, get, search, read, find, query, view, show, fetch), whatever its server is called. A read is never refused:
-  `gh issue list --label self-improvement`, a GET, a search, a grep over the words.
-
-**What else could, holding the same GitHub login:**
-
-- A Theseus job that hides the words, for example by writing a script and then running it, or by building the
-  label's name from parts. A job's shell sees the owner's `gh` login (`~/.config/gh/hosts.yml` is not among the
-  credentials a job's view covers). What holds such a job is the owner's approval of the run and the gate's other
-  rules, not this check. Covering the `gh` login in every job's view would close it, and would also take `gh` from
-  every job that uses it: that is the owner's choice, not made here.
-- An MCP tool whose name reads as a read but writes.
-- Any other agent or program on his machines that holds his `gh` login or a token of his: the OpenClaw agents, a
-  script, a browser session. The label is a rule for them, not a wall.
+What stands behind a label that is not his: the work it starts costs at most the day budget, and nothing of it is
+published before his press on the card.
 
 The night's limits hold unchanged: the nightly cap on starts, the day budget, the keel guard and the owner's
 signature on anything keel-held.

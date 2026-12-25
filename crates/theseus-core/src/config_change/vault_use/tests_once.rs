@@ -545,8 +545,7 @@ async fn nothing_is_held_or_granted_when_the_vault_cannot_read_the_item() {
 }
 
 /// One grant is one run of one program in one turn: a shell, a wrapper, an interpreter-style
-/// run, a call that sets the environment and another file of the same name get nothing and
-/// leave it; the script's own run takes it; a second run and a later turn get nothing; and a
+/// run and another file of the same name get nothing and leave it; the script's own run takes it; a second run and a later turn get nothing; and a
 /// run in the background is not given it, the row saying why.
 #[tokio::test]
 async fn the_grant_is_one_run_of_one_program() {
@@ -562,15 +561,6 @@ async fn the_grant_is_one_run_of_one_program() {
             ("proc_run", proc(json!(["bash", "-c", "./call_lantern.sh"]))),
             ("proc_run", proc(json!(["sh", "./call_lantern.sh"]))),
             ("proc_run", proc(json!(["env", "A=1", "./call_lantern.sh"]))),
-            // A call may not set PATH at all: the run is refused, and gets nothing.
-            (
-                "proc_run",
-                json!({"argv": ["./call_lantern.sh"], "env": {"PATH": "/usr/bin:/bin"}}),
-            ),
-            (
-                "proc_run",
-                json!({"argv": ["./call_lantern.sh"], "env": {"LANG": "C"}}),
-            ),
             ("proc_run", proc(json!(["./other/call_lantern.sh"]))),
             script_run(),
             script_run(),
@@ -580,7 +570,7 @@ async fn the_grant_is_one_run_of_one_program() {
     let (status, text) = r.result_of(&sid, "p1");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     let n = VALUE.len().to_string();
-    assert_eq!(counted(&o), ["0", "0", "0", "0", "0", n.as_str(), "0"]);
+    assert_eq!(counted(&o), ["0", "0", "0", "0", n.as_str(), "0"]);
     r.steps(&sid, vec![script_run()]).await;
     assert_eq!(
         counted(&o).last().map(String::as_str),

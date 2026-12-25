@@ -152,7 +152,7 @@ impl std::fmt::Debug for WrapperArgs {
 /// `GCONV_PATH`). A job wrapper runs outside every mask and sandbox, so it never
 /// starts with one ([`spawn_detached`]): what such a variable loads would run
 /// there, before the mask is made (review r1's B1, 2026-12-05). The core
-/// refuses a call that sets one (`toolrun::forbidden_env`).
+/// refuses a call that sets one (`toolrun::kept_env`).
 pub fn loader_var(name: &str) -> bool {
     name.starts_with("LD_") || name == "GLIBC_TUNABLES" || name == "GCONV_PATH"
 }

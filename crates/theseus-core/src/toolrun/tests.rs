@@ -3,7 +3,7 @@ use super::*;
 mod failed_detail;
 
 #[test]
-fn cap_keeps_head_and_tail_and_forbidden_env_names() {
+fn cap_keeps_head_and_tail_and_kept_env_names() {
     let s = "a".repeat(100) + &"b".repeat(100);
     let (c, t) = cap(&s, 100, |_| String::new(), &Cuts::none());
     assert!(t);
@@ -13,15 +13,15 @@ fn cap_keeps_head_and_tail_and_forbidden_env_names() {
         cap("short", 100, |_| unreachable!(), &Cuts::none()),
         ("short".to_string(), false)
     );
-    assert!(forbidden_env("OP_SERVICE_ACCOUNT_TOKEN"));
-    assert!(forbidden_env("GITHUB_TOKEN"));
-    assert!(forbidden_env("aws_secret_access_key"));
-    assert!(!forbidden_env("RUST_LOG"));
+    assert!(kept_env("THESEUS_CONFIG"));
+    assert!(kept_env("theseus_session"));
+    assert!(!kept_env("GITHUB_TOKEN"), "the call's own to set");
+    assert!(!kept_env("RUST_LOG"));
 }
 
 /// What steers the dynamic loader is never a call's to set (review r1's B1, 2026-12-05): it would
-/// load code into the job's wrapper, which runs outside the light mask and L1. A linker's
-/// `LDFLAGS` is not the loader's.
+/// load code into the job's wrapper, which runs outside the light mask and L1. Nor is Theseus's own. Every other name is
+/// the call's, whatever it is called (issue 174); a linker's `LDFLAGS` is not the loader's.
 #[test]
 fn a_call_may_not_set_what_steers_the_dynamic_loader() {
     for name in [
@@ -33,11 +33,12 @@ fn a_call_may_not_set_what_steers_the_dynamic_loader() {
         "LD_PROFILE",
         "GLIBC_TUNABLES",
         "GCONV_PATH",
+        "THESEUS_SESSION",
     ] {
-        assert!(forbidden_env(name), "{name}");
+        assert!(kept_env(name), "{name}");
     }
-    for name in ["LDFLAGS", "RUSTFLAGS", "CC", "PATH_EXTRA"] {
-        assert!(!forbidden_env(name), "{name}");
+    for name in ["LDFLAGS", "CC", "SORT_KEY", "HARBOR_TOKEN", "AWS_PROFILE"] {
+        assert!(!kept_env(name), "{name}");
     }
 }
 
@@ -78,51 +79,26 @@ fn proc_env_carries_the_toolchain_with_its_values() {
     assert_eq!(kept.len(), 3, "{kept:?}");
 }
 
-/// The negative, with the positive count beside it: secret-shaped names in
-/// the daemon's environment, even when the owner lists them, never pass.
+/// The few names no job is given are left out even when the owner lists them, and said; any other name he lists
+/// passes, whatever it is called.
 #[test]
-fn proc_env_drops_every_secret_shaped_name_and_keeps_the_toolchain() {
+fn proc_env_leaves_out_only_the_loaders_and_theseus_own() {
     let env = fake_env(&[
-        ("VIRTUAL_ENV", "/opt/example/venv"),
-        ("NVM_DIR", "/opt/example/nvm"),
-        ("JAVA_HOME", "/opt/example/jdk"),
-        ("AWS_SECRET_ACCESS_KEY", "example-a"),
-        ("OP_SERVICE_ACCOUNT_TOKEN", "example-b"),
-        ("GITHUB_TOKEN", "example-c"),
-        ("ANTHROPIC_API_KEY", "example-d"),
-        ("THESEUS_CONFIG", "example-e"),
+        ("AWS_PROFILE", "example-a"),
+        ("HARBOR_TOKEN", "example-b"),
+        ("LD_PRELOAD", "example-c"),
+        ("THESEUS_CONFIG", "example-d"),
     ]);
-    let mut configured = crate::config::ToolsConfig::default().proc_env;
-    let secrets = [
-        "AWS_SECRET_ACCESS_KEY",
-        "OP_SERVICE_ACCOUNT_TOKEN",
-        "GITHUB_TOKEN",
-        "ANTHROPIC_API_KEY",
+    let listed = names(&[
+        "AWS_PROFILE",
+        "HARBOR_TOKEN",
+        "LD_PRELOAD",
         "THESEUS_CONFIG",
-    ];
-    configured.extend(secrets.iter().map(|s| s.to_string()));
-    let (kept, refused) = resolve_proc_env(&configured, env);
-    let kept_names: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(kept.len(), 3, "{kept_names:?}");
-    for k in ["VIRTUAL_ENV", "NVM_DIR", "JAVA_HOME"] {
-        assert!(kept_names.contains(&k), "{k}");
-    }
-    for k in secrets {
-        assert!(!kept_names.contains(&k), "{k} reached a job");
-    }
-    // And each is reported, not silently dropped.
-    assert_eq!(refused, names(&secrets));
-}
-
-/// No default name is swallowed by the secret rule, or the row silently
-/// does not work.
-#[test]
-fn no_default_proc_env_name_is_forbidden() {
-    let d = crate::config::ToolsConfig::default().proc_env;
-    assert!(d.len() >= 9, "{d:?}");
-    for k in &d {
-        assert!(!forbidden_env(k), "{k} is a default and forbidden");
-    }
+    ]);
+    let (kept, refused) = resolve_proc_env(&listed, env);
+    let kept: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(kept, ["AWS_PROFILE", "HARBOR_TOKEN"]);
+    assert_eq!(refused, names(&["LD_PRELOAD", "THESEUS_CONFIG"]));
 }
 
 /// A cut lands on lines' edges, says how many lines and characters are

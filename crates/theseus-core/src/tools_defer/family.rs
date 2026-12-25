@@ -87,7 +87,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     // The typed GitHub review acts (issue 92): offered only where `[github.acts]` names a repository.
     (
         "github",
-        "GitHub pull-request review: reply in a review thread, resolve or unresolve it, comment on a pull request, delete your own comment",
+        "GitHub: read an issue or pull request; reply in a review thread, resolve or unresolve it, comment on a pull request, delete your own comment",
     ),
     // The AWS tools are five families, by use (theseus-3msy0): the whole set is 6,869
     // tokens, more than any place can add, and a message that names one tool needs only
@@ -442,6 +442,7 @@ mod tests {
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),
+            ("github_read", "github"),
             ("github_comment_delete", "github"),
             ("aws_call", "aws"),
             ("aws_describe", "aws"),

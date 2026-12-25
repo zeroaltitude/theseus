@@ -74,14 +74,11 @@ program**: `vault.use` with `run: {program, variable}` in place of `name` and `a
 second proof, nothing written to the settings, no restart. The model makes two calls: this, then the run.
 
 1. **The program** is resolved when the form is called: a bare name on the daemon's PATH (absolute directories only), as a
-   configured grant's is, or a path with a `/` in the turn's working directory, to its canonical file. A shell, an
-   interpreter, a wrapper or a runner of scripts is refused by name (`broker::launcher`). **A script run by its own first
-   line (`#!/bin/sh`, `#!/usr/bin/env python3`) is allowed: the interpreter that line names then reads the variable**, as
-   the script itself does. The grant is to that path, not to the file's contents: a file put at the same path before the
+   configured grant's is, or a path with a `/` in the turn's working directory, to its canonical file. What it does with the variable is the
+   program's own. The grant is to that path, not to the file's contents: a file put at the same path before the
    run takes it.
 2. **The variable** may not be one that steers how a program is found, loaded or started, or one Theseus keeps for itself:
-   `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), and the prefixes a job's call may not
-   set (`OP_*`, `AWS_*`, `ANTHROPIC*`, `THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
+   `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), and Theseus's own (`THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
 3. **The item** is found, its reference built and read once, as for the card (steps 1 to 4 above); the value is kept for
    the run, not read twice.
 4. **An item Theseus itself runs on is not given** (`once::runs_on`): an item whose reference a `[secrets]` name Theseus

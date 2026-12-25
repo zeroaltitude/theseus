@@ -10,24 +10,14 @@
 //!   file the program's name resolves to on the daemon's PATH. A shell or an
 //!   interpreter that runs it gets nothing, since it would hand the variable
 //!   to every program it runs, and the tool result says so.
-//! - **Nor does a program the call could make run another** (review 2's H7,
-//!   `launches`): a call that sets its own environment (`PATH`, `GIT_*`,
-//!   `LD_AUDIT`, …) gets no grant; gh gets one only for its own commands,
-//!   never an alias, an extension, or `--web`'s browser; git only for its
-//!   commands that reach a remote, never an alias, `-c`, or a program that
-//!   an option or a URL names; cargo only for its registry commands that
-//!   build nothing; and npm only for its registry commands that run no
-//!   package's scripts (theseus-txvt).
-//! - **No grant to a launcher** (theseus-txvt, `launcher`): a shell, an
-//!   interpreter, a wrapper that runs the command it is given (`env`,
-//!   `sudo`, `xargs`, …), or a runner of a project's scripts (`make`, `npx`,
-//!   …) runs whatever the call names, so the config refuses a grant to one,
-//!   and a granted name that resolves to one gets nothing.
+//! - **What the program does with it is the program's** (issue 174): the owner
+//!   named the program, so nothing reads its arguments, the call's own
+//!   variables or the program's kind to keep the value from it.
 //! - **A granted git runs no hooks** (theseus-ur1t, `GIT_PINS`): a job given
 //!   a secret by a grant to git or gh has `core.hooksPath` and
 //!   `core.fsmonitor` pinned off in its environment, over every config
 //!   file, so neither a cloned project's hooks nor its fsmonitor program
-//!   gets the variable. What else a granted program runs on its own account
+//!   gets the variable (an option of the call's own still can turn one on). What else a granted program runs on its own account
 //!   still gets it: a credential helper or `core.sshCommand` its config
 //!   names, ssh's own config, and gh's.
 //! - **A native toollet** gets a secret through `secret_for_tool`, once the
@@ -366,18 +356,16 @@ impl Broker {
     }
 
     /// What a call would be given, for the gate: a job's program by its argv
-    /// (`argv`, with the names of the variables the call sets, `env`, run in
-    /// `cwd` with the job's `PATH`), and the tool's own grants.
+    /// (`argv`, run in `cwd` with the job's `PATH`), and the tool's own grants.
     pub fn at_gate(
         &self,
         tool: &str,
         argv: Option<&[String]>,
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
     ) -> Vec<Grant> {
         let mut grants: Vec<Grant> = argv
-            .and_then(|a| self.program_for(a, env, cwd, job_path).ok())
+            .and_then(|a| self.program_for(a, cwd, job_path).ok())
             .map(|(program, vars)| {
                 let mut g: Vec<Grant> = vars
                     .iter()
@@ -406,14 +394,11 @@ impl Broker {
     }
 
     /// The program `argv` runs by its own argv, and its grant: `argv[0]` is
-    /// the file its name resolves to on the daemon's PATH, and the call,
-    /// setting the variables `env` names, cannot make it run another program
-    /// (`launches`). Otherwise, the note for a granted program the call names
+    /// the file its name resolves to on the daemon's PATH. Otherwise, the note for a granted program the call names
     /// without running it so, or None when it names none.
     fn program_for(
         &self,
         argv: &[String],
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
     ) -> Result<(&str, &Vars), Option<String>> {
@@ -438,25 +423,6 @@ impl Broker {
                     vars(grant),
                     named.map_or_else(String::new, |n| format!(" ({})", n.display()))
                 )));
-            }
-            // A granted name that is a launcher's file (a link `py` to
-            // python3), which the config's check of the name cannot see.
-            let file = ran
-                .as_deref()
-                .and_then(Path::file_name)
-                .and_then(|f| f.to_str())
-                .unwrap_or(program);
-            if let Some(what) = launcher(file) {
-                return Err(Some(format!(
-                    "{program} got no {}: it is {} ({what}), which runs whatever the call names, \
-                     so the variable would reach that too",
-                    vars(grant),
-                    ran.as_deref()
-                        .map_or(file.into(), |p| p.display().to_string())
-                )));
-            }
-            if let Some(why) = launches(program, &argv[1..], env) {
-                return Err(Some(format!("{program} got no {}: {why}", vars(grant))));
             }
             return Ok((program.as_str(), grant.as_slice()));
         }
@@ -487,13 +453,11 @@ impl Broker {
     pub async fn for_job(
         &self,
         argv: &[String],
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
         ran_at: Posture,
     ) -> ForJob {
-        self.for_job_of(argv, env, cwd, job_path, ran_at, None)
-            .await
+        self.for_job_of(argv, cwd, job_path, ran_at, None).await
     }
 
     /// `for_job`, for the job `job` names: a program granted an AWS job
@@ -502,14 +466,13 @@ impl Broker {
     pub async fn for_job_of(
         &self,
         argv: &[String],
-        env: &[&str],
         cwd: &Path,
         job_path: Option<&str>,
         ran_at: Posture,
         job: Option<JobAws<'_>>,
     ) -> ForJob {
         let mut out = ForJob::default();
-        let (program, vars) = match self.program_for(argv, env, cwd, job_path) {
+        let (program, vars) = match self.program_for(argv, cwd, job_path) {
             Ok(p) => p,
             Err(note) => {
                 out.indirect = note;
@@ -861,488 +824,6 @@ impl theseus_tools::Secrets for Bound {
         self.handed.lock().unwrap().push(name.into());
         Ok(zeroize::Zeroizing::new(v.expose().to_string()))
     }
-}
-
-/// Why `program`, run by its own argv with `args` and the variables `env`
-/// names, could hand its grant to another program that the call chose, or
-/// None (review 2's H7). A grant reaches the program a call names, and what
-/// that program runs on its own account (its repository's hooks, the helpers
-/// its config names), but never a program the call itself names to it:
-/// - by the environment: a variable can make a program run another (`PATH`
-///   for the programs gh and git run, `GIT_CONFIG_*`, `GIT_EXEC_PATH`,
-///   `HOME`, `LD_AUDIT`, …), so a call that sets any gets no grant;
-/// - by gh: an alias, an extension, or `--web`'s browser (`gh_launches`);
-/// - by git: an alias, `-c`, or a program that an option or a URL names
-///   (`git_launches`);
-/// - by cargo: a build, which runs the package's build scripts and its
-///   dependencies', an alias, a `cargo-<word>` program, or `--config`
-///   (`cargo_launches`, theseus-txvt);
-/// - by npm: a package's scripts, `npm exec`, or an option that names a
-///   program (`npm_launches`, theseus-txvt).
-fn launches(program: &str, args: &[String], env: &[&str]) -> Option<String> {
-    if !env.is_empty() {
-        return Some(format!(
-            "the call sets {}, and a variable can make {program} run another program, which \
-             would get it too. Run {program} without `env` to get it",
-            and(env)
-        ));
-    }
-    match program {
-        "gh" => gh_launches(args),
-        "git" => git_launches(args),
-        "cargo" => cargo_launches(args),
-        "npm" => npm_launches(args),
-        _ => None,
-    }
-}
-
-/// Programs whose job is to run another program that the call names, by
-/// name (theseus-txvt): a grant to one would reach whatever it runs. The
-/// list names the common ones and cannot be finished (`find -exec`, `tar
-/// --to-command`, an editor), so the template says to grant only to a
-/// program whose commands run nothing the call chooses.
-const SHELLS: &[&str] = &[
-    "sh", "ash", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "rbash", "csh", "tcsh", "fish",
-    "nu", "elvish", "xonsh", "pwsh", "busybox", "toybox",
-];
-const INTERPRETERS: &[&str] = &[
-    "python",
-    "pypy",
-    "node",
-    "nodejs",
-    "deno",
-    "bun",
-    "perl",
-    "ruby",
-    "irb",
-    "php",
-    "lua",
-    "luajit",
-    "tclsh",
-    "wish",
-    "Rscript",
-    "julia",
-    "guile",
-    "racket",
-    "groovy",
-    "java",
-    "jshell",
-    "dotnet",
-    "osascript",
-    "awk",
-    "gawk",
-    "mawk",
-    "nawk",
-];
-const WRAPPERS: &[&str] = &[
-    "env",
-    "xargs",
-    "parallel",
-    "timeout",
-    "nohup",
-    "nice",
-    "ionice",
-    "chrt",
-    "taskset",
-    "setsid",
-    "setpriv",
-    "stdbuf",
-    "unbuffer",
-    "flock",
-    "time",
-    "watch",
-    "sudo",
-    "doas",
-    "su",
-    "runuser",
-    "pkexec",
-    "chroot",
-    "unshare",
-    "nsenter",
-    "firejail",
-    "bwrap",
-    "systemd-run",
-    "strace",
-    "ltrace",
-    "gdb",
-    "valgrind",
-    "script",
-    "expect",
-    "tmux",
-    "screen",
-    "xdg-open",
-    "docker",
-    "podman",
-];
-const RUNNERS: &[&str] = &[
-    "make", "gmake", "bmake", "just", "ninja", "rake", "gradle", "mvn", "ant", "bazel", "cmake",
-    "scons", "tox", "nox", "npx", "pnpx", "bunx", "pnpm", "yarn", "pip", "pipx", "uv", "uvx",
-    "poetry", "pipenv", "conda", "mamba", "go",
-];
-
-/// What `name`, a program's file name, is when its job is to run another
-/// program the call names: a shell, an interpreter (a version suffix is
-/// ignored: `python3.12` is `python`), a wrapper that runs a command, or a
-/// runner of a project's own scripts. None for any other program.
-pub fn launcher(name: &str) -> Option<&'static str> {
-    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    let stem = if stem.is_empty() { name } else { stem };
-    let is = |list: &[&str]| list.contains(&name) || list.contains(&stem);
-    if is(SHELLS) {
-        Some("a shell")
-    } else if is(INTERPRETERS) {
-        Some("an interpreter")
-    } else if is(WRAPPERS) {
-        Some("a program that runs the command it is given")
-    } else if is(RUNNERS) {
-        Some("a runner of a project's own scripts")
-    } else {
-        None
-    }
-}
-
-/// cargo's commands that use a registry token and build nothing (`publish`
-/// only with `--no-verify`, since it otherwise builds the package). Its
-/// aliases cannot shadow these, and any other word may be an alias, a
-/// build, or a `cargo-<word>` program.
-const CARGO_COMMANDS: &[&str] = &["login", "logout", "owner", "publish", "search", "yank"];
-
-fn cargo_launches(args: &[String]) -> Option<String> {
-    // Before the command, only the flags that name no toolchain, no
-    // setting, and no program.
-    let mut i = 0;
-    let command = loop {
-        let Some(a) = args.get(i) else {
-            return Some("the call runs none of cargo's registry commands".into());
-        };
-        match a.as_str() {
-            "-v" | "-vv" | "--verbose" | "-q" | "--quiet" | "--locked" | "--offline"
-            | "--frozen" => i += 1,
-            "--color" => i += 2,
-            a if a.starts_with("--color=") => i += 1,
-            a if a.starts_with('-') || a.starts_with('+') => {
-                return Some(format!(
-                    "`{a}` before cargo's command can name a toolchain, a setting, or a program \
-                     for cargo to run (`+<toolchain>`, `--config`, `-Z`), which would get it too"
-                ));
-            }
-            a => break a,
-        }
-    };
-    if !CARGO_COMMANDS.contains(&command) {
-        return Some(format!(
-            "`cargo {command}` is not one of cargo's registry commands that build nothing ({}), \
-             and cargo runs a build's scripts, an alias, or a `cargo-{command}` program by such \
-             a word, which would get it too",
-            CARGO_COMMANDS.join(", ")
-        ));
-    }
-    let rest = &args[i + 1..];
-    // `--config` and `-Z` are taken after the command too.
-    if let Some(a) = rest
-        .iter()
-        .find(|a| *a == "--config" || a.starts_with("--config=") || a.starts_with("-Z"))
-    {
-        return Some(format!(
-            "`{a}` can name a setting or a program for cargo to run, which would get it too"
-        ));
-    }
-    if command == "publish" && !rest.iter().any(|a| a == "--no-verify") {
-        return Some(
-            "`cargo publish` builds the package unless `--no-verify`, and the build runs its \
-             build scripts and its dependencies', which would get it too"
-                .into(),
-        );
-    }
-    None
-}
-
-/// npm's registry commands that run no package's scripts (`publish` only
-/// with `--ignore-scripts`). npm runs scripts for `install`, `ci`, `pack`,
-/// `run`, `test`, and more; `exec` and `init` run packages; `login` opens a
-/// browser.
-const NPM_COMMANDS: &[&str] = &[
-    "access",
-    "deprecate",
-    "dist-tag",
-    "info",
-    "org",
-    "owner",
-    "ping",
-    "profile",
-    "publish",
-    "search",
-    "show",
-    "star",
-    "stars",
-    "team",
-    "token",
-    "unpublish",
-    "unstar",
-    "v",
-    "view",
-    "whoami",
-];
-
-/// npm's options that name a program to run, or a config file that can.
-const NPM_PROGRAM_OPTIONS: &[&str] = &[
-    "--browser",
-    "--call",
-    "--editor",
-    "--git",
-    "--globalconfig",
-    "--node-options",
-    "--script-shell",
-    "--shell",
-    "--userconfig",
-];
-
-fn npm_launches(args: &[String]) -> Option<String> {
-    let Some(at) = args.iter().position(|a| !a.starts_with('-')) else {
-        return Some("the call runs none of npm's registry commands".into());
-    };
-    let command = args[at].as_str();
-    if !NPM_COMMANDS.contains(&command) {
-        return Some(format!(
-            "`npm {command}` is not one of npm's registry commands that run no package's \
-             scripts, and npm runs a package's scripts, or a package, for such a word, which \
-             would get it too"
-        ));
-    }
-    if let Some(a) = args.iter().find(|a| {
-        let name = a.split_once('=').map_or(a.as_str(), |(n, _)| n);
-        NPM_PROGRAM_OPTIONS.contains(&name) || name == "-c"
-    }) {
-        return Some(format!(
-            "`{a}` names a program for npm to run, or a config file that can, which would get \
-             it too"
-        ));
-    }
-    if command == "publish" {
-        // The last word on scripts wins, as npm reads its options, and a
-        // `false` after the flag is its value.
-        let mut ignore = false;
-        for (k, a) in args.iter().enumerate() {
-            match a.as_str() {
-                "--ignore-scripts" | "--ignore-scripts=true" => {
-                    ignore = args.get(k + 1).is_none_or(|v| v != "false");
-                }
-                "--no-ignore-scripts" => ignore = false,
-                a if a.starts_with("--ignore-scripts=") => ignore = false,
-                _ => {}
-            }
-        }
-        if !ignore {
-            return Some(
-                "`npm publish` runs the package's lifecycle scripts unless `--ignore-scripts`, \
-                 which would get it too"
-                    .into(),
-            );
-        }
-        // A spec npm fetches (a git or tarball URL, `github:…`) is prepared
-        // by running its scripts; a local folder or tarball is not. A word
-        // after an option that takes a value (`--registry <url>`) is that
-        // value.
-        let flag = |a: &str| {
-            a.contains('=')
-                || matches!(
-                    a,
-                    "--ignore-scripts"
-                        | "--no-ignore-scripts"
-                        | "--dry-run"
-                        | "--provenance"
-                        | "--json"
-                        | "--force"
-                        | "-f"
-                        | "--workspaces"
-                        | "--include-workspace-root"
-                )
-        };
-        let mut value_next = false;
-        for a in &args[at + 1..] {
-            let a_value = std::mem::take(&mut value_next);
-            if a.starts_with('-') {
-                value_next = !flag(a);
-            } else if !a_value && a.contains(':') {
-                return Some(format!(
-                    "`{a}` is a package npm fetches and prepares, by running its scripts, which \
-                     would get it too"
-                ));
-            }
-        }
-    }
-    None
-}
-
-/// gh's own commands that can use its token and run no program the call
-/// chooses. gh runs a word as an alias, or else as an extension, only when it
-/// is none of its own commands. Not here: `extension` (`ext`) runs
-/// extensions, `codespace` (`cs`) ssh and editors, `browse` a browser, and
-/// `help <word>` an extension's help; `alias`, `config`, and `completion` need
-/// no token.
-const GH_COMMANDS: &[&str] = &[
-    "api",
-    "attestation",
-    "auth",
-    "cache",
-    "gist",
-    "gpg-key",
-    "issue",
-    "label",
-    "org",
-    "pr",
-    "project",
-    "release",
-    "repo",
-    "rs",
-    "ruleset",
-    "run",
-    "search",
-    "secret",
-    "ssh-key",
-    "status",
-    "variable",
-    "workflow",
-];
-
-fn gh_launches(args: &[String]) -> Option<String> {
-    let Some(command) = args.first() else {
-        return Some("the call runs none of gh's commands".into());
-    };
-    if !GH_COMMANDS.contains(&command.as_str()) {
-        return Some(format!(
-            "`gh {command}` is not one of gh's own commands that use a token, and gh runs an \
-             alias or an extension by such a word, which would get it too"
-        ));
-    }
-    // `--web`, or `-w` alone or among other one-letter flags.
-    let web = |a: &String| {
-        let cluster = a.len() > 1
-            && a.starts_with('-')
-            && !a.starts_with("--")
-            && a[1..].bytes().all(|c| c.is_ascii_alphabetic());
-        a == "--web" || a.starts_with("--web=") || (cluster && a.contains('w'))
-    };
-    if args.iter().any(web) {
-        return Some("`--web` opens a browser, which would get it too".into());
-    }
-    // What follows `--` goes to `git clone` (`gh repo clone`, `gh repo fork`).
-    let rest = args
-        .iter()
-        .position(|a| a == "--")
-        .map_or(&[][..], |k| &args[k + 1..]);
-    git_args_launch("clone", rest)
-}
-
-/// git's commands that reach a remote, and so may need its credentials. The
-/// rest need none, and several run a program they are given (`bisect run`,
-/// `rebase --exec`, `submodule foreach`, `difftool`).
-const GIT_COMMANDS: &[&str] = &["clone", "fetch", "ls-remote", "pull", "push", "remote"];
-
-/// git's long options that name a program for it to run, or settings for the
-/// repository it makes. git takes any unambiguous prefix of a long option, so
-/// a prefix counts too.
-const GIT_PROGRAM_OPTIONS: &[&str] = &[
-    "--upload-pack",
-    "--receive-pack",
-    "--exec",
-    "--template",
-    "--config",
-];
-
-fn git_launches(args: &[String]) -> Option<String> {
-    // Before the command, only the options that name no program and no
-    // setting.
-    let mut i = 0;
-    let command = loop {
-        let Some(a) = args.get(i) else {
-            return Some("the call runs none of git's commands that reach a remote".into());
-        };
-        match a.as_str() {
-            "-C" | "--git-dir" | "--work-tree" => i += 2,
-            "-P"
-            | "--no-pager"
-            | "--bare"
-            | "--no-replace-objects"
-            | "--literal-pathspecs"
-            | "--no-optional-locks" => i += 1,
-            a if a.starts_with("--git-dir=") || a.starts_with("--work-tree=") => i += 1,
-            a if a.starts_with('-') => {
-                return Some(format!(
-                    "`{a}` before git's command can name a program or a setting for git to run \
-                     (as `-c alias.x=!…` does), which would get it too"
-                ));
-            }
-            a => break a,
-        }
-    };
-    if !GIT_COMMANDS.contains(&command) {
-        return Some(format!(
-            "`git {command}` is not one of git's commands that reach a remote ({}), and git runs \
-             an alias or a `git-{command}` program by such a word, which would get it too",
-            GIT_COMMANDS.join(", ")
-        ));
-    }
-    git_args_launch(command, &args[i + 1..])
-}
-
-/// Why the arguments of git's `command` could make it run a program they
-/// name, or None: an option that names one (`--upload-pack`, `clone -c`, …),
-/// or a URL that git hands to a helper program.
-fn git_args_launch(command: &str, args: &[String]) -> Option<String> {
-    // `-u` is the upload-pack program for clone and ls-remote (push's is
-    // --set-upstream), and `-c` a setting for the repository clone makes.
-    let letters = match command {
-        "clone" => "uc",
-        "ls-remote" => "u",
-        _ => "",
-    };
-    for a in args {
-        let (name, value) = match a.split_once('=') {
-            Some((n, v)) if n.starts_with("--") => (n, Some(v)),
-            _ => (a.as_str(), None),
-        };
-        let long = name.len() > 2
-            && name.starts_with("--")
-            && GIT_PROGRAM_OPTIONS.iter().any(|o| o.starts_with(name));
-        let short = a.len() > 1
-            && a.starts_with('-')
-            && !a.starts_with("--")
-            && a[1..].contains(|c: char| letters.contains(c));
-        if long || short {
-            return Some(format!(
-                "`{a}` names a program for git to run, or a setting for the repository it makes, \
-                 which would get it too"
-            ));
-        }
-        if let Some(t) = helper_transport(value.unwrap_or(a)) {
-            return Some(format!(
-                "`{a}` names the transport `{t}`, which git hands to a program \
-                 (`git-remote-{t}`), which would get it too"
-            ));
-        }
-    }
-    None
-}
-
-/// The transport that git hands a URL to a helper program for: `<name>::…`,
-/// or a `<scheme>://…` it does not speak itself.
-fn helper_transport(a: &str) -> Option<&str> {
-    let word = |s: &str| {
-        s.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-    };
-    if let Some((t, _)) = a.split_once("::") {
-        if word(t) {
-            return Some(t);
-        }
-    }
-    const NATIVE: &[&str] = &[
-        "file", "ftp", "ftps", "git", "git+ssh", "http", "https", "ssh", "ssh+git",
-    ];
-    let (scheme, _) = a.split_once("://")?;
-    (word(scheme) && !NATIVE.contains(&scheme.to_ascii_lowercase().as_str())).then_some(scheme)
 }
 
 /// Where `exec` finds `program` for a job run in `cwd` with `path`: a name

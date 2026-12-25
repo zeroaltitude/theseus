@@ -16,6 +16,11 @@ their inverse: the judge can say what is true of each, and a grant can name them
 | `github_pr_comment` | a comment on the pull request's conversation (`@bot review`) | `github_comment_delete` of it |
 | `github_comment_delete` | deletes one of the owner's own comments (`IC_...`, or a review reply `PRRC_...` with its thread) | its words posted back: `github_pr_comment`, or `github_thread_reply` in its thread |
 
+**`github_read`** (issue 174) is the one read beside them: an issue or a pull request by its number, its text, newest
+comments, reviews and threads with the ids the acts take. It is offered with the acts and behind the same wall, reads any
+repository the token sees, asks nothing, and its result is always marked as outside text. A shell line is not read for
+`gh`, so this is the marked way to a stranger's words (`docs/design/outside-text.md`).
+
 An act that changes nothing (resolving a resolved thread) says so and has no inverse. A merge, a force-push, a branch
 delete and a dismissed review have no inverse: they are not acts, and stay shell commands under today's approval.
 Deleting a thread's first comment is refused (posting it back would not begin the thread again), and so is a comment
@@ -96,7 +101,7 @@ pull request.
 ## Files
 
 - `crates/theseus-core/src/github_acts/`: `mod.rs` (names, the wall, the verdict), `api.rs` (GraphQL, the token),
-  `tool.rs` (inputs and plans), `run.rs` (each act, its checks and inverse), `grant.rs` (the board, the layer, the
+  `tool.rs` (inputs and plans), `run.rs` (each act, its checks and inverse), `read.rs` (`github.read`), `grant.rs` (the board, the layer, the
   offer); tests `tests.rs`, `tests_core.rs`, `tests_grant.rs` against `fake.rs`, a loopback GitHub with state.
 - `config/github_acts.rs` (`[github.acts]`), `rpc/grants.rs` (`confirm_github`), `fact/github.rs` (the rows), and
   `tests_first_request.rs` (`the_github_acts_cost_the_first_request_nothing`).

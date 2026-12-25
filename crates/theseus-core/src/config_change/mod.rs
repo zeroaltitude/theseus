@@ -858,12 +858,8 @@ pub(crate) fn ask(
     if let Some(post) = card {
         tc.outbox.posted(&post);
     }
-    // The card is the question: the owner's words that began this turn are not
-    // also offered or kept as a standing record (issue 22).
     if let Some(core) = rt.config_change.core() {
-        if let Some(node) = core.turn_input(tc.turn_id) {
-            core.settled_by_act(tc.session_id, &node);
-        }
+        core.asked_on_a_card(tc);
     }
     if let Ok(Some(session)) = tc
         .store
@@ -969,8 +965,6 @@ mod tests_look_refused;
 mod tests_machine;
 #[cfg(test)]
 mod tests_ontology_look;
-#[cfg(test)]
-mod tests_own_command;
 #[cfg(test)]
 mod tests_person_look;
 #[cfg(test)]

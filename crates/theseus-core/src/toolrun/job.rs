@@ -15,7 +15,7 @@ use theseus_tools::{JobSpec, Tool};
 use zeroize::Zeroize;
 
 use super::{
-    confirm_proposal, forbidden_env, not_run_answer, CallOutcome, ResultNode, ToolRuntime, TurnCtx,
+    confirm_proposal, kept_env, not_run_answer, CallOutcome, ResultNode, ToolRuntime, TurnCtx,
 };
 use crate::egress;
 use crate::fact;
@@ -613,7 +613,7 @@ impl ToolRuntime {
                     .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                     .map(Err);
             }
-            if forbidden_env(k) {
+            if kept_env(k) {
                 return self
                     .settle_job_failure(
                         tc,
@@ -629,14 +629,13 @@ impl ToolRuntime {
         }
         // Its session (theseus-b5cl), L0 and L1: a `theseus` it runs sends it
         // as `opened_from`, so a session it opens or writes to takes this
-        // one's hold. No call sets a THESEUS variable (`forbidden_env`).
+        // one's hold. No call sets a THESEUS variable (`kept_env`).
         let session = theseus_protocol::JOB_SESSION_ENV;
         env.retain(|(k, _)| k != session);
         env.push((session.into(), tc.session_id.into()));
         // The broker's variables, from the board (theseus-dcy): a program run
-        // by its own argv, by a call that sets no variable of its own (review
-        // 2's H7), gets its grant, and nothing stands in for a secret it does
-        // not get.
+        // by its own argv gets its grant, and nothing stands in for a secret it
+        // does not get.
         let path = env
             .iter()
             .find(|(k, _)| k == "PATH")
@@ -674,7 +673,6 @@ impl ToolRuntime {
             }
             None => spec,
         };
-        let set: Vec<&str> = spec.env.iter().map(|(k, _)| k.as_str()).collect();
         // A self builder's command keeps one directory, its item's build folder, and cargo builds
         // in it (`rsi::builder_dir`): in L1 the one place it writes, on the machine (issue 96) the
         // place its builds and temporary files go. No other session's command is looked at.
@@ -710,16 +708,7 @@ impl ToolRuntime {
         let (mut brokered, sandbox) = match sudo {
             Some(_) => (crate::broker::ForJob::default(), None),
             None => {
-                sandbox::for_job(
-                    self,
-                    class,
-                    spec,
-                    &set,
-                    path.as_deref(),
-                    ran_at,
-                    correlation_id,
-                )
-                .await
+                sandbox::for_job(self, class, spec, path.as_deref(), ran_at, correlation_id).await
             }
         };
         // A one-run grant of this turn (issue 64): never to a run in the background.
@@ -727,7 +716,6 @@ impl ToolRuntime {
         let turn = crate::config_change::vault_use::once::held_turn(self, tc);
         let run = crate::broker::OnceRun {
             argv: &spec.argv,
-            env: &set,
             cwd: &spec.cwd,
             job_path: path.as_deref(),
             ran_at,
@@ -1474,16 +1462,11 @@ impl ToolRuntime {
             ),
         };
         // A job that reached a host beyond `[sandbox] egress` brought back
-        // outside text (18c; theseus-gyin); so did a job of `gh`, whose output is a
-        // stranger's text, unless its egress marked it already (theseus-b5cl).
+        // outside text (18c; theseus-gyin). Its command is not read for one (issue 174).
         let operator = crate::rsi::deps::builder::operator_list_of(self, &a.session_id);
         let egress = crate::egress::marker(&detail, !out.is_empty(), &operator, || {
             confirm_proposal(store, a, None).map_or_else(|_| vec![], |p| egress::bound(&p))
         });
-        let listed = match (&egress, input) {
-            (None, Some(i)) => crate::external::Listed::of(i),
-            _ => None,
-        };
         // An ask past `proc_timeout_max_secs` was cut; this call is told so (theseus-spntl).
         let clamp = input
             .and_then(|i| super::proc_cap::asked_beyond(i, self.ctx.proc_timeout_max_secs))
@@ -1523,7 +1506,7 @@ impl ToolRuntime {
             correlation_id: Some(&a.correlation_id),
             duration_ms,
             bytes_total: Some(total),
-            external: egress.or_else(|| listed.as_ref().map(crate::external::Listed::marker)),
+            external: egress,
             meta,
             hint: join_hints(
                 self.sudo

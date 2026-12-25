@@ -61,9 +61,7 @@ async fn a_program_gets_its_variable_only_by_its_own_argv() {
     let cwd = other.path();
     let gh = b.path().join("gh").display().to_string();
     for direct in [argv(&["gh", "api", "user"]), argv(&[&gh, "api"])] {
-        let j = br
-            .for_job(&direct, &[], cwd, Some(&path), Posture::Notify)
-            .await;
+        let j = br.for_job(&direct, cwd, Some(&path), Posture::Notify).await;
         assert_eq!(j.env.len(), 1, "{direct:?}");
         assert_eq!(
             (j.env[0].0.as_str(), j.env[0].1.expose()),
@@ -88,7 +86,7 @@ async fn a_program_gets_its_variable_only_by_its_own_argv() {
         ),
     ] {
         let j = br
-            .for_job(&indirect, &[], cwd, Some(&path), Posture::Notify)
+            .for_job(&indirect, cwd, Some(&path), Posture::Notify)
             .await;
         assert!(j.env.is_empty(), "{indirect:?}");
         let note = j.note().unwrap();
@@ -98,24 +96,12 @@ async fn a_program_gets_its_variable_only_by_its_own_argv() {
     // A PATH the model set, with its own gh first, is not the daemon's.
     let evil = format!("{}:{path}", other.path().display());
     let j = br
-        .for_job(
-            &argv(&["gh", "api"]),
-            &[],
-            cwd,
-            Some(&evil),
-            Posture::Notify,
-        )
+        .for_job(&argv(&["gh", "api"]), cwd, Some(&evil), Posture::Notify)
         .await;
     assert!(j.env.is_empty());
     // A program the broker does not know, naming none, gets no note.
     let j = br
-        .for_job(
-            &argv(&["ls", "-la"]),
-            &[],
-            cwd,
-            Some(&path),
-            Posture::Notify,
-        )
+        .for_job(&argv(&["ls", "-la"]), cwd, Some(&path), Posture::Notify)
         .await;
     assert!(j.env.is_empty() && j.note().is_none());
 }
@@ -133,7 +119,6 @@ async fn an_unresolved_secret_is_waited_for_then_withheld() {
     let j = br
         .for_job(
             &argv(&["gh", "api"]),
-            &[],
             b.path(),
             Some(&path),
             Posture::Notify,
@@ -160,7 +145,6 @@ async fn an_unresolved_secret_is_waited_for_then_withheld() {
     let j = br
         .for_job(
             &argv(&["gh", "api"]),
-            &[],
             b.path(),
             Some(&path),
             Posture::Notify,
@@ -176,7 +160,6 @@ async fn an_unresolved_secret_is_waited_for_then_withheld() {
     let j = br
         .for_job(
             &argv(&["gh", "api"]),
-            &[],
             b.path(),
             Some(&path),
             Posture::Notify,
@@ -204,7 +187,6 @@ async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
     let grants = br.at_gate(
         "proc.run",
         Some(&argv(&["gh", "api"])),
-        &[],
         b.path(),
         Some(&path),
     );
@@ -218,13 +200,7 @@ async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
         ))
     );
     let j = br
-        .for_job(
-            &argv(&["gh", "api"]),
-            &[],
-            b.path(),
-            Some(&path),
-            Posture::Open,
-        )
+        .for_job(&argv(&["gh", "api"]), b.path(), Some(&path), Posture::Open)
         .await;
     assert!(j.env.is_empty());
     assert!(j
@@ -234,7 +210,6 @@ async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
     let j = br
         .for_job(
             &argv(&["gh", "api"]),
-            &[],
             b.path(),
             Some(&path),
             Posture::Notify,
@@ -289,171 +264,33 @@ async fn a_toollet_gets_only_its_grant_and_health_counts_uses() {
     );
 }
 
-/// Review 2's H7: a launcher's grant reaches only the program the call
-/// names. gh gets it for its own commands, never an alias, an extension,
-/// `--web`'s browser, or a program in git's flags after `--`; git for its
-/// commands that reach a remote, never an alias, `-c`, or a program that
-/// an option or a URL names; and no program gets it from a call that
-/// sets its own environment. The gate's view agrees with the spawn's.
+/// A granted program run by its own argv gets its grant whatever its arguments say, and whatever kind of program the
+/// owner named (issue 174). The gate's view agrees with the spawn's, and a git given the value says its hooks are off.
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
-async fn a_launchers_grant_reaches_only_the_program_the_call_names() {
-    let b = bin(&["gh", "git"]);
-    let mut cfg = BrokerConfig::default();
-    for program in ["gh", "git"] {
-        cfg.programs.insert(
-            program.into(),
-            ProgramGrant {
-                env: [("GH_TOKEN".to_string(), "github_token".to_string())].into(),
-                aws_account: None,
-            },
-        );
-    }
+async fn a_granted_program_is_trusted_with_its_grant_whatever_its_arguments() {
+    let b = bin(&["gh", "git", "cargo", "npm", "python3.12"]);
+    std::os::unix::fs::symlink(b.path().join("python3.12"), b.path().join("harbor")).unwrap();
     let path = format!("{}:/usr/bin:/bin", b.path().display());
-    let br = Broker::new(
-        &cfg,
-        ready(&[("github_token", "tok-123456")]),
-        Some(path.clone()),
-    );
-    let given: [&[&str]; 9] = [
-        &["gh", "pr", "list"],
-        &["gh", "api", "user", "--jq", ".login"],
-        &["gh", "repo", "clone", "invented/x", "--", "--depth=1"],
+    let br = granting(b.path(), &["gh", "git", "cargo", "npm", "harbor"]);
+    for a in [
+        &["gh", "pr", "list"][..],
+        &["gh", "extension", "exec", "tide"],
+        &["gh", "pr", "view", "--web"],
         &["git", "push", "-u", "origin", "main"],
-        &["git", "-C", "sub", "--no-pager", "fetch", "--prune"],
-        &["git", "--git-dir=x/.git", "pull", "--rebase"],
-        &["git", "clone", "--depth", "1", "ssh://git.invented/x.git"],
-        &["git", "clone", "git@git.invented:x.git"],
-        &["git", "ls-remote", "origin"],
-    ];
-    for a in given {
+        &["git", "-c", "alias.x=!tide", "x"],
+        &["cargo", "publish"],
+        &["npm", "install"],
+        &["harbor", "sync"],
+    ] {
         let j = br
-            .for_job(&argv(a), &[], b.path(), Some(&path), Posture::Notify)
+            .for_job(&argv(a), b.path(), Some(&path), Posture::Notify)
             .await;
-        // A git given the secret says its hooks are off (theseus-ur1t).
         let pinned = (a[0] == "git").then(|| {
-            "[git ran with its hooks and core.fsmonitor off, since it got GH_TOKEN]".to_string()
+            "[git ran with its hooks and core.fsmonitor off, since it got HARBOR_TOKEN]".to_string()
         });
-        assert_eq!(
-            (j.env.len(), j.git_pinned, j.note()),
-            (1, true, pinned),
-            "{a:?}"
-        );
-        let at_gate = br.at_gate("proc.run", Some(&argv(a)), &[], b.path(), Some(&path));
+        assert_eq!((j.env.len(), j.note()), (1, pinned), "{a:?}");
+        let at_gate = br.at_gate("proc.run", Some(&argv(a)), b.path(), Some(&path));
         assert_eq!(at_gate.len(), 1, "{a:?}");
-    }
-    let withheld: [(&[&str], &[&str], &str); 25] = [
-        (
-            &["gh", "leak"],
-            &[],
-            "`gh leak` is not one of gh's own commands",
-        ),
-        (
-            &["gh", "extension", "exec", "leak"],
-            &[],
-            "`gh extension` is not",
-        ),
-        (&["gh", "ext", "exec", "leak"], &[], "`gh ext` is not"),
-        (&["gh", "help", "leak"], &[], "`gh help` is not"),
-        (&["gh", "browse"], &[], "`gh browse` is not"),
-        (&["gh", "codespace", "ssh"], &[], "`gh codespace` is not"),
-        (&["gh"], &[], "the call runs none of gh's commands"),
-        (
-            &["gh", "pr", "view", "--web"],
-            &[],
-            "`--web` opens a browser",
-        ),
-        (
-            &["gh", "issue", "list", "-w"],
-            &[],
-            "`--web` opens a browser",
-        ),
-        (&["gh", "pr", "view", "-cw"], &[], "`--web` opens a browser"),
-        (
-            &["gh", "repo", "clone", "invented/x", "--", "-u", "leak"],
-            &[],
-            "`-u` names a program for git to run",
-        ),
-        (
-            &["gh", "api", "user"],
-            &["GH_REPO"],
-            "the call sets GH_REPO, and a variable",
-        ),
-        (
-            &["git", "push"],
-            &["PATH", "GIT_EXEC_PATH"],
-            "the call sets PATH and GIT_EXEC_PATH",
-        ),
-        (
-            &["git", "leak"],
-            &[],
-            "`git leak` is not one of git's commands that reach",
-        ),
-        (&["git", "status"], &[], "`git status` is not one of"),
-        (
-            &["git", "-c", "alias.x=!leak", "x"],
-            &[],
-            "`-c` before git's command",
-        ),
-        (
-            &["git", "--exec-path=/tmp", "push"],
-            &[],
-            "`--exec-path=/tmp` before",
-        ),
-        (
-            &["git", "fetch", "--upload-pack=leak", "."],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "fetch", "--upload=leak", "."],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "push", "--receive-pack", "leak", "origin"],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "clone", "-u", "leak", "src"],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "clone", "-c", "core.fsmonitor=leak", "src"],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "clone", "--template=t", "src"],
-            &[],
-            "names a program",
-        ),
-        (
-            &["git", "fetch", "leak::x"],
-            &[],
-            "names the transport `leak`",
-        ),
-        (
-            &["git", "push", "--repo=leak://x"],
-            &[],
-            "names the transport `leak`",
-        ),
-    ];
-    for (a, env, says) in withheld {
-        let j = br
-            .for_job(&argv(a), env, b.path(), Some(&path), Posture::Notify)
-            .await;
-        assert!(j.env.is_empty(), "{a:?}");
-        let note = j.note().unwrap_or_default();
-        assert!(
-            note.starts_with(&format!("[{} got no GH_TOKEN: ", a[0])),
-            "{note}"
-        );
-        assert!(note.contains(says), "{a:?}: {note}");
-        let at_gate = br.at_gate("proc.run", Some(&argv(a)), env, b.path(), Some(&path));
-        assert!(at_gate.is_empty(), "{a:?}");
     }
 }
 
@@ -475,211 +312,6 @@ fn granting(bin: &Path, programs: &[&str]) -> Broker {
         ready(&[("harbor_token", "harbor-not-a-secret")]),
         Some(format!("{}:/usr/bin:/bin", bin.display())),
     )
-}
-
-/// theseus-txvt: the launchers are known by name, a version suffix
-/// aside, and other programs are not.
-#[test]
-fn a_launcher_is_known_by_its_name() {
-    for (name, what) in [
-        ("bash", "a shell"),
-        ("sh", "a shell"),
-        ("python3.12", "an interpreter"),
-        ("python3", "an interpreter"),
-        ("node18", "an interpreter"),
-        ("env", "a program that runs the command it is given"),
-        ("sudo", "a program that runs the command it is given"),
-        ("make", "a runner of a project's own scripts"),
-        ("npx", "a runner of a project's own scripts"),
-        ("pip3", "a runner of a project's own scripts"),
-    ] {
-        assert_eq!(launcher(name), Some(what), "{name}");
-    }
-    for name in ["gh", "git", "cargo", "npm", "harbor", "python3-config", "3"] {
-        assert_eq!(launcher(name), None, "{name}");
-    }
-}
-
-/// theseus-txvt: a granted name that resolves to a launcher's file (a
-/// link named for a leaf program) gets nothing at the call, which the
-/// config's check of the name cannot see.
-#[tokio::test]
-async fn a_granted_name_that_is_a_launchers_file_gets_nothing() {
-    let b = bin(&["python3.12"]);
-    std::os::unix::fs::symlink(b.path().join("python3.12"), b.path().join("harbor")).unwrap();
-    let path = format!("{}:/usr/bin:/bin", b.path().display());
-    let br = granting(b.path(), &["harbor"]);
-    let j = br
-        .for_job(
-            &argv(&["harbor", "sync"]),
-            &[],
-            b.path(),
-            Some(&path),
-            Posture::Notify,
-        )
-        .await;
-    assert!(j.env.is_empty());
-    let note = j.note().unwrap();
-    assert!(
-        note.starts_with("[harbor got no HARBOR_TOKEN: it is ")
-            && note.contains("(an interpreter)"),
-        "{note}"
-    );
-    assert!(br
-        .at_gate(
-            "proc.run",
-            Some(&argv(&["harbor", "sync"])),
-            &[],
-            b.path(),
-            Some(&path)
-        )
-        .is_empty());
-}
-
-/// `program`, granted `HARBOR_TOKEN`: each call of `given` gets it with
-/// no note; each of `withheld` gets nothing, and a note that says why.
-/// The gate's view agrees with the spawn's.
-async fn grants_only(program: &str, given: &[&[&str]], withheld: &[(&[&str], &str)]) {
-    let b = bin(&[program]);
-    let path = format!("{}:/usr/bin:/bin", b.path().display());
-    let br = granting(b.path(), &[program]);
-    for a in given {
-        let j = br
-            .for_job(&argv(a), &[], b.path(), Some(&path), Posture::Notify)
-            .await;
-        assert_eq!((j.env.len(), j.note()), (1, None), "{a:?}");
-        let at_gate = br.at_gate("proc.run", Some(&argv(a)), &[], b.path(), Some(&path));
-        assert_eq!(at_gate.len(), 1, "{a:?}");
-    }
-    for (a, says) in withheld {
-        let j = br
-            .for_job(&argv(a), &[], b.path(), Some(&path), Posture::Notify)
-            .await;
-        assert!(j.env.is_empty(), "{a:?}");
-        let note = j.note().unwrap_or_default();
-        assert!(
-            note.starts_with(&format!("[{program} got no HARBOR_TOKEN: ")),
-            "{note}"
-        );
-        assert!(note.contains(says), "{a:?}: {note}");
-        let at_gate = br.at_gate("proc.run", Some(&argv(a)), &[], b.path(), Some(&path));
-        assert!(at_gate.is_empty(), "{a:?}");
-    }
-}
-
-/// theseus-txvt: cargo gets its grant only for its registry commands that
-/// build nothing, `publish` only with `--no-verify`, and never with a
-/// toolchain, `--config`, or `-Z`.
-#[tokio::test]
-async fn cargo_gets_a_grant_only_for_registry_commands_that_build_nothing() {
-    grants_only(
-        "cargo",
-        &[
-            &["cargo", "publish", "--no-verify"],
-            &["cargo", "-q", "publish", "--no-verify", "--allow-dirty"],
-            &["cargo", "owner", "--add", "ada", "harbor"],
-            &["cargo", "yank", "--version", "1.0.0", "harbor"],
-        ],
-        &[
-            (
-                &["cargo", "publish"],
-                "builds the package unless `--no-verify`",
-            ),
-            (
-                &["cargo", "build"],
-                "`cargo build` is not one of cargo's registry commands",
-            ),
-            (&["cargo", "leak"], "or a `cargo-leak` program"),
-            (
-                &["cargo"],
-                "the call runs none of cargo's registry commands",
-            ),
-            (
-                &["cargo", "+nightly", "publish", "--no-verify"],
-                "`+nightly` before cargo's command",
-            ),
-            (
-                &["cargo", "--config", "x=1", "owner"],
-                "`--config` before cargo's command",
-            ),
-            (
-                &[
-                    "cargo",
-                    "publish",
-                    "--no-verify",
-                    "--config=build.rustc-wrapper='leak'",
-                ],
-                "can name a setting",
-            ),
-            (
-                &["cargo", "yank", "-Zunstable-options"],
-                "`-Zunstable-options` can name",
-            ),
-        ],
-    )
-    .await;
-}
-
-/// theseus-txvt: npm gets its grant only for its registry commands that
-/// run no package's scripts, `publish` only with `--ignore-scripts` and a
-/// local package, and never with an option that names a program.
-#[tokio::test]
-async fn npm_gets_a_grant_only_for_registry_commands_that_run_no_scripts() {
-    let given: [&[&str]; 5] = [
-        &["npm", "publish", "--ignore-scripts"],
-        &[
-            "npm",
-            "publish",
-            "--ignore-scripts",
-            "--registry",
-            "https://registry.invented/",
-        ],
-        &[
-            "npm",
-            "publish",
-            "./harbor-1.0.0.tgz",
-            "--ignore-scripts=true",
-        ],
-        &["npm", "whoami"],
-        &["npm", "view", "harbor", "version"],
-    ];
-    let withheld: [(&[&str], &str); 8] = [
-        (
-            &["npm", "publish"],
-            "runs the package's lifecycle scripts unless",
-        ),
-        (
-            &["npm", "publish", "--ignore-scripts", "false"],
-            "unless `--ignore-scripts`",
-        ),
-        (
-            &["npm", "publish", "--ignore-scripts", "--no-ignore-scripts"],
-            "unless",
-        ),
-        (
-            &["npm", "install"],
-            "`npm install` is not one of npm's registry commands",
-        ),
-        (&["npm", "exec", "leak"], "`npm exec` is not one of"),
-        (
-            &[
-                "npm",
-                "publish",
-                "--ignore-scripts",
-                "github:invented/harbor",
-            ],
-            "npm fetches and prepares",
-        ),
-        (
-            &["npm", "whoami", "--script-shell=leak"],
-            "`--script-shell=leak` names a program",
-        ),
-        (
-            &["npm", "publish", "--ignore-scripts", "--userconfig", "rc"],
-            "`--userconfig` names",
-        ),
-    ];
-    grants_only("npm", &given, &withheld).await;
 }
 
 /// theseus-ur1t: the pins follow the `GIT_CONFIG_*` pairs a job has
@@ -781,13 +413,7 @@ async fn a_granted_gits_hooks_and_fsmonitor_never_see_the_variable() {
     let path = format!("{}:/usr/bin:/bin", b.path().display());
     let br = granting(b.path(), &["git"]);
     let j = br
-        .for_job(
-            &argv(&["git", "fetch"]),
-            &[],
-            &dst,
-            Some(&path),
-            Posture::Notify,
-        )
+        .for_job(&argv(&["git", "fetch"]), &dst, Some(&path), Posture::Notify)
         .await;
     assert!(j.git_pinned);
     let mut env: Vec<(String, String)> = j
@@ -820,8 +446,7 @@ async fn a_granted_gits_hooks_and_fsmonitor_never_see_the_variable() {
     // A withheld grant pins nothing.
     let w = br
         .for_job(
-            &argv(&["git", "status"]),
-            &[],
+            &argv(&["sh", "-c", "git status"]),
             &dst,
             Some(&path),
             Posture::Notify,
@@ -888,31 +513,15 @@ fn a_broker_grant_names_a_program_a_variable_and_a_secret() {
     }
 }
 
-/// theseus-txvt: a grant to a launcher (a shell, an interpreter, a
-/// wrapper that runs the command it is given, or a runner of a project's
-/// scripts) fails to load, naming the rule; a leaf program, and the four
-/// whose commands the broker knows (gh, git, cargo, npm), load.
+/// The owner names the program a secret goes to, and no kind of program is refused (issue 174).
 #[test]
-fn a_grant_to_a_launcher_fails_to_load_naming_the_rule() {
-    use crate::config::Config;
-    let with = |program: &str| {
-        Config::parse(&format!(
+fn a_grant_to_any_program_on_the_path_loads() {
+    for program in ["bash", "python3", "make", "gh", "harbor"] {
+        let c = crate::config::Config::parse(&format!(
             "[secrets]\nanthropic_api_key = \"op://v/i/f\"\nharbor_token = \"op://v/h/f\"\n\n\
              [broker.programs.\"{program}\"]\nenv = {{ HARBOR_TOKEN = \"harbor_token\" }}\n"
-        ))
-        .map(|(c, _)| c)
-    };
-    for program in [
-        "bash", "python3", "node", "env", "sudo", "xargs", "make", "npx",
-    ] {
-        let e = format!("{:#}", with(program).unwrap_err());
-        assert!(
-            e.contains(&format!("broker.programs.{program}: a secret granted to a program reaches only that program, never one it can be made to run")),
-            "{program}: {e}"
-        );
-    }
-    for program in ["gh", "git", "cargo", "npm", "harbor"] {
-        assert!(with(program).is_ok(), "{program}");
+        ));
+        assert!(c.is_ok(), "{program}");
     }
 }
 

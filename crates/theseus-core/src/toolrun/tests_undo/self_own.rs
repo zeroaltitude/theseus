@@ -768,7 +768,7 @@ async fn the_view_a_self_sessions_command_is_given_binds_nothing_read_write() {
     };
     let ran_at = Posture::Open;
     let (_, view) =
-        crate::sandbox::for_job(&r.core.tools, &bound, &spec, &[], None, ran_at, "corr_own").await;
+        crate::sandbox::for_job(&r.core.tools, &bound, &spec, None, ran_at, "corr_own").await;
     let view = view.expect("an L1 call is given a view");
     assert!(
         view.rw.is_empty(),

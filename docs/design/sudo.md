@@ -37,7 +37,7 @@ nothing runs and no card is made).
   cannot move it there (an L1 decision is made without the floor and would have been `notify`), and the job refuses to
   start if a call ever arrived bound for it.
 - **No broker.** The gate's `brokered` and the launch give a sudo job no grant: sudo is given its password and nothing
-  else. `[broker]` may not name the sudo password, and `sudo` is on the broker's launcher list already.
+  else. `[broker]` may not name the sudo password.
 - **The config cannot ask for less.** A `[policy.tools] "proc.sudo"` line loads only as `approve`; any other value is
   refused at load, with the reason. The tool is in `routine::grant::NEVER` and in the self-improvement miner's `NEVER`.
 

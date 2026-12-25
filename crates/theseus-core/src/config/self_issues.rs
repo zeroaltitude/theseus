@@ -7,8 +7,7 @@
 //! its title and body are the work, and no comment is read.
 //!
 //! **It is on by default** (the owner, 2026-12-13), and it reads nothing until `repo` names a repository. What it
-//! reads is the owner's own text, but agents write under his account too, so the label is the lock: no Theseus
-//! session can put it on an issue (`issues::label_refusal`).
+//! reads is the owner's own text, but agents write under his account too, so the label tells his work from theirs.
 
 //! **Why this is a section of its own and not `[self]`.** The keys belong with
 //! `[self]` by subject, and the card that asked for them said so. `[self]`'s

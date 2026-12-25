@@ -206,9 +206,6 @@ const NOT_WIRE: &[&str] = &[
     "jsonrpc.rs Incoming",      // a message as read, before it is one of the wire's types
     "outbox.rs Receipt",        // a channel's receipt, as the outbox stores it
     "list_clear.rs ClearMark",  // a cleared row's stored mark, read by the core
-    "own_command.rs Way",       // what a verb of the command line does, for the shell's answer
-    "own_command.rs Entry",     // one row of that table
-    "own_command.rs Answered",  // the tool a shell look is answered with, in the core
     "planning.rs Step",         // what the planning rule reads of a turn, in each surface
     "routines.rs RunMark",      // a run's stored mark
     "routines.rs RoutinePing",  // a routine's stored memory of its pings

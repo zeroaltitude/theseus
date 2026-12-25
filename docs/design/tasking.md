@@ -234,22 +234,13 @@ with the figures. An open pursuit's own budget (the figure it stops and asks at)
 notice thresholds follow the new limit: `SpendMarks` remembers the limit each mark was made under, so a moved limit
 re-arms the notices against the whole spend.
 
-*Whose word.* It is the owner's act, as the others are. Two ways in:
+*Whose word.* It is the owner's act: every call raises the Approve button, as every owner-only act does, and only his yes
+there changes the budget. The card says the task, the budget now and the figure asked. His words were read for a yes
+("double that budget") until issue 174; that never acted in thirty days, and no act is reached by matching his words.
 
-- **His own words, no card** (`task_graph/budget.rs`, `by_words`): the call cites (`said`: a node id, or a quote that
-  only one message holds) a message of this turn's own exchange that carries the owner's mark, typed in person, in a
-  place he is alone in, with nothing from outside or another person admitted; the message names the figure (`$18`, "18
-  dollars") or a factor of the budget the task has that works out to it ("double", "half"), and says no to nothing; and
-  it has not authorised a change already. The turn is a conversation's, never a task's own session. Every fact is read
-  by the harness, not taken from the call.
-- **His yes at the card** (the Approve button, as every owner-only act): a call that is not provable that way, a
-  figure his words do not name, a guest's turn, a task's own call, a message already spent. The card says the task, the
-  budget now and the figure asked.
-
-*Consumed.* The message that authorised a change is spent by it (`task.budget.said.<node>`, written in the call's
-frame), and capture is told the words were an act (`Core::settled_by_act`, the settings' route of issue 22): they are
-not offered as "Keep as a standing order in this place?", and an offer already made is withdrawn. No judge pack
-changed: the directive judge still reads what a message says; the code that cites it as its authority sets it aside.
+*Set aside.* As the card is raised, capture is told the message the turn began with was an act (`Core::asked_on_a_card`,
+the settings' route of issue 22): it is not offered as "Keep as a standing order in this place?", and an offer already
+made is withdrawn.
 
 *Where it is not.* A task's own session may call it, and its call is always a card. A plan item with no session has
 no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with

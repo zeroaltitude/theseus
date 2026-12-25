@@ -309,7 +309,6 @@ pub(crate) async fn for_job(
     rt: &ToolRuntime,
     bound: &Bound,
     spec: &theseus_tools::JobSpec,
-    set: &[&str],
     path: Option<&str>,
     ran_at: Posture,
     correlation_id: &str,
@@ -321,7 +320,7 @@ pub(crate) async fn for_job(
     };
     let granted = rt
         .broker
-        .for_job_of(&spec.argv, set, &spec.cwd, path, ran_at, Some(job))
+        .for_job_of(&spec.argv, &spec.cwd, path, ran_at, Some(job))
         .await;
     (granted, view_of(rt, bound))
 }

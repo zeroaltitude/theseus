@@ -33,6 +33,14 @@ impl Core {
         self.runner.standing.expected.input_of(turn)
     }
 
+    /// A call of this turn is a question on a card (a settings change, a task's budget): the owner's words that began
+    /// the turn are not also offered or kept as a standing record (issue 22).
+    pub(crate) fn asked_on_a_card(&self, tc: &crate::toolrun::TurnCtx<'_>) {
+        if let Some(node) = self.turn_input(tc.turn_id) {
+            self.settled_by_act(tc.session_id, &node);
+        }
+    }
+
     /// The turn of message `node` put a settings question to the owner: what
     /// capture made of those words is undone, and capture makes nothing more
     /// of them. A failure is logged and changes nothing else.

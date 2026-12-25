@@ -81,17 +81,3 @@ fn no_verdict_is_read_from_a_drifted_judgment() {
         "only an actionable judgment is read"
     );
 }
-
-/// A message that names a configured name is found by the matcher the pack's
-/// state and the turn's floor share.
-#[test]
-fn a_sensitive_name_is_found_in_a_message() {
-    use crate::judge::inbound::names_hit;
-    use theseus_judge::builders::DataNames;
-    let names = DataNames {
-        open: vec![],
-        private: vec!["Examplecorp".into()],
-    };
-    assert!(!names_hit(&names, "Summarise the release notes."));
-    assert!(names_hit(&names, "Draft the examplecorp's budget memo."));
-}

@@ -322,20 +322,13 @@ fn a_program_run_by_its_own_argv_gets_its_secret_and_nothing_else_does() {
         "{out}"
     );
 
-    // A word that is none of gh's own commands (an alias's or an
-    // extension's), and a call that sets its own environment: nothing, and
-    // the result says why (review 2's H7).
-    for (prompt, input, says) in [
-        (
-            "alias",
-            json!({"argv": ["gh", "leak"], "timeout_secs": 30}),
-            "gh got no GH_TOKEN: `gh leak` is not one of gh's own commands",
-        ),
+    // Whatever its arguments and its own environment say, the program the owner named gets it (issue 174).
+    for (prompt, input) in [
+        ("alias", json!({"argv": ["gh", "leak"], "timeout_secs": 30})),
         (
             "env",
             json!({"argv": ["gh", "api", "user"], "env": {"GH_REPO": "invented/x"},
                 "timeout_secs": 30}),
-            "gh got no GH_TOKEN: the call sets GH_REPO",
         ),
     ] {
         let call = vec![("proc_run", input)];
@@ -343,10 +336,10 @@ fn a_program_run_by_its_own_argv_gets_its_secret_and_nothing_else_does() {
         let t = r.turn(prompt);
         let out = r.results(&t["session_id"]);
         assert!(
-            !out.contains("GH_TOKEN set") && out.contains("values in env: 0"),
+            out.contains("GH_TOKEN set") && out.contains("values in env: 1"),
             "{out}"
         );
-        assert!(out.contains(says), "{out}");
+        assert!(!out.contains("gh got no GH_TOKEN"), "{out}");
     }
 
     // A secret that did not resolve: withheld, and said so.
@@ -396,6 +389,8 @@ fn a_program_run_by_its_own_argv_gets_its_secret_and_nothing_else_does() {
         named,
         vec![
             ("gh", "GH_TOKEN", "github_token"),
+            ("gh", "GH_TOKEN", "github_token"),
+            ("gh", "GH_TOKEN", "github_token"),
             ("ghx", "GHX_TOKEN", "approve_token")
         ],
         "{granted:?}"
@@ -420,7 +415,7 @@ fn a_program_run_by_its_own_argv_gets_its_secret_and_nothing_else_does() {
     assert_eq!(
         uses,
         vec![
-            ("gh".into(), 1),
+            ("gh".into(), 3),
             ("ghb".into(), 0),
             ("ghx".into(), 1),
             ("web.search".into(), 0)
@@ -467,8 +462,6 @@ fn a_program_that_prints_its_granted_secret_leaves_it_in_the_record_as_printed()
     );
     // This rig's `gh`, the program granted GH_TOKEN, prints it now.
     std::fs::write(r.path("bin/gh"), stub).unwrap();
-    // One of gh's own commands: `gh` alone runs none, so it would get
-    // nothing (review 2's H7).
     r.asks("print it", &["gh", "api", "user"]);
     let turn = std::thread::spawn({
         let sock = r.path("sock");

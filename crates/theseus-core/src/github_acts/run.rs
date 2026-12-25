@@ -49,6 +49,14 @@ fn refused(why: String) -> Failed {
     Failed::before(why)
 }
 
+/// A refusal whose words quote GitHub's.
+fn quoting(why: String) -> Failed {
+    Failed {
+        quotes: true,
+        ..Failed::before(why)
+    }
+}
+
 impl Acts {
     /// Run one act; its result is outside text, and every text in it is scrubbed.
     pub async fn act(&self, kind: Kind, input: &Value) -> AsyncResult {
@@ -78,7 +86,7 @@ impl Acts {
             }
             Err(f) => Err(ToolFailure {
                 message: self.clean(&format!("{}: {}", kind.name(), f.message)),
-                meta: json!({"external": marker, "outcome_unknown": f.unknown}),
+                meta: json!({"external": f.mark(marker), "outcome_unknown": f.unknown}),
             }),
         }
     }
@@ -120,7 +128,7 @@ impl Acts {
         }
         let said = format!("GitHub said: {}", f.message);
         match self.sees_repo(&i.repo).await {
-            Ok(false) => refused(format!(
+            Ok(false) => quoting(format!(
                 "the GitHub token ([secrets] {}) cannot see {}: GitHub answers that neither {id} \
                  nor the repository exists, which is how it answers a token without access to it. \
                  Nothing was sent, and calling again with this or any other id of {} fails the \
@@ -128,7 +136,7 @@ impl Acts {
                  repositories, or the organization's approval of the token). {said}",
                 self.token_secret, i.repo, i.repo, i.repo
             )),
-            Ok(true) => refused(format!(
+            Ok(true) => quoting(format!(
                 "GitHub knows no node {id}, though the token sees {}: the id is wrong, or what it \
                  named was deleted. Nothing was sent; read {}#{}'s review threads again for the \
                  id, and do not call again with this one. {said}",
@@ -181,7 +189,7 @@ impl Acts {
             return Err(Failed {
                 message: format!("GitHub did not say the thread is {word} now"),
                 unknown: true,
-                missing: false,
+                ..refused(String::new())
             });
         }
         let back = if resolve {
@@ -293,7 +301,7 @@ fn made(c: &Value) -> Result<String, Failed> {
             message: "GitHub's answer named no comment, so whether it was posted is not known"
                 .into(),
             unknown: true,
-            missing: false,
+            ..refused(String::new())
         }),
     }
 }

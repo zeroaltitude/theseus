@@ -1393,15 +1393,6 @@ fn shape_in(judgments: &[theseus_judge::Judgment]) -> Option<super::quick::Shape
         .and_then(super::quick::shape_of)
 }
 
-/// The message names one of the operator's sensitive names
-/// (`[privacy] sensitive_names`, the private names of Jev's state).
-pub fn names_hit(names: &DataNames, text: &str) -> bool {
-    !names.private.is_empty()
-        && !theseus_judge::names::Names::new(&names.private)
-            .hits(text)
-            .is_empty()
-}
-
 /// Whether `classify.v3` found the message to be work for later, at the act
 /// bar, in a judgment that acts (a shadow one offers nothing).
 pub fn offer_answer(j: &theseus_judge::Judgment) -> bool {

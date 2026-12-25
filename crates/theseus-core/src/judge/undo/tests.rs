@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
+use serde_json::{json, Value};
 use theseus_judge::band::{Banded, Top};
 use theseus_judge::builders::{CwdKind, Probe, Recovery, Sandbox, Tracked};
 use theseus_judge::client::{Answer as WireAnswer, Timing};
@@ -603,51 +603,121 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
     assert_eq!(raise(&v2, None), None, "a pack without the question");
 }
 
-/// The unseen tail (issue 97, review round 1, B2) reads the state's own record of what it cut: a program call whose
-/// whole input did not fit is unseen, a short one and any call that is not a program are not.
-#[test]
-fn a_program_call_whose_input_the_state_cut_is_unseen() {
+/// What the pieces' states show of a call's input, read back from the states themselves, in order.
+fn shown(call: UndoCall, scrub: &dyn theseus_judge::Scrub) -> Vec<String> {
     let pack = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
-    let built = |cmd: &str, is_program: bool| {
-        let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
-        let mut c = call();
-        c.tool = "proc.run".into();
-        c.class = "run".into();
-        c.targets.clear();
-        c.argv = argv.clone();
-        c.other_args = Some(json!({ "argv": argv }));
-        c.is_program = is_program;
-        let input = theseus_judge::builders::UndoInput {
-            tool: c.tool.clone(),
-            class: c.class.clone(),
-            posture: String::new(),
-            argv: c.argv.clone(),
-            steps: Vec::new(),
-            targets: Vec::new(),
-            url: None,
-            other_args: c.other_args.clone(),
-            cwd: None,
-            cwd_kind: None,
-            sandbox: Some(Sandbox::L0),
-            remote_keeps: None,
-            terminal_tail: None,
-        };
-        let state = theseus_judge::prepare(
-            &pack,
-            &theseus_judge::Input::Undo(input),
-            &theseus_judge::NoScrub,
-        )
-        .unwrap();
-        super::floor::unseen(&c, &state.state)
-    };
-    let long = format!(
-        "gh pr comment 12 --body 'Fixed.' && {}true",
-        "echo one more step && ".repeat(200)
+    let pieces = call.pieces(scrub);
+    let of = pieces.len();
+    (pieces.iter().enumerate())
+        .map(|(i, p)| {
+            assert_eq!(p.argv[0], "bash", "each keeps what the call is");
+            let input = super::state::input_of(p, &mut Stated::default());
+            let state = theseus_judge::prepare(&pack, &theseus_judge::Input::Undo(input), scrub);
+            let state: Value = serde_json::from_str(&state.unwrap().state.json).unwrap();
+            let args = state["other_args"].as_str().unwrap();
+            let head = format!(
+                "[part {} of {of} of this one call's input, each judged by itself]\n",
+                i + 1
+            );
+            args.strip_prefix(&head).unwrap_or(args).to_string()
+        })
+        .collect()
+}
+
+fn program(input: Value) -> UndoCall {
+    let mut c = call();
+    c.tool = "proc.run".into();
+    c.targets.clear();
+    c.argv = ["bash", "-c", "a long line"].map(String::from).to_vec();
+    c.other_args = Some(input);
+    c.is_program = true;
+    c
+}
+
+/// A long command is shown whole, a piece to an ask (issue 174): what the states hold, put together, is the input,
+/// each field and argument named. A short one, and any call that is not a program, is one ask as it was.
+#[test]
+fn a_long_command_is_shown_whole_in_pieces() {
+    let lines = "echo \"the next file\" >> 'list'\n".repeat(200) + "gh pr merge 12";
+    let one_line = format!("{}gh pr merge 12", "echo é && ".repeat(900));
+    let no_blank = format!("echo {}", "\\\"".repeat(3_000));
+    for cmd in [&lines, &one_line, &no_blank] {
+        let parts = shown(program(json!({ "command": cmd })), &theseus_judge::NoScrub);
+        assert!(parts.len() > 2, "{}", parts.len());
+        assert_eq!(parts.concat(), format!("command: {cmd}"));
+    }
+    // One argument whose escapes alone take it past the share.
+    let slashes = "\\".repeat(600);
+    let parts = shown(
+        program(json!({"argv": ["grep", slashes]})),
+        &theseus_judge::NoScrub,
     );
-    assert!(built(&long, true), "a long program call");
+    assert_eq!(parts.concat(), format!("argv: [0] grep\n[1] {slashes}"));
+    let short = program(json!({"command": "gh pr merge 12"}));
+    assert_eq!(short.pieces(&theseus_judge::NoScrub).len(), 1);
+    let mut other = program(json!({ "command": lines }));
+    other.is_program = false;
+    assert_eq!(
+        other.pieces(&theseus_judge::NoScrub).len(),
+        1,
+        "not a program"
+    );
+}
+
+/// A secret's value is put out of the whole before it is cut, so no two pieces hold its halves.
+#[test]
+fn a_secret_across_a_cut_is_in_no_piece() {
+    struct Knows(String);
+    impl theseus_judge::Scrub for Knows {
+        fn scrub(&self, text: &str) -> String {
+            text.replace(&self.0, "[redacted]")
+        }
+    }
+    // A short command that grows past the share as its values are put out of it is shown to its end.
+    let cmd = format!("echo {}tail", "k7 ".repeat(300));
+    let parts = shown(program(json!({ "command": cmd })), &Knows("k7".into()));
     assert!(
-        !built("gh pr comment 12 --body 'Fixed.'", true),
-        "a short one"
+        parts.len() > 1 && parts.concat().ends_with("[redacted] tail"),
+        "{parts:?}"
     );
-    assert!(!built(&long, false), "not a program");
+    let secret = "k7".repeat(20);
+    for at in 1_540..1_600 {
+        let cmd = format!("{}{secret}{}", "a".repeat(at), "b".repeat(2_000));
+        let parts = shown(program(json!({ "command": cmd })), &Knows(secret.clone()));
+        assert!(parts.iter().all(|p| !p.contains("k7")), "{at}: {parts:?}");
+        assert!(parts.concat().contains("[redacted]"));
+    }
+}
+
+/// The strictest piece's answer holds; alike, the earliest's.
+#[test]
+fn the_strictest_piece_holds() {
+    let v = |says, id: &str| UndoVerdict {
+        judgment: id.into(),
+        says,
+        shape: None,
+        sends: None,
+        p: 0.9,
+        floored: false,
+    };
+    use Says::{Final, Reshapeable, Reversible};
+    let of = |all: &[Says]| {
+        (all.iter().enumerate())
+            .map(|(i, s)| v(*s, &i.to_string()))
+            .reduce(UndoVerdict::stricter)
+            .map(|v| (v.says, v.judgment))
+    };
+    assert_eq!(
+        of(&[Reversible, Final, Reshapeable]),
+        Some((Final, "1".into()))
+    );
+    assert_eq!(
+        of(&[Reshapeable, Reversible, Reshapeable]),
+        Some((Reshapeable, "0".into()))
+    );
+    assert_eq!(
+        of(&[Reversible, Reversible]),
+        Some((Reversible, "0".into()))
+    );
+    assert_eq!(of(&[]), None, "no piece answered: nothing holds");
 }

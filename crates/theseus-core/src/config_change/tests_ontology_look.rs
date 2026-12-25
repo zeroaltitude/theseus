@@ -8,7 +8,6 @@ use theseus_protocol::{OntologyCategoryAddParams, OntologyGuidanceSetParams};
 
 use super::tests::{rig, rig_with, Rig};
 use crate::node::ResultStatus;
-use crate::test_support::stub_cli;
 
 const GUIDANCE: &str = "INVENTED-GUIDANCE: always check the tide table first";
 const HANDLE_MAIL: &str = "ada.quill@example.test";
@@ -135,46 +134,6 @@ async fn a_long_category_list_is_bounded_and_says_what_it_left_out() {
         "{text}"
     );
     assert!(text.contains("… and 5 more"), "{text}");
-}
-
-/// The commands the read replaces are answered with it, each counted; a command that asks for more, or acts,
-/// runs as it did.
-#[tokio::test]
-async fn the_ontology_commands_are_answered_with_it_and_the_acts_run() {
-    for line in [
-        "theseus ontology",
-        "theseus ontology kinds",
-        "theseus ontology categories | head -30",
-        "theseus ontology proposals",
-    ] {
-        let r = seeded();
-        let sid = r.session();
-        r.turn_with("proc_run", &sid, json!({"command": line}))
-            .await;
-        let (status, text) = r.result(&sid);
-        assert_eq!(status, ResultStatus::Declined, "{line}: {text}");
-        assert!(text.contains("`look_theseus`: use it"), "{text}");
-        assert_eq!(r.rows("shell.answered").len(), 1, "{line}");
-        assert!(stub_cli::runs(&r.core).is_empty(), "{line}: it did not run");
-    }
-    for line in [
-        "theseus ontology proposals --limit 5",
-        "theseus ontology accept jdg_1",
-        "theseus ontology topic add Reefs",
-        "theseus ontology person add Ada --handle email:a@example.test",
-        "theseus ontology member ses_other +topic:harbor",
-        "theseus ontology never --list",
-    ] {
-        let r = seeded();
-        let sid = r.session();
-        r.turn_with("proc_run", &sid, json!({"command": line}))
-            .await;
-        assert!(r.rows("shell.answered").is_empty(), "{line} was answered");
-        // The acts run for real, and what they run is the stand-in `theseus`: `ontology topic add Reefs` and
-        // `person add Ada` would write to the ontology of whatever daemon the suite's `HOME` found.
-        let ran = line.trim_start_matches("theseus ");
-        assert_eq!(stub_cli::runs(&r.core), [ran], "{line}: what ran");
-    }
 }
 
 /// The look at this turn's view walks the store to prove its folds and task cards: it is read on the blocking

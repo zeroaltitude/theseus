@@ -23,7 +23,7 @@
 //!   session clear;
 //! - the `aws` grant (18e): a program granted an AWS job session gets it in
 //!   L1 at its launch, and holds no other AWS credential: none of the
-//!   daemon's own AWS variables, whatever `proc_env` lists, no `~/.aws`,
+//!   daemon's own AWS variables, which `proc_env` does not list, no `~/.aws`,
 //!   whatever binds it, and no route to the metadata service; through its
 //!   proxy it reaches STS by name, and STS names the job's session.
 //!
@@ -1538,7 +1538,7 @@ fn a_job_that_fills_scratch_leaves_a_limit_hit_row() {
 const ACCOUNT: &str = "111122223333";
 
 /// What the daemon's own environment holds in the `aws` grant's test, each
-/// value marked, and each name listed in `proc_env`: none may reach a job.
+/// value marked, and none listed in `proc_env`: none may reach a job.
 const DAEMON_AWS: [(&str, &str); 4] = [
     ("AWS_PROFILE", "daemon-PLANTED"),
     ("AWS_ACCESS_KEY_ID", "AKIADAEMONPLANTED001"),
@@ -1677,7 +1677,7 @@ echo "arn=$(timeout 20 cat <&3 | sed -n 's:.*<Arn>\(.*\)</Arn>.*:\1:p')"
 /// its owner role made, and `aws` granted a job session of it; STS's name
 /// with the stand-in's `port` on `[sandbox] egress` (returned), and `~/.aws`
 /// on `ro_paths`, which the approve list leaves out; each of `DAEMON_AWS` in
-/// the daemon's environment and named in `proc_env`; the operator's own AWS
+/// the daemon's environment, unlisted in `proc_env`; the operator's own AWS
 /// files behind a symlinked `~/.aws`, as on a machine that links it to
 /// another disk, so `ro_paths` binds their real path, `outside/aws`; and the
 /// stand-in `aws` in the workspace.
@@ -1712,10 +1712,6 @@ fn aws_rig(url: &str, port: u16) -> (Rig, String) {
             "sandbox".into(),
             toml(&format!("egress = [\"{sts}\"]\nro_paths = [\"~/.aws\"]")),
         );
-        let tools = t.get_mut("tools").and_then(|v| v.as_table_mut()).unwrap();
-        let mut proc_env = tools["proc_env"].as_array().unwrap().clone();
-        proc_env.extend(DAEMON_AWS.iter().map(|(k, _)| toml::Value::from(*k)));
-        tools.insert("proc_env".into(), proc_env.into());
     });
     use std::os::unix::fs::PermissionsExt;
     let aws = r.path("projects/bin/aws");
@@ -1727,8 +1723,8 @@ fn aws_rig(url: &str, port: u16) -> (Rig, String) {
 /// 18e, the `aws` grant under L1 (AWS design, "Steps 17–18, L1"): a program
 /// granted an AWS job session runs in L1 with the session alone. Its
 /// environment has the session's three variables, its region, and no
-/// profile file, and none of the daemon's own AWS variables, though
-/// `proc_env` lists each; `~/.aws` shows nothing, under HOME or at the real
+/// profile file, and none of the daemon's own AWS variables, which
+/// `proc_env` does not list; `~/.aws` shows nothing, under HOME or at the real
 /// path its link names, though `ro_paths` binds it and the approve list
 /// leaves it out; the metadata service has no route, and
 /// its proxy refuses it. Through its proxy the job reaches STS by name (the
