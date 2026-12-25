@@ -135,9 +135,18 @@ async fn rig_cfg(
     deadline_secs: u64,
     tweak: impl FnOnce(&mut Config),
 ) -> Rig {
+    rig_at(tempfile::tempdir().unwrap(), script, deadline_secs, tweak).await
+}
+
+/// [`rig_cfg`] in `dir`, which may hold an earlier one's store.
+async fn rig_at(
+    dir: tempfile::TempDir,
+    script: impl FnOnce(u16, String) -> Script,
+    deadline_secs: u64,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
     let server = serve().await;
     let port = server.port;
-    let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     let note = work
@@ -417,6 +426,40 @@ async fn without_a_grant_the_same_call_asks_and_so_does_any_other_session() {
     // For the write itself: the routine's grant is not this session's.
     let asked = r.core.pending_confirms(&conversation).unwrap();
     assert_eq!(asked[0].tool, "fs.write", "{asked:?}");
+}
+
+/// The next start lacks one of the four things Theseus needs (`Config::lacks`): the question a run asked before is dropped at its
+/// time all the same, and said, and nothing runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_from_before_ends_at_its_time_while_one_of_the_four_things_is_lacking() {
+    let was = rig(3_600).await;
+    let made = make(&was.core, json!({"grant": ["fs.write"]}))
+        .await
+        .unwrap();
+    rpc(&was.core, "routine.run_now", json!({"id": made["id"]}))
+        .await
+        .unwrap();
+    until("the question", 30, || {
+        !rows(&was.core, "tool.confirm_requested").is_empty()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg("-r")
+        .args([was.dir.path().join("store"), dir.path().join("store")])
+        .status();
+    assert!(copied.unwrap().success());
+    drop(was);
+    let r = rig_at(dir, digest, 1, |c| {
+        c.lacks = Some("Theseus is not set up".into())
+    })
+    .await;
+    until("the dropped call's notice", 30, || {
+        !dropped(&r.core, "routine_question_dropped").is_empty()
+    })
+    .await;
+    let over = |t: &theseus_kernel::Task| t.state.is_terminal();
+    assert!(!r.core.kernel.tasks(None).unwrap().iter().any(over));
 }
 
 /// A call outside the grant asks once, and with nobody there by the run's

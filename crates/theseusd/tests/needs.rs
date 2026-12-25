@@ -55,7 +55,7 @@ fn a_theseus_that_lacks_one_runs_and_says_which_instead_of_an_answer() {
     for part in [
         "Theseus is not set up",
         "there is no brave_api_key under [secrets]",
-        "[judge] enabled = false turns it off",
+        "[judge] turns it off (enabled = false",
         "[discord] enabled = false turns it off",
         "init --keys",
         "systemctl --user restart theseusd",

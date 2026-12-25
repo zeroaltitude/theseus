@@ -50,6 +50,10 @@ pub fn turned_off(cfg: &Config, need: &Need) -> Option<&'static str> {
 /// What the settings lack of the four, in their order.
 pub fn lacking(cfg: &Config) -> Vec<Lack> {
     let why = |need: &Need| match (turned_off(cfg, need), secret(cfg, need)) {
+        // An older Theseus's `max_mode` reads as `enabled = false` (`on_or_off.rs`), and the file may not say that.
+        (Some("judge"), _) => {
+            Some("[judge] turns it off (enabled = false, or an old max_mode)".into())
+        }
         (Some(table), _) => Some(format!("[{table}] enabled = false turns it off")),
         (_, name) if named(&cfg.secrets, name) => None,
         (_, name) if cfg.secrets.contains_key(name) => {
@@ -134,7 +138,10 @@ mod tests {
         assert_eq!(
             of(&off),
             [
-                ("Jev", "[judge] enabled = false turns it off".into()),
+                (
+                    "Jev",
+                    "[judge] turns it off (enabled = false, or an old max_mode)".into()
+                ),
                 ("Discord", "[discord] enabled = false turns it off".into())
             ]
         );
