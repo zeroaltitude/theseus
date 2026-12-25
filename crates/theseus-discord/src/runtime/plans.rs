@@ -679,13 +679,15 @@ impl Shared {
                 self.plan_say(i, text, buttons, false).await;
                 return true;
             }
-            "task set" => match self.plan_set(&get).await {
-                Ok(a) => a,
-                Err(e) => {
-                    self.plan_say(i, refused(&e), vec![], false).await;
-                    return true;
-                }
-            },
+            "task set" => {
+                let (text, undo) = match self.plan_set(&get).await {
+                    Ok(Ok(p)) => self.plan_do(p, who, discord).await,
+                    Ok(Err(no)) => (no, vec![]),
+                    Err(e) => (refused(&e), vec![]),
+                };
+                self.plan_say(i, text, undo, false).await;
+                return true;
+            }
             "task do" => {
                 let task = get("task").unwrap_or_default();
                 let (text, buttons) = self.plan_start_asked(&task, get("budget")).await;
@@ -802,7 +804,11 @@ impl Shared {
                 },
                 _,
             ) => match self.plan_take(id, (cents, at_once), &seen).await {
-                Ok(act) => PlanActParams::of(act),
+                Ok(mut p) => {
+                    // One card is one budget, however often its press comes.
+                    p.key = i.message.as_ref().map(|m| format!("take:{}", m.id));
+                    p
+                }
                 Err(text) => return self.plan_say(i, text, vec![], false).await,
             },
             (Press::Menu, Some(InteractionData::MessageComponent(c))) => dropped(&c.values),

@@ -2,10 +2,12 @@
 //! `links`. Each is one read or one act of the daemon's, in its words; `plans.rs` has the commands' frame, says them to him
 //! alone and presses the buttons.
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 use theseus_protocol::method;
 use theseus_protocol::next::{NextAsk, NextParams, NextResult, WeekResult};
-use theseus_protocol::plan::{MorePatch, PlanAct, PlanLink, PlanPatch};
+use theseus_protocol::plan::{MorePatch, PlanAct, PlanActParams, PlanLink, PlanPatch};
 use theseus_protocol::plan_more::{LinkState, LinksResult};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use twilight_model::application::command::CommandOption;
@@ -95,16 +97,18 @@ pub(super) fn task_options() -> Vec<SubCommandBuilder> {
     ]
 }
 
-/// The tasks a project's budget would be a yes to, and the mark of that list as it stands.
-fn takes_these(r: &NextResult) -> (Vec<String>, String) {
-    let ids: Vec<String> = r.nobodys().map(|x| x.id.clone()).collect();
+/// The tasks a project's budget would be a yes to, each at the version it is shown at: those the card names, and no other. And
+/// the mark of that list.
+fn takes_these(r: &NextResult) -> (BTreeMap<String, u64>, String) {
+    let shown: Vec<_> = r.nobodys().take(SHOWN).collect();
     let mut mark: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in r
-        .nobodys()
-        .flat_map(|x| x.id.bytes().chain(x.title.bytes()))
+    for b in shown
+        .iter()
+        .flat_map(|x| (x.id.bytes()).chain(x.version.to_le_bytes()))
     {
         mark = (mark ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
     }
+    let ids = shown.iter().map(|x| (x.id.clone(), x.version)).collect();
     (ids, format!("{mark:016x}"))
 }
 
@@ -120,9 +124,11 @@ fn take_card(
     let names: Vec<String> = (r.nobodys().take(SHOWN))
         .map(|x| format!("- {}", clip(&x.title, 120)))
         .collect();
-    let more = match ids.len().saturating_sub(SHOWN) {
+    let more = match r.nobodys().count() - ids.len() + r.more as usize {
         0 => String::new(),
-        n => format!("\n- and {n} more"),
+        n => format!(
+            "\n{n} more are open in it and are not in this yes: ask again when these are done."
+        ),
     };
     let these = match ids.len() {
         0 => "No task that is there now is anybody's to take; what you add yourself will be."
@@ -241,11 +247,14 @@ impl Shared {
     pub(super) async fn plan_set(
         &self,
         get: &(dyn Fn(&str) -> Option<String> + Sync),
-    ) -> Result<PlanAct, CallError> {
+    ) -> Result<Result<PlanActParams, String>, CallError> {
         let id = get("task").unwrap_or_default();
         let plans = self.plans().await?;
-        let t = theseus_core::task_graph::resolve(&plans.records, &id).cloned();
-        let t = t.unwrap_or_default();
+        // What joins what there is goes by what was read: another change meanwhile refuses it.
+        let t = match theseus_core::task_graph::resolve(&plans.records, &id) {
+            Ok(t) => t.clone(),
+            Err(e) => return Ok(Err(format!("⚠️ {e}. Nothing changed."))),
+        };
         let had = plans.more.get(&t.id).cloned().unwrap_or_default();
         let waits_for = get("waits_for").map(|w| match w.as_str() {
             "none" => vec![],
@@ -263,8 +272,8 @@ impl Shared {
                 had.links.iter().cloned().chain([new]).collect()
             }
         });
-        Ok(PlanAct::Edit {
-            id,
+        let mut p = PlanActParams::of(PlanAct::Edit {
+            id: t.id.clone(),
             patch: PlanPatch {
                 waits_for,
                 more: MorePatch {
@@ -275,7 +284,9 @@ impl Shared {
                 },
                 ..PlanPatch::default()
             },
-        })
+        });
+        p.versions = [(t.id, t.version)].into();
+        Ok(Ok(p))
     }
 
     /// "Go ahead" on the card of `/project take`: the act, where what the card named is still what stands there; "Not any more"
@@ -285,14 +296,14 @@ impl Shared {
         id: String,
         (cents, at_once): (u32, u32),
         seen: &str,
-    ) -> Result<PlanAct, String> {
+    ) -> Result<PlanActParams, String> {
         if cents == 0 {
-            return Ok(PlanAct::Take {
+            return Ok(PlanActParams::of(PlanAct::Take {
                 id,
                 budget_usd: None,
                 at_once: None,
                 tasks: None,
-            });
+            }));
         }
         let (_, now) = (self.plan_nobodys(&id).await).map_err(|e| refused(&e))?;
         let (ids, mark) = takes_these(&now);
@@ -302,12 +313,14 @@ impl Shared {
                     .into(),
             );
         }
-        Ok(PlanAct::Take {
+        let mut p = PlanActParams::of(PlanAct::Take {
             id,
             budget_usd: Some(f64::from(cents) / 100.0),
             at_once: Some(at_once),
-            tasks: Some(ids),
-        })
+            tasks: Some(ids.keys().cloned().collect()),
+        });
+        p.versions = ids;
+        Ok(p)
     }
 }
 
@@ -321,6 +334,7 @@ mod tests {
         let row = |(title, nobodys): &(&str, bool)| NextRow {
             id: format!("tsk_{title}"),
             title: (*title).into(),
+            version: 3,
             place: Default::default(),
             stage: Why::Unsaid.view(),
             priority: None,

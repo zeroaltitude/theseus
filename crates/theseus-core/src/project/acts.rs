@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::json;
 use theseus_protocol::plan::{
-    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanMore, PlanName, PlanPatch, INBOX,
-    INBOX_NAME,
+    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanMore, PlanName, PlanPatch, Takes,
+    INBOX, INBOX_NAME,
 };
 use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::projects::ProjectEnd;
@@ -311,6 +311,10 @@ struct Desk<'w> {
     orders: BTreeMap<String, Order>,
     /// The tasks he says yes to by this, as they are after it, for a project's next task (`kept::has_yes`).
     yes: BTreeSet<String>,
+    /// Those that have no yes of his from now on.
+    no_yes: BTreeSet<String>,
+    /// It takes an act back: that says yes to nothing.
+    undoes: bool,
     /// The tasks this puts in his order, and where, in words.
     placed: BTreeMap<String, String>,
     /// It is told by what comes of it: no line for him, and nothing to take back.
@@ -504,6 +508,8 @@ impl<'w> Desk<'w> {
             more: BTreeMap::new(),
             orders: BTreeMap::new(),
             yes: BTreeSet::new(),
+            no_yes: BTreeSet::new(),
+            undoes: false,
             placed: BTreeMap::new(),
             quiet: false,
             asked: asked.clone(),
@@ -832,6 +838,7 @@ impl Desk<'_> {
         let id = t.id.clone();
         self.now.push(t);
         self.patch_more(&id, more)?;
+        self.begins_in_time(&id)?;
         // He wrote it himself, or it is what he said, word for word.
         if self.hand.his || self.asked.his_words {
             self.yes.insert(id);
@@ -1174,11 +1181,10 @@ impl Desk<'_> {
             return no("say what to change");
         }
         self.open(id)?;
-        // How soon it goes is no part of what its run is told.
+        // How soon it goes among the others is no part of what was agreed; when it may begin is.
         let of_words = PlanPatch {
             more: MorePatch {
                 priority: None,
-                start: None,
                 ..p.more.clone()
             },
             ..p.clone()
@@ -1237,6 +1243,7 @@ impl Desk<'_> {
             self.marks.insert(id.into(), goal);
         }
         self.patch_more(id, &p.more)?;
+        self.begins_in_time(id)?;
         match self.hand.is_his_word() || of_words.is_empty() {
             true => Ok(()),
             false => self.asks(id, doing::CHANGED),
@@ -1337,6 +1344,7 @@ impl Desk<'_> {
                 "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
             ));
         }
+        self.undoes = true;
         let (id, seen) = undo_name(name);
         let u = (undoing(self.w.store, id).map_err(broken)?)
             .ok_or_else(|| No::Words("there is no such act to undo".into()))?;
@@ -1353,8 +1361,6 @@ impl Desk<'_> {
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
         let mut same = self.as_left(&u)?;
-        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
-        let ordered = same.len() == u.entries.len() && self.orders_back(&u)?;
         let shut = self.under_an_end(&mut same);
         let stays = self.still_holds(&same);
         for e in &u.entries {
@@ -1412,13 +1418,19 @@ impl Desk<'_> {
             // Nothing starts because something was taken back.
             self.asks(&e.id, doing::AGAIN)?;
         }
+        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
+        let whole = left.is_empty() && holds.is_empty() && over.is_empty();
+        let ordered = self.orders_back(&u, whole, &ids)?;
         let kept = [
             ("Changed since, and left as it is", left),
             ("Kept, since something in it is still open", holds),
             ("Left as it is, since its project has ended", over),
         ];
-        if ids.is_empty() && !ordered {
-            let none = undone("Nothing was undone.", kept);
+        if ids.is_empty() && ordered != Some(true) {
+            let mut none = undone("Nothing was undone.", kept);
+            if ordered == Some(false) {
+                none.push_str(" Your order was changed since.");
+            }
             return Err(No::Stale(none));
         }
         let fell = self.fall(&ids)?;
@@ -1429,8 +1441,13 @@ impl Desk<'_> {
             ("In the Inbox, since what it was in has ended", fell),
         ];
         let mut said = undone("Undone.", now.into_iter().chain(kept));
-        if ordered {
-            said.push_str(" Your order is as before.");
+        match ordered {
+            Some(true) => said.push_str(" Your order is as before."),
+            Some(false) => said.push_str(" Your order stays as it is now."),
+            None => {}
+        }
+        if self.takes_no_more(&u) {
+            said.push_str(" Theseus takes no task of it by itself: that takes a new budget.");
         }
         if review {
             said.push_str(" Its weekly review has stopped and does not come back.");
@@ -1451,7 +1468,9 @@ impl Desk<'_> {
         };
         self.marks.insert(id.into(), marks);
         let mut more = was.more.clone();
-        more.takes = more.takes.filter(|_| !shut);
+        // A budget that was taken away, or replaced, is not given again by taking something else back.
+        let still = |t: &Takes| after.more.takes.as_ref().is_some_and(|now| now.id == t.id);
+        more.takes = more.takes.filter(|t| !shut && still(t));
         if more != after.more {
             self.more.insert(id.into(), more);
         }
@@ -1818,6 +1837,10 @@ impl Desk<'_> {
     /// task as he makes it, where he changes it by his own hand. Any other change leaves it a yes to what was. One that ended,
     /// or whose act he takes back, has none: he says it again.
     fn yes_after(&self, t: &TaskRecord, before: Option<&Side>, after: &mut Side) -> Result<()> {
+        if self.undoes || self.no_yes.contains(&t.id) {
+            after.marks.yes = None;
+            return Ok(());
+        }
         let was = by_id(&self.was, &t.id).filter(|_| before.is_some());
         let had = match was {
             Some(w) if self.hand.his && !w.state.is_closed() => {

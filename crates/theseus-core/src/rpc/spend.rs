@@ -163,6 +163,26 @@ impl Core {
         Ok(out)
     }
 
+    /// What each session's turns have cost since `since_ms`, in micros, by session; none while the ledger's index is rebuilt.
+    pub(crate) fn spent_by_session(
+        &self,
+        since_ms: u64,
+    ) -> Result<Option<HashMap<String, u64>>, RpcFailure> {
+        let p = LedgerSpendParams {
+            since_ms: Some(since_ms),
+            ..Default::default()
+        };
+        let Some(turns) = self.booked_turns(&p, None)? else {
+            return Ok(None);
+        };
+        let mut usd: HashMap<String, f64> = HashMap::new();
+        for t in turns {
+            *usd.entry(t.session).or_insert(0.0) += t.usd.unwrap_or(0.0);
+        }
+        let micros = |usd: f64| u64::try_from(whole_micros(usd)).unwrap_or(0);
+        Ok(Some(usd.into_iter().map(|(s, u)| (s, micros(u))).collect()))
+    }
+
     /// The turns the window books, each once, oldest first: `Ok(None)` while the ledger's index is being rebuilt.
     fn booked_turns(
         &self,

@@ -469,6 +469,15 @@ async fn the_review_is_written_from_the_records_and_costs_nothing() {
         r.model.requests.lock().unwrap().is_empty(),
         "no model is asked"
     );
+    assert!(run["said"].as_str().unwrap().contains("written"), "{run}");
+    let tried = rpc(&r.core, "routine.try", json!({"id": review}))
+        .await
+        .unwrap();
+    assert!(
+        tried["task"].is_null() && tried["said"].is_string(),
+        "{tried}"
+    );
+    assert!(r.model.requests.lock().unwrap().is_empty());
     let posts = r.core.kernel.outbox_actions().unwrap();
     let said = |a: &theseus_kernel::Action| serde_json::to_string(a).unwrap();
     assert!(

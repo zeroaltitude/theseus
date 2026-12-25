@@ -40,13 +40,6 @@ impl Desk<'_> {
         }
         let was = self.beside(id)?;
         let now = more::patched(&was, p, self.w.when)?;
-        let due = self.get(id)?.due_at_ms;
-        if p.start.is_some() && now.start_at_ms.zip(due).is_some_and(|(s, d)| s > d) {
-            return no(format!(
-                "{} would begin after the day it is due",
-                named(self.get(id)?)
-            ));
-        }
         // The later word wins: what he gives a priority goes by that, and not by where it stood.
         if now.priority != was.priority {
             self.leave_order(id)?;
@@ -67,6 +60,18 @@ impl Desk<'_> {
             self.more.insert(id.into(), now);
         }
         Ok(())
+    }
+
+    /// That `id` does not begin after the day it is due.
+    pub(super) fn begins_in_time(&self, id: &str) -> Result<(), No> {
+        let t = self.get(id)?;
+        let start = self.beside(id)?.start_at_ms;
+        match start.zip(t.due_at_ms) {
+            Some((s, d)) if s > d => {
+                no(format!("{} would begin after the day it is due", named(t)))
+            }
+            _ => Ok(()),
+        }
     }
 
     // -------------------------------------------------- his order
@@ -106,8 +111,8 @@ impl Desk<'_> {
     }
 
     /// `id` is part of `parent` from now on. Where that is another place, it and what is under it stand in the order of the old
-    /// one no more; and by his own hand it is a yes to them there, for a project's next task: he put them where Theseus takes
-    /// them.
+    /// one no more. By his own hand that is a yes to it there, for a project's next task, and to nothing under it that he was
+    /// not shown; by another hand, what is Theseus's to do among them is asked about again.
     pub(super) fn goes_to(&mut self, id: &str, parent: Option<String>) -> Result<(), No> {
         let under: Vec<String> = (graph::subtree(&self.now, id).into_iter())
             .filter(|t| t.session.is_none() && !t.state.is_closed())
@@ -121,8 +126,13 @@ impl Desk<'_> {
             self.leave_order(t)?;
         }
         self.at(id)?.parent = parent;
-        if self.hand.his {
-            self.yes.extend(under);
+        if other && self.hand.his {
+            self.yes.insert(id.to_string());
+        }
+        if other && !self.hand.is_his_word() {
+            for t in &under {
+                self.asks(t, doing::CHANGED)?;
+            }
         }
         Ok(())
     }
@@ -192,21 +202,60 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// His orders that an undo gives back: each that nobody has changed since the act. Whether any was.
-    pub(super) fn orders_back(&mut self, u: &Undoing) -> Result<bool, No> {
-        let mut back = false;
-        for (place, (was, now)) in &u.orders {
-            if self.order_in(place)?.rev == now.rev && was.ids != now.ids {
-                self.orders_now(place, was.ids.clone())?;
-                back = true;
-            }
+    /// His orders that an undo gives back, all of them or none: only where all else it did was given back (`whole`) and nobody has
+    /// changed any of them since. Whether they were; none where it changed none. What was put back into another place (`ids`)
+    /// stands in the order of the one it left no more, and nothing that was put back has a yes, nor what is under it.
+    pub(super) fn orders_back(
+        &mut self,
+        u: &Undoing,
+        whole: bool,
+        ids: &[String],
+    ) -> Result<Option<bool>, No> {
+        for id in ids {
+            let under = graph::subtree(&self.now, id).into_iter();
+            let under: Vec<String> = under.map(|t| t.id.clone()).collect();
+            self.no_yes.extend(under);
         }
-        if back {
-            for id in u.placed.keys().filter(|id| by_id(&self.now, id).is_some()) {
-                self.placed.insert(id.clone(), String::new());
-            }
+        let changed = |(_, (was, now)): &(&String, &(Order, Order))| was.ids != now.ids;
+        let theirs: Vec<_> = u.orders.iter().filter(changed).collect();
+        if theirs.is_empty() {
+            return Ok(None);
         }
-        Ok(back)
+        let mut same = whole;
+        for (place, (_, now)) in &theirs {
+            same &= self.order_in(place)?.rev == now.rev;
+        }
+        if !same {
+            for (place, _) in &theirs {
+                let mut order = self.order_in(place)?.ids;
+                let had = order.len();
+                for id in ids.iter().filter(|id| by_id(&self.now, id).is_some()) {
+                    if self.place_now(id)? != **place {
+                        order.retain(|x| x != id);
+                    }
+                }
+                if order.len() != had {
+                    self.orders_now(place, order)?;
+                }
+            }
+            return Ok(Some(false));
+        }
+        for (place, (was, _)) in theirs {
+            self.orders_now(place, was.ids.clone())?;
+        }
+        for id in u.placed.keys().filter(|id| by_id(&self.now, id).is_some()) {
+            self.placed.insert(id.clone(), String::new());
+        }
+        Ok(Some(true))
+    }
+
+    /// Whether `u` took a budget away or put another in its place, which taking it back does not give again.
+    pub(super) fn takes_no_more(&self, u: &Undoing) -> bool {
+        u.entries.iter().any(|e| {
+            let had = e.before.as_ref().is_some_and(|b| b.more.takes.is_some());
+            let now = self.beside(&e.id).is_ok_and(|m| m.takes.is_some());
+            had && !now
+        })
     }
 
     /// Whether where it stands in his order is all that this act changed of `t`: that is no change of the task itself.
@@ -240,8 +289,10 @@ impl Desk<'_> {
         self.open(id)?;
         let mut m = self.beside(id)?;
         let had = m.takes.take();
-        // The same press twice gives one budget.
-        if had.as_ref().is_some_and(|t| t.id == self.w.key) {
+        // One confirmation gives one budget, also when it comes again after that budget was replaced or taken away.
+        if budget_usd.is_some()
+            && (more::pot_of(self.w.store, &self.w.key).map_err(broken)?).is_some()
+        {
             return Ok(());
         }
         let many = at_once.or(had.as_ref().map(|t| t.at_once)).unwrap_or(1);
@@ -253,13 +304,18 @@ impl Desk<'_> {
                 return no("a budget is at least one cent")
             }
             (Some(b), _) => {
-                let there: Vec<String> = (graph::subtree(&self.now, id).into_iter())
+                // A yes to those he was shown, as they were shown (their versions are asked first), and to no other that
+                // stands there: also one that had a yes before.
+                let there = (graph::subtree(&self.now, id).into_iter())
                     .filter(|t| t.kind == TaskKind::Item && !t.state.is_closed())
-                    .filter(|t| ToDo::of(&t.owner) == ToDo::Unsaid && planned(&self.now, t))
-                    .map(|t| t.id.clone())
-                    .filter(|t| tasks.as_ref().is_none_or(|shown| shown.contains(t)))
-                    .collect();
-                self.yes.extend(there);
+                    .filter(|t| ToDo::of(&t.owner) == ToDo::Unsaid && planned(&self.now, t));
+                let shown = |t: &&TaskRecord| tasks.as_ref().is_none_or(|s| s.contains(&t.id));
+                let (yes, no): (Vec<_>, Vec<_>) = there.partition(shown);
+                let ids =
+                    |v: Vec<&TaskRecord>| v.into_iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+                let (yes, no) = (ids(yes), ids(no));
+                self.yes.extend(yes);
+                self.no_yes.extend(no);
                 Some(Takes {
                     id: self.w.key.clone(),
                     budget_micros: theseus_kernel::usd_to_micros(*b),
@@ -292,16 +348,29 @@ impl Desk<'_> {
     pub(super) fn beside_metas(&self, out: &mut Written, now: &Undoing) -> Result<(), No> {
         for (id, m) in &self.more {
             out.metas.push(more::record(id, m).map_err(broken)?);
+            // A budget's account is there from the first moment, and says from then on that it was given.
+            if let Some(t) = &m.takes {
+                if (more::pot_of(self.w.store, &t.id).map_err(broken)?).is_none() {
+                    out.metas.push(more::pot_record(&t.id, 0).map_err(broken)?);
+                }
+            }
         }
         for (place, o) in &self.orders {
             out.metas
                 .push(more::order_record(place, o).map_err(broken)?);
         }
-        for id in (self.yes.iter()).filter(|id| !now.entries.iter().any(|e| e.id == **id)) {
+        let rest = |id: &&String| !now.entries.iter().any(|e| e.id == **id);
+        for id in self.yes.iter().chain(&self.no_yes).filter(rest) {
             let mut m = marks(self.w.store, id).map_err(broken)?;
-            m.yes = Some(self.yes_to(self.get(id)?, &self.beside(id)?));
-            out.metas
-                .push(meta(&format!("{MARKS}{id}"), &m).map_err(broken)?);
+            let had = m.yes.clone();
+            m.yes = match self.no_yes.contains(id) || self.undoes {
+                true => None,
+                false => Some(self.yes_to(self.get(id)?, &self.beside(id)?)),
+            };
+            if m.yes != had {
+                out.metas
+                    .push(meta(&format!("{MARKS}{id}"), &m).map_err(broken)?);
+            }
         }
         Ok(())
     }

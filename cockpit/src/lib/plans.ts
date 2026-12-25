@@ -89,7 +89,7 @@ export function addAct(to: string, line: string, milestone = false, owner?: 'own
 
 /** The call for an act: with the version of each task it names as this page shows it, so that one that has moved on
  *  refuses it. */
-export function actCall(act: PlanAct, seen: readonly TaskRecord[], key?: string): PlanActParams {
+export function actCall(act: PlanAct, seen: readonly Pick<TaskRecord, 'id' | 'version'>[], key?: string): PlanActParams {
   const versions = Object.fromEntries(seen.map((r) => [r.id, r.version]))
   return { act, ...(seen.length ? { versions } : {}), ...(key ? { key } : {}) } as PlanActParams
 }

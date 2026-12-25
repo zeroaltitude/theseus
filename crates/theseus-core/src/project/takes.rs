@@ -49,8 +49,11 @@ fn info(
         let Some((d, taken)) = of(&t) else { continue };
         let at_work = d.at_work().is_some();
         i.running += u32::from(at_work);
-        // It has not ended, or its run is not worked in yet: it may spend what is left of its own.
-        let holds = at_work || (!t.state.is_closed() && t.owner == THESEUS);
+        // Its run is at work, or it is tried again by itself: it may spend what is left of its own. One that waits for his word
+        // holds nothing: his word gives it a budget of its own.
+        let goes_on =
+            !t.state.is_closed() && t.owner == THESEUS && d.left.is_none() && d.first.is_none();
+        let holds = at_work || goes_on;
         if holds && taken.budget == takes.id {
             let own = d.budget_micros.unwrap_or(0);
             i.held_micros += own.saturating_sub(d.spent_micros);
@@ -65,6 +68,23 @@ pub fn info_of(store: &Store, all: &[TaskRecord], project: &str) -> Result<Optio
         Some(t) => info(store, all, &doing::all(store)?, (project, &t)).map(Some),
         None => Ok(None),
     }
+}
+
+/// Whether a place is free for another try of a task that was taken so (`d`): one that waited for it, or that he held meanwhile,
+/// is not begun beside as many others as he allowed. Where the project takes no more, what it had begun goes on.
+pub(super) fn place_free(store: &Store, d: &Doing, task: &str) -> Result<bool> {
+    let Some(of) = &d.taken else {
+        return Ok(true);
+    };
+    let Some(takes) = more::get(store, &of.project)?.takes else {
+        return Ok(true);
+    };
+    let kept = doing::all(store)?;
+    let others = kept.iter().filter(|(id, k)| {
+        let same = k.taken.as_ref().is_some_and(|t| t.project == of.project);
+        id.as_str() != task && same && k.at_work().is_some()
+    });
+    Ok(others.count() < takes.at_once as usize)
 }
 
 /// Whether the project has still money for a task; none for one of which Theseus takes nothing by itself. Money that is kept
@@ -92,6 +112,8 @@ pub fn pot(store: &Store, project: &str) -> Option<bool> {
 pub(super) enum Turn {
     Next {
         task: String,
+        /// Where it stands in the order.
+        at: usize,
         of: Taken,
         budget_micros: u64,
     },
@@ -125,7 +147,7 @@ impl Core {
         }
         let by: HashMap<&str, &TaskRecord> = all.iter().map(|t| (t.id.as_str(), t)).collect();
         let get = |id: &str| by.get(id).copied();
-        for t in order.iter().filter_map(|id| get(id)) {
+        for (at, t) in (order.iter().enumerate()).filter_map(|(i, id)| Some((i, get(id)?))) {
             let place = next::place_of(t, &get);
             let Some((budget, i)) = open.get(place.as_str()) else {
                 continue;
@@ -134,6 +156,7 @@ impl Core {
                 Why::Turn(_) if i.may_take() => {
                     return Ok(Turn::Next {
                         task: t.id.clone(),
+                        at,
                         budget_micros: drive::budget(&self.kernel).min(i.left_micros()),
                         of: Taken {
                             budget: budget.clone(),

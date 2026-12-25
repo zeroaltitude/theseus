@@ -146,9 +146,32 @@ impl Core {
         let mut its: Vec<&TaskRecord> = (all.iter())
             .filter(|t| is_theseus(t) && planned(&all, t) && !bad.contains(&t.id))
             .collect();
-        // What has ended and is not in the order: its run may still be worked in.
-        its.sort_by_key(|t| at(t).unwrap_or(usize::MAX));
+        // Runs that ended are worked in first: that may free a place, or end what another waits for. Then the order, over what is
+        // his and what a project gives him alike.
+        let kept = doing::all(&self.store)?;
+        let bound = |t: &TaskRecord| kept.get(&t.id).is_some_and(|d| d.at_work().is_some());
+        its.sort_by_key(|t| (!bound(t), at(t).unwrap_or(usize::MAX)));
+        let mut turn = match self.next_taken(&all, &tree, (&beside, &order))? {
+            // One that could not be taken a moment ago is looked at again in a minute.
+            Turn::Next { task, .. } if bad.contains(&task) => {
+                next = next.min(self.kernel.now_ms() + LOOK_MS);
+                None
+            }
+            Turn::None(at) => {
+                next = next.min(at.unwrap_or(NEVER));
+                None
+            }
+            turn => Some(turn),
+        };
         for t in its {
+            let before = |turn: &Turn| match turn {
+                Turn::Next { at: first, .. } => !bound(t) && at(t).is_none_or(|i| *first < i),
+                Turn::None(_) => false,
+            };
+            if let Some(turn) = turn.take_if(|x| before(x)) {
+                self.takes_it(turn, (&all, &home), bad);
+                return Ok(Step::Took);
+            }
             let took = match self.drive_one(t, (&all, &tree), &home) {
                 Ok(One::Rests(until)) => {
                     next = next.min(until);
@@ -167,25 +190,33 @@ impl Core {
             }
             return Ok(Step::Took);
         }
-        match self.next_taken(&all, &tree, (&beside, &order))? {
-            // One that could not be taken a moment ago is looked at again in a minute.
-            Turn::Next { task, .. } if bad.contains(&task) => {
-                next = next.min(self.kernel.now_ms() + LOOK_MS);
-            }
-            Turn::Next {
-                task,
-                of,
-                budget_micros,
-            } => {
-                if let Err(e) = self.open_taken(&task, (&of, budget_micros), &all, &home) {
-                    tracing::warn!(error = %format!("{e:#}"), task = %task, "a project's next task was not taken: again in a minute");
-                    bad.insert(task);
-                }
-                return Ok(Step::Took);
-            }
-            Turn::None(at) => next = next.min(at.unwrap_or(NEVER)),
+        if let Some(turn) = turn {
+            self.takes_it(turn, (&all, &home), bad);
+            return Ok(Step::Took);
         }
         Ok(Step::Rests(next))
+    }
+
+    /// A project's next task, taken; one that cannot be is put aside for a minute.
+    fn takes_it(
+        &self,
+        turn: Turn,
+        (all, home): (&[TaskRecord], &crate::wake_home::Home),
+        bad: &mut HashSet<String>,
+    ) {
+        let Turn::Next {
+            task,
+            of,
+            budget_micros,
+            ..
+        } = turn
+        else {
+            return;
+        };
+        if let Err(e) = self.open_taken(&task, (&of, budget_micros), all, home) {
+            tracing::warn!(error = %format!("{e:#}"), task = %task, "a project's next task was not taken: again in a minute");
+            bad.insert(task);
+        }
     }
 
     /// Where `t` stands, and its run opened where nothing holds it. The caller holds the plan's lock.
@@ -214,6 +245,10 @@ impl Core {
             return Ok(One::Rests(NEVER));
         }
         match self.with_reads(|r| r.why(tree, t, Some(&d))) {
+            // Another try waits for a place in its project, as the first did.
+            Why::Starting if !super::takes::place_free(&self.store, &d, &t.id)? => {
+                Ok(One::Rests(now + LOOK_MS))
+            }
             Why::Starting => {
                 self.open_for(t, d, (all, home), &[])?;
                 Ok(One::Opened)

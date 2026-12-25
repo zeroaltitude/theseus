@@ -213,6 +213,10 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
         RoutineCmd::Run { id } => {
             let v = conn.request(method::ROUTINE_RUN_NOW, named(id)).await?;
             output(json, v, |r: RoutineEditResult| {
+                if let Some(said) = &r.said {
+                    println!("routine {}: {said}", r.routine.short);
+                    return Ok(());
+                }
                 let task = r
                     .task
                     .as_deref()
@@ -227,6 +231,10 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
         RoutineCmd::Try { id } => {
             let v = conn.request(method::ROUTINE_TRY, named(id)).await?;
             output(json, v, |r: RoutineEditResult| {
+                if let Some(said) = &r.said {
+                    println!("routine {}: {said}", r.routine.short);
+                    return Ok(());
+                }
                 let task = r
                     .task
                     .as_deref()

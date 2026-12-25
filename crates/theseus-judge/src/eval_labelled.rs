@@ -83,7 +83,7 @@ const LOOP_V3: &str = include_str!("../fixtures/eval/loop.v3.json");
 const STUCK_V1: &str = include_str!("../fixtures/eval/stuck.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 23] = [
+pub const PACKS: [&str; 24] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",

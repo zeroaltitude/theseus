@@ -152,14 +152,23 @@ impl Core {
             limit: Some(week::PROPOSED),
             ..Default::default()
         })?;
+        let days = p.days.unwrap_or(week::DAYS).clamp(1, week::DAYS_MOST);
+        let since = self
+            .kernel
+            .now_ms()
+            .saturating_sub(u64::from(days) * week::DAY_MS);
+        let spent = self.spent_by_session(since)?;
+        // A run counts for the project it was started for, wherever its task is by now, and so in one week alone.
+        let elsewhere = |r: &ProjectTask| {
+            let run = (tasks.iter()).find(|x| x.session.as_deref() == Some(r.task_id.as_str()));
+            let of = run.and_then(|x| x.origin.project.as_deref());
+            of.is_some_and(|p| p != t.id)
+        };
         let runs: Vec<(ProjectTask, u64)> = (self.project_involved(&tasks, t).into_iter())
+            .filter(|r| !elsewhere(r))
             .map(|r| {
-                let e = r
-                    .task_id
-                    .split_once('_')
-                    .map(|(_, tail)| format!("exe_{tail}"));
-                let e = e.and_then(|id| self.kernel.execution(&id).ok().flatten());
-                (r, e.map_or(0, |e| e.budget.spent_micros))
+                let usd = spent.as_ref().and_then(|s| s.get(&r.task_id)).copied();
+                (r, usd.unwrap_or(0))
             })
             .collect();
         let stages = self.record_stages(&tasks);
@@ -168,7 +177,8 @@ impl Core {
             t,
             &week::Read {
                 now_ms: self.kernel.now_ms(),
-                days: p.days.unwrap_or(week::DAYS).clamp(1, week::DAYS_MOST),
+                days,
+                cost_known: spent.is_some(),
                 stage: &|id| stages.get(id).cloned(),
                 runs: &runs,
                 next: &next,

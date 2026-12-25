@@ -477,7 +477,8 @@ impl Core {
     ) {
         // What this turn made Theseus's to do begins with the next tick.
         self.tools.drive.poke();
-        for (_, c) in changes {
+        for (verb, c) in changes {
+            (self.tools.filing).noted(&c.session_id, &c.task, *verb == "created");
             self.reminders_follow(&c.task, "Theseus");
             if crate::project::is_project(&c.task) && c.task.state.is_closed() {
                 let (core, id) = (self.clone(), c.task.id.clone());

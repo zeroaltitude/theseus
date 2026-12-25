@@ -92,9 +92,11 @@ pub fn of_edit(
     // One that names nothing is told so by the tool's own code. A task that is put somewhere, or opened again, is planned
     // from then on, whatever it was.
     let places = name == tools::UPDATE
-        && ["parent", "reopen", "owner"]
-            .iter()
-            .any(|f| input["patch"].get(f).is_some());
+        && [
+            "parent", "reopen", "owner", "priority", "start", "notes", "links", "before", "after",
+        ]
+        .iter()
+        .any(|f| input["patch"].get(f).is_some());
     let Some(t) = graph::resolve(&all, named)
         .ok()
         .filter(|t| is_act(tc, &all, t) || (places && t.session.is_none()))

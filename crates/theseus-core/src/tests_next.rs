@@ -357,31 +357,42 @@ async fn what_is_late_or_stuck_is_said_once() {
     let fresh = add(&r, "inbox", "Lamp", json!({})).await;
     let now = r.core.kernel.now_ms();
     put(&r, &milk, |t| t.due_at_ms = Some(now - 2 * DAY));
-    put(&r, &rope, |t| t.updated_at_ms = now - 3 * DAY);
-    let owed = r.core.plan_owed_words().unwrap();
-    let ids: Vec<&str> = owed.iter().map(|w| w.id.as_str()).collect();
-    assert_eq!(ids, [milk.as_str(), rope.as_str()], "{owed:?}");
-    assert!(!ids.contains(&fresh.as_str()));
+    let owed = || r.core.plan_owed_words().unwrap();
+    let ids = |w: &[told::Word]| w.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        ids(&owed()),
+        [milk.clone()],
+        "what is blocked now may have been so for a minute"
+    );
+    // The look of three days ago found the rope standing so.
+    r.core
+        .store
+        .append(&[told::stood_since(&r.core, &[&rope], now - 3 * DAY)])
+        .unwrap();
+    assert_eq!(ids(&owed()), [milk.clone(), rope.clone()]);
+    assert!(!ids(&owed()).contains(&fresh));
     // A message that nobody has is no word said.
-    let rec = r.core.plan_words_said(&owed, "act_nowhere").unwrap();
+    let rec = r.core.plan_words_said(&owed(), "act_nowhere").unwrap();
     r.core.store.append(&[rec]).unwrap();
-    assert_eq!(r.core.plan_owed_words().unwrap().len(), 2);
-    let body = json!({"kind": "notice", "text": told::words(&owed)});
+    assert_eq!(owed().len(), 2);
+    let body = json!({"kind": "notice", "text": told::words(&owed())});
     let (post, more) = r.core.outbox.stage_to_operator(None, body).unwrap();
-    let mut frame = vec![r.core.plan_words_said(&owed, &post.correlation_id).unwrap()];
+    let mut frame = vec![r
+        .core
+        .plan_words_said(&owed(), &post.correlation_id)
+        .unwrap()];
     frame.extend(more);
     r.core.store.append(&frame).unwrap();
-    assert!(r.core.plan_owed_words().unwrap().is_empty());
-    his(
-        &r,
-        json!({"do": "edit", "id": rope, "patch": {"priority": "first"}}),
-    )
-    .await;
-    put(&r, &rope, |t| t.updated_at_ms = now - 3 * DAY);
+    assert!(owed().is_empty());
+    // Late and told so; that it stands blocked as well is news of its own, once.
+    r.core
+        .store
+        .append(&[told::stood_since(&r.core, &[&rope, &fresh], now - 3 * DAY)])
+        .unwrap();
     assert_eq!(
-        r.core.plan_owed_words().unwrap().len(),
-        1,
-        "it changed, and stands again"
+        ids(&owed()),
+        [rope, fresh],
+        "each stands since another day than was said"
     );
 }
 
@@ -436,4 +447,50 @@ async fn a_task_is_filed_with_an_undo_of_its_own() {
     // As it was when it was asked about: he has touched it since.
     assert!(r.core.filed_for_test("ses_talk", &was, &harbour).is_err());
     assert!(news(&r).is_empty());
+}
+
+/// KEY (review 1): what a task still holds of a project's budget is let go where it waits for his word, and another is taken;
+/// and what comes first goes first, whether it was given to Theseus or its project gives it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_waits_for_his_word_holds_no_money() {
+    let r = carrying(false, json!({}), says("needs"));
+    let harbour = project(&r, "Harbour survey").await;
+    let a = add(&r, &harbour, "Lamp", json!({})).await;
+    let b = add(&r, &harbour, "Rope", json!({})).await;
+    // No more than one task's worth.
+    take(&r, &harbour, 5.0, 1).await;
+    until(&r, "both have asked", || {
+        [&a, &b]
+            .iter()
+            .all(|id| stands(&r, id).line.contains("the key"))
+    })
+    .await;
+    assert_eq!((runs(&r, &a), runs(&r, &b)), (1, 1));
+}
+
+/// KEY (review 1): only what the turn itself wrote, as it left it, is asked about for a project, and once.
+#[test]
+fn a_task_is_asked_about_for_the_turn_that_wrote_it() {
+    use crate::project::filing::Ended;
+    let q = Ended::default();
+    let t = |id: &str, version, parent: &str| TaskRecord {
+        id: id.into(),
+        version,
+        parent: Some(parent.into()),
+        ..Default::default()
+    };
+    q.noted("ses_a", &t("tsk_new", 1, "tsk_inbox"), true);
+    q.noted("ses_a", &t("tsk_new", 2, "tsk_inbox"), false);
+    q.noted("ses_a", &t("tsk_old", 7, "tsk_inbox"), false);
+    q.noted("ses_a", &t("tsk_moved", 1, "tsk_inbox"), true);
+    q.noted("ses_a", &t("tsk_moved", 2, "tsk_harbour"), false);
+    assert!(q.taken().is_empty(), "its turn is at work still");
+    q.push("ses_b");
+    q.push("ses_a");
+    assert_eq!(
+        q.taken(),
+        [("ses_a".to_string(), vec![("tsk_new".to_string(), 2)])]
+    );
+    q.push("ses_a");
+    assert!(q.taken().is_empty(), "once");
 }
