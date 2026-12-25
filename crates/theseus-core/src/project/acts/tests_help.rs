@@ -517,13 +517,6 @@ fn a_reminder_set_apart_is_not_promised_away() {
     assert!(of(&r, "rope").unwrap().apart);
     let no = r.no(help("rope", "keep", None), &his());
     assert!(no.contains("cancel it where your reminders are"), "{no}");
-    r.act(help("rope", "look", None), &his());
-    r.act(help("rope", "keep", None), &his());
-    let h = of(&r, "rope").unwrap();
-    assert!(
-        h.apart && h.keeps(),
-        "the look goes, and that it is set stays"
-    );
     // One of its own beside it, and that taken off again: what the conversation set is there all the while (review 9).
     let out = r.act(help("rope", "remind", Some("fri")), &his());
     let said = &out.said;
@@ -538,6 +531,13 @@ fn a_reminder_set_apart_is_not_promised_away() {
         "{said}"
     );
     assert!(of(&r, "rope").unwrap().apart);
+    r.act(help("rope", "look", None), &his());
+    r.act(help("rope", "keep", None), &his());
+    let h = of(&r, "rope").unwrap();
+    assert!(
+        h.apart && h.keeps(),
+        "the look goes, and that it is set stays"
+    );
 }
 
 /// KEY (review 8): the button "At its time" is at its date from then on; a time that he says himself is that time.
@@ -605,7 +605,7 @@ fn a_task_that_stood_on_his_list_gets_its_reminder() {
     let n = Noted {
         task: Some("tsk_rope".into()),
         title: "Order the rope".into(),
-        reminds: Some(NOW + 1_000),
+        reminds: Some(RemindAt::At(NOW + 1_000)),
         ..Noted::default()
     };
     let c = r.noted("7", &[n]).told().unwrap().clone();

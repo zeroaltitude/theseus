@@ -20,14 +20,15 @@ const CHOICES: usize = 4;
 pub fn times(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u64)> {
     let mut out: Vec<(Slot, u64)> = Vec::new();
     for (s, ms) in slots(now_ms, due, zone) {
-        if !out.iter().any(|(_, x)| *x == ms) {
+        // A minute from now is no time to be offered.
+        if ms > now_ms + 10 * 60_000 && !out.iter().any(|(_, x)| *x == ms) {
             out.push((s, ms));
         }
     }
     out
 }
 
-/// Every kind of time that is still ahead: two of them may be one time, as tomorrow is Saturday on a Friday.
+/// The kinds of time that fit a thing: two of them may be one time, as tomorrow is Saturday on a Friday.
 fn slots(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u64)> {
     let on = |words: &str| {
         theseus_kernel::when::parse_calendar(words, now_ms, zone).and_then(Result::ok)
@@ -36,12 +37,9 @@ fn slots(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u
         let l = local(ms);
         on(&format!("{}-{:02}-{:02} {hm}", l.year, l.month, l.day))
     };
-    // A minute from now is no time to be reminded at.
-    let ahead = |t: &(Slot, u64)| t.1 > now_ms + 10 * 60_000;
     let of = |all: Vec<(Slot, Option<u64>)>| -> Vec<(Slot, u64)> {
         (all.into_iter())
             .filter_map(|(s, ms)| Some((s, ms?)))
-            .filter(ahead)
             .collect()
     };
     match due {
@@ -62,10 +60,19 @@ fn slots(now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Vec<(Slot, u
     }
 }
 
-/// The time of `slot` for a thing with this date, where it is still ahead.
+/// The time of `slot` for a thing with this date, where it is still ahead. What he always answers may be a time by the
+/// calendar also for a thing with a date: it holds where that is no later than the date.
 fn time_of(slot: Slot, now_ms: u64, due: Option<(u64, bool)>, zone: &TimeZone) -> Option<u64> {
-    let all = slots(now_ms, due, zone);
-    all.into_iter().find(|(s, _)| *s == slot).map(|(_, ms)| ms)
+    let by = due.map_or(u64::MAX, |(d, _)| d);
+    let mut all = slots(now_ms, due, zone);
+    all.extend(
+        slots(now_ms, None, zone)
+            .into_iter()
+            .filter(|(_, ms)| *ms <= by),
+    );
+    (all.into_iter())
+        .find(|(s, ms)| *s == slot && *ms > now_ms)
+        .map(|(_, ms)| ms)
 }
 
 /// A reminder at `slot`, where that is still ahead. At its time is at its date, whatever that is by then.
@@ -92,12 +99,13 @@ pub fn for_judge(times: &[(Slot, u64)], now_ms: u64) -> Vec<HelpOption> {
         .collect()
 }
 
-/// What a button says of a time: `This evening, 18:00`, `Sat 26 Dec, 09:00`.
+/// What a button says of a time: `This evening, 18:00`, `Sat 26 Dec, 09:00`. It stays there after midnight: "tomorrow" would
+/// be another day by then, and an evening that has passed is refused.
 fn label(slot: Slot, ms: u64, now_ms: u64) -> String {
     let hm = local(ms).hm();
     match slot {
-        Slot::ThisEvening | Slot::Tomorrow => format!("{}, {hm}", slot.said()),
-        Slot::Weekend | Slot::NextWeek => at(ms, now_ms),
+        Slot::ThisEvening => format!("{}, {hm}", slot.said()),
+        Slot::Tomorrow | Slot::Weekend | Slot::NextWeek => at(ms, now_ms),
         Slot::HourBefore => format!("{}, {hm}", slot.said()),
         Slot::EveningBefore => format!("{}, {} {hm}", slot.said(), day(ms, now_ms)),
         Slot::Then => format!("At its time, {}", at(ms, now_ms)),
@@ -218,10 +226,7 @@ mod tests {
         );
         let course = judged(&[Look, Remind, Do, Keep], &[Slot::Tomorrow]);
         let c = choices(&course, None, &t, now, "$5.00");
-        assert_eq!(
-            labels(&c),
-            ["Look into it", "Tomorrow morning", "Just keep it"]
-        );
+        assert_eq!(labels(&c), ["Look into it", "Thu 15 Oct", "Just keep it"]);
         let table = judged(&[Do, Look], &[]);
         let c = choices(&table, None, &t, now, "$5.00");
         assert_eq!(c[0].label, "Have Theseus do it, up to $5.00");
@@ -275,6 +280,16 @@ mod tests {
             let at = time_of(one, now, None, &zone).unwrap();
             assert_eq!(all.iter().filter(|(_, ms)| *ms == at).count(), 1);
             assert_eq!(time_of(other, now, None, &zone), Some(at));
+            // A thing that has a date is reminded of then too, where that is in time (review 10).
+            let day = 24 * HOUR;
+            assert_eq!(
+                time_of(other, now, Some((at + day, false)), &zone),
+                Some(at)
+            );
+            assert_eq!(time_of(other, now, Some((at - HOUR, true)), &zone), None);
+            assert!(!times(now, Some((at + day, false)), &zone)
+                .iter()
+                .any(|(s, _)| *s == other));
         }
     }
 }
