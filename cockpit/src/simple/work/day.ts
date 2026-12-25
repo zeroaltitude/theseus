@@ -1,7 +1,7 @@
 // What is on, as the Work page draws it (GitHub issues 157 and 167): `project.today`'s answer, each day as one list by the
 // clock, and what the number beside Today counts. The daemon decides what is on which day and what Theseus does about it;
 // this only puts events and tasks into one list. Pure: test/simple-day.test.ts.
-import type { Day, DayEvent, DayItem, TodayResult } from '../../protocol.gen/index.ts'
+import type { CalendarWindow, Day, DayEvent, DayItem, TodayResult } from '../../protocol.gen/index.ts'
 
 export type Slot = { kind: 'event'; key: string; at: number; event: DayEvent } | { kind: 'item'; key: string; at: number; item: DayItem }
 
@@ -45,10 +45,14 @@ export function aheadOf(t: TodayResult): Ahead[] {
   return out
 }
 
-/** `Nothing on Sun 27 Dec and Mon 28 Dec.` */
-export const freeWords = (free: readonly Pick<Day, 'words'>[]): string => {
+/** The calendars that could not be read: what is on in them is not known, and no day is called free. The daemon's rule
+ *  (`TodayResult::unread`): one that is off is his own choice, and one that tells only when he is busy was read. */
+export const unreadOf = (t: Pick<TodayResult, 'calendars'>): CalendarWindow[] => t.calendars.filter((c) => !['ok', 'busy_only', 'off'].includes(c.status))
+
+/** `Nothing on Sun 27 Dec and Mon 28 Dec.`; `known`: not every calendar could be read. */
+export const freeWords = (free: readonly Pick<Day, 'words'>[], known = false): string => {
   const names = free.map((d) => d.words)
-  return `Nothing on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}.`
+  return `Nothing${known ? ' known' : ''} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}.`
 }
 
 const itemsOn = (days: readonly Day[]) => days.flatMap((d) => slotsOf(d).flatMap((s) => (s.kind === 'item' ? [s.item] : [])))

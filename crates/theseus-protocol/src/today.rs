@@ -77,6 +77,11 @@ pub struct DayItem {
     pub stage: Option<TaskStage>,
     /// What Theseus does about it, in a few words: `Theseus reminds you`.
     pub does: String,
+    /// `10:00`, where he is reminded of it on this day and that is still to come: `does` has it in words. For the morning
+    /// note alone, whose line of what is late says it too; it is not sent.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub reminds: Option<String>,
 }
 
 impl DayItem {
@@ -225,6 +230,14 @@ impl TodayResult {
             })
             .map(|c| format!("The calendar {} could not be read", c.label))
             .collect()
+    }
+
+    /// What stands where a day has nothing: with a calendar that could not be read, only what is known.
+    pub fn nothing(&self) -> &'static str {
+        match self.unread().is_empty() {
+            true => "Nothing is on.",
+            false => "Nothing is known to be on.",
+        }
     }
 
     /// Today, a line for each thing, each thing once: by the clock, then what is late, then what Theseus works on. What asks
@@ -387,5 +400,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(t.unread(), ["The calendar Boat could not be read"]);
+        assert_eq!(t.nothing(), "Nothing is known to be on.");
+        assert_eq!(TodayResult::default().nothing(), "Nothing is on.");
     }
 }

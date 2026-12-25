@@ -11,7 +11,7 @@ import { Said } from '@/plan/Acts'
 import type { Book } from './model'
 import { TaskLine } from './Inbox'
 import { Shell } from './Lists'
-import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, startWords, type Slot } from './day'
+import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, startWords, unreadOf, type Slot } from './day'
 import { Empty } from './parts'
 
 export function Today({ data, error, book, now, sel, onPick, onBack, onWaiting }: { data: TodayResult | undefined; error?: string; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; /** the list of what waits for him */ onWaiting: () => void }) {
@@ -19,13 +19,14 @@ export function Today({ data, error, book, now, sel, onPick, onBack, onWaiting }
   if (!data) return <Shell {...frame}><Empty icon={CalendarDays}>{error ?? 'Reading…'}</Empty></Shell>
   const [today] = data.days
   const line = { book, now, sel, onPick, calendars: data.calendars }
-  const unread = data.calendars.filter((c) => c.status !== 'ok' && c.status !== 'off')
+  const unread = unreadOf(data)
   const slots = today ? slotsOf(today) : []
   const mark = nowAt(slots, now)
   return (
     <Shell {...frame} extra={today && <span className="wk-date-now">{today.words}</span>}>
       <Said except={[sel]} className="wk-said" />
-      {!slots.length && <p className="wk-quiet !px-[18px] !pt-4">Nothing is on today.</p>}
+      <States of={unread} />
+      {!slots.length && <p className="wk-quiet !px-[18px] !pt-4">{unread.length ? 'Nothing is known to be on today.' : 'Nothing is on today.'}</p>}
       <div className="wk-lines wk-day" data-day={today?.day}>
         {slots.map((s, i) => <Fragment key={s.key}>{mark === i && <Now />}<Line s={s} past={isPast(s, now)} {...line} /></Fragment>)}
         {slots.length > 0 && mark === slots.length && <Now />}
@@ -36,23 +37,28 @@ export function Today({ data, error, book, now, sel, onPick, onBack, onWaiting }
       {aheadOf(data).map((a) => (
         <Fragment key={a.day?.day ?? a.free[0].day}>
           {a.day && <><h2 className="wk-when">{a.day.words}</h2><div className="wk-lines wk-day" data-day={a.day.day}>{slotsOf(a.day).map((s) => <Line key={s.key} s={s} {...line} />)}</div></>}
-          {a.free.length > 0 && <p className="wk-quiet !px-[18px]">{freeWords(a.free)}</p>}
+          {a.free.length > 0 && <p className="wk-quiet !px-[18px]">{freeWords(a.free, unread.length > 0)}</p>}
         </Fragment>
       ))}
-      {unread.map((c) => { const s = stateOf(c); return <p key={c.id} className="wk-quiet wk-unread" role="status"><b>{c.label}</b>: {s.words}. {s.fix}</p> })}
+      <States of={data.calendars.filter((c) => c.status === 'busy_only')} />
     </Shell>
   )
 }
 
+/** How a calendar stands that is not read whole, and what mends it. */
+const States = ({ of }: { of: readonly CalendarWindow[] }) => of.map((c) => { const s = stateOf(c); return <p key={c.id} className="wk-quiet wk-unread" role="status"><b>{c.label}</b>: {s.words}. {s.fix}</p> })
+
 /** What is left of today, for the last column of a very wide screen. */
 export function TodayLeft({ data, now, onOpen }: { data: TodayResult; now: number; onOpen: () => void }) {
   const left = data.days[0] ? slotsOf(data.days[0]).filter((s) => !isPast(s, now)) : []
+  const unread = unreadOf(data).length
   return (
     <>
       <h3 className="simple-eyebrow">Today <span className="num">{countOf(data, now)}</span></h3>
       {left.length + data.late.length ? <div className="wk-lines">{left.slice(0, 8).map((s) => (
         <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : `${startWords(s.item)}${s.item.starts ? s.item.does : capital(s.item.does)}`}</span></span></button>
-      ))}{data.late.length > 0 && <button type="button" className="simple-row wk-date" onClick={onOpen}><time data-late="">late</time><span className="simple-row-title block">{data.late.length === 1 ? data.late[0].title : `${data.late.length} tasks`}</span></button>}</div> : <p className="wk-quiet">Nothing is on for the rest of today.</p>}
+      ))}{data.late.length > 0 && <button type="button" className="simple-row wk-date" onClick={onOpen}><time data-late="">late</time><span className="simple-row-title block">{data.late.length === 1 ? data.late[0].title : `${data.late.length} tasks`}</span></button>}</div> : <p className="wk-quiet">{unread ? 'Nothing is known to be on' : 'Nothing is on'} for the rest of today.</p>}
+      {unread > 0 && <button type="button" className="simple-row wk-date wk-part-read" onClick={onOpen}><CircleAlert size={14} aria-hidden /><span className="min-w-0 flex-1">{unread === 1 ? 'A calendar' : `${unread} calendars`} could not be read</span></button>}
     </>
   )
 }

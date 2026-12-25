@@ -232,6 +232,7 @@ impl<'a> Lines<'a> {
                 .unwrap_or_default(),
             stage,
             late_days: None,
+            reminds: also.or(at.filter(|_| on == On::Remind)).map(r.hm),
         }
     }
 }

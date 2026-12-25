@@ -608,9 +608,11 @@ fn days(t: &TodayResult) -> String {
     };
     let mut out = vec![format!("**Today, {}**", first.words)];
     match today.on.is_empty() && today.needs.is_empty() {
-        true => out.push("Nothing is on.".into()),
+        true => out.push(t.nothing().into()),
         false => out.extend(today.on),
     }
+    // Before the days after it: a long week does not cut it away.
+    out.extend(today.unread.iter().map(|l| format!("-# {l}")));
     if !today.needs.is_empty() {
         out.push("**Theseus needs from you**".into());
         out.extend(today.needs);
@@ -622,7 +624,6 @@ fn days(t: &TodayResult) -> String {
             out.extend(on);
         }
     }
-    out.extend(today.unread.iter().map(|l| format!("-# {l}")));
     let mut said = String::new();
     for (n, l) in out.iter().enumerate() {
         let l = clip(l, 200);

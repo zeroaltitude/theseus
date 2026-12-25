@@ -3,8 +3,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import type { CalendarEvent, Day, DayItem, TodayResult } from '../src/protocol.gen/index.ts'
-import { startWords, aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, tasksIn } from '../src/simple/work/day.ts'
+import type { CalendarEvent, CalendarWindow, Day, DayItem, TodayResult } from '../src/protocol.gen/index.ts'
+import { startWords, aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, tasksIn, unreadOf } from '../src/simple/work/day.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made, oneOfEach } from './stand-in/data.ts'
@@ -45,6 +45,12 @@ test('the free days are one line, after the day they follow', () => {
   assert.deepEqual(aheadOf(t).map((a) => [a.day?.words, a.free.map((d) => d.words)]), [[undefined, ['Sat']], ['Sun', ['Mon', 'Tue']]])
   assert.equal(freeWords([day('Mon'), day('Tue'), day('Wed')]), 'Nothing on Mon, Tue and Wed.')
   assert.equal(freeWords([day('Mon')]), 'Nothing on Mon.')
+  assert.equal(freeWords([day('Mon')], true), 'Nothing known on Mon.')
+})
+
+test('a calendar was not read where it did not answer; one that is off, or tells only when he is busy, is none of those', () => {
+  const calendars = (['ok', 'busy_only', 'off', 'unreachable', 'auth_lapsed', 'forbidden', 'not_found'] as const).map((status): CalendarWindow => ({ id: status, label: status, color: '', sensitive: false, status, detail: '', events: [] }))
+  assert.deepEqual(unreadOf({ calendars }).map((c) => c.id), ['unreachable', 'auth_lapsed', 'forbidden', 'not_found'])
 })
 
 test('the keys walk the tasks, each once, and no reminder', () => {
@@ -76,7 +82,7 @@ test('Today: his calendar beside his tasks, with what Theseus does about each; a
   assert.ok(await b.eval(`!!document.querySelector('.wk-day .wk-now')`), 'now is marked')
   assert.match(await text('[data-col="main"]'), /Boat club[^]*not reachable/)
   assert.match(await text('.wk-asks'), /^\d+ other tasks ask you something/)
-  assert.match(await text('[data-col="main"]'), /Nothing on /)
+  assert.match(await text('[data-col="main"]'), /Nothing known on /)
   await b.click('.wk-event > button')
   await b.until('document.querySelector(".wk-event-more")')
   await b.eval(`[...document.querySelectorAll('.wk-event > button')].find((x) => x.innerText.includes('Harbour committee')).click()`)
@@ -88,6 +94,12 @@ test('Today: his calendar beside his tasks, with what Theseus does about each; a
   assert.match(await text('.wk-task:has([data-id="tsk_dentist"])'), /Theseus reminds you/)
   assert.deepEqual(s.asked.filter((a) => a.method === 'project.act'), [], 'looking changes nothing')
 }))
+
+test('beside another list the last column says what is left of today, and that a calendar could not be read', { skip }, () => on('/work', '.wk-part-read', async () => {
+  assert.match(await text('[data-col="feed"]'), /A calendar could not be read/)
+  await b.click('.wk-part-read')
+  await b.until('document.querySelector(".wk-day")')
+}, [2560, 1300, false]))
 
 test('on a phone Today is one column that nothing sticks out of', { skip }, () => on('/work?view=today', '.wk-event', async () => {
   const wide = await b.eval<string[]>(`[...document.querySelectorAll('[data-col="main"] *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 }).map((e) => e.className)`)

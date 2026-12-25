@@ -31,9 +31,15 @@ fn lines(t: &TodayResult) -> Vec<String> {
     let today = t.lines();
     out.push(format!("Today, {}", first.words));
     match today.on.is_empty() && today.needs.is_empty() {
-        true => out.push("  Nothing is on.".into()),
+        true => out.push(format!("  {}", t.nothing())),
         false => out.extend(today.on.iter().map(|l| format!("  {l}"))),
     }
+    let known = if today.unread.is_empty() {
+        ""
+    } else {
+        " known"
+    };
+    out.extend(today.unread.iter().map(|l| format!("  {l}")));
     if !today.needs.is_empty() {
         out.push("Theseus needs from you".into());
         out.extend(today.needs.iter().map(|l| format!("  {l}")));
@@ -49,15 +55,15 @@ fn lines(t: &TodayResult) -> Vec<String> {
         out.extend(on.into_iter().map(|l| format!("  {l}")));
     }
     if !free.is_empty() {
-        out.push(format!("Nothing on {}.", free.join(", ")));
+        out.push(format!("Nothing{known} on {}.", free.join(", ")));
     }
-    out.extend(today.unread);
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use theseus_protocol::calendar::{CalendarStatus, CalendarWindow};
     use theseus_protocol::today::{Day, DayItem};
 
     /// Today first, then only the days with something on them; the free ones are named in one line.
@@ -76,7 +82,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let t = TodayResult {
+        let mut t = TodayResult {
             days: vec![
                 day("Fri 25 Dec", None),
                 day("Sat 26 Dec", Some("Ring the dentist")),
@@ -93,6 +99,23 @@ mod tests {
                 "Sat 26 Dec",
                 "  09:00 Ring the dentist: yours",
                 "Nothing on Sun 27 Dec, Mon 28 Dec.",
+            ]
+        );
+        // With a calendar that could not be read, no day is called free.
+        t.calendars = vec![CalendarWindow {
+            label: "Boat".into(),
+            status: CalendarStatus::Unreachable,
+            ..Default::default()
+        }];
+        assert_eq!(
+            lines(&t),
+            [
+                "Today, Fri 25 Dec",
+                "  Nothing is known to be on.",
+                "  The calendar Boat could not be read",
+                "Sat 26 Dec",
+                "  09:00 Ring the dentist: yours",
+                "Nothing known on Sun 27 Dec, Mon 28 Dec.",
             ]
         );
     }

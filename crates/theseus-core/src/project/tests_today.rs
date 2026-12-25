@@ -470,6 +470,10 @@ fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
         ]
     );
     assert_eq!(on(1), ["09:00 DENTIST: Theseus reminds you Mon, 18:00"]);
+    let reminds: Vec<_> = (t.days[0].items.iter())
+        .map(|i| i.reminds.as_deref())
+        .collect();
+    assert_eq!(reminds, [Some("10:00"), None, Some("15:00"), Some("18:00")]);
     assert!(t.late.is_empty(), "{:?}", ids(&t.late));
     assert_eq!(ids(&t.working), ["rope"]);
     assert_eq!(t.working[0].line(80), "ROPE: Theseus looks into it");

@@ -130,10 +130,19 @@ impl MorningDay {
     }
 }
 
-/// `“Chart the reef” is late: it was due Fri 18 Dec`; of one that is on today too, when.
+/// `“Chart the reef” is late: it was due Fri 18 Dec`; of one that is on today too, when, and when he is reminded: its line of
+/// the day is left out for this one.
 fn owed_line(w: &Word, on: Option<&DayItem>) -> String {
     let title = theseus_protocol::today::one_line(&w.title, TITLE);
-    let what = theseus_protocol::today::one_line(&w.what, 160);
+    let mut what = theseus_protocol::today::one_line(&w.what, 160);
+    if let Some(at) = on.and_then(|i| i.reminds.as_deref()) {
+        let stop = if what.ends_with(['.', '?', '!']) {
+            ""
+        } else {
+            "."
+        };
+        what.push_str(&format!("{stop} Theseus reminds you at {at}"));
+    }
     match w.kind {
         Kind::Late => format!("\u{201c}{title}\u{201d} is late: {what}"),
         Kind::Stuck => {
@@ -448,6 +457,16 @@ mod tests {
             m.owed[0].contains("on today (from t4000, due t8000):"),
             "{:?}",
             m.owed
+        );
+        // One that he is reminded of today, late since yesterday: one line, with its reminder.
+        let mut again = item("new", Some(4_000), Stage::WithYou, false);
+        again.reminds = Some("t4000".into());
+        let t = day(vec![], vec![again]);
+        let m = MorningDay::of(&t, NOW, &|_| false, &owed[..1]);
+        assert!(m.on.is_empty() && m.needs.is_empty());
+        assert_eq!(
+            m.owed,
+            ["“NEW” is late: it was due Fri 18 Dec. Theseus reminds you at t4000"]
         );
         let many: Vec<Word> = (0..9).map(|i| word(Kind::Late, &format!("t{i}"))).collect();
         let m = MorningDay::of(&day(vec![], vec![]), NOW, &|_| false, &many);
