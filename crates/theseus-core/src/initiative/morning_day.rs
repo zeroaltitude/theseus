@@ -137,12 +137,7 @@ fn owed_line(w: &Word, on: Option<&DayItem>) -> String {
     let title = theseus_protocol::today::one_line(&w.title, TITLE);
     let mut what = theseus_protocol::today::one_line(&w.what, 160);
     if let Some(at) = on.and_then(|i| i.reminds.as_deref()) {
-        let stop = if what.ends_with(['.', '?', '!']) {
-            ""
-        } else {
-            "."
-        };
-        what.push_str(&format!("{stop} Theseus reminds you at {at}"));
+        what = crate::project::today::and_reminds(&what, at);
     }
     match w.kind {
         Kind::Late => format!("\u{201c}{title}\u{201d} is late: {what}"),

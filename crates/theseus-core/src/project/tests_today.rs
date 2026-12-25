@@ -355,7 +355,7 @@ fn what_theseus_does_is_said_in_a_few_words() {
         on,
         help: None,
         now: MON - HOUR,
-        also: None,
+        reminds: vec![],
         taken: false,
         silent: false,
         apart: false,
@@ -426,8 +426,19 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
             task("held", Some(MON + 13 * HOUR)),
             Some(stage(Stage::Paused, false, false)),
         ),
+        // Its line says what it waits for, and all the same when he is reminded; so does one whose own reminder is paused.
+        (
+            task("wait", Some(MON + 17 * HOUR)),
+            Some(stage(Stage::Blocked, false, false)),
+        ),
+        (
+            task("mixed", Some(MON + 18 * HOUR)),
+            with("Its reminder on Mon, 11:00 is paused · Theseus reminds you Mon, 18:00"),
+        ),
     ]);
     for (id, own, at) in [
+        ("wait", None, 17),
+        ("mixed", Some(11), 18),
         ("call", None, 15),
         ("rope", Some(11), 14),
         ("old", Some(16), 10),
@@ -452,7 +463,15 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
         };
         w.list.more.insert(id.into(), more);
     }
-    w.wakes[3].paused = true;
+    let at = |w: &World, id: &str| w.wakes.iter().position(|x| x.wake_id == id).unwrap();
+    let (quiet, held) = (at(&w, "wak_quiet"), at(&w, "wak_held"));
+    w.wakes[quiet].paused = true;
+    // Every morning: the next one is said beside the task that he holds, also where no other that repeats is.
+    w.wakes[held].every = Some("1d".into());
+    w.wakes.push(WakeInfo {
+        paused: true,
+        ..reminder(&remind::due_id("mixed"), "\u{2691} mixed", MON + 11 * HOUR)
+    });
     let t = w.days(MON + HOUR, 1);
     assert_eq!(
         t.days[0].lines(),
@@ -463,6 +482,8 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
             "12:00 QUIET: yours",
             "13:00 HELD: paused",
             "15:00 CALL: Theseus reminds you Mon, 15:00",
+            "17:00 WAIT: line of Blocked. Theseus reminds you at 17:00",
+            "18:00 MIXED: yours, its reminder paused. Theseus reminds you at 18:00",
         ]
     );
     let reminds = |id: &str| {

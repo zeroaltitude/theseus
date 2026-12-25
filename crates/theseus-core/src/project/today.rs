@@ -88,8 +88,8 @@ pub struct About<'a> {
     /// What was said that is done about it.
     pub help: Option<&'a Help>,
     pub now: u64,
-    /// He is reminded of it on that day too, at another time, still to come: `15:00`.
-    pub also: Option<String>,
+    /// When he is reminded of it on that day, still to come, in order: each with its words, `15:00`.
+    pub reminds: Vec<(u64, String)>,
     /// Theseus begins it by itself when its time comes: its project lets it, he has said yes to it, and there is money.
     pub taken: bool,
     /// He has paused its reminder by itself (Ops, Wakes): none goes until he lets it go on.
@@ -130,11 +130,29 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
         (Stage::WithYou, _) => return yours(s, keeps),
         _ => s.line.clone(),
     };
-    match &a.also {
-        Some(at) if does == REMINDS => format!("{does}, and at {at}"),
-        Some(at) => format!("{does}. Theseus reminds you at {at}"),
-        None => does,
+    // Each that goes is said: all but the one that these words are of already.
+    let told = match on {
+        _ if does != REMINDS => None,
+        On::Remind => a.reminds.first().map(|r| r.0),
+        _ => then,
+    };
+    let rest = a.reminds.iter().filter(|r| Some(r.0) != told);
+    let rest: Vec<&str> = rest.map(|r| r.1.as_str()).collect();
+    match &rest[..] {
+        [] => does,
+        at if does == REMINDS => format!("{does}, and at {}", at.join(" and ")),
+        at => and_reminds(&does, &at.join(" and ")),
     }
+}
+
+/// `what`, and that he is reminded at `at`.
+pub(crate) fn and_reminds(what: &str, at: &str) -> String {
+    let stop = if what.ends_with(['.', '?', '!']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{what}{stop} {REMINDS} at {at}")
 }
 
 const REMINDS: &str = "Theseus reminds you";
@@ -216,6 +234,24 @@ impl<'a> Lines<'a> {
         all
     }
 
+    /// The reminders that are lines of their own: his that say themselves once, and of those that repeat the next one of a
+    /// reminder that a conversation set for a task of his; `told` names those that stand on their task's line.
+    fn loose(&self, told: &BTreeSet<&str>) -> Vec<&'a WakeInfo> {
+        let list = self.r.list;
+        let open = |t: &&TaskRecord| !t.state.is_closed();
+        let set_for = |t: &TaskRecord| {
+            let help = list.more.get(&t.id)?.help.as_ref()?;
+            Some(help.apart.as_ref()?.wake.as_str())
+        };
+        let set: BTreeSet<&str> = (list.records.iter().filter(open))
+            .filter_map(set_for)
+            .collect();
+        (self.r.wakes.iter())
+            .filter(|w| !told.contains(w.wake_id.as_str()))
+            .filter(|w| his_reminder(w, set.contains(w.wake_id.as_str())))
+            .collect()
+    }
+
     /// Theseus looks into it now: one that he holds waits.
     fn looks(&self, t: &TaskRecord) -> bool {
         (self.r.looks)(&t.id) && t.state != TaskState::Suspended
@@ -231,15 +267,14 @@ impl<'a> Lines<'a> {
         let get = |id: &str| self.by.get(id).copied();
         let mut place = PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied());
         place.words = (r.mask)(&place.words);
-        let times = |all: &mut dyn Iterator<Item = &u64>| {
-            let all: Vec<String> = all.map(|ms| (r.hm)(*ms)).collect();
-            (!all.is_empty()).then(|| all.join(" and "))
-        };
+        let reminds: Vec<(u64, String)> = also.iter().map(|ms| (*ms, (r.hm)(*ms))).collect();
+        let times: Vec<&str> = reminds.iter().map(|r| r.1.as_str()).collect();
+        let times = (!times.is_empty()).then(|| times.join(" and "));
         let about = About {
             on,
             help: self.help(t),
             now: self.now,
-            also: times(&mut also.iter().filter(|ms| Some(**ms) != at)),
+            reminds,
             taken: (r.taken)(&t.id),
             silent: self.silent(t),
             apart: self.apart(t).is_some(),
@@ -263,7 +298,7 @@ impl<'a> Lines<'a> {
                 .unwrap_or_default(),
             stage,
             late_days: None,
-            reminds: times(&mut also.iter()),
+            reminds: times,
         }
     }
 }
@@ -348,8 +383,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
             }
         }
     }
-    let own = |w: &&WakeInfo| his_reminder(w) && !told.contains(w.wake_id.as_str());
-    for w in r.wakes.iter().filter(own) {
+    for w in lines.loose(&told) {
         if let Some(d) = day(Some(w.due_at_ms)) {
             on[d].push(DayItem {
                 id: w.wake_id.clone(),
@@ -357,7 +391,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
                 kind: DayKind::Reminder,
                 at_ms: Some(w.due_at_ms),
                 at: Some((r.hm)(w.due_at_ms)),
-                does: "Theseus reminds you".into(),
+                does: REMINDS.into(),
                 ..DayItem::default()
             });
         }
@@ -404,11 +438,11 @@ fn events_of(
 }
 
 /// A reminder of his that is no task's, and says itself once: one that repeats is said when it comes, and is no news of a
-/// day.
-fn his_reminder(w: &WakeInfo) -> bool {
+/// day, unless it was set for a task of his (`set`).
+fn his_reminder(w: &WakeInfo, set: bool) -> bool {
     use theseus_protocol::notices::{MILESTONE_MARK, OVERDUE_MARK};
     let of_a_task = w.note.starts_with(MILESTONE_MARK) || w.note.starts_with(OVERDUE_MARK);
-    let once = w.every.is_none() && w.next.is_none();
+    let once = set || (w.every.is_none() && w.next.is_none());
     w.purpose.as_deref() == Some("remind") && !of_a_task && once && !w.paused
 }
 
