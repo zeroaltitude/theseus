@@ -835,50 +835,67 @@ async fn to_be_reminded_of_a_task_on_his_list_needs_no_time() {
     }
 }
 
-/// KEY (review 8): “at its time”, out of what he always answers, goes with the date where he moves it.
+/// KEY (review 8): “at its time”, out of what he always answers, goes with the date where he moves it; so do
+/// an hour and the evening before it (review 19). A time that he names stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminder_at_its_time_goes_with_the_date() {
     let day = |n: u64| {
         let l = crate::wake::local(theseus_protocol::now_unix_ms() + n * 86_400_000);
         format!("{}-{:02}-{:02} 15:00", l.year, l.month, l.day)
     };
-    let j = jev();
-    let k0 = Jev::Choice {
-        option: "k0".into(),
-        confidence: 0.95,
-    };
-    j.script("kind", k0);
-    let mut one = thing("the dentist", "the dentist", "appointments");
-    one["when"] = json!(day(4));
-    let r = mentions(&j, form(&[one]), false);
-    let mut all = vec![];
-    let then = theseus_protocol::help::HabitAnswer {
-        how: HelpHow::Remind,
-        slot: Some(theseus_protocol::help::Slot::Then),
-    };
-    for t in ["a", "b", "c"] {
-        habits::answered(&mut all, "appointments", t, then, 1);
+    use theseus_protocol::help::Slot;
+    for slot in [Slot::Then, Slot::HourBefore, Slot::EveningBefore] {
+        let j = jev();
+        let k0 = Jev::Choice {
+            option: "k0".into(),
+            confidence: 0.95,
+        };
+        j.script("kind", k0);
+        let mut one = thing("the dentist", "the dentist", "appointments");
+        one["when"] = json!(day(4));
+        let r = mentions(&j, form(&[one]), false);
+        let mut all = vec![];
+        let always = theseus_protocol::help::HabitAnswer {
+            how: HelpHow::Remind,
+            slot: Some(slot),
+        };
+        for t in ["a", "b", "c"] {
+            habits::answered(&mut all, "appointments", t, always, 1);
+        }
+        let all = habits::record(&all).unwrap();
+        r.core.store.append(&[all]).unwrap();
+        let s = parent_session(&r.core);
+        he_says(&r, &s, "I have the dentist on that day at three").await;
+        until(&r, "it is written down", || planned(&r).len() == 1).await;
+        let t = planned(&r).remove(0);
+        his(
+            &r,
+            json!({"do": "edit", "id": t.id, "patch": {"due": day(5)}}),
+        )
+        .await;
+        let due = planned(&r).remove(0).due_at_ms;
+        assert!(due > t.due_at_ms);
+        let (l, due) = (crate::wake::local, due.unwrap());
+        let set = || {
+            let all = r.core.kernel.pending_wakes().unwrap();
+            assert_eq!(all.len(), 1, "{slot:?}");
+            all[0].1.due_at_ms
+        };
+        match slot {
+            Slot::Then => assert_eq!(set(), due),
+            Slot::HourBefore => assert_eq!(set(), due - 3_600_000),
+            _ => {
+                assert_eq!(l(set()).hm(), "18:00");
+                assert_eq!(l(set()).day, l(due - 86_400_000).day);
+            }
+        }
+        let named = json!({"help": "remind", "remind": day(2)});
+        his(&r, json!({"do": "edit", "id": t.id, "patch": named})).await;
+        let at = set();
+        let later = json!({"due": day(6)});
+        his(&r, json!({"do": "edit", "id": t.id, "patch": later})).await;
+        assert_eq!(set(), at);
     }
-    let all = habits::record(&all).unwrap();
-    r.core.store.append(&[all]).unwrap();
-    let s = parent_session(&r.core);
-    he_says(&r, &s, "I have the dentist on that day at three").await;
-    until(&r, "it is written down", || planned(&r).len() == 1).await;
-    let t = planned(&r).remove(0);
-    let h = crate::project::more::get(&r.core.store, &t.id)
-        .unwrap()
-        .help
-        .unwrap();
-    assert_eq!(h.remind, Some(theseus_protocol::help::RemindAt::Due));
-    his(
-        &r,
-        json!({"do": "edit", "id": t.id, "patch": {"due": day(5)}}),
-    )
-    .await;
-    let due = planned(&r).remove(0).due_at_ms;
-    assert!(due > t.due_at_ms);
-    let set = r.core.kernel.pending_wakes().unwrap();
-    assert_eq!((set.len(), Some(set[0].1.due_at_ms)), (1, due));
 }
 
 /// KEY (review 4): what the answer gave him already is not looked into again, though he always had such things looked into.

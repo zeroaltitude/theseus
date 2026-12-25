@@ -82,11 +82,29 @@ pub fn remind_at(
     due: Option<(u64, bool)>,
     zone: &TimeZone,
 ) -> Option<RemindAt> {
-    let ms = time_of(slot, now_ms, due, zone)?;
-    Some(match slot {
+    Some(kept_as(slot, time_of(slot, now_ms, due, zone)?))
+}
+
+/// The reminder that `slot` stands for, which comes at `at_ms` as the date is now.
+pub fn kept_as(slot: Slot, at_ms: u64) -> RemindAt {
+    match slot {
         Slot::Then => RemindAt::Due,
-        _ => RemindAt::At(ms),
-    })
+        Slot::HourBefore | Slot::EveningBefore => RemindAt::Before { slot, at_ms },
+        _ => RemindAt::At(at_ms),
+    }
+}
+
+/// When a reminder `slot` before a date comes, for the date `due`; `when`: a date's words to its time.
+pub fn before(slot: Slot, due: u64, when: &dyn Fn(&str) -> Result<u64, String>) -> Option<u64> {
+    match slot {
+        Slot::HourBefore => Some(due.saturating_sub(HOUR)),
+        Slot::EveningBefore => {
+            let l = local(due.saturating_sub(24 * HOUR));
+            let on = format!("{}-{:02}-{:02} {EVENING}", l.year, l.month, l.day);
+            when(&on).ok()
+        }
+        _ => None,
+    }
 }
 
 /// As the judge reads them.
@@ -175,8 +193,8 @@ pub fn choices(
 pub fn beside_reminder(choices: Vec<HelpChoice>, at: RemindAt) -> Vec<HelpChoice> {
     let first = choices.into_iter().next();
     let (at_ms, slot) = match at {
-        RemindAt::At(ms) => (Some(ms), None),
         RemindAt::Due => (None, Some(Slot::Then)),
+        r => (r.at_ms(), None),
     };
     let only = HelpChoice {
         label: "Only remind me".into(),

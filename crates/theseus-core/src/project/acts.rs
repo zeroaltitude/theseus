@@ -1309,6 +1309,7 @@ impl Desk<'_> {
             },
             ..p.clone()
         };
+        self.goes_with_date(id, p)?;
         self.patch_help(id, &p.more, rest.is_empty())?;
         self.dated(id, p)?;
         match self.hand.is_his_word() || of_words.is_empty() {
