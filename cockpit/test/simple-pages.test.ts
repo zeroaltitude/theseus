@@ -303,6 +303,8 @@ test('a number opens all it counts, however many, whatever was hidden or filled 
       await b.click(`.sf-stats > :nth-child(${i + 1})`)
       await b.settle(120)
       const n = await top(i)
+      // A busy machine draws a long list a moment later.
+      for (let k = 0; i < 2 && k < 60 && (await seen(q)) !== n; k++) await b.settle(50)
       if (i === 2) assert.equal(await b.eval<number>('Number(document.querySelector(".wk-when").dataset.count)'), n)
       else assert.equal(await seen(q), n)
       assert.ok(i === 1 || n > (i ? 200 : 60), 'more than a page of them')
