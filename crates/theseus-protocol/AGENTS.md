@@ -77,6 +77,9 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   ids), `interactive`; `WorkWatchResult`), `work.unwatch`'s answer, and `work.changed` (`WorkChanged`: one per committed
   frame, every view it changed with its ancestors' rollups, `gone` for ids that left). `work.notice` carries
   `notices::Notice` as it is. Fixtures in `tests/wire/work/`.
+- `plan_more.rs` (issue 157): what a task has beside its record (`PlanMore`: priority, start, notes, links, and a project's
+  `Takes`), and the patch an act changes it by, flat on the wire. `next.rs`: `order`, the one function that puts open tasks in
+  an order, and the reads that go by it (`project.next`, `project.week`).
 - `retry.rs` (theseus-7zgsm): a failed task stays flagged until the owner dismisses it, and a retry opens a linked new
   task. `execution.dismiss { execution_id }` and `task.retry { execution_id, note? }` (params and results), `is_failure`
   and `needs_dismissal` (a work view's and an execution view's reading of "a failure that still asks"), and

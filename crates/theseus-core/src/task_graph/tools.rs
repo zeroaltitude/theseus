@@ -88,6 +88,21 @@ pub(crate) struct Patch {
     /// A task that ended is open again (issue 157).
     #[serde(default)]
     pub(crate) reopen: Option<bool>,
+    /// What it has beside its record (`project/more.rs`): `first`, `normal`, `later` or `none`; when it may begin; notes;
+    /// links.
+    #[serde(default)]
+    pub(crate) priority: Option<String>,
+    #[serde(default)]
+    pub(crate) start: Option<String>,
+    #[serde(default)]
+    pub(crate) notes: Option<String>,
+    #[serde(default)]
+    pub(crate) links: Option<Vec<theseus_protocol::plan::PlanLink>>,
+    /// Where it stands in the owner's order: right before or after another task.
+    #[serde(default)]
+    pub(crate) before: Option<String>,
+    #[serde(default)]
+    pub(crate) after: Option<String>,
 }
 
 impl Patch {
@@ -101,6 +116,16 @@ impl Patch {
         }
     }
 
+    /// Whether it says anything that is kept beside a planned task's record.
+    pub(crate) fn beside(&self) -> bool {
+        self.priority.is_some()
+            || self.start.is_some()
+            || self.notes.is_some()
+            || self.links.is_some()
+            || self.before.is_some()
+            || self.after.is_some()
+    }
+
     fn is_empty(&self) -> bool {
         self.title.is_none()
             && self.deps.is_none()
@@ -110,6 +135,7 @@ impl Patch {
             && self.parent.is_none()
             && self.reopen.is_none()
             && self.needs.is_none()
+            && !self.beside()
             && self.layer1().is_none()
     }
 }
@@ -500,6 +526,12 @@ impl Tool for TaskUpdate {
                         "due": {"type": "string", "description": "A date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`."},
                         "parent": {"type": "string", "description": "Move it under this id, or to `inbox`."},
                         "reopen": {"type": "boolean"},
+                        "priority": {"enum": ["first", "normal", "later", "none"]},
+                        "start": {"type": "string", "description": "Not before; as `due`."},
+                        "notes": {"type": "string"},
+                        "links": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}}, "required": ["url"]}},
+                        "before": {"type": "string", "description": "In their order, right before this task; or `after` it."},
+                        "after": {"type": "string"},
                         "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: it asks him at a card."},
                         "objective": {"type": "string", "description": "What it is for."},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
@@ -537,6 +569,11 @@ impl Tool for TaskUpdate {
             ("due", i.patch.due.is_some()),
             ("parent", i.patch.parent.is_some()),
             ("reopen", i.patch.reopen.is_some()),
+            ("priority", i.patch.priority.is_some()),
+            ("start", i.patch.start.is_some()),
+            ("notes", i.patch.notes.is_some()),
+            ("links", i.patch.links.is_some()),
+            ("order", i.patch.before.is_some() || i.patch.after.is_some()),
             ("budget_usd", i.patch.budget_usd.is_some()),
             ("objective", i.patch.objective.is_some()),
             ("acceptance", i.patch.acceptance.is_some()),
@@ -1248,6 +1285,8 @@ pub struct Item<'i> {
     pub acceptance: &'i [String],
     pub parent: Option<&'i str>,
     pub deps: &'i [String],
+    /// Its priority and when it may begin (`project/more.rs`).
+    pub more: theseus_protocol::plan::MorePatch,
     pub arrangement: Option<&'i crate::arrangement::Input>,
     /// Who started it (theseus-o1h3f.1); none is the owner's.
     pub own: Option<&'i crate::task_self::Own>,

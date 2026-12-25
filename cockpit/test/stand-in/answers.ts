@@ -4,13 +4,17 @@
 import { refuse, type Answers } from './server.ts'
 import { placeOf } from '../../src/lib/plans.ts'
 import { planned } from './plans.ts'
+import { todayOf } from './today.ts'
 import type { Made } from './data.ts'
+import type { Shelf } from '../../src/protocol.gen/index.ts'
+import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
 
 export function answersOf(w: Made, now = Date.now()): Answers {
   const rows = ledgerOf(w.sessions, now)
   const executions = w.sessions.map((s) => ({ execution_id: s.execution_id, session_id: s.session_id, kind: s.kind, state: s.execution_state, turns: s.turns, interrupted: 0, outstanding: 0, queued_results: 0, budget: { limit_usd: 25, spent_usd: s.cost_usd, reserved_usd: 0, held_unknown_usd: 0, available_usd: 25 - s.cost_usd, resets: 0 }, created_at_ms: s.created_at_unix_ms, updated_at_ms: s.last_active_ms }))
   const act = planned(w, now)
+  let kept: readonly Shelf[] = []
   const zero = { position: 1, seq: 1 }
   const under = new Map<string, string>([['ses_talk1', 'tsk_tide']])
   const attached = (id: string | undefined) => { const p = w.projects.find((x) => x.id === id); return id ? { id, title: p?.title ?? '', closed: !p || ['done', 'abandoned', 'failed'].includes(p.state) } : undefined }
@@ -34,13 +38,28 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         return { session: s.session_id, project: to, said: `“${now.title}” ${now.project ? `now files its work under “${now.project.title}”.` : 'is in no project now.'}${was ? ` It was under “${attached(was)!.title}”.` : ''} Future work only. Tasks already started and weekly reviews stay as they are.` }
       }
       case 'project.act': return act(p)
+      case 'project.next': {
+        const rows = w.next.map((id) => w.records.find((r) => r.id === id)!).filter((r) => { const by = new Map(w.records.map((x) => [x.id, x])); let at: string | undefined = r.parent; for (let i = 0; at && i < 64; i++) { if (at === p.project) return true; at = by.get(at)?.parent } return !p.project })
+        return { ask: p.ask ?? 'next', more: 0, rows: rows.map((r) => ({ id: r.id, title: r.title, place: placeOf(r.parent, new Map(w.records.map((x) => [x.id, x]))), stage: w.stages[r.id], priority: w.more[r.id]?.priority, due_at_ms: r.due_at_ms, late: w.late.includes(r.id), nobodys: r.owner === 'agent' })) }
+      }
+      case 'project.links': return { links: (w.more[String(p.id)]?.links ?? []).map((l) => (/github\.com/.test(l.url) ? { ...l, title: l.title ?? 'The survey’s tide table is a day off', state: 'open' } : l)) }
+      case 'project.week': {
+        const by = new Map(w.records.map((r) => [r.id, r]))
+        const under = w.records.filter((r) => { for (let at = r.parent, i = 0; at && i < 64; at = by.get(at)?.parent, i++) if (at === p.id) return !r.session && !r.kind; return false })
+        const row = (r: (typeof under)[number], what: string) => ({ id: r.id, title: r.title, what })
+        const next = under.filter((r) => w.next.includes(r.id)).slice(0, 2).map((r) => row(r, w.stages[r.id]?.line ?? ''))
+        return { title: w.records.find((r) => r.id === p.id)?.title, since_ms: now - 7 * 86_400_000, moved: under.filter((r) => r.state === 'done').slice(0, 3).map((r) => row(r, 'done')), still: under.filter((r) => w.next.includes(r.id)).slice(0, 3).map((r) => row(r, w.stages[r.id]?.line ?? '')), next, cost_micros: 3_200_000, runs: 2, text: '' }
+      }
+      case 'project.today': return todayOf(w, now, Number(p.days ?? 1))
+      case 'list.kept': return { kept }
+      case 'list.keep': { const d = p.drawer as Shelf; kept = DRAWERS.filter((x) => (x === d ? p.keep : kept.includes(x))); return { kept } }
       case 'project.changes': {
         const q = p as { all?: boolean; session?: string }
         const by = new Map(w.records.map((r) => [r.id, r]))
         const at = (ids: string[]) => [...new Map(ids.flatMap((id) => { const r = by.get(id); return r && r.kind !== 'project' ? [placeOf(r.parent, by, r, w.shelves?.[id])] : [] }).map((x) => [`${x.words} ${x.drawer ?? ''}`, x])).values()]
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
-      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, start_usd: 5 }
+      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, start_usd: 5 }
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }

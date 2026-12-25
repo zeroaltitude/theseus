@@ -306,14 +306,22 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   first what the run is told), `project task mine ID` keeps it for you, and `pause` and `resume` hold it and let it go.
   `project task add` takes `--mine` or `--theseus`; with neither you are asked whose it is. A date starts Theseus's and
   reminds you of yours. `theseus tasks` says of each how it stands.
-  `project new --review "mon 08:00"` adds a weekly review, which costs, so its price is asked first; without it there is
-  none.
+  `project task edit ID` also takes `--priority first|normal|later|none`, `--start` (not before), `--after-task ID` (what it
+  waits for), `--notes` and `--link "NAME=ADDRESS"`; `project task order ID --before|--after ID` puts it in your own order,
+  and `project task links ID` says how its links stand where they live (a GitHub issue or pull request is asked then).
+  What comes next: `project next`, `project open` and `project late` (`--in PROJECT|inbox`, `--all`), in one order: yours,
+  then priority, then dates. `project week PROJECT [--days N]` says what the last days of a project came to: what moved, what
+  did not, what it cost, what comes next.
+  `project take PROJECT --budget 20 [--at-once 2]` has Theseus take a project's next task by itself, one after another, for
+  so much in all; it shows the tasks first and asks. `project take PROJECT --off` ends it.
+  `project new --review "mon 08:00"` posts the project's week to you by itself, every week. It is written from the records
+  and costs nothing.
   `project item add PROJECT TITLE`, `project item close ITEM` and `project item list PROJECT [--all]` keep a project's
   own list of items (yours, not from a job; `/project item` in Discord).
   `project close PROJECT [--wont-do] [--open inbox|wont-do] [--reason TEXT] [--yes]` ends a project as done (or given up):
   it shows what ends, asks where the open tasks go (the Inbox, or they won't be done; the project's end is not theirs) and
   then once, and stops its weekly review and its reminders. It is yours (not from a job), and never while a task carries
-  part of the project; an undo opens it again without its review. `project show` lists the tasks involved in a
+  part of the project; a conversation that filed its work there files it nowhere from then on; an undo opens it again without its review. `project show` lists the tasks involved in a
   project (started from a conversation attached to it, under it, holding a step of it, or a run of its review), those
   still going first, then the newest, the newest 50 with a count of the rest.
 - **`herdr`**: the herdr terminal workspace manager: `herdr sync` gives each session that needs you or is working a

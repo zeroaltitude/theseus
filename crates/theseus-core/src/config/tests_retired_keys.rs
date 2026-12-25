@@ -93,6 +93,9 @@ const EVERY: &str = "[model]\n\
                      drift_every_days = 3\n\
                      [judge]\n\
                      backfill_consent = true\n\
+                     [projects]\n\
+                     review_run_usd = 0.5\n\
+                     review_month_usd = 4\n\
                      [import.notes]\n\
                      enabled = true\n\
                      keep_run_state = true\n\

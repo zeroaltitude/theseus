@@ -94,6 +94,29 @@ export function actCall(act: PlanAct, seen: readonly TaskRecord[], key?: string)
   return { act, ...(seen.length ? { versions } : {}), ...(key ? { key } : {}) } as PlanActParams
 }
 
+/** The daemon's one order of what is open (`TaskListResult.next`), as a place in it: what it does not name goes last. No page
+ *  sorts tasks by a rule of its own. */
+export type Rank = (id: string) => number
+export function rankOf(next: readonly string[] | undefined): Rank {
+  const at = new Map((next ?? []).map((id, i) => [id, i]))
+  return (id) => at.get(id) ?? Number.MAX_SAFE_INTEGER
+}
+
+/** `next` with what stood in `was` and is in it no more, each where it stood: right after what stood before it. A line that he
+ *  has just ended stays where he sees it. */
+export function keepPlaces(was: readonly string[], next: readonly string[]): string[] {
+  const out = [...next]
+  const has = new Set(next)
+  was.forEach((id, i) => {
+    if (has.has(id)) return
+    let j = i - 1
+    while (j >= 0 && !has.has(was[j])) j--
+    out.splice(j < 0 ? 0 : out.indexOf(was[j]) + 1, 0, id)
+    has.add(id)
+  })
+  return out
+}
+
 /** What hangs under `id` and is open, and is no run: what a drop takes with it, shown before it is asked. */
 export function openParts(id: string, records: readonly TaskRecord[]): TaskRecord[] {
   const out: TaskRecord[] = []

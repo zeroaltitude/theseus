@@ -204,6 +204,10 @@ pub enum PlanAct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         at_once: Option<u32>,
+        /// The tasks a new budget is a yes to: those he was shown. Left out, all that are open there and nobody's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        tasks: Option<Vec<String>>,
     },
     Close {
         id: String,
@@ -581,6 +585,15 @@ impl Plans {
     pub fn place(&self, t: &TaskRecord) -> String {
         let get = |id: &str| self.records.iter().find(|r| r.id == id);
         place(&get, t.parent.as_deref())
+    }
+
+    /// The Inbox and the open projects, each with what a call names it by.
+    pub fn projects(&self) -> Vec<(String, String)> {
+        let open = (self.records.iter())
+            .filter(|t| t.kind == crate::tasks::TaskKind::Project && !t.state.is_closed());
+        std::iter::once(("Inbox".to_string(), INBOX_NAME.to_string()))
+            .chain(open.map(|p| (p.title.clone(), p.id.clone())))
+            .collect()
     }
 
     /// Where a task can go, each with what a call names it by: the Inbox, the open projects and their open milestones,

@@ -46,6 +46,9 @@ fn three() -> TaskListResult {
     TaskListResult {
         stages: Default::default(),
         start_usd: None,
+        more: Default::default(),
+        next: Default::default(),
+        late: Default::default(),
         tasks: vec![a, b, c],
         records: vec![],
         details,
@@ -96,6 +99,9 @@ fn an_empty_answer_says_so_in_words() {
     let none = TaskListResult {
         stages: Default::default(),
         start_usd: None,
+        more: Default::default(),
+        next: Default::default(),
+        late: Default::default(),
         tasks: vec![],
         records: vec![],
         details: vec![],
@@ -164,6 +170,9 @@ fn one(state: &str, pending: u32, paused: bool, report: Option<&str>) -> TaskLis
     TaskListResult {
         stages: Default::default(),
         start_usd: None,
+        more: Default::default(),
+        next: Default::default(),
+        late: Default::default(),
         tasks: vec![t],
         records: vec![
             rec,
@@ -248,6 +257,9 @@ fn show_of_a_step_with_no_task_is_refused_in_words() {
     let r = TaskListResult {
         stages: Default::default(),
         start_usd: None,
+        more: Default::default(),
+        next: Default::default(),
+        late: Default::default(),
         tasks: vec![],
         records: vec![record("tsk_step001", "Scrape", TaskState::Done, None)],
         details: vec![],
@@ -312,6 +324,9 @@ fn a_tasks_model_lines_are_its_brief_and_each_move() {
         &TaskListResult {
             stages: Default::default(),
             start_usd: None,
+            more: Default::default(),
+            next: Default::default(),
+            late: Default::default(),
             tasks: one("running", 0, false, None).tasks,
             records: one("running", 0, false, None).records,
             details: one("running", 0, false, None).details,

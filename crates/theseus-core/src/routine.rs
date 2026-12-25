@@ -997,6 +997,42 @@ fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> 
     }
 }
 
+/// A project's weekly review: `text`, its week as the records say it, posted where the routine speaks. It opens no run and
+/// spends nothing, so no month and no run before it holds it back.
+pub fn plan_written(
+    env: &Env<'_>,
+    spec: &RoutineSpec,
+    due: &RoutineDue,
+    text: &str,
+) -> Result<Planned> {
+    let stop = spec.stop.as_ref().filter(|_| !due.manual);
+    let spent = stop.is_some_and(|s| stop_spent(s, spec.runs, due.now_ms));
+    if spent || crate::project::review::over(env.store, &spec.session_id)? {
+        let mut next = spec.clone();
+        next.stopped_ms = spent.then_some(next.stopped_ms.unwrap_or(due.now_ms));
+        return skipped("stopped", None, next);
+    }
+    let f = &due.fired;
+    if !due.manual && (f.while_down || f.missed > 0) && !catches_up(spec) {
+        return skipped("catch_up", None, spec.clone());
+    }
+    let mut next = spec.clone();
+    next.runs += 1;
+    let post = env.target.clone().map(|target| Post {
+        session_id: spec.session_id.clone(),
+        execution_id: spec.execution_id.clone(),
+        target,
+        body: json!({"kind": "notice", "text": text}),
+        retry_class: RetryClass::IdempotentWithKey {
+            key: NONCE_KEY.into(),
+        },
+    });
+    skipped(WRITTEN, post, next)
+}
+
+/// Why a review opens no run: it is written.
+pub const WRITTEN: &str = "written";
+
 /// The reasons not to run: after downtime with no catch-up, a run still going,
 /// and a spent month. `None`: run it. A run by hand is refused in words instead.
 fn held_back(
@@ -1047,8 +1083,7 @@ fn held_back(
     let mut next = spec.clone();
     let tell = !std::mem::replace(&mut next.month_told, true);
     // The owner hears of a skipped run with the rule and the figure
-    // (theseus-3i6d1): D15 for a project's review, D14 for any other routine;
-    // the figure is what the month holds spent plus this run's carve.
+    // (theseus-3i6d1), D14; the figure is what the month holds spent plus this run's carve.
     let month_usd = micros_to_usd(spec.month_micros);
     // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
     let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
@@ -1058,10 +1093,7 @@ fn held_back(
         }
     };
     rule_tells(crate::rule_notice::Notice {
-        rule: match spec.title.starts_with("Review: ") {
-            true => crate::rule_notice::Rule::D15,
-            false => crate::rule_notice::Rule::D14,
-        },
+        rule: crate::rule_notice::Rule::D14,
         limit_usd: month_usd,
         spent_usd: month_usd - micros_to_usd(avail),
         next_usd: micros_to_usd(want),
@@ -1129,7 +1161,7 @@ fn run_plan(
     }
     next.last_task = Some(due.task_id.clone());
     let run_no = if trial { 0 } else { next.runs };
-    let mut brief = crate::project::review::as_it_is(&spec.brief);
+    let mut brief = spec.brief.clone();
     if spec.speak == Speak::WhenNotable {
         brief.push_str(&format!(
             "\n\nIf there is nothing new to report, end your report with exactly {NOTHING_NEW} on \

@@ -1,6 +1,7 @@
 //! Which project a conversation files its work under (issue 157): seen with `project.attachments`, changed with
 //! `project.attach`. The model and the matcher change nothing here; the owner does, and it stays where he put it.
 //!
+//! - **A project that ends** lets go of the conversations under it (`conversations_let_go`): it collects nothing more.
 //! - **Who.** The owner in person (`places::owner_in_person_of`): his DM, his own terminal, the web UI. No agent's
 //!   process counts, on any surface, and neither does a channel. His 📌 on a task's own thread is not this call: the
 //!   binding has seen whose press it is and on which task, and `project_pin`, which is on no wire, files that task,
@@ -290,6 +291,41 @@ impl Core {
             ..Default::default()
         };
         self.attach_judged(&rec, &p, who)
+    }
+
+    /// The conversations that file their work under `project`, which has ended, file it under none from now on: how many. Each
+    /// is looked at again under its own lock, so one that went to another project meanwhile stays there. The caller holds no
+    /// lock.
+    pub(crate) fn conversations_let_go(&self, project: &str, by: &str) -> usize {
+        let who = Answerer {
+            label: by.to_string(),
+            surface: Surface::Unnamed,
+            discord: None,
+            agent: None,
+        };
+        let list = (self.store.live_sessions::<SessionRecord>()).unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "the conversations of a closed project were not read");
+            vec![]
+        });
+        let its = list
+            .iter()
+            .filter(|r| r.task.is_none() && r.project.as_deref() == Some(project));
+        let mut gone = 0;
+        for r in its {
+            let was = Some(project.to_string());
+            let done = self.store.with_session(&r.session_id, |mut r| {
+                self.attach_held(&mut r, (was, None), &who)
+            });
+            match done {
+                Ok(Some(Ok(_))) => gone += 1,
+                // It is somewhere else by now, or nowhere.
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), session = %r.session_id, "a conversation of a closed project was not let go");
+                }
+            }
+        }
+        gone
     }
 
     fn attach_judged(

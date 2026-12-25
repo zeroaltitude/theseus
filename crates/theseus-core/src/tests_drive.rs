@@ -16,7 +16,7 @@ use crate::task_graph as graph;
 use crate::tests_tasks::{answers_a_call, first_user, parent_session, rig, Rig};
 
 /// What the runs do: each closes its task so, or says nothing of it.
-type Says = Arc<Mutex<&'static str>>;
+pub(crate) type Says = Arc<Mutex<&'static str>>;
 
 /// The id in a run's brief.
 fn told_id(brief: &str) -> String {
@@ -29,7 +29,7 @@ fn told_id(brief: &str) -> String {
 }
 
 /// A daemon whose conversation makes the call in `asks` once, and whose runs say of their task what `says` holds.
-fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
+pub(crate) fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
     rig(
         move |req| {
             let first = first_user(req);
@@ -69,7 +69,7 @@ fn carrying(auto: bool, asks: Value, says: Says) -> Rig {
 }
 
 /// Waits for `is`; else says what the runs were told and what stands.
-async fn until(r: &Rig, what: &str, is: impl Fn() -> bool) {
+pub(crate) async fn until(r: &Rig, what: &str, is: impl Fn() -> bool) {
     for _ in 0..1000 {
         if is() {
             return;
@@ -89,7 +89,7 @@ async fn until(r: &Rig, what: &str, is: impl Fn() -> bool) {
     panic!("not so in 10 s: {what}\n{:#?}\n{kept:#?}\n{said}", l.stages);
 }
 
-fn says(what: &'static str) -> Says {
+pub(crate) fn says(what: &'static str) -> Says {
     Arc::new(Mutex::new(what))
 }
 
@@ -102,36 +102,36 @@ fn cli() -> Answerer {
     }
 }
 
-async fn act(r: &Rig, act: Value) -> Result<PlanActResult, String> {
+pub(crate) async fn act(r: &Rig, act: Value) -> Result<PlanActResult, String> {
     let act: PlanAct = serde_json::from_value(act).unwrap();
     let done = r.core.project_act(&PlanActParams::of(act), cli()).await;
     done.map_err(|e| e.message)
 }
 
 /// The owner's own hand.
-async fn his(r: &Rig, a: Value) -> PlanActResult {
+pub(crate) async fn his(r: &Rig, a: Value) -> PlanActResult {
     act(r, a.clone())
         .await
         .unwrap_or_else(|e| panic!("{a}: {e}"))
 }
 
 /// A task he wrote down himself, whose it is left open.
-async fn written(r: &Rig, title: &str) -> TaskRecord {
+pub(crate) async fn written(r: &Rig, title: &str) -> TaskRecord {
     let add = json!({"do": "add", "to": "inbox", "title": title, "acceptance": ["it is lit"]});
     his(r, add).await.changed.remove(0)
 }
 
-fn task(r: &Rig, id: &str) -> TaskRecord {
+pub(crate) fn task(r: &Rig, id: &str) -> TaskRecord {
     graph::get(&r.core.store, id).unwrap().unwrap()
 }
 
-fn runs(r: &Rig, id: &str) -> usize {
+pub(crate) fn runs(r: &Rig, id: &str) -> usize {
     let all = graph::all(&r.core.store).unwrap();
     let under = |t: &&TaskRecord| t.session.is_some() && t.parent.as_deref() == Some(id);
     all.iter().filter(under).count()
 }
 
-fn stands(r: &Rig, id: &str) -> TaskStage {
+pub(crate) fn stands(r: &Rig, id: &str) -> TaskStage {
     let l = r.core.task_list(Default::default()).unwrap();
     l.stages
         .get(id)
@@ -139,28 +139,28 @@ fn stands(r: &Rig, id: &str) -> TaskStage {
         .unwrap_or_else(|| panic!("{id} has no stage"))
 }
 
-fn news(r: &Rig) -> Vec<String> {
+pub(crate) fn news(r: &Rig) -> Vec<String> {
     let c = r.core.project_changes(&Default::default()).unwrap().changes;
     c.iter()
         .map(theseus_protocol::plan::PlanChange::said)
         .collect()
 }
 
-fn keep(r: &Rig, id: &str, how: impl FnOnce(&mut Doing)) {
+pub(crate) fn keep(r: &Rig, id: &str, how: impl FnOnce(&mut Doing)) {
     let mut d = doing::get(&r.core.store, id).unwrap().unwrap_or_default();
     how(&mut d);
     let rec = doing::record(id, &d).unwrap();
     r.core.store.append(&[rec]).unwrap();
 }
 
-fn put(r: &Rig, id: &str, how: impl FnOnce(&mut TaskRecord)) {
+pub(crate) fn put(r: &Rig, id: &str, how: impl FnOnce(&mut TaskRecord)) {
     let mut t = task(r, id);
     how(&mut t);
     r.core.store.append(&[graph::record(&t).unwrap()]).unwrap();
 }
 
 /// He says it at his own desk, in a private conversation.
-async fn he_says(r: &Rig, session: &str, words: &str) {
+pub(crate) async fn he_says(r: &Rig, session: &str, words: &str) {
     let at_desk =
         crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
     let p = json!({"session_id": session, "input": words});

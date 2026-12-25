@@ -55,6 +55,8 @@ pub const ASKED_AT: &[(Point, Builder)] = &[
     (Point::Gate, Builder::CallKind),
     (Point::Gate, Builder::TaskWords),
     (Point::Gate, Builder::Undo),
+    // after_exchange: a new task and the open projects.
+    (Point::ExchangeEnd, Builder::Filing),
     // after_tool_call: an item that entered a session.
     (Point::Item, Builder::Content),
     // after_model_answer: a turn's stop.

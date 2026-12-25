@@ -112,7 +112,7 @@ fn progress_counts_steps_and_milestones_under_the_project_and_the_overdue() {
 #[test]
 fn the_slice_names_the_goal_the_open_milestones_with_dates_and_the_next_steps() {
     let t = harbour();
-    let s = render(&t, "tsk_harbour", NOW, &local).unwrap();
+    let s = render(&t, ("tsk_harbour", &[]), NOW, &local).unwrap();
     assert!(s.text.starts_with(super::slice::HEAD), "{}", s.text);
     assert!(
         s.text.contains("1/3 milestones, 2/3 steps, 1 overdue"),
@@ -144,7 +144,7 @@ fn the_slice_names_the_goal_the_open_milestones_with_dates_and_the_next_steps() 
         s.summary.tokens
     );
     // Nothing for a task that is not here.
-    assert!(render(&t, "tsk_missing", NOW, &local).is_none());
+    assert!(render(&t, ("tsk_missing", &[]), NOW, &local).is_none());
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn a_big_project_stays_within_its_bound_and_says_what_it_left_out() {
         s.title = format!("A step with a rather long title number {i} of the survey");
         t.push(s);
     }
-    let s = render(&t, "tsk_harbour", NOW, &local).unwrap();
+    let s = render(&t, ("tsk_harbour", &[]), NOW, &local).unwrap();
     // The row's promise is a literal: at most 300 tokens (reviewer D's planted
     // revert raised MAX_TOKENS itself, and a test reading the constant passed).
     assert_eq!(MAX_TOKENS, 300);
@@ -216,7 +216,7 @@ fn the_slice_is_built_from_memory_in_microseconds() {
     let mut times: Vec<u128> = (0..n)
         .map(|_| {
             let t0 = Instant::now();
-            let s = render(&t, "tsk_harbour", NOW, &local);
+            let s = render(&t, ("tsk_harbour", &[]), NOW, &local);
             let us = t0.elapsed().as_micros();
             assert!(s.is_some());
             us
