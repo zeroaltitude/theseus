@@ -630,10 +630,9 @@ mod calendars {
 /// process, no channel, nobody else in a direct message, and nothing is read before that is settled.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_on_is_told_to_him_alone() {
-    use crate::approval::Surface;
+    use crate::approval::{Client, Surface};
     use crate::google::tests_calendar_cache::{cli, rpc_as};
     use crate::peer_proc::Behind;
-    use crate::rpc::Client;
     let m = rig(true, said(), |_| {}).await;
     let origin = |user: u64, channel: &str, guild: Option<&str>| json!({"discord": {"user_id": user.to_string(), "channel_id": channel, "guild_id": guild}});
     let own = || cli().behind(Behind::Owner);
