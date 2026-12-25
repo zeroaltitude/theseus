@@ -65,7 +65,7 @@ pub enum RemindAt {
     /// At this time, unix ms.
     At(u64),
     /// So long before its date, as he chose it (`HourBefore`, `EveningBefore`): the time as the date is now. It goes with the
-    /// date.
+    /// date, and without one it is no time.
     Before { slot: Slot, at_ms: u64 },
 }
 
@@ -149,7 +149,8 @@ impl Help {
     pub fn reminds_at(&self, due: Option<u64>) -> Option<u64> {
         match self.remind? {
             RemindAt::Due => due,
-            r => r.at_ms(),
+            RemindAt::Before { at_ms, .. } => due.map(|_| at_ms),
+            RemindAt::At(ms) => Some(ms),
         }
     }
 }

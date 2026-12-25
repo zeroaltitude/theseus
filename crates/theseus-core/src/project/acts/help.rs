@@ -757,7 +757,7 @@ impl Desk<'_> {
         let due = self.get(id)?.due_at_ms.filter(|_| p.due.is_some());
         if let (Some(h), Some(slot), Some(due)) = (&mut m.help, slot, due) {
             let ms = before(slot, due, self.w.when).filter(|ms| *ms > self.w.now_ms);
-            h.remind = Some(ms.map_or(RemindAt::Due, |ms| kept_as(slot, ms)));
+            h.remind = Some(kept_as(slot, ms.unwrap_or(due)));
             self.more.insert(id.into(), m);
         }
         Ok(())
