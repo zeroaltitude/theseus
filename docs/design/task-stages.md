@@ -13,6 +13,7 @@ How a task stands is worked out in one place from what is stored, and every surf
 | Working | In progress | In progress, on the list of “Harbour notes” | the clock |
 | Working | Ready | Ready, it starts as soon as a place is free | a place is free |
 | Working | Ready | Ready, it starts now | Theseus opens its run, at once |
+| Working | Ready | Ready, Theseus takes it in its turn in “Harbour survey” | Theseus takes it, when those before it are done |
 | Waiting | Blocked | Blocked: it asks you something | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Blocked: a change to it waits for your yes | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Blocked: it is marked so, and nobody works on it | his answer: he is asked, under what waits for him |
@@ -23,6 +24,7 @@ How a task stands is worked out in one place from what is stored, and every surf
 | Waiting | Blocked | Theseus is back: is it done? | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Shall Theseus do this? | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Yours to do, or Theseus's? | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Blocked: the budget of “Harbour survey” is used up | he does |
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
 | Waiting | Paused | Paused since Fri 18 Dec | he does |
@@ -41,7 +43,7 @@ What is not here cannot happen: the one place that changes what the owner plans 
 | (new) | Ready, Yours, Scheduled, Blocked | it is written down: Theseus's; his; with a date; asked about first, or waiting for another | his, or Theseus's for him, with Undo |
 | (new) | In progress | a conversation notes a step on its own list | Theseus's |
 | Blocked, Yours, Scheduled, In progress | Ready | “Have Theseus do it”, or his answer | his, or Theseus's for him, with Undo |
-| Blocked, Scheduled | Ready | what it waited for is done, or its time has come | Theseus's engine: he is told of an end |
+| Blocked, Scheduled | Ready | what it waited for is done, its time has come, or its project gives it to Theseus in its turn | Theseus's engine: he is told of an end |
 | Ready | In progress | a place is free | nobody's: it happens |
 | Blocked | Yours, Scheduled | what it waited for is done, and it is his, or has a date | nobody's: it happens |
 | Blocked, Yours, Scheduled, Ready | In progress | a conversation takes it and holds it | Theseus's |

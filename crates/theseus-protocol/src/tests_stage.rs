@@ -28,7 +28,7 @@ fn every() -> Vec<StageFacts> {
                     for whose in [ToDo::Unsaid, ToDo::His, ToDo::Theseus] {
                         for own in [None, Some(false), Some(true)] {
                             for due in [None, Some(false), Some(true)] {
-                                for b in 0..8u32 {
+                                for b in 0..32u32 {
                                     let on = |i: u32| b & (1 << i) != 0;
                                     out.push(StageFacts {
                                         state,
@@ -45,6 +45,7 @@ fn every() -> Vec<StageFacts> {
                                         first: on(2).then(|| "Shall Theseus do this?".into()),
                                         own: own.map(|left| ("Harbour notes".into(), left)),
                                         due: due.map(|past| (at(), past)),
+                                        turn: on(3).then(|| ("Harbour survey".into(), on(4))),
                                     });
                                 }
                             }
@@ -85,7 +86,7 @@ fn whatever_is_true_of_a_task_something_moves_it() {
         }
         let who = match mover {
             Mover::He | Mover::HeIsAsked => Some(Who::Owner),
-            Mover::Engine => Some(Who::Engine),
+            Mover::Engine | Mover::Turn => Some(Who::Engine),
             _ => None,
         };
         let by = |s: &Step| match who {
@@ -163,6 +164,37 @@ fn a_date_that_comes_moves_the_task_on() {
     }
 }
 
+/// KEY: what a project has Theseus take asks nobody whose it is, waits for its date all the same, and is never his own; where
+/// the budget is used up the project says so, and not each of its tasks.
+#[test]
+fn a_projects_turn_asks_nothing() {
+    let of = |whose, turn: Option<bool>, due: Option<bool>, first: bool| {
+        Why::of(&StageFacts {
+            whose,
+            turn: turn.map(|b| ("Harbour survey".into(), b)),
+            due: due.map(|past| ("Fri 25 Dec, 09:00".into(), past)),
+            first: first.then(|| "Shall Theseus do this?".into()),
+            ..Default::default()
+        })
+    };
+    let turn = Why::Turn("Harbour survey".into());
+    for whose in [ToDo::Unsaid, ToDo::Theseus] {
+        assert_eq!(of(whose, Some(true), None, false), turn);
+        assert!(matches!(
+            of(whose, Some(true), Some(false), false),
+            Why::Dated(_)
+        ));
+        let spent = of(whose, Some(false), None, false);
+        assert_eq!(spent, Why::Spent("Harbour survey".into()));
+        assert!(!spent.asks() && spent.stage() == Stage::Blocked);
+    }
+    assert_eq!(turn.stage(), Stage::Ready);
+    assert!(!turn.asks());
+    assert_eq!(of(ToDo::His, Some(true), None, false), Why::His);
+    // A question that is his stays one.
+    assert!(of(ToDo::Theseus, Some(true), None, true).asks());
+}
+
 // ---------------------------------------------------------------- the page
 
 fn words(l: &[Stage]) -> String {
@@ -178,6 +210,7 @@ fn rows() -> Vec<Why> {
         Why::OwnList("Harbour notes".into()),
         Why::Queued,
         Why::Starting,
+        Why::Turn("Harbour survey".into()),
         Why::RunAsks,
         Why::ChangeWaits,
         Why::Marked,
@@ -188,6 +221,7 @@ fn rows() -> Vec<Why> {
         Why::Back,
         Why::AsksFirst("Shall Theseus do this?".into()),
         Why::Unsaid,
+        Why::Spent("Harbour survey".into()),
         Why::Asleep(at.into()),
         Why::Dated(at.into()),
         Why::Paused("Fri 18 Dec".into()),
