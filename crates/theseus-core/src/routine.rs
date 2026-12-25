@@ -899,6 +899,10 @@ pub fn info_of(env: &Env<'_>, spec: &RoutineSpec) -> Result<RoutineInfo> {
         Some(t) => run_row(env, t)?,
         None => None,
     };
+    let last = (last
+        .into_iter()
+        .chain(written_rows(env, spec).into_iter().next()))
+    .max_by_key(|r| r.started_ms);
     let series = wake
         .and_then(|w| w.repeat.as_ref())
         .map(|r| describe(r, &kc.zone))
@@ -1021,7 +1025,12 @@ pub fn plan_written(
     }
     let mut next = spec.clone();
     // A trial is none of the series' runs.
-    next.runs += u32::from(!trial);
+    if !trial {
+        next.runs += 1;
+        next.written_ms.push(due.now_ms);
+        let old = next.written_ms.len().saturating_sub(WRITTEN_KEPT);
+        next.written_ms.drain(..old);
+    }
     let post = env.target.clone().map(|target| Post {
         session_id: spec.session_id.clone(),
         execution_id: spec.execution_id.clone(),
@@ -1036,6 +1045,31 @@ pub fn plan_written(
 
 /// Why a review opens no run: it is written.
 pub const WRITTEN: &str = "written";
+
+/// What a written week says in place of a run's report.
+pub const WRITTEN_SAYS: &str = "its week is written from the records";
+
+/// The most of them that a routine's record keeps.
+const WRITTEN_KEPT: usize = 60;
+
+/// The weeks that were written, as rows beside the runs', the newest first.
+pub fn written_rows(env: &Env<'_>, spec: &RoutineSpec) -> Vec<RunRow> {
+    let zone = &env.kernel.config().zone;
+    (spec.written_ms.iter().rev().zip(0..))
+        .map(|(at, before)| RunRow {
+            task: String::new(),
+            short: String::new(),
+            run: spec.runs.saturating_sub(before),
+            state: "complete".into(),
+            started_ms: *at,
+            started_local: local(zone, *at, "%Y-%m-%d %H:%M:%S"),
+            duration_ms: 0,
+            cost_usd: 0.0,
+            report: Some(WRITTEN_SAYS.into()),
+            blocked: None,
+        })
+        .collect()
+}
 
 /// The reasons not to run: after downtime with no catch-up, a run still going,
 /// and a spent month. `None`: run it. A run by hand is refused in words instead.
