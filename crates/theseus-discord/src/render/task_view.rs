@@ -386,7 +386,7 @@ pub(crate) mod tests {
     #[test]
     fn a_running_task_shows_its_doing_plan_words_and_calls_and_a_stop_button() {
         let calls = vec!["cargo build".to_string(), "git diff".to_string()];
-        let c = detail(&task(), &calls, None, &Comments::default(), 0);
+        let c = detail(&task(), None, &calls, None, &Comments::default(), 0);
         assert_eq!(validate(&c), Ok(()));
         let t = texts(&c).join("\n");
         assert!(t.starts_with("**Rename the modules**\n"), "{t}");

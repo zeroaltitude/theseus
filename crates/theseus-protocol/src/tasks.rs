@@ -425,7 +425,7 @@ impl TaskListParams {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TaskListResult {
     pub tasks: Vec<crate::TaskInfo>,

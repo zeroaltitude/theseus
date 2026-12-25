@@ -1020,7 +1020,7 @@ mod tests {
         use crate::render::task_view::tests::deferred;
         let at = 1_790_003_600_000;
         let later = deferred(at);
-        let line = working_line(&later, 0, "");
+        let line = working_line(&later, 0, "", "");
         assert!(
             line.starts_with("🕒 ▶️ **Rename the modules** · scheduled · starts <t:1790003600:f>"),
             "{line}"

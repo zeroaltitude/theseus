@@ -244,7 +244,9 @@ impl Core {
                     more: vec![mark],
                 },
             )?;
-            self.folded_told(&folded);
+            if !folded.is_empty() {
+                self.folded_told(&folded);
+            }
             Ok(())
         });
         if let Err(e) = written {
