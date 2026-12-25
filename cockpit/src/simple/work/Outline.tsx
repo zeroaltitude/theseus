@@ -18,7 +18,7 @@ import { CHANGE, costNotes, costOf, wordOf, dayWords, isOver, nameOf, nextOf, st
 import { outlineOf, type Group, type Row, type Tie } from './outline'
 import { opsHref } from './ops'
 import { ChooseToggle, Tick, type Choosing } from './Inbox'
-import { At, Empty, GoTo, Money, State, When } from './parts'
+import { At, Empty, GoTo, Money, Soon, State, When } from './parts'
 
 /** The groups a person folded or opened against the default (a milestone that is over starts folded), and those whose
  *  finished work is shown. */
@@ -59,6 +59,7 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
         <h2 className="wk-title">{p.title}</h2>
         {own && (own.stand === 'needs' || own.waits) && own.waits === CHANGE && <p className="wk-ownask"><State stand="needs" /> {own.line ?? own.waits}. <Link to={opsHref(p.id)}>Answer it on Ops</Link></p>}
         {p.objective && <p className="wk-goal">{p.objective}</p>}
+        {!over && p.next_task && <p className="wk-nextup"><b>Next</b> <button type="button" className="pl-link" onClick={() => onPick(p.next_task!.id)}>{p.next_task.title}</button></p>}
         <dl className="wk-facts3">
           <div><dt>Next date</dt>
             <dd className={cn(next?.past && 'text-wait')}>{next ? monthDay(next.at) : p.state === 'done' ? 'None left' : 'None set'}</dd>
@@ -169,7 +170,7 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
       <button type="button" className="wk-row" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} aria-current={sel === e.id ? 'true' : undefined} data-beside={beside === e.id ? '' : undefined}
         {...kindOf(e.kind)} onClick={() => onPick(e.id)} title={e.task ? starterLine(e) : undefined}>
         <KindTile kind={e.kind} />
-        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} word={wordOf(e)} className="wk-st-in" />{say}{e.waits && e.waits !== say && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="text-wait"> {e.waits}</span>}</span></span>
+        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} word={wordOf(e)} className="wk-st-in" />{say} <Soon e={e} now={now} />{e.record?.due_at_ms != null && !e.task && !isOver(e.stand) && e.stage?.stage !== 'scheduled' && <span className={cn(e.late && 'text-wait')}> due {monthDay(e.record.due_at_ms)}</span>}{e.waits && e.waits !== say && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="text-wait"> {e.waits}</span>}</span></span>
         <State stand={e.stand} word={wordOf(e)} className="wk-row-w" />
         <span className="wk-row-d"><When e={e} now={now} /></span>
         <span className="wk-row-c"><Money v={e.costUsd} /></span>

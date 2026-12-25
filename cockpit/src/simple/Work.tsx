@@ -21,9 +21,8 @@ import { Panel } from '@/components/ui'
 import { NewProject } from '@/plan/Close'
 import { Said } from '@/plan/Acts'
 import { usePlanSaid, useChanges } from '@/plan/usePlan'
-import { DragPlan, useHolding, useStep, useStill } from '@/plan/Drag'
-import { canTake, stepAct, type Step } from '@/plan/drag'
-import { rankOf } from '@/lib/plans'
+import { DragPlan, useHolding, useStill } from '@/plan/Drag'
+import { keepPlaces, rankOf } from '@/lib/plans'
 import { Page, Stat } from './kit'
 import { Col, Columns, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
@@ -35,7 +34,7 @@ import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
 import { opsHref } from './work/ops'
 import { Inbox, type Choosing } from './work/Inbox'
-import { Today } from './work/Today'
+import { Today, TodayLeft } from './work/Today'
 import { countOf, tasksIn } from './work/day'
 import { Changes, Feed, Finished, Found, Waiting, Working } from './work/Lists'
 import { Empty, GoTo } from './work/parts'
@@ -46,7 +45,6 @@ const ALL = { all: true }
 const EVERY = {}
 const WEEK = { days: 7 }
 const NOBODY = {}
-const STEPS: Readonly<Record<string, Step | undefined>> = { ArrowUp: 'earlier', ArrowDown: 'later', Home: 'first' }
 type Place = Partial<Record<'p' | 'view' | 'week' | 'sel' | 'beside' | 'new' | 'drawer', string | null>>
 
 export default function SimpleWork() {
@@ -82,7 +80,10 @@ export default function SimpleWork() {
   const shelves = list_?.shelves
   const stages = list_?.stages
   const next = list_?.next ?? NONE
-  const rank = useMemo(() => rankOf(next), [next])
+  // What an act ends has no place in that order any more, and keeps the one it had while the page is open.
+  const [places, setPlaces] = useState<{ of: readonly string[]; all: readonly string[] }>({ of: NONE, all: NONE })
+  if (places.of !== next) setPlaces({ of: next, all: keepPlaces(places.all, next) })
+  const rank = useMemo(() => rankOf(places.all), [places.all])
   const still = useStill(board.views)
   const views = useMemo(() => Object.values(still), [still])
 
@@ -96,7 +97,7 @@ export default function SimpleWork() {
   const shown = useStill(chosen.data)
   const show = project && shown?.project.id === project ? shown : undefined
 
-  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, apart, views, projects, involved: shown?.tasks, shelves, stages, talksBy, now }), [list_, shelves, stages, records, apart, views, projects, shown, talksBy, now])
+  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, apart, views, projects, involved: shown?.tasks, shelves, stages, more: list_?.more, late: list_?.late, talksBy, now }), [list_, shelves, stages, records, apart, views, projects, shown, talksBy, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -165,6 +166,8 @@ export default function SimpleWork() {
   }
   const spot = `${project ?? ''}|${view ?? ''}|${making}`
   useEffect(() => { setChosen(new Set()); setChoosing(false); leave(project) }, [spot, leave, project])
+  // What he chose is of the list he chose it in: a search shows another.
+  useEffect(() => { setChosen(new Set()); setChoosing(false) }, [searching])
   const onWords = (words: string) => { if (words) reveal(); setQ(words) }
   const onProject = (id: string) => { reveal('main'); endSearch(); setQ(''); go({ p: id, view: null, week: null, sel: null, beside: null, new: null }) }
   const onNew = () => { reveal('main'); endSearch(); setQ(''); go({ new: '1', p: null, view: null, week: null, sel: null, beside: null }) }
@@ -190,11 +193,10 @@ export default function SimpleWork() {
 
   const cancel = () => { endSearch(); setQ('') }
 
-  const by = useMemo(() => new Map(records.map((r) => [r.id, r])), [records])
-  const step = useStep()
-  const his = stages ?? NOBODY
-  const place = useRef({ picked, back, seeking, cancel, by, next, his, step, task: e?.record?.id })
-  useEffect(() => { place.current = { picked, back, seeking, cancel, by, next, his, step, task: e?.record?.id } })
+  // What a drop is decided by is what is drawn: of the project he looks at, its own answer, which the list may be ahead of.
+  const drawn = useMemo(() => { const own = new Map((show?.records ?? NONE).map((r) => [r.id, r])); return own.size ? [...records.filter((r) => !own.has(r.id)), ...own.values()] : records }, [records, show])
+  const place = useRef({ picked, back, seeking, cancel })
+  useEffect(() => { place.current = { picked, back, seeking, cancel } })
 
   const [folds, setFolds] = useState<Omit<Folds, 'flip'>>({ turned: new Set(), over: new Set() })
   const flip: Folds['flip'] = (what, id) => setFolds((f) => { const s = new Set(f[what]); if (!s.delete(id)) s.add(id); return { ...f, [what]: s } })
@@ -209,15 +211,6 @@ export default function SimpleWork() {
       const inBox = at === box.current
       if (ev.key === 'Escape' && inBox) { place.current.cancel(); box.current?.blur(); ev.preventDefault(); return }
       if (inBox && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { document.querySelector<HTMLElement>('[data-col="main"] [data-id]')?.focus(); ev.preventDefault(); return }
-      const step = ev.altKey && !ev.metaKey && !ev.ctrlKey && !at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]') ? STEPS[ev.key] : undefined
-      if (step && !ev.defaultPrevented) {
-        // The line that has the focus, else the open task: one place up or down among those beside it, or to their head.
-        const id = at.closest('[data-line]')?.getAttribute('data-line') ?? place.current.task
-        const r = id ? place.current.by.get(id) : undefined
-        const a = canTake(r, place.current.his) && stepAct(r, step, place.current.by, place.current.next, place.current.his)
-        if (a) { ev.preventDefault(); place.current.step(a) }
-        return
-      }
       if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
       if (ev.key === '/') {
         ev.preventDefault(); reveal('rail'); setSeeking(true); setAsks((n) => n + 1)
@@ -253,7 +246,7 @@ export default function SimpleWork() {
       {linked && failed && <div role="status" className="sf-say">Part of this could not be read, so what is shown may be old or missing: {(failed as Error).message}</div>}
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
       <GoTo.Provider value={goTo}>
-      <DragPlan records={records} his={his} projects={projects} looked={project} chosen={chosenIds} onDone={c.clear}>
+      <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
           <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
@@ -264,7 +257,7 @@ export default function SimpleWork() {
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
             : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led.n} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
-            : view === 'today' ? <Today data={day} error={td.error ? wordsOf(td.error) : undefined} book={book} now={now} sel={e?.id ?? null} onPick={open} onBack={back} />
+            : view === 'today' ? <Today data={day} error={td.error ? wordsOf(td.error) : undefined} book={book} now={now} sel={e?.id ?? null} onPick={open} onBack={back} onWaiting={() => onView('waiting')} />
             : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />
             : view ? <Waiting list={waiting} {...common} />
             : show ? <Outline key={show.project.id} rank={rank} led={led.ids} show={show} book={book} projects={projects} records={records} c={c} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />
@@ -274,7 +267,7 @@ export default function SimpleWork() {
           <ItemPane id="item" records={records} e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" records={records} e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => beside(b.id, id)} onClose={() => go({ beside: null })} /></Col>}
-        {feed && <Col id="feed" name="Across every project"><Feed book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}
+        {feed && <Col id="feed" name="Across every project"><Feed today={day && view !== 'today' && <TodayLeft data={day} now={now} onOpen={() => onView('today')} />} book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}
       </Columns>
       </DragPlan>
       </GoTo.Provider>

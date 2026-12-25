@@ -11,8 +11,10 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { TaskActs } from '@/plan/Acts'
+import { Order } from '@/plan/Order'
 import { FullWidth } from '../frame/Columns'
-import { CHANGE, dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, wordOf, type Book, type Entry } from './model'
+import { useReviewed } from './useReviewed'
+import { CHANGE, dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, toReview, wordOf, type Book, type Entry } from './model'
 import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
 import { Answers, At, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
@@ -47,13 +49,22 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
           <p className="wk-doors">
             {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.stand === 'needs' ? 'Answer it on Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
             {e.task && <Link to={`/session/${e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
+            <Reviewed of={toReview(e, book)} />
           </p>
           {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} />}
+          {e.record && !e.task && <Order r={e.record} records={records} className="pl-row pl-rest pl-order" />}
         </header>
         <Body e={e} book={book} panel={panel} now={now} onPick={onPick} onBeside={onBeside} />
       </article>
     </Panel>
   )
+}
+
+/** That he has looked at finished work: it leaves the finished lists here, on Ops, on Discord and in the terminal, and stays
+ *  on record. */
+function Reviewed({ of }: { of: readonly string[] }) {
+  const { mark, busy } = useReviewed()
+  return of.length ? <button type="button" className="brass-button" disabled={busy} onClick={() => mark(of)} title="It leaves every list of what is finished, here, on Ops, on Discord and in the terminal"><Check size={13} aria-hidden /> Reviewed</button> : null
 }
 
 const Back = ({ onBack }: { onBack: () => void }) => <button type="button" className="sf-back" onClick={onBack} aria-label="Back"><ArrowLeft size={15} aria-hidden /></button>

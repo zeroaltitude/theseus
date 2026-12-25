@@ -322,3 +322,16 @@ html.simple:root :is(.wk-row, .wk-line, .wk-card)[aria-current="true"][data-stan
 .wk-still { cursor: default; }
 .wk-bell { flex: none; width: 21px; margin-top: 2px; color: var(--color-think); }
 @container col (max-width: 429px) { .wk-slot { grid-template-columns: 62px minmax(0, 1fr); } .wk-slot > time { padding-left: 6px; overflow-wrap: anywhere; } }
+.wk-soon { display: inline-flex; align-items: center; gap: 3px; font-weight: 550; color: var(--color-ink-dim); }
+.wk-soon[data-soon="first"] { color: var(--color-live); }
+.wk-project-n { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--color-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-nextup { margin-top: 12px; font-size: 13.5px; line-height: 1.45; }
+.wk-nextup b { margin-right: 6px; font-weight: 600; color: var(--color-ink-faint); }
+.wk-nextup .pl-link { font-size: 13.5px; text-align: left; }
+.wk-asks { display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); margin: 6px 8px 0; padding: 9px 12px; border-radius: 9px; text-align: left; font-size: 13px; color: var(--color-ink); background: color-mix(in srgb, var(--color-wait) 9%, transparent); }
+.wk-asks:hover { background: color-mix(in srgb, var(--color-wait) 15%, transparent); }
+.wk-asks > svg:first-child { color: var(--color-wait); }
+.wk-asks > span { flex: 1; }
+.wk-asks .num { font-weight: 650; }
+.wk-lock { display: inline; margin-left: 5px; vertical-align: -1px; }
+.wk-unread { max-width: calc(var(--measure) - 6ch); padding: 12px 18px 0; }

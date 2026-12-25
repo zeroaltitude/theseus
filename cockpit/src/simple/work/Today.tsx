@@ -3,10 +3,10 @@
 // moved and written there, and it opens here with its place and its links. A task is the line it is everywhere, and opens
 // beside this list. Nothing of the calendar is kept: not in the address, not in this browser.
 import { Fragment, useState, type ReactNode } from 'react'
-import { BellRing, CalendarDays, ExternalLink, MapPin, Video } from 'lucide-react'
+import { BellRing, CalendarDays, ChevronRight, CircleAlert, ExternalLink, Lock, MapPin, Video } from 'lucide-react'
 import type { CalendarWindow, DayEvent, DayItem, TodayResult } from '@protocol'
 import { cn } from '@/lib/format'
-import { calName, eventFacts, hatch, stateOf } from '@/ops/calendar'
+import { eventFacts, hatch, stateOf } from '@/ops/calendar'
 import { Said } from '@/plan/Acts'
 import type { Book } from './model'
 import { TaskLine } from './Inbox'
@@ -14,7 +14,7 @@ import { Shell } from './Lists'
 import { aheadOf, countOf, freeWords, isPast, nowAt, slotsOf, type Slot } from './day'
 import { Empty } from './parts'
 
-export function Today({ data, error, book, now, sel, onPick, onBack }: { data: TodayResult | undefined; error?: string; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }) {
+export function Today({ data, error, book, now, sel, onPick, onBack, onWaiting }: { data: TodayResult | undefined; error?: string; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void; /** the list of what waits for him */ onWaiting: () => void }) {
   const frame = { today: true, onBack, icon: <CalendarDays size={14} />, title: 'Today', n: countOf(data, now) }
   if (!data) return <Shell {...frame}><Empty icon={CalendarDays}>{error ?? 'Reading…'}</Empty></Shell>
   const [today] = data.days
@@ -30,7 +30,7 @@ export function Today({ data, error, book, now, sel, onPick, onBack }: { data: T
         {slots.map((s, i) => <Fragment key={s.key}>{mark === i && <Now />}<Line s={s} past={isPast(s, now)} {...line} /></Fragment>)}
         {slots.length > 0 && mark === slots.length && <Now />}
       </div>
-      <Part name="Needs you" list={data.asks} {...line} />
+      {data.asks.length > 0 && <button type="button" className="wk-asks" onClick={onWaiting}><CircleAlert size={14} aria-hidden /><span><b className="num">{data.asks.length}</b> {data.asks.length === 1 ? 'other task asks' : 'other tasks ask'} you something</span><ChevronRight size={14} aria-hidden /></button>}
       <Part name="Late" list={data.late} {...line} />
       <Part name="Theseus is on it" list={data.working} {...line} />
       {aheadOf(data).map((a) => (
@@ -39,8 +39,21 @@ export function Today({ data, error, book, now, sel, onPick, onBack }: { data: T
           {a.free.length > 0 && <p className="wk-quiet !px-[18px]">{freeWords(a.free)}</p>}
         </Fragment>
       ))}
-      {unread.map((c) => { const s = stateOf(c); return <p key={c.id} className="wk-quiet !px-[18px] !pt-3" role="status"><b>{calName(c)}</b>: {s.words}. {s.fix}</p> })}
+      {unread.map((c) => { const s = stateOf(c); return <p key={c.id} className="wk-quiet wk-unread" role="status"><b>{c.label}</b>: {s.words}. {s.fix}</p> })}
     </Shell>
+  )
+}
+
+/** What is left of today, for the last column of a very wide screen. */
+export function TodayLeft({ data, now, onOpen }: { data: TodayResult; now: number; onOpen: () => void }) {
+  const left = data.days[0] ? slotsOf(data.days[0]).filter((s) => !isPast(s, now)) : []
+  return (
+    <>
+      <h3 className="simple-eyebrow">Today <span className="num">{countOf(data, now)}</span></h3>
+      {left.length + data.late.length ? <div className="wk-lines">{left.slice(0, 8).map((s) => (
+        <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : s.item.does}</span></span></button>
+      ))}{data.late.length > 0 && <button type="button" className="simple-row wk-date" onClick={onOpen}><time data-late="">late</time><span className="simple-row-title block">{data.late.length === 1 ? data.late[0].title : `${data.late.length} tasks`}</span></button>}</div> : <p className="wk-quiet">Nothing is on for the rest of today.</p>}
+    </>
   )
 }
 
@@ -64,7 +77,8 @@ const At = ({ at, past, children }: { at: string; past?: boolean; children: Reac
 
 function Task({ item, book, now, sel, onPick }: LineOf & { item: DayItem }) {
   const e = book.byRecord.get(item.id)
-  const does = `${item.does}${item.late_days ? `${item.does ? ', ' : ''}${item.late_days === 1 ? 'a day' : `${item.late_days} days`} late` : ''}`
+  const said = item.does && item.does[0].toUpperCase() + item.does.slice(1)
+  const does = `${said}${item.late_days ? `${item.does ? ', ' : ''}${item.late_days === 1 ? 'a day' : `${item.late_days} days`} late` : ''}`
   if (e) return <TaskLine e={e} says={does} now={now} current={sel === e.id} onPick={onPick} />
   // A reminder of his own is no task, and has no page.
   return <div className="wk-task"><p className="simple-row wk-line wk-still"><BellRing size={15} aria-hidden className="wk-bell" /><span className="min-w-0 flex-1"><span className="simple-row-title block">{item.title}</span><span className="simple-row-sub block">{does}</span></span></p></div>
@@ -81,12 +95,12 @@ function Event({ e, cal, past }: { e: DayEvent; cal: CalendarWindow | undefined;
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           <i aria-hidden style={{ background: e.event.busy ? hatch(cal.color, cal.sensitive, true) : cal.color }} />
           <span className="min-w-0 flex-1"><span className="simple-row-title block">{f.block}</span>
-            <span className="simple-row-sub block">{calName(cal)}{f.location && ` · ${f.location}`}{e.clash && <span className="text-wait"> · at the same time as another</span>}</span></span>
+            <span className="simple-row-sub block">{cal.label}{cal.sensitive && <Lock size={11} role="img" aria-label=", a calendar marked sensitive" className="wk-lock" />}{f.location && ` · ${f.location}`}{e.clash && <span className="text-wait"> · at the same time as another</span>}</span></span>
         </button>
         {f.call && <a className={cn('pl-btn', 'wk-join')} href={f.call} target="_blank" rel="noreferrer"><Video size={13} aria-hidden /> Join</a>}
         {open && (
           <div className="wk-event-more">
-            <dl>{f.facts.filter(([k]) => k !== 'place' && k !== 'call').map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}{f.location && <div><dt><MapPin size={12} aria-hidden /> place</dt><dd>{f.location}</dd></div>}</dl>
+            <dl>{f.facts.filter(([k]) => !['place', 'call', 'calendar'].includes(k)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}{f.location && <div><dt><MapPin size={12} aria-hidden /> place</dt><dd>{f.location}</dd></div>}</dl>
             {e.event.html_link && <a className="pl-link" href={e.event.html_link} target="_blank" rel="noreferrer"><ExternalLink size={12} aria-hidden /> Change it in Google Calendar</a>}
           </div>
         )}

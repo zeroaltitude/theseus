@@ -39,6 +39,7 @@ import { useRunEntry } from './useRunEntry'
 import { Horizon } from '../simple/ops/Horizon'
 import { ProjectTasks } from '../simple/ops/ProjectTasks'
 import { TaskActs } from '../plan/Acts'
+import { Order } from '@/plan/Order'
 
 /** What the inspector needs of the page beyond the selection. */
 export interface InspectorCx {
@@ -245,6 +246,7 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
       {life && <div className="num text-[11px] text-ink-faint" data-testid="inspector-life">{life}</div>}
       {v.crumbs.length > 0 && <nav aria-label="where it hangs" className="flex flex-wrap items-center gap-1 text-[11.5px] text-ink-faint">{v.crumbs.map((c, i) => <Fragment key={`${c.id ?? c.title}${i}`}>{i > 0 && <span>›</span>}{c.id ? <button type="button" onClick={() => select(c.id!)} className="text-live hover:underline">{c.title}</button> : <span>{c.title}</span>}</Fragment>)}</nav>}
       {mine && past === null && <TaskActs r={mine} stage={cx.stages?.[mine.id]} projects={projects} records={cx.records} />}
+      {mine && past === null && <Order r={mine} records={cx.records} className="pl-row pl-rest pl-order" />}
       {v.progress && (
         <Section title={`${v.progress.n} of ${v.progress.m} closed`}>
           <ul className="flex flex-col gap-0.5 text-[12px]">{v.children.map((c) => <li key={c.id}><button type="button" onClick={() => select(c.id)} className={cn('flex w-full items-baseline gap-2 text-left hover:underline', c.closed ? 'text-ink-faint' : 'text-ink')}><span aria-hidden>{c.glyph}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><span className="num text-[10.5px] text-ink-faint">{c.stateWord}</span></button></li>)}</ul>

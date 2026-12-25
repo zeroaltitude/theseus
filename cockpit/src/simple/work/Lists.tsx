@@ -198,11 +198,12 @@ export function Found({ q, found, projects, now, sel, onPick, onBack, onProject 
 }
 
 /** The last column of a very wide screen: what works now, the next dates and what finished last, over every project. */
-export function Feed({ book, working, finished, marked, projects, now, sel, onPick, onProject }: { book: Book; working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; /** how many of the finished are marked reviewed, and so left out */ marked: number; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
+export function Feed({ today, book, working, finished, marked, projects, now, sel, onPick, onProject }: { /** what is left of today */ today?: ReactNode; book: Book; working: readonly Entry[]; /** absent where the page's own list is the finished work */ finished?: readonly Entry[]; /** how many of the finished are marked reviewed, and so left out */ marked: number; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onProject: (id: string) => void }) {
   const dates = datesOf(projects)
   const line = (e: Entry) => <Line key={e.id} e={e} whole={isOver(e.stand) ? book.panelOf.get(e.id) : undefined} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />
   return (
     <Panel help="simple.work.feed" title="Across every project" className="sf-fill" bodyClassName="sf-scroll wk-feed" actions={<FullWidth id="feed" />}>
+      {today}
       <h3 className="simple-eyebrow">Working now <span className="num">{working.length}</span></h3>
       {working.length ? <div className="wk-lines"><More list={working} first={8} what="more" draw={line} /></div> : <p className="wk-quiet">Nothing is running.</p>}
       {dates.length > 0 && <>

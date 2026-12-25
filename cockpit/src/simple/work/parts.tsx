@@ -1,6 +1,6 @@
 // The Work page's few small pieces: a state's mark, a project's ring, a line of facts, the four answers of finished work.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Circle, CircleAlert, CircleCheck, CircleDot, CircleDotDashed, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, CircleDot, CircleDotDashed, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, ChevronsDown, ChevronsUp, type LucideIcon } from 'lucide-react'
 import type { PlanPlace, TaskCard } from '@protocol'
 import { placeWords } from '@/lib/plans'
 import { usePlanSaid } from '@/plan/usePlan'
@@ -104,6 +104,16 @@ export const cardOf = (e: Entry): TaskCard | undefined => e.view?.card ?? e.task
 
 export function Empty({ icon: Icon, children }: { icon?: LucideIcon; children: ReactNode }) {
   return <div className="wk-empty">{Icon && <Icon size={22} strokeWidth={1.5} aria-hidden />}<p>{children}</p></div>
+}
+
+/** How soon he wants it, where he said more than nothing, and when it starts: small, and after its name. */
+export function Soon({ e, now }: { e: Pick<Entry, 'more' | 'stand'>; now: number }) {
+  const { priority, start_at_ms: start } = e.more ?? {}
+  if (isOver(e.stand)) return null
+  return <>
+    {(priority === 'first' || priority === 'later') && <span className="wk-soon" data-soon={priority}>{priority === 'first' ? <ChevronsUp size={12} aria-hidden /> : <ChevronsDown size={12} aria-hidden />}{priority === 'first' ? 'First' : 'Later'}</span>}
+    {start != null && start > now && <span>from {monthDay(start)}</span>}
+  </>
 }
 
 /** A section of the open item. */

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import type { PlanActParams, TaskRecord } from '../src/protocol.gen/index.ts'
 import { besides, canTake, DEEPEST, dropOn, offered, partOf, stepAct, type Spot } from '../src/plan/drag.ts'
+import { keepPlaces } from '../src/lib/plans.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made } from './stand-in/data.ts'
@@ -86,6 +87,12 @@ test('one place earlier, later, or to the head, among those beside it in the dae
   assert.deepEqual([step('salt', 'earlier'), step('salt', 'first'), step('milk', 'later'), step('ink', 'later')], [null, null, null, null])
 })
 
+test('what an act ended keeps the place it had, and what is new takes its own', () => {
+  assert.deepEqual(keepPlaces(['a', 'b', 'c', 'd'], ['a', 'd']), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(keepPlaces(['a', 'b', 'c'], ['c', 'x', 'b']), ['a', 'c', 'x', 'b'], 'the order he has made since holds for the rest')
+  assert.deepEqual(keepPlaces([], ['a']), ['a'])
+})
+
 test('where no place is in sight, those it can go to are offered: not where it is, not what has ended', () => {
   const list = (id: string, looked: string | null) => offered(get(id), all.filter((r) => r.kind === 'project'), by, looked, his).map((o) => o.id)
   assert.deepEqual(list('milk', null), ['harbour'])
@@ -94,6 +101,7 @@ test('where no place is in sight, those it can go to are offered: not where it i
 })
 
 // ---------------------------------------------------------------- in a browser
+// (`on` opens a page on a world of its own; `take` leaves the button down.)
 
 const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).pathname
 const skip = !existsSync(DIST) ? 'the cockpit is not built' : !chromeAt() ? 'no Chrome here' : false
@@ -212,4 +220,47 @@ test('by keyboard: Alt with the arrows moves the open task one place, Alt with H
   await key('Home')
   await b.until(`document.querySelector('[data-col="main"] .wk-lines[data-ordered] > [data-line]').dataset.line === 'tsk_compass'`)
   assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
+}))
+
+test('on its page: which place it has here, and one press for a place earlier, later or first', { skip }, () => on('/work?view=inbox&sel=tsk_compass', '[data-col="item"] .pl-order', async (sent) => {
+  const press = (words: string) => b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].find((x) => x.textContent.trim() === '${words}' && !x.disabled).click()`)
+  const place = () => text('[data-col="item"] .pl-place')
+  const was = Number((await place()).split(' ')[0])
+  await press('Earlier')
+  await b.until(`document.querySelector('[data-col="item"] .pl-place').textContent.startsWith('${was - 1} of')`)
+  await press('First')
+  await b.until(`document.querySelector('[data-col="item"] .pl-place').textContent.startsWith('1 of')`)
+  assert.equal(await b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].filter((x) => x.disabled).map((x) => x.textContent.trim()).join()`), 'First,Earlier')
+  assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
+}))
+
+test('a page that scrolls under a still pointer says anew where it is, and a drag given up presses nothing', { skip }, () => on('/work?view=inbox', line('tsk_compass'), async (sent) => {
+  const z = await take(line('tsk_compass'), line('tsk_bell'))
+  const words = await text('.pl-hand')
+  const by_ = await b.eval<number>(`(() => { let e = document.querySelector(${JSON.stringify(line('tsk_compass'))}); while (e.scrollHeight <= e.clientHeight + 1 || getComputedStyle(e).overflowY === 'visible') e = e.parentElement; const was = e.scrollTop; e.scrollTop = was > 120 ? 0 : was + 200; return e.scrollTop - was })()`)
+  assert.ok(Math.abs(by_) > 100, `it scrolled by ${by_}`)
+  await b.settle(80)
+  assert.notEqual(await text('.pl-hand'), words)
+  await b.key('Escape')
+  await b.mouse('mouseReleased', z.x, z.y)
+  await b.settle(80)
+  assert.deepEqual(sent(), [])
+  assert.ok(!(await b.eval<string>('location.search')).includes('sel='), 'it opened nothing')
+}, [1440, 520, false]))
+
+test('on Ops: a task goes to a project from the bar that comes, or under another task; the row is the row it was', { skip }, () => on('/', '#ops-planned [data-line]', async (sent) => {
+  const id = await b.eval<string>(`document.querySelector('#ops-planned [data-line]').dataset.line`)
+  const from = `#ops-planned [data-line="${id}"]`
+  await b.eval(`document.querySelector(${JSON.stringify(from)}).scrollIntoView({ block: 'center' })`)
+  const a = await b.at(from)
+  await b.mouse('mousePressed', a.x, a.y)
+  await b.mouse('mouseMoved', a.x + 12, a.y + 4)
+  await b.until('document.querySelector(".pl-tray [data-into]")')
+  const into = await b.eval<string>(`[...document.querySelectorAll('.pl-tray [data-into]')].at(-1).dataset.into`)
+  const z = await b.at(`.pl-tray [data-into="${into}"]`)
+  await b.mouse('mouseMoved', z.x, z.y)
+  await b.until('document.querySelector(".pl-hand[data-ok]")')
+  await b.mouse('mouseReleased', z.x, z.y)
+  for (let i = 0; i < 40 && !sent().length; i++) await b.settle(50)
+  assert.deepEqual(sent(), [{ do: 'move', ids: [id], to: into }])
 }))

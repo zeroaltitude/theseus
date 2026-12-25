@@ -48,5 +48,6 @@ export const freeWords = (free: readonly Pick<Day, 'words'>[]): string => {
   return `Nothing on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}.`
 }
 
+const itemsOn = (days: readonly Day[]) => days.flatMap((d) => slotsOf(d).flatMap((s) => (s.kind === 'item' ? [s.item] : [])))
 /** The tasks a list of the day holds, in the order it draws them: what `j` and `k` walk. */
-export const tasksIn = (t: TodayResult): string[] => [...new Set([...t.asks, ...t.late, ...t.days.flatMap((d) => slotsOf(d).flatMap((s) => (s.kind === 'item' ? [s.item] : []))), ...t.working].filter((i) => i.kind !== 'reminder').map((i) => i.id))]
+export const tasksIn = (t: TodayResult): string[] => [...new Set([...itemsOn(t.days.slice(0, 1)), ...t.late, ...t.working, ...itemsOn(t.days.slice(1))].filter((i) => i.kind !== 'reminder').map((i) => i.id))]

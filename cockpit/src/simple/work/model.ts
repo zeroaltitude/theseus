@@ -2,7 +2,7 @@
 // `task.list` (its task records and its tasks) and the board's views (`work.watch`). It only reads. What it cannot know
 // it says: who started a task is "not known" unless the daemon says or marks it, when it ended is told only where there
 // is an end time, and whether it was reviewed only where the daemon holds the mark. Pure: test/simple-work.test.ts.
-import type { PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, Stage, TaskInfo, TaskRecord, TaskStage, WorkView } from '../../protocol.gen/index.ts'
+import type { PlanMore, PlanPlace, ProjectInfo, ProjectShowResult, ProjectTask, Shelf, Stage, TaskInfo, TaskRecord, TaskStage, WorkView } from '../../protocol.gen/index.ts'
 import { STAGE_WORD } from '../../protocol.gen/PlanWords.ts'
 import { isDrawer } from '../../lib/shelf.ts'
 import type { Kind } from '../../lib/kinds.ts'
@@ -78,6 +78,10 @@ export interface Entry {
   had?: { by: string; at: number }
   /** Where a task came from: `you wrote it`, `from Harbour notes`. */
   from?: string
+  /** What a task of his has beside its record: how soon he wants it, when it starts, its notes and links. */
+  more?: PlanMore
+  /** Open, and the day it was due on is over, by the daemon's word. */
+  late?: boolean
 }
 
 export interface Book {
@@ -147,13 +151,17 @@ export interface BookInput {
   shelves?: Readonly<Record<string, Shelf | undefined>>
   /** How each of them stands, by its id (`stage`). */
   stages?: Readonly<Record<string, TaskStage | undefined>>
+  /** What each has beside its record, by its id, and which are late (`task.list`). */
+  more?: Readonly<Record<string, PlanMore | undefined>>
+  late?: readonly string[]
   /** What the conversations are called, by their session. */
   talksBy?: ReadonlyMap<string, string>
   now?: number
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, stages = {}, talksBy = new Map(), now = Date.now() }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], talksBy = new Map(), now = Date.now() }: BookInput): Book {
+  const isLate = new Set(late)
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
@@ -235,7 +243,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -349,6 +357,8 @@ export const datesOf = (projects: readonly ProjectInfo[]): Array<{ id: string; t
 const textOf = (e: Entry): string => [
   e.title, e.record?.title, e.record?.objective, ...(e.record?.acceptance ?? []), ...(e.record?.evidence.map((x) => x.note ?? '') ?? []), e.line,
   e.view?.card?.asked ?? e.task?.card?.asked, e.view?.card?.outcome ?? e.task?.card?.outcome, e.view?.card?.left ?? e.task?.card?.left, e.id, e.record?.id,
+  // How soon, late, and what it links to are words he can look for too.
+  e.more?.priority && `priority ${e.more.priority}`, e.late && 'late', e.more?.notes, ...(e.more?.links ?? []).flatMap((l) => [l.title, l.url]),
 ].filter(Boolean).join('\n').toLowerCase()
 
 /** Every entry whose words hold all of `q`'s, open first, then the last touched: over everything the page read, in the
@@ -362,6 +372,17 @@ export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string)
     projects: projects.filter((p) => has(`${p.title}\n${p.objective}\n${p.id}`.toLowerCase() + whole(p.id))),
     entries: [...b.entries, ...b.holders.filter((e) => e.kind === 'milestone')].filter((e) => has(textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
   }
+}
+
+// ---------------------------------------------------------------- finished work, looked at
+
+/** The executions that "Reviewed" marks for an entry: its own, or, of a panel that has ended, every run of it. None where the
+ *  daemon would clear nothing: it still works, it failed and he has not dismissed that, it is marked already, or it is a
+ *  task that no run was at (which ends in its drawer by itself). */
+export function toReview(e: Entry, b: Book): string[] {
+  const all = b.panelOf.get(e.id)?.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => t.entry) ?? [e]
+  if (!all.every((x) => isOver(x.stand) && x.shelf !== 'needs_you')) return []
+  return all.flatMap((x) => (x.task && x.reviewedMs == null ? [x.task.execution_id] : []))
 }
 
 // ---------------------------------------------------------------- what a project cost, honestly

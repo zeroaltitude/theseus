@@ -1,6 +1,6 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { PanelPart, PlanChange, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
 import { stagesOf } from './plans.ts'
 import { shelved } from '../shelve.ts'
 
@@ -8,7 +8,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** open, and its day is over */ late: string[]; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -25,6 +25,7 @@ export class World {
   apart: string[] = []
   /** His own order: a list for each place. */
   order: Record<string, string[]> = {}
+  more: Record<string, PlanMore> = {}
   changes: PlanChange[] = []
   /** What the daemon would say of a task that this world's own rule does not know. */
   says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
@@ -89,7 +90,7 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), order: this.order, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next } }
+    const out: Made = { ...this.read(), order: this.order, more: this.more, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
     return out
   }
 
@@ -103,8 +104,9 @@ export class World {
     return open.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : (rank(a) - rank(b) || 0) || (at(a) === 'tsk_inbox' ? b.created_at_ms - a.created_at_ms : 0))).map((r) => r.id)
   }
 
-  private read(): Omit<Made, 'changes' | 'again' | 'order'> {
+  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more'> {
     const projects: ProjectInfo[] = []
+    const next = this.next()
     const shows: Record<string, ProjectShowResult> = {}
     for (const p of this.records.filter((r) => r.kind === 'project')) {
       const under: TaskRecord[] = []
@@ -119,7 +121,7 @@ export class World {
         return t ? [{ task_id: id, short: t.short, title: t.title ?? '', state: t.state, ended: ['complete', 'failed', 'cancelled'].includes(t.state), how, started_at_ms: t.created_at_ms, ended_at_ms: v?.ended_at_ms }] : []
       }).sort((a, b) => Number(a.ended) - Number(b.ended) || b.started_at_ms - a.started_at_ms)
       const info: ProjectInfo = {
-        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, review: p.review, next_title: open[0]?.title, tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
+        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, review: p.review, next_title: open[0]?.title, next_task: next.flatMap((id) => { const r = steps.find((x) => x.id === id && x.state !== 'blocked' && !x.deps.some((d) => this.records.find((y) => y.id === d)?.state !== 'done')); return r ? [{ id: r.id, title: r.title }] : [] })[0], tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
         progress: { steps_done: steps.filter((r) => r.state === 'done').length, steps_total: steps.length, milestones_done: stones.filter((r) => r.state === 'done').length, milestones_total: stones.length, next_due_ms: open.find((r) => r.due_at_ms != null)?.due_at_ms, overdue: open.filter((r) => r.due_at_ms != null && r.due_at_ms < this.now).length },
       }
       projects.push(info)
@@ -132,7 +134,7 @@ export class World {
       const over: Partial<Record<Stage, Shelf>> = { done: 'done', failed: 'failed', wont_do: 'dropped', in_progress: 'in_flight', ready: 'in_flight', scheduled: 'scheduled', with_you: 'open', blocked: 'paused', paused: 'paused' }
       if (shelves[id]) shelves[id] = s.asks ? 'needs_you' : over[s.stage]
     }
-    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages, next: this.next() }
+    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages, next: this.next(), late: this.records.filter((r) => stages[r.id] && !stages[r.id].stage.match(/done|failed|wont_do/) && r.due_at_ms != null && r.due_at_ms < new Date(this.now).setHours(0, 0, 0, 0)).map((r) => r.id) }
   }
 }
 
@@ -157,6 +159,10 @@ export function oneOfEach(w: World): void {
   w.record('dentist', 'Ring the dentist', { parent: box, owner: 'owner', old: 1 * DAY, due: at(1, 9) })
   w.record('fuel', 'Order the winter fuel', { parent: box, owner: 'owner', state: 'suspended', old: 9 * DAY, touched: 5 * DAY })
   w.record('paint', 'Paint the pier rail', { parent: box, owner: 'owner', old: 6 * DAY, deps: [lens] })
+  w.record('gutter', 'Clean the gutters of the keeper’s house', { parent: box, owner: 'owner', old: 12 * DAY, due: at(-2, 9) })
+  w.record('invoice', 'Pay the chandler', { parent: box, owner: 'owner', old: 2 * DAY, due: at(0, 15) })
+  w.record('chandler', 'Ask three chandlers what they charge for rope', { parent: box, owner: 'theseus', old: 1 * DAY, due: at(0, 14) })
+  w.more = { tsk_milk: { priority: 'later' }, tsk_invoice: { priority: 'first' }, tsk_paint: { start_at_ms: at(3, 9) } }
 }
 
 /** The world the pictures show; `more` adds to it before it is closed. */

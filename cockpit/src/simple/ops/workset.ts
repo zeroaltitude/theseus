@@ -9,6 +9,7 @@ import { queueOf, type QueueItem } from '../../ops/queue.ts'
 import { rowFor } from '../../ops/sections.ts'
 import { folds, shelfOfPanel, tasksOf } from '../../lib/panel.ts'
 import { DRAWERS } from '../../lib/shelf.ts'
+import { rankOf } from '../../lib/plans.ts'
 
 export interface WorkSetInput {
   views: readonly WorkView[]
@@ -17,6 +18,8 @@ export interface WorkSetInput {
   records: readonly TaskRecord[]
   /** Where each planned record is listed (`task.list`'s `shelves`). */
   shelves?: Readonly<Record<string, Shelf | undefined>>
+  /** The daemon's one order of what is open (`task.list`'s `next`). */
+  next?: readonly string[]
   confirms: readonly ConfirmRequest[]
   /** The ledger's rows, for today's spend. */
   history: ReadonlyArray<{ kind: string; at_unix_ms: number; session_id?: string | null; data?: unknown }>
@@ -89,10 +92,11 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   // A job of a turn that has ended has no card in flight to be inside, so it is listed on its own.
   const loose = on('in_flight').filter((r) => r.kind === 'job')
   // Planned and not yet started: those whose plan is in flight first (the nodes that come after the running ones in the
-  // graph), then the rest, newest first.
+  // graph), then the rest in the daemon's order, else the newest first.
   const inFlight = new Set(cols.working.map((r) => r.id))
   const after = (r: OpsRow) => (r.carrier && inFlight.has(r.carrier)) || (r.parent && inFlight.has(rowFor(rows, r.parent)?.id ?? '')) ? 0 : 1
-  const next = on('open').sort((a, b) => after(a) - after(b) || b.activityMs - a.activityMs || (a.id < b.id ? -1 : 1))
+  const rank = rankOf(i.next)
+  const next = on('open').sort((a, b) => after(a) - after(b) || rank(a.record?.id ?? '') - rank(b.record?.id ?? '') || b.activityMs - a.activityMs || (a.id < b.id ? -1 : 1))
   const due = (r: OpsRow) => r.dueMs ?? r.record?.due_at_ms ?? Infinity
   const scheduled = on('scheduled').sort((a, b) => due(a) - due(b) || (a.id < b.id ? -1 : 1))
   const groups = rowGroups(rows, i.views)

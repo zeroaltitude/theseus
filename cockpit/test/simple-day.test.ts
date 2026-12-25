@@ -42,7 +42,7 @@ test('the free days are one line, after the day they follow', () => {
 })
 
 test('the keys walk the tasks, each once, and no reminder', () => {
-  assert.deepEqual(tasksIn(result({ days: [today, day('Sat', [], [item('early', 5, { starts: true })])], asks: [item('q')], late: [item('old')], working: [item('w')] })), ['q', 'old', 'early', 'late', 'w'])
+  assert.deepEqual(tasksIn(result({ days: [today, day('Sat', [], [item('early', 5, { starts: true })])], asks: [item('q')], late: [item('old')], working: [item('w')] })), ['early', 'late', 'old', 'w'])
 })
 
 const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).pathname
@@ -69,6 +69,7 @@ test('Today: his calendar beside his tasks, with what Theseus does about each; a
   for (const want of [/all day\s+Spring tide/, /09:00–09:45\s+Harbour committee/, /at the same time as another/, /13:00–14:00\s+busy/, /17:30\s+Take the bread out\s+Theseus reminds you/]) assert.match(first, want)
   assert.ok(await b.eval(`!!document.querySelector('.wk-day .wk-now')`), 'now is marked')
   assert.match(await text('[data-col="main"]'), /Boat club[^]*not reachable/)
+  assert.match(await text('.wk-asks'), /^\d+ other tasks ask you something/)
   assert.match(await text('[data-col="main"]'), /Nothing on /)
   await b.click('.wk-event > button')
   await b.until('document.querySelector(".wk-event-more")')
@@ -77,7 +78,7 @@ test('Today: his calendar beside his tasks, with what Theseus does about each; a
   assert.equal(await b.eval(`[...document.querySelectorAll('.wk-event a')].every((a) => a.rel.includes('noreferrer') && a.target === '_blank')`), true)
   assert.doesNotMatch(await b.eval<string>('location.href + JSON.stringify(localStorage)'), /harbour|committee/i, 'nothing of the calendar is kept')
   await b.click('[data-col="main"] .wk-task [data-id="tsk_dentist"]')
-  await b.until('document.querySelector("[data-col=item] h2")?.textContent === "Ring the dentist"')
+  await b.until('document.querySelector("[data-col=item] .wk-open-h h2")?.textContent === "Ring the dentist"')
   assert.match(await text('.wk-task:has([data-id="tsk_dentist"])'), /Theseus reminds you/)
   assert.deepEqual(s.asked.filter((a) => a.method === 'project.act'), [], 'looking changes nothing')
 }))

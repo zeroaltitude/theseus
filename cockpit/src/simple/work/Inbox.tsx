@@ -13,7 +13,7 @@ import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
 import { Shell } from './Lists'
-import { At, Empty, More, State, When } from './parts'
+import { At, Empty, More, Soon, State, When } from './parts'
 
 export interface Choosing { chosen: ReadonlySet<string>; on: boolean; flip: (id: string) => void; start: () => void; clear: () => void }
 
@@ -67,10 +67,11 @@ export function TaskLine({ e, says, depth = 0, now, current, onPick, c }: { e: E
           <span className="simple-row-title block">{nameOf(e)}</span>
           <span className="simple-row-sub wk-line-f">
             <State stand={e.stand} word={says || wordOf(e)} />
+            <Soon e={e} now={now} />
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
             {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && !says && <span>{e.from}</span>}
             {says ? null : isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}
-            {due != null && !says && e.stage?.stage !== 'scheduled' && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
+            {due != null && !says && e.stage?.stage !== 'scheduled' && <span className={cn(e.late && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
           </span>
         </span>
       </button>

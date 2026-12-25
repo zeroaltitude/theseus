@@ -11,11 +11,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { create } from 'zustand'
 import { FolderKanban, GripVertical, Inbox, Milestone } from 'lucide-react'
 import type { PlanAct, TaskRecord } from '@protocol'
-import { canTake, dropOn, heldWords, offered, partOf, type Drop, type His, type Offered, type Spot } from './drag'
+import { canTake, dropOn, heldWords, offered, partOf, stepAct, type Step, type Drop, type His, type Offered, type Spot } from './drag'
 import { usePlan } from './usePlan'
 
 /** A mouse is moving a line, not pressing it, from here on. */
 const TAKES_PX = 6
+const STEPS: Readonly<Record<string, Step | undefined>> = { ArrowUp: 'earlier', ArrowDown: 'later', Home: 'first' }
 /** How near an edge of its list the pointer makes it scroll. */
 const EDGE_PX = 54
 
@@ -46,8 +47,8 @@ function spotAt(x: number, y: number): { spot: Spot; el: Element } | null {
   return { el, spot: { kind: partOf(y, r.top, r.height, !!el.closest('[data-ordered]')), id: el.getAttribute('data-line')! } }
 }
 
-export function DragPlan({ records, his, projects, looked, chosen, onDone, children }: {
-  records: readonly TaskRecord[]; /** which of them the daemon counts as his */ his: His; projects: readonly { id: string; title: string; state: string }[]
+export function DragPlan({ records, his, next, projects, looked, open, chosen, onDone, children }: {
+  records: readonly TaskRecord[]; /** which of them the daemon counts as his */ his: His; /** its order of what is open */ next: readonly string[]; /** the task he has opened himself: what the keys move where no line has the focus */ open?: string; projects: readonly { id: string; title: string; state: string }[]
   /** the project that is looked at: its milestones are offered too */ looked: string | null
   /** several chosen go together when one of them is taken */ chosen?: ReadonlySet<string>; onDone?: () => void; children: ReactNode
 }) {
@@ -59,11 +60,32 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
   useEffect(() => { live.current = { by, his, projects, looked, chosen, past, busy, act, onDone } })
   const box = useRef<HTMLDivElement>(null)
 
+  // Alt with the arrows and Home: one place up or down among those beside it, or to their head.
+  const step = useStep()
+  const keyed = useRef({ by, his, next, open, step })
+  useEffect(() => { keyed.current = { by, his, next, open, step } })
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const how = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey ? STEPS[e.key] : undefined
+      const el = e.target as HTMLElement
+      if (!how || e.defaultPrevented || useHeld.getState().on || el.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
+      const k = keyed.current
+      const id = el.closest('[data-line]')?.getAttribute('data-line') ?? k.open
+      const r = id ? k.by.get(id) : undefined
+      const a = canTake(r, k.his) && stepAct(r, how, k.by, k.next, k.his)
+      if (a) { e.preventDefault(); k.step(a) }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
   useEffect(() => {
     const at = box.current
     if (!at) return
     let press: { id: string; x: number; y: number; touch: boolean; pointer: number } | null = null
     let held: TaskRecord[] | null = null
+    /** The pointer of a drag that was given up and is still down. */
+    let pressed = 0
     let where = { x: 0, y: 0 }
     let last: { el: Element; mark: string } | null = null
     let drop: Drop | null = null
@@ -98,8 +120,12 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
       const { by: records, his: own, chosen: set, projects: all, looked: project } = live.current
       const one = records.get(press.id)
       if (!canTake(one, own)) { press = null; return }
-      // Several go together only where the one he takes is among them, and only those that can be taken: the hand says how many.
-      held = set?.has(one.id) ? [...set].map((id) => records.get(id)).filter((r) => canTake(r, own)) : [one]
+      // Several go together where the one he takes is among them, and the hand says how many; none where one of them can go no
+      // more (it has ended meanwhile, say).
+      const all_ = set?.has(one.id) ? [...set].map((id) => records.get(id)) : [one]
+      const able = all_.filter((r) => canTake(r, own))
+      if (able.length < all_.length) { press = null; return }
+      held = able
       window.getSelection()?.removeAllRanges()
       useHeld.setState({ on: true, ids: new Set(held.map((r) => r.id)) })
       document.documentElement.setAttribute('data-holding', '')
@@ -108,6 +134,12 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
       setTray(seen ? [] : offered(held, all, records, project, own))
       frame = requestAnimationFrame(scroll)
       look()
+    }
+    /** Letting go is no press on what lies under it, also where he gave it up before. */
+    const quiet = () => {
+      const no = (c: Event) => { c.preventDefault(); c.stopPropagation() }
+      window.addEventListener('click', no, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener('click', no, { capture: true }), 60)
     }
     const end = () => {
       cancelAnimationFrame(frame)
@@ -134,19 +166,23 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
       if (held) { look(); return }
       if (Math.hypot(where.x - press.x, where.y - press.y) > TAKES_PX) take()
     }
+    const says = (d: Drop | null) => (d && 'act' in d ? JSON.stringify(d.act) : '')
     const up = (e: PointerEvent) => {
+      if (pressed && e.pointerId === pressed) { pressed = 0; quiet() }
       if (!press || e.pointerId !== press.pointer) return
-      const [was, what] = [held, drop]
+      const was = held
+      // What is under it now has to be what he was shown.
+      const shown = says(drop)
+      if (was) { where = { x: e.clientX, y: e.clientY }; look() }
+      const what = says(drop) === shown ? drop : null
       end()
       if (!was) return
-      // Letting go is no press on what lies under it.
-      const no = (c: Event) => { c.preventDefault(); c.stopPropagation() }
-      window.addEventListener('click', no, { capture: true, once: true })
-      setTimeout(() => window.removeEventListener('click', no, { capture: true }), 60)
+      quiet()
       if (what && 'act' in what && !live.current.past && !live.current.busy) void live.current.act(what.act, what.seen).then((r) => { if (r) live.current.onDone?.() })
     }
     const cancel = (e: PointerEvent) => { if (press && e.pointerId === press.pointer) end() }
-    const key = (e: KeyboardEvent) => { if (held && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); end() } }
+    const key = (e: KeyboardEvent) => { if (held && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); pressed = press?.pointer ?? 0; end() } }
+    const scrolled = () => { if (held) look() }
     const menu = (e: Event) => { if (press) e.preventDefault() }
     const native = (e: Event) => { if (press) e.preventDefault() }
     const away = () => { if (press) end() }
@@ -158,6 +194,7 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('keydown', key, true)
     window.addEventListener('blur', away)
+    at.addEventListener('scroll', scrolled, true)
     return () => {
       if (press) end()
       at.removeEventListener('pointerdown', down)
@@ -168,6 +205,7 @@ export function DragPlan({ records, his, projects, looked, chosen, onDone, child
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('blur', away)
+      at.removeEventListener('scroll', scrolled, true)
     }
   }, [])
 

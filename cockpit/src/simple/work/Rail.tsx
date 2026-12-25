@@ -90,6 +90,7 @@ function ProjectRow({ p, now, current, onPick }: { p: ProjectInfo; now: number; 
             : due != null ? <span className={cn('truncate', late && 'text-wait')}>{late ? `A date ${dayWords(due, now)}` : `Next date ${monthDay(due)}`}</span> : <span>No date set</span>}
           <Count n={`${done}/${total}`} className="ml-auto shrink-0" />
         </span>
+        {!over && p.next_task && <span className="wk-project-n">Next: {p.next_task.title}</span>}
       </span>
     </button>
   )
