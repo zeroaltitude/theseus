@@ -168,6 +168,7 @@ async fn an_ask_dropped_before_its_send_holds_nothing() {
         },
         dir: None,
         commitments: &commitments,
+        steers: &r.core.tools.job_waits.steers,
         scrubber: &r.core.tools.scrubber,
     };
     let earlier: Vec<String> = (provider_calls(&r.core).into_iter())

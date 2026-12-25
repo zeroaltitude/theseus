@@ -301,8 +301,11 @@ fn only_his_newest_words_and_whole_ones_narrow_with_no_card() {
     assert_eq!(decide(&ev, &task(), &ask), Err(Why::NotCurrent));
     for (his, wrote, kept) in [
         ("Staging only.", "Staging only", true),
-        ("- not production", "not production", false),
-        ("- not production", "- not production", true),
+        ("-prod hosts", "prod hosts", false),
+        ("-prod hosts", "-prod hosts", true),
+        ("env files only", ".env files only", false),
+        (".env files only", ".env files only", true),
+        ("— north only", "— north only", true),
         ("staging hosts", "!staging hosts", false),
         (
             "the tables marked \"old\"",
@@ -716,6 +719,7 @@ fn records<'a>(
         class: crate::places::PlaceClass::Private,
         task: false,
         outside: false,
+        waiting: false,
     }
 }
 
@@ -831,7 +835,20 @@ async fn the_records_of_real_turns_keep_the_card() {
         Err(Why::NotCurrent)
     );
 
+    // What he said last narrows, though it joined the turn; and not while another message of his waits to join it.
+    let new = format!("{OBJECTIVE}; no, leave it as it was");
+    let mut mark = crate::exchange::mark(&core.store, &node).unwrap().unwrap();
+    (mark.node, mark.at_ms) = (joined.id.clone(), mark.at_ms + 1);
+    let mark = crate::exchange::mark_record(&mark).unwrap();
+    core.store.append(&[mark]).unwrap();
+    let mut ev = WithJudgment(records(&core, &first), restricts(&joined.id));
+    let ask = narrowing(&joined.id, &new);
+    assert_eq!(decide(&ev, &rec, &ask), Ok(Kind::Narrows));
+    ev.0.waiting = true;
+    assert_eq!(decide(&ev, &rec, &ask), Err(Why::NotCurrent));
+
     // His message of the turn before is not of this exchange.
+    let new = format!("{OBJECTIVE}; make it staging only");
     let second = call(&core, owner(), "ok", Some(&first.session_id)).await;
     let ev = WithJudgment(records(&core, &second), restricts(&node));
     assert_eq!(
