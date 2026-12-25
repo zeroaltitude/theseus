@@ -39,6 +39,12 @@ pub enum ProjectCmd {
     Show { id: String },
     /// Your tasks that are in no project.
     Inbox,
+    /// What is on today, and in the days after it: your calendar beside your tasks, with what Theseus does about each.
+    Today {
+        /// How many days, today the first.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=14))]
+        days: u32,
+    },
     /// What Theseus changed of your plan since you looked, each with the command that takes it back; then you have
     /// seen it. `--all` adds what you have seen.
     Changed {
@@ -229,6 +235,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
             yes,
         } => crate::plan::close(conn, json, (project, dropped, open, reason), yes).await,
         ProjectCmd::Inbox => crate::plan::inbox(conn, json).await,
+        ProjectCmd::Today { days } => crate::today::run(conn, json, days).await,
         ProjectCmd::Changed { all } => crate::plan::changed(conn, json, all).await,
         ProjectCmd::Task { cmd } => crate::plan::task(conn, json, cmd).await,
         ProjectCmd::Edit { id, title, words } => {

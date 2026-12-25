@@ -660,6 +660,14 @@ impl Shared {
 }
 
 impl Place {
+    /// The place [`Place::board_lane`] writes to.
+    pub(super) fn board_target(&self) -> String {
+        let s = &self.shared;
+        let home = s.task_posts.home.instead_of(s, &self.target);
+        home.filter(|h| s.lane(h).is_some())
+            .unwrap_or_else(|| self.target.clone())
+    }
+
     /// The lane this place's board is written to: its own, the home's for the
     /// owner's DM while the home stands. A voice place has none (a voice
     /// channel's chat shows no board): its tasks are on the DM place's board,

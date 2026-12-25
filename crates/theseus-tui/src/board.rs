@@ -51,6 +51,8 @@ pub struct Board {
     pub(crate) open_panels: HashSet<String>,
     /// The drawers that are open (`O`, issue 166): none, and the list shows what matters now.
     pub open: std::collections::BTreeSet<Shelf>,
+    /// Those he keeps open (`list.kept`): they stand with what matters now while none is opened.
+    pub kept: std::collections::BTreeSet<Shelf>,
 }
 
 /// One row of the sidebar.
@@ -617,7 +619,10 @@ impl Board {
         // An idle task folds: nothing more will happen in it, and it was seen. A panel's is in its group.
         let in_panel = |k: &ExecutionView| d.of.contains_key(&k.session_id);
         // What he opened a drawer for is drawn, not folded.
-        let asked = |k: &ExecutionView| self.shelf(k).is_some_and(|s| self.open.contains(&s));
+        let asked = |k: &ExecutionView| {
+            self.shelf(k)
+                .is_some_and(|s| self.open.contains(&s) || self.kept.contains(&s))
+        };
         let (shown, folded): (Vec<&ExecutionView>, Vec<&ExecutionView>) = kids
             .iter()
             .copied()
@@ -797,7 +802,8 @@ impl Board {
         // With no drawer open, what is now; what needs the owner always; and one the daemon has not placed is never hidden.
         let shows = |v: &ExecutionView| {
             place(v).is_none_or(|s| {
-                s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && s.is_now())
+                let now = || s.is_now() || self.kept.contains(&s);
+                s == Shelf::NeedsYou || open.contains(&s) || (open.is_empty() && now())
             })
         };
         // What the list shows of a row is drawn under the rows above it, wherever they are listed themselves. A row he

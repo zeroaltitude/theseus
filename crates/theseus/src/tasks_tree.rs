@@ -63,6 +63,18 @@ pub struct TasksArgs {
     /// commas.
     #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = crate::pages::drawer, conflicts_with_all = ["watch", "graph", "ended"])]
     pub show: Vec<Shelf>,
+    /// The drawers to keep open from now on, here, on the web, on Discord and in the full screen, and no other: named as for
+    /// `--show`, or `none`.
+    #[arg(long, value_name = "DRAWERS", value_delimiter = ',', value_parser = kept, conflicts_with_all = ["watch", "graph", "ended", "show", "query", "since"])]
+    pub keep: Vec<Option<Shelf>>,
+}
+
+/// A drawer, or `none`.
+fn kept(s: &str) -> Result<Option<Shelf>, String> {
+    match s.trim() {
+        "none" => Ok(None),
+        s => crate::pages::drawer(s).map(Some),
+    }
 }
 
 /// How many tasks the history list shows unless `--limit` says.
@@ -229,6 +241,9 @@ async fn params(conn: &mut Conn, a: &TasksArgs, interactive: bool) -> Result<Val
 
 /// Run `theseus tasks`.
 pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
+    if !a.keep.is_empty() {
+        return keep(conn, json, &a.keep).await;
+    }
     if a.history() {
         return history(conn, json, &a).await;
     }
@@ -323,9 +338,80 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     } else if away > 0 {
         lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
+    lines.extend(kept_lines(conn, now, width).await);
     for l in lines {
         println!("{l}");
     }
+}
+
+/// `--keep`: one change for each drawer that differs.
+async fn keep(conn: &mut Conn, json: bool, want: &[Option<Shelf>]) -> Result<()> {
+    use theseus_protocol::list_clear::{ListKeepParams, ListKeptParams, ListKeptResult};
+    let want: Vec<Shelf> = want.iter().flatten().copied().collect();
+    let v = conn
+        .request(method::LIST_KEPT, ListKeptParams::default())
+        .await?;
+    let mut now: ListKeptResult = serde_json::from_value(v)?;
+    for drawer in Shelf::ALL.into_iter().filter(|s| !s.is_now()) {
+        let keep = want.contains(&drawer);
+        if keep != now.kept.contains(&drawer) {
+            let p = ListKeepParams {
+                drawer,
+                keep,
+                discord: None,
+            };
+            now = serde_json::from_value(conn.request(method::LIST_KEEP, p).await?)?;
+        }
+    }
+    if json {
+        println!("{}", serde_json::json!({"result": now}));
+        return Ok(());
+    }
+    let names: Vec<&str> = now.kept.iter().map(|s| s.name()).collect();
+    match names.is_empty() {
+        true => println!("No drawer is kept open."),
+        false => println!("Kept open on every surface: {}.", names.join(", ")),
+    }
+    Ok(())
+}
+
+/// The finished tasks of the drawers he keeps open, under what is now: the newest few of each.
+async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
+    use theseus_protocol::list_clear::{ListKeptParams, ListKeptResult};
+    const EACH: usize = 5;
+    let Ok(v) = conn
+        .request(method::LIST_KEPT, ListKeptParams::default())
+        .await
+    else {
+        return Vec::new();
+    };
+    let kept = serde_json::from_value::<ListKeptResult>(v).map(|r| r.kept);
+    let kept = kept.unwrap_or_default();
+    if kept.is_empty() {
+        return Vec::new();
+    }
+    let Some(all) = every_task(conn).await else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for d in kept {
+        let mut here = all.clone();
+        here.tasks.retain(|t| t.shelf == Some(d));
+        here.tasks
+            .sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
+        let n = here.tasks.len();
+        here.tasks.truncate(EACH);
+        if n == 0 {
+            continue;
+        }
+        let more = match n > EACH {
+            true => format!(", of {n} the newest: theseus tasks --show {}", d.typed()),
+            false => String::new(),
+        };
+        let what = format!("tasks in {}{more}", d.name());
+        out.extend(task_history::lines(&here, now, width, &what, false));
+    }
+    out
 }
 
 /// Every task and planned record, each with where it is listed.

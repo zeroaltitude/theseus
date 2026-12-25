@@ -130,6 +130,9 @@ pub enum Purpose {
     Clear(String),
     /// `list.unclear`, from `u` in the cleared rows.
     Unclear(String),
+    /// `list.kept` as it connects, and `list.keep` from `k` in the drawers.
+    Kept,
+    Keep,
 }
 
 /// What the loop does for the app.
@@ -660,6 +663,7 @@ impl App {
         let mut out = vec![
             snapshot(),
             call(method::HEALTH, Value::Null, Purpose::Health),
+            call(method::LIST_KEPT, json!({}), Purpose::Kept),
             work_watch(),
         ];
         if let Some(sid) = self.detail.as_ref().map(|d| d.session_id.clone()) {
@@ -956,6 +960,7 @@ impl App {
             Purpose::Unclear(what) => self.uncleared(&what, v),
             Purpose::Standing(sid) => self.standing_read(&sid, v),
             Purpose::Health => self.health_read(v),
+            Purpose::Kept | Purpose::Keep => self.kept_read(v),
             Purpose::NewTask => self.task_started(v),
             Purpose::Hold => self.task_held(v),
             Purpose::HorizonAct(_) => self.horizon_answered(purpose),
@@ -1027,6 +1032,7 @@ impl App {
             purpose,
             Purpose::Typing
                 | Purpose::Health
+                | Purpose::Kept
                 | Purpose::Work
                 | Purpose::Standing(_)
                 | Purpose::Digest
@@ -1102,6 +1108,8 @@ impl App {
             Purpose::Unclear(_) => method::LIST_UNCLEAR,
             Purpose::Typing => method::SESSION_TYPING,
             Purpose::Health => method::HEALTH,
+            Purpose::Kept => method::LIST_KEPT,
+            Purpose::Keep => method::LIST_KEEP,
             Purpose::FollowFind(_) => return self.follow_failed(purpose, method::ACTION_LIST, e),
             Purpose::FollowPeek(..) => return self.follow_failed(purpose, method::WORK_PEEK, e),
             Purpose::FollowStart(..) => {

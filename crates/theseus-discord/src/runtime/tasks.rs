@@ -73,10 +73,19 @@ pub(crate) struct Projection {
 impl Projection {
     /// The parts as `/tasks show:` lists them: in the drawer Agents, what works there stands where the rest's does.
     pub fn shown(mut self, show: crate::render::snapshot::Show) -> Self {
-        if show == crate::render::snapshot::Show::Drawer(Shelf::Agents) {
+        use crate::render::snapshot::Show;
+        if matches!(show, Show::Drawers(d) if d.has(Shelf::Agents)) {
             self.working = std::mem::take(&mut self.agents);
         }
         self
+    }
+
+    /// Every task it shows.
+    pub fn views(&self) -> impl Iterator<Item = &WorkView> {
+        (self.needs.iter())
+            .chain(&self.working)
+            .chain(&self.done)
+            .chain(&self.panels)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -616,7 +625,14 @@ pub(super) async fn finished(
     shared: &Arc<Shared>,
     target: &str,
     show: crate::render::snapshot::Show,
+    kept: crate::render::snapshot::Drawers,
 ) -> (Vec<crate::render::history::Row>, Vec<(Shelf, usize)>) {
+    use crate::render::snapshot::Show;
+    // Over what is now, the drawers he keeps open are listed too.
+    let show = match show {
+        Show::Open if !kept.is_empty() => Show::Drawers(kept),
+        s => s,
+    };
     use crate::render::history::{Ended, Row, SHOWN};
     let listed = shared
         .rpc
@@ -690,6 +706,7 @@ pub(super) async fn finished(
                 cost_usd: t.cost_usd,
                 said: said.get(i).cloned().flatten(),
                 link: shared.place_of_task(&t.task_id, &t.execution_id),
+                shelf: t.shelf,
             }
         })
         .collect();

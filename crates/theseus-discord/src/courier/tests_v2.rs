@@ -26,6 +26,7 @@ fn board(n: usize) -> String {
         future: None,
         now_ms: 0,
         links: board_v2::no_links(),
+        places: board_v2::no_links(),
     });
     serde_json::to_string(&c).unwrap()
 }

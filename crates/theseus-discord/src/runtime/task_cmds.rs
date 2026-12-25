@@ -14,7 +14,9 @@
 //!   (`DiscordOrigin`): a refusal is told to the presser alone.
 
 use serde_json::{json, Value};
-use theseus_protocol::LedgerKind;
+use theseus_protocol::list_clear::{ListKeepParams, ListKeptParams, ListKeptResult};
+use theseus_protocol::work::shelf::Shelf;
+use theseus_protocol::{method, LedgerKind};
 use tokio::sync::mpsc;
 use twilight_model::application::command::{
     Command, CommandOptionChoice, CommandOptionChoiceValue, CommandType,
@@ -34,7 +36,7 @@ use twilight_util::builder::command::{CommandBuilder, StringBuilder, UserBuilder
 use super::war_room::Guest;
 use super::{answer_cmd, follow, start_task};
 use super::{Place, PlaceMsg, Shared};
-use crate::render::snapshot::{self, Parts, Show};
+use crate::render::snapshot::{self, Drawers, Parts, Show};
 
 /// What the task commands keep between interactions.
 #[derive(Default)]
@@ -470,25 +472,7 @@ impl Place {
             What::NewTask(_) | What::NewTaskSubmit(_) => "task new",
         };
         match what {
-            What::Tasks(show) => {
-                let mut p = s.tasks.project(&self.session_id).shown(show);
-                let exits = &self.shared.core.exits;
-                p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
-                p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
-                p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
-                p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
-                let (history, drawers) = self.history(show).await;
-                let parts = Parts {
-                    needs: &p.needs,
-                    working: &p.working,
-                    done: &p.done,
-                    panels: &p.panels,
-                    history: &history,
-                    drawers: &drawers,
-                };
-                let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
-                s.respond_v2(&i, 4, &comps, true).await;
-            }
+            What::Tasks(show) => self.tasks_drawn(&i, show, 4).await,
             What::Task(name) => self.task_named(&i, &name).await,
             What::Share(name, g) => self.share_task(&i, &name, g).await,
             What::Quiet(arg) => self.quiet(&i, arg.as_deref().unwrap_or("1h")).await,
@@ -506,16 +490,73 @@ impl Place {
         );
     }
 
+    /// `/tasks`' message, new (`kind` 4) or drawn again in its place (7).
+    async fn tasks_drawn(&self, i: &Interaction, show: Show, kind: u8) {
+        let s = &self.shared;
+        let mut p = s.tasks.project(&self.session_id).shown(show);
+        let exits = &s.core.exits;
+        p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
+        p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
+        p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
+        p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
+        let kept = self.kept_open(i).await;
+        let (history, drawers) = self.history(show, kept.unwrap_or_default()).await;
+        let places = s.task_places(p.views(), &self.target);
+        let parts = Parts {
+            needs: &p.needs,
+            working: &p.working,
+            done: &p.done,
+            panels: &p.panels,
+            history: &history,
+            drawers: &drawers,
+            kept,
+            places: &places,
+        };
+        let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
+        s.respond_v2(i, kind, &comps, true).await;
+    }
+
+    /// The drawers he keeps open, where it is he who asks in a place of his own: the daemon tells nobody else.
+    async fn kept_open(&self, i: &Interaction) -> Option<Drawers> {
+        let p = ListKeptParams { discord: origin(i) };
+        let r: Result<ListKeptResult, _> = self.shared.rpc.call(method::LIST_KEPT, p).await;
+        r.ok().map(|r| Drawers::of(r.kept))
+    }
+
+    /// "Keep open": the drawers in `set` from now on, and no other, one change for each that differs.
+    async fn keep_drawers(&self, i: &Interaction, set: Drawers) {
+        let was = self.kept_open(i).await.unwrap_or_default();
+        for drawer in Shelf::ALL
+            .into_iter()
+            .filter(|d| was.has(*d) != set.has(*d))
+        {
+            let p = ListKeepParams {
+                drawer,
+                keep: set.has(drawer),
+                discord: origin(i),
+            };
+            let r: Result<ListKeptResult, _> = self.shared.rpc.call(method::LIST_KEEP, p).await;
+            if let Err(e) = r {
+                let why = e.data.get("why").and_then(serde_json::Value::as_str);
+                let why = why.unwrap_or(&e.message).to_string();
+                return (self.shared.tell(i, format!("Nothing was kept: {why}"))).await;
+            }
+        }
+        self.tasks_drawn(i, Show::Open, 7).await;
+    }
+
     /// The finished tasks the store has for this place, for the shows that
     /// read them (`done`, `all`), and how many are in each drawer.
     async fn history(
         &self,
         show: Show,
+        kept: Drawers,
     ) -> (
         Vec<crate::render::history::Row>,
         Vec<(theseus_protocol::work::shelf::Shelf, usize)>,
     ) {
-        let (mut rows, drawers) = super::tasks::finished(&self.shared, &self.target, show).await;
+        let (mut rows, drawers) =
+            super::tasks::finished(&self.shared, &self.target, show, kept).await;
         let exits = &self.shared.core.exits;
         for row in &mut rows {
             row.title = exits.text(&row.title).0.into_owned();
@@ -632,23 +673,13 @@ impl Place {
         }
         if let Some(show) = id.strip_prefix(snapshot::REFRESH) {
             let show = snapshot::Show::parse(show).unwrap_or_default();
-            let mut pr = s.tasks.project(&self.session_id).shown(show);
-            let exits = &self.shared.core.exits;
-            pr.needs = crate::render::leaving::copy(exits, &pr.needs).unwrap_or_default();
-            pr.working = crate::render::leaving::copy(exits, &pr.working).unwrap_or_default();
-            pr.done = crate::render::leaving::copy(exits, &pr.done).unwrap_or_default();
-            pr.panels = crate::render::leaving::copy(exits, &pr.panels).unwrap_or_default();
-            let (history, drawers) = self.history(show).await;
-            let parts = Parts {
-                needs: &pr.needs,
-                working: &pr.working,
-                done: &pr.done,
-                panels: &pr.panels,
-                history: &history,
-                drawers: &drawers,
-            };
-            let comps = snapshot::render(show, &parts, theseus_protocol::now_unix_ms());
-            s.respond_v2(&p.i, 7, &comps, true).await;
+            self.tasks_drawn(&p.i, show, 7).await;
+            return true;
+        }
+        if let Some(set) = id.strip_prefix(snapshot::KEEP) {
+            if let Some(set) = snapshot::Drawers::parse(set) {
+                self.keep_drawers(&p.i, set).await;
+            }
             return true;
         }
         if let Some(task) = id.strip_prefix(FOLLOW) {

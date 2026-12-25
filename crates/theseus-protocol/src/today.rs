@@ -144,6 +144,19 @@ pub struct Day {
     pub items: Vec<DayItem>,
 }
 
+impl Day {
+    /// The day's events and items as one list by the clock, a line each.
+    pub fn lines(&self) -> Vec<String> {
+        let events =
+            (self.events.iter()).map(|e| ((!e.event.all_day, e.event.start_ms), e.line(WHOLE)));
+        let items =
+            (self.items.iter()).map(|i| ((true, i.at_ms.unwrap_or(u64::MAX)), i.line(WHOLE)));
+        let mut all: Vec<((bool, u64), String)> = events.chain(items).collect();
+        all.sort_by_key(|(at, _)| *at);
+        all.into_iter().map(|(_, l)| l).collect()
+    }
+}
+
 /// What is on.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

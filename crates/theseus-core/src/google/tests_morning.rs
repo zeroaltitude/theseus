@@ -269,7 +269,6 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
     let act = |a: serde_json::Value| -> theseus_protocol::plan::PlanActParams {
         serde_json::from_value(json!({"act": a})).unwrap()
     };
-    let who = crate::approval::Answerer::cli();
     let add = |core: Arc<Core>, a: serde_json::Value| {
         let (p, who) = (act(a), who.clone());
         async move {

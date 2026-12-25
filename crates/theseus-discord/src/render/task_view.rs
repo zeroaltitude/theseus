@@ -112,15 +112,21 @@ fn kind_and_state(v: &WorkView) -> String {
 }
 
 /// The view of task `v`: `calls` are the commands of its latest jobs (newest
-/// first), `question` its open question with the options the card would draw.
+/// first), `question` its open question with the options the card would draw, `place` where it belongs, where that may be
+/// said.
 pub fn detail(
     v: &WorkView,
+    place: Option<&str>,
     calls: &[String],
     question: Option<(&Question, &[AnswerOption])>,
     comments: &Comments,
     now_ms: u64,
 ) -> Vec<Value> {
-    let mut inner = body(v, calls, now_ms, kind_and_state(v));
+    let stands = match place {
+        Some(p) => format!("{} · in {}", kind_and_state(v), clip(p, 80)),
+        None => kind_and_state(v),
+    };
+    let mut inner = body(v, calls, now_ms, stands);
     if let Some((q, options)) = question {
         inner.push(separator());
         inner.push(text(format!(
@@ -408,13 +414,13 @@ pub(crate) mod tests {
         let mut v = task();
         v.doing.as_mut().unwrap().since_ms = 200_000;
         v.progress.as_mut().unwrap().at_ms = 80_000;
-        let t = texts(&detail(&v, &[], None, &Comments::default(), 200_000)).join("\n");
+        let t = texts(&detail(&v, None, &[], None, &Comments::default(), 200_000)).join("\n");
         assert!(
             t.contains("> Two of five modules renamed. (2 min ago)"),
             "{t}"
         );
         v.progress.as_mut().unwrap().at_ms = 170_000;
-        let t = texts(&detail(&v, &[], None, &Comments::default(), 200_000)).join("\n");
+        let t = texts(&detail(&v, None, &[], None, &Comments::default(), 200_000)).join("\n");
         assert!(
             t.contains("> Two of five modules renamed.\n") || t.ends_with("renamed."),
             "{t}"
@@ -426,7 +432,7 @@ pub(crate) mod tests {
     fn a_done_task_has_no_stop_and_the_second_question_has_two_answers() {
         let mut v = task();
         v.state = WorkState::Done;
-        assert!(custom_ids(&detail(&v, &[], None, &Comments::default(), 0)).is_empty());
+        assert!(custom_ids(&detail(&v, None, &[], None, &Comments::default(), 0)).is_empty());
         let ids = custom_ids(&confirm_stop(&task()));
         assert_eq!(
             ids,
@@ -459,7 +465,7 @@ pub(crate) mod tests {
         let at = 1_790_003_600_000;
         let v = deferred(at);
         assert!(waits_to_start(&v));
-        let t = texts(&detail(&v, &[], None, &Comments::default(), 0)).join("\n");
+        let t = texts(&detail(&v, None, &[], None, &Comments::default(), 0)).join("\n");
         assert!(
             t.contains("🕒 scheduled · starts <t:1790003600:f> · <t:1790003600:R>"),
             "{t}"

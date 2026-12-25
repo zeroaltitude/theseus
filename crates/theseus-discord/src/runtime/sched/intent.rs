@@ -294,6 +294,7 @@ mod tests {
                 future: None,
                 now_ms: 0,
                 links: crate::render::board_v2::no_links(),
+                places: crate::render::board_v2::no_links(),
             },
         ));
         assert!(

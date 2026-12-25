@@ -91,6 +91,9 @@ pub struct Parts<'a> {
     /// Where each task's thread or forum post is, by task id (theseus-i3do6):
     /// a row that has one ends with a link to it.
     pub links: &'a std::collections::HashMap<String, String>,
+    /// Where each task belongs, by its view's id, where that may be said in the place the board is drawn in
+    /// (`Shared::task_places`; issue 157).
+    pub places: &'a std::collections::HashMap<String, String>,
 }
 
 /// The header line: the counts, `0`s left out. The tasks that ended are
@@ -207,7 +210,7 @@ pub(super) fn ask_line(v: &WorkView) -> String {
 /// What a working task is doing: its doing's label, then the one progress
 /// line's step, spend and time left (theseus-ypnxt.2). A paused task shows
 /// `⏸️` and `paused` first. `turn N` stays only when there is no plan.
-pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
+pub(super) fn working_line(v: &WorkView, now_ms: u64, at: &str, link: &str) -> String {
     if super::task_view::waits_to_start(v) && !v.paused {
         // Set to start later: scheduled, with its time, never running.
         let when = v
@@ -215,7 +218,7 @@ pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
             .map(|at| format!(" · starts <t:{0}:f> · <t:{0}:R>", at / 1000))
             .unwrap_or_default();
         return format!(
-            "🕒 {}**{}** · scheduled{when}{link}{}",
+            "🕒 {}**{}**{at} · scheduled{when}{link}{}",
             kind_sign(v),
             title_of(v),
             id_of(v)
@@ -226,7 +229,7 @@ pub(super) fn working_line(v: &WorkView, now_ms: u64, link: &str) -> String {
     } else {
         state(WorkState::Running)
     };
-    let mut bits = vec![format!("{mark} {}**{}**", kind_sign(v), title_of(v))];
+    let mut bits = vec![format!("{mark} {}**{}**{at}", kind_sign(v), title_of(v))];
     bits.extend(doing_bits(v, now_ms));
     bits.join(" · ") + link + &id_of(v)
 }
@@ -274,7 +277,7 @@ pub(super) fn doing_bits(v: &WorkView, now_ms: u64) -> Vec<String> {
     bits
 }
 
-pub(super) fn done_line(v: &WorkView, link: &str) -> String {
+pub(super) fn done_line(v: &WorkView, at_: &str, link: &str) -> String {
     let at = v.ended_at_ms.unwrap_or(v.state_since_ms);
     let (mark, word) = match v.state {
         WorkState::Failed => (state(WorkState::Failed), "failed"),
@@ -283,7 +286,7 @@ pub(super) fn done_line(v: &WorkView, link: &str) -> String {
         _ => (state(WorkState::Done), "done"),
     };
     let mut s = format!(
-        "{mark} {}**{}** · {word} {}",
+        "{mark} {}**{}**{at_} · {word} {}",
         kind_sign(v),
         title_of(v),
         ago(at)
@@ -359,6 +362,15 @@ fn link_of(p: &Parts<'_>, v: &WorkView) -> String {
         .unwrap_or_default()
 }
 
+/// ` in Harbour survey › Drawings`: where the task belongs, where `places` has it.
+pub(super) fn place_words(
+    places: &std::collections::HashMap<String, String>,
+    v: &WorkView,
+) -> String {
+    let words = |p: &String| format!(" in {}", clip(&p.replace('\n', " "), 60));
+    places.get(&v.id).map(words).unwrap_or_default()
+}
+
 fn more(n: usize) -> String {
     format!("-# +{n} more · /tasks")
 }
@@ -411,7 +423,7 @@ fn working_lines(p: &Parts<'_>, cw: usize) -> String {
             group
                 .iter()
                 .take(room)
-                .map(|v| working_line(v, p.now_ms, &link_of(p, v))),
+                .map(|v| working_line(v, p.now_ms, &place_words(p.places, v), &link_of(p, v))),
         );
         room = room.saturating_sub(group.len());
     }
@@ -422,9 +434,9 @@ fn working_lines(p: &Parts<'_>, cw: usize) -> String {
 }
 
 /// What waits for the owner, with its way out: a question's Answer beside it, or a failure's Retry and Dismiss under it.
-pub(super) fn need_parts(v: &WorkView, link: &str) -> Vec<Value> {
+pub(super) fn need_parts(v: &WorkView, at: &str, link: &str) -> Vec<Value> {
     let words = text(format!(
-        "{}**{}**\n{}{link}{}",
+        "{}**{}**{at}\n{}{link}{}",
         kind_sign(v),
         title_of(v),
         ask_line(v),
@@ -464,7 +476,7 @@ fn build(p: &Parts<'_>, caps: [usize; 7]) -> Vec<Value> {
             state(WorkState::NeedsYou)
         )));
         for v in p.needs.iter().take(cn) {
-            inner.extend(need_parts(v, &link_of(p, v)));
+            inner.extend(need_parts(v, &place_words(p.places, v), &link_of(p, v)));
         }
         if p.needs.len() > cn {
             inner.push(text(more(p.needs.len() - cn)));
@@ -483,7 +495,12 @@ fn build(p: &Parts<'_>, caps: [usize; 7]) -> Vec<Value> {
     if !p.done.is_empty() {
         inner.push(separator());
         let mut lines = vec![format!("**{} Done, not yet seen**", state(WorkState::Done))];
-        lines.extend(p.done.iter().take(cd).map(|v| done_line(v, &link_of(p, v))));
+        lines.extend(
+            p.done
+                .iter()
+                .take(cd)
+                .map(|v| done_line(v, &place_words(p.places, v), &link_of(p, v))),
+        );
         if p.done.len() > cd {
             lines.push(more(p.done.len() - cd));
         }
@@ -735,6 +752,7 @@ mod tests {
             future: None,
             now_ms: NOW,
             links: no_links(),
+            places: no_links(),
         }
     }
 

@@ -5,6 +5,7 @@
 use super::board_v2::ago;
 use super::{clip, dollars};
 use crate::runtime::emoji::state;
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::work::WorkState;
 
 /// How many rows `/tasks` shows; the rest are counted.
@@ -31,6 +32,8 @@ pub struct Row {
     pub said: Option<String>,
     /// The forum post or channel it worked in.
     pub link: Option<u64>,
+    /// The drawer it is in, as the daemon says it.
+    pub shelf: Option<Shelf>,
 }
 
 /// One row as a line: mark, title, short id, how it ended and when, what it
@@ -81,6 +84,17 @@ pub fn lines(rows: &[Row], cap: usize) -> Vec<String> {
     out
 }
 
+/// One of several open drawers: its name with how many it holds, the first `cap` rows, and how many more there are.
+pub fn lines_of(name: &str, rows: &[Row], cap: usize) -> Vec<String> {
+    let shown = rows.len().min(cap.min(SHOWN));
+    let mut out = vec![format!("**{name}** {}", rows.len())];
+    out.extend(rows.iter().take(shown).map(line));
+    if let n @ 1.. = rows.len() - shown {
+        out.push(format!("-# +{n} more"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +108,7 @@ mod tests {
             cost_usd: 0.42,
             said: Some("The reef is charted.".into()),
             link: None,
+            shelf: None,
         }
     }
 

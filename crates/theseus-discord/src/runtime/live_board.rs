@@ -176,6 +176,9 @@ impl Place {
         let future = super::horizon::parts_for(&self.shared, &self.target, &self.session_id)
             .map(|p| crate::render::leaving::future(exits, p));
         let links = self.shared.task_links(&p);
+        // Asked of the place it is drawn in: the board of his direct messages may lie in another channel.
+        let drawn_in = self.board_target();
+        let places = (self.shared).task_places(p.views(), &drawn_in);
         let comps = board_v2::render(&Parts {
             needs: &p.needs,
             working: &p.working,
@@ -185,6 +188,7 @@ impl Place {
             future: future.as_ref(),
             now_ms: theseus_protocol::now_unix_ms(),
             links: &links,
+            places: &places,
         });
         let content = serde_json::to_string(&comps).unwrap_or_default();
         let _ = lane.send(if p.is_empty() && future.is_none() {
@@ -387,8 +391,10 @@ impl Place {
             .question_of(&v.id)
             .and_then(|q| crate::render::leaving::copy(exits, &q));
         let options = q.as_ref().map(answer_options);
+        let place = self.shared.task_places([&v], &self.target);
         task_view::detail(
             &v,
+            place.get(&v.id).map(String::as_str),
             &calls,
             q.as_ref().zip(options.as_deref()),
             &crate::render::leaving::copy(exits, &self.shared.comments_of(&v.id))

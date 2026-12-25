@@ -5,6 +5,11 @@
 //!   and the board's select to open a task. `open` (the default) is the board
 //!   from memory; `done` and `all` take the finished tasks from the store
 //!   (`history`), whatever the board has cleared or a restart forgot.
+//! - **Drawers** (issue 166): a press opens one beside those that are open, or
+//!   shuts it; which are open is in each button's own id (`done+failed`), so an
+//!   old message still works. The owner, in his own place, keeps the open ones
+//!   open (`tb:keep:<set>`, `list.keep`): from then on they stand under what is
+//!   now, here and on every other surface.
 //! - **`/task name:`'s autocomplete**: a place's tasks as at most 25 choices,
 //!   the ones that need you first, then the working, then the ended, each by
 //!   its title and short id; what was typed narrows them (title, id or its
@@ -15,8 +20,8 @@ use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::work::{WorkKind, WorkState, WorkView};
 
 use super::board_v2::{
-    ago, done_line, headline, need_parts, panel_lines, running_and_scheduled, short, title_of,
-    working_line, PICK,
+    ago, done_line, headline, need_parts, panel_lines, place_words, running_and_scheduled, short,
+    title_of, working_line, PICK,
 };
 use super::clip;
 use super::history::{self, Row};
@@ -39,13 +44,65 @@ pub enum Show {
     Open,
     NeedsYou,
     Working,
-    /// The finished tasks from the store.
-    Done,
     /// What needs you and works, and the finished tasks from the store.
     All,
-    /// Another drawer (issue 166): failed, dismissed, won't do, or what no person takes part in, from the store.
-    Drawer(Shelf),
+    /// One drawer or several (issue 166), from the store: done, failed, dismissed, won't do, or what no person takes part in.
+    Drawers(Drawers),
 }
+
+/// Some drawers, each once, in the order the drawers are drawn; a shelf that is no drawer is none of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Drawers(u16);
+
+impl Drawers {
+    fn bit(s: Shelf) -> u16 {
+        1 << (s as u16)
+    }
+
+    pub fn of(all: impl IntoIterator<Item = Shelf>) -> Self {
+        let drawers = all.into_iter().filter(|s| !s.is_now());
+        Drawers(drawers.fold(0, |n, s| n | Self::bit(s)))
+    }
+
+    pub fn has(self, s: Shelf) -> bool {
+        self.0 & Self::bit(s) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Shelf> {
+        Shelf::ALL.into_iter().filter(move |s| self.has(*s))
+    }
+
+    /// With `s` opened, or shut where it was open.
+    fn flipped(self, s: Shelf) -> Self {
+        Drawers(self.0 ^ Self::bit(s))
+    }
+
+    /// `done+failed`; `none` where there is none.
+    pub fn id(self) -> String {
+        match self.is_empty() {
+            true => "none".into(),
+            false => self.iter().map(Shelf::as_str).collect::<Vec<_>>().join("+"),
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        if s == "none" {
+            return Some(Self::default());
+        }
+        let named: Option<Vec<Shelf>> = s
+            .split('+')
+            .map(|d| Shelf::parse(d).filter(|s| !s.is_now()))
+            .collect();
+        named.map(Self::of)
+    }
+}
+
+/// `tb:keep:<set>`: keep these open from now on, and no other.
+pub const KEEP: &str = "tb:keep:";
 
 impl Show {
     /// Whether it draws the board's part `s`: what needs the owner stands first whatever is shown (issue 166), and what no
@@ -53,30 +110,38 @@ impl Show {
     fn wants(self, s: Show) -> bool {
         match self {
             Show::Open | Show::All => true,
-            Show::Drawer(Shelf::Agents) => matches!(s, Show::NeedsYou | Show::Working),
-            Show::Drawer(_) | Show::Done => s == Show::NeedsYou || s == self,
+            Show::Drawers(d) => s == Show::NeedsYou || (s == Show::Working && d.has(Shelf::Agents)),
             _ => s == self,
         }
     }
 
     fn heading(self) -> String {
         match self {
-            Show::Drawer(d) => format!("Tasks here · {}, {}", d.name(), d.says()),
+            Show::Drawers(d) => {
+                let open: Vec<Shelf> = d.iter().collect();
+                match open[..] {
+                    [one] => format!("Tasks here · {}, {}", one.name(), one.says()),
+                    _ => {
+                        let names: Vec<&str> = open.iter().map(|s| s.name()).collect();
+                        format!("Tasks here · {}", names.join(", "))
+                    }
+                }
+            }
             _ => "Tasks here".to_string(),
         }
     }
 
     /// Whether it lists tasks from the store.
     pub fn stored(self) -> bool {
-        matches!(self, Show::Done | Show::All | Show::Drawer(_))
+        matches!(self, Show::All | Show::Drawers(_))
     }
 
     /// Whether it lists an ended task the daemon placed there.
     pub fn takes(self, shelf: Option<Shelf>) -> bool {
         match self {
             Show::All => true,
-            Show::Done => shelf.is_none_or(|s| s == Shelf::Done),
-            Show::Drawer(d) => shelf == Some(d),
+            // One that an older record gives no place ended well.
+            Show::Drawers(d) => d.has(shelf.unwrap_or(Shelf::Done)),
             _ => false,
         }
     }
@@ -89,19 +154,24 @@ impl Show {
             "all" => Show::All,
             "needs_you" => Show::NeedsYou,
             "working" => Show::Working,
-            "done" => Show::Done,
-            d => Show::Drawer(Shelf::parse(d).filter(|s| !s.is_now())?),
+            d => Show::Drawers(Drawers::parse(d).filter(|d| !d.is_empty())?),
         })
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub fn id(self) -> String {
         match self {
-            Show::Open => "open",
-            Show::All => "all",
-            Show::NeedsYou => "needs_you",
-            Show::Working => "working",
-            Show::Done => "done",
-            Show::Drawer(d) => d.as_str(),
+            Show::Open => "open".into(),
+            Show::All => "all".into(),
+            Show::NeedsYou => "needs_you".into(),
+            Show::Working => "working".into(),
+            Show::Drawers(d) => d.id(),
+        }
+    }
+
+    fn open(self) -> Drawers {
+        match self {
+            Show::Drawers(d) => d,
+            _ => Drawers::default(),
         }
     }
 }
@@ -117,32 +187,74 @@ pub struct Parts<'a> {
     pub history: &'a [Row],
     /// What is in drawers, each with how many (issue 166): a button each.
     pub drawers: &'a [(Shelf, usize)],
+    /// The drawers he keeps open, where it is he who asks in a place of his own; none anywhere else, and nothing is said of
+    /// keeping one.
+    pub kept: Option<Drawers>,
+    /// Where each task belongs, by its view's id, where that may be said (`Shared::task_places`).
+    pub places: &'a std::collections::HashMap<String, String>,
 }
 
-/// The row of drawers: each that is not the open one, with how many are in it. A press draws the message again in its place.
+/// The row of drawers, each with how many are in it: a press opens it beside those that are open, or shuts it, and draws the
+/// message again in its place.
 fn drawer_row(show: Show, drawers: &[(Shelf, usize)]) -> Option<Value> {
-    // Two buttons of a message never have one id, and the open one's is the refresh's.
-    let shut = |s: Shelf| show.as_str() != s.as_str();
-    let all: Vec<Value> = (drawers.iter().filter(|(d, _)| shut(*d)))
-        .map(|(d, n)| {
-            let id = format!("{REFRESH}{}", d.as_str());
-            button(id, &format!("{} {n}", d.name()), Look::Secondary)
+    let open = show.open();
+    let all: Vec<Value> = (drawers.iter())
+        .map(|(d, n)| (*d, n, open.flipped(*d)))
+        // To shut the only open one is to go back to now, which has a button; two buttons of a message never have one id.
+        .filter(|(_, _, then)| !then.is_empty())
+        .map(|(d, n, then)| {
+            let (mark, look) = match open.has(d) {
+                true => ("▾ ", Look::Primary),
+                false => ("", Look::Secondary),
+            };
+            let id = format!("{REFRESH}{}", then.id());
+            button(id, &format!("{mark}{} {n}", d.name()), look)
         })
         .take(ROW)
         .collect();
     (!all.is_empty()).then(|| row(all))
 }
 
+/// The one button for keeping: the open drawers from now on, or, over what is now, none any more.
+fn keep_button(show: Show, kept: Drawers) -> Option<Value> {
+    let (id, label) = match show {
+        Show::Drawers(d) if d != kept => (d.id(), "Keep open"),
+        Show::Open if !kept.is_empty() => (Drawers::default().id(), "Don't keep open"),
+        _ => return None,
+    };
+    Some(button(format!("{KEEP}{id}"), label, Look::Secondary))
+}
+
+/// The finished tasks: each open drawer by its name with its own, the room shared between them; or all of them in one list.
+fn finished_lines(show: Drawers, rows: &[Row], cap: usize) -> String {
+    let open: Vec<Shelf> = show.iter().collect();
+    if open.len() < 2 {
+        return history::lines(rows, cap).join("\n");
+    }
+    let each = (cap / open.len()).max(1);
+    let of = |d: Shelf| -> String {
+        let here: Vec<Row> = (rows.iter())
+            .filter(|r| r.shelf.unwrap_or(Shelf::Done) == d)
+            .cloned()
+            .collect();
+        history::lines_of(d.name(), &here, each).join("\n")
+    };
+    open.into_iter().map(of).collect::<Vec<_>>().join("\n")
+}
+
 /// The most buttons a row has.
 const ROW: usize = 5;
 
 fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value> {
-    let stored = show.stored();
+    // Over what is now, the drawers he keeps open; else those this message opened.
+    let kept = p.kept.filter(|_| show == Show::Open).unwrap_or_default();
+    let stored = show.stored() || !kept.is_empty();
     let want = |s: Show| show.wants(s);
+    let at = |v: &WorkView| place_words(p.places, v);
     let (needs, working, done) = (
         if want(Show::NeedsYou) { p.needs } else { &[] },
         if want(Show::Working) { p.working } else { &[] },
-        if want(Show::Done) && !stored {
+        if matches!(show, Show::Open | Show::All) && !stored {
             p.done
         } else {
             &[]
@@ -171,7 +283,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
             state(WorkState::NeedsYou)
         )));
         for v in needs.iter().take(cn) {
-            inner.extend(need_parts(v, ""));
+            inner.extend(need_parts(v, &at(v), ""));
         }
     }
     let panels = panel_lines(p.panels, now_ms, cw);
@@ -195,7 +307,12 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
                 continue;
             }
             lines.push(head);
-            lines.extend(group.iter().take(room).map(|v| working_line(v, now_ms, "")));
+            lines.extend(
+                group
+                    .iter()
+                    .take(room)
+                    .map(|v| working_line(v, now_ms, &at(v), "")),
+            );
             room = room.saturating_sub(group.len());
         }
         inner.push(text(lines.join("\n")));
@@ -203,23 +320,25 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
     if !done.is_empty() {
         inner.push(separator());
         let mut lines = vec![format!("**{} Done**", state(WorkState::Done))];
-        lines.extend(done.iter().take(cd).map(|v| done_line(v, "")));
+        lines.extend(done.iter().take(cd).map(|v| done_line(v, &at(v), "")));
         inner.push(text(lines.join("\n")));
     }
     if stored {
         inner.push(separator());
-        inner.push(text(history::lines(p.history, cd).join("\n")));
+        let open = if kept.is_empty() { show.open() } else { kept };
+        inner.push(text(finished_lines(open, p.history, cd)));
     }
     inner.push(separator());
     let mut again = vec![button(
-        format!("{REFRESH}{}", show.as_str()),
+        format!("{REFRESH}{}", show.id()),
         "↻ Refresh",
         Look::Secondary,
     )];
     if show != Show::Open {
-        let back = format!("{REFRESH}{}", Show::Open.as_str());
+        let back = format!("{REFRESH}{}", Show::Open.id());
         again.push(button(back, "Back to now", Look::Secondary));
     }
+    again.extend(p.kept.and_then(|k| keep_button(show, k)));
     inner.push(row(again));
     inner.extend(drawer_row(show, p.drawers));
     let options: Vec<(String, String)> = needs
@@ -242,7 +361,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
 /// `/tasks`' message for `show`, within Discord's limits (the parts' tails
 /// fold as they do on the board).
 pub fn render(show: Show, p: &Parts<'_>, now_ms: u64) -> Vec<Value> {
-    let stored = show.stored();
+    let stored = show.stored() || (show == Show::Open && p.kept.is_some_and(|k| !k.is_empty()));
     let mut caps = [7, 12, if stored { history::SHOWN } else { 8 }];
     loop {
         let c = build(show, p, caps, now_ms);
@@ -433,6 +552,8 @@ mod tests {
             panels: &[],
             history: &[],
             drawers: &[],
+            kept: None,
+            places: super::super::board_v2::no_links(),
         };
         let now = 1_790_000_100_000;
         let only = render(Show::Working, &p, now);
@@ -458,18 +579,20 @@ mod tests {
             cost_usd: 0.42,
             said: Some("The reef is charted.".into()),
             link: None,
+            shelf: Some(Shelf::Done),
         }];
         let p = Parts {
             history: &past,
             ..p
         };
-        for (show, wants) in [(Show::Done, true), (Show::All, true), (Show::Open, false)] {
+        let done = Show::parse("done").unwrap();
+        for (show, wants) in [(done, true), (Show::All, true), (Show::Open, false)] {
             let c = render(show, &p, now);
             assert_eq!(validate(&c), Ok(()));
             let t = texts(&c).join("\n");
             assert_eq!(t.contains("Chart the reef"), wants, "{show:?}: {t}");
         }
-        let done = texts(&render(Show::Done, &p, now)).join("\n");
+        let done = texts(&render(done, &p, now)).join("\n");
         assert!(
             !done.contains("Paint the buoy") && done.contains("1 finished"),
             "{done}"
@@ -494,22 +617,168 @@ mod tests {
             panels: &[],
             history: &[],
             drawers: &full,
+            kept: Some(Drawers::default()),
+            places: super::super::board_v2::no_links(),
         };
-        for show in ["open", "done", "agents", "all"] {
+        for show in ["open", "done", "agents", "all", "done+agents"] {
             let c = render(Show::parse(show).unwrap(), &p, 1_790_000_100_000);
             assert_eq!(validate(&c), Ok(()));
             let ids = custom_ids(&c);
             let apart: std::collections::BTreeSet<&String> = ids.iter().collect();
             assert_eq!(apart.len(), ids.len(), "{ids:?}");
-            for d in ["open", "done", "failed", "dismissed", "dropped", "agents"] {
-                assert!(ids.contains(&format!("{REFRESH}{d}")), "{show}: {ids:?}");
+            let open = Show::parse(show).unwrap().open();
+            for d in ["done", "failed", "dismissed", "dropped", "agents"] {
+                let then = open.flipped(Shelf::parse(d).unwrap());
+                let id = if then.is_empty() {
+                    "open".into()
+                } else {
+                    then.id()
+                };
+                assert!(
+                    ids.contains(&format!("{REFRESH}{id}")),
+                    "{show}, {d}: {ids:?}"
+                );
             }
             let raw = serde_json::to_string(&c).unwrap();
-            assert_eq!(raw.contains("\"Agents 5\""), show != "agents", "{raw}");
+            assert_eq!(
+                raw.contains("\"Agents 5\""),
+                !show.contains("agents"),
+                "{raw}"
+            );
+            assert_eq!(raw.contains("▾ Agents 5"), show == "done+agents", "{raw}");
         }
         let none = Parts { drawers: &[], ..p };
         let c = render(Show::Open, &none, 1_790_000_100_000);
         assert_eq!(custom_ids(&c), [format!("{REFRESH}open")]);
+    }
+
+    fn past(n: usize, shelf: Shelf) -> Row {
+        Row {
+            short: format!("{n:06}"),
+            title: format!("{} {n}", shelf.name()),
+            ended: history::Ended::Done,
+            at_ms: 1_790_000_000_000 - n as u64,
+            cost_usd: 0.1,
+            said: None,
+            link: None,
+            shelf: Some(shelf),
+        }
+    }
+
+    /// Two open drawers are two lists, each with its number and some of its own, however long the first is.
+    #[test]
+    fn several_drawers_stand_open_beside_each_other() {
+        let rows: Vec<Row> = (0..40)
+            .map(|n| past(n, Shelf::Done))
+            .chain([past(1, Shelf::Failed), past(2, Shelf::Failed)])
+            .collect();
+        let show = Show::parse("failed+done").unwrap();
+        assert_eq!(show.id(), "done+failed", "in the drawers' order");
+        let p = Parts {
+            needs: &[],
+            working: &[],
+            done: &[],
+            panels: &[],
+            history: &rows,
+            drawers: &[(Shelf::Done, 40), (Shelf::Failed, 2)],
+            kept: None,
+            places: super::super::board_v2::no_links(),
+        };
+        let c = render(show, &p, 1_790_000_100_000);
+        assert_eq!(validate(&c), Ok(()));
+        let t = texts(&c).join("\n");
+        for want in [
+            "**Done** 40",
+            "Done 0",
+            "**Failed** 2",
+            "Failed 1",
+            "Failed 2",
+        ] {
+            assert!(t.contains(want), "{want}: {t}");
+        }
+        assert!(
+            !serde_json::to_string(&c).unwrap().contains(KEEP),
+            "nobody else is told of keeping"
+        );
+    }
+
+    /// What he keeps open stands under what is now, and one press ends it; a set that is not kept yet offers to be.
+    #[test]
+    fn what_he_keeps_open_stands_under_what_is_now() {
+        let working = [view(2, WorkState::Running, "Paint the buoy")];
+        let rows = [past(1, Shelf::Done), past(2, Shelf::Failed)];
+        let of = |kept: &str| Parts {
+            needs: &[],
+            working: &working,
+            done: &[],
+            panels: &[],
+            history: &rows,
+            drawers: &[(Shelf::Done, 1), (Shelf::Failed, 1)],
+            kept: Drawers::parse(kept),
+            places: super::super::board_v2::no_links(),
+        };
+        let now = 1_790_000_100_000;
+        let c = render(Show::Open, &of("done+failed"), now);
+        assert_eq!(validate(&c), Ok(()));
+        let t = texts(&c).join("\n");
+        assert!(
+            t.contains("Paint the buoy") && t.contains("**Failed** 1"),
+            "{t}"
+        );
+        assert!(custom_ids(&c).contains(&format!("{KEEP}none")));
+        let c = render(Show::parse("failed").unwrap(), &of("none"), now);
+        assert!(custom_ids(&c).contains(&format!("{KEEP}failed")));
+        let c = render(Show::parse("failed").unwrap(), &of("failed"), now);
+        assert!(
+            !serde_json::to_string(&c).unwrap().contains(KEEP),
+            "it is kept already"
+        );
+    }
+
+    /// A button of a message from before several could be open names one drawer; a name that is none is refused.
+    #[test]
+    fn a_set_is_read_from_its_own_words_and_an_old_one_still() {
+        for d in Shelf::ALL.into_iter().filter(|s| !s.is_now()) {
+            assert_eq!(
+                Show::parse(d.as_str()),
+                Some(Show::Drawers(Drawers::of([d])))
+            );
+        }
+        let all = Drawers::of(Shelf::ALL);
+        assert_eq!(Drawers::parse(&all.id()), Some(all));
+        assert!(
+            format!("{REFRESH}{}", all.id()).len() <= 100,
+            "Discord's longest id"
+        );
+        for no in ["done+in_flight", "done+", "", "none"] {
+            assert_eq!(Show::parse(no), None, "{no}");
+        }
+    }
+
+    /// Where a task belongs stands after its name, where it may be said.
+    #[test]
+    fn a_line_says_where_its_task_belongs() {
+        let working = [view(2, WorkState::Running, "Paint the buoy")];
+        let places = [(
+            working[0].id.clone(),
+            "Harbour survey › Drawings".to_string(),
+        )]
+        .into();
+        let p = Parts {
+            needs: &[],
+            working: &working,
+            done: &[],
+            panels: &[],
+            history: &[],
+            drawers: &[],
+            kept: None,
+            places: &places,
+        };
+        let t = texts(&render(Show::Open, &p, 1_790_000_100_000)).join("\n");
+        assert!(
+            t.contains("**Paint the buoy** in Harbour survey › Drawings · "),
+            "{t}"
+        );
     }
 
     /// What needs the owner stands first in every drawer, and the agents' own running tasks are in theirs alone.

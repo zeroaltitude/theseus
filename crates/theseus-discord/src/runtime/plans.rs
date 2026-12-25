@@ -1,4 +1,5 @@
-//! What the owner plans, from his direct messages (issue 157, step 2): `/project inbox`, `task add|done|drop|reopen|edit|
+//! What the owner plans, from his direct messages (issue 157, step 2): `/project inbox`, `today` (his calendar beside his
+//! tasks), `task add|done|drop|reopen|edit|
 //! move`, `new`, `edit` and `close`, and the message that tells him what Theseus changed. Each is one
 //! `project.act` as the presser, which the core judges, and what came of it is the core's own sentence, with Undo where
 //! an act can be taken back.
@@ -14,6 +15,7 @@ use theseus_protocol::plan::{
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{TaskStage, HIS, THESEUS};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::today::{TodayParams, TodayResult};
 use theseus_protocol::{method, DiscordOrigin, TaskListParams, TaskListResult};
 use twilight_model::application::command::CommandOption;
 use twilight_model::application::interaction::application_command::{
@@ -62,6 +64,18 @@ pub(super) fn options() -> Vec<CommandOption> {
         SubCommandBuilder::new(
             "inbox",
             "Your tasks that are in no project, and what changed since you looked",
+        )
+        .build(),
+        SubCommandBuilder::new(
+            "today",
+            "What is on: your calendar beside your tasks, and what Theseus does about each",
+        )
+        .option(
+            text("days", "Today alone, or the days after it too").choices([
+                ("today", "1"),
+                ("three days", "3"),
+                ("a week", "7"),
+            ]),
         )
         .build(),
         SubCommandBuilder::new("new", "Make a project; it costs nothing and starts nothing")
@@ -372,6 +386,48 @@ fn inbox(plans: &Plans, news: &[PlanChange]) -> (String, Vec<Component>) {
     (out, menu)
 }
 
+/// `/project today` as a message: today whole, then the days that have something on them, as much as one message holds.
+fn days(t: &TodayResult) -> String {
+    const ROOM: usize = 1_900;
+    let today = t.lines();
+    let Some(first) = t.days.first() else {
+        return "Nothing is on.".into();
+    };
+    let mut out = vec![format!("**Today, {}**", first.words)];
+    match today.on.is_empty() && today.needs.is_empty() {
+        true => out.push("Nothing is on.".into()),
+        false => out.extend(today.on),
+    }
+    if !today.needs.is_empty() {
+        out.push("**Theseus needs from you**".into());
+        out.extend(today.needs);
+    }
+    for d in &t.days[1..] {
+        let on = d.lines();
+        if !on.is_empty() {
+            out.push(format!("**{}**", d.words));
+            out.extend(on);
+        }
+    }
+    out.extend(today.unread.iter().map(|l| format!("-# {l}")));
+    let mut said = String::new();
+    for (n, l) in out.iter().enumerate() {
+        let l = clip(l, 200);
+        if said.encode_utf16().count() + l.encode_utf16().count() > ROOM {
+            said.push_str(&format!(
+                "\n-# and {} more lines, on the Work page",
+                out.len() - n
+            ));
+            break;
+        }
+        if n > 0 {
+            said.push('\n');
+        }
+        said.push_str(&l);
+    }
+    said
+}
+
 /// The menu's picks as one drop, each at the version it was shown at.
 fn dropped(picks: &[String]) -> PlanActParams {
     let shown = |v: &String| {
@@ -541,7 +597,7 @@ impl Shared {
                     None => return false,
                 }
             }
-            (CommandOptionValue::SubCommand(_), "inbox" | "new" | "edit" | "close") => {
+            (CommandOptionValue::SubCommand(_), "inbox" | "today" | "new" | "edit" | "close") => {
                 match super::project_trust::parsed(options) {
                     Some((sub, args)) => (sub.to_string(), args),
                     None => return false,
@@ -572,6 +628,17 @@ impl Shared {
                     Err(e) => (refused(&e), vec![]),
                 };
                 self.plan_say(i, text, menu, false).await;
+                return true;
+            }
+            "today" => {
+                let p = TodayParams {
+                    days: get("days").and_then(|d| d.parse().ok()),
+                    discord,
+                };
+                let r: Result<TodayResult, CallError> =
+                    self.rpc.call(method::PROJECT_TODAY, p).await;
+                let text = r.map_or_else(|e| refused(&e), |t| days(&t));
+                self.plan_say(i, text, vec![], false).await;
                 return true;
             }
             "edit" | "task edit" => {

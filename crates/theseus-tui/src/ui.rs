@@ -793,7 +793,7 @@ fn help(area: Rect, buf: &mut Buffer) {
         " / text     filter by text (enter keeps it, esc clears)",
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
         " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
-        " O          the drawers: done, failed, dismissed, won't do, agents, quiet, each by its number; 0 is back to now",
+        " O          the drawers: done, failed, dismissed, won't do, agents, quiet, each by its number; 0 is back to now, k keeps the open ones open",
         " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
         " L          what Theseus changed about itself (esc closes)",
         " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",

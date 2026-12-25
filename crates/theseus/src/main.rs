@@ -98,6 +98,7 @@ mod tasks_forecast;
 mod tasks_tree;
 mod thread;
 mod thread_import;
+mod today;
 mod told_cmd;
 mod undo_cmd;
 mod vault_keep_cmd;
