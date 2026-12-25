@@ -611,10 +611,8 @@ async fn an_automatic_undo_that_takes_a_test_away_asks_the_owner() {
         merge: m.clone(),
         ..Default::default()
     };
-    let done = r
-        .core
-        .self_revert(&his, &Answerer::from("the CLI"), &r.seams());
-    done.await.unwrap();
+    let (he, seams) = (Answerer::from("the CLI"), r.seams());
+    r.core.self_revert(&his, &he, &seams).await.unwrap();
     assert_eq!(r.rows("self.reverted").len(), 1);
 }
 
