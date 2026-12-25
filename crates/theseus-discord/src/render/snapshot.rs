@@ -257,7 +257,6 @@ fn working_lines(
         .rev()
         .partition(|v| super::task_view::waits_to_start(v) && !v.paused);
     let mut lines = Vec::new();
-
     for (head, group) in [
         (format!("**{} Now**", state(WorkState::Running)), now),
         ("**🕒 Scheduled**".to_string(), later),
@@ -278,7 +277,7 @@ fn working_lines(
 }
 
 /// What has just finished stands with what is now, but for what a drawer that is kept open lists anyway.
-fn fresh<'a>(show: Show, kept: Drawers, done: &'a [WorkView]) -> Vec<&'a WorkView> {
+fn fresh(show: Show, kept: Drawers, done: &[WorkView]) -> Vec<&WorkView> {
     let stored = show.stored() || !kept.is_empty();
     let listed =
         |v: &WorkView| stored && (kept.is_empty() || kept.has(v.shelf.unwrap_or(Shelf::Done)));

@@ -808,6 +808,20 @@ impl Shared {
         })
     }
 
+    /// `/project inbox`: what is in no project, and what changed, with the menu that drops.
+    async fn plan_inbox(&self, i: &Interaction) {
+        let read = async {
+            let p = self.plans().await?;
+            let c: ChangesResult = self.rpc.call(method::PROJECT_CHANGES, json!({})).await?;
+            Ok::<_, CallError>(inbox(&p, &c.changes))
+        };
+        let (text, menu) = match read.await {
+            Ok(said) => said,
+            Err(e) => (refused(&e), vec![]),
+        };
+        self.plan_say(i, text, menu, false).await;
+    }
+
     /// `/project today`. His calendars may take longer than Discord waits for an answer.
     async fn plan_today(&self, i: &Interaction, p: TodayParams) {
         self.defer(i, "today").await;
@@ -854,17 +868,7 @@ impl Shared {
         };
         let act = match sub.as_str() {
             "inbox" => {
-                let read = async {
-                    let p = self.plans().await?;
-                    let c: ChangesResult =
-                        self.rpc.call(method::PROJECT_CHANGES, json!({})).await?;
-                    Ok::<_, CallError>(inbox(&p, &c.changes))
-                };
-                let (text, menu) = match read.await {
-                    Ok(said) => said,
-                    Err(e) => (refused(&e), vec![]),
-                };
-                self.plan_say(i, text, menu, false).await;
+                self.plan_inbox(i).await;
                 return true;
             }
             "today" => {
