@@ -158,7 +158,7 @@ mod tests {
         let all = cfg(ALL);
         let off = cfg(&format!("[judge]\nenabled = false\n\n{ALL}"));
         let why = taken_away(&all, &off).unwrap();
-        assert!(why.contains("[judge] enabled = false"), "{why}");
+        assert!(why.contains("[judge] turns it off"), "{why}");
         assert_eq!(taken_away(&off, &off), None);
         assert_eq!(taken_away(&off, &all), None);
     }

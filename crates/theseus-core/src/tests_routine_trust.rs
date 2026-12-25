@@ -444,11 +444,7 @@ async fn a_question_from_before_ends_at_its_time_while_one_of_the_four_things_is
     })
     .await;
     let dir = tempfile::tempdir().unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg("-r")
-        .args([was.dir.path().join("store"), dir.path().join("store")])
-        .status();
-    assert!(copied.unwrap().success());
+    crate::test_support::copy_tree(&was.dir.path().join("store"), &dir.path().join("store"));
     drop(was);
     let r = rig_at(dir, digest, 1, |c| {
         c.lacks = Some("Theseus is not set up".into())
