@@ -94,7 +94,7 @@ pub fn noted(
                 // Ended, given away or answered since: nothing is asked of it.
                 let t = by_id(&d.now, id).filter(|t| !t.state.is_closed());
                 let free = t.is_some_and(|t| ToDo::of(&t.owner) != ToDo::Theseus);
-                if !free || (d.beside(id)?.help.is_some() && !n.if_none) {
+                if !free || d.beside(id)?.help.is_some() {
                     continue;
                 }
                 id.clone()
@@ -127,8 +127,7 @@ pub fn noted(
             d.look_into(&id)?;
         }
         let mut m = d.beside(&id)?;
-        // What was said of it before stands until he answers.
-        m.help = m.help.filter(|_| n.if_none).or(Some(help));
+        m.help = Some(help);
         // What is over the few that one message can ask about is kept.
         if !choices.is_empty() && asks.len() < help::ASKED {
             let t = d.get(&id)?;

@@ -585,9 +585,8 @@ impl Tool for TaskUpdate {
     }
 
     fn description(&self) -> &'static str {
-        "Edit a task in the task graph. Name the `version` you read; a stale one is refused with \
-         the task as it is now. A change applies at once, and the operator is told, with Undo: do \
-         what they ask, or what helps, and ask first only when it is unclear which task is meant. On a run marked \"the operator's objective\", \
+        "Edit a task. Name the `version` you read; a stale one is refused. A change applies at once, and \
+         the operator is told, with Undo: do what they ask, or what helps; ask first only when it is unclear which task is meant. On a run marked \"the operator's objective\", \
          `objective` and `acceptance` wait for the operator's yes, with the change's `kind`. What only narrows it, in \
          their own words, needs no yes: `kind` narrows and an empty `patch`, and their newest message is added to the \
          objective as they wrote it. `budget_usd` raises or lowers a running task's budget, alone in \
@@ -612,14 +611,14 @@ impl Tool for TaskUpdate {
                         "reopen": {"type": "boolean"},
                         "priority": {"enum": ["first", "normal", "later", "none"]},
                         "start": {"type": "string", "description": "Not before; as `due`."},
-                        "help": {"enum": ["keep", "remind", "look", "pause", "resume"], "description": "What you do about theirs, when they say it."},
+                        "help": {"enum": ["keep", "remind", "look", "pause", "resume"], "description": "About theirs, as they say."},
                         "remind": {"type": "string"},
                         "notes": {"type": "string"},
                         "links": {"type": "array", "items": {"type": "string"}, "description": "An address each, then its title. Replaces the list."},
                         "before": {"type": "string", "description": "In their order, right before this task; or `after` it."},
                         "after": {"type": "string"},
                         "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "In dollars. It asks the owner at a card."},
-                        "objective": {"type": "string", "description": "What it is for."},
+                        "objective": {"type": "string"},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each."}
                     },
                     "additionalProperties": false

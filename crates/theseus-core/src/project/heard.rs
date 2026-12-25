@@ -374,8 +374,7 @@ impl Core {
                 match &on_list[..] {
                     // It stood on his list before, and now he asks to be reminded of it.
                     [one] if same.len() == 1 => {
-                        let n = self.again(&i, &j, one, (read, &known, &kinds), now);
-                        noted.extend(n.map(|n| Noted { takes, ..n }));
+                        noted.extend(again(&i, &j, one, now).map(|n| Noted { takes, ..n }));
                     }
                     [] if i.names_a_time => {
                         let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
@@ -806,51 +805,6 @@ impl Core {
         })
     }
 
-    /// What he asks of `t`, which stood on his list before: to be reminded at the time he names; with none, at its date; and
-    /// with no such date ahead, or a time that does not read, he is asked when.
-    fn again(
-        &self,
-        i: &Item,
-        j: &Judged,
-        t: &There,
-        (read, known, kinds): (&Read, &[theseus_protocol::help::Habit], &[String]),
-        now: u64,
-    ) -> Option<Noted> {
-        let named = i.remind.map(|(ms, _)| ms);
-        let named = named.filter(|ms| j.reminded && *ms > now);
-        if !j.his || (named.is_none() && j.said != Some(HelpHow::Remind)) {
-            return None;
-        }
-        let its = t.due.filter(|ms| *ms > now);
-        let said = i.due.map(|(ms, _)| ms).filter(|ms| j.dated && *ms > now);
-        let reminds = match named {
-            Some(ms) => Some(RemindAt::At(ms)),
-            None if i.names_a_time => None,
-            // The date that he says, where that is not the one it has.
-            None => match said.filter(|ms| its != Some(*ms)) {
-                Some(ms) => Some(RemindAt::At(ms)),
-                None => its.map(|_| RemindAt::Due),
-            },
-        };
-        let asked = match reminds {
-            Some(_) => Noted::default(),
-            None => {
-                let i = Item {
-                    task: t.task.clone(),
-                    ..i.clone()
-                };
-                self.noted(&i, j, (read, known, kinds), now)?
-            }
-        };
-        Some(Noted {
-            task: t.task.clone(),
-            title: i.title.clone(),
-            reminds,
-            if_none: named.is_none(),
-            ..asked
-        })
-    }
-
     /// The tasks, what he is told and asked, the call's row, and that the message is worked through: one frame, under the
     /// plan's lock. False where his list is not the one that was read any more: nothing is written then.
     fn heard_written(
@@ -1001,6 +955,29 @@ fn inputs(read: &Read, things: &[Item], options: &[HelpOption], now: u64) -> Vec
     asked
 }
 
+/// What he asks of `t`, which stood on his list before: to be reminded at the time he names; with none, at its date. With no
+/// such date, or a time that does not read, the turn's own answer asks him when: that is no second question.
+fn again(i: &Item, j: &Judged, t: &There, now: u64) -> Option<Noted> {
+    let named = i.remind.map(|(ms, _)| ms);
+    let named = named.filter(|ms| j.reminded && *ms > now);
+    let its = t.due.filter(|ms| *ms > now);
+    let said = i.due.map(|(ms, _)| ms).filter(|ms| j.dated && *ms > now);
+    let at_a_date = || match said.filter(|ms| its != Some(*ms)) {
+        // The date that he says, where that is not the one it has.
+        Some(ms) => Some(RemindAt::At(ms)),
+        None => its.map(|_| RemindAt::Due),
+    };
+    let wants = j.said == Some(HelpHow::Remind) && !i.names_a_time;
+    let reminds = (named.map(RemindAt::At)).or_else(|| at_a_date().filter(|_| wants))?;
+    j.his.then(|| Noted {
+        task: t.task.clone(),
+        title: i.title.clone(),
+        reminds: Some(reminds),
+        if_none: named.is_none(),
+        ..Noted::default()
+    })
+}
+
 /// Whether `t` stands on his list, open or ended.
 fn is_his(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
     t.kind == TaskKind::Item && whose_by_record(tasks, t) == Whose::His
@@ -1026,7 +1003,6 @@ fn near(title: &str, due: Option<(u64, bool)>, read: &Read) -> Vec<There> {
 }
 
 /// A thing to be judged.
-#[derive(Clone)]
 struct Item {
     /// The task the turn wrote down for it.
     task: Option<String>,
