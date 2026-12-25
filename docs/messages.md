@@ -81,7 +81,7 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | AWS hands hour alert | `aws/hands/watch.rs` `words` | hands spent past `hourly_alert_usd` | DM, `hands_alert` | Alert |
 | AWS runaway mode | `aws/hands/runaway.rs` `entered` | spend reached `runaway_factor` × a line | DM, `hands_alert` | Alert |
 | Google lapse | `google/tend.rs` `lapse_text` | Google refused the token's refresh | DM, `spend_ceiling` | Action |
-| Morning note, consolidation finding | `initiative/speak.rs` `headed` (from `initiative_post`) | the day's first tick after `morning_hour`; the night's consolidation | DM, `initiative` | FYI (the persona's words unchanged below) |
+| Morning note, consolidation finding | `initiative/speak.rs` `headed` (from `initiative_post`) | the day's first tick after `morning_hour` (for six hours), when something happened or something is on today; the night's consolidation | DM, `initiative`; with the day in it always the DM, its text in no receipt | FYI (the persona's words unchanged below, then the night's lines, then **Today** from the records, `initiative/morning_day.rs`) |
 | Posted digest | `initiative/digest.rs` `posted_text` | a `[discord] digest_at` slot with lines | DM, `digest` | FYI |
 | Ontology mint | `judge/onto/words.rs` `minted_text` | Theseus added an entry to the things it knows about (the notice names the conversation by its title) | DM, `onto_card` | FYI |
 | Ontology ask | `judge/onto/words.rs` `ask_text` | Theseus was not sure enough to add or link an entry, and changed nothing | DM, `onto_card` | Decision |

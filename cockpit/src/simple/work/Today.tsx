@@ -51,7 +51,7 @@ export function TodayLeft({ data, now, onOpen }: { data: TodayResult; now: numbe
     <>
       <h3 className="simple-eyebrow">Today <span className="num">{countOf(data, now)}</span></h3>
       {left.length + data.late.length ? <div className="wk-lines">{left.slice(0, 8).map((s) => (
-        <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : s.item.does}</span></span></button>
+        <button key={s.key} type="button" className="simple-row wk-date" onClick={onOpen}><time>{s.kind === 'event' ? (s.event.event.all_day ? 'all day' : s.event.at.split('\u2013')[0]) : s.item.at}</time><span className="min-w-0 flex-1"><span className="simple-row-title block">{s.kind === 'event' ? s.event.event.title || 'Busy' : s.item.title}</span><span className="simple-row-sub block">{s.kind === 'event' ? data.calendars[s.event.calendar]?.label : capital(s.item.does)}</span></span></button>
       ))}{data.late.length > 0 && <button type="button" className="simple-row wk-date" onClick={onOpen}><time data-late="">late</time><span className="simple-row-title block">{data.late.length === 1 ? data.late[0].title : `${data.late.length} tasks`}</span></button>}</div> : <p className="wk-quiet">Nothing is on for the rest of today.</p>}
     </>
   )
@@ -72,12 +72,14 @@ function Line({ s, past, ...p }: LineOf & { s: Slot; past?: boolean }) {
     : <At at={`${s.item.starts ? 'from ' : ''}${s.item.at ?? ''}`} past={past}><Task item={s.item} {...p} /></At>
 }
 
+const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1)
+
 /** A thing beside its time. */
 const At = ({ at, past, children }: { at: string; past?: boolean; children: ReactNode }) => <div className="wk-slot" data-past={past ? '' : undefined}><time className="num">{at}</time>{children}</div>
 
 function Task({ item, book, now, sel, onPick }: LineOf & { item: DayItem }) {
   const e = book.byRecord.get(item.id)
-  const said = item.does && item.does[0].toUpperCase() + item.does.slice(1)
+  const said = capital(item.does)
   const does = `${said}${item.late_days ? `${item.does ? ', ' : ''}${item.late_days === 1 ? 'a day' : `${item.late_days} days`} late` : ''}`
   if (e) return <TaskLine e={e} says={does} now={now} current={sel === e.id} onPick={onPick} />
   // A reminder of his own is no task, and has no page.

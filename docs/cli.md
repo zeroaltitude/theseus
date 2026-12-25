@@ -299,6 +299,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   own terminal alone (future work only: tasks already started and weekly reviews stay as they are); `project trust|untrust [PATH]` and
   `project trusted` grant, take back and list a repository's own AGENTS.md and CLAUDE.md (yours to give, not from a job).
   The same three are Discord slash commands, `/project trust|untrust|trusted`: see [discord.md](discord.md).
+  What is on: `project today [--days 7]` puts your calendar beside your tasks, with what Theseus does about each. The drawers of
+  finished work that `theseus tasks` shows under what is now are those you keep open: `theseus tasks --keep done,failed`, or
+  `none`; it holds on the web and on Discord too.
   Your own tasks: `project inbox` lists those in no project; `project task add "Buy salt"` writes one down there (`--to
   PROJECT`, `--due fri`); `project task done|wont-do|reopen|edit|move ID` and `project edit ID` change them. Each says what it
   did and prints `project undo ID`, which takes it back. `project changed` lists what Theseus changed since you looked.

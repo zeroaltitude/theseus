@@ -222,15 +222,15 @@ test('by keyboard: Alt with the arrows moves the open task one place, Alt with H
   assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
 }))
 
-test('on its page: which place it has here, and one press for a place earlier, later or first', { skip }, () => on('/work?view=inbox&sel=tsk_compass', '[data-col="item"] .pl-order', async (sent) => {
+test('on its page: which place it has here, and one press for a place up, down or to the top', { skip }, () => on('/work?view=inbox&sel=tsk_compass', '[data-col="item"] .pl-order', async (sent) => {
   const press = (words: string) => b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].find((x) => x.textContent.trim() === '${words}' && !x.disabled).click()`)
   const place = () => text('[data-col="item"] .pl-place')
   const was = Number((await place()).split(' ')[0])
-  await press('Earlier')
+  await press('Up')
   await b.until(`document.querySelector('[data-col="item"] .pl-place').textContent.startsWith('${was - 1} of')`)
-  await press('First')
+  await press('To the top')
   await b.until(`document.querySelector('[data-col="item"] .pl-place').textContent.startsWith('1 of')`)
-  assert.equal(await b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].filter((x) => x.disabled).map((x) => x.textContent.trim()).join()`), 'First,Earlier')
+  assert.equal(await b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].filter((x) => x.disabled).map((x) => x.textContent.trim()).join()`), 'To the top,Up')
   assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
 }))
 

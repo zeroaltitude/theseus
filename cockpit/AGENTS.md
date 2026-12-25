@@ -41,6 +41,12 @@ build.
   - Daylight is the default look since these pages (`lib/daylight.ts`'s `choiceOf`, `public/mode.js`); the Ship
     stays a night sea.
 
+- **Work: a task moved by hand, and Today** (issues 157, 167; `docs/design/the-day.md`): `src/plan/drag.ts` is what a drop does
+  (pure, `test/plan-drag.test.ts`), `src/plan/Drag.tsx` the hand and the keys on both pages (`DragPlan` round the columns;
+  `useLine` and `Grip` on a line, `data-into` on a place, `data-ordered` on a list in his order, `useStill` for what must not
+  move while a task is held). No page sorts tasks: `rankOf(next)`. `src/simple/work/Today.tsx` over `work/day.ts` draws
+  `project.today` (`test/simple-day.test.ts`, at a clock of its own). The drawers kept open are the daemon's (`ops/useKept.ts`).
+
 - **Memories and a session's own pages** (`src/simple/Memories.tsx`, `src/simple/memories/`; GitHub issue 17). Memories
   opens on `memories/Search.tsx`: one box whose words go to the people and topics that carry them (`ontology.list`),
   to what recall would bring (`memory.search`, which writes nothing) and to the imported episodes' titles, places and

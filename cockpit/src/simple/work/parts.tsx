@@ -51,7 +51,7 @@ export function Count({ n, className }: { n: number | string; className?: string
 
 /** How it stands: its circle and its word, the state's own sign, apart from what kind of thing it is. */
 export function State({ stand, word, className }: { stand: Stand; /** a truer word where the page has one */ word?: string; className?: string }) {
-  return <span className={cn('wk-st', className)} data-stand={stand} style={{ color: toneOf(stand) }}><Mark stand={stand} size={13} quiet /><span>{word ?? STAND_WORDS[stand]}</span></span>
+  return <span className={cn('wk-st', className)} data-stand={stand} style={{ color: toneOf(stand) }}><Mark stand={stand} size={13} quiet /><span title={className === 'wk-row-w' ? word : undefined}>{word ?? STAND_WORDS[stand]}</span></span>
 }
 
 export function Mark({ stand, size = 15, quiet }: { stand: Stand; size?: number; /** its word stands beside it */ quiet?: boolean }) {

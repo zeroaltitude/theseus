@@ -32,7 +32,7 @@ your own DM counts on its own** — it is your surface, and the core checks that
 
 | command | what it does |
 |---|---|
-| `/tasks` | This place's background tasks: state, spend, and what each waits on. `show` lists a drawer instead: done, failed, dismissed, won't do, or agents |
+| `/tasks` | This place's background tasks: state, spend, and what each waits on. `show` lists a drawer instead: done, failed, dismissed, won't do, or agents. A button for each drawer opens it beside the others, and shuts it; in a place of your own, *Keep open* has them stand open from then on, here, on the web and in the terminal |
 | `/task` | Open a task: its details, Stop, Follow. Or start one with `new`. A panel opens from the board's select, with its rounds, its roles, Dismiss and Clear |
 | `/answer` | Answer a question that is waiting for you: buttons, a choice, a note, a file |
 | `/quiet` | Silence this place's task pings for a while |
@@ -84,6 +84,7 @@ These the core judges as the owner's, from a private place.
 | `/project trust\|untrust\|trusted` | A repository's own instruction files: trust them, take the trust back, or list them |
 | `/project show\|attach\|detach` | In your direct messages: which project this conversation (or another you pick) files its work under, and changing it. Future work only |
 | `/project inbox` | In your direct messages: your tasks that are in no project, a menu to mark several won't do, and what Theseus changed since you looked |
+| `/project today` | In your direct messages: what is on, your calendar beside your tasks, with what Theseus does about each; `days` for three days or a week |
 | `/project task add\|done\|wont-do\|reopen\|edit\|move` | In your direct messages: your tasks, by a line, a pick or a form. Each answer says what it did, with an Undo button |
 | `/project task do\|mine\|pause\|resume` | In your direct messages: whose move it is. `do` has Theseus do it: a card shows what the run is told and its budget, and Start begins it. `mine` keeps it for you (with a date you are reminded). `pause` holds it until `resume` |
 | `/project new\|edit\|close` | In your direct messages: make a project (it costs nothing), change its words or date, end it. A close shows first what ends, and asks where the open tasks go |

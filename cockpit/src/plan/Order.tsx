@@ -8,7 +8,7 @@ import { useStep } from './Drag'
 
 const EVERY = {}
 const STEPS: ReadonlyArray<{ id: Step; words: string; Icon: typeof ArrowUp }> = [
-  { id: 'first', words: 'First', Icon: ArrowUpToLine }, { id: 'earlier', words: 'Earlier', Icon: ArrowUp }, { id: 'later', words: 'Later', Icon: ArrowDown },
+  { id: 'first', words: 'To the top', Icon: ArrowUpToLine }, { id: 'earlier', words: 'Up', Icon: ArrowUp }, { id: 'later', words: 'Down', Icon: ArrowDown },
 ]
 
 export function Order({ r, records, className }: { r: TaskRecord; records: readonly TaskRecord[]; className?: string }) {
