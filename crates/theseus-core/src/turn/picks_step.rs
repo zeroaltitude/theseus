@@ -77,8 +77,9 @@ impl TurnRunner {
     /// Whether the turn is offered a set of its own whatever its message says (`narrow_tools`), so there is nothing to
     /// pick: its profile's where it stays on it, or its task's.
     pub(super) fn keeps_its_set(&self, t: &Turn<'_>, route: PackMode) -> bool {
-        (route == PackMode::Off || t.tc.task.is_some())
-            && self.allowed_for(t, &t.target.profile).is_some()
+        let own = || crate::tool_allow::task_list(t.tc.store, t.tc.session_id).is_some();
+        (route == PackMode::Off && self.allowed_for(t, &t.target.profile).is_some())
+            || (t.tc.task.is_some() && own())
     }
 
     /// Take the answer where the route's wait ends: if it is in by then, never waited for past it (`Take::Last`); a

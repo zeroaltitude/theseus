@@ -169,6 +169,9 @@ impl Evidence for Clean {
     fn present(&self, mark: &OwnerMark) -> Present {
         present(&Place::Private, None, Input::Message(&mark.node), self)
     }
+    fn newest(&self) -> anyhow::Result<Option<String>> {
+        Ok(Some("msg_1".into()))
+    }
     fn text(&self, _: &str) -> anyhow::Result<Option<String>> {
         Ok(Some(self.said.into()))
     }

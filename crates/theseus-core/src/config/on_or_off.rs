@@ -202,8 +202,6 @@ mod tests {
             "[judge]\nmax_mode = \"live\"\n".to_string(),
             format!("[judge.packs.{pack:?}]\nsample = 0.5\n"),
             format!("[judge.packs.{pack:?}]\nsample = 0\n"),
-            // Its own pack's switch read no share either.
-            format!("[judge.packs.{:?}]\nsample = 0\n", crate::config::UNDO_PACK),
             format!("[judge.packs.{pack:?}]\nrung = \"live\"\n"),
         ] {
             let (cfg, _) = load(&on);
@@ -213,6 +211,10 @@ mod tests {
                 "{on}"
             );
         }
+        // The undo guard was asked whatever a share said, so it stays on.
+        let undo = crate::config::UNDO_PACK;
+        let (cfg, _) = load(&format!("[judge.packs.{undo:?}]\nsample = 0\n"));
+        assert_eq!(cfg.judge.mode_of(undo, PackMode::Live), PackMode::Live);
         let (cfg, told) = load("[threads]\npersona_engage = \"shadow\"\n");
         assert_eq!(cfg.threads.persona_engage, PersonaEngage::Off);
         assert!(

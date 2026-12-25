@@ -100,7 +100,7 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                helpers: !steered && self.offers_helpers(t),
+                helpers: !steered && self.offers_helpers(t, route),
                 placed: t.route.steer.is_some(),
                 joined: steered,
                 task: t.tc.task.is_some(),
