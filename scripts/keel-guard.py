@@ -527,10 +527,6 @@ def indent_of(line):
     return len(line) - len(line.lstrip())
 
 
-def strip_py_comments(text):
-    return "\n".join("" if x.strip().startswith("#") else x for x in text.split("\n"))
-
-
 def parse_python(src):
     tests = {}
     lines = src.split("\n")
@@ -563,7 +559,7 @@ def parse_python(src):
                 j += 1
             name = dm.group(2)
             keep(tests, ".".join([c[1] for c in classes] + [name]), name, src, starts[i if deco is None else deco],
-                 starts[i], min(starts[j], len(src)), "def ", strip_py_comments)
+                 starts[i], min(starts[j], len(src)), "def ", str)
             deco = None
             i = j
             continue
@@ -635,6 +631,8 @@ def parse_ts(src):
 # ---------------------------------------------------------------- the rules
 
 TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/.+\.rs|test_[^/]+\.py)$")
+# Test code by its place: the files above, and what stands in a directory of tests (`tests_push/warts.rs`).
+TEST_PLACE = re.compile(r"(^|/)(tests?(_\w+)?/.+\.rs|\w+_tests?\.rs)$")
 # What tests and checks read or are run by, by its place.
 INPUT = re.compile(r"(^|/)(fixtures?|goldens?|snapshots?|testdata)/|\.golden\.|\.snap$|^scripts/(?!.*\.md$)|"
                    r"^\.config/nextest\.toml$")
@@ -642,8 +640,12 @@ CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*(?:test|(?:all|any)\s*\([^\]]*\btest\b
 MOD_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+;$")
 
 
+ATTRIBUTES = re.compile(r"(?:#\[[^\n]*\]\s*)+$")
+
+
 def cfg_test_spans(src):
-    """Where a Rust source's own test-only items are: from each `#[cfg(test)]` to its item's `;` or closing brace."""
+    """Where a Rust source's own test-only items are: from the attributes above each `#[cfg(test)]` to its item's `;` or
+    closing brace."""
     if any(m.group(1) for m in CFG_TEST.finditer(src)):
         return [(0, len(src))]
     out = []
@@ -653,7 +655,8 @@ def cfg_test_spans(src):
             p = "[" if t.group("attr") else t.group("punct")
             depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(p, 0)
             if depth == 0 and p in (";", "}"):
-                out.append((m.start(), t.end()))
+                above = ATTRIBUTES.search(src, 0, m.start())
+                out.append((above.start() if above else m.start(), t.end()))
                 break
     return out
 
@@ -668,10 +671,11 @@ def tests_of(path, src):
     elif path.endswith(".rs"):
         tests, code, strip = parse_rust(src), src, strip_rs_comments
     elif path.endswith(".py"):
-        tests, code, strip = parse_python(src), src, strip_py_comments
+        # As it is: a `#` may stand in a string, and nothing short of Python's own reader says which.
+        tests, code, strip = parse_python(src), src, str
     else:
         return {}, []
-    whole = TS_TEST_FILE.search(path) or TEST_FILE.search(path)
+    whole = any(place.search(path) for place in (TS_TEST_FILE, TEST_FILE, TEST_PLACE))
     spans = [(0, len(code))] if whole else cfg_test_spans(code) if path.endswith(".rs") else []
     rest = []
     for a, b in spans:

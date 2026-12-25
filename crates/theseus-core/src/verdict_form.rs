@@ -47,7 +47,6 @@ pub enum Checked {
 #[serde(deny_unknown_fields)]
 pub struct Form {
     pub verdict: String,
-    #[serde(default)]
     pub reasons: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<Checked>,
@@ -147,6 +146,12 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
             crate::scrub::safe::head(&f.verdict, 80).0
         ));
     }
+    if o != Owed::Review && (f.checked.is_some() || !f.tests.is_empty()) {
+        return Err(
+            "This form has no `checked` and no `tests`. Nothing was taken: fill the form in again."
+                .into(),
+        );
+    }
     let cut = |s: &str| {
         crate::scrub::safe::head(s.trim(), REASON_CHARS)
             .0
@@ -210,12 +215,17 @@ pub fn unanswered(owed: &[String], said: &[TestAnswer]) -> Option<String> {
 /// The newest form `session` gave that was taken; none when it gave none. A call's id is the provider's, which may use
 /// one again, so a result is its own tool's and the newest call's.
 pub fn given(store: &crate::store::Store, session: &str, o: Owed) -> Option<Form> {
-    use crate::node::{Body, ResultStatus};
     let nodes = store.transcript(session).ok()?;
+    read(newest(nodes.iter().map(|(_, n)| &n.body))?, o).ok()
+}
+
+/// What the newest form that was taken says, of a conversation's `bodies` in their order.
+fn newest<'a>(bodies: impl Iterator<Item = &'a crate::node::Body>) -> Option<&'a Value> {
+    use crate::node::{Body, ResultStatus};
     let ours = |tool: &str| tool == TOOL || tool == theseus_tools::wire_name(TOOL);
     let (mut asked, mut taken) = (None, None);
-    for (_, n) in nodes.iter() {
-        match &n.body {
+    for body in bodies {
+        match body {
             Body::ToolCall {
                 tool_use_id,
                 tool,
@@ -234,7 +244,7 @@ pub fn given(store: &crate::store::Store, session: &str, o: Owed) -> Option<Form
             _ => {}
         }
     }
-    read(taken?, o).ok()
+    taken
 }
 
 /// The toollet's side: the harness runs it ([`take`]).
@@ -315,6 +325,80 @@ mod tests {
             d["input_schema"]["properties"]["verdict"]["enum"],
             json!(["done", "none"])
         );
+    }
+
+    /// A form with a field left out, or one its asker never offered, is no form: `pass` alone is no yes.
+    #[test]
+    fn a_form_that_is_not_whole_is_not_taken() {
+        for o in [Owed::Review, Owed::Approval, Owed::Fix, Owed::PanelCheck] {
+            assert!(
+                read(&json!({"verdict": o.verdicts()[0]}), o).is_err(),
+                "{o:?}"
+            );
+        }
+        let more = |k: &str, v: Value| {
+            let mut f = json!({"verdict": "pass", "reasons": ["the figures hold"]});
+            f[k] = v;
+            read(&f, Owed::PanelCheck)
+        };
+        assert!(more("checked", json!("reading")).is_err());
+        let answer = json!([{"finding": "T1", "right": true, "why": "held"}]);
+        assert!(more("tests", answer).is_err());
+        assert!(more("other", json!(1)).is_err());
+    }
+
+    /// The last form taken is the answer: a later no wins over a yes, a form that was refused changes nothing, and a
+    /// result of another tool that used the same id is none of its own.
+    #[test]
+    fn the_newest_form_that_was_taken_is_the_answer() {
+        use crate::node::Body;
+        let of = |v: Value| serde_json::from_value::<Body>(v).unwrap();
+        let call = |id: &str, verdict: &str| {
+            of(
+                json!({"kind": "tool_call", "tool_use_id": id, "tool": TOOL, "wire_name": "verdict_give",
+                      "input": {"verdict": verdict, "reasons": [format!("so I say {verdict}")]},
+                      "assistant_node": "n"}),
+            )
+        };
+        let result = |id: &str, tool: &str, status: &str| {
+            of(
+                json!({"kind": "tool_result", "tool_use_id": id, "tool": tool, "status": status,
+                      "is_error": status != "ok", "content": ""}),
+            )
+        };
+        let says = |bodies: &[Body]| {
+            let f = read(newest(bodies.iter())?, Owed::Review).unwrap();
+            Some((f.verdict, f.reasons))
+        };
+        let took = |v: &str| Some((v.to_string(), vec![format!("so I say {v}")]));
+        let yes_no = [
+            call("a", "accept"),
+            result("a", TOOL, "ok"),
+            call("b", "reject"),
+            result("b", TOOL, "ok"),
+        ];
+        assert_eq!(says(&yes_no), took("reject"));
+        // The same id again, as a provider may give it.
+        let same = [
+            call("a", "accept"),
+            result("a", TOOL, "ok"),
+            call("a", "fix"),
+            result("a", TOOL, "ok"),
+        ];
+        assert_eq!(says(&same), took("fix"));
+        let refused = [
+            call("a", "reject"),
+            result("a", TOOL, "ok"),
+            call("a", "accept"),
+            result("a", TOOL, "error"),
+        ];
+        assert_eq!(says(&refused), took("reject"));
+        let anothers = [
+            result("a", "fs.read", "ok"),
+            call("a", "accept"),
+            result("a", "fs.read", "ok"),
+        ];
+        assert_eq!(says(&anothers), None);
     }
 
     #[test]

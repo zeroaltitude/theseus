@@ -78,8 +78,16 @@ async fn rig_as(
     let zai = Arc::new(FakeProvider::scripted(vec![Scripted::text(SAID); 4]));
     let mut parts = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
     parts.providers.insert("zai".into(), zai);
-    parts.secrets = board(Some(REFRESH_TOKEN));
+    // The judge where a test's config has one; no Google key is asked for there.
+    let judged = parts.cfg.judge.enabled && !google;
+    parts.secrets = match judged {
+        true => crate::tests_judge::board(),
+        false => board(Some(REFRESH_TOKEN)),
+    };
     let core = Core::build(parts).unwrap();
+    if judged {
+        crate::test_support::patient(&core);
+    }
     core.bind_places(vec![BoundPlace {
         target: format!("discord:dm:{OWNER}"),
         name: "DM @wren".into(),
@@ -281,17 +289,19 @@ async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
 /// ends as it did.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_google_the_morning_note_is_what_it_was() {
-    let m = rig(false, vec![Scripted::text(SAID)], |_| {}).await;
-    // A promise nobody kept: something happened that day.
-    let unkept = crate::fact::initiative::PromiseUnkept {
-        said: "I'll let you know when it lands",
-        judgment: "jdg_tide",
-        guarded: false,
-        outcome: "unbacked",
-        wake: None,
-        why: None,
-    };
-    m.core.rec(None).record(&unkept);
+    let promise = Scripted::text("Pushed. I'll let you know when it lands.");
+    let jev = crate::test_support::jev_reads(&[("when it lands", "announced_unfinished", 0.95)]);
+    // The promise counted alone (issue 73's rule would hold the turn and spend the note's answer).
+    let m = rig(false, vec![promise, Scripted::text(SAID)], |c| {
+        crate::test_support::judged_by(c, &jev);
+        c.judge.stop_nudge = false;
+        c.initiative.promise_guard = false;
+    })
+    .await;
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    m.core.store.put_session(&rec.session_id, &rec).unwrap();
+    crate::test_support::turn_in(&m.core, Some(&rec.session_id), "hello").await;
+    assert_eq!(ledgered(&m.core, "promise.unkept").len(), 1);
     let brief = note(&m, &m.model).await;
     assert!(
         brief.contains("Nothing is waiting on the owner."),

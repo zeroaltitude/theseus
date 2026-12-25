@@ -686,8 +686,8 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
      fails is the proof. A build that only breaks (a test that names what the fix added) is accepted as proof but marked
      `build-broke` in the verdict's record. For now the review checks such a proof by reading: an experiment (breaking the fix's
      behaviour in a copy and seeing a test fail) would be stronger, but a reviewer's commands run outside the sandbox and
-     a reviewer cannot build inside it, so it is told not to build or run the change's code, and to name, in a line that
-     begins `CHECKED BY READING:`, a new or changed test and the assertion that would fail if the fix were wrong, or to
+     a reviewer cannot build inside it, so it is told not to build or run the change's code, and to name a new or changed
+     test and the assertion that would fail if the fix were wrong, with `checked` on its form (`verdict.give`), or to
      reject. The row's `proof_check` is `reading`; a review that says nothing of how does not count (a reject).
      The experiment is switched on in code (`REVIEWER_CAN_RUN_THE_EXPERIMENT`) when a reviewer can do it in the
      sandbox. Any other end of a run (on either run) stops it and neither proves nor rejects;

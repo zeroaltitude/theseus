@@ -118,11 +118,11 @@ impl Promise {
         })
     }
 
-    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where a stop nudge got no word and
-    /// no call back, the one it was sent for.
+    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where that loop answered a stop nudge
+    /// with nothing, the one the nudge was sent for.
     fn at(t: &Turn<'_>, i: u32, said: &str) -> Option<Self> {
         Self::of(t.nudge.seen_at(i), said).or_else(|| {
-            let (before, n) = t.nudge.unanswered(t.tool_calls, said)?;
+            let (before, n) = t.nudge.unanswered(i, said)?;
             Some(Self {
                 said: last_words(before),
                 judgment: n.judgment.clone(),

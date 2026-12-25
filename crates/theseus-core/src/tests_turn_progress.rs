@@ -1228,6 +1228,30 @@ async fn a_turn_with_no_deadline_whose_failure_moves_is_not_stopped() {
     assert!(r.rows(&sid).is_empty(), "{:?}", r.rows(&sid));
 }
 
+/// A failure that flips between two, and a judge that calls it a circle: both are in front of it, and the turn stops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failure_that_flips_between_two_is_a_stall_on_the_judges_yes() {
+    let jev = jev_reads(&[("rounds_without_a_passing_check", "stuck", 0.95)]);
+    let r = rig_with(
+        |root| edit_and_check(root, &["alpha", "bravo", "alpha", "bravo"]),
+        |c| judged_by(c, &jev),
+    );
+    let (sid, res) = r.turn(Some((900, 90))).await;
+    assert_eq!((res.loops, res.stop_reason.as_str()), (7, PROGRESS_STOP));
+    let rows = r.rows(&sid);
+    assert_eq!(
+        (rows.len(), &rows[0]["condition"]),
+        (1, &json!("stalled")),
+        "{rows:?}"
+    );
+    let asked = jev.seen().into_iter().map(|s| s.body["state"].to_string());
+    let stall = asked
+        .filter(|s| s.contains("rounds_without"))
+        .collect::<Vec<_>>();
+    assert_eq!(stall.len(), 1);
+    assert!(stall[0].contains("tests::alpha") && stall[0].contains("tests::bravo"));
+}
+
 /// The judge gives no answer at a stall: the turn goes on, and is asked about again six loops later.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stall_nobody_could_read_goes_on() {

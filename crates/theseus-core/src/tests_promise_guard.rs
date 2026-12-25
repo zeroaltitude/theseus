@@ -68,6 +68,8 @@ pub(crate) type Script = fn(&ProviderRequest, &str) -> Scripted;
 /// test's `mode`, and keeps every request.
 pub(crate) struct Model {
     pub(crate) requests: Mutex<Vec<ProviderRequest>>,
+    /// What happens as the model is handed the guard, once.
+    at_guard: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     mode: Mutex<String>,
     script: Script,
 }
@@ -76,6 +78,7 @@ impl Model {
     fn with(script: Script) -> Self {
         Self {
             requests: Mutex::default(),
+            at_guard: Mutex::default(),
             mode: Mutex::default(),
             script,
         }
@@ -104,6 +107,11 @@ impl Provider for Model {
         Box::pin(async move {
             self.requests.lock().unwrap().push(req.clone());
             let mode = self.mode.lock().unwrap().clone();
+            if last_user(req).contains(GUARD) {
+                if let Some(f) = self.at_guard.lock().unwrap().take() {
+                    f();
+                }
+            }
             // The slow job ends while the model answers its background result (review A5).
             let slow = mode == "slowjob" && answered(req).as_deref() == Some("j_slow");
             if slow && !last_user(req).contains("reef-42") {
@@ -185,7 +193,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             _ => Scripted::text("Item 2 is done."),
         };
     }
-    if last.contains("more work follows") && matches!(mode, "silent" | "silent_after") {
+    if last.contains("more work follows") && mode == "silent" {
         return Scripted::text("");
     }
     if last.contains("more work follows") {
@@ -275,6 +283,7 @@ fn held(mode: &str) -> Scripted {
         "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
         "again" => Scripted::text("I'll continue with item 3 next."),
         "decline" => Scripted::text("`none`"),
+        "nudged_silent" => Scripted::text(""),
         _ => Scripted::text(PROMISE),
     }
 }
@@ -289,7 +298,9 @@ fn opening(mode: &str, last: &str) -> Scripted {
             "I'll check the config first.",
             &[("r_cfg", "fs_read", json!({"path": "tides.toml"}))],
         ),
-        "nudged" | "silent" => Scripted::text("I read the module. Next I'll run the tests."),
+        "nudged" | "silent" | "nudged_silent" => {
+            Scripted::text("I read the module. Next I'll run the tests.")
+        }
         "plain" => Scripted::text("Noted."),
         "again" => Scripted::text("I'll continue with item 3 next."),
         "cancel" | "reset" => Scripted::tools(
@@ -736,25 +747,38 @@ async fn a_nudge_answered_with_nothing_leaves_the_promise_standing() {
     assert!(res.promised.is_some(), "{res:?}");
 }
 
+/// A guard answered with nothing is a decline, whatever the nudge before it was sent for: no wake, for either promise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guard_answered_with_nothing_revives_no_older_promise() {
+    let r = rig_with_jev(script, &jev_reads(PROMISES), false);
+    let sid = r.owners();
+    let (res, calls) = r
+        .turn(
+            &sid,
+            "nudged_silent",
+            "Check the reef module and run its tests.",
+        )
+        .await;
+    assert_eq!((calls, r.guards(&sid)), (3, 1));
+    assert_eq!(
+        res.promised.expect("the line").outcome,
+        PromiseOutcome::Declined
+    );
+    assert!(r.wakes(&sid).is_empty());
+}
+
 /// The judge fails after the guard: nobody read the answer, so the line does not say that it stopped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_answer_nobody_read_is_not_called_stopped() {
     let jev = jev_reads(PROMISES);
-    let r = rig_judged(script, &jev, false, |_| {});
+    let r = rig_judged(script, &jev, false, |c| c.judge.stop_nudge = false);
+    let down = jev.clone();
+    *r.model.at_guard.lock().unwrap() = Some(Box::new(move || {
+        down.set_mode(theseus_judge::fake::FakeMode::Status(500));
+    }));
     let sid = r.owners();
-    let watch = {
-        let (model, jev) = (r.model.clone(), jev.clone());
-        tokio::spawn(async move {
-            // The third call answers the guard: from there the judge fails.
-            while model.count() < 3 {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-            jev.set_mode(theseus_judge::fake::FakeMode::Status(500));
-        })
-    };
-    let (res, calls) = r.turn(&sid, "late", "PLEASE DO repeat").await;
-    watch.await.unwrap();
-    assert_eq!(calls, 3);
+    let (res, calls) = r.turn(&sid, "stop", "PLEASE DO stop").await;
+    assert_eq!((calls, r.guards(&sid)), (3, 1));
     let p = res.promised.expect("the line");
     assert_eq!(p.outcome, PromiseOutcome::Unbacked, "{p:?}");
     assert_eq!(p.why.as_deref(), Some("the judge gave no answer"));
@@ -911,9 +935,10 @@ async fn a_progress_stop_that_promises_goes_straight_to_the_wake() {
     assert_eq!(res.stop_reason, crate::turn::progress_step::PROGRESS_STOP);
     let p = res.promised.expect("the line");
     assert_eq!((p.outcome, p.guarded), (PromiseOutcome::Wake, false));
-    assert!(p
-        .said
-        .ends_with("The check still fails; I'll continue with it next"));
+    assert_eq!(
+        p.said,
+        "Done: the parser. The check still fails; I'll continue with it next"
+    );
     assert!(rows(&core, "promise.guarded").is_empty());
     let rec: SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
     let e = core
@@ -1209,7 +1234,8 @@ async fn a_plain_turn_writes_nothing_of_the_rule() {
 /// twice. A promise the turn already backs is neither nudged nor held, and counts as kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
-    let r = rig(false, |_| {});
+    let r = rig_with_jev(script, &jev_reads(PROMISES), false);
+    assert!(r.core.cfg.judge.stop_nudge, "only the wake is in its way");
     let sid = r.owners();
     let (res, calls) = r
         .turn(&sid, "wake_first", "Is the signing key unlocked yet?")
@@ -1223,7 +1249,10 @@ async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
     assert_eq!(r.guards(&sid), 0);
     let kept = rows(&r.core, "promise.kept");
     assert_eq!(kept.len(), 1, "{kept:?}");
-    assert!(said(&kept[0]).0.ends_with("I'll check again at 01:54"));
+    assert_eq!(
+        said(&kept[0]).0,
+        "The key is still locked, so nothing is committed yet. I'll check again at 01:54"
+    );
     assert!(said(&kept[0]).1, "{kept:?}");
     assert_eq!(kept[0]["scheduled"].as_u64(), Some(1));
     assert!(rows(&r.core, "promise.unkept").is_empty());

@@ -577,7 +577,10 @@ async fn a_stop_while_the_turns_end_waits_on_the_adviser_wins() {
     // The adviser's own state, and no turn's stop.
     const ADVISER: &str = "plan items closed";
     jev.hold_when(ADVISER);
-    let r = crate::tests_promise_guard::rig_with_jev(script, &jev, true);
+    let r = crate::tests_promise_guard::rig_judged(script, &jev, true, |c| {
+        // Asked here, beside a turn's stops.
+        c.judge.packs.remove("delay.v1");
+    });
     said_yes(&r, "stall").await;
     let p = pursuits(&r).pop().unwrap();
     let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();

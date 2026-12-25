@@ -307,16 +307,10 @@ mod tests {
         let why = |v: &str| said(form(v, &[]), "reject", "none").1.reasons.join("");
         assert!(why("reject").contains("gave no reason"));
         assert!(why("fix").contains("said nothing of what to repair"));
+        let (word, f) = said(form("fix", &["the wrong field"]), "reject", "");
         assert_eq!(
-            said(
-                form("fix", &["the new test asserts the wrong field"]),
-                "reject",
-                ""
-            )
-            .1
-            .reasons
-            .len(),
-            1
+            (word.as_str(), f.reasons),
+            ("fix", vec!["the wrong field".to_string()])
         );
     }
 }

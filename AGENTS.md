@@ -200,10 +200,11 @@ Each traces to the Part III item that taught it.
 - **The gate.** A lane commits signed after the precheck, then gates that ref on the worker machine with
   `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`. A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
-  tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a deleted or loosened
-  test, budget, cap, ceiling or CI step fails unless a commit signed by a key in `scripts/keel-signers` carries the
-  `Keel:` ack: an agent acks a removed test itself; anything else is the owner's, signed by him; a self-loop join's
-  merge is acknowledged instead by his press on its publish card, issue 111). A land starts
+  tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a guarded file, or a
+  raised budget, cap or ceiling, or a loosened CI step fails unless a commit signed by the owner's key in
+  `scripts/keel-signers` carries the `Keel:` ack; a self-loop join's merge is acknowledged instead by his press on its
+  publish card, issue 111; a removed or changed test fails nothing and is named, and the reviewer answers for each by
+  name, issue 174). A land starts
   main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
 - **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,
   the area in lower case (`kernel`, `cli`, `docs`, …); the body says what changed and why. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the

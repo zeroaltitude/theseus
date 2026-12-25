@@ -623,6 +623,15 @@ class NonFindings(Case):
         out = self.assertNamed("test-changed", "crates/demo/src/zero.rs", moved)
         self.assertNotIn("test-removed", out)
 
+    def test_a_test_gone_beside_a_like_one_elsewhere_is_gone(self):
+        gone = sub(LIB, "    #[test]\n    fn adding_two_numbers_sums_them() {\n        let n = add(2, 3);\n"
+                        "        assert_eq!(n, 5);\n        assert!(n > 4, \"a sum is no smaller than a part\");\n    }\n\n", "")
+        like = "#[test]\nfn a_mute_reads_the_pack() {\n    let n = add(2, 3);\n    assert_eq!(n, 5);\n}\n"
+        out = self.assertNamed("test-removed", "crates/demo/src/lib.rs",
+                               {"crates/demo/src/lib.rs": gone, "crates/demo/tests/mute.rs": like})
+        self.assertIn("test-removed: tests::adding_two_numbers_sums_them", out)
+        self.assertIn("keel: tests named: 1", out)
+
     def test_a_test_renamed_with_the_same_body(self):
         self.assertNamed("test-moved", "crates/demo/src/lib.rs", {"crates/demo/src/lib.rs": sub(LIB, "fn adding_two_numbers_sums_them",
                                                           "fn two_numbers_add_up")})
@@ -652,12 +661,19 @@ class NonFindings(Case):
         lib = ("fn a() {}\n#[cfg(test)]\nmod tests_far;\n#[cfg(test)]\nmod tests {\n    fn bound() -> u32 {\n        5\n"
                "    }\n    #[test]\n    fn holds() {\n        assert!(1 < bound());\n    }\n}\nfn b() {}\n")
         base = {"crates/demo/src/far.rs": lib, "crates/demo/src/tests_far.rs": "fn only_helpers() {}\n",
+                "crates/demo/src/tests_push/warts.rs": "fn listed() {\n    assert_eq!(1, all().len());\n}\n",
+                "scripts/test_config.py": "TEXT = \"\"\"\n# default-filter = 'none'\nretries = 0\n\"\"\"\n",
+                "crates/demo/src/tests_wait.rs": "fn wait() {\n    assert!(t0.elapsed() < LIMIT);\n}\n",
                 "crates/demo/fixtures/golden/a.json": "{\"n\": 1}\n", "scripts/smoke.sh": "test 3 = 3\n"}
         self.repo.git("checkout", "-q", "main")
         self.repo.commit(base, "what tests are made of")
         far = "crates/demo/src/far.rs"
         cases = {
             "a suite no longer compiled": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "")),
+            "a suite for one system": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "#[cfg(target_os = \"macos\")]\n#[cfg(test)]\nmod tests_far;\n")),
+            "a check in a directory of tests": ("test-helpers", "crates/demo/src/tests_push/warts.rs", "fn listed() {}\n"),
+            "a line of a text a test reads": ("test-helpers", "scripts/test_config.py", "TEXT = \"\"\"\nretries = 0\n\"\"\"\n"),
+            "a wait nobody bounds": ("test-helpers", "crates/demo/src/tests_wait.rs", "fn wait() {\n    // assert!(t0.elapsed() < LIMIT);\n}\n"),
             "a suite behind a feature": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests {", "#[cfg(all(test, feature = \"slow\"))]\nmod tests {")),
             "a helper's bound": ("test-helpers", far, sub(lib, "        5\n", "        500\n")),
             "a file of helpers gone": ("test-helpers", "crates/demo/src/tests_far.rs", None),

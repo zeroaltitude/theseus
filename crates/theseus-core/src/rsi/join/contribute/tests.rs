@@ -867,6 +867,52 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
         .starts_with("Propose this fix to ship/yard?"));
 }
 
+/// A yes cut short, and a review since that answers for a changed test: the card is asked again, with the answer, and
+/// nothing goes out on the old one.
+#[tokio::test]
+async fn a_yes_stands_for_the_answers_its_card_showed() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let (branch, head) = p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    p.answer("send", true);
+    p.hub.st().down = true;
+    p.pass().await;
+    let row = p.r.rows("self.review.verdict").pop().unwrap();
+    let text = |k: &str| row[k].as_str().unwrap().to_string();
+    let again = crate::fact::rsi_join::SelfReviewVerdict {
+        item: text("item"),
+        branch,
+        head,
+        reviewer: text("reviewer"),
+        model: text("model"),
+        asked: text("asked"),
+        verdict: "accept".into(),
+        planted_revert: "failed".into(),
+        proof_check: None,
+        tests: vec![crate::fact::rsi_join::TestSaid {
+            test: "`the_jib_holds` in sails.rs, changed".into(),
+            right: true,
+            why: "the_boom_holds checks it now".into(),
+        }],
+        reasons: vec![],
+        cost_usd: 0.1,
+        public: None,
+    };
+    p.r.core.rec(None).record(&again);
+    p.hub.st().down = false;
+    p.pass().await;
+    assert!(p.hub.st().pulls.is_empty() && p.fork_branches().is_empty());
+    let card = p.card("send").reason;
+    assert!(card.contains("the_boom_holds checks it now"), "{card}");
+    p.answer("send", true);
+    p.pass().await;
+    let sent = p.hub.st().pulls[0].to_string();
+    assert!(
+        sent.contains("the_jib_holds") && !sent.contains("the_boom_holds"),
+        "{sent}"
+    );
+}
+
 /// His no is read without the key and without GitHub, so a key he took back never leaves a change in the way.
 #[tokio::test]
 async fn a_no_is_taken_with_no_key() {

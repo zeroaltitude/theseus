@@ -488,9 +488,18 @@ async fn the_day_cap_counts_what_the_voiced_notes_spent() {
 #[tokio::test]
 async fn the_morning_note_obeys_the_level_and_goes_once_on_a_day_something_happened() {
     let hour = |c: &mut Config| c.initiative.morning_hour = 0;
-    let quiet = rig(Initiative::Quiet, hour);
+    let jev = finds_the_promise();
+    let quiet = rig(Initiative::Quiet, |c| {
+        hour(c);
+        asks(c, &jev);
+    });
     let sid = session(&quiet.core);
     turn(&quiet.core, &sid, "PROMISE").await;
+    assert_eq!(
+        rows(&quiet.core, "promise.unkept").len(),
+        1,
+        "a day something happened"
+    );
     assert!(
         !quiet.core.post_morning_if_due(),
         "quiet sends no morning note"
@@ -513,7 +522,6 @@ async fn the_morning_note_obeys_the_level_and_goes_once_on_a_day_something_happe
     );
     assert!(!calm.core.post_morning_if_due(), "once a day");
 
-    let jev = finds_the_promise();
     let busy = rig(Initiative::Normal, |c| {
         hour(c);
         asks(c, &jev);

@@ -72,11 +72,11 @@ impl Nudge {
         self.asked == Some(i)
     }
 
-    /// What the stop nudge was sent for, while nothing has come of it: its answer said nothing and called no tool, so
-    /// the message before it is still the turn's last. Its text, its judgment and its p.
-    pub(super) fn unanswered(&self, tool_calls: u32, said: &str) -> Option<(&str, &TurnNudge)> {
+    /// What the stop nudge was sent for, where loop `i` is its answer and says nothing: the message before it is still
+    /// the turn's last. Its text, its judgment and its p.
+    pub(super) fn unanswered(&self, i: u32, said: &str) -> Option<(&str, &TurnNudge)> {
         (self.sent.as_ref())
-            .filter(|(_, calls, _)| *calls == tool_calls && said.trim().is_empty())
+            .filter(|(n, _, _)| n.loop_index + 1 == i && said.trim().is_empty())
             .map(|(n, _, before)| (before.as_str(), n))
     }
 

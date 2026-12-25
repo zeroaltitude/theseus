@@ -190,6 +190,7 @@ async fn a_review_that_checked_by_reading_is_recorded_as_reading() {
         let read = saying(accept, Some(Checked::Reading), READ_IT);
         let (pass, _, rows) = joined_saying(&[Ran::Passed, Ran::BuildFailed], read).await;
         assert_eq!(pass.reviewed[0].1, want);
+        assert_eq!(rows[0]["verdict"], want);
         assert_eq!(rows[0]["proof_check"], "reading", "{:?}", rows[0]);
     }
 }

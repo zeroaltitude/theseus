@@ -365,9 +365,11 @@ impl Run<'_> {
             Ok(w) => w,
             Err(no) => return Ok(self.waits(c, PHASE, &no.why)),
         };
-        // Agreed to and cut off: exactly that goes on, unless the places or the steps are others now.
+        // Agreed to and cut off: exactly that goes on, unless the places, the steps or the review's answers are others now.
+        let answers = tests_of(self.core.accepted_row(&c.branch, &c.head)?.as_ref());
         let agreed = c.agreed.as_ref().is_some_and(|a| {
-            let steps = matches!(a, Ask::Send { propose, .. } if *propose == l.proposes());
+            let steps = matches!(a, Ask::Send { propose, tests, .. }
+                if *propose == l.proposes() && *tests == answers);
             c.send == Step::Agreed && steps && a.still(l, &w.by)
         });
         if agreed {
@@ -549,9 +551,8 @@ impl Run<'_> {
         let yes =
             l.standing() || always.is_some_and(|a| a.covers(&w.by.0, root, &l.home, l.proposes()));
         Ok(yes
-            && self
-                .core
-                .review_read(&self.b.branch, &self.b.head, &s.commit)?)
+            && (self.core.accepted_row(&self.b.branch, &self.b.head)?)
+                .is_some_and(|d| d["public"] == s.commit.as_str()))
     }
 
     /// The card that asks `ask`: what a yes does, then exactly what is sent.
@@ -1234,22 +1235,15 @@ impl Core {
         })
     }
 
-    /// Whether the review that accepted `head` read the commit made for sending, whole.
-    fn review_read(&self, branch: &str, head: &str, commit: &str) -> Result<bool> {
+    /// The row of the review that accepted `head`, the newest that counts.
+    fn accepted_row(&self, branch: &str, head: &str) -> Result<Option<Value>> {
         let rows = super::rows_of(&self.store, &["self.review.verdict"])?.unwrap_or_default();
-        Ok(rows.iter().any(|r| {
-            let d = &r.data;
+        let is = |d: &Value| {
             d["branch"] == branch
                 && d["head"] == head
                 && d["verdict"] == "accept"
-                && d["public"] == commit
-        }))
-    }
-
-    /// The row of the review that accepted `head`.
-    fn accepted_row(&self, branch: &str, head: &str) -> Result<Option<Value>> {
-        let rows = super::rows_of(&self.store, &["self.review.verdict"])?.unwrap_or_default();
-        let is = |d: &Value| d["branch"] == branch && d["head"] == head && d["verdict"] == "accept";
+                && !super::unproven_accept(d)
+        };
         Ok(rows.into_iter().rev().map(|r| r.data).find(is))
     }
 
