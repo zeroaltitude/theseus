@@ -1,13 +1,14 @@
 //! The connection to one configured server: made at the first need, kept, made again once when it drops, and, when it
-//! cannot be made, refused from memory until the daemon restarts. Nothing here starts a process.
+//! cannot be made, refused from memory for [`ABSENT_FOR`]. Nothing here starts a process.
 //!
 //! - **The first need** is a call's, an edit's of a file it serves, or a grep's or read's pointer: the socket is
 //!   connected to and the client library's handshake run, which the broker answers from its own (milliseconds).
 //! - **The root is checked twice**: the client names the root it expects and the broker refuses another, and the
 //!   broker's own word is compared here, with the settings' hash when the entry names one.
 //! - **Not there** (no socket, a refused connection, another project, a broker that has a client, no handshake within
-//!   [`HANDSHAKE_WITHIN`]): the call fails with one line that names the server and the address, and so does every later
-//!   one, from memory.
+//!   [`HANDSHAKE_WITHIN`]): the call fails with one line that names the server and the address, and so does every call
+//!   within [`ABSENT_FOR`] of it, from memory. The first call after that asks again: a service that was stopped and
+//!   started again is used without a restart of the daemon.
 //! - **Dropped** (the service restarted, the server died): the next call connects once more. A service manager needs a
 //!   moment to start the pair again, so that one attempt waits up to [`BACK_WITHIN`] for the socket; if it fails, the
 //!   server is not there, as above.
@@ -40,6 +41,9 @@ const BUSY_WITHIN: Duration = Duration::from_secs(2);
 /// Between two tries of one attempt.
 const AGAIN_AFTER: Duration = Duration::from_millis(100);
 
+/// How long a server that was not there is answered for from memory, so a missing service costs one try and not one a call.
+const ABSENT_FOR: Duration = Duration::from_secs(60);
+
 /// The two ends of a connection to a broker.
 pub type Dialed = Pin<Box<dyn Future<Output = std::io::Result<theseus_lsp::Server>> + Send>>;
 
@@ -67,8 +71,14 @@ impl Dial for Socket {
 enum State {
     NotAsked,
     Up(Arc<Live>),
-    /// It could not be reached: when, and the line every call gets.
-    Absent(u64, String),
+    /// It could not be reached: since when, the line every call gets, and from when it is asked for again.
+    Absent {
+        at: u64,
+        line: String,
+        again: tokio::time::Instant,
+    },
+    /// Never asked in this daemon's life ([`Server::refuse`]): since when, the line every call gets, and why, for health.
+    Unused(u64, String, String),
     /// A hub's server the hub refused (issue 145): when, the line every call gets, and the hub's reason for health. Kept
     /// until the daemon restarts.
     Refused(u64, String, String),
@@ -84,7 +94,7 @@ enum State {
 
 /// Why an attempt failed, as it is kept.
 enum Fail {
-    /// Not there: kept until a restart.
+    /// Not there: asked again after [`ABSENT_FOR`].
     Absent(String),
     /// A hub's refusal: kept until a restart.
     Refused(String),
@@ -119,7 +129,8 @@ impl Server {
 
     /// Never asked in this daemon's life, and why.
     pub(super) fn refuse(&self, why: String) {
-        *lock(&self.state) = State::Absent(now_unix_ms(), absent(&self.entry, &why));
+        let line = never(&self.entry, &why);
+        *lock(&self.state) = State::Unused(now_unix_ms(), line, why);
     }
 
     /// The connection, when there is one and it stands.
@@ -143,8 +154,14 @@ impl Server {
                 state: "not asked".into(),
                 ..base
             },
-            State::Absent(at, why) => LspServerStatus {
+            State::Absent { at, line, .. } => LspServerStatus {
                 state: "absent".into(),
+                since_ms: *at,
+                why: Some(line.clone()),
+                ..base
+            },
+            State::Unused(at, _, why) => LspServerStatus {
+                state: "not used".into(),
                 since_ms: *at,
                 why: Some(why.clone()),
                 ..base
@@ -245,7 +262,7 @@ impl Board {
             // One that is not there yet is asked for again by the first question, as if this had not been.
             if self.live(&entry).await.is_err() {
                 let mut now = lock(&s.state);
-                if matches!(*now, State::Absent(..)) {
+                if matches!(*now, State::Absent { .. }) {
                     *now = State::NotAsked;
                 }
             }
@@ -290,7 +307,10 @@ impl Board {
             State::NotAsked => false,
             // A hub that has read its settings again since it refused may answer otherwise (issue 161).
             State::Refused(at, ..) if super::hub::said_since(entry, *at) => false,
-            State::Absent(_, line) | State::Refused(_, line, _) => return Err(line.clone()),
+            State::Absent { again, .. } if tokio::time::Instant::now() >= *again => false,
+            State::Absent { line, .. } | State::Unused(_, line, _) | State::Refused(_, line, _) => {
+                return Err(line.clone())
+            }
             State::Failed { line, again_at, .. } if now_unix_ms() < *again_at => {
                 return Err(line.clone())
             }
@@ -358,23 +378,39 @@ impl Board {
                 Ok(live)
             }
             Err(fail) => {
-                self.record(&LspFailed {
-                    server: &entry.name,
-                    root: &root,
-                    address: &entry.address,
-                    pid: None,
-                    why: fail.words(),
-                });
+                // A server still not there for the same reason is recorded once, and keeps since when.
+                let since = match (&fail, &*lock(&s.state)) {
+                    (Fail::Absent(why), State::Absent { at, line, .. })
+                        if *line == absent(entry, why) =>
+                    {
+                        Some(*at)
+                    }
+                    _ => None,
+                };
+                if since.is_none() {
+                    self.record(&LspFailed {
+                        server: &entry.name,
+                        root: &root,
+                        address: &entry.address,
+                        pid: None,
+                        why: fail.words(),
+                    });
+                }
                 let now = now_unix_ms();
                 // A hub's refusal is kept; its broker's failure, or a hub slow to answer (another server's start, review
                 // r1, S4), is asked again later, and shown failed meanwhile, never "not asked" (issue 145).
                 let (state, line) = match fail {
                     Fail::Absent(why) => {
                         let line = absent(entry, &why);
-                        (State::Absent(now, line.clone()), line)
+                        let state = State::Absent {
+                            at: since.unwrap_or(now),
+                            line: line.clone(),
+                            again: tokio::time::Instant::now() + ABSENT_FOR,
+                        };
+                        (state, line)
                     }
                     Fail::Refused(why) => {
-                        let line = absent(entry, &format!("the hub refused it: {why}"));
+                        let line = refused(entry, &why);
                         let short = super::hub::short(&entry.root, &why);
                         (State::Refused(now, line.clone(), short), line)
                     }
@@ -508,14 +544,33 @@ fn failed(e: &Entry, why: &str, after: Duration) -> String {
 fn absent(e: &Entry, why: &str) -> String {
     if e.hub.is_some() {
         return format!(
-            "no language server for {}: {why}. Theseus asks the hub for it again when the hub's settings have changed, or when \
-             Theseus restarts. Until then use fs_read and fs_grep.",
+            "no language server for {}: {why}. Theseus asks the hub for it again at a call a minute or more from now. \
+             Until then use fs_read and fs_grep.",
             e.root.display()
         );
     }
     format!(
-        "the language server {} is not there: {} ({why}). Theseus does not start it, and does not ask again until it \
-         restarts itself: start the service, then restart Theseus. Until then use fs_read and fs_grep.",
+        "the language server {} is not there: {} ({why}). Theseus does not start it, and asks again at a call a minute \
+         or more from now: start the service. Until then use fs_read and fs_grep.",
+        e.name,
+        e.address.display()
+    )
+}
+
+/// The line every call of a hub's server that the hub refused gets.
+fn refused(e: &Entry, why: &str) -> String {
+    format!(
+        "no language server for {}: the hub refused it: {why}. Theseus asks the hub for it again when the hub's \
+         settings have changed, or when Theseus restarts. Until then use fs_read and fs_grep.",
+        e.root.display()
+    )
+}
+
+/// The line of a server this daemon never asks for ([`Server::refuse`]).
+fn never(e: &Entry, why: &str) -> String {
+    format!(
+        "the language server {} is not used: {} ({why}). Theseus does not ask for it until it restarts. Until then use \
+         fs_read and fs_grep.",
         e.name,
         e.address.display()
     )

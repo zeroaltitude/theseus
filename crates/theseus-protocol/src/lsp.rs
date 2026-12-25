@@ -18,8 +18,9 @@ pub struct LspServerStatus {
     /// `not asked` (nothing needed it yet), `loading` (reached, still loading
     /// its project), `ready`, `resting` (idle, so started again small: the
     /// next question is answered, and is slow), `dropped` (its connection ended; the next call
-    /// connects once more), or `absent` (it could not be reached, and is not
-    /// asked again until the daemon restarts). A hub's workspace may also be
+    /// connects once more), `absent` (it could not be reached, and is asked
+    /// again at a call a minute or more later), or `not used` (this daemon does
+    /// not ask it until it restarts, with `why`). A hub's workspace may also be
     /// `refused` (the hub does not serve it; kept until the daemon restarts)
     /// or `failed` (its server did not start; asked again later), with `why`.
     pub state: String,
@@ -44,7 +45,7 @@ pub struct LspServerStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub broker: Option<String>,
-    /// Why it is absent, or why its connection ended.
+    /// Why it is absent or not used, or why its connection ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub why: Option<String>,

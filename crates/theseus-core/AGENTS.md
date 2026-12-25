@@ -975,7 +975,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   service outside the daemon, behind `theseus-lspd`'s socket: `Board` starts, stops and caps none. `Board::serves` finds
   the `[lsp.servers.<name>]` entry whose `root`, or one of whose `mirrors`, holds a file, or (issue 144) whose served
   checkout's repository the file's git working tree is, or else the hub's (`lsp/hub.rs`, `[lsp] hub`); `lsp/conn.rs`
-  connects at the first need, again once after a drop, and remembers a server that is not there until a restart;
+  connects at the first need, again once after a drop, and remembers a server that is not there for a minute (`ABSENT_FOR`);
   `lsp/mirror.rs` answers a read-only question about another checkout at that checkout's paths (`Asked`, `View`), with
   its changed files laid over the server for the question (`lsp/overlay.rs`: one set at a time per connection, behind
   its gate; a question holds the gate until its answer is made, and anything that asks a server outside an `Asked` must
