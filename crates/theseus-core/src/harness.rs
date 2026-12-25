@@ -154,6 +154,11 @@ pub async fn drive(core: Arc<Core>) {
         // A task claim whose lease lapsed is freed, from the claims kept in
         // memory (39b).
         core.free_expired_leases_if_due();
+        // One of the four things Theseus needs is lacking (issue 177): no turn would run, so none is started, and what is due
+        // waits, whole, for the Theseus that has them.
+        if core.cfg.lacks.is_some() {
+            continue;
+        }
         // A task of Theseus's that nothing holds gets its run, and an ended run is worked into its task.
         core.drive_if_due();
         // Due reminders post at once, due watches check, and routines' runs that
@@ -270,10 +275,6 @@ impl Unlisted {
     /// the tick then runs nothing, and says so once for each failure. It
     /// once skipped them without a word.
     fn runnable(&mut self, core: &Core) -> Option<Vec<theseus_kernel::Execution>> {
-        // One of the four things Theseus needs is lacking (issue 177): no turn would run, so none is started, and what is due waits.
-        if core.cfg.lacks.is_some() {
-            return None;
-        }
         match core.kernel.maybe_runnable() {
             Ok(execs) => {
                 if let Some(was) = self.listed() {

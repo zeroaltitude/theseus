@@ -68,6 +68,49 @@ fn a_theseus_that_lacks_one_runs_and_says_which_instead_of_an_answer() {
     assert!(line.contains("NOT SET UP"), "{line}");
 }
 
+/// A key that works is not spent from while another is lacking: Jev is asked nothing, though its warm-up after a start would ask.
+#[test]
+fn a_theseus_that_lacks_one_asks_jev_nothing() {
+    let model = FakeModel::start(|_| vec![]);
+    let jev = theseus_judge::fake::FakeJev::start().unwrap();
+    let start = |whole: bool| {
+        ordinary(&model, |t| {
+            let judge = table(t, "judge");
+            judge.insert("enabled".into(), true.into());
+            judge.insert("api_base".into(), jev.base().into());
+            let defer = table(table(t, "tools"), "defer");
+            defer.insert("enabled".into(), true.into());
+            let discord = table(t, "discord");
+            discord.insert("enabled".into(), true.into());
+            discord.insert("rest_proxy".into(), "127.0.0.1:9".into());
+            discord.insert("gateway_proxy".into(), "ws://127.0.0.1:9".into());
+            let secrets = table(t, "secrets");
+            let key = secrets["anthropic_api_key"].clone();
+            secrets.insert("jev_api_key".into(), key);
+            if !whole {
+                secrets.remove("brave_api_key");
+            }
+        })
+    };
+    let d = start(false);
+    let (good, said) = ask(&d);
+    assert!(
+        !good && said.contains("there is no brave_api_key"),
+        "{said}"
+    );
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let asked = jev.seen().len() + jev.warmups();
+    assert_eq!(asked, 0, "{}", d.log());
+    drop(d);
+    // The same with all four: there it is asked, so the first says something.
+    let d = start(true);
+    let t0 = std::time::Instant::now();
+    while jev.seen().is_empty() {
+        assert!(t0.elapsed().as_secs() < 30, "{}", d.log());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// Its vault gives nothing, Jev is not there and neither is Discord: a bad day, and no reason not to answer.
 #[test]
 fn a_theseus_whose_keys_do_not_work_today_answers_all_the_same() {

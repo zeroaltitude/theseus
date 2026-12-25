@@ -623,8 +623,9 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     }
     if let (Some(why), None) = (&cfg.lacks, &cli.cmd) {
         tracing::error!("{why}");
-        // No turn would run, so its own loop starts none.
+        // No turn would run, so its own loop starts none, and Jev is asked nothing that would cost.
         cfg.self_improve.mode = theseus_core::config::self_improve::SelfMode::Off;
+        cfg.judge.enabled = false;
     }
 
     // Serve first (FAST, §2): the secrets resolve in the background while
@@ -1507,6 +1508,24 @@ fn serving_begins(core: &Arc<Core>, serving: u64) {
     language_servers_program(&core.cfg.state_dir());
 }
 
+/// What works by itself at night or by the week, with Jev or a model: for a Theseus that has the four things it needs.
+fn nightly_after_serving(core: &Arc<Core>) {
+    // The learning ledger's nightly report (M5 25c), never within 10
+    // minutes of this start, and nothing with the judge off.
+    core.learn_after_serving();
+    core.dream_after_serving();
+    // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
+    core.backlog_after_serving();
+    // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
+    // The self-improvement tenders: the join's, the revert watch's, and the
+    // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
+    core.self_after_serving();
+    // People's nightly sweep (theseus-j8qb), at the same hour.
+    core.people_sweep_after_serving();
+    // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
+    core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
+}
+
 /// What runs once the socket answers: the kernel's startup report and the
 /// start path's phases in the ledger (one frame), the kernel's counts in the
 /// log, the index tender (the socket daemon's, row 51), and the GitHub token
@@ -1549,20 +1568,9 @@ async fn after_serving(
     // The temporary blob files a dead writer left mid-write, once
     // (theseus-vipg).
     core.sweep_blobs_after_serving();
-    // The learning ledger's nightly report (M5 25c), never within 10
-    // minutes of this start, and nothing with the judge off.
-    core.learn_after_serving();
-    core.dream_after_serving();
-    // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
-    core.backlog_after_serving();
-    // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
-    // The self-improvement tenders: the join's, the revert watch's, and the
-    // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
-    core.self_after_serving();
-    // People's nightly sweep (theseus-j8qb), at the same hour.
-    core.people_sweep_after_serving();
-    // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
-    core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
+    if core.cfg.lacks.is_none() {
+        nightly_after_serving(&core);
+    }
     if let Some(text) = keep {
         keep_copy(&core, &text);
     }

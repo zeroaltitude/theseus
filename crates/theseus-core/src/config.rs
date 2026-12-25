@@ -2207,8 +2207,8 @@ impl Config {
             profiles,
             providers,
         };
-        // An `enabled` the config leaves out is settled by the Jev key's
-        // entry (theseus-is8t).
+        // The judge is on where it is wanted and its key is named
+        // (theseus-is8t).
         let secrets = cfg.secrets.clone();
         cfg.judge.resolve(&secrets);
         cfg.cockpit.resolve(cfg.web.port, cfg.web.enabled);

@@ -1,5 +1,5 @@
 //! `[judge]` (M5, step 23a; design `m5-judgment.md` §2.15): Jev's judgments. Theseus
-//! needs them (`needs.rs`): only a scratch one runs without. A judgment is on, and what it answers decides, or it is
+//! needs them (`needs.rs`): only a scratch one answers without. A judgment is on, and what it answers decides, or it is
 //! off and is not asked (issue 176). The config is a ceiling an agent cannot raise: a
 //! pack's own `rung` turns it off, and never on where the ladder (step 26a) has it off.
 //! What an older file said beside on and off is read by `on_or_off.rs`.
@@ -32,8 +32,8 @@ impl PackMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JudgeConfig {
-    /// `false` keeps a scratch Theseus off Jev; no other starts with it
-    /// (`needs.rs`). Read `enabled`, never this.
+    /// `false` keeps a scratch Theseus off Jev; any other then answers
+    /// nothing but that it lacks it (`needs.rs`). Read `enabled`, never this.
     #[serde(rename = "enabled", default = "yes")]
     pub wanted: bool,
     /// Whether the judge is on: wanted, and its key named. Off means nothing

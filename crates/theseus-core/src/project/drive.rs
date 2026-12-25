@@ -95,13 +95,17 @@ const NEVER: u64 = LOOKING - 1;
 impl Core {
     /// The driver's tick.
     pub(crate) fn drive_if_due(&self) {
-        if self.cfg.lacks.is_none() && self.tools.drive.is(self.kernel.now_ms()) {
+        if self.tools.drive.is(self.kernel.now_ms()) {
             self.drive();
         }
     }
 
     /// Take every task of Theseus's as far as it goes now.
     pub(crate) fn drive(&self) {
+        // Set up by halves (`Config::lacks`), it would run none: a task taken now would only use up its tries and its budget.
+        if self.cfg.lacks.is_some() {
+            return;
+        }
         // One look at a time: two would each say when the next one is.
         let one = &self.tools.drive.1;
         let _one = one

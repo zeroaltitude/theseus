@@ -478,6 +478,40 @@ fn a_part_that_is_turned_off_is_asked_about_and_a_lost_line_is_asked_for() {
     );
 }
 
+/// An older Theseus's ceiling reads as Jev turned off, and there may be no line that says so. A yes takes out what does it.
+#[test]
+fn an_old_ceiling_that_turns_jev_off_is_taken_out_on_a_yes() {
+    for (lines, says) in [
+        ("max_mode = \"shadow\"\n", "([judge] max_mode = \"shadow\")"),
+        (
+            "enabled = false\nmax_mode = \"off\"\n",
+            "([judge] enabled = false, max_mode = \"off\")",
+        ),
+    ] {
+        let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+        let at = place(&dir);
+        bound(&at);
+        let text = format!(
+            "[model]\napi_base = \"{0}\"\n\n[judge]\napi_base = \"{0}\"\n{lines}\n[tasks]\nstart = \"ask\"\n\n[secrets]\n\
+             anthropic_api_key = \"env:A\"\nbrave_api_key = \"env:B\"\njev_api_key = \"env:J\"\ndiscord_bot_token = \"env:D\"\n",
+            makers.base
+        );
+        std::fs::write(&at.config, &text).unwrap();
+        assert!(!Config::parse(&text).unwrap().0.judge.wanted);
+        let (args, _) = makers.new_setup(&at);
+        let mut s = script(&["y"]);
+        let left = mine::asks(&args, &at, "", &mut s).unwrap();
+        assert!(s.said.contains(says), "{}", s.said);
+        assert_eq!(left, NONE, "{}", s.said);
+        let now = read(&at.config);
+        assert!(Config::parse(&now).unwrap().0.judge.wanted, "{now}");
+        assert!(
+            !now.contains("max_mode") && !now.contains("enabled"),
+            "{now}"
+        );
+    }
+}
+
 /// Three that are refused leave nothing behind, and a file that can't be read is no place for a key.
 #[test]
 fn what_is_refused_is_not_kept() {

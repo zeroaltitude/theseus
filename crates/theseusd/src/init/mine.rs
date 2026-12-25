@@ -197,6 +197,22 @@ impl Settings<'_> {
     }
 }
 
+/// The lines of `[table]` in `text` that turn it off, as they are written: `enabled = false`, and a `max_mode` of an older Theseus,
+/// which reads as that (`config/on_or_off.rs`).
+fn off_lines(text: &str, table: &str) -> Result<Vec<(String, toml::Value)>> {
+    let all: toml::Table = text.parse()?;
+    let lines = all.get(table).and_then(toml::Value::as_table);
+    let off = |k: &str, v: &toml::Value| match k {
+        "enabled" => v.as_bool() == Some(false),
+        "max_mode" => table == "judge" && v.as_str() != Some("live"),
+        _ => false,
+    };
+    Ok((lines.into_iter().flatten())
+        .filter(|(k, v)| off(k, v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect())
+}
+
 fn set(path: [&str; 2], value: serde_json::Value) -> Change {
     Change::Set(path.map(str::to_string).to_vec(), value)
 }
@@ -467,12 +483,19 @@ pub(super) fn asks(
         let need = &NEEDS[n];
         // Never turned on unasked: a second Theseus on the same bot, say.
         if let Some(table) = needs::turned_off(&s.cfg, need) {
-            let q = format!("\nYour settings turn {} off ([{table}] enabled = false). Theseus needs it: turn it on? [y/N]", need.name);
+            let off = off_lines(&s.text, table)?;
+            let said: Vec<String> = off.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+            let q = format!(
+                "\nYour settings turn {} off ([{table}] {}). Theseus needs it: turn it on? [y/N]",
+                need.name,
+                said.join(", ")
+            );
             if !ask.line(&q)?.is_some_and(|a| yes(&a)) {
                 left.push(need.name);
                 continue;
             }
-            s.change(&[Change::Remove(vec![table.into(), "enabled".into()])], ask)?;
+            let gone = |(k, _): &(String, _)| Change::Remove(vec![table.into(), k.clone()]);
+            s.change(&off.iter().map(gone).collect::<Vec<_>>(), ask)?;
             there = stands(args, &s.cfg, &at.bindings, need);
         }
         if !one(args, &mut s, (n, there), all_work, ask)?.good() {
