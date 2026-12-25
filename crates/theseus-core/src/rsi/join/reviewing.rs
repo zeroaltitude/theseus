@@ -523,7 +523,10 @@ impl Run<'_> {
     /// evidence under `identity`: its record, for the caller's frame; none
     /// when the item is not on the backlog.
     pub(super) fn reopened(&self, identity: String, note: String) -> Result<Option<NewRecord>> {
-        let Some(mut t) = crate::task_graph::get(&self.core.store, &self.b.item)? else {
+        let Some(mut t) = crate::task_graph::get(&self.core.store, &self.b.item)?
+            // One he dropped or set aside meanwhile stays so.
+            .filter(|t| !super::contribute::talk::stopped(t))
+        else {
             return Ok(None);
         };
         let now = theseus_protocol::now_unix_ms();

@@ -29,6 +29,21 @@ what was wrong and what changed, how it was checked, and which model read it, an
   it here, by your own press in your private chat;
 - anything to the root's `main`. Only the people who keep the root merge.
 
+**What is said on your pull request comes to you.** Once an hour Theseus looks at what the project's own people wrote there, and at
+the project's checks. You get what was said in a sentence, and what should follow, made ready:
+
+- a question has an answer ready. The card shows the whole comment; a yes sends it under your name. Its third button is a
+  standing yes for answers alone;
+- a wish, or a check that failed, goes back to be built. The new version is checked and read like the first, and its card
+  shows the whole change. A yes puts it on the same pull request as one more commit;
+- the rest is yours to answer, and Theseus says so.
+
+What strangers write there starts nothing. An answer that holds something of your own, by the check above, is not sent.
+
+**Two do not mend one thing.** Before Theseus builds a fix it asks whether the root has it: on its main already, in an open pull
+request, or in one that was declined. Then you are told which, and nothing is built; `theseus self retry ITEM` builds it all the
+same.
+
 At most three of your pull requests are open at once. Once an hour Theseus asks GitHub how they stand. When one is
 accepted, the root's own copy takes the fix's place in your next build. When one is declined, you choose: go on using it
 here, or let it go. Either way its branch goes from your fork; the pull request keeps its commit. `theseus self revert COMMIT` takes a fix you use out again. A fix you use that no longer fits the root's
@@ -115,6 +130,9 @@ GitHub before your yes. After it:
 3. GitHub shows the pull request as merged. Theseus adds one line to it, takes the branch away, and installs the fix if
    `[self] install` says so.
 
+If somebody of the project writes on the pull request while the gate runs, `main` waits until it was read: an answer has its card, an
+asked change goes on the same pull request, and what only you can say asks you whether the merge goes on.
+
 If it does not come to that (the gate is red, something else changed the same place), the pull request is closed with the
 reason in one sentence. You may merge or close it yourself on GitHub: Theseus takes your word for it. A stop in between, or
 a GitHub that does not answer, loses nothing: it goes on where it was. `theseus self revert COMMIT` goes the same way, and so
@@ -134,5 +152,5 @@ the root's own.
 
 ## Not there yet
 
-Theseus does not answer a review's questions on a pull request, does not claim a fault before it builds the fix, and has no
-releases to update to: until it has, the root's `main` stands for the next release.
+Theseus has no releases to update to: until it has, the root's `main` stands for the next release. It does not claim a fault before
+it builds the fix: two that begin on the same day may both build it.

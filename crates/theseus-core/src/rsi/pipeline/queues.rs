@@ -32,6 +32,7 @@ use theseus_kernel::{ExecState, Wake};
 use theseus_protocol::tasks::{TaskRecord, TaskState};
 
 use crate::rpc::Core;
+use crate::rsi::join::contribute::talk::{asked_at, ASKED};
 use crate::rsi::join::{rows_of, unproven_accept};
 use crate::rsi::tree::{self, Place};
 
@@ -125,7 +126,7 @@ fn rejections(t: &TaskRecord) -> (u32, Vec<String>, Option<(String, String)>) {
         .evidence
         .iter()
         .rev()
-        .take_while(|e| e.identity != "retried:owner")
+        .take_while(|e| e.identity != "retried:owner" && !e.identity.starts_with(ASKED))
         .filter(|e| e.identity.starts_with("review:"))
         .collect::<Vec<_>>()
         .into_iter()
@@ -402,7 +403,11 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
             ..Entry::default()
         };
         if joined.contains(&g.branch) {
-            q.joined.push(e);
+            // Its item is with its builder again, for what was asked on its pull request: the working copy is the new one's.
+            let again = by_id.get(g.item.as_str()).and_then(|t| asked_at(t));
+            if again.is_none_or(|at| at < g.at_ms) {
+                q.joined.push(e);
+            }
             continue;
         }
         let key = (g.branch.clone(), g.head.clone());
@@ -547,7 +552,12 @@ impl Core {
         if !crate::rsi::backlog::aside::is_set_aside(t) {
             return false;
         }
-        e.why = Some("set aside by the owner: nothing starts it until it is brought back".into());
+        let root = (t.evidence.iter())
+            .find(|e| e.identity.starts_with(crate::rsi::backlog::aside::AT_ROOT));
+        let by = root
+            .and_then(|e| e.note.as_deref())
+            .unwrap_or("set aside by the owner");
+        e.why = Some(format!("{by}: nothing starts it until it is brought back"));
         e.session = started(t).map(|(s, _)| s).or(e.session.take());
         e.live = self.live(e.execution.as_deref());
         e.live

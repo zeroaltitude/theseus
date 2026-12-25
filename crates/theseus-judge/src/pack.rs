@@ -48,6 +48,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("loop.v3", include_str!("../packs/loop.v3.toml")),
     // Issue 174: whether a turn that keeps failing is getting anywhere.
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
+    // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
+    ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
     // Issue 167: what the owner mentions becomes a task of his, and what is done about it.
     ("todo.v1", include_str!("../packs/todo.v1.toml")),
     ("help.v1", include_str!("../packs/help.v1.toml")),

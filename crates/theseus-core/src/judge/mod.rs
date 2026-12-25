@@ -51,12 +51,14 @@ pub mod loop_end;
 pub mod mark;
 pub mod notice;
 pub mod offer;
+mod one;
 pub mod onto;
 pub mod people;
 pub mod quick;
 pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;
+pub mod same_fault;
 pub mod sink;
 pub mod spend;
 pub mod stop;
@@ -146,6 +148,8 @@ pub const WIRED: &[&str] = &[
     stuck::PACK,
     // Which of his projects a task that a turn left in the Inbox is part of (issue 157).
     filing::PACK,
+    // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
+    same_fault::PACK,
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,
     help::PACK,
@@ -176,7 +180,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 31] = [
+pub const ASKED_IN_PLACE: [&str; 32] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -198,6 +202,7 @@ pub const ASKED_IN_PLACE: [&str; 31] = [
     content::PACK,
     LOOP_PACK,
     stuck::PACK,
+    same_fault::PACK,
     people::PACK,
     people::seen::SEEN_PACK,
     rerank::RERANK_PACK,
