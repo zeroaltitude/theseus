@@ -1416,36 +1416,17 @@ impl Desk<'_> {
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
-        // His order goes back with all of it, or stays; and what this put into it, or took out, stays with it.
-        let mut with_order = BTreeSet::new();
-        let (same, shut, stays, ordered) = loop {
-            let mut same = self.as_left(&u, &with_order)?;
-            let shut = self.under_an_end(&mut same);
-            let stays = self.still_holds(&same);
-            let mut at_work = false;
-            for e in &u.entries {
-                at_work |= self.kept(&e.id)?.at_work().is_some()
-                    && self.get(&e.id)?.owner == stage::THESEUS;
-            }
-            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
-            let whole = all && !at_work;
-            let ordered = self.orders_same(&u, whole)?;
-            let had = with_order.len();
-            if ordered == Some(false) {
-                let there = same
-                    .iter()
-                    .filter(|(id, b)| b.is_some() && self.in_orders(&u, id));
-                with_order.extend(there.map(|(id, _)| id.to_string()));
-            }
-            if with_order.len() == had {
-                break (same, shut, stays, ordered);
-            }
-        };
+        let Goes {
+            same,
+            shut,
+            stays,
+            ordered,
+        } = self.what_goes(&u)?;
         for e in &u.entries {
             let kept = match e.id.as_str() {
                 id if stays.contains(id) => Some(&mut holds),
                 id if shut.contains(id) => Some(&mut over),
-                id if !same.contains_key(id) => Some(&mut left),
+                id if !same.contains(id) => Some(&mut left),
                 // Theseus's run works on it: that comes first, and is worked in.
                 id if self.kept(id)?.at_work().is_some()
                     && self.get(id)?.owner == stage::THESEUS =>
@@ -1510,6 +1491,40 @@ impl Desk<'_> {
             said.push_str(" Its weekly review has stopped and does not come back.");
         }
         Ok(said)
+    }
+
+    /// Which tasks of `u` go back. His order goes back with all of it, or stays; and what this put into it, or took out, stays
+    /// with it.
+    fn what_goes(&self, u: &Undoing) -> Result<Goes, No> {
+        let mut with_order = BTreeSet::new();
+        loop {
+            let mut same = self.as_left(u, &with_order)?;
+            let shut = self.under_an_end(&mut same);
+            let stays = self.still_holds(&same);
+            let mut at_work = false;
+            for e in &u.entries {
+                at_work |= self.kept(&e.id)?.at_work().is_some()
+                    && self.get(&e.id)?.owner == stage::THESEUS;
+            }
+            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
+            let whole = all && !at_work;
+            let ordered = self.orders_same(u, whole)?;
+            let had = with_order.len();
+            if ordered == Some(false) {
+                let there = same
+                    .iter()
+                    .filter(|(id, b)| b.is_some() && self.in_orders(u, id));
+                with_order.extend(there.map(|(id, _)| id.to_string()));
+            }
+            if with_order.len() == had {
+                return Ok(Goes {
+                    same: same.keys().map(|id| id.to_string()).collect(),
+                    shut,
+                    stays,
+                    ordered,
+                });
+            }
+        }
     }
 
     /// One task of an undo as it was before; and whether its project's review ended for good.
@@ -2284,6 +2299,15 @@ impl Desk<'_> {
         out.changes = Some(all);
         Ok(whole)
     }
+}
+
+/// Which tasks an undo finds as its acts left them; which stay, since their project has ended or something in them is open;
+/// and whether his order goes back, stays, or was none of it.
+struct Goes {
+    same: BTreeSet<String>,
+    shut: BTreeSet<String>,
+    stays: BTreeSet<String>,
+    ordered: Option<bool>,
 }
 
 /// What an undo made of a task: as before, as before but in the Inbox, or not there any more.
