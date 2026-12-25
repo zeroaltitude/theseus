@@ -1,18 +1,22 @@
 # Setting it up
 
 Theseus runs on Linux only, by design. An agent of yours can do this for you: say "Set up Theseus on this machine for me",
-with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is two commands, from a
+with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is a few commands, from a
 checkout of this repository:
 
 ```
 scripts/setup.sh --plan        # what this machine has and lacks, and what it would do; changes nothing
-scripts/setup.sh --apply ID    # do that plan: Rust and Node for you alone, the build, the programs in ~/.local/bin
+scripts/setup.sh --apply ID    # do that plan, in the background: Rust and Node for you alone, the build, the programs in ~/.local/bin
+scripts/setup.sh --wait        # wait for its end, and hear how it ended
 ~/.local/bin/theseus init      # your key, Discord if you want it, and the start
 ```
 
 `--plan` says each step as `done`, `to do` or `yours`. What is yours comes with its command: at most one line with sudo,
 for a compiler, cmake and curl, where they are missing. `--apply` takes the ID the plan ended with, asks nothing, and does what was
-shown. When something has changed since, it does nothing and says so. The build takes about 20 minutes on ten cores.
+shown. When something has changed since, it does nothing and says so. The build takes 20 to 30 minutes, longer on fewer than eight cores, and is silent for much of it.
+
+`--apply` works apart from your terminal, which you can close. Its log is `~/.cache/theseus/setup/log`, with a line a minute, and
+`--wait` ends with the status the work ended with. While one works, `--plan` says so and a second `--apply` is refused.
 
 Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same two
 lines build what changed, install it, and restart the service.
@@ -26,6 +30,9 @@ lines build what changed, install it, and restart the service.
 - **A C and C++ compiler, make and cmake**, and curl to get the next two with, from your system's packages. The plan has the line that gets them.
 - **Rust and Node.js** (22 or later, with npm, for the web page). `--apply` gets the ones this repository pins if they are
   missing, from rust-lang.org and nodejs.org, each checked against its published sum, into your home folder.
+- **550 MB from huggingface.co**, once: the model memory finds things by their meaning with (`nomic-embed-text-v1.5`). `--apply`
+  gets it into `~/.cache/theseus/models` (`[index] weights_dir`) and checks it against the sum in the source. Without it memory
+  finds things by their words alone, `theseus health` says so, and nothing else is missing. A run without a plan does not get it.
 - **An Anthropic API key**, or a key for another provider that speaks the same API.
 - **A place for the key**: a file only you can read, which `theseus init` makes, or an environment variable, or 1Password
   ([below](#keys-in-1password)).

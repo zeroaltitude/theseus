@@ -46,11 +46,16 @@ pub fn template_for(template: &str, l1: &SandboxLaunch) -> (String, String) {
     (out, said)
 }
 
-/// The bundled template for this host: L1's self-test runs here and now,
-/// over the view a job of the example configuration gets. A host whose own
-/// refusal is known (a root daemon) is not asked to start a job.
+/// The bundled template for this host.
 pub fn this_host() -> (String, String) {
-    let launch = match theseus_sandbox::refused_here() {
+    template_for(crate::Config::EXAMPLE_TOML, &l1_here())
+}
+
+/// Whether L1 runs on this host: its self-test, here and now, over the
+/// view a job of the example configuration gets. A host whose own refusal
+/// is known (a root daemon) is not asked to start a job.
+pub fn l1_here() -> SandboxLaunch {
+    match theseus_sandbox::refused_here() {
         Some(why) => SandboxLaunch {
             why: Some(why.to_string()),
             ..SandboxLaunch::default()
@@ -61,8 +66,7 @@ pub fn this_host() -> (String, String) {
             let detail = theseus_kernel::job::self_test(&sandbox.job_view());
             launch_of(&detail, at_ms).unwrap_or_default()
         }
-    };
-    template_for(crate::Config::EXAMPLE_TOML, &launch)
+    }
 }
 
 #[cfg(test)]

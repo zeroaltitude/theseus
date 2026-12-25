@@ -14,6 +14,9 @@ use crate::self_setup::Named;
 pub(super) const UNIT: &str = "theseusd.service";
 /// How long a new service has to answer.
 const UP: Duration = Duration::from_secs(60);
+/// How long its index has to start, which it does a moment after it answers; a question before that recalls nothing and counts an
+/// error in health that says nothing of the setup.
+const INDEXED: Duration = Duration::from_secs(20);
 /// What it is asked once, to see that it answers.
 const QUESTION: &str = "Are you awake? Answer in one short sentence.";
 
@@ -244,6 +247,13 @@ pub(super) fn start(cfg: &Config) -> Result<()> {
 
 /// One question asked of it, and what it answered.
 pub(super) fn answers(cfg: &Config, ask: &mut dyn Ask) -> Result<()> {
+    let since = Instant::now();
+    let starts = |h: serde_json::Value| h["index"]["state"] == "starting";
+    while since.elapsed() < INDEXED
+        && crate::self_setup::theseus(cfg, &["health"]).is_some_and(starts)
+    {
+        std::thread::sleep(Duration::from_millis(500));
+    }
     let theseus = std::env::current_exe()?.with_file_name("theseus");
     let o = run(Command::new("timeout")
         .arg("180")

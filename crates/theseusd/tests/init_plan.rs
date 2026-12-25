@@ -222,6 +222,15 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
         said.contains("theseus ask \"Hello! What can you do?\""),
         "{said}"
     );
+    // What the person has to hear is at its end, read off these settings.
+    for part in [
+        "Tell your person",
+        "sandbox",
+        "waits for your yes",
+        "Nothing checks whether",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
     // It runs, and what is left is linger, which takes their password here.
     assert_eq!(code, 3, "{said}");
     assert!(said.contains("sudo loginctl enable-linger"), "{said}");

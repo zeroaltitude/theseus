@@ -30,6 +30,20 @@ pub fn tender_words(t: &theseus_protocol::TenderStatus) -> String {
     format!("{} tender {state} ({})", t.name, parts.join(", "))
 }
 
+/// What answers. An index with no model files says so, and that it is no fault: a new install has none until its setup brings them
+/// (issue 168).
+fn mode_words(s: &theseus_protocol::index::IndexStatus) -> String {
+    match s.vectors.as_ref().filter(|v| v.model == "no_weights") {
+        Some(v) => format!(
+            "{} (expected without the model's files{}: it finds things by their words and not by their meaning; `scripts/setup.sh \
+             --plan` in Theseus's checkout has the step that brings them)",
+            s.mode,
+            (v.weights_dir.as_ref()).map_or(String::new(), |d| format!(" in {d}"))
+        ),
+        None => s.mode.clone(),
+    }
+}
+
 /// Health's `index:` line, and `theseus memory index status`'s first (roadmap row
 /// 51): its state, what answers, what it holds, and how far behind the WAL it
 /// is; or why there is none.
@@ -45,7 +59,7 @@ pub fn index_line(h: &theseus_protocol::index::IndexHealth) -> String {
     let mut line = format!(
         "index: {} · {} · {} in {} · through position {} · {} behind",
         h.state,
-        s.mode,
+        mode_words(s),
         plural(s.nodes, "node", "nodes"),
         plural(s.documents, "chunk", "chunks"),
         s.position,
@@ -378,6 +392,34 @@ mod tests {
             ),
             "{line}"
         );
+    }
+
+    /// An index with no model files says that it is no fault, where they belong, and what brings them (issue 168).
+    #[test]
+    fn an_index_without_its_model_says_what_that_is() {
+        use theseus_protocol::index::{IndexHealth, IndexStatus, IndexVectorStatus};
+        let of = |model: &str| {
+            index_line(&IndexHealth {
+                state: "ready".into(),
+                status: Some(IndexStatus {
+                    mode: "bm25_only".into(),
+                    vectors: Some(IndexVectorStatus {
+                        model: model.into(),
+                        weights_dir: Some("/w".into()),
+                        ..IndexVectorStatus::default()
+                    }),
+                    ..IndexStatus::default()
+                }),
+                ..IndexHealth::default()
+            })
+        };
+        let line = of("no_weights");
+        assert!(
+            line.contains("bm25_only (expected without the model's files in /w:")
+                && line.contains("scripts/setup.sh --plan"),
+            "{line}"
+        );
+        assert!(!of("refused").contains("expected"));
     }
 
     /// A rebuild's reason is on the health line, in the tender's own words,

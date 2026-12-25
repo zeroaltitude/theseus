@@ -9,7 +9,7 @@ use theseus_core::Config;
 use theseus_protocol::setup::{Plan, State, Step};
 
 use super::service::{self, Unit};
-use super::{mine, Ask, InitArgs, Place, MODEL_SECRET};
+use super::{mine, tell, Ask, InitArgs, Place, MODEL_SECRET};
 use crate::self_setup::{self, blocked, plan_of, Named, Seen};
 
 /// A path or a word as a shell takes it back.
@@ -68,8 +68,10 @@ fn keys_step(args: &InitArgs, does: String) -> Seen {
     first(Step::yours(
         "keys",
         does,
-        "One command in your own terminal. It asks for your Anthropic API key, for your Discord bot's token if you want Discord, and \
-         what to call you, and it shows no key. I never see them.",
+        "One command in your own terminal. It asks for your Anthropic API key, whether a task you give Theseus may start without \
+         asking you each time, and for your Discord bot's token if you want Discord (Enter goes on without). For Discord it then \
+         asks what to call you and shows a code: send that to your bot in a direct message within ten minutes, so that it knows \
+         you. It shows no key, and I never see one.",
         &run,
         &check,
     ))
@@ -240,6 +242,14 @@ fn another_service(at: &Place, unit: &Unit) -> Option<Seen> {
     }))
 }
 
+/// When a service of theirs runs: with the machine where services go on without a login.
+fn kept_on() -> &'static str {
+    match service::lingers() {
+        true => "now and with the machine, logged in or not",
+        false => "now and at every login",
+    }
+}
+
 /// How the service stands with these settings, and what a start would be: the one look at it, for a plan and for a person at a
 /// terminal.
 pub(super) fn service_steps(
@@ -297,7 +307,7 @@ pub(super) fn service_steps(
             "start Theseus again: its settings, its keys or its programs changed since it started"
                 .to_string()
         }
-        false => "start Theseus as a service of this user, now and at every login".to_string(),
+        false => format!("start Theseus as a service of this user, {}", kept_on()),
     };
     if unit.gone {
         does.push_str(". The service is written again: the program it names is gone");
@@ -318,7 +328,10 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
             "the model's key and, for Discord, a bot's token: Theseus has no settings yet".into();
         let start = Step::new(
             "service",
-            "once the keys are there: start Theseus as a service of this user, now and at every login",
+            format!(
+                "once the keys are there: start Theseus as a service of this user, {}",
+                kept_on()
+            ),
             State::ToDo,
         );
         let service = another_service(at, unit).unwrap_or_else(|| start.into());
@@ -340,7 +353,10 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
             first: false,
             ..unread("discord", "its Discord bot's token", &cfg.secrets[token])
         },
-        (true, _) => discord("it answers on Discord, where its bindings say".into()),
+        (true, _) if daemon.current => {
+            discord("it answers on Discord, where its bindings say".into())
+        }
+        (true, _) => discord("Discord is set up, and it answers there once Theseus runs".into()),
         (false, _) => discord(format!(
             "not on Discord; the person adds it whenever they like, with `{} --keys`",
             self::command(args, &program())
@@ -380,6 +396,7 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
         ask.say(&format!("Theseus runs, with {}.", at.config.display()));
         service::answers(cfg, ask)?;
         ask.say(&talk(cfg));
+        ask.say(&tell::said(cfg, &at.config, &at.dir));
     }
     // What is left is looked at again: a start may have settled it, or not.
     let left = look(args, &at, &named, &Unit::installed()?)?.plan();
