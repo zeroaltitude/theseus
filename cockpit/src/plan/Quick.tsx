@@ -21,7 +21,7 @@ export function Quick({ r, stage, more }: { r: TaskRecord | undefined; stage?: T
         <button type="button" className="pl-btn" aria-expanded={when} aria-label={r.owner === 'theseus' ? 'When Theseus starts' : 'Remind me'} title={r.owner === 'theseus' ? 'When Theseus starts' : 'Remind me'} disabled={busy} onClick={() => setWhen(!when)}><CalendarClock size={14} aria-hidden /></button>
         {answersOf(r, stage).includes('done') && <button type="button" className="pl-btn" aria-label={`Mark “${r.title}” done`} disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={13} aria-hidden /> Done</button>}
       </span>
-      {when && <div className="pl-under" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setWhen(false) } }}><Remind r={r} busy={busy} starts={whenOf(r, more) === 'start'} onPick={(at) => { setWhen(false); void act({ do: 'edit', id: r.id, patch: { [whenOf(r, more)]: at } }, [r]) }} /></div>}
+      {when && <div className="pl-under" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setWhen(false) } }}><Remind at={whenOf(r, more) === 'start' ? more?.start_at_ms : r.due_at_ms} busy={busy} onPick={(at) => { setWhen(false); void act({ do: 'edit', id: r.id, patch: { [whenOf(r, more)]: at } }, [r]) }} /></div>}
     </>
   )
 }

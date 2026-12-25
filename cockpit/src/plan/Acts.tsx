@@ -65,7 +65,7 @@ function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]
 }
 
 /** When to be reminded: one press for the usual times, or his own. The task's date is its reminder. */
-export function Remind({ r, busy, starts, onPick }: { r: TaskRecord; busy: boolean; /** it is its start that is set: its date stays */ starts?: boolean; onPick: (at: string) => void }) {
+export function Remind({ at, busy, onPick }: { at?: number | null; busy: boolean; onPick: (at: string) => void }) {
   const [own, setOwn] = useState('')
   return (
     <form className="pl-sheet" onSubmit={(e) => { e.preventDefault(); if (own) onPick(own.replace('T', ' ')) }}>
@@ -73,7 +73,7 @@ export function Remind({ r, busy, starts, onPick }: { r: TaskRecord; busy: boole
         {remindTimes(Date.now()).map((t) => <button key={t.label} type="button" className="pl-btn" disabled={busy} onClick={() => onPick(t.at)}>{t.label}</button>)}
         <input type="datetime-local" className="pl-field" aria-label="Another time" value={own} onChange={(e) => setOwn(e.target.value)} />
         <button type="submit" className="pl-btn" data-lead="" disabled={busy || !own}>Set it</button>
-        {(starts || r.due_at_ms != null) && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>{starts ? 'Any time' : 'No date'}</button>}
+        {at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>}
       </div>
     </form>
   )
@@ -100,6 +100,8 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
   const { act, busy, past } = usePlan()
   const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | null>(null)
   const more = useMore(r.id)
+  // When Theseus begins its own: its start where it has one, else its date.
+  const starts = whenOf(r, more) === 'start'
   const project = r.kind === 'project' ? projects.find((p) => p.id === r.id) : undefined
   const offers = offersOf(r)
   const answers = answersOf(r, stage)
@@ -136,7 +138,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
-      {open === 'remind' && <Remind r={r} busy={busy} starts={whenOf(r, more) === 'start'} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { [whenOf(r, more)]: at } }, [r]) }} />}
+      {open === 'remind' && <Remind at={starts ? more?.start_at_ms : r.due_at_ms} busy={busy} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: starts ? { start: at } : { due: at } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}

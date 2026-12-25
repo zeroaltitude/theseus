@@ -12,7 +12,6 @@ export const PAGES: Record<string, string> = {
   'work-project': '/work?p=tsk_birds',
   'work-working': '/work?view=working',
   'work-week': '/work?view=finished&week=1',
-  'work-today': '/work?view=today',
   session: '/session/ses_talk1',
   'session-role': '/session/ses_revi02',
   telemetry: '/telemetry',

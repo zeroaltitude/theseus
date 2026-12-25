@@ -155,6 +155,8 @@ pub const WIRED: &[(&str, PackMode)] = &[
     // Whether a turn whose checks keep failing is getting anywhere (issue 174): it decides from the day it lands,
     // in the place of a comparison of the failures' words.
     (stuck::PACK, PackMode::Live),
+    // Which project a new task of his belongs to (issue 157): it decides from the day it lands, and each move has its Undo.
+    (filing::PACK, PackMode::Live),
 ];
 
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the

@@ -1378,7 +1378,7 @@ impl Desk<'_> {
             if ordered == Some(false) {
                 let there = same
                     .iter()
-                    .filter(|(id, b)| b.is_some() && Self::in_orders(&u, id));
+                    .filter(|(id, b)| b.is_some() && self.in_orders(&u, id));
                 with_order.extend(there.map(|(id, _)| id.to_string()));
             }
             if with_order.len() == had {
@@ -1898,7 +1898,13 @@ impl Desk<'_> {
                 return String::new();
             };
             let whose = ToDo::of(&t.owner);
-            let due = t.due_at_ms.filter(|_| new);
+            let start = (self.beside(id).ok()).and_then(|m| m.start_at_ms);
+            // Theseus begins at its start, or, where it has none, on its date.
+            let when = match whose {
+                ToDo::Theseus => start.or(t.due_at_ms),
+                _ => t.due_at_ms,
+            };
+            let due = when.filter(|_| new);
             let due = due.map(|d| super::stage::at(d, self.w.now_ms));
             let mut out = match (whose, due) {
                 (ToDo::Unsaid, _) | (_, None) => String::new(),
