@@ -747,7 +747,8 @@ async fn a_paused_reminder_is_promised_nowhere() {
     assert_eq!(line, does);
     ask("wake.pause", json!({ "wake": wake })).await.unwrap();
     let (line, does) = says().await;
-    assert_eq!(line, "Its reminder is paused");
+    let paused = line.starts_with("Its reminder on ") && line.ends_with(" is paused");
+    assert!(paused, "{line}");
     assert_eq!(does, "yours, its reminder paused");
     ask("wake.resume", json!({ "wake": wake })).await.unwrap();
     assert!(says().await.0.starts_with("Theseus reminds you "));

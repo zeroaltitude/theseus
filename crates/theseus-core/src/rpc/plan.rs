@@ -258,13 +258,7 @@ impl Core {
             });
             all.get(id).copied()
         };
-        let silent =
-            |task: &str| pending(&crate::project::remind::due_id(task)).is_some_and(|w| w.1);
-        let help = |task: &str| {
-            let mut h = crate::project::look::helping(&self.store, &looks, &pending, task);
-            h.silent = h.more.as_ref().is_some_and(|m| m.remind.is_some()) && silent(task);
-            h
-        };
+        let help = |task: &str| crate::project::look::helping(&self.store, &looks, &pending, task);
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),

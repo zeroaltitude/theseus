@@ -23,8 +23,8 @@ pub struct Helping {
     pub found: bool,
     /// He asked for a look that has not ended; its run, once there is one.
     pub looks: Option<Option<String>>,
-    /// He has paused its reminder by itself: none goes until he lets it go on.
-    pub silent: bool,
+    /// When its own reminder would come, where he has paused that.
+    pub paused: Option<u64>,
 }
 
 impl Helping {
@@ -38,27 +38,22 @@ impl Helping {
         let mut out: Vec<String> = Vec::new();
         let open = !t.state.is_closed();
         let held = t.state == TaskState::Suspended;
+        let apart = self.more.as_ref().and_then(|h| h.apart.as_ref());
+        let paused = [apart.filter(|a| a.held).map(|a| a.at_ms), self.paused];
+        for ms in paused.into_iter().flatten().filter(|_| open && !held) {
+            out.push(format!("Its reminder on {} is paused", at(ms, now_ms)));
+        }
         if let Some(h) = self.more.as_ref().filter(|_| open && !held) {
             let own = super::remind::of(Some(h), t);
-            let silent = self.silent && own.is_some_and(|ms| ms > now_ms);
-            if silent {
-                out.push("Its reminder is paused".into());
-            }
             // One that a conversation set is a reminder of it all the same.
-            let apart = h.apart.as_ref();
-            let both = [
-                apart.filter(|a| !a.held).map(|a| a.at_ms),
-                own.filter(|_| !silent),
-            ];
+            let runs = own.filter(|_| self.paused.is_none());
+            let both = [apart.filter(|a| !a.held).map(|a| a.at_ms), runs];
             let mut ahead: Vec<u64> = (both.into_iter().flatten())
                 .filter(|ms| *ms > now_ms)
                 .collect();
             ahead.sort_unstable();
             ahead.dedup();
             let ahead: Vec<String> = ahead.into_iter().map(|ms| at(ms, now_ms)).collect();
-            if let Some(a) = apart.filter(|a| a.held) {
-                out.push(format!("Its reminder on {} is paused", at(a.at_ms, now_ms)));
-            }
             match own {
                 _ if !ahead.is_empty() => {
                     out.push(format!("Theseus reminds you {}", ahead.join(" and ")))
@@ -289,11 +284,6 @@ impl Reads<'_> {
         let left = (self.pot)(&place)?;
         let p = get(&place).filter(|p| !p.state.is_closed())?;
         (self.has_yes)(t, &place).then(|| (p.title.clone(), left))
-    }
-
-    /// Whether Theseus begins `t` by itself when its time comes: it is a project's next task, and there is money for it.
-    pub fn is_taken(&self, tree: &Tree<'_>, t: &TaskRecord) -> bool {
-        self.turn(tree, t).is_some_and(|(_, left)| left)
     }
 
     /// Why `t` stands as it does; `doing` is what is kept of it, or what an act would keep.

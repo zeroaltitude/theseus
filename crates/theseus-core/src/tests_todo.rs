@@ -535,6 +535,20 @@ async fn a_reminder_moved_in_the_list_is_moved_on_the_task() {
         )
     };
     let id = wake().unwrap().id;
+    // One that he pauses there is not promised on the task, and the same time again says how it stands (review 18).
+    let line = || stands(&r, &a.task).helps.unwrap_or_default();
+    assert!(line().starts_with("Theseus reminds you"), "{}", line());
+    cli(method::WAKE_PAUSE, json!({"wake": id})).await.unwrap();
+    assert!(line().ends_with("is paused"), "{}", line());
+    let at = a.choices[choice_of(&a, HelpHow::Remind)].at_ms.unwrap();
+    let hm = crate::wake::local(at);
+    let when = format!("{}-{:02}-{:02} {}", hm.year, hm.month, hm.day, hm.hm());
+    let again = json!({"do": "edit", "id": a.task, "patch": {"help": "remind", "remind": when}});
+    let no = act(&r, again).await.unwrap_err();
+    assert!(no.contains("resume it where your reminders are"), "{no}");
+    cli(method::WAKE_RESUME, json!({"wake": id})).await.unwrap();
+    assert!(line().starts_with("Theseus reminds you"), "{}", line());
+    assert_eq!(reminders(&r).len(), 1);
     cli(method::WAKE_SNOOZE, json!({"wake": id, "when": "in 2h"}))
         .await
         .unwrap();
