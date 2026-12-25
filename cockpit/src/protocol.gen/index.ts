@@ -1006,3 +1006,4 @@ export type * from './WorkView';
 export type * from './WorkWatchParams';
 export type * from './WorkWatchResult';
 export type * from './WorkingSet';
+export type * from './WrittenRun';
