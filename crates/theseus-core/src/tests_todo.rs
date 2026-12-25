@@ -381,11 +381,14 @@ async fn a_paid_call_counts_though_nothing_came_of_it() {
     );
     let s = parent_session(&r.core);
     he_says(&r, &s, "I need to buy milk").await;
-    until(&r, "it was tried", || !noted(&r).is_empty()).await;
+    // It is tried again later.
+    let tried = || {
+        let all = heard::waiting(&r.core.store).unwrap();
+        all.first().is_some_and(|h| h.tries == 1)
+    };
+    until(&r, "it was tried", tried).await;
     assert_eq!(noted(&r)[0]["failed"], "no_judgment");
     assert!(planned(&r).is_empty());
-    let h = heard::waiting(&r.core.store).unwrap().remove(0);
-    assert_eq!(h.tries, 1, "it is tried again later");
 }
 
 /// KEY: the turn wrote it down itself: one task, one message, and the one question is about that.
