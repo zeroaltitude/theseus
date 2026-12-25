@@ -224,11 +224,19 @@ pub struct RoutineSpec {
     pub last_task: Option<String>,
     /// When a project's weekly review was written, which opens no task, the newest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub written_ms: Vec<u64>,
+    pub written: Vec<WrittenRun>,
     /// Deleted at this time: kept as a record, listed no more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub deleted_ms: Option<u64>,
+}
+
+/// One time a weekly review was written: which run of the series it was, 0 for one that was tried.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WrittenRun {
+    pub run: u32,
+    pub at_ms: u64,
 }
 
 /// A run's mark: the META record `routine.run:<task session id>`.

@@ -425,7 +425,7 @@ async fn a_budget_that_is_used_up_is_said_of_the_project_alone() {
     let owed = r.core.plan_owed_words().unwrap();
     assert_eq!(
         owed.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
-        [harbour.clone()]
+        [harbour.as_str()]
     );
     assert!(!told::stands_blocked(&r.core, &rope));
     assert_eq!(

@@ -233,7 +233,7 @@ impl WorkBoard {
         let running = runs.iter().any(|r| !r.state.ended());
         let last = runs.iter().max_by_key(|r| (r.started_at_ms, r.id.clone()));
         // A weekly review that was written opens no run: where it is the newer, it is the last there was.
-        let written = spec.and_then(|s| s.written_ms.last().copied());
+        let written = spec.and_then(|s| s.written.last().map(|w| w.at_ms));
         let written = written.filter(|at| last.is_none_or(|l| l.started_at_ms < *at));
         let failed_last = !running
             && written.is_none()
@@ -277,7 +277,7 @@ impl WorkBoard {
         counts.skipped =
             held.map_or(0, |h| h.skipped.iter().filter(|t| **t >= since).count()) as u32;
         counts.ok +=
-            spec.map_or(0, |s| s.written_ms.iter().filter(|t| **t >= since).count()) as u32;
+            spec.map_or(0, |s| s.written.iter().filter(|w| w.at_ms >= since).count()) as u32;
         v.doing = Some(if running {
             Doing {
                 what: DoingKind::Job,
