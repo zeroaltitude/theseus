@@ -14,11 +14,7 @@
 #                 from the defaults (`theseusd example-config --for-this-host`, then `config --sparse`), every [secrets] entry an
 #                 op:// placeholder for you to fill in, never a value. /etc/theseus is made once with sudo, owned
 #                 by you, 0750, and the file 0640, so nothing later needs sudo. An existing config is never
-#                 overwritten: the run says which keys differ from the template instead. A new config also asks
-#                 once for the Jev key's reference (theseus-is8t): an op:// reference first, or env:NAME, never the
-#                 value. The judge (Jev's routing, rerank and shadow judgments) is on exactly when that key
-#                 resolves, so skipping the question leaves it off, and the run says so. Non-interactive runs
-#                 (--yes, or no terminal) never ask.
+#                 overwritten: the run says which keys differ from the template instead.
 #   5. check      `theseusd check`: every secret resolves. A placeholder still in [secrets], or no token file for
 #                 the config's op:// references, stops the run here, saying what to do.
 #   6. service    scripts/user-service.sh install --yes: the systemd user unit, started (a restart when the
@@ -52,9 +48,6 @@
 #   --state-dir DIR          then these two are required, so it never shares your daemon's store
 #   --socket PATH            or socket
 #   --no-build             install what the target dir's release build holds, without building
-#   --yes, -y              never ask a question (the Jev key's): a run with no terminal never does either
-#   --jev-key REF          the Jev key's reference, answering that question: op://<vault>/<item>/<field> or
-#                          env:NAME, never the value itself ("skip" answers it with no key)
 #   --help, -h
 #
 # It never prints a secret, never stores sudo's password (sudo asks for it itself), and never touches a config
@@ -85,8 +78,6 @@ BROKER=theseus-lspd                                             # beside them, f
 DEFAULT_CONFIG_FILE=/etc/theseus/theseus.toml
 DRY=0
 BUILD=1
-YES=0
-JEV_KEY=""
 PLAN=0
 JSON=0
 APPLY=""
@@ -161,17 +152,6 @@ stop_here() { # stop_here CODE WORDS...: the last lines of a run that stops earl
 
 # --- options ---
 
-# A Jev key's reference: `op://<vault>/<item>/<field>` or `env:NAME`, and nothing else.
-jev_reference_ok() {
-  case $1 in
-  op://*[\<\>\"\ ]* | op://) return 1 ;;
-  op://*/*/*) ;;
-  env:[A-Za-z_]*) case ${1#env:} in *[!A-Za-z0-9_]*) return 1 ;; esac ;;
-  *) return 1 ;;
-  esac
-  return 0
-}
-
 need_value() { [ $# -ge 2 ] && [ -n "$2" ] || {
   echo "$SELF: $1 needs a value (--help lists the options)" >&2
   exit 2
@@ -186,13 +166,10 @@ while [ $# -gt 0 ]; do
   case $1 in
   --plan) PLAN=1 ;;
   --json) JSON=1 ;;
-  --apply) need_value "$@"; APPLY=$2; YES=1; shift ;;
+  --apply) need_value "$@"; APPLY=$2; shift ;;
   --wait) WAITS=1 ;;
   --dry-run) DRY=1 ;;
   --no-build) BUILD=0 ;;
-  --yes | -y) YES=1 ;;
-  --jev-key) need_value "$@"; JEV_KEY=$2; shift ;;
-  --jev-key=*) JEV_KEY=${1#*=} ;;
   --op-token-file) need_value "$@"; TOKEN=$2; shift ;;
   --op-token-file=*) TOKEN=${1#*=} ;;
   --prefix) need_value "$@"; PREFIX=$2; shift ;;
@@ -216,11 +193,6 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-
-if [ -n "$JEV_KEY" ] && [ "$JEV_KEY" != skip ] && ! jev_reference_ok "$JEV_KEY"; then
-  echo "$SELF: --jev-key takes op://<vault>/<item>/<field> or env:NAME (never the key itself), or skip" >&2
-  exit 2
-fi
 
 if [ "$JSON" = 1 ] && [ "$PLAN" = 0 ] || [ $((PLAN + DRY)) = 2 ] || { [ -n "$APPLY$WAITS" ] && [ "$APPLY$WAITS" != 0 ] && [ $((PLAN + DRY)) != 0 ]; }; then
   echo "$SELF: one of --plan (with --json for a program), --apply ID (with or without --wait), --wait, and --dry-run" >&2
@@ -564,6 +536,14 @@ if ! dry; then
   done
 fi
 
+# Settings that lack what this build needs: said before anything of an older one is replaced, which goes on as it is.
+if ! dry && lacks=$(settings_lack) && [ -n "$lacks" ]; then
+  say
+  printf '%s\n' "$lacks"
+  again="Nothing was installed, and what runs goes on as it is. After that, run this again."
+  case $lacks in *"do not load"*) stop_here 1 "$again" ;; *) stop_here 3 "$again" ;; esac
+fi
+
 # ===================================================================================================
 step "3. install: the binaries into $PREFIX, each by copy-then-rename"
 if [ ! -d "$PREFIX" ]; then run mkdir -p "$PREFIX" || exit 1; fi
@@ -616,9 +596,16 @@ if [ "$MODEL_LACKS" = 1 ] && [ -n "$APPLY" ]; then
   fi
 fi
 
+# A Theseus that answers health and nothing else is not set up: refuses HEALTH ends the run there.
+refuses() {
+  case $1 in *"NOT SET UP"*) ;; *) return 0 ;; esac
+  stop_here 3 "Theseus runs, and answers nothing yet: its settings lack what it needs. This says what, and how that is mended:" "  $(shq "$PREFIX/theseus") --socket $(shq "$SOCKET") ask hello"
+}
+
 if [ -n "$KEPT" ]; then
   if [ $RESTARTS = 1 ] && systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { dry || [ $CHANGED_BINS -gt 0 ] || runs_old; }; then
     run "$ROOT/scripts/user-service.sh" ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} restart || stop_here 1 "Not set up: the restart failed (above)."
+    dry || refuses "$(timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health 2>/dev/null)"
   fi
   info "$UNIT stays as it is: $KEPT"
   # Its own setup's program is renewed all the same, as at the end of step 7.
@@ -649,8 +636,9 @@ cut_template() { # cut_template DIR: writes DIR/template.toml, DIR/config.toml
     echo "# Theseus's config on this machine, written by scripts/setup.sh on $(date '+%Y-%m-%d %H:%M %Z') from the template"
     echo "# (\`theseusd example-config\`), cut to what differs from the defaults: \`theseusd example-config\` documents"
     echo "# every key. Each [secrets] entry is an op:// reference, never a value: put your own vault's in place of"
-    echo "# each placeholder (op://<vault>/<item>/<field>), or, for a service you don't use, delete its line and turn"
-    echo "# that part off in its own table (for Discord, [discord] enabled = false)."
+    echo "# each placeholder (op://<vault>/<item>/<field>). Theseus needs anthropic_api_key, brave_api_key, jev_api_key and"
+    echo "# discord_bot_token. Of a service you don't use, take out the line, and with a model provider's its table under"
+    echo "# [providers] and the [profiles] that name it."
     grep '^L1, the sandbox' "$1/host.err" | sed 's/^/# /'
     awk '
       /^\[/ { intools = ($0 == "[tools]") }
@@ -674,35 +662,6 @@ cut_template() { # cut_template DIR: writes DIR/template.toml, DIR/config.toml
     say "the new config does not load: $(tail -n 3 "$1/load.err" | mask)"
     return 1
   }
-}
-
-# jev_key_answer: the Jev key's reference, from --jev-key or one question; prints it, or `skip`, or nothing when
-# there was no question. A value, or anything that could be one, is refused (and asked again, up to three times),
-# so a secret is never typed into the config. Asked only on a terminal and without --yes.
-jev_key_answer() {
-  local ans=$JEV_KEY tries=0
-  if [ -z "$ans" ] && [ "$YES" = 0 ] && [ -t 0 ]; then
-    say "  Jev's key: Jev routes each message to the model and effort it needs, and judges the turns' work" >&3
-    say "  (docs/technical-overview.md). The judge turns on exactly when its key resolves, and stays off without it." >&3
-    while [ "$tries" -lt 3 ]; do
-      printf '  Jev key reference (op://<vault>/<item>/<field>, or env:NAME; empty to skip): ' >&3
-      IFS= read -r ans || ans=""
-      [ -z "$ans" ] && ans=skip
-      jev_reference_ok "$ans" || [ "$ans" = skip ] && break
-      say "  not a reference (never type the key itself): use op://<vault>/<item>/<field> or env:NAME" >&3
-      ans=skip
-      tries=$((tries + 1))
-    done
-  fi
-  [ -z "$ans" ] && return 1
-  printf '%s' "$ans"
-}
-# set_jev_key DIR ANSWER: writes the answer into DIR/config.toml's [secrets]: the reference, or (skip) no entry.
-set_jev_key() {
-  awk -v ref="$2" '
-    /^\[/ { insec = ($0 == "[secrets]") }
-    insec && /^jev_api_key[[:space:]]*=/ { if (ref != "skip") print "jev_api_key = \"" ref "\""; next }
-    { print }' "$1/config.toml" >"$1/config.jev" && mv -f "$1/config.jev" "$1/config.toml"
 }
 
 if [ "$CONFIG_STATE" = present ]; then
@@ -747,23 +706,12 @@ else
     note "the sandbox is the default (default = \"l1\") only where its self-test runs a job on this host, and l0 with the reason otherwise"
     note "the template cut to what differs from the defaults, [tools] projects_dir set to ~/projects, a header"
     note "asserted before anything is written: every [secrets] entry is an op:// placeholder, and no token-like text"
-    note "then, on a terminal and without --yes, one question: the Jev key's reference (op:// or env:NAME, never the value)"
     show install -m 0640 CONFIG.new "$CONFIG"
   else
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     cut_template "$work" || stop_here 1 "Not set up: the config was not written (above)."
     info "sandbox: $(grep '^L1, the sandbox' "$work/host.err" || echo 'the template did not say whether L1 runs here; the default stays l0')"
-    jev=$(jev_key_answer) || jev=""
-    case $jev in
-    "") info "Jev: not asked. The config keeps its jev_api_key placeholder, so the judge stays off until you put the key's reference there (or pass --jev-key)" ;;
-    skip)
-      set_jev_key "$work" skip
-      info "Jev: skipped. The judge stays off, and health says why; add jev_api_key under [secrets] and restart, and it turns on" ;;
-    *)
-      set_jev_key "$work" "$jev"
-      info "Jev: the key is $jev; the judge turns on when it resolves" ;;
-    esac
     install -m 0640 "$work/config.toml" "$CONFIG.new" && mv -f "$CONFIG.new" "$CONFIG" ||
       stop_here 1 "Not set up: $CONFIG could not be written."
     names=$(secrets_of "$CONFIG" | cut -f1 | tr '\n' ' ')
@@ -786,8 +734,9 @@ else
     again="run this again."
     [ -n "$TOKEN" ] || again="run this again with --op-token-file FILE (a file, mode 0600, that holds the service account's token)."
     stop_here 3 "Stopped before the check and the service: your turn. In $CONFIG, put your own vault's" \
-      "op://<vault>/<item>/<field> in place of each placeholder, or, for a service you don't use, delete its line and" \
-      "turn that part off in its own table (for Discord, [discord] enabled = false). Then $again"
+      "op://<vault>/<item>/<field> in place of each placeholder. Theseus needs anthropic_api_key, brave_api_key, jev_api_key" \
+      "and discord_bot_token. Of a service you don't use, take out the line, and with a model provider's its table under" \
+      "[providers] and the [profiles] that name it. Then $again"
   fi
   if [ -n "$refs" ] && [ -z "$TOKEN" ]; then
     info "the config names op:// references, which a token would resolve: ${refs% }"
@@ -869,6 +818,7 @@ done
 if [ -z "$h" ]; then
   stop_here 1 "Not set up: nothing answers on $SOCKET (${us[*]} status, or ${us[*]} logs)."
 fi
+refuses "$h"
 printf '%s\n' "$h" | mask | grep -E '^(features:|theseus |startup:|config:|secrets:|sandbox:|index:|discord:)' | cut -c1-240 | sed 's/^/  /'
 say "  unit: $(systemctl --user show "$UNIT" -p ActiveState -p SubState -p MainPID | tr '\n' ' ')"
 # The language servers' program (issue 161), when `theseus lsp setup` put it there and this build's is newer.

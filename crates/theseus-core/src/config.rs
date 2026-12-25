@@ -37,6 +37,7 @@ mod limits;
 mod lookup;
 pub(crate) mod lsp;
 pub(crate) mod memory;
+pub mod needs;
 mod notify;
 pub mod ontology;
 mod outputs;
@@ -341,6 +342,10 @@ pub struct Config {
     /// `toolrun::guarded::guarded_paths`).
     #[serde(skip)]
     pub config_file: Option<PathBuf>,
+    /// What is said instead of an answer where one of the four things Theseus needs is lacking (`needs.rs`, issue 177). Set by the
+    /// daemon as it starts; never by a scratch one.
+    #[serde(skip)]
+    pub lacks: Option<String>,
     /// Every profile and provider, the implicit `default` and `anthropic`
     /// that `[model]` names included: resolved once, when the document is read.
     #[serde(skip)]
@@ -1851,7 +1856,7 @@ impl Config {
             );
         }
         self.sandbox.validate()?;
-        self.judge.validate(&self.secrets)?;
+        self.judge.validate()?;
         let providers = self.all_providers();
         for (name, prof) in &self.profiles {
             if !providers.contains_key(&prof.provider) {
@@ -1873,8 +1878,6 @@ impl Config {
                 anyhow::bail!("profiles.{name}.max_loops must be at least 1");
             }
         }
-        // The search key's secret may be absent: web.search is then not
-        // offered, and health says why (theseus-4o4c).
         let web = &self.tools.web;
         if !(1..=WEB_TIMEOUT_MAX_SECS).contains(&web.timeout_secs) {
             anyhow::bail!(
@@ -2300,13 +2303,8 @@ impl Config {
     /// whether a real reference resolves is the secret board's (`route_profiles`
     /// reads its state). The words carry no reference.
     pub fn provider_without_key(&self, provider: &str) -> Option<String> {
-        let named = |secret: &str| {
-            self.secrets
-                .get(secret)
-                .is_some_and(|r| !r.contains(['<', '>']))
-        };
         match self.all_providers().get(provider) {
-            Some(p) if named(&p.api_key_secret) => None,
+            Some(p) if needs::named(&self.secrets, &p.api_key_secret) => None,
             _ => Some(format!("{provider}: no key")),
         }
     }

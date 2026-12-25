@@ -62,7 +62,7 @@ Running it:
   theseusd example-bindings             the Discord bindings file format
   theseusd                              serve (foreground); add & to background it
   THESEUS_LOG=debug theseusd            more detail (tracing filter syntax)
-  theseusd --socket /tmp/dbg.sock --state-dir /tmp/dbg   a scratch instance beside a running one
+  theseusd --scratch --socket /tmp/dbg.sock --state-dir /tmp/dbg   a scratch instance beside a running one
 
 Config source: --config, else THESEUS_CONFIG: a local TOML file, or the op:// reference of a
 1Password note that holds it. With neither, the default lookup: ~/.theseus/theseus.toml if it
@@ -109,6 +109,11 @@ struct Cli {
     #[arg(long, env = "THESEUS_STATE_DIR")]
     state_dir: Option<PathBuf>,
 
+    /// A scratch instance, for a try or a test beside a running one: it works with the keys it has, and stays off Discord. Without this, one that lacks a
+    /// key Theseus needs answers nothing but which one, and how to give it (`theseus init --keys`).
+    #[arg(long, env = "THESEUS_SCRATCH")]
+    scratch: bool,
+
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -143,6 +148,10 @@ enum Cmd {
         /// (theseus-vwar).
         #[arg(long)]
         sparse: bool,
+        /// Print only what the settings lack of what Theseus needs, and how that is mended: nothing where they have it, or with
+        /// --scratch. No secret is read. scripts/setup.sh asks it before it replaces an older Theseus.
+        #[arg(long, conflicts_with = "sparse")]
+        lacks: bool,
     },
     /// Print an annotated bindings file (the Discord guild, channel, and who may drive it) and exit.
     ExampleBindings,
@@ -221,6 +230,12 @@ fn example_config(for_this_host: bool) -> Result<()> {
     out(&template)
 }
 
+/// `config --lacks`: nothing for a scratch Theseus.
+fn config_lacks(cli: &Cli) -> Result<()> {
+    let lacks = init::lacks(&cli.named()).filter(|_| !cli.scratch);
+    out(&lacks.unwrap_or_default())
+}
+
 fn main() -> Result<()> {
     let ended = run();
     // What was logged reaches stderr before an error that ends the start is printed, and before the process ends.
@@ -291,6 +306,7 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args, &cli.named()),
+        Some(Cmd::Config { lacks: true, .. }) => return config_lacks(&cli),
         Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
@@ -319,6 +335,7 @@ fn run() -> Result<()> {
             op_token_file: cli.op_token_file.clone(),
             state_dir: cli.state_dir.clone(),
             socket: cli.socket.clone(),
+            scratch: cli.scratch,
         };
         std::process::exit(install::run(args, &globals)?);
     }
@@ -548,7 +565,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     };
     let in_use = state_dir_in_use(cli.state_dir.as_deref(), &mut cfg.clone());
     let servers = lsp_of_the_setup(settings, &in_use, &mut cfg);
-    if let Some(Cmd::Config { sparse }) = &cli.cmd {
+    if let Some(Cmd::Config { sparse, .. }) = &cli.cmd {
         if *sparse {
             // A note of only what differs (theseus-vwar), cut from the text
             // this config was read from: `config` reads its source itself,
@@ -597,6 +614,18 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         return Ok(Exit::Done);
     }
     tracing::info!(source = %source, from, model = %cfg.model.model, "config loaded");
+    if !cli.scratch {
+        cfg.lacks =
+            theseus_core::config::needs::refusal(&cfg, &source, &init::mend(&source, &cli.named()));
+    } else if cfg.discord.gateway_proxy.is_none() {
+        // Its owner's bot answers in one place: a scratch one is on Discord only through a stand-in.
+        cfg.discord.enabled = false;
+    }
+    if let (Some(why), None) = (&cfg.lacks, &cli.cmd) {
+        tracing::error!("{why}");
+        // No turn would run, so its own loop starts none.
+        cfg.self_improve.mode = theseus_core::config::self_improve::SelfMode::Off;
+    }
 
     // Serve first (FAST, §2): the secrets resolve in the background while
     // the store opens and the socket binds.
@@ -1309,6 +1338,9 @@ fn keep_copy(core: &Core, text: &str) {
 /// what background work sees here: pressure, and whether the state's disk
 /// honours I/O priorities (theseus-tood).
 async fn check(source: &str, cfg: &Config, secrets: &Arc<SecretBoard>, state: &Path) -> Result<()> {
+    if let Some(why) = &cfg.lacks {
+        anyhow::bail!("{why}");
+    }
     secrets.settle_all().await;
     let st = secrets.status();
     if !st.failed.is_empty() {
@@ -1366,7 +1398,7 @@ async fn check(source: &str, cfg: &Config, secrets: &Arc<SecretBoard>, state: &P
         "ok: config loaded from {source}; {}\n{outside}{calendars}{}\n{}\nL1: the self-test {}\n{}\n{own}\n{held}",
         resolved_words(&st),
         kept.line(),
-        // Which killer features are on, and why the judge is off if it is.
+        // Which killer features are on, and what a scratch one goes without.
         theseus_core::features::of(cfg, None).line,
         theseus_protocol::sandbox::launch_words(&l1),
         theseus_store::pressure::words(state)

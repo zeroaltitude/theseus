@@ -128,7 +128,7 @@ class Scratch:
     def start(self) -> None:
         log = (self.work / "theseusd.log").open("a")
         self.proc = subprocess.Popen(
-            [str(self.bin / "theseusd"), "--config", str(self.cfg), "--state-dir", str(self.state),
+            [str(self.bin / "theseusd"), "--scratch", "--config", str(self.cfg), "--state-dir", str(self.state),
              "--socket", str(self.sock)],
             stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=self.env, start_new_session=True)
 

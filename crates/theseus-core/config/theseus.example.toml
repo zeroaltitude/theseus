@@ -652,7 +652,7 @@ pdf_page_images = false                 # draw an attached PDF's pages that hold
 [tools.web]
 timeout_secs = 30                       # a fetch's or a search's whole time, redirects included (at most 110)
 max_bytes = 2097152                     # the most of a body a fetch reads; a call may ask for fewer
-search_key_secret = "brave_api_key"     # the [secrets] entry that holds the Brave Search API key; without a [secrets] entry of this name, web.search is not offered
+search_key_secret = "brave_api_key"     # the [secrets] entry that holds the Brave Search API key
 
 # The terminals (term.open, term.send, term.read, term.close): a program on a
 # pty the model drives with keys and reads as a screen. A close at a session's
@@ -1857,7 +1857,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 
 # ---------------------------------------------------------------- judge
 # Jev's judgments (M5): typed questions about the session's work, asked of
-# TypeSafe's Jev. On when the Jev key resolves, off without it (below). On, every pack this build wires in judges in
+# TypeSafe's Jev. Every pack this build wires in judges in
 # shadow but three: each judgment is made, priced, and recorded in the ledger, and
 # nothing acts on one but the route pack's model and effort for a message ([routing], below), rerank.v1's
 # order of a recall in front of the model, and security.v6's notices (below). A judgment sends its state (your messages, the assistant's final
@@ -1889,17 +1889,11 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # `theseus judge log` lists the judgments, and health's judge: line counts
 # them and their spend.
 #
-# On when the Jev key resolves (theseus-is8t): with no `enabled` line, the
-# judge is on exactly when the key_secret entry under [secrets] resolves at
-# the start (an env: variable that is set, a file: that reads, or an op://
-# reference, which the vault answers after serving), and off without it:
-# no entry, an unset variable, or a placeholder. `theseusd check` and health
-# say which and why. `enabled = false` turns it off whatever the key; `true`
-# with no entry refuses to start. Each pack keeps its own mode: routing and
+# Each pack keeps its own mode: routing and
 # rerank act (and security.v6's notices, as above), and every other pack
 # judges in shadow unless a pack line below says otherwise.
 [judge]
-# enabled = false                       # unset: on when the key resolves, off without it; false: off; true: on, and the key_secret entry must exist
+# enabled = false                       # only for a scratch Theseus (`theseusd --scratch`), to keep it off Jev: any other then answers nothing
 key_secret = "jev_api_key"              # the [secrets] entry holding the Jev key, read after serving
 max_mode = "live"                       # a ceiling on every pack: "shadow" acts on nothing, "off" calls nothing
 shadow_limit_usd_per_day = 1.0          # the judge's day budget; shadow stops at 70% of it, live runs on to all of it, each paused until midnight

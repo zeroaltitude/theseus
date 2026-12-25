@@ -120,6 +120,7 @@ pub fn start(
     let logf =
         std::fs::File::create(&log).with_context(|| format!("creating {}", log.display()))?;
     let mut cmd = Command::new(theseusd);
+    cmd.env("THESEUS_SCRATCH", "true");
     cmd.arg("--config")
         .arg(&cfg)
         .arg("--state-dir")

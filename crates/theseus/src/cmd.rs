@@ -901,9 +901,6 @@ async fn policy_list(conn: &mut Conn, json: bool) -> Result<()> {
     let l: ToolListResult = serde_json::from_value(tools)?;
     let h: HealthResult = serde_json::from_value(health)?;
     print!("{}", render::policy_list(&l, &h.tightenings));
-    for why in &h.tools_not_offered {
-        println!("{why}");
-    }
     Ok(())
 }
 

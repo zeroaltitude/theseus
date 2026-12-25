@@ -270,6 +270,10 @@ impl Unlisted {
     /// the tick then runs nothing, and says so once for each failure. It
     /// once skipped them without a word.
     fn runnable(&mut self, core: &Core) -> Option<Vec<theseus_kernel::Execution>> {
+        // One of the four things Theseus needs is lacking (issue 177): no turn would run, so none is started, and what is due waits.
+        if core.cfg.lacks.is_some() {
+            return None;
+        }
         match core.kernel.maybe_runnable() {
             Ok(execs) => {
                 if let Some(was) = self.listed() {

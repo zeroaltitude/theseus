@@ -1,0 +1,88 @@
+//! The four things Theseus needs (issue 177), with the real daemon, not started as a scratch one: where its settings lack one it runs and
+//! answers nothing but which, and how that is mended; where all four are named it works, though three of them do not.
+
+mod common;
+
+use common::model::FakeModel;
+use common::{table, Served};
+
+/// A daemon that is no scratch one, of settings with a model's key that works, and `tweak`.
+fn ordinary(model: &FakeModel, tweak: impl FnOnce(&mut toml::Table)) -> Served {
+    let key = std::cell::OnceCell::new();
+    let write_key = |dir: &std::path::Path| {
+        use std::os::unix::fs::PermissionsExt as _;
+        let at = dir.join("key");
+        std::fs::write(&at, "test-not-a-key").unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o600)).unwrap();
+        key.set(format!("file:{}", at.display())).unwrap();
+    };
+    let settings = |t: &mut toml::Table| {
+        table(t, "model").insert("api_base".into(), model.base.clone().into());
+        let key = key.get().unwrap().clone();
+        table(t, "secrets").insert("anthropic_api_key".into(), key.into());
+        tweak(t);
+    };
+    Served::start_with(write_key, settings, |c| {
+        c.env_remove("THESEUS_SCRATCH");
+    })
+}
+
+/// What `theseus ask` says and its exit.
+fn ask(d: &Served) -> (bool, String) {
+    let out = std::process::Command::new(common::cli_bin())
+        .arg("--socket")
+        .arg(d.path("sock"))
+        .args(["ask", "--plain", "Are you awake?"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let said = [out.stdout, out.stderr].concat();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&said).into_owned(),
+    )
+}
+
+#[test]
+fn a_theseus_that_lacks_one_runs_and_says_which_instead_of_an_answer() {
+    let model = FakeModel::start(|_| vec![]);
+    // The test's own settings turn Jev and Discord off, as only a scratch one may.
+    let d = ordinary(&model, |t| {
+        table(t, "secrets").remove("brave_api_key");
+    });
+    let (good, said) = ask(&d);
+    assert!(!good, "{said}");
+    for part in [
+        "Theseus is not set up",
+        "there is no brave_api_key under [secrets]",
+        "[judge] enabled = false turns it off",
+        "[discord] enabled = false turns it off",
+        "init --keys",
+        "systemctl --user restart theseusd",
+    ] {
+        assert!(said.contains(part), "{part}: {said}\n{}", d.log());
+    }
+    assert!(model.requests().is_empty(), "a model was asked");
+    let health = d.call("health", serde_json::Value::Null).unwrap();
+    let line = health["features"]["line"].as_str().unwrap();
+    assert!(line.contains("NOT SET UP"), "{line}");
+}
+
+/// Its vault gives nothing, Jev is not there and neither is Discord: a bad day, and no reason not to answer.
+#[test]
+fn a_theseus_whose_keys_do_not_work_today_answers_all_the_same() {
+    let model = FakeModel::start(|_| vec![]);
+    model.say("Are you awake?", "I am awake.");
+    let nobody = "127.0.0.1:9";
+    let d = ordinary(&model, |t| {
+        let judge = table(t, "judge");
+        judge.insert("enabled".into(), true.into());
+        judge.insert("api_base".into(), format!("http://{nobody}").into());
+        let discord = table(t, "discord");
+        discord.insert("enabled".into(), true.into());
+        discord.insert("rest_proxy".into(), nobody.into());
+        discord.insert("gateway_proxy".into(), format!("ws://{nobody}").into());
+    });
+    let (good, said) = ask(&d);
+    assert!(good && said.contains("I am awake."), "{said}\n{}", d.log());
+}

@@ -89,7 +89,7 @@ const NEVER: u64 = LOOKING - 1;
 impl Core {
     /// The driver's tick.
     pub(crate) fn drive_if_due(&self) {
-        if self.tools.drive.is(self.kernel.now_ms()) {
+        if self.cfg.lacks.is_none() && self.tools.drive.is(self.kernel.now_ms()) {
             self.drive();
         }
     }

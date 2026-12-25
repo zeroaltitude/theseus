@@ -168,7 +168,7 @@ class Run:
             [self.bin / "theseus-sim", "fake-model", "--addr", f"127.0.0.1:{port}",
              "--rules", r / "rules.json"], stdout=open(r / "model.log", "w"), stderr=subprocess.STDOUT))
         self.daemon = subprocess.Popen(
-            [self.bin / "theseusd", "--config", str(cfg), "--socket", str(self.sock),
+            [self.bin / "theseusd", "--scratch", "--config", str(cfg), "--socket", str(self.sock),
              "--state-dir", str(state)], env=self.env, stdout=open(r / "theseusd.log", "w"),
             stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(400):

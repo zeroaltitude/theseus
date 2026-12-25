@@ -133,6 +133,7 @@ class TheseusAsync(ta.Theseus):
         env = {
             "ANTHROPIC_API_KEY": access.api_key or "",
             "THESEUS_CONFIG": ta.CONFIG,
+            "THESEUS_SCRATCH": "true",
             "THESEUS_STATE_DIR": ta.STATE,
             "THESEUS_LOG": "info",
         }

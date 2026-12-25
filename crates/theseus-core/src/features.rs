@@ -2,14 +2,14 @@
 //! are on, worded from the config and the judge's own health, in one place
 //! so health, `theseusd check` and the tests agree.
 //!
-//! Memory: recall's mode and arm. Jev: routing live or in shadow, or off
-//! and why (no key). Outbound substitution: the vault's values replaced on what
+//! Memory: recall's mode and arm. Jev: routing live or in shadow, or off in a
+//! scratch Theseus, which the line says it is. Outbound substitution: the vault's values replaced on what
 //! leaves, on unless `[privacy] redact_outbound = false`. Budgets: the daemon's daily
 //! ceiling, and what a session's limit does.
 
 use theseus_protocol::features::Features;
 
-use crate::config::{MemoryMode, PackMode};
+use crate::config::{needs, MemoryMode, PackMode};
 use crate::Config;
 
 /// The features `cfg` turns on. `key` is the Jev key's state when it is
@@ -28,8 +28,19 @@ pub fn of(cfg: &Config, key: Option<&str>) -> Features {
         "budgets: daily ceiling ${}",
         cfg.kernel.daily_spend_ceiling_usd
     );
+    let without: Vec<&str> = (needs::lacking(cfg).iter()).map(|l| l.need.name).collect();
+    let scratch = match without.is_empty() {
+        true => String::new(),
+        false if cfg.lacks.is_none() => {
+            format!(" · a scratch Theseus, without {}", without.join(", "))
+        }
+        false => format!(
+            " · NOT SET UP, and answers nothing: it lacks {}. Ask it anything, and it says how that is mended",
+            without.join(", ")
+        ),
+    };
     Features {
-        line: format!("features: {memory} · {jev} · {scrub} · {budgets}"),
+        line: format!("features: {memory} · {jev} · {scrub} · {budgets}{scratch}"),
         memory,
         jev,
         scrub,
@@ -48,7 +59,7 @@ fn memory_words(cfg: &Config) -> String {
 fn jev_words(cfg: &Config, key: Option<&str>) -> String {
     let j = &cfg.judge;
     if !j.enabled {
-        return format!("Jev off ({})", j.off_why());
+        return "Jev off".into();
     }
     let routing_acts = cfg.routing.enabled
         && j.mode_of(crate::judge::inbound::ROUTE_PACK, PackMode::Live) == PackMode::Live;
@@ -76,7 +87,8 @@ mod tests {
         .0
     }
 
-    const SET: &str = "jev_api_key = \"env:PATH\"";
+    const SET: &str =
+        "jev_api_key = \"env:PATH\"\nbrave_api_key = \"env:PATH\"\ndiscord_bot_token = \"env:PATH\"";
 
     /// The line in each state: a fresh install with a key, one without,
     /// `enabled = false`, memory off, routing in shadow by its pack, and a key that did
@@ -94,10 +106,20 @@ mod tests {
             (f.memory.as_str(), f.jev.as_str()),
             ("memory live (baseline)", "Jev on, routing live")
         );
-        let none = of(&cfg("", ""), None);
-        assert_eq!(none.jev, "Jev off (no jev_api_key entry under [secrets])");
+        // A scratch Theseus says what it goes without, and one that is no scratch one that it answers nothing.
+        let mut bare = cfg("", "");
+        let none = of(&bare, None);
+        assert_eq!(none.jev, "Jev off");
+        let without = " · a scratch Theseus, without Web search, Jev, Discord";
+        assert!(none.line.ends_with(without), "{}", none.line);
+        bare.lacks = needs::refusal(&bare, "/h/theseus.toml", "Do this.");
+        let line = of(&bare, None).line;
+        assert!(
+            line.contains("NOT SET UP, and answers nothing: it lacks Web search, Jev, Discord."),
+            "{line}"
+        );
         let off = of(&cfg(SET, "[judge]\nenabled = false"), None);
-        assert_eq!(off.jev, "Jev off ([judge] enabled = false)");
+        assert_eq!(off.jev, "Jev off");
         // `[routing] rung` is retired (issue 44): it shadows nothing now.
         let retired = of(&cfg(SET, "[routing]\nrung = \"shadow\""), None);
         assert_eq!(retired.jev, "Jev on, routing live");

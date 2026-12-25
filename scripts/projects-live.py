@@ -42,7 +42,7 @@ enabled = false
 ''')
 env = dict(os.environ, LIVE_KEY="x", TZ="UTC", THESEUS_SOCKET=str(R/"s.sock"))
 fm = subprocess.Popen([B/"theseus-sim","fake-model","--addr",f"127.0.0.1:{mp}","--rules",R/"rules.json","--dump",R/"dump"],stdout=open(R/"fm.log","w"),stderr=subprocess.STDOUT)
-d = subprocess.Popen([B/"theseusd","--config",R/"t.toml","--socket",R/"s.sock","--state-dir",R/"state"],env=env,stdout=open(R/"d.log","w"),stderr=subprocess.STDOUT,start_new_session=True)
+d = subprocess.Popen([B/"theseusd","--scratch","--config",R/"t.toml","--socket",R/"s.sock","--state-dir",R/"state"],env=env,stdout=open(R/"d.log","w"),stderr=subprocess.STDOUT,start_new_session=True)
 def cli(*a, t=60, inp=None):
     r = subprocess.run([B/"theseus","--socket",R/"s.sock",*a],capture_output=True,text=True,env=env,timeout=t,input=inp)
     return r.stdout+r.stderr

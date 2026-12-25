@@ -231,7 +231,8 @@ The scratch daemon's rules and ports, the disk, sccache, and shell traps are in 
 - **The operator's daemon** runs as the user service `theseusd.service` on `~/.theseus`, its default socket, port 7433. Never
   touch it: no signal, no connection to its socket or port, and never a copy of its bindings file (two daemons would
   answer on Discord). Kill only the pids you started, never by name with `pkill` or `killall`.
-- **Your own scratch daemon** has its own `--config`, `--socket`, and `--state-dir`, on a fresh state dir or a copy of
+- **Your own scratch daemon** has `--scratch` (without it, one that lacks a key Theseus needs answers nothing:
+  `docs/design/needs.md`) and its own `--config`, `--socket`, and `--state-dir`, on a fresh state dir or a copy of
   the operator's store alone; stop it with `theseus --socket <its socket> shutdown`.
 
 ## Keeping these files current

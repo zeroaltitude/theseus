@@ -444,6 +444,7 @@ fn default_first_request(
     }
     std::fs::write(&config, toml::to_string(&t)?)?;
     let mut child = std::process::Command::new(theseusd)
+        .env("THESEUS_SCRATCH", "true")
         .arg("--config")
         .arg(&config)
         .env("THESEUS_H2H_KEY", "a-stand-in-key")

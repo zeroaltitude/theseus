@@ -206,17 +206,18 @@ fn the_lookup_takes_the_flag_then_the_variable_then_the_operators_file_then_the_
         )),
         "{text}"
     );
-    // And which killer features are on (theseus-is8t): this config has no
-    // Jev key, so the judge is off, and says why.
+    // And which killer features are on (theseus-is8t): this config has the model's key alone, and the test says that it is a
+    // scratch Theseus, which goes without the rest.
     assert!(
-        text.contains(
-            "\nfeatures: memory live (baseline) · Jev off (no jev_api_key entry under [secrets])"
-        ),
+        text.contains("\nfeatures: memory live (baseline) · Jev off")
+            && text.contains("a scratch Theseus, without Web search, Jev, Discord"),
         "{text}"
     );
     // The unit a plan writes names that file, so the service needs no
     // THESEUS_CONFIG (a plan changes nothing; `--user` refuses root).
-    let out = command(h).args(["install", "--user"]).output().unwrap();
+    let mut ordinary = command(h);
+    ordinary.env_remove("THESEUS_SCRATCH");
+    let out = ordinary.args(["install", "--user"]).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     if !err.contains("not as root") {
         let plan = String::from_utf8_lossy(&out.stdout);

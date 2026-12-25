@@ -1,6 +1,5 @@
-//! `[judge]` (M5, step 23a; design `m5-judgment.md` §2.15): Jev's judgments,
-//! on when the Jev key resolves at the start (theseus-is8t), off without it;
-//! `enabled` says it either way. Enabled, every pack this build wires in judges in shadow:
+//! `[judge]` (M5, step 23a; design `m5-judgment.md` §2.15): Jev's judgments. Theseus
+//! needs them (`needs.rs`): only a scratch one runs without. Every pack this build wires in judges in shadow:
 //! each judgment is made, priced, recorded, and acted on by nothing. The
 //! config is a ceiling an agent cannot raise: `max_mode` and a pack's own
 //! `rung` lower what a pack may do, and never raise it above what the ladder
@@ -40,20 +39,14 @@ impl PackMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JudgeConfig {
-    /// What the config says: `true`, `false`, or nothing (theseus-is8t).
-    /// Nothing is auto: [`Self::resolve`] turns the judge on when its key's
-    /// entry resolves at the start, and leaves it off without. Read
-    /// `enabled`, never this.
-    #[serde(rename = "enabled", default, skip_serializing_if = "Option::is_none")]
-    pub enabled_setting: Option<bool>,
-    /// Whether the judge is on: the setting, or what auto made of it. Off
-    /// means nothing is judged and nothing reaches Jev. Never in a note.
+    /// `false` keeps a scratch Theseus off Jev; no other starts with it
+    /// (`needs.rs`). Read `enabled`, never this.
+    #[serde(rename = "enabled", default = "yes")]
+    pub wanted: bool,
+    /// Whether the judge is on: wanted, and its key named. Off means nothing
+    /// is judged and nothing reaches Jev. Never in a note.
     #[serde(skip)]
     pub enabled: bool,
-    /// Why auto decided as it did, for `theseusd check` and health; empty
-    /// when the config said `enabled` itself.
-    #[serde(skip)]
-    pub auto_why: String,
     /// The ceiling of every pack: `off` calls nothing, `shadow` acts on
     /// nothing.
     #[serde(default = "live")]
@@ -270,9 +263,8 @@ fn audit_limit() -> f64 {
 impl Default for JudgeConfig {
     fn default() -> Self {
         Self {
-            enabled_setting: None,
+            wanted: true,
             enabled: false,
-            auto_why: String::new(),
             max_mode: live(),
             key_secret: key_secret(),
             api_base: api_base(),
@@ -294,47 +286,15 @@ impl Default for JudgeConfig {
 }
 
 impl JudgeConfig {
-    /// Settles `enabled` as the config loads (theseus-is8t). The config's
-    /// own word stands. With none, the judge is on exactly when its key's
-    /// entry is one that can resolve: an `env:` variable that is set, a
-    /// `file:` that reads, or an `op://` reference that is not still a
-    /// placeholder. The vault is never asked here (the start does not wait
-    /// for it): a reference it cannot answer leaves the judge on with its
-    /// key unresolved, which health says, as `enabled = true` does.
+    /// Settles `enabled` as the config loads. A key that does not resolve
+    /// leaves the judge on, and health says so.
     pub fn resolve(&mut self, secrets: &BTreeMap<String, String>) {
-        if let Some(on) = self.enabled_setting {
-            self.enabled = on;
-            self.auto_why.clear();
-            return;
-        }
-        let (on, why) = auto(&self.key_secret, secrets);
-        self.enabled = on;
-        self.auto_why = why;
-    }
-
-    /// Why the judge is off, for health and `theseusd check`; empty when it
-    /// is on.
-    pub fn off_why(&self) -> String {
-        if self.enabled {
-            String::new()
-        } else if self.enabled_setting == Some(false) {
-            "[judge] enabled = false".into()
-        } else if self.auto_why.is_empty() {
-            "off".into()
-        } else {
-            self.auto_why.trim_start_matches("off: ").into()
-        }
+        self.enabled = self.wanted && super::needs::named(secrets, &self.key_secret);
     }
 
     /// The checks as the config loads. Pack names and figures are checked
-    /// whether or not the judge is enabled; the key's entry only when it is.
-    pub fn validate(&self, secrets: &BTreeMap<String, String>) -> Result<()> {
-        if self.enabled && !secrets.contains_key(&self.key_secret) {
-            anyhow::bail!(
-                "judge.key_secret = {:?} has no matching entry under [secrets]",
-                self.key_secret
-            );
-        }
+    /// whether or not the judge is on.
+    pub fn validate(&self) -> Result<()> {
         if self.max_in_flight == 0 {
             anyhow::bail!("judge.max_in_flight must be at least 1");
         }
@@ -491,25 +451,6 @@ fn retired_pack(name: &str) -> bool {
     theseus_judge::pack::RETIRED.contains(&name)
 }
 
-/// What the judge does with no `enabled` line, and why: the key's entry
-/// decides ([`JudgeConfig::resolve`]).
-fn auto(key: &str, secrets: &BTreeMap<String, String>) -> (bool, String) {
-    let Some(reference) = secrets.get(key) else {
-        return (false, format!("off: no {key} entry under [secrets]"));
-    };
-    if reference.contains('<') && reference.contains('>') {
-        return (false, format!("off: {key} is still a placeholder"));
-    }
-    if crate::secrets::is_local(reference) {
-        return match crate::secrets::local_value(reference) {
-            Some(Ok(_)) => (true, format!("on: {key} resolves ({reference})")),
-            Some(Err(e)) => (false, format!("off: {key} does not resolve: {e}")),
-            None => (false, format!("off: {key} is no local reference")),
-        };
-    }
-    (true, format!("on: {key} is a vault reference"))
-}
-
 /// The template's `[judge]`, un-commented (`config.rs`'s
 /// `example_template_uncommented_still_parses`): off, with its key's entry
 /// in `[secrets]`, and the commented pack lines real.
@@ -539,7 +480,7 @@ pub(crate) fn the_templates_judge_section(cfg: &crate::Config) {
         }
     );
     assert_eq!(crate::Config::example().judge.learn, LearnConfig::default());
-    j.validate(&cfg.secrets).unwrap();
+    j.validate().unwrap();
 }
 
 #[cfg(test)]
@@ -547,11 +488,10 @@ mod tests {
     use super::*;
 
     /// The table as the loader reads it: parsed, then settled
-    /// ([`JudgeConfig::resolve`], with no `[secrets]`: only an `enabled` line
-    /// turns it on here).
+    /// ([`JudgeConfig::resolve`], with its key named).
     fn cfg(text: &str) -> Result<JudgeConfig> {
         let mut j = toml::from_str::<JudgeConfig>(text)?;
-        j.resolve(&BTreeMap::new());
+        j.resolve(&[("jev_api_key".to_string(), "op://v/i/f".to_string())].into());
         Ok(j)
     }
 
@@ -560,15 +500,11 @@ mod tests {
     #[test]
     fn the_judge_is_off_without_a_key_and_the_template_says_so() {
         let d = JudgeConfig::default();
-        assert!(!d.enabled && d.enabled_setting.is_none());
+        assert!(!d.enabled && d.wanted);
         assert_eq!(d.mode_of("loop.v3", PackMode::Shadow), PackMode::Off);
         let example = crate::Config::example().judge;
         assert!(!example.enabled);
-        assert!(
-            example.off_why().contains("still a placeholder"),
-            "{}",
-            example.off_why()
-        );
+        assert!(!crate::config::needs::lacking(&crate::Config::example()).is_empty());
         assert_eq!(example.shadow_limit_usd_per_day, 1.0);
         assert_eq!(example.key_secret, "jev_api_key");
         let t = crate::Config::EXAMPLE_TOML;
@@ -645,35 +581,25 @@ mod tests {
     }
 
     /// The loader's checks: an unknown key, a pack this build lacks, a
-    /// sample outside 0 to 1, and an enabled judge with no key entry.
+    /// sample outside 0 to 1.
     #[test]
     fn the_judges_lines_are_checked_as_the_config_loads() {
-        let secrets: BTreeMap<String, String> =
-            [("jev_api_key".to_string(), "op://v/i/f".to_string())].into();
         assert!(cfg("enable = true").is_err(), "an unknown key");
         let bad = cfg("[packs.\"nope.v9\"]\nrung = \"off\"").unwrap();
-        assert!(format!("{:#}", bad.validate(&secrets).unwrap_err()).contains("nope.v9"));
+        assert!(format!("{:#}", bad.validate().unwrap_err()).contains("nope.v9"));
         let bad = cfg("[packs.\"loop.v3\"]\nsample = 1.5").unwrap();
-        assert!(bad.validate(&secrets).is_err());
-        let on = cfg("enabled = true").unwrap();
-        on.validate(&secrets).unwrap();
-        let e = on.validate(&BTreeMap::new()).unwrap_err();
-        assert!(format!("{e:#}").contains("jev_api_key"));
+        assert!(bad.validate().is_err());
+        cfg("enabled = true").unwrap().validate().unwrap();
+        assert!(cfg("enabled = \"when its key resolves\"").is_err());
         assert!(cfg("shadow_limit_usd_per_day = -1.0")
             .unwrap()
-            .validate(&secrets)
+            .validate()
             .is_err());
         assert_eq!(cfg("").unwrap().learning_hour, 3);
-        cfg("learning_hour = 23")
-            .unwrap()
-            .validate(&secrets)
-            .unwrap();
-        assert!(cfg("learning_hour = 24")
-            .unwrap()
-            .validate(&secrets)
-            .is_err());
+        cfg("learning_hour = 23").unwrap().validate().unwrap();
+        assert!(cfg("learning_hour = 24").unwrap().validate().is_err());
         let notices = cfg("enabled = true\n[packs.\"security.v6\"]\nnotices = false").unwrap();
-        notices.validate(&secrets).unwrap();
+        notices.validate().unwrap();
         assert!(!notices.notices_on());
         assert_eq!(
             notices.mode_of(NOTICES_PACK, PackMode::Live),
@@ -682,7 +608,7 @@ mod tests {
         assert!(cfg("").unwrap().notices_on(), "on by default");
         let e = cfg("[packs.\"security.v1\"]\nnotices = true")
             .unwrap()
-            .validate(&secrets)
+            .validate()
             .unwrap_err();
         assert!(format!("{e:#}").contains("only \"security.v6\""), "{e:#}");
         let s = cfg("[packs.\"loop.v3\"]\nsample = 0.25").unwrap();
@@ -692,13 +618,13 @@ mod tests {
         // still loads while the build embeds the pack: it names a pack nothing wires.
         cfg("[packs.\"security.v1\"]\nrung = \"shadow\"")
             .unwrap()
-            .validate(&secrets)
+            .validate()
             .unwrap();
         // A pack the build no longer embeds (route.v2 and the others the trim
         // deleted, theseus-rwpbg.9) is refused by name, as any pack it lacks is.
         let e = cfg("[packs.\"route.v2\"]\nrung = \"shadow\"")
             .unwrap()
-            .validate(&secrets)
+            .validate()
             .unwrap_err();
         assert!(
             format!("{e:#}").contains("\"route.v2\" is no pack this build has"),
@@ -712,12 +638,10 @@ mod tests {
     /// key; the config's check says to move it, and nothing calls it retired.
     #[test]
     fn the_previous_gate_packs_line_stands_for_the_gate_pack_key_by_key() {
-        let secrets: BTreeMap<String, String> =
-            [("jev_api_key".to_string(), "op://v/i/f".to_string())].into();
         // An operator's switch on security.v5, set before issue 105, still loads and
         // still switches the notices, unless the gate pack's own line says otherwise.
         let old = cfg("enabled = true\n[packs.\"security.v5\"]\nnotices = false").unwrap();
-        old.validate(&secrets).unwrap();
+        old.validate().unwrap();
         assert!(!old.notices_on());
         assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
         assert!(old.retired().is_empty(), "it is read: not retired");
@@ -747,7 +671,7 @@ mod tests {
                 "enabled = true\n[packs.\"security.v5\"]\nrung = \"{rung}\"\nsample = 0.25"
             ))
             .unwrap();
-            c.validate(&secrets).unwrap();
+            c.validate().unwrap();
             assert_eq!(c.mode_of(NOTICES_PACK, PackMode::Live), want, "{rung}");
             assert!(
                 (c.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9,
@@ -777,12 +701,10 @@ mod tests {
     /// line, newest first.
     #[test]
     fn an_older_gate_packs_line_stands_behind_silent_newer_ones() {
-        let secrets: BTreeMap<String, String> =
-            [("jev_api_key".to_string(), "op://v/i/f".to_string())].into();
         // A v4 line alone: no v5 or v6 line says anything, so each of its keys stands for v6.
         let v4 =
             cfg("enabled = true\n[packs.\"security.v4\"]\nnotices = false\nsample = 0.25").unwrap();
-        v4.validate(&secrets).unwrap();
+        v4.validate().unwrap();
         assert!(!v4.notices_on());
         assert_eq!(v4.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
         assert!((v4.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9);
@@ -793,7 +715,7 @@ mod tests {
             "enabled = true\n[packs.\"security.v4\"]\nnotices = false\nsample = 0.25\n[packs.\"security.v5\"]\nnotices = true",
         )
         .unwrap();
-        both.validate(&secrets).unwrap();
+        both.validate().unwrap();
         assert!(both.notices_on(), "v5's line, the newer, stands");
         assert_eq!(both.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         assert!(
@@ -816,7 +738,7 @@ mod tests {
             "enabled = true\n[packs.\"security.v4\"]\nnotices = false\n[packs.\"security.v5\"]\nnotices = false\n[packs.\"security.v6\"]\nnotices = true",
         )
         .unwrap();
-        own.validate(&secrets).unwrap();
+        own.validate().unwrap();
         assert!(own.notices_on(), "v6's own line wins");
         assert_eq!(own.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
     }

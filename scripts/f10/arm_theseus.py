@@ -118,6 +118,7 @@ class Theseus:
             "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "THESEUS_SOCKET": str(self.sock),
             "THESEUS_CONFIG": str(self.cfg),
+            "THESEUS_SCRATCH": "true",
             "XDG_STATE_HOME": str(self.xdg),
             "TZ": "UTC",
             "TERM": "xterm-256color",

@@ -9,8 +9,8 @@ minutes (longer on fewer than eight cores), 20 GB of disk and 8 GB of memory. Yo
 ## Two rules
 
 - **You never see a key.** Do not ask for one, do not take one in the chat, and do not open a file that holds one. Your
-  person types theirs into a command in their own terminal, which shows nothing of it. You are told that a key is there
-  and that it works. If they paste one into the chat, ask them to replace it where they made it.
+  person types theirs into a command in their own terminal, which shows nothing of it. You are told that a key is there,
+  and whether its maker takes it. If they paste one into the chat, ask them to replace it where they made it.
 - **A step that says `yours` is your person's.** Send them its `say` and its `run` (some have none), as they are, and wait. Do not run it
   for them, and do not write another command in its place: `run` already does everything that is needed there. When a new look at
   the plan still says `yours`, it has not worked yet: tell them what is missing and wait. Never get it some other way.
@@ -37,14 +37,26 @@ scripts/setup.sh --wait         # waits for its end, and says how it ended and w
 ```
 
 Tell your person how long the build takes when you give them the line with sudo, and that you will come back to them after it.
+**In the same message send them the table below**: Theseus needs all four, only they can get them, and the build leaves them the time.
+
+<!-- the needs of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| | What it is | Where, and what to do there | What it asks and costs |
+|---|---|---|---|
+| **Claude** | the model that thinks and answers | <https://platform.claude.com/keys/api-keys>: make an account, buy credit under Billing, then press Create key | A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it works with tools |
+| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
+| **Jev** | the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe | <https://console.typesafe.ai/keys>: sign in, add credit under Settings, Billing, then make a key | A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a day |
+| **Discord** | where you talk to it from anywhere, and where it tells you what it did | <https://discord.com/developers/applications?new_application=true>: give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset Token and copy the token | A Discord account. No payment is asked for |
+<!-- its end -->
+
 Give `--wait` the longest time limit your tool has. It comes back after nine minutes, with 4, when the build is not over:
 give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal. `theseus init --apply` may
 take five minutes: that one works while you wait, so give it a limit that is long enough.
 
-`theseus init --keys` asks your person for their Anthropic API key, whether a task may start by itself, and for their
-Discord bot's token if they want Discord (Enter goes on without). For Discord it shows a code, which they send to their
-bot in a direct message within ten minutes. Tell them all three, and to have the key at hand, from console.anthropic.com; a bot is
-made at discord.com/developers, and can wait until another day. It asks these things and offers nothing else.
+`theseus init --keys` asks your person for the four, tries each at once, and asks whether a task may start by itself. For
+Discord it shows a code, which they send to their bot in a direct message within ten minutes. Tell them so. They can leave it at
+any question, and the same command goes on from there. The plan's step `keys` tells you which are
+there and which are missing, and never a key. It says of each whether its maker takes it, or that this could not be seen from here, which is
+no fault: Theseus's service may be the only one that can read it. Tell your person no more than it says.
 
 You need nothing else. Rust, Node, the web pages and the model that memory searches with are seen to by step 1. 1Password is one place for keys, not a
 requirement. Do not write the settings yourself, and do not write a service file.
@@ -82,7 +94,7 @@ The first two make a Theseus. Offer the other three once, at the end, and set on
 | Command | What there is after it | What it does itself | Your person's own |
 |---|---|---|---|
 | `scripts/setup.sh` | Theseus's programs, built on this machine | `machine`, `rust`, `node`, `build`, `programs`, `memory`, `service` | `system`, `vault`, `settings` |
-| `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `discord`, `service`, `question` | `keys`, `linger` |
+| `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `service`, `question` | `keys`, `linger` |
 | `theseus lsp setup` | better answers to questions about code | `server-*`, `program`, `settings`, `unit`, `theseus`, `theseus-code-files`, `list`, `service`, `question`, `by-hand`, `services`, `delete`, `stays`, `remove` | `folders`, `not-running`, `yours`, `theseus-code-rust`, `theseus-code`, `restart`, `clone` |
 | `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
 | `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `stays-*` | `key`, `service`, `start`, `built`, `unsent` |

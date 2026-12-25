@@ -4,21 +4,21 @@
 use std::path::Path;
 
 use anyhow::Result;
-use theseus_core::provider::key::Takes;
+use theseus_core::config::needs;
 use theseus_core::Config;
-use theseus_protocol::setup::{Plan, State, Step};
+use theseus_protocol::setup::{Maker, Plan, State, Step, NEEDS};
 
 use super::service::{self, Unit};
-use super::{mine, tell, Ask, InitArgs, Place, MODEL_SECRET};
+use super::{mine, tell, Ask, InitArgs, Place};
 use crate::self_setup::{self, blocked, plan_of, Named, Seen};
 
 /// A path or a word as a shell takes it back.
-fn quoted(word: &str) -> String {
+pub(super) fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 /// The command as it was given, but for what looks and what does: `theseus init`, or that and `--dir DIR`.
-fn command(args: &InitArgs, program: &str) -> String {
+pub(super) fn command(args: &InitArgs, program: &str) -> String {
     let dir = args.dir.as_ref().map(|d| d.display().to_string());
     match dir {
         Some(d) => format!("{program} init --dir {}", quoted(&d)),
@@ -68,10 +68,11 @@ fn keys_step(args: &InitArgs, does: String) -> Seen {
     first(Step::yours(
         "keys",
         does,
-        "One command in your own terminal. It asks for your Anthropic API key, whether a task you give Theseus may start without \
-         asking you each time, and for your Discord bot's token if you want Discord (Enter goes on without). For Discord it then \
-         asks what to call you and shows a code: send that to your bot in a direct message within ten minutes, so that it knows \
-         you. It shows no key, and I never see one.",
+        "One command in your own terminal. It asks for the four things Theseus needs and only you can get, says where each is made, \
+         and tries it at once: a key for Claude, one for web search, one for Jev, and a Discord bot, which then gives you a code to \
+         send it in a direct message within ten minutes, so that it knows you. It also asks whether a task you give Theseus may start \
+         without asking you each time. You can leave it at any question, and the same command goes on from there. It shows no key, and \
+         I never see one.",
         &run,
         &check,
     ))
@@ -108,10 +109,12 @@ impl Daemon {
         let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
         let mut said = Self { health, current };
         // A key its service is given since is a change too.
-        let key = &cfg.model.api_key_secret;
-        if let Some(var) = cfg.secrets[key].strip_prefix("env:") {
-            said.current = current && (said.has(key) || !service::gives(var));
-        }
+        said.current = current
+            && NEEDS.iter().all(|need| {
+                let name = needs::secret(cfg, need);
+                let var = cfg.secrets.get(name).and_then(|r| r.strip_prefix("env:"));
+                var.is_none_or(|v| said.has(name) || !service::gives(v))
+            });
         said
     }
 
@@ -131,71 +134,59 @@ impl Daemon {
     }
 }
 
-/// The person's, where the running Theseus can't read `what`, a secret in 1Password at `there`.
-fn unread(step: &str, what: &str, there: &str) -> Seen {
-    let does = format!("the running Theseus can't read {what} from 1Password");
-    first(Step {
-        say: Some(format!(
-            "Theseus runs, and 1Password does not give it {what}, {there}. `theseus health` says why. Look whether the item is \
-             there, and whether Theseus's service account may read it: that account sees only the vaults it was given."
-        )),
-        check: Some("`theseus health` no longer names it as failed; it is read again by itself, or at the next start".into()),
-        ..Step::new(step, does, State::Yours)
-    })
+/// The one step of the four things that are the person's: what is there and works, and what is missing. A key the running Theseus
+/// has is not tried again.
+fn look_at_keys(args: &InitArgs, at: &Place, cfg: &Config, daemon: &Daemon) -> Seen {
+    let (mut there, mut missing) = (Vec::new(), Vec::new());
+    for need in &NEEDS {
+        let secret = needs::secret(cfg, need);
+        let from = cfg.secrets.get(secret).cloned().unwrap_or_default();
+        let lacks = needs::lacking(cfg).iter().any(|l| l.need == need);
+        if !lacks && from.starts_with("op://") && daemon.lacks(secret) {
+            return unread(need.name, &from);
+        }
+        if !lacks && from.starts_with("env:") && daemon.current && !daemon.has(secret) {
+            missing.push(format!("{} (its service is not given {from})", need.name));
+            continue;
+        }
+        let known = need.maker != Maker::Discord || mine::knows_its_person(&at.bindings);
+        if !lacks && daemon.has(secret) && known {
+            there.push(format!("{} (the running Theseus has it)", need.name));
+            continue;
+        }
+        match mine::stands(args, cfg, &at.bindings, need) {
+            s if s.good() => there.push(s.brief(need)),
+            s => missing.push(s.brief(need)),
+        }
+    }
+    let mut does = there.join("; ");
+    if missing.is_empty() {
+        // Whether a maker was reached is of this minute, and no part of the plan.
+        return Seen {
+            passing: true,
+            ..Step::new("keys", format!("all four are there: {does}"), State::Done).into()
+        };
+    }
+    if there.is_empty() {
+        does = "none".into();
+    }
+    keys_step(
+        args,
+        format!("missing: {}. There: {does}", missing.join("; ")),
+    )
 }
 
-/// The step of the model's key.
-fn look_at_key(args: &InitArgs, cfg: &Config, daemon: &Daemon) -> Seen {
-    let name = &cfg.model.api_key_secret;
-    let there = cfg.secrets.get(name).cloned().unwrap_or_default();
-    let done = |does: String| Step::new("keys", does, State::Done).into();
-    if mine::placeholder(&there) {
-        return keys_step(args, "there is no key for the model yet".into());
-    }
-    if there.starts_with("op://") {
-        return match daemon.lacks(name) {
-            true => unread("keys", "the model's key", &there),
-            false => done("the model's key is read from 1Password".into()),
-        };
-    }
-    if there.starts_with("env:") {
-        // A variable is the service's own: what this shell has says nothing of it.
-        return match (daemon.current, daemon.has(name)) {
-            (true, false) => keys_step(
-                args,
-                format!("the running Theseus has no key for the model: its service is not given {there}"),
-            ),
-            (true, true) => done(format!("the running Theseus has the model's key ({there})")),
-            _ => done(format!("the model's key is the service's {there}, which shows when it starts")),
-        };
-    }
-    let missing = theseus_core::secrets::local_value(&there).and_then(Result::err);
-    if name != MODEL_SECRET {
-        let Some(why) = missing else {
-            return done(format!("the model's key is there ({there})"));
-        };
-        return first(Step {
-            say: Some(format!("Theseus's settings take the model's key from {there}, and it can't be read there. Put it there yourself; I never see it.")),
-            ..Step::new("keys", format!("the model's key is not there: {why}"), State::Yours)
-        });
-    }
-    if let Some(why) = missing {
-        return keys_step(args, format!("the model's key is not there: {why}"));
-    }
-    let said = match mine::asked(&cfg.model.api_base, &there) {
-        Takes::Yes => "Anthropic takes it".to_string(),
-        Takes::No => {
-            let does =
-                format!("the model's key is there ({there}), and Anthropic does not take it");
-            return keys_step(args, does);
-        }
-        Takes::NotKnown(why) => format!("it was not tried: {why}"),
-    };
-    // Whether the provider was reached is of this minute, and no part of the plan.
-    Seen {
-        passing: true,
-        ..done(format!("the model's key is there ({there}); {said}"))
-    }
+/// The person's, where the running Theseus can't read the key of `name`, in 1Password at `from`.
+fn unread(name: &str, from: &str) -> Seen {
+    let does = format!("the running Theseus can't read its key for {name} from 1Password");
+    first(Step {
+        say: Some(format!(
+            "Theseus runs, and 1Password does not give it its key for {name}, {from}. `theseus health` says why. Look whether the item \
+             is there, and whether Theseus's service account may read it: that account sees only the vaults it was given."
+        )),
+        check: Some("`theseus health` no longer names it as failed; it is read again by itself, or at the next start".into()),
+        ..Step::new("keys", does, State::Yours)
+    })
 }
 
 /// Whether the daemon that answers was started after every change of its settings, and is this build, where the unit starts it.
@@ -325,7 +316,7 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
     let command = command(args, "theseus");
     if !at.config.exists() {
         let does =
-            "the model's key and, for Discord, a bot's token: Theseus has no settings yet".into();
+            "a key for Claude, one for web search, one for Jev, and a Discord bot: Theseus has no settings yet".into();
         let start = Step::new(
             "service",
             format!(
@@ -345,23 +336,7 @@ fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<F
     let (text, cfg) = super::loaded(&at.config)?;
     let cfg = named.over(cfg);
     let daemon = Daemon::asked(at, &cfg, unit);
-    let mut steps = vec![look_at_key(args, &cfg, &daemon)];
-    let token = &cfg.discord.token_secret;
-    let discord = |does: String| Step::new("discord", does, State::Done).into();
-    steps.push(match (at.on_discord(&cfg), daemon.lacks(token)) {
-        (true, true) if cfg.secrets[token].starts_with("op://") => Seen {
-            first: false,
-            ..unread("discord", "its Discord bot's token", &cfg.secrets[token])
-        },
-        (true, _) if daemon.current => {
-            discord("it answers on Discord, where its bindings say".into())
-        }
-        (true, _) => discord("Discord is set up, and it answers there once Theseus runs".into()),
-        (false, _) => discord(format!(
-            "not on Discord; the person adds it whenever they like, with `{} --keys`",
-            self::command(args, &program())
-        )),
-    });
+    let mut steps = vec![look_at_keys(args, at, &cfg, &daemon)];
     steps.extend(service_steps(args, at, &cfg, named, unit, &daemon));
     let bound = std::fs::read_to_string(&at.bindings).unwrap_or_default();
     let build = theseus_core::build().commit.unwrap_or_default();
@@ -396,7 +371,7 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
         ask.say(&format!("Theseus runs, with {}.", at.config.display()));
         // Before the question, which may take minutes or fail: it runs all the same, and this has to be heard.
         ask.say(&talk(cfg));
-        ask.say(&tell::said(cfg, &at.config, &at.dir));
+        ask.say(&tell::said(cfg));
         service::answers(cfg, ask)?;
     }
     // What is left is looked at again: a start may have settled it, or not.

@@ -1,6 +1,6 @@
 //! `theseus init` end to end (issue 121): the daemon's binary, a scratch directory and a stand-in for Discord. The
 //! terminal shows a code once the bot is ready; the person who sends it in a direct message is bound as the owner; the
-//! files load and hold no secret's value; and a second run stops before touching them. Never the live config, its
+//! files load and hold no secret's value; a setup that lacks a key says which and is gone on with. Never the live config, its
 //! bindings or the bot.
 
 use std::io::{BufRead as _, BufReader};
@@ -40,14 +40,9 @@ fn init(
         .arg(dir.join("state"))
         .arg("--token")
         .arg(format!("file:{}", dir.join("tok").display()))
-        .args([
-            "--name",
-            "Ana Quill",
-            "--model-key",
-            "env:THESEUS_INIT_TEST_UNSET",
-            "--pair-secs",
-            "30",
-        ])
+        .args(["--name", "Ana Quill", "--pair-secs", "30"])
+        .args(["--model-key", "env:THESEUS_INIT_TEST_UNSET"])
+        .args(["--search-key", "env:THESEUS_INIT_TEST_UNSET"])
         .args(["--gateway-proxy", url, "--rest-proxy", &fake.addr])
         .args(extra)
         .stdout(Stdio::piped())
@@ -92,16 +87,15 @@ fn the_person_who_sends_the_code_is_bound_and_the_files_load() {
     let mut rest = String::new();
     std::io::Read::read_to_string(&mut out, &mut rest).unwrap();
     let status = child.wait().unwrap();
-    assert!(status.success(), "init failed: {rest}");
+    // The key for Jev was not given: that is said, what was given is kept, and nothing is offered or started.
+    assert_eq!(status.code(), Some(3), "{rest}");
+    assert!(rest.contains("Still missing: Jev."), "{rest}");
     assert!(
         rest.contains(&format!("Paired with ana ({ANA}).")),
         "{rest}"
     );
-    assert!(rest.contains("missing: anthropic_api_key"), "{rest}");
-    assert!(rest.contains("Not installed."), "{rest}");
     assert!(
-        rest.contains("Code questions are better with language servers")
-            && rest.contains("`theseus lsp setup`"),
+        !rest.contains("Not installed.") && !rest.contains("language servers"),
         "{rest}"
     );
     let state = dir.path().join("state");
@@ -112,7 +106,9 @@ fn the_person_who_sends_the_code_is_bound_and_the_files_load() {
     assert_eq!(cfg.places.owner, Some(vec![format!("discord:{ANA}")]));
     assert!(cfg.secrets["discord_bot_token"].starts_with("file:"));
     let b = theseus_discord::bindings::Bindings::parse(&bindings).unwrap();
+    assert_eq!(b.dm.len(), 1);
     assert_eq!(b.dm[0].user, ANA.to_string());
+    assert_eq!(b.dm[0].name.as_deref(), Some("Ana Quill"));
     for text in [&config, &bindings, &rest] {
         assert!(
             !text.contains("fake-bot-token-value"),
@@ -125,20 +121,26 @@ fn the_person_who_sends_the_code_is_bound_and_the_files_load() {
         .iter()
         .any(|m| m.content.starts_with("Paired")));
 
-    // Again, with the files there: it stops before the token is read or the bot connects, and changes nothing.
+    // Gone on with: the bot does not connect again, and with the last key there, the rest is offered.
     let before = fake.gateway_state().unwrap().identifies;
-    let again = init(dir.path(), &fake, &url, &[])
-        .wait_with_output()
-        .unwrap();
-    assert_eq!(again.status.code(), Some(2));
+    let again = init(
+        dir.path(),
+        &fake,
+        &url,
+        &["--jev-key", "env:THESEUS_INIT_TEST_UNSET"],
+    )
+    .wait_with_output()
+    .unwrap();
     let said = String::from_utf8_lossy(&again.stdout);
+    assert_eq!(again.status.code(), Some(0), "{said}");
+    assert!(said.contains("Not installed."), "{said}");
     assert!(
-        said.contains("nothing was written") && said.contains("--force"),
+        said.contains("Code questions are better with language servers")
+            && said.contains("`theseus lsp setup`"),
         "{said}"
     );
-    assert_eq!(
-        std::fs::read_to_string(state.join("theseus.toml")).unwrap(),
-        config
-    );
+    let now = std::fs::read_to_string(state.join("theseus.toml")).unwrap();
+    let line = "jev_api_key = \"env:THESEUS_INIT_TEST_UNSET\"\n";
+    assert_eq!(now.replace(line, ""), config);
     assert_eq!(fake.gateway_state().unwrap().identifies, before);
 }
