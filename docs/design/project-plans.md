@@ -234,9 +234,12 @@ Measured on 2026-12-24 with invented messages (`fixtures/eval/{todo,help}.v1.jso
 were worded and the other asked once at the end. Of 30 held-out messages with something of his, 28 were heard; of 30 without,
 26 were left alone. The four were a reminder he asked for, a "suppose I needed to be in Rome", a mail to be drafted that says
 he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
-through (a sentence he only wanted translated), and of 22 that were his it kept 18. Its first held-out half had gone worse for
-what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. Dates are the weak
-side: of 12 that were right it was sure of 8, and a task goes without its date where it is not sure. A time that he asks to be
+through (a sentence he only wanted translated), and of 22 that were his it kept 19. Its first held-out half had gone worse for
+what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. A task goes
+without its date where the judge is not sure of it. At first that was often: it could not say whether "Tuesday" is the 5th, and
+of 8 new cases it was sure of 2. Asked only whose time it is, not whether the day was counted right (2026-12-25), it was sure of
+all 8 and took none of 4 dates that were another thing's; over all cases 29 of 31, and none of 7. Whether a thing is there
+already, as a task or as the reminder that the turn has just set, it told right in all 17. A time that he asks to be
 reminded at was told from every other date in all 6 cases about that, and what the answer had given him already in all 3.
 
 ## Not here
