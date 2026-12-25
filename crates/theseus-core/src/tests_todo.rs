@@ -711,7 +711,7 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
 }
 
 /// KEY (review 10): he asks to be reminded of what stands on his list, and names no time: at its date where it has one ahead;
-/// else he is asked when.
+/// else the turn's own answer asks him when, and nothing asks him a second time.
 #[tokio::test(flavor = "multi_thread")]
 async fn to_be_reminded_of_a_task_on_his_list_needs_no_time() {
     for dated in [true, false] {
@@ -750,13 +750,8 @@ async fn to_be_reminded_of_a_task_on_his_list_needs_no_time() {
             assert_eq!(at, Some(theseus_protocol::help::RemindAt::Due));
             continue;
         }
-        let (c, a) = asked(&r);
-        assert_eq!(
-            (a.task.as_str(), a.choices[0].how),
-            (id.as_str(), HelpHow::Remind)
-        );
-        his(&r, answer(&c, &a, HelpHow::Remind)).await;
-        until(&r, "its reminder", || reminders(&r) == ["⚑ Dentist"]).await;
+        assert!(reminders(&r).is_empty());
+        assert!(told(&r).iter().all(|c| c.asks.is_empty()));
     }
 }
 
