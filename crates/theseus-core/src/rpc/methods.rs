@@ -1142,6 +1142,7 @@ impl Core {
             ))
             .into());
         }
+        self.reminder_moved(&w.id, None, by);
         crate::narrative::narrate!(
             self.narrator,
             Session,

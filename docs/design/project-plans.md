@@ -207,13 +207,14 @@ so a review costs nothing and has no budget.
 - **An answer** (`PlanAct::Answer`) is one act, whether he presses it or says it (`chat.task_help`, a tool that is there only
   while such a question of the last day is open). It is taken once, and only while the task reads as it did when he was asked.
 
-Where others read, nothing is said of it: the frame, its rows and its events are Home's, and he is told in his direct
-messages. The task's origin is that conversation, so a run under it takes its labels.
+He is told in his direct messages, whatever channel he said it in; in a web conversation the line and the question stand over
+the box he writes in. Where others read, nothing is said of it: the frame, its rows and its events are Home's. The task's origin is that conversation, so a run under it takes its labels.
 
 **What Theseus does about a task** is `PlanMore::help` (`theseus_protocol::help`): *keep*, *remind*, *look*; the last two may
 hold together, and *do* is the task being Theseus's. It is his to say, by his hand or in his own words in a turn he began that
 read nothing of others. `help::reminds_at` is the one rule for when a task reminds him: setting, moving, delivering and
-promising a reminder all ask it. A project may have a help that what he puts into it starts with.
+promising a reminder all ask it. A reminder that he moves or cancels where reminders are listed is moved on its task
+(`Core::reminder_moved`), so that the two never say different things; a model is sent to the task for it. A project may have a help that what he puts into it starts with.
 
 **Look into it** (`project/look.rs`) is a run under the task that only reads (`look::TOOLS`: files, the web, what was said
 before, his calendar), for $0.50 at most; a call that could pass that is not made. The task stays his, and what the run found

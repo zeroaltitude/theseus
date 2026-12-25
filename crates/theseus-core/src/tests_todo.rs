@@ -514,6 +514,76 @@ async fn a_reminder_he_asks_for_goes_to_the_task_the_turn_wrote_down() {
     );
 }
 
+/// KEY (review 4): a reminder that he moves or cancels where his reminders are listed is moved or cancelled on its task: it
+/// comes when he said, the task says so, and an edit of the task does not set it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_moved_in_the_list_is_moved_on_the_task() {
+    let j = jev();
+    let r = mentions(&j, milk(), false);
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (c, a) = asked(&r);
+    his(&r, answer(&c, &a, HelpHow::Remind)).await;
+    let wake = || r.core.kernel.pending_wakes().unwrap().pop().map(|(_, w)| w);
+    let cli = |method, p: Value| {
+        crate::tests_m3::rpc_as(
+            &r.core,
+            crate::tests_m3::surface("sock#1", Surface::Cli),
+            method,
+            p,
+        )
+    };
+    let id = wake().unwrap().id;
+    cli(method::WAKE_SNOOZE, json!({"wake": id, "when": "in 2h"}))
+        .await
+        .unwrap();
+    let now = wake().unwrap();
+    let on_task = || {
+        let t = graph::get(&r.core.store, &a.task).unwrap().unwrap();
+        crate::project::remind::reminds_at(&r.core.store, &t).unwrap()
+    };
+    assert_eq!(on_task(), Some(now.due_at_ms));
+    cli(method::WAKE_CANCEL, json!({"wake": id})).await.unwrap();
+    assert_eq!((wake().is_none(), on_task()), (true, None));
+    his(
+        &r,
+        json!({"do": "edit", "id": a.task, "patch": {"notes": "The blue one."}}),
+    )
+    .await;
+    assert!(wake().is_none());
+}
+
+/// KEY (review 4): what the answer gave him already is not looked into again, though he always had such things looked into.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_given_is_not_looked_into_by_habit() {
+    let j = jev();
+    let choice = |o: &str| Jev::Choice {
+        option: o.into(),
+        confidence: 0.95,
+    };
+    for (q, a) in [("said", "look"), ("fits", "look"), ("kind", "k0")] {
+        j.script(q, choice(a));
+    }
+    j.script("given", Jev::Noul(0.95));
+    let r = mentions(&j, milk(), true);
+    let look = theseus_protocol::help::HabitAnswer {
+        how: HelpHow::Look,
+        slot: None,
+    };
+    let mut all = vec![];
+    for t in ["a", "b", "c"] {
+        habits::answered(&mut all, "things to buy", t, look, 1);
+    }
+    (r.core.store.append(&[habits::record(&all).unwrap()])).unwrap();
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk, compare the kinds for me").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (_, a) = asked(&r);
+    assert!(a.choices.iter().all(|c| c.how != HelpHow::Look), "{a:?}");
+    assert!(look::all(&r.core.store).unwrap().is_empty());
+}
+
 /// KEY: his answer in words counts like a press, also as a quick reply, and is taken by the question that was open.
 #[tokio::test(flavor = "multi_thread")]
 async fn his_answer_in_words_counts_like_a_press() {

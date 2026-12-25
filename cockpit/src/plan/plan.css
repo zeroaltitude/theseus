@@ -119,14 +119,19 @@ html.simple:root .pl-quick { background: var(--color-hull); }
 .pl-told p > svg { flex: none; translate: 0 2px; color: var(--color-think); }
 .pl-told p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-/* The question about a new task: its answers wrap under it on a narrow column, each big enough for a thumb. */
-.pl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; padding-block: .25rem; }
-.pl-ask > span { flex-basis: max-content; max-width: 100%; }
+/* The question about a new task: a line of its own under what is told of it, its answers wrapping on a narrow column. */
+.pl-ask { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; padding-block: 4px; font-size: 13.5px; line-height: 1.4; }
+.pl-ask > span { flex: 0 1 auto; margin-right: 4px; overflow-wrap: anywhere; }
+.wk-task > .pl-ask { grid-column: 1 / -1; padding: 2px 12px 8px; }
+.pl-found { font-size: 13.5px; line-height: 1.5; }
 .pl-found p { overflow-wrap: anywhere; }
-.pl-found a { color: var(--color-brass); text-decoration: underline; text-underline-offset: 2px; }
+.pl-found p + p { margin-top: 4px; }
+.pl-found a { color: var(--color-ink); text-decoration: underline; text-underline-offset: 2px; }
 .pl-found svg { display: inline; vertical-align: -1px; margin-inline: 2px; }
-.pl-assumes { margin-block: .75rem; }
-.pl-assumes > summary { cursor: pointer; }
-.pl-assume { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding-block: .375rem; }
-.pl-assume > label { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.pl-assume > select { flex: 0 1 auto; max-width: 100%; }
+/* What is assumed: a shut line under the list, in its measure. */
+.pl-assumes { margin: 12px 18px; font-size: 13.5px; }
+.pl-assumes > summary { cursor: pointer; font-size: 12.5px; font-weight: 550; color: var(--color-ink-dim); }
+.pl-assume { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding-block: 6px; }
+.pl-assume > label { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.pl-assume > label > span { font-size: 12.5px; color: var(--color-ink-faint); }
+.pl-assume > select { flex: 0 1 230px; width: auto; min-width: 0; }

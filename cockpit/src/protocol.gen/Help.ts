@@ -9,7 +9,11 @@ export type Help = { remind?: RemindAt,
 /**
  * Theseus looks into it, or has.
  */
-look?: boolean, by: HelpBy, 
+look?: boolean, 
+/**
+ * How often he has had it looked into: each time is a run of its own.
+ */
+looks?: number, by: HelpBy, 
 /**
  * What kind of thing it is, in a few words: his answers are kept by it.
  */

@@ -320,6 +320,42 @@ impl Core {
         Ok(())
     }
 
+    /// The wake `id` was moved to `to`, or cancelled, by him: where it is a task's reminder, the task goes by it, so that
+    /// what it says is so, and nothing sets the wake back.
+    pub(crate) fn reminder_moved(&self, id: &str, to: Option<u64>, by: &str) {
+        let moved = || -> anyhow::Result<()> {
+            let Some(t) = crate::project::remind::task_of(&self.store, id)? else {
+                return Ok(());
+            };
+            let home = self.home()?.session_id;
+            let plan = self.store.lock_task(acts::LOCK);
+            let hand = Hand {
+                by: by.to_string(),
+                his: true,
+                ..Hand::default()
+            };
+            let tasks = graph::all(&self.store)?;
+            let key = theseus_kernel::new_id("act");
+            let out = self
+                .with_world(&home, key, true, |w| {
+                    acts::help::reminder_moved(w, tasks, (&t.id, to), &hand)
+                })
+                .map_err(|n| Refused(n.words().to_string()))?;
+            let (records, changes) =
+                out.frame(&self.session_rec(&home), &home, &json!({ "by": by }))?;
+            self.store.append(&records)?;
+            drop(plan);
+            self.engine_wrote(&home, &changes);
+            for (_, t, _) in &out.changed {
+                self.reminders_follow(t, by);
+            }
+            Ok(())
+        };
+        if let Err(e) = moved() {
+            tracing::warn!(error = %format!("{e:#}"), wake = id, "a task was not told that its reminder was moved");
+        }
+    }
+
     /// `project.habits`: what is assumed, and what he answered for each kind of thing, the latest first.
     pub fn project_habits(&self) -> Result<theseus_protocol::help::HabitsResult, RpcFailure> {
         let mut habits = crate::project::habits::all(&self.store)?;

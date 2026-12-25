@@ -7,7 +7,7 @@ import type { PlanActParams } from '../src/protocol.gen/index.ts'
 import { linesWithLinks } from '../src/lib/plans.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
-import { made, type Made } from './stand-in/data.ts'
+import { made, oneOfEach, type Made } from './stand-in/data.ts'
 import { standIn } from './stand-in/server.ts'
 
 const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).pathname
@@ -17,7 +17,7 @@ before(async () => { if (!skip) { b = await Browser.open(); await b.calm() } })
 after(async () => { await b?.close() })
 
 async function on(path: string, ready: string, world: (w: Made) => void, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean]) {
-  const w = made(Date.now())
+  const w = made(Date.now(), oneOfEach)
   world(w)
   const s = await standIn(DIST, answersOf(w))
   try {
