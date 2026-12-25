@@ -259,9 +259,11 @@ pub fn warning(i: &Ignored) -> String {
     )
 }
 
-/// The start's warnings for every key it ignored, in order.
-pub fn warnings(ignored: &[Ignored]) -> Vec<String> {
-    ignored.iter().map(warning).collect()
+/// The start's warnings for every key it ignored, in order, then for every old word it read as another.
+pub fn warnings(cfg: &super::Config) -> Vec<String> {
+    let mut said: Vec<String> = cfg.ignored_keys.iter().map(warning).collect();
+    said.extend(cfg.reworded.iter().cloned());
+    said
 }
 
 #[cfg(test)]

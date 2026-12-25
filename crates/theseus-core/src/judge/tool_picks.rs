@@ -109,7 +109,14 @@ impl JudgeService {
                 );
                 return false;
             }
-            let Some((pack, p)) = me.upgrade().and_then(|s| s.warm_ask()) else {
+            // Before the ladder is read every pack is off: the warm-up reads it itself, on no turn's path.
+            let svc = me.upgrade();
+            let small = tokio::task::spawn_blocking(move || {
+                let svc = svc?;
+                svc.read_ladder();
+                svc.warm_ask()
+            });
+            let Some((pack, p)) = small.await.ok().flatten() else {
                 return false;
             };
             let t0 = std::time::Instant::now();

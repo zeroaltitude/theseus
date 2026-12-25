@@ -266,6 +266,11 @@ impl super::JudgeService {
         &self.lineage
     }
 
+    /// Whether `name` may stand in `root`'s place at all: its answers are read there.
+    pub(crate) fn may_stand(&self, name: &str, root: &str) -> bool {
+        REWRITTEN.contains(&root) || self.drafted(name)
+    }
+
     /// The version standing in `root`'s place for `session`: the newest
     /// one the ladder placed (a canary's only in its canary arm), drafted on
     /// the owner's turn or, at a [`REWRITTEN`] root, written by the learning
@@ -277,7 +282,7 @@ impl super::JudgeService {
             return root.to_string();
         }
         for name in self.lineage.names_of_root(&self.store, root) {
-            if !REWRITTEN.contains(&root) && !self.drafted(&name) {
+            if !self.may_stand(&name, root) {
                 continue;
             }
             let has_row = !self.ladder().rows_of(&name).iter().all(|r| r.declined);

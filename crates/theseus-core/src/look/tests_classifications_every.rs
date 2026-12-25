@@ -210,8 +210,10 @@ async fn a_version_the_learning_loop_moved_is_never_asked_where_only_drafts_stan
         .append(&[rec.scoped(&crate::judge::lineage::scope("heard.v1"))])
         .unwrap();
     c.runner.judge.lineage().add(l);
-    c.promote_learned("heard.v101", "live", None, "prp_night", "replay", "n")
-        .unwrap();
+    let e = c
+        .promote_learned("heard.v101", "live", None, "prp_night", "replay", "n")
+        .unwrap_err();
+    assert!(e.to_string().contains("asked and not heard"), "{e}");
     let j = &c.runner.judge;
     assert!(!j.drafted("heard.v101"));
     assert_eq!(j.placed_read("heard.v1", "ses_x"), "heard.v1");

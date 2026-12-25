@@ -67,9 +67,10 @@ impl TurnRunner {
             return;
         }
         let (sid, class) = (t.tc.session_id, t.tc.class);
-        // Off under a hold or another pin of the owner's: the turn stays where the owner put it.
+        // Off under a hold or another pin of the owner's: nothing is asked, the turn stays where the owner put it,
+        // and its row says so.
         let route = self.route_mode(t.target, sid);
-        if route == PackMode::Off {
+        if route == PackMode::Off && t.target.chosen.is_none() {
             return;
         }
         let Some((node_id, text)) = t.wake_node.clone() else {

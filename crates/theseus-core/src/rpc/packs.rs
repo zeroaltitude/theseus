@@ -282,7 +282,16 @@ impl Core {
 
     fn ask_of(&self, p: &PackPromoteParams) -> Result<Ask> {
         let j = &self.runner.judge;
-        ask_of(p, j.pack(&p.pack).is_some())
+        let ask = ask_of(p, j.pack(&p.pack).is_some())?;
+        let root = j.root_of(&ask.pack);
+        if root != ask.pack && !j.may_stand(&ask.pack, &root) {
+            bail!(
+                "{} was written by the learning loop, and nothing reads such a version in {root}'s place: \
+                 it would be asked and not heard",
+                ask.pack
+            );
+        }
+        Ok(ask)
     }
 
     /// A learned version's move (25f), the learning loop's: through the
