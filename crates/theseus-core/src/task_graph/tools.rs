@@ -150,6 +150,29 @@ impl UpdateIn {
 /// his own current words (`words.rs`); why not otherwise. Read again under
 /// the task's lock when the call runs.
 pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<super::words::Kind, super::words::Why> {
+    with_words(tc, input, |ev, rec, ask| {
+        super::words::applies(ev, rec, ask)
+    })
+}
+
+/// The task a `task.update` names, when Jev's reading of his message could let it apply without a card
+/// (`words::could`); nothing is asked of any other call.
+pub(super) fn could_by_words(tc: &TurnCtx<'_>, input: &Value) -> Option<String> {
+    let could = |ev: &super::words::Records<'_>, rec: &TaskRecord, ask: &super::words::Ask<'_>| {
+        super::words::could(ev, rec, ask).map(|_| rec.id.clone())
+    };
+    with_words(tc, input, could).ok()
+}
+
+fn with_words<T>(
+    tc: &TurnCtx<'_>,
+    input: &Value,
+    f: impl FnOnce(
+        &super::words::Records<'_>,
+        &TaskRecord,
+        &super::words::Ask<'_>,
+    ) -> Result<T, super::words::Why>,
+) -> Result<T, super::words::Why> {
     use super::words::Why;
     let i = update_in(input).map_err(|_| Why::NoWords)?;
     if i.said.is_none() || i.kind.is_none() {
@@ -157,7 +180,7 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<super::words::Kind, s
     }
     let all = super::all(tc.store).map_err(|_| Why::NotOneTask)?;
     let rec = super::resolve(&all, &i.id).map_err(|_| Why::NotOneTask)?;
-    super::words::applies(&super::words::Records::of(tc), rec, &i.ask())
+    f(&super::words::Records::of(tc), rec, &i.ask())
 }
 
 #[derive(Debug, Deserialize)]
@@ -961,7 +984,7 @@ fn narrowed<'a>(
     };
     let seen = acts::Asked {
         renews: Some((tc.execution_id.into(), lease_ms)),
-        narrows: Some(rec.id.clone()),
+        narrows: Some((rec.id.clone(), i.said.clone().unwrap_or_default())),
         ..Default::default()
     };
     let mut done = asked::act(tc, &[act], &seen, call, None, None)?;

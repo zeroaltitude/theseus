@@ -9,7 +9,13 @@
 //! shape, and the turn is compiled as it always was.
 
 use theseus_judge::band::Band;
-use theseus_judge::{Answer, Judgment};
+use theseus_judge::{Answer, Ask, Judgment};
+
+/// The shape's two questions left out of `ask`: where nothing reads them.
+pub(super) fn unasked(ask: &mut Ask) {
+    ask.asked
+        .retain(|a| ![TOOLS, HISTORY].contains(&a.def.as_str()));
+}
 
 /// The tools question's id in the route pack, and its two options.
 pub const TOOLS: &str = "tools";

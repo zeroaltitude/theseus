@@ -79,6 +79,8 @@ const KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 impl JudgeService {
     /// Ask `defcon.v1` about the open signals. `None`: the judge did not answer (see the module).
     pub async fn judge_defcon(&self, input: DefconInput) -> Option<DefconVerdict> {
+        // The tender's own task, on no turn's path: it reads the ladder itself when it runs before the warm read.
+        theseus_store::blocking(|| self.read_ladder());
         // The version standing in defcon.v1's place (issue 118).
         let name = self.placed(PACK, SESSION);
         if self.mode_for(&name, SESSION).mode == PackMode::Off {
@@ -112,7 +114,7 @@ impl JudgeService {
         let mut context = json!({
             "session": SESSION, "purpose": "defcon", "baseline": "rules", "blob": blob,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge

@@ -52,7 +52,6 @@ mod index_rebuild;
 mod info;
 mod initiative;
 pub(crate) mod judge;
-mod judge_prove;
 mod judge_runs;
 pub(crate) mod learning;
 mod ledger_rows;

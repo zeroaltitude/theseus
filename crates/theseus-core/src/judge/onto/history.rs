@@ -369,9 +369,7 @@ impl JudgeService {
         if old.declared {
             context["declared"] = json!(DECLARED);
         }
-        // The arm is recorded; the ask is `measured` whatever it says, so the
-        // sink files nothing of it.
-        let _ = self.ask_mode(&pack.name(), &mut context);
+        // `measured`, so the sink files nothing of it.
         let mut ask = Ask::new(pack, &state, Mode::Measured, context);
         ask.id = Some(theseus_judge::judge::new_id());
         (!ask.asked.is_empty()).then_some(ask)

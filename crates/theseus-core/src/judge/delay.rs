@@ -124,7 +124,7 @@ impl JudgeService {
             "session": session, "purpose": "delay", "baseline": "rules", "blob": blob,
             "kind": kind, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge

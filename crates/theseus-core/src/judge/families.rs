@@ -113,7 +113,7 @@ impl JudgeService {
             "session": f.session_id, "turn": f.turn_id,
             "purpose": "families", "baseline": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built

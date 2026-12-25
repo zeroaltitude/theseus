@@ -57,13 +57,16 @@
 
 use std::collections::HashMap;
 
+use anyhow::Context as _;
 use serde_json::{json, Value};
 use theseus_judge::learn::{similarity, NEAR_IDENTICAL};
 use theseus_judge::Outcome;
+use theseus_protocol::LedgerKind;
 use theseus_store::NewRecord;
 
 use super::labels::system_key;
 use super::{Scope, Seen, SYSTEM_WEIGHT};
+use crate::ledger::LedgerRow;
 use crate::node::{Body, Node, Origin};
 use crate::rpc::Core;
 use crate::session::SessionRecord;
@@ -164,7 +167,7 @@ pub const CUT_KEY: &str = "cut_ms";
 /// back since), and a cut at it would close windows still open. The cost:
 /// a judgment within its window and the margin of the newest stays open
 /// until a newer one is written. `at_unix_ms` stays the run's own clock
-/// (the tender's last run, the prove's `settled_ms`). A mark from before
+/// (the tender's last run). A mark from before
 /// `cut_ms` reads as no cut, once: that run walks everything, as a first
 /// run does, and writes the key. A cut later than the next run's own clock
 /// is that clock.
@@ -640,7 +643,7 @@ impl Core {
             return vec![];
         };
         let until = s.at_ms.saturating_add(CHOSEN_MS);
-        let kind = theseus_protocol::LedgerKind::RouteDecided;
+        let kind = LedgerKind::RouteDecided;
         let own = s.context("turn");
         let next = (self.ledger_rows(kind, Some(session), Some(s.at_ms), Some(until)))
             .unwrap_or_default()
@@ -684,7 +687,48 @@ impl Core {
             ),
         }]
     }
+
+    /// Every ledger row of `kind` (in `session`, when given) whose kind's
+    /// time is in the window, oldest first, a page at a time.
+    pub(crate) fn ledger_rows(
+        &self,
+        kind: LedgerKind,
+        session: Option<&str>,
+        since_ms: Option<u64>,
+        until_ms: Option<u64>,
+    ) -> anyhow::Result<Vec<LedgerRow>> {
+        let tags = crate::rpc::ledger_tags(Some(kind.as_str()), session);
+        let mut after = 0;
+        let mut out = Vec::new();
+        loop {
+            let page = theseus_store::Page {
+                kind: theseus_store::kinds::LEDGER,
+                tags: tags.clone(),
+                after: Some(after),
+                before: None,
+                since_ms,
+                until_ms,
+                limit: PAGE,
+            };
+            let got = self.store.ledger_page(&page)?.context(
+                "the ledger's index is still being built after the start; try again in a minute",
+            )?;
+            out.extend(
+                got.records
+                    .iter()
+                    .filter_map(|r| r.decode::<LedgerRow>().ok())
+                    .filter(|r| r.kind == kind.as_str()),
+            );
+            match got.last {
+                Some(last) if got.more => after = last,
+                _ => return Ok(out),
+            }
+        }
+    }
 }
+
+/// A page walk's size.
+const PAGE: usize = 200;
 
 fn first_message(nodes: &[Node]) -> Option<String> {
     nodes.iter().find_map(|n| match &n.body {

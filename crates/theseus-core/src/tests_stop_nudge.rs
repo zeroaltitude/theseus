@@ -240,7 +240,7 @@ async fn an_announced_stop_is_nudged_once_and_a_second_stop_ends_the_turn() {
     assert_eq!(rows[0].data["judgment"], n.judgment);
     assert_eq!(rows[0].data["by"], "announced_unfinished");
     assert_eq!(rows[0].turn_id.as_deref(), Some(res.turn_id.as_str()));
-    // The turn's end row carries it, for the prove.
+    // The turn's end row carries it.
     let ended = r.rows("turn.ended");
     assert_eq!(ended.last().unwrap().data["nudged"]["judgment"], n.judgment);
     // Two judgments, one a stop, each live and taken.

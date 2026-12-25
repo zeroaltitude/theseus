@@ -639,7 +639,7 @@ impl JudgeService {
                     "batch_items": items.len(), "baseline": "none", "blob": blob,
                     "on_path_ms": 0, "dynamic": state.dynamic.recorded(&pack),
                 });
-                let mode = self.ask_mode(&pack.name(), &mut context);
+                let mode = self.ask_mode(&pack.name(), &context);
                 asks.push(((i, n, of), Ask::new(pack.clone(), &state, mode, context)));
             }
         }

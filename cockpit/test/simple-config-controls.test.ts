@@ -19,7 +19,7 @@ const EXPECT: Record<string, string> = {
   project_trust: 'project.trust|ask', project_untrust: 'project.untrust|arm', project_create: 'project.create|ask',
   standing_add: 'standing.add|ask', standing_keep: 'standing.keep|ask', standing_dismiss: 'standing.dismiss|do', standing_answer: 'standing.answer|arm',
   mcp_restart: 'mcp.restart|ask', index_rebuild: 'index.rebuild|ask', profile_release: 'profile.release|ask', profile_unpin: 'profile.unpin|ask',
-  import_erase: 'import.erase|ask', judge_learn: 'judge.learn|ask', judge_prove: 'judge.prove|do', judge_backfill: 'judge.backfill|ask',
+  import_erase: 'import.erase|ask', judge_learn: 'judge.learn|ask', judge_backfill: 'judge.backfill|ask',
   persona_preview: 'persona.import|do', persona_import: 'persona.import|ask', persona_set: 'persona.set|do',
   kind_retire: 'ontology.kind.retire|ask',
   initiative_up: 'initiative.rate|do', initiative_down: 'initiative.rate|do',

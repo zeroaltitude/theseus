@@ -175,7 +175,7 @@ impl JudgeService {
         context["decision"] = json!("none");
         context["blob"] = json!(blob);
         context["on_path_ms"] = json!(0);
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let need = built

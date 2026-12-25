@@ -299,12 +299,6 @@ impl JudgeService {
                 "class": if call.task { "task" } else { "tools" },
                 "blob": blob, "on_path_ms": 0, "root": self.root_of(&pack.name()),
             });
-            // The ladder's arm in the context, and the mode `at_gate` gave the
-            // call (26a): live, or canary in a canary's arm.
-            context["pack_arm"] = json!(given.arm.as_str());
-            if self.drafted(&pack.name()) {
-                context["drafted"] = json!(true);
-            }
             let mut ask = Ask::new(pack, &state, given.judge_mode(), context);
             ask.id = Some(id);
             out.push(ask);

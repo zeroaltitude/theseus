@@ -301,8 +301,7 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
 _Since bundle 246 the route waits for its answer (section 8), and since issue 176 it is asked only for that: not on a
 turn whose model the owner chose, nor when the route pack is off._
 
-`focus.v1` is section 4's judgment, built **in shadow only**. It is asked and recorded, and nothing reads it:
-no turn, pack, state or word changes because of its answer.
+`focus.v1` is section 4's judgment. As first built it was asked and recorded, and nothing read it.
 
 **The question.** At `inbound`, for a person's own message:
 
@@ -333,9 +332,8 @@ cap left out is no option.
 - The gate opens once the route lane's verdict has gone to the turn, or at once when the point asked no route
   pack. Only then is the state built (its own HERE and EVERYWHERE read, and the topics' touches) and the request
   sent.
-- The request is one of its own at `Urgency::Shadow`: it only tries for a permit and is shed when none is free.
+- The request is one of its own at `Urgency::Shadow` (as it was called): it only tried for a permit and is shed when none is free.
   So it neither delays the route verdict nor takes a permit a turn waits on.
-- The mode is shadow whatever the ladder says.
 - It is asked only for a person's own message at a point that asks every inbound pack. Never for a task, a
   brief, a wake, a checkpoint, Theseus's own message or a slash command, and not while
   `[judge.packs."focus.v1"]` is off.

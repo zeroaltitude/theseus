@@ -1448,7 +1448,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # With two or more [personas], each message is answered by the one it calls for: named at its start
 # ("Birch, ..."), `@birch`, or `/as birch` always; else Jev's pick (route.v5's persona question),
 # which `act` engages (silently from 0.90, with a visible why from 0.60); `off` asks nothing, and naming one still works.
-# persona_engage = "act"                  # off | act
+# persona_engage = "off"                  # off | act
 
 # ---------------------------------------------------------------- initiative
 # What Theseus says first, in its persona's voice (theseus-slvl.9). How readily
@@ -1854,7 +1854,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # first. One that is off is not asked. A judgment sends its state (your messages, the assistant's final text, and
 # its tool calls, trimmed and scrubbed of secrets) to TypeSafe. Each has a wait of its own, and past it the turn
 # goes on as if Jev were off: a slow or failing Jev stops no turn. rerank.v1 waits at most the memory table's
-# rerank_wait_ms (200), and recall keeps its own order past it, or when the day's budget is spent. `theseus pack
+# rerank_wait_ms (200), and recall keeps its own order past it, or when the day's budget is spent. `theseus packs
 # list` names every pack and what it does; `theseus memory recalled <session>` says whose order each recall used.
 # `theseus judge log` lists the judgments, and health's judge: line counts
 # them and their spend.
@@ -1900,7 +1900,7 @@ reversibility = true                    # a tool call that would lose something 
 # notices = true                        # false turns security.v6 off (only this pack takes the key; a line for security.v5, v4 or v3, set before, still counts)
 # The learning loop (M5 25f): nightly, after the report, a pack version with
 # min_errors new wrong-labels of yours (on its train split, never the holdout) has
-# its wording rewritten by writer_profile, as a new version (classify.v101, …) that
+# its wording rewritten by writer_profile, as a new version (loop.v101, …) that
 # keeps every id, option and threshold; a replay checks it, thresholds are re-fit
 # in code, and the numbers place it: live, a canary, or (security) your
 # card; else held, with why. `theseus judge learn <pack>` runs it now.

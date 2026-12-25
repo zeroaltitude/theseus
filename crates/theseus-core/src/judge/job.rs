@@ -123,12 +123,11 @@ impl JudgeService {
         });
         // The mode of the version standing in the route pack's place (the root, or one placed there, issue
         // 118), by its name, as the turn's ask takes it.
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         // A job's pick reads the model alone: the reply's shape (route.v23, `judge::quick`) is not asked of it.
-        let shape = [super::quick::TOOLS, super::quick::HISTORY];
-        ask.asked.retain(|a| !shape.contains(&a.def.as_str()));
+        super::quick::unasked(&mut ask);
         let need = built
             .judge
             .inner()

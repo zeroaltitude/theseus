@@ -1463,7 +1463,7 @@ fn own_file_first_start(core: &Core) {
 /// begun, then the serving rows. The ladder (M5 26a): each pack's mode, read
 /// once the socket answers, and the adoptions it lacks written then, never on
 /// the start path. Begun first, on the blocking pool: until it has read, every
-/// pack that would act judges in shadow, so the steps after it that write (the
+/// pack is off, so the steps after it that write (the
 /// own file's first start passes the store's barrier) would hold a fresh
 /// daemon's first message out of routing.
 fn serving_begins(core: &Arc<Core>, serving: u64) {

@@ -202,7 +202,7 @@ impl JudgeService {
             "session": sid, "purpose": "live", "baseline": "no_membership",
             "decision": "no_membership", "blob": blob, "on_path_ms": 0, "listed": listed,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];

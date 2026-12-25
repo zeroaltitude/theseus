@@ -164,9 +164,6 @@ fn a_version_that_does_not_act_in_a_roots_place_is_never_read_as_the_root() {
         j.id = "jdg_split".into();
         j.pack = pack.into();
         j.mode = mode;
-        if pack != SPLIT_PACK {
-            j.context = json!({"drafted": true});
-        }
         j
     };
     let read = |s| split_of(&[route.clone(), s]).map(|p| p.choice);

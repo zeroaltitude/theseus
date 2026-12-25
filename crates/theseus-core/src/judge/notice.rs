@@ -761,7 +761,7 @@ impl JudgeService {
     /// today (issue 72). A read at most: the brake's day when this run has
     /// one, else the META marks.
     pub(crate) fn notices_state(&self) -> String {
-        // The config's switches first (`mode_of`: the judge, `max_mode`, the
+        // The config's switches first (`mode_of`: the judge, the
         // pack's line, `notices`), then the ladder, read only once loaded:
         // health never reads it itself. A pause today reads as paused,
         // though the ladder takes it as a day's brake; any other move down

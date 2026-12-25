@@ -40,7 +40,7 @@ impl JudgeService {
             "session": session, "turn": turn, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(theseus_judge::new_id());
         let asks = vec![ask];

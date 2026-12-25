@@ -207,8 +207,8 @@ pub mod method {
         /// `judge.label` is.
         ROUTE_CORRECT = "route.correct",
         /// The owner's runs over the ledger (M5 25d; `judge_runs`): a candidate replayed, an audit,
-        /// a backfill (only under the owner's consent); and `judge.prove`, the prove's report (L3), a read.
-        JUDGE_REPLAY = "judge.replay", JUDGE_AUDIT = "judge.audit", JUDGE_BACKFILL = "judge.backfill", JUDGE_LEARN = "judge.learn", JUDGE_PROVE = "judge.prove",
+        /// a backfill (only under the owner's consent), and the learning loop.
+        JUDGE_REPLAY = "judge.replay", JUDGE_AUDIT = "judge.audit", JUDGE_BACKFILL = "judge.backfill", JUDGE_LEARN = "judge.learn",
         /// The ladder (M5 26a; `packs`): each pack's mode, a read; the owner's promote and rollback.
         PACK_LIST = "pack.list", PACK_PROMOTE = "pack.promote", PACK_ROLLBACK = "pack.rollback",
         /// The import (theseus-0lrr.6; `import`): a batch of episodes; a tag's erase, the owner's; the tags, a read;

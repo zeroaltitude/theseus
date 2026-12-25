@@ -33,7 +33,7 @@ and 264 merges, 162 of them cloud branches, since September 25.
 | L3 tools | `extend.propose`: write, freeze, trial in L1, the owner's Load, revoke | 🟡 **built, live, unmeasured** |
 | L4 compute hands | `aws.hands.run` on Lambda and Fargate, with reservations and a runaway brake | 🟡 **built, off** (no stack yet) |
 | L5 its own code | none: the outer loop's cloud rows, reviews, gate and joins | 🔴 **outside** |
-| L6 its own yardsticks | its judge's nightly report and `theseus judge prove`; the benchmarks are written outside | 🟡 **judgement only** |
+| L6 its own yardsticks | its judge's nightly report; the benchmarks are written outside | 🟡 **judgement only** |
 | L7 what to improve next | none: the owner and Tabitha/Claude pick from plans | 🔴 **outside** |
 
 **The plan in one line:** move the outer loop inward, each rung behind one governance spine (frozen, trialled,

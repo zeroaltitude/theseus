@@ -287,7 +287,8 @@ fn added<'a>(old: &str, new: &'a str) -> Option<&'a str> {
 }
 
 /// A narrowing's shape: the objective kept and his whole message added; the
-/// acceptance kept, line for line, with one line added, his whole message.
+/// acceptance kept, line for line, with one line added, his whole message;
+/// and both of a size an act on a task may write.
 fn narrows(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
     if ask.more || (ask.objective.is_none() && ask.acceptance.is_none()) {
         return false;
@@ -300,16 +301,14 @@ fn narrows(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
             && new.starts_with(&rec.acceptance)
             && whole(&new[rec.acceptance.len()], his)
     });
-    objective_ok && acceptance_ok
+    objective_ok && acceptance_ok && crate::project::acts::fits(ask.objective, ask.acceptance)
 }
 
 /// Whether `ask` applies to `rec` without a card; why not otherwise. The
 /// call is the model's; every fact it rests on is read here, not taken from
 /// it.
 pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind, Why> {
-    let (Some(said), Some(kind)) = (ask.said, ask.kind) else {
-        return Err(Why::NoWords);
-    };
+    let (said, kind) = could(ev, rec, ask)?;
     // The meaning is never the proposing model's word: an independent
     // judgment of this very message must say it restricts this very task.
     let Some(judged) = ev.judged(said) else {
@@ -318,15 +317,28 @@ pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind
     if judged.operation == Operation::Clipped {
         return Err(Why::Clipped);
     }
-    if kind != Kind::Narrows {
-        return Err(Why::Kind(kind));
-    }
     if judged.node != said
         || judged.task != rec.id
         || judged.base_version != rec.version
         || judged.operation != Operation::Restricts
     {
         return Err(Why::Misjudged);
+    }
+    Ok(kind)
+}
+
+/// Every check but the judgment's: what is known before Jev is asked, so
+/// that he is asked only of a change his answer can free of its card.
+pub fn could<'a>(
+    ev: &dyn Evidence,
+    rec: &TaskRecord,
+    ask: &Ask<'a>,
+) -> Result<(&'a str, Kind), Why> {
+    let (Some(said), Some(kind)) = (ask.said, ask.kind) else {
+        return Err(Why::NoWords);
+    };
+    if kind != Kind::Narrows {
+        return Err(Why::Kind(kind));
     }
     if ev.is_task() {
         return Err(Why::TaskSession);
@@ -372,7 +384,7 @@ pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind
         _ => false,
     };
     match shaped {
-        true => Ok(kind),
+        true => Ok((said, kind)),
         false => Err(Why::NotItsKind),
     }
 }

@@ -57,6 +57,10 @@ impl TurnRunner {
         if !cfg.enabled || !cfg.judge_tools || cfg.pick_max == 0 || t.route.ask.trim().is_empty() {
             return;
         }
+        // A turn with a set of its own is offered it whole (`narrow_tools`): there is nothing to pick.
+        if self.allowed_for(t, &t.target.profile).is_some() {
+            return;
+        }
         let tools = self.pick_options(t);
         let ask = Picks {
             session_id: t.tc.session_id.to_string(),

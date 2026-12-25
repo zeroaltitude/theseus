@@ -300,7 +300,7 @@ follow.
 
 - **Jev's judgments** (`route.v8`, `classify.v4`, `rerank.v1`, `recall_cross.v1` and `security.v3`, live). Each message a person sends
   gets its model and effort, its class and its thread from Jev, waited for at most 300 ms on the owner's daemon (200 by
-  default); with several personas Jev picks the one a message means, and recall's order waits for `rerank.v1`. At the v1 benchmarks
+  default); with several personas Jev can pick the one a message means, and recall's order waits for `rerank.v1`. At the v1 benchmarks
   (2026-10-18) Theseus paid the least of four harnesses for a solved task at high effort, level with Claude Code on
   the score. Still rough:
   - It sometimes calls a hard task routine and sends it to Haiku. On the 30 hardest tasks, every turn it called
@@ -362,8 +362,8 @@ follow.
     in the DM, with its size and `theseus thread split home@<place>` (undone by `thread unsplit`). Nothing splits on its own.
 - **Personas** (`[personas.<name>]`). Five are set up on the owner's daemon.
   - Addressing a persona by name (`name,`, `@name` or `/as name`) and binding one to a channel work live.
-  - Jev's per-message pick (the route pack's `persona` question) decides, unless the message names one
-    (`[threads] persona_engage = "off"` stops it).
+  - Jev's per-message pick (the route pack's `persona` question) decides under
+    `[threads] persona_engage = "act"`, unless the message names one. Off by default.
   - The personality exam (`bench/personality/`) is built and not yet published.
 
 ## Working today
@@ -424,10 +424,8 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   from the cockpit's buttons, feed the learning ledger's nightly report with its frozen holdouts (Item
   129), and the learning loop rewrites a pack version's wording from them, nightly, under a
   $2.00-a-day limit (Item 164). Replay, audit and backfill try a pack version against the record
-  (Item 144), and `theseus judge prove` reports lane L3's exit from the daemon's own ledger (Items
-  101 and 179). Replay and the loop share one rule for whether a lean was right, the audit runs off its low
-  thread, and the prove leaves out a learned loop version's tasks and names its placement (Item
-  203).
+  (Item 144). Replay and the loop share one rule for whether a lean was right, and the audit runs off its low
+  thread (Item 203).
 - **Memory in every turn.** Recall runs live in front of the model, place-safe (a shared place recalls only its own
   sessions; a private one draws on every session), on the `baseline` arm, with `rerank.v1`'s order (Items
   99, 112 and 160). The memory pass after each turn labels

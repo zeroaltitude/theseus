@@ -26,9 +26,8 @@ export const CONFIG_VERBS: readonly VerbDef[] = [
   { id: 'profile_unpin', label: 'Unpin every model', on, methods: ['profile.unpin'], posture: 'ask' },
   // Imports: erase what one import brought in. Cannot be undone.
   { id: 'import_erase', label: 'Erase an import', on, methods: ['import.erase'], posture: 'ask' },
-  // Judging: learn now, read the proof, fill in what was missed (which costs money).
+  // Judging: learn now, fill in what was missed (which costs money).
   { id: 'judge_learn', label: 'Run the learning loop now', on, methods: ['judge.learn'], posture: 'ask' },
-  { id: 'judge_prove', label: 'Read the proof of the judging model', on, methods: ['judge.prove'], posture: 'do' },
   { id: 'judge_backfill', label: 'Judge past events the model missed', on, methods: ['judge.backfill'], posture: 'ask' },
   // Personas: bring one in (a preview first) and change a persona’s fields.
   { id: 'persona_preview', label: 'Preview a persona import', on, methods: ['persona.import'], posture: 'do' },

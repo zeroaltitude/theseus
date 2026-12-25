@@ -424,7 +424,7 @@ impl JudgeService {
             "baseline": "posture", "blob": blob, "point": "gate",
             "wait_ms": WAIT.as_millis() as u64,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge

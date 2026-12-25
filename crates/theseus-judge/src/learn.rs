@@ -1,6 +1,5 @@
 //! The learning math (design §2.7, §2.9): pure functions, so the nightly
-//! report (25c), the ladder (26a), and the prove (L3) all compute the same
-//! numbers the same way.
+//! report (25c) and the ladder (26a) compute the same numbers the same way.
 //!
 //! - Calibration: the Brier score, the expected calibration error (ECE), and
 //!   a reliability table, for Nouls (p against the label) and for top choices

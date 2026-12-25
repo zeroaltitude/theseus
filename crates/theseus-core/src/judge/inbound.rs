@@ -299,7 +299,7 @@ pub struct Inbound {
     /// (`[routing]`, the judge's ladder): off where a person chose the model.
     pub route: PackMode,
     /// The owner's correction says where this turn runs (`route.correct`), so
-    /// the route pack is not asked which model it needs.
+    /// the route is not asked (issue 176).
     pub placed: bool,
     /// The message joined a turn that runs already (theseus-qu1lc): nothing of
     /// the route lane is asked, since that turn has its route.
@@ -315,7 +315,7 @@ pub struct Inbound {
     /// and `[standing] capture` is on: `directive.v3` is asked about it.
     pub capture: bool,
     /// The operator's names for open and private matter (`[routing.data]`),
-    /// carried to the route pack's `data` question.
+    /// in the route pack's state.
     pub data_names: DataNames,
     /// The message's attachments, as the node holds them: `onto.v1` is
     /// shown the pictures (their bytes read from the blobs) and the text
@@ -428,20 +428,21 @@ impl JudgeService {
     /// The packs a point asks of this message, each with its id: every root (or the learned
     /// version standing in its place, 25f) that is on and that the message's place and turn call
     /// for, and the effort and the work beside a route pack that asks `model`.
-    fn inbound_packs(&self, msg: &Inbound, route_only: bool) -> Vec<(Arc<Pack>, String)> {
-        // Where a person chose the model, he chose the effort with it, and none of the three is asked.
-        let routed = msg.route == PackMode::Live && !msg.joined;
+    fn inbound_packs(&self, msg: &Inbound, point: Point) -> Vec<(Arc<Pack>, String)> {
+        // Where a person chose the model, by a pin or by a correction, none of the three is asked.
+        let routed = msg.route == PackMode::Live && !msg.joined && !msg.placed;
         let family = routed && self.route_pack().is_some();
         PACKS
             .iter()
             .chain(&[EFFORT_PACK, WORK_PACK])
             .filter(|root| match **root {
                 ROUTE_PACK => routed,
-                // A task's brief and checkpoint ask the effort and the work beside the route: the work
-                // label is what gives a turn the Deep tier, the coding hint and the narrow reads, so a
-                // task turn that never asked it would get none of the three (theseus-h66v4.6, F5).
-                EFFORT_PACK | WORK_PACK => family,
-                _ if route_only => false,
+                // A task's brief asks the work beside the route: its label is what gives a turn the Deep
+                // tier, the coding hint and the narrow reads (theseus-h66v4.6, F5). A checkpoint, past the
+                // turn's start, has no use for it.
+                EFFORT_PACK => family,
+                WORK_PACK => family && point != Point::Checkpoint,
+                _ if point != Point::All => false,
                 DIRECTIVE_PACK => msg.capture,
                 ONTO_PACK => self.onto_wanted(msg),
                 // A task's message is its parent's brief, never a person's ask to divide.
@@ -455,11 +456,10 @@ impl JudgeService {
     }
 
     fn inbound_early_of(&self, msg: Inbound, point: Point) -> Option<Early> {
-        let route_only = point != Point::All;
         if slash_command(&msg.text) {
             return None;
         }
-        let packs = self.inbound_packs(&msg, route_only);
+        let packs = self.inbound_packs(&msg, point);
         if packs.is_empty() {
             return None;
         }
@@ -660,7 +660,7 @@ impl JudgeService {
         packs: Vec<(Arc<Pack>, String)>,
         msg: &Inbound,
         today: &str,
-        met: &super::focus::Met,
+        (met, shape): (&super::focus::Met, bool),
     ) -> Option<Ready> {
         let mut input = self.inbound_input(msg, met.read.as_ref())?;
         let marked = input.focus.is_some();
@@ -744,11 +744,10 @@ impl JudgeService {
                     });
                 }
             }
-            let mode = self.ask_mode(&pack.name(), &mut context);
-            let placed = msg.placed && of_root(&pack.name(), ROUTE_PACK);
+            let mode = self.ask_mode(&pack.name(), &context);
             let mut ask = Ask::new(pack, &state, mode, context);
-            if placed {
-                ask.asked.retain(|a| a.def != "model");
+            if !shape {
+                super::quick::unasked(&mut ask);
             }
             ask.id = Some(id);
             asks.push(ask);
@@ -1344,10 +1343,13 @@ async fn judge_inbound(
     drop(svc);
     let met = super::focus::meet(first).await;
     let Some(svc) = me.upgrade() else { return };
-    let ready = tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day, &met))
-        .await
-        .ok()
-        .flatten();
+    // The reply's shape is read at a message's turn and at a wake's, never at a task's brief or a checkpoint.
+    let shape = all || !(charged || msg.task);
+    let ready =
+        tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day, (&met, shape)))
+            .await
+            .ok()
+            .flatten();
     let Some(Ready {
         built,
         asks,

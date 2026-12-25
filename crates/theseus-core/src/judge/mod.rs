@@ -99,7 +99,8 @@ use spend::{DayBudget, Reserve};
 
 /// The judgments this build asks, each on (`live`) until a `pack.mode` row of
 /// its own (26a) or the config turns it off, and each read by the code of its
-/// point (issue 176: nothing is asked beside a decision and left unread). The
+/// point (issue 176: no judgment is asked beside a decision and left unread;
+/// one small question warms `tools.v1` after a start, `tool_picks`). The
 /// three the owner put live on 2026-10-04 stand as his promotions
 /// (`ladder::adopt`).
 pub const WIRED: &[&str] = &[
@@ -564,28 +565,23 @@ impl JudgeService {
         self.capped_by_root(pack, given)
     }
 
-    /// Whether `pack` is on at all (`mode_for`, whose `off` is no session's).
+    /// Whether `pack` is on at all: live, or a canary somewhere. Which sessions a canary is asked in is
+    /// [`Self::mode_for`]'s.
     pub fn pack_on(&self, pack: &str) -> bool {
-        self.mode_for(pack, "").on()
+        let root = self.root_of(pack);
+        self.cfg.enabled
+            && self.cfg.mode_of(&root, PackMode::Live) == PackMode::Live
+            && self.ladder.on(&self.cfg, pack)
     }
 
-    /// The mode a judgment of `pack` is asked in, its arm written into its
-    /// context beside the session the context names.
-    pub fn ask_mode(&self, pack: &str, context: &mut serde_json::Value) -> Mode {
-        let session = context["session"].as_str().unwrap_or_default().to_string();
-        let given = self.mode_for(pack, &session);
-        let drafted = self.drafted(pack);
-        if let Some(o) = context.as_object_mut() {
-            o.insert("pack_arm".into(), json!(given.arm.as_str()));
-            if drafted {
-                o.insert("drafted".into(), json!(true));
-            }
-        }
-        given.judge_mode()
+    /// The mode a judgment of `pack` is asked in, for the session its context names.
+    pub fn ask_mode(&self, pack: &str, context: &serde_json::Value) -> Mode {
+        let session = context["session"].as_str().unwrap_or_default();
+        self.mode_for(pack, session).judge_mode()
     }
 
     /// Whether `pack` is a version drafted from the classifications tool on the owner's own turn (issue 118), which
-    /// stands anywhere only by his press. Its judgments say so (`context.drafted`).
+    /// stands anywhere only by his press.
     pub fn drafted(&self, pack: &str) -> bool {
         theseus_judge::pack::by_name(pack).is_none()
             && self

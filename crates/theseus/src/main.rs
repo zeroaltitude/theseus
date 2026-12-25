@@ -51,7 +51,6 @@ mod inspect_cmd;
 mod interactive;
 mod jobout;
 mod judge_correct;
-mod judge_prove;
 mod judge_runs;
 mod keys;
 mod ledger_verify;
@@ -1411,10 +1410,6 @@ enum JudgeCmd {
     /// `cheaper`. Labels its route judgment as yours and moves the session there from its next
     /// turn. The operator's alone: refused inside a Theseus job, and from a shared place.
     Correct(judge_correct::CorrectArgs),
-    /// The prove: loop.v1's canary against its control, from the ledger's finished tasks, at
-    /// equal total spend, per task and per dollar; "insufficient" with its counts until each arm
-    /// has its labeled tasks. A read.
-    Prove(judge_prove::ProveArgs),
 }
 
 #[derive(Subcommand, Debug)]

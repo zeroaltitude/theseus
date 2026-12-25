@@ -62,8 +62,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   its `turn.nudged` row ride one frame, and the turn calls the model once more; at most once a turn. Never in a shared place, with the session's own switch off
   (`session.nudge`, META `stop_nudge.<session>`), while a job of the turn runs, at a strict loop cap, or with Jev
   unreachable. A stop judged live is marked with point `stop` and not judged again after the turn; a judgment after
-  the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row, which the prove
-  counts. Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests judge it
+  the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row.
+  Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests judge it
   after the turn (`tests_judge::judge_config`).
   **A harness nudge's reply is not the owner's** (theseus-emqbm; `content::harness_nudge`,
   `content::HARNESS_NUDGE_AUTHORS`, `turn::Turn::relayed`, `turn/reply_step.rs::posted_loops`): a loop whose request
@@ -1954,8 +1954,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     (`persona_line`, like the surface's standing records), so a switch changes no prefix byte. The decision
     (`engage::decide`, pure) is, in order: an explicit address (`engage::address`: a name then a comma or colon at the
     message's start, `@name`, `/as name`; confidence 1; Jev is not asked), the owner's persona correction (`Steer::Persona`,
-    how `corrected`), Jev's `persona` answer unless
-    `[threads] persona_engage = "off"`, where the judgment acts (at the pack's act bar silent, from confirm to act with the
+    how `corrected`), Jev's `persona` answer when
+    `[threads] persona_engage = "act"` (off by default) and the judgment acts (at the pack's act bar silent, from confirm to act with the
     why shown, below that or late the prior), else the prior: who answered the session's last turn
     (`persona::Board::engaged`, in memory), else the session's own. A late verdict, or one carried from the last message,
     never changes a persona. The inbound point decides an address, a correction or a turn routing does not wait on
@@ -2136,12 +2136,6 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     (`learning/backfill_tool.rs`: what goes to Jev, how much and the estimate, frozen; his press runs exactly its
     events once); one judgment per event (keyed by it), `event_at_ms`, which `read_scope` takes as the judgment's
     time. Tests: `tests_replay.rs`, `tests_audit.rs`, `tests_backfill.rs`, `learning/tests_backfill_tool.rs`.
-  - **The prove** (L3, roadmap row 50, theseus-0j2.18): `learning/prove.rs` builds `theseus_judge::prove`'s records,
-    one per `task.ended`, from rows the ledger holds (`build` is pure; `Core::prove_input` reads pages by kind and
-    session), every outcome from the labels as `labels::resolve` settles them, never a rule derived again;
-    `classify_quality` is classification's half. `judge.prove` (`rpc/judge_prove.rs`, a read: its window reads the
-    `pack.mode` rows from their scope, since the ladder's first load writes) runs the generator over them; `theseus
-    judge prove` prints its Markdown byte for byte as `theseus-judge prove` does. Tests: `tests_prove.rs`.
   - **The ladder** (step 26a, `judge/ladder/`): each pack version's mode as `pack.mode` rows scoped per pack id
     (`pack:<id>`, a few rows), read once after serving (`Core::warm_ladder`, `JudgeService::read_ladder`), or by an
     RPC (`pack.*`, `judge.label`) or the nightly check, then kept (`Ladder`; with no row, `WIRED`'s line). No point
@@ -2153,7 +2147,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     event since midnight landed through `land`, and the notices' brake reloads the ladder. Core rigs whose turns are
     judged do the warm read at build (`tests_judge::warm`: `tests_judge`'s rigs, `tests_route`, `tests_rerank`,
     `tests_notices`, `tests_security`); `tests_ladder_unread.rs` holds the rule. Every point asks
-    `JudgeService::mode_for(pack, session)` (or `ask_mode`, which records `pack_arm` in the judgment's context): the
+    `JudgeService::mode_for(pack, session)`: the
     ladder's rung unless `JudgeConfig::mode_of` turns it off, a canary on in its `learn::arm` and off in the
     control, `rolled_back` off (as is a row that says `shadow`, from before issue 176). Rollback (`rules.rs`): each event a rule
     counts is a `pack.event` row scoped `pack.event:<id>:<day>`, so a restart reads the day back; `learn::check_all`

@@ -2,8 +2,8 @@
 
 Jev, the typed judgments (spec §3.7, M5): the client (`client.rs`), the three bands (`band.rs`), batching
 (`batch.rs`), the circuit breaker (`breaker.rs`), the builders that turn a turn's facts into a question's state
-(`builders/`), the learning and rollback rules (`learn.rs`), replay and proof (`replay.rs`, `prove.rs`,
-`probe_replay.rs`), and the packs (`packs/`). The core decides what a judgment does: `crates/theseus-core/src/judge/`
+(`builders/`), the learning and rollback rules (`learn.rs`), replay (`replay.rs`, `probe_replay.rs`), and the packs
+(`packs/`). The core decides what a judgment does: `crates/theseus-core/src/judge/`
 names which pack each root asks and how live it is.
 
 ## Packs are versioned data

@@ -76,7 +76,7 @@ is sent: never a partial view. No `context.view_fallback` row is written.
 - **6 and 7, together**: the assembler went straight into the compiler, with no shadow run
   (`docs/design/view-compile.md`); it is now the only way. The memory page, the record of what a turn was shown, `theseus view show`, and
   Theseus's own reading of its view (`look.theseus`) came with it (`docs/design/view-record.md`).
-- **8, in part**: a joined task's card; the change of objective without a card, built, its judge in shadow (§7).
+- **8, in part**: a joined task's card; the change of objective without a card, built, and it decides (§7).
 - **Ahead of the plan, by the same day's trims**: routing by a guess is gone (a message goes to a thread only by its
   address; §9), and the rule by model provider is deleted (decision 8; §4). A failed explicit address is refused
   before anything else and runs nowhere; a thread the reader may not be told of is no thread in every form; a reply

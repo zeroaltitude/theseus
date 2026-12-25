@@ -809,9 +809,9 @@ async fn a_judge_that_is_off_asks_no_pack_whatever_the_ladder_gave() {
 }
 
 /// A canary at 1.0 judges every session in its canary arm: the judgment's
-/// row says `canary` and records its arm.
+/// row says `canary`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_canary_judgment_records_its_arm() {
+async fn a_canary_judgment_says_so() {
     let jev = FakeJev::start().unwrap();
     jev.script(
         "work_state",
@@ -834,7 +834,6 @@ async fn a_canary_judgment_records_its_arm() {
     let judged = until_judged(&c.store, 1).await;
     let d = &judged[0].1.data;
     assert_eq!(d["mode"], "canary", "{d}");
-    assert_eq!(d["context"]["pack_arm"], "canary", "{d}");
     assert_eq!(
         d["context"]["session"].as_str(),
         Some(res.session_id.as_str())
@@ -973,6 +972,33 @@ async fn the_notices_brake_is_read_by_its_key_and_lapses_at_midnight() {
     assert_eq!(rows(&c, SECURITY_PACK).len(), written, "nothing written");
 }
 
+/// A learned version of loop.v3, `loop.v101`, in its lineage: its
+/// `pack.version` row, read back by the next read of the lineage.
+fn learned_loop(c: &Core) {
+    let text = include_str!("../../theseus-judge/packs/loop.v3.toml").replacen(
+        "version = 3",
+        "version = 101",
+        1,
+    );
+    let pack = theseus_judge::Pack::parse(&text).unwrap();
+    assert_eq!(pack.name(), "loop.v101");
+    let l = crate::judge::lineage::Learned {
+        pack: Arc::new(pack),
+        text,
+        parent: "loop.v3".into(),
+        root: "loop.v3".into(),
+        proposal: "prp_heron".into(),
+        at_ms: theseus_protocol::now_unix_ms(),
+    };
+    let row = LedgerRow::new(LedgerKind::PackVersion, None, None, l.data());
+    let mut r = NewRecord::json(kinds::LEDGER, None, &row).unwrap();
+    r.key = Some(crate::judge::lineage::key("loop.v101"));
+    c.store
+        .append(&[r.scoped(&crate::judge::lineage::scope("loop.v3"))])
+        .unwrap();
+    c.runner.judge.lineage().forget();
+}
+
 /// A promotion of loop.v3 while a learned version stands in its place
 /// (theseus-nwa5): every point asks `placed` first, so loop.v3's canary
 /// judges in no session while loop.v101 stands live, and only
@@ -983,7 +1009,7 @@ async fn the_notices_brake_is_read_by_its_key_and_lapses_at_midnight() {
 async fn a_promotion_names_the_learned_version_standing_in_its_place() {
     let dir = tempfile::tempdir().unwrap();
     let c = core_at(dir.path(), None, |_| {});
-    crate::tests_prove::learned_loop(&c);
+    learned_loop(&c);
     let l = c.runner.judge.ladder();
     let said = |c: &Core| {
         let r = c

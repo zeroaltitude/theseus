@@ -38,6 +38,7 @@ pub struct JudgeHealth {
     pub skipped_today: u64,
     /// What the judge spent today, and the day's limit, in dollars.
     pub spend_today_usd: f64,
+    #[serde(default, alias = "shadow_limit_usd")]
     pub limit_usd: f64,
     /// Nothing more is asked until midnight: the day's budget is spent.
     pub paused: bool,

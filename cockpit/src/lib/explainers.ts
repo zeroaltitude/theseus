@@ -86,9 +86,9 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Only a kind that someone added is listed, because the kinds Theseus was built with are never taken away. Retire asks first and works only for a kind nothing uses: otherwise Theseus refuses and says what still holds it.',
     'Kinds are how Theseus files what it remembers.'),
   'simple.config.judging': e(
-    'Let you run, check and fill in the small judging model’s learning.',
-    'Pick which part of the judging model to work on. Learn now runs its learning loop at once instead of tonight, which costs money and may put the new version in place, and asks first. Judge past events again goes back to a day you give and judges what the model missed; it spends money, asks first, and Theseus refuses unless its configuration file says you agree. Read the proof says whether the canary version beat the one in use, and changes nothing.',
-    'The judging model decides small things all through Theseus. Learning keeps it good, and the proof says whether a newer version has earned a bigger share. Moving a version up or back by hand is on the Judging tab.'),
+    'Let you run and fill in the small judging model’s learning.',
+    'Pick which part of the judging model to work on. Learn now runs its learning loop at once instead of tonight, which costs money and may put the new version in place, and asks first. Judge past events again goes back to a day you give and judges what the model missed; it spends money, asks first, and Theseus refuses unless its configuration file says you agree.',
+    'The judging model decides small things all through Theseus. Learning keeps it good. Moving a version up or back by hand is on the Judging tab.'),
   'simple.config.initiative': e(
     'Show how welcome it is when Theseus speaks first, and let you say so.',
     'The numbers are the last seven days: how often Theseus spoke first, how many you welcomed and how many not, and how many promised follow-ups it kept. The two buttons mark the latest message Theseus sent first as welcome or not. Each is one press.',

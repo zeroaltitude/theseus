@@ -129,7 +129,7 @@ impl JudgeService {
             "class": end.class(), "blob": blob, "point": POINT,
             "wait_ms": self.stop_wait().as_millis() as u64,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built

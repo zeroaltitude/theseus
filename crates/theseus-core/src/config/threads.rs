@@ -36,9 +36,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum PersonaEngage {
     /// Not asked: the prior stands unless the message addresses one.
+    #[default]
     Off,
     /// Engaged at the act bar, shown with its why from the confirm bar.
-    #[default]
     Act,
 }
 

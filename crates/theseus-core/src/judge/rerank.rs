@@ -121,7 +121,7 @@ struct Dispatched {
 impl Dispatched {
     /// Hand the turn `h`: whether it took it (a send after the turn gave
     /// up, or with no turn waiting, is not taken). `None`: no turn waits on
-    /// this rerank (a shadow one).
+    /// this rerank (its breaker is open, or the day's budget is spent: it is only counted).
     fn hand(&mut self, h: Handoff) -> Option<bool> {
         self.live.take().map(|tx| tx.send(h).is_ok())
     }
@@ -238,6 +238,12 @@ impl JudgeService {
             w.why = Some("nothing_eligible".into());
             return w;
         };
+        let no_wait = self.rerank_no_wait();
+        // Nothing would come in time, and nothing is sent.
+        if no_wait == Some("unreachable") {
+            w.why = no_wait.map(Into::into);
+            return w;
+        }
         let id = theseus_judge::judge::new_id();
         w.judgment = Some(id.clone());
         trace.mark(
@@ -245,7 +251,6 @@ impl JudgeService {
             "mark",
             json!({"pack": RERANK_PACK, "point": "recall", "mode": "live", "judgment": id}),
         );
-        let no_wait = self.rerank_no_wait();
         let (tx, mut rx) = oneshot::channel();
         rt.spawn(judge_rerank(
             self.me.clone(),
@@ -326,7 +331,7 @@ impl JudgeService {
             "deadline_ms": self.rerank_deadline().as_millis() as u64,
             "on_path_ms": 0, "live": true,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(d.id.clone());
         let need = built

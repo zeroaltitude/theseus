@@ -18,8 +18,8 @@
 //!   live for one session, under the config (`JudgeConfig::mode_of`: it turns
 //!   off, never on). A canary is asked and acts where
 //!   `learn::arm(session, pack, share)` is canary, and is off in the control;
-//!   nothing is stored on the session, and each judgment's context records
-//!   its arm. `rolled_back` is off.
+//!   nothing is stored on the session, and a judgment there says `canary`.
+//!   `rolled_back` is off.
 //! - **Rollback** (`rules`): each event a pack's rules count is a
 //!   `pack.event` row scoped to its pack id and day, so a restart reads the
 //!   day's events back before it counts; the rules are checked as each
@@ -117,22 +117,12 @@ impl Rung {
     }
 }
 
-/// The arm a judgment records (design §2.5: canary, control, all).
+/// The session's part of a canary (design §2.5: canary, control), or all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArmOf {
     Canary,
     Control,
     All,
-}
-
-impl ArmOf {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArmOf::Canary => "canary",
-            ArmOf::Control => "control",
-            ArmOf::All => "all",
-        }
-    }
 }
 
 /// The ladder's answer for one session: what the pack does there, and the
@@ -613,6 +603,13 @@ impl Ladder {
         }
         let s = self.standing(pack);
         given_of(cfg.mode_of(pack, s.rung.acts_as()), s.share, pack, session)
+    }
+
+    /// Whether `pack` is asked in any session: live, or a canary, whatever the arm.
+    pub fn on(&self, cfg: &JudgeConfig, pack: &str) -> bool {
+        self.is_loaded()
+            && cfg.mode_of(pack, PackMode::Live) == PackMode::Live
+            && self.standing(pack).rung.acts()
     }
 
     /// Every version's rows, oldest first (`pack.list`), from what is

@@ -68,9 +68,18 @@ Each was asked, and its answer reached nobody. None left a switch behind.
   message that joins a running turn.
 - Which persona is meant, for a message that names one.
 - How a turn ended, asked again after it had ended.
+- `tools.v1` for a message that joins a running turn, and for a turn whose tools are a set of its own.
+- The work and the reply's shape at a task's checkpoint, the shape at its brief.
+- Whether his words narrow a task, for a change that keeps its card whatever Jev says.
+- The recall's order, while Jev is known unreachable.
 - A classification made at run time (`do: "create"`), which no code read.
 - A version the nightly learning loop wrote, anywhere but the loop's and the gate's place (`lineage::REWRITTEN`).
-- The first seconds after a start, before the ladder is read: every pack is off until then.
+- The first seconds after a start, before the ladder is read: every pack is off until then. One thing is still sent
+  then, on purpose: a small `tools.v1` question about an invented message, which warms Jev for the first real one
+  (issue 144). It decides nothing.
+- `theseus judge prove`, which compared a canary's conversations with its control's. The control is not asked any
+  more, so there is nothing to compare; a version is measured on labelled cases and by a replay. With it went the
+  `judge.prove` method and the `theseus-judge` program, whose one command it was. The rows it read stay.
 - The settings that asked for it: `[judge] max_mode`, a pack's `sample`, `rung = "shadow"` and
   `persona_engage = "shadow"`. Each loads, and the start says what it means now (`config/on_or_off.rs`).
   `[judge] shadow_limit_usd_per_day` is `limit_usd_per_day` now, the same amount.
@@ -89,8 +98,8 @@ named at startup.
   (`RecallManifest::would_drop`) stays, and a `recall.withheld` row with `why = "small_talk"` still reads.
 - Both keys load whatever their value, are ignored, and are named in the same startup line, which says what
   changes where the old value did something: a file that set `rung = "shadow"` is told that routing now follows
-  the route pack's own `[judge.packs."route.v11"] rung` and may act live (an unpinned turn can switch model where
-  it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
+  the route pack's own `[judge.packs."route.v11"] rung` and may act (an unpinned turn can switch model where
+  it only recorded the verdict before; `rung = "off"` there turns the pack off); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
 ## people.v2 retires people.v1 (2026-12-13, issue 117)

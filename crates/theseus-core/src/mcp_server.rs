@@ -432,7 +432,6 @@ mod tests {
         method::JUDGE_AUDIT,
         method::JUDGE_BACKFILL,
         method::JUDGE_LEARN,
-        method::JUDGE_PROVE,
         method::PACK_LIST,
         method::PACK_PROMOTE,
         method::PACK_ROLLBACK,

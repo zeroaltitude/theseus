@@ -58,7 +58,8 @@ message is for: a router places it, and asks in one line when it cannot tell.
 
 ## The limits today
 
-- Jev picks the persona of a message that names none; an unsure pick leaves the one that answered last.
+- With `[threads] persona_engage = "act"` (off by default), Jev picks the persona of a message that names none; an
+  unsure pick leaves the one that answered last.
 - The personality exam (`bench/personality/`) and the thread benchmark (`bench/threads/`) are built and have not
   been run on the real model.
 - A place's home that grows past `[threads] home_warn_percent` of the model's window tells you once; nothing

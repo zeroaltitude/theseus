@@ -49,7 +49,7 @@
 //! | `learning/tests_report_undo.rs:48,92` | points at `127.0.0.1:9`: nothing judged |
 //! | `tests_ladder.rs:40` | `127.0.0.1:9` only when no Jev; built through `judge_config` |
 //! | `tests_ladder_route_v10.rs:25`, `tests_ladder_unread.rs:181` | `127.0.0.1:9`; built through `judge_config` |
-//! | `tests_learning.rs:41`, `tests_prove.rs:56` | `127.0.0.1:9`: nothing judged |
+//! | `tests_learning.rs:41` | `127.0.0.1:9`: nothing judged |
 //! | `tests_route.rs:569` | `127.0.0.1:9` on purpose: a turn does not wait on an unreachable Jev |
 //! | `tests_judge.rs:453` | a rig built with `None`; asserts no connection |
 //! | `tests_inbound.rs:342` | asserts verdicts, but `life_with` builds its own config at the build's 5 s, not `judge_config`'s |
@@ -125,10 +125,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "tests_learning.rs",
         "points the judge at 127.0.0.1:9; the tests write the judgments themselves",
     ),
-    (
-        "tests_prove.rs",
-        "points the judge at 127.0.0.1:9: nothing is judged",
-    ),
 ];
 
 /// This file, which names the strings it searches for.
@@ -195,7 +191,7 @@ fn every_file_that_enables_the_judge_sets_a_budget_or_says_why_not() {
               until_judged's 20 s guard) or build through tests_judge::judge_config; \
               only if nothing in the file waits on a verdict, add it to EXEMPT with the reason",
         drop: "the file now sets a budget or no longer enables the judge: delete its EXEMPT row",
-        least: 3,
+        least: 2,
         stale_fails: true,
     };
     crate::complete::check(

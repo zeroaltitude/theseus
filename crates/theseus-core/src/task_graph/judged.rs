@@ -97,20 +97,24 @@ pub fn operation_of(answer: &theseus_judge::judge::AnswerRecord) -> Operation {
 
 /// A `task.update` that names his message, at its gate: ask `task_words.v1`
 /// of that message, once, when `addressed_task` names exactly one task and
-/// the message is his, in person; keep the answer. Anything missing asks
+/// the message is his, in person, and everything else about the change is as a
+/// narrowing without a card needs it; keep the answer. Anything missing asks
 /// nothing, and nothing asked is the card.
 pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Value) {
     if tool != super::tools::UPDATE || tc.task.is_some() {
         return;
     }
-    let (Some(node), Some(_)) = (input.get("said").and_then(Value::as_str), input.get("kind"))
-    else {
+    let Some(node) = input.get("said").and_then(Value::as_str) else {
         return;
     };
     if !matches!(judged(tc.store, node), Ok(None)) {
         return;
     }
-    let Some((message, task)) = asked_of(judge, tc, node) else {
+    // Asked only where the answer can matter: every other check is made first.
+    let Some(named) = super::tools::could_by_words(tc, input) else {
+        return;
+    };
+    let Some((message, task)) = asked_of(judge, tc, node).filter(|(_, t)| t.id == named) else {
         return;
     };
     let base = task.version;

@@ -285,7 +285,7 @@ impl JudgeService {
             },
         });
         // The row names its reader (issue 115).
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         context["read_by"] = json!(self.placed(super::inbound::ROUTE_PACK, &msg.session_id));
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);

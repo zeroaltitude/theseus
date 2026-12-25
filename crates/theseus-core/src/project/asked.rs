@@ -612,7 +612,10 @@ pub fn act<'a>(
             done.posts.push(post);
         }
     }
-    let who = json!({"by": THESEUS, "session": tc.session_id});
+    let mut who = json!({"by": THESEUS, "session": tc.session_id});
+    if let Some((_, said)) = &seen.narrows {
+        who["words"] = json!({"said": said, "kind": "narrows"});
+    }
     let (records, changes) = out.frame(&tc.rec(), tc.session_id, &who).map_err(fail)?;
     let tasks: Vec<&str> = out.changed.iter().map(|(_, t, _)| t.id.as_str()).collect();
     done.meta = json!({"plan": {"undo": out.undo, "tasks": tasks}});
