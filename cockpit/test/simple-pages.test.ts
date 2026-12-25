@@ -57,8 +57,8 @@ for (const [id, path] of Object.entries(PAGES)) {
   })
 }
 
-/** What the Work page may ask for: its five reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+/** What the Work page may ask for: its reads, and the frame's own. */
+const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'project.today', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -73,7 +73,7 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
   await b.go(url('/work?p=tsk_tide&sel=tsk_frameit'), '[data-col="item"] .wk-ref')
   await b.click('[data-col="item"] .wk-ref')
   await b.until('document.querySelector("[data-col=beside] .wk-open-h h2")?.textContent.includes("paper")')
-  for (const n of [1, 2, 3, 4, 5]) { await b.click(`.wk-views button:nth-child(${n})`); await b.settle(60) }
+  for (const n of [1, 2, 3, 4, 5, 6]) { await b.click(`.wk-views button:nth-child(${n})`); await b.settle(60) }
   await b.key('/')
   await b.send('Input.insertText', { text: 'lens' })
   await b.until('document.querySelector("[data-col=main] .wk-lines [data-id]")')

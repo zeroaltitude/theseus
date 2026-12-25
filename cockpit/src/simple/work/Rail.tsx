@@ -2,7 +2,7 @@
 // conversation's new work goes. It lies on the
 // page's own ground, with no card round it, so that what is open is what is bright.
 import { useState, type Ref } from 'react'
-import { ChevronRight, CircleAlert, CircleCheck, CircleDot, Inbox, PencilLine, Plus, Search, X, type LucideIcon } from 'lucide-react'
+import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, CircleDot, Inbox, PencilLine, Plus, Search, X, type LucideIcon } from 'lucide-react'
 import type { ProjectInfo, TaskListResult } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
@@ -12,9 +12,10 @@ import { dayWords } from './model'
 import { Filings } from './Filings'
 import { Count, ProjectRing } from './parts'
 
-export type View = 'finished' | 'waiting' | 'changed' | 'working' | 'inbox'
+export type View = 'finished' | 'waiting' | 'today' | 'changed' | 'working' | 'inbox'
 export const VIEWS: Readonly<Record<View, { label: string; Icon: LucideIcon; tone: string }>> = {
   waiting: { label: 'Waiting for you', Icon: CircleAlert, tone: 'wait' },
+  today: { label: 'Today', Icon: CalendarDays, tone: 'live' },
   changed: { label: 'Changed since you looked', Icon: PencilLine, tone: 'think' },
   working: { label: 'Working', Icon: CircleDot, tone: 'live' },
   inbox: { label: 'Inbox', Icon: Inbox, tone: 'think' },

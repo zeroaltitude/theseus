@@ -270,9 +270,9 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
         serde_json::from_value(json!({"act": a})).unwrap()
     };
     let add = |core: Arc<Core>, a: serde_json::Value| {
-        let (p, who) = (act(a), who.clone());
+        let p = act(a);
         async move {
-            core.project_act(&p, who)
+            core.project_act(&p, "cli")
                 .await
                 .map_err(|e| e.message)
                 .unwrap()

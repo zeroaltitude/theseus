@@ -14,8 +14,8 @@ import type { ConfirmRequest, Health, SessionInfo, SessionListResult, Shelf, Tas
 import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
-import { usePref } from '@/lib/usePref'
 import { keepsWords } from '@/lib/composing'
+import { useKept } from './ops/useKept'
 import { DRAWERS, SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
@@ -124,9 +124,8 @@ export default function SimpleOps() {
   // Finished work opens on its report, the transcript under it; anything else on its conversation (issue 156).
   const paneAsked: PaneTab = pane === 'details' || pane === 'talk' ? pane : row?.kind === 'task' && row.bucket === 'ended' ? 'details' : 'talk'
   // What is shown now, or the drawers he opened (issue 166): in the address, so the choice holds for this visit and a link
-  // reopens it. One he always wants is pinned, and stands open beside what is shown now.
-  const [pins, setPins] = usePref<string>('ops.drawers', (raw) => writeDrawers(readDrawers(raw)))
-  const pinned = useMemo(() => readDrawers(pins), [pins])
+  // reopens it. One he always wants he keeps open: it stands beside what is shown now, here and on every other surface.
+  const { pinned, pin } = useKept()
   const open = useMemo(() => readDrawers(params.get('show')), [params])
   const show = (d: readonly Shelf[]) => set({ show: writeDrawers(d) || null })
   // From the address as it is, not as it was last drawn: two quick presses open two.
@@ -210,7 +209,7 @@ export default function SimpleOps() {
     </div>
   )
   const drawer = (d: Shelf) => (
-    <DrawerPanel key={d} d={d} of={work.drawers[d]} pinned={pinned.includes(d)} onPin={() => setPins(writeDrawers(toggled(pinned, d)))}
+    <DrawerPanel key={d} d={d} of={work.drawers[d]} pinned={pinned.includes(d)} onPin={() => pin(d, !pinned.includes(d))}
       unseen={unseen} group={ofGroup} row={ofRow} talk={ofTalk} />
   )
   // What finished and he has not looked at: it does not vanish, it is one line that opens the drawers it is in.
@@ -311,7 +310,7 @@ function DrawerPanel({ d, of, pinned, onPin, unseen, group, row, talk }: { d: Sh
   return (
     <div id={`ops-drawer-${d}`} className="shrink-0 scroll-mt-2">
       <Panel help="simple.ops.drawer" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted(SHELF_NAME[d], of?.n ?? 0)}
-        actions={<button type="button" onClick={onPin} aria-pressed={pinned} className="text-[11.5px] text-live hover:underline" title={pinned ? 'It opens with the page now; press to have it closed until you ask' : 'Have it open with the page, under what is shown now'}>{pinned ? 'Kept open' : 'Keep open'}</button>}>
+        actions={<button type="button" onClick={onPin} aria-pressed={pinned} className="text-[11.5px] text-live hover:underline" title={pinned ? 'It stands open here, on Discord and in the terminal; press to have it shut until you ask' : 'Have it stand open, under what is shown now: here, on Discord and in the terminal'}>{pinned ? 'Kept open' : 'Keep open'}</button>}>
         {fresh > 0 && <div data-list="unseen">
           <div className="simple-eyebrow px-3 pb-1 pt-1">Since you looked <span className="num">{fresh}</span><span className="op-hint">n next, v reviewed</span></div>
           {of?.groups.filter(unseen.hasGroup).map(group)}

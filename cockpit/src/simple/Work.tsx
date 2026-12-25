@@ -2,8 +2,8 @@
 // rest, searchable. What he plans is changed here by a press: a task, a milestone and a project by `project.act`
 // (`plan/Acts.tsx`), and which project a conversation files its work under (`work/Filings.tsx`). Opening, choosing and
 // searching write nothing, mark nothing reviewed and ask nobody but Theseus: the reads are `project.list`,
-// `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `task.list` and the page's one
-// `work.watch`, read again when Theseus says something changed and after a reconnect. A run is acted on on Ops, and
+// `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `project.today`, `task.list` and the
+// page's one `work.watch`, read again when Theseus says something changed and after a reconnect. A run is acted on on Ops, and
 // every run here leads there.
 //
 // The address holds only ids (`?p=` the project, `?view=` a list, `?sel=` what is open, `?beside=` a second one), so a
@@ -11,7 +11,7 @@
 // piece of its work, and next to that another. `frame/arrange.ts` says how many of them a screen shows at once.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
-import type { PlanPlace, ProjectAttachmentsResult, ProjectListResult, ProjectShowResult, TaskListResult } from '@protocol'
+import type { PlanPlace, ProjectAttachmentsResult, ProjectListResult, ProjectShowResult, TaskListResult, TodayResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { usePref } from '@/lib/usePref'
 import { useTick } from '@/lib/hooks'
@@ -29,11 +29,14 @@ import { Col, Columns, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
 import { bookOf, finishedOf, inboxOf, isReviewed, lastWeek, panelsOnce, searchBook, waitingOf, workingOf } from './work/model'
 import { firstOf, outlineOf } from './work/outline'
+import { wordsOf } from '@/ops/refusal'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
 import { opsHref } from './work/ops'
 import { Inbox, type Choosing } from './work/Inbox'
+import { Today } from './work/Today'
+import { countOf, tasksIn } from './work/day'
 import { Changes, Feed, Finished, Found, Waiting, Working } from './work/Lists'
 import { Empty, GoTo } from './work/parts'
 import './work/work.css'
@@ -41,6 +44,7 @@ import './work/work.css'
 const NONE: never[] = []
 const ALL = { all: true }
 const EVERY = {}
+const WEEK = { days: 7 }
 const NOBODY = {}
 const STEPS: Readonly<Record<string, Step | undefined>> = { ArrowUp: 'earlier', ArrowDown: 'later', Home: 'first' }
 type Place = Partial<Record<'p' | 'view' | 'week' | 'sel' | 'beside' | 'new' | 'drawer', string | null>>
@@ -66,6 +70,9 @@ export default function SimpleWork() {
   const list_ = useStill(tl.data)
   const holding = useHolding()
   const changed = useChanges()
+  // His calendar beside his tasks: read again on a push, and every five minutes while the page is looked at.
+  const td = useRpc<TodayResult>('project.today', WEEK, 5 * 60_000, { retry: false })
+  const day = useStill(td.data)
   // What the conversations are called, for where a task came from: the list the first column reads anyway.
   const at = useRpc<ProjectAttachmentsResult>('project.attachments', EVERY, 0)
   const talksBy = useMemo(() => new Map((at.data?.conversations ?? []).map((a) => [a.session, a.title])), [at.data])
@@ -113,7 +120,7 @@ export default function SimpleWork() {
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
   const over = hide === 'yes' ? unmarked : once
   const week = params.get('week') === '1'
-  const list = searching ? found.entries : view === 'finished' ? (week ? once : over) : view === 'waiting' ? waiting : view === 'working' ? working : view === 'inbox' ? inbox.rows.map((r) => r.e) : null
+  const list = searching ? found.entries : view === 'finished' ? (week ? once : over) : view === 'waiting' ? waiting : view === 'working' ? working : view === 'inbox' ? inbox.rows.map((r) => r.e) : view === 'today' && day ? tasksIn(day).flatMap((id) => book.byRecord.get(id) ?? []) : null
 
   // ---- what is open: the address's choice, else, where its column is in sight anyway, the first thing worth reading
   const picked = params.get('sel')
@@ -249,7 +256,7 @@ export default function SimpleWork() {
       <DragPlan records={records} his={his} projects={projects} looked={project} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} shelves={shelves} counts={{ finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
+          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />
@@ -257,6 +264,7 @@ export default function SimpleWork() {
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
             : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led.n} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
+            : view === 'today' ? <Today data={day} error={td.error ? wordsOf(td.error) : undefined} book={book} now={now} sel={e?.id ?? null} onPick={open} onBack={back} />
             : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />
             : view ? <Waiting list={waiting} {...common} />
             : show ? <Outline key={show.project.id} rank={rank} led={led.ids} show={show} book={book} projects={projects} records={records} c={c} now={now} sel={e?.id ?? null} beside={b?.id ?? null} folds={{ ...folds, flip }} onPick={open} onBack={back} />

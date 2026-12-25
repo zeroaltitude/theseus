@@ -195,6 +195,7 @@ fn declared_in(root: &Path) -> Vec<(String, String, bool)> {
 /// The public types that never cross the wire, as `<file> <name>`, each with why: no method, notification or result
 /// carries them, so they have no TypeScript. Any other public type is a wire type and the test below holds it to one.
 const NOT_WIRE: &[&str] = &[
+    "today.rs TodayLines",
     "plan.rs Plans",
     "next.rs Item", // what the order is worked out from: the daemon sends the ids
     "plan.rs DropWord",

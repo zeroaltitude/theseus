@@ -54,7 +54,7 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
 }
 
 /** A task on one line: what, how it stands, where it came from, how old. What an act of this visit did to it is said here. */
-export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; depth?: number; now: number; current: boolean; onPick: (id: string) => void; c?: Choosing }) {
+export function TaskLine({ e, says, depth = 0, now, current, onPick, c }: { e: Entry; /** what stands in the place of how it stands: on a day, what Theseus does about it */ says?: string; depth?: number; now: number; current: boolean; onPick: (id: string) => void; c?: Choosing }) {
   const did = usePlanSaid((s) => s.touched[e.id])
   const due = e.record?.due_at_ms
   const line = useLine(e.task ? undefined : e.record)
@@ -66,11 +66,11 @@ export function TaskLine({ e, depth = 0, now, current, onPick, c }: { e: Entry; 
         <span className="min-w-0 flex-1">
           <span className="simple-row-title block">{nameOf(e)}</span>
           <span className="simple-row-sub wk-line-f">
-            <State stand={e.stand} word={wordOf(e)} />
+            <State stand={e.stand} word={says || wordOf(e)} />
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
-            {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && <span>{e.from}</span>}
-            {isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}
-            {due != null && e.stage?.stage !== 'scheduled' && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
+            {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && !says && <span>{e.from}</span>}
+            {says ? null : isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}
+            {due != null && !says && e.stage?.stage !== 'scheduled' && <span className={cn(!isOver(e.stand) && due < now && 'text-wait')}>due {monthDay(due)}, {dayWords(due, now)}</span>}
           </span>
         </span>
       </button>

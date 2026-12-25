@@ -225,6 +225,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Hold the tasks that have no project yet: yours, and what Theseus wrote down for you to look at.',
     'Each line says what the task is, how it stands, where it came from and how long it has been here. Type a line at the top and press Enter to add one. Done ends it; choose it to move it to a project, rename it, date it or mark it ' + DROP.state + '. A line can say at once whose it is: For Theseus, or For me. Choose several with the boxes to move them or mark them ' + DROP.state + ' together: the list is shown first, and Undo takes it all back. What has ended is under one line at the foot.',
     'A task nobody files is a task nobody does. Say of each whose it is: what is Theseus\u2019s it carries to an end by itself and tells you, with Undo; what nobody said it asks about once.'),
+  'simple.work.today': k(
+    'Show what is on today and in the six days after it: your calendar beside your tasks.',
+    'Each thing stands beside its time, and the line across is now. An event has its calendar\u2019s colour at its side; press it for its place and its links. A task is the line it is everywhere, and says what Theseus does about it: it reminds you, it is on it, or it is yours. Under today stand what asks you something, what is late, and what Theseus works on without a date. Days with nothing on them are one line.',
+    'It is what your morning note says, with the week after it. An event is changed in your calendar, a task\u2019s date on its own page. Theseus writes into your calendar only when you ask it to.'),
   'simple.work.feed': k(
     'Keep in sight what goes on in every project while you read one of them.',
     'The first list is the runs at work now. The next dates are the ones the projects themselves carry, the soonest first and amber when passed; they are dates, not a judgement of what is ready. Last is what finished most recently, with its report\u2019s first line.',

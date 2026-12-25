@@ -26,13 +26,14 @@ const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.plac
 const holds = (e: Entry, book: Book, sel: string | null) => sel != null && (e.id === sel || (book.panelOf.has(e.id) && book.panelOf.get(e.id) === book.panelOf.get(sel)))
 const panelName = (e: Entry) => named({ title: e.title, panel: e.view?.panel ?? e.task?.panel }).panel
 
-export function Shell({ inbox, onBack, icon, title, n, extra, foot, children }: { /** it is the Inbox, which has its own explanation */ inbox?: boolean; onBack: () => void; icon: ReactNode; title: string; n: number; extra?: ReactNode; /** what stays in sight at the foot of the list */ foot?: ReactNode; children: ReactNode }) {
+export function Shell({ inbox, today, onBack, icon, title, n, extra, foot, children }: { /** it is the Inbox, which has its own explanation */ inbox?: boolean; /** it is Today, which has its own too */ today?: boolean; onBack: () => void; icon: ReactNode; title: string; n: number; extra?: ReactNode; /** what stays in sight at the foot of the list */ foot?: ReactNode; children: ReactNode }) {
   const frame = {
     className: 'sf-fill', bodyClassName: 'sf-scroll wk-main', actions: <>{extra}<FullWidth id="main" /></>,
     icon: <><button type="button" className="sf-back" onClick={onBack} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback">{icon}</span></>,
     title: <span className="flex items-baseline gap-2">{title}<span className="num text-[11.5px] font-medium text-ink-faint">{n}</span></span>,
   }
   if (inbox) return <Panel help="simple.work.inbox" {...frame}>{children}{foot}</Panel>
+  if (today) return <Panel help="simple.work.today" {...frame}>{children}{foot}</Panel>
   return <Panel help="simple.work.list" {...frame}>{children}{foot}</Panel>
 }
 
