@@ -200,9 +200,9 @@ impl Held {
 /// What the harness's wake's turn reads: the promise, quoted.
 fn wake_note(said: &str) -> String {
     format!(
-        "The harness set this wake: your reply in this conversation promised more (\"{said}\"), \
-         and nothing was set to do it. Do that work now, or say plainly that you have stopped \
-         and why."
+        "The harness set this wake: your reply in this conversation (\"{said}\") promised more, and nothing \
+         was set to do it. Read that reply again and do the work it promised now, or say plainly that you \
+         have stopped and why."
     )
 }
 

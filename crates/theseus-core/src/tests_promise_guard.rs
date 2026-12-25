@@ -795,6 +795,8 @@ async fn a_guard_answered_after_a_retry_is_declined_all_the_same() {
         r.model
             .guard_fails
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, mut told) = tokio::sync::mpsc::unbounded_channel();
+        *r.core.bus.tap.lock().unwrap() = Some(tx);
         let sid = r.owners();
         let (res, calls) = r
             .turn(&sid, mode, "Check the reef module and run its tests.")
@@ -814,6 +816,12 @@ async fn a_guard_answered_after_a_retry_is_declined_all_the_same() {
             "{mode}"
         );
         assert!(r.wakes(&sid).is_empty(), "{mode}");
+        // Nor did a place see the private answer as it came.
+        while let Ok(m) = told.try_recv() {
+            if let theseus_protocol::Message::Notification(n) = m {
+                assert_ne!(n.params["text"], "none", "{mode}: {}", n.method);
+            }
+        }
     }
 }
 

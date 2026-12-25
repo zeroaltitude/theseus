@@ -29,11 +29,10 @@ pub(super) fn closing_of(output: &str, from: usize) -> &str {
     output[output.floor_char_boundary(from.min(output.len()))..].trim()
 }
 
-/// A message's last paragraph, its spaces collapsed and its last stop gone, at most [`SAID_CHARS`] of its end: what a row and a line
-/// quote of a message the judge read.
+/// A message, its spaces collapsed and its last stop gone, whole or at most [`SAID_CHARS`] of its end: what a row, a line
+/// and a wake quote of a message the judge read. Which of its sentences made the judge say so, nobody knows.
 pub(super) fn last_words(text: &str) -> String {
-    let last = text.trim().rsplit("\n\n").next().unwrap_or_default();
-    let last = last.split_whitespace().collect::<Vec<_>>().join(" ");
+    let last = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let last = last.trim_end_matches(['.', '!']).to_string();
     match crate::scrub::safe::tail(&last, SAID_CHARS - 1) {
         (_, false) => last,
@@ -134,10 +133,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_last_paragraph_is_quoted_and_a_long_one_keeps_its_end() {
+    fn a_message_is_quoted_whole_and_a_long_one_keeps_its_end() {
         assert_eq!(
-            last_words("Item 1 is written.\n\nItem 2\nis next. "),
-            "Item 2 is next"
+            last_words("Item 2\nis next.\n\nItem 1 is written. "),
+            "Item 2 is next. Item 1 is written"
         );
         assert_eq!(last_words(""), "");
         let long = format!("{} and then the tide card.", "the reef parser ".repeat(30));

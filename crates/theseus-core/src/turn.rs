@@ -2086,6 +2086,8 @@ impl TurnRunner {
                     *called
                 }
                 Called::Failed(failure) => {
+                    // A nudge this call was to answer is still unanswered: the call made again answers it.
+                    t.nudged |= t.nudge_answers.contains(&i);
                     if self.quick_rate_limited(t, session, &mut spec, &mut routed_to, &failure) {
                         continue;
                     }

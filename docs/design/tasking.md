@@ -42,7 +42,7 @@ A turn in a private place that ends on a promise of undone work must end with so
 
 ## What it records and shows
 
-- `promise.guarded`: the closing message's last paragraph (at most 200 characters), the judgment's id and its
+- `promise.guarded`: the closing message (at most the last 200 characters), the judgment's id and its
   probability, and the loop.
 - `promise.kept` / `promise.unkept`: the same words and judgment, `guarded`, and for unkept the outcome
   (`wake`, `stopped`, `unbacked`), the harness's wake and why none was set. A declined guard writes neither: the
