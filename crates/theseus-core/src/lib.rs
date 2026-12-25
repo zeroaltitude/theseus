@@ -887,6 +887,8 @@ mod tests_unlabel;
 #[cfg(test)]
 mod tests_unread_logs;
 #[cfg(test)]
+mod tests_verdict_refusal;
+#[cfg(test)]
 mod tests_view_between;
 #[cfg(test)]
 mod tests_view_compile;

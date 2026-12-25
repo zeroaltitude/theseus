@@ -2028,11 +2028,13 @@ impl ToolRuntime {
     ) -> Result<CallOutcome> {
         let dur = t0.elapsed().as_millis() as u64;
         // A task tool's `Err` is the tool's own answer to the model (a held claim, a stale
-        // version, a closed task), as an in-process tool's refusal is: the completion's detail
-        // says so, and the nightly read files no cause for it.
-        let task_tool = crate::task_graph::tools::NAMES.contains(&tool.name());
+        // version, a closed task), as an in-process tool's refusal is, and so is a form that
+        // `verdict.give` did not take: the completion's detail says so, and the nightly read
+        // files no cause for it.
+        let answers = crate::task_graph::tools::NAMES.contains(&tool.name())
+            || tool.name() == crate::verdict_form::TOOL;
         let refusal = match &done {
-            Err(why) if task_tool => Some(why.clone()),
+            Err(why) if answers => Some(why.clone()),
             _ => None,
         };
         let (status, text, meta) = match done {
