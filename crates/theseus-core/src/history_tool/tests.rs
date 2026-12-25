@@ -2057,7 +2057,7 @@ async fn an_import_hit_whose_node_is_gone_or_erased_shows_no_words() {
 #[test]
 fn a_history_line_cut_stops_before_a_known_value() {
     use super::page::cut;
-    let (v, w) = ("kqzv-0417-wjxp-9932-hmfb", "ylno[0417]wjxp-9932");
+    let (v, w) = ("kqzv-tlgr-wjxp-nwsp-hmfb", "ylno[tlgr]wjxp-nwsp");
     let cuts =
         crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into()), (w.into(), "w".into())])
             .cuts();
@@ -2067,7 +2067,7 @@ fn a_history_line_cut_stops_before_a_known_value() {
     // Knowing no value, the cut falls where it is asked and the rewrite changes the value.
     assert!(cut(&text, 60, &crate::scrub::Cuts::none()).contains("kqzv"));
     assert!(
-        cut(&format!("said {w} later"), 200, &crate::scrub::Cuts::none()).contains("ylno(0417)")
+        cut(&format!("said {w} later"), 200, &crate::scrub::Cuts::none()).contains("ylno(tlgr)")
     );
 }
 
@@ -2076,7 +2076,7 @@ fn a_history_line_cut_stops_before_a_known_value() {
 /// search's page.
 #[test]
 fn a_pages_place_person_and_span_stop_before_a_known_value() {
-    let v = "kqzv-0417-wjxp-9932-hmfb";
+    let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let cuts = crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
     let span = crate::recall::when::When {
         said: format!("{}{v} ago", "s".repeat(70)),
@@ -2138,7 +2138,7 @@ fn a_pages_place_person_and_span_stop_before_a_known_value() {
 /// A place never recorded still says so.
 #[test]
 fn a_label_heading_and_a_place_stop_before_a_known_value() {
-    let v = "kqzv-0417-wjxp-9932-hmfb";
+    let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let cuts = crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
     let none_of = |said: &str| {
         let rest = said.replace(v, "");
@@ -2168,12 +2168,12 @@ fn a_label_heading_and_a_place_stop_before_a_known_value() {
 }
 
 /// Known values, one on two lines, for an asked place's heading.
-const TWO_LINES: &str = "kelp-one-0417\nferry-two-0417";
+const TWO_LINES: &str = "kelp-one-tlgr\nferry-two-tlgr";
 
 fn asked_place_heading(place: String, label: Option<&str>) -> String {
     let cuts = crate::scrub::Scrubber::with_values(vec![
         (TWO_LINES.into(), "t".into()),
-        ("kqzv-0417-wjxp-9932-hmfb".into(), "v".into()),
+        ("kqzv-tlgr-wjxp-nwsp-hmfb".into(), "v".into()),
     ])
     .cuts();
     let a = HistoryArgs {
@@ -2195,7 +2195,7 @@ fn an_asked_places_heading_stops_before_a_known_value_on_two_lines() {
 
 #[test]
 fn an_asked_places_heading_stops_before_a_known_value_across_120() {
-    let v = "kqzv-0417-wjxp-9932-hmfb";
+    let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let heading = asked_place_heading(format!("{}{v} place", "p".repeat(110)), None);
     assert_eq!(heading, format!("{}\u{2026}'s history", "p".repeat(110)));
     let chars: Vec<char> = v.chars().collect();

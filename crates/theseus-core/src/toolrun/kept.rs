@@ -277,14 +277,14 @@ mod tests {
     /// A head that would end inside a known value ends before it.
     #[test]
     fn a_head_stops_before_a_known_value() {
-        let v = "kqzv-0417-wjxp-9932-hmfb";
+        let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
         let cuts = crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
         let text = format!("{}{v}{}", "x".repeat(1480), "y".repeat(2000));
         let (c, cut) = head(&text, 2_000, |_| String::new(), &cuts);
         assert!(cut);
         assert!(c.starts_with(&format!("{}…[", "x".repeat(1480))), "{c}");
         let (raw, _) = head(&text, 2_000, |_| String::new(), &Cuts::none());
-        assert!(raw.contains("kqzv-041"), "{raw}");
+        assert!(raw.contains("kqzv-tlg"), "{raw}");
     }
 
     #[test]

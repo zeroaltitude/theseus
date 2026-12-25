@@ -14,8 +14,8 @@ use crate::scrub::Scrubber;
 /// Values a cut must keep whole or not at all: one the page's rewrite leaves as it is, and one it would change
 /// (a space, a backslash, a quote mark).
 pub(super) const VALUES: [&str; 2] = [
-    "kelp-ferry-0417-vault-token",
-    "tern\\gull 0417/\u{ab}x\u{bb}",
+    "kelp-ferry-tlgr-vault-token",
+    "tern\\gull tlgr/\u{ab}x\u{bb}",
 ];
 
 pub(super) fn knowing(values: &[&str]) -> Scrubber {

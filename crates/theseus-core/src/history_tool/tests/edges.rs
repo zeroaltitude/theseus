@@ -13,9 +13,9 @@ use crate::quotes::{self, cut_through, no_part_of, Part, Quote, Read};
 use crate::scrub::{oracle::encodings, Cuts, Scrubber};
 
 const SID: &str = "ses_edges";
-const VALUE: &str = "kelp-ferry-0417-vault-token";
+const VALUE: &str = "kelp-ferry-tlgr-vault-token";
 /// A value that its rewrite to one line changes (a space, a backslash, the page's quote marks).
-const ODD: &str = "tern\\gull 0417/\u{ab}x\u{bb}";
+const ODD: &str = "tern\\gull tlgr/\u{ab}x\u{bb}";
 
 fn knowing(values: &[&str]) -> Cuts {
     Scrubber::with_values(

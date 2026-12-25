@@ -825,7 +825,7 @@ fn the_overlap_flag_reads_a_summarys_text() {
 /// each copy of the value whole or not at all. Its value is invented.
 #[tokio::test]
 async fn a_checks_claim_holds_a_known_value_whole_or_not_at_all() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let r = rig_reporting(V.repeat(800), vec![(V.into(), "cut_test".into())]);
     let sid = parent_session(&r.core);
     let m = maker(&r, &sid).await;
@@ -856,7 +856,7 @@ async fn a_checks_claim_holds_a_known_value_whole_or_not_at_all() {
 /// whole or not at all. Its value is invented.
 #[tokio::test]
 async fn a_relayed_report_holds_a_known_value_whole_or_not_at_all() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let r = rig_reporting(V.repeat(800), vec![(V.into(), "cut_test".into())]);
     let sid = parent_session(&r.core);
     maker(&r, &sid).await;

@@ -357,7 +357,7 @@ mod tests {
     /// and in the name the wrapper of their words gives twice.
     #[test]
     fn a_known_value_in_a_persons_texts_is_laid_whole_or_not_at_all() {
-        for v in [V, "kqzv-0417-wjxp\n9932-hmfb-ylno"] {
+        for v in [V, "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno"] {
             let cuts = Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
             for before in [0, 60, 100, 110, 300, 310] {
                 let text = format!("{}{v} and more", "x".repeat(before));

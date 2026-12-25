@@ -6,11 +6,11 @@ use super::*;
 use crate::quotes::{cut_through, edges_hold_with};
 
 /// A value written over two lines, as a key file's is; and the same with a carriage return before its line break.
-const KEY: &str = "kelp-ferry-0417-north\nvault-token-9932-south";
-const KEY_CR: &str = "kelp-ferry-0417-north\r\nvault-token-9932-south";
+const KEY: &str = "kelp-ferry-tlgr-north\nvault-token-nwsp-south";
+const KEY_CR: &str = "kelp-ferry-tlgr-north\r\nvault-token-nwsp-south";
 /// The key ending in its line break, as a key file's last line does; and the same with carriage returns.
-const KEY_LF: &str = "kelp-ferry-0417-north\nvault-token-9932-south\n";
-const KEY_CRLF: &str = "kelp-ferry-0417-north\r\nvault-token-9932-south\r\n";
+const KEY_LF: &str = "kelp-ferry-tlgr-north\nvault-token-nwsp-south\n";
+const KEY_CRLF: &str = "kelp-ferry-tlgr-north\r\nvault-token-nwsp-south\r\n";
 
 /// An open's code line, then its message: a note, `key` over its lines, an empty line and one long line, each line
 /// ending in `brk`. A head cut in the long line keeps the lines before it whole, and their run ends in the empty

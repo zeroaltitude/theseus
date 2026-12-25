@@ -179,7 +179,7 @@ async fn a_message_theseus_wrote_to_itself_is_never_filed() {
 fn a_titles_last_space_inside_a_known_value_is_no_place_to_cut() {
     use crate::secrets::{Secret, SecretBoard};
     use crate::tests_cut_sites::whole_or_absent;
-    let spaced = "kelp-0417 ferry-99";
+    let spaced = "kelp-tlgr ferry-99";
     let board = SecretBoard::empty();
     board.hold("spaced", Secret::new(spaced.into()));
     let before = "x".repeat(50);

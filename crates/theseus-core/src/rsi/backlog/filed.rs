@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn a_titles_last_space_inside_a_known_value_is_no_place_to_cut() {
         use crate::tests_cut_sites::whole_or_absent;
-        let spaced = "kelp-0417 ferry-99";
+        let spaced = "kelp-tlgr ferry-99";
         let board = crate::secrets::SecretBoard::empty();
         board.hold("spaced", crate::secrets::Secret::new(spaced.into()));
         // The head ends in the `u`s; its last space is inside the value.

@@ -170,7 +170,7 @@ mod tests {
     /// the say.
     #[test]
     fn a_value_across_the_first_line_break_is_masked_before_the_line_is_taken() {
-        let v = "kelp-one-0417\nferry-two-0417";
+        let v = "kelp-one-tlgr\nferry-two-tlgr";
         let s = Scrubber::with_values(vec![(v.into(), "two_lines".into())]);
         let say = say_of(&format!("Signing in with {v} now\nthen the rest"), &s).unwrap();
         crate::tests_cut_sites::whole_or_absent("the say", &say, v);

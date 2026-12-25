@@ -1050,7 +1050,7 @@ mod tests_newest {
     /// The newest findings start after a known value the cut would fall in.
     #[test]
     fn the_newest_findings_start_after_a_known_value() {
-        let v = "kqzv-0417-wjxp-9932-hmfb";
+        let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
         let cuts = crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
         let text = format!("{}{v}{}", "x".repeat(300), "y".repeat(90));
         let kept = newest(&text, 100, &cuts);
