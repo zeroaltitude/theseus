@@ -1,6 +1,6 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { Habit, PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
 import { stagesOf } from './plans.ts'
 import { shelved } from '../shelve.ts'
 
@@ -8,7 +8,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -27,6 +27,7 @@ export class World {
   order: Record<string, string[]> = {}
   more: Record<string, PlanMore> = {}
   takes: Record<string, ProjectInfo['takes']> = {}
+  habits: Habit[] = []
   changes: PlanChange[] = []
   /** What the daemon would say of a task that this world's own rule does not know. */
   says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
@@ -91,7 +92,7 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), order: this.order, more: this.more, takes: this.takes, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
+    const out: Made = { ...this.read(), order: this.order, more: this.more, takes: this.takes, habits: this.habits, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
     return out
   }
 
@@ -105,7 +106,7 @@ export class World {
     return open.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : (rank(a) - rank(b) || 0) || (at(a) === 'tsk_inbox' ? b.created_at_ms - a.created_at_ms : 0))).map((r) => r.id)
   }
 
-  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more' | 'takes'> {
+  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more' | 'takes' | 'habits'> {
     const projects: ProjectInfo[] = []
     const next = this.next()
     const shows: Record<string, ProjectShowResult> = {}

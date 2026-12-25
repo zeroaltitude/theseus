@@ -315,6 +315,6 @@ test('on the line itself: how soon, when, and Done, each one press; the date’s
   for (let i = 0; i < 40 && sent().length < 3; i++) await b.settle(50)
   const [soon, when, done] = sent()
   assert.deepEqual(soon, { do: 'edit', id: 'tsk_compass', patch: { priority: 'first' } })
-  assert.match(when.do === 'edit' ? when.patch.due ?? '' : '', /^\d{4}-\d\d-\d\d 09:00$/)
+  assert.match(when.do === 'edit' && when.patch.help === 'remind' ? when.patch.remind ?? '' : '', /^\d{4}-\d\d-\d\d 09:00$/)
   assert.deepEqual(done, { do: 'done', ids: ['tsk_compass'] })
 }))
