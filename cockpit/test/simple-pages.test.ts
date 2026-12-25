@@ -58,7 +58,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its five reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'project.habits', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)

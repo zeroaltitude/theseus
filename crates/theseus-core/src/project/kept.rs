@@ -62,6 +62,11 @@ impl Side {
         }
     }
 
+    /// When it reminds him, as its date and what is done about it say.
+    fn reminder(&self) -> Option<u64> {
+        theseus_protocol::help::reminds_at(self.more.help.as_ref(), self.due_at_ms)
+    }
+
     /// `t` as the store has it, with its marks.
     pub(super) fn read(store: &Store, t: &TaskRecord) -> Result<Self> {
         let title = store.get_meta::<String>(&crate::task_graph::title_by_key(&t.id))?;
@@ -497,6 +502,8 @@ pub struct Did {
     pub new: bool,
     /// It is as the turn left it.
     pub as_left: bool,
+    /// The turn said itself when it reminds him.
+    pub reminds: bool,
 }
 
 /// What `turn` did to the plan; what he took back since too.
@@ -515,6 +522,10 @@ pub fn did(store: &Store, turn: &str) -> Result<Vec<Did>> {
                 id: e.id.clone(),
                 new: e.before.is_none(),
                 as_left: now.is_some_and(|now| e.after.alike(&now)),
+                reminds: e
+                    .before
+                    .as_ref()
+                    .is_some_and(|b| b.reminder() != e.after.reminder()),
             });
         }
         n += 1;

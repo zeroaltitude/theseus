@@ -344,7 +344,7 @@ fn of_a_task(tc: &TurnCtx<'_>, w: &PendingWake) -> Result<(), String> {
     match t {
         Some(t) => Err(format!(
             "Not changed: that is the reminder of the task \u{201c}{}\u{201d} ({}) on the owner's list. Change it there: \
-             task_update with `remind` and a time, or `help`: `keep` for none.",
+             task_update with `remind` and a time, or `none`.",
             t.title,
             t.short()
         )),

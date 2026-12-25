@@ -329,6 +329,9 @@ impl Core {
             };
             let home = self.home()?.session_id;
             let plan = self.store.lock_task(acts::LOCK);
+            if crate::project::remind::reminds_at(&self.store, &t)? == to {
+                return Ok(());
+            }
             let hand = Hand {
                 by: by.to_string(),
                 his: true,
