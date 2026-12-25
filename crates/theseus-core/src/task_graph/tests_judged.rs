@@ -1211,6 +1211,7 @@ async fn his_own_words_change_his_run_from_the_call_to_the_change() {
                 c.memory.mode = crate::config::MemoryMode::Off;
                 c.judge.enabled = true;
                 c.judge.api_base = base;
+                c.judge.total_secs = 10;
             },
             |p| p.secrets = crate::tests_judge::board(),
         );

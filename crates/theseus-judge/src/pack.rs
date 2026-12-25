@@ -48,6 +48,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("loop.v3", include_str!("../packs/loop.v3.toml")),
     // Issue 174: whether a turn that keeps failing is getting anywhere.
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
+    // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
+    ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
     // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
     // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),

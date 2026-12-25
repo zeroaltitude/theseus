@@ -1,73 +1,26 @@
 //! `stuck.v1` (issue 174): one question about a turn whose checks keep failing, *is it going round in circles?*
-//! When it is asked, and what is made of the answer, is `turn/progress_step.rs`; this is only the call. The shape
-//! is `task_words`' and `allow_said`'s: one `Ask`, the day's budget reserved and settled, the judgment scoped to
-//! this pack.
+//! When it is asked, and what is made of the answer, is `turn/progress_step.rs`; the call is `one.rs`.
 
 use theseus_judge::builders::{Input, StuckInput};
-use theseus_judge::{Ask, DecisionPoint, Judge, Outcome, Urgency};
 
-use super::{spend, JudgeService, ScrubWith};
-use crate::config::PackMode;
+use super::JudgeService;
 
 /// The pack, and its one question.
 pub const PACK: &str = "stuck.v1";
 pub const STUCK: &str = "stuck";
 
 impl JudgeService {
-    /// Whether the rounds in `input` show turn `turn` of `session` stuck. `None` when nobody said: the pack off or
-    /// not acting, Jev down or late, the day's budget spent.
+    /// Whether the rounds in `input` show turn `turn` of `session` stuck. `None` when nobody said.
     pub(crate) async fn judge_stuck(
         &self,
         session: &str,
         turn: &str,
         input: StuckInput,
     ) -> Option<bool> {
-        // The version standing in stuck.v1's place (issue 118).
-        let name = self.placed(PACK, session);
-        if self.mode_for(&name, session).mode == PackMode::Off || self.jev_unreachable() {
-            return None;
-        }
-        let pack = self.pack(&name)?;
-        let today = spend::local_day(theseus_protocol::now_unix_ms());
-        let built = self.built().ok()?;
-        let input = Input::Stuck(input);
-        let state =
-            theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
-            .map_err(|e| tracing::warn!(error = %e, "judge: a stuck state's blob was not written"))
-            .ok()?;
-        let context = serde_json::json!({
-            "session": session, "turn": turn, "purpose": "live", "baseline": "none",
-            "decision": "none", "blob": blob,
-        });
-        let mode = self.ask_mode(&pack.name(), &context);
-        let mut ask = Ask::new(pack, &state, mode, context);
-        ask.id = Some(theseus_judge::new_id());
-        let asks = vec![ask];
-        let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need) {
-            return None;
-        }
-        let j = built
-            .judge
-            .judge(DecisionPoint {
-                asks,
-                urgency: Urgency::Live {
-                    deadline_ms: self.stop_wait().as_millis() as u64,
-                },
-            })
-            .await
-            .into_iter()
-            .next()?;
-        let (called, failed, unknown) = match &j.outcome {
-            Outcome::Answered => (true, false, false),
-            Outcome::Failed { usage_unknown, .. } => (true, true, *usage_unknown),
-            Outcome::Skipped { .. } => (false, false, false),
-        };
-        let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
-        self.budget.settle(&today, need, spent, called, failed);
-        j.actionable()
-            .then(|| j.answer(STUCK).map(|a| a.band.acts_true()))
-            .flatten()
+        let of = (session, turn);
+        let j = self
+            .ask_one(PACK, of, Input::Stuck(input), self.stop_wait())
+            .await?;
+        j.answer(STUCK).map(|a| a.band.acts_true())
     }
 }

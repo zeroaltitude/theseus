@@ -123,6 +123,19 @@ impl GrantOffer {
         }
     }
 
+    /// An answer's offer, on a pull request to `root` (issue 160): every later answer there.
+    pub fn contribute_answers(root: &str) -> Self {
+        Self {
+            scope: SCOPE_ALWAYS.into(),
+            kind: KIND_CONTRIBUTE.into(),
+            pattern: format!("answers to {root}"),
+            words: format!(
+                "yes, and from now on answer on your pull requests to {root} without a card, telling you each time (one that \
+                 holds anything of yours is still not sent)"
+            ),
+        }
+    }
+
     /// A contributed change's offer (issue 160): the same steps for every later change.
     pub fn contribute(root: &str, fork: &str, propose: bool) -> Self {
         let (pattern, words) = match propose {

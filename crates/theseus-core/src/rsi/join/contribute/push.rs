@@ -126,6 +126,23 @@ pub fn push(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
     moved(p, s, to, true)
 }
 
+/// The ref that keeps what is on `branch`: a commit made for sending is on no branch of the clone's, and the next one may go
+/// on it weeks later.
+fn kept(branch: &str) -> String {
+    format!("refs/theseus/sent/{branch}")
+}
+
+/// What was sent of `s` is kept in the clone, until [`let_go`].
+pub fn keep(p: &Place, s: &Sending) -> Result<()> {
+    p.git_ok(&p.repo, &["update-ref", &kept(&s.branch), &s.commit])
+        .map(drop)
+}
+
+pub fn let_go(p: &Place, s: &Sending) -> Result<()> {
+    p.git_ok(&p.repo, &["update-ref", "-d", &kept(&s.branch)])
+        .map(drop)
+}
+
 /// Take `s.branch` away again, while it still holds `s.commit`: somebody else's work on it stays.
 pub fn take_away(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
     moved(p, s, to, false)
@@ -159,24 +176,25 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
     // Whether what is there is what is wanted; none when the push has to make it so.
     let done = |at: &Option<String>| match (at.as_deref(), put) {
         (Some(at), true) if at == s.commit => Some(Pushed::Done),
+        // What it goes on is still there.
+        (Some(at), true) if Some(at) == s.after.as_deref() => None,
+        (None, true) if s.after.is_some() => Some(Pushed::NotFound),
         (None, false) => Some(Pushed::Done),
         (Some(at), false) if at == s.commit => None,
         (None, true) => None,
         _ => Some(Pushed::Taken),
     };
-    match there()? {
+    let at = match there()? {
         Err(why) => return Ok(why),
-        Ok(at) => {
-            if let Some(done) = done(&at) {
-                return Ok(done);
-            }
-        }
-    }
-    // The lease: made only where there is still none, and taken away only while it is still ours.
-    let (held, from) = match put {
-        true => ("", s.commit.as_str()),
-        false => (s.commit.as_str(), ""),
+        Ok(at) => at,
     };
+    if let Some(done) = done(&at) {
+        return Ok(done);
+    }
+    // The lease is on what was just read: made only where there is still none (or still the one it goes on), and taken away
+    // only while it is still ours.
+    let held = at.as_deref().unwrap_or_default();
+    let from = if put { s.commit.as_str() } else { "" };
     let lease = format!("--force-with-lease={name}:{held}");
     let spec = format!("{from}:{name}");
     let args = [

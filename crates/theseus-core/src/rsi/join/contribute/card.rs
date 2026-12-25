@@ -87,6 +87,21 @@ pub enum Ask {
     Use { head: String },
     /// It was declined: go on using it (yes), or let it go (no).
     Keep { head: String },
+    /// Write `text` under the pull request `url`, for the words that were read there. With no text it is whether Theseus goes
+    /// on with the merge of a change of ours after what was said there.
+    Answer {
+        login: String,
+        root: String,
+        number: u64,
+        url: String,
+        /// Theseus merges that change itself.
+        ours: bool,
+        /// What was said, in a sentence.
+        said: String,
+        /// The words it is for.
+        of: Vec<String>,
+        text: String,
+    },
     /// The long parts of the setup's plan of this id.
     Setup { id: String },
     /// Open an issue on the root with exactly this.
@@ -148,11 +163,12 @@ pub struct Card {
 
 impl Card {
     /// Where the question last asked of this kind for this branch is kept.
-    fn asked_key(&self) -> String {
+    pub(super) fn asked_key(&self) -> String {
         let kind = match &self.ask {
             Ask::Send { .. } => "send",
             Ask::Use { .. } => "use",
             Ask::Keep { .. } => "keep",
+            Ask::Answer { .. } => "answer",
             Ask::Setup { .. } => "setup",
             Ask::Report { .. } => "report",
         };
@@ -185,6 +201,9 @@ pub fn offer(a: &Action) -> Option<GrantOffer> {
             joins: None,
             ..
         } => Some(GrantOffer::contribute(&root, &fork, propose)),
+        Ask::Answer {
+            root, ours: false, ..
+        } => Some(GrantOffer::contribute_answers(&root)),
         _ => None,
     }
 }
@@ -380,7 +399,17 @@ impl Core {
                 root,
                 fork,
                 propose,
+                answers: false,
             }),
+            (Some(g), Some(o), Some(Ask::Answer { login, root, .. })) if g.pattern == o.pattern => {
+                Some(Always {
+                    id: format!("grt_{}", uuid::Uuid::now_v7().simple()),
+                    login,
+                    root,
+                    answers: true,
+                    ..Always::default()
+                })
+            }
             _ => anyhow::bail!(
                 "this card offers no such grant: approve it without one. Nothing changed."
             ),
@@ -484,11 +513,13 @@ impl Core {
 
     /// End the standing yes `id`: its words, or none when it is not one of these.
     pub(crate) fn contribute_end_always(&self, id: &str) -> Option<String> {
-        let a = Always::read(&self.store).ok().flatten()?;
-        if a.id != id {
-            return None;
-        }
-        self.store.append(&[Always::default().row().ok()?]).ok()?;
+        let all = Always::all(&self.store).ok()?;
+        let a = all.into_iter().find(|a| a.id == id)?;
+        let ended = Always {
+            answers: a.answers,
+            ..Always::default()
+        };
+        self.store.append(&[ended.row().ok()?]).ok()?;
         Some(a.words())
     }
 }
@@ -524,6 +555,14 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         ),
         Some(Ask::Report { root, .. }) => (
             format!("report a fault to {root}: {}", text("title")),
+            "it writes where anyone can read it, under your name, so only you may allow it",
+        ),
+        Some(Ask::Answer { text: t, .. }) if t.is_empty() => (
+            format!("go on with the merge of its own fix: {}", text("title")),
+            "somebody of the project said something about it, so you choose",
+        ),
+        Some(Ask::Answer { root, .. }) => (
+            format!("answer on a pull request to {root}: {}", text("title")),
             "it writes where anyone can read it, under your name, so only you may allow it",
         ),
         Some(Ask::Keep { .. }) => (

@@ -17,7 +17,7 @@ use super::push::Pushed;
 use super::road::{Road, Way};
 use super::sending::{self, Sending, Unfit};
 use super::{Kept, PHASE};
-use crate::fact::rsi_join::SelfJoined;
+use crate::fact::rsi_join::{SelfJoinStopped, SelfJoined};
 use crate::rpc::Core;
 use crate::rsi::join::{blocking, git, keel, Run};
 
@@ -376,13 +376,30 @@ impl Run<'_> {
         if !self.phase("push") {
             return Ok(None);
         }
-        let known = c.pull.as_ref().map(|p| p.number);
+        let on = self.goes_on()?.filter(|_| s.after.is_some());
+        let known = (c.pull.as_ref()).or(on.as_ref().and_then(|on| on.pull.as_ref()));
+        let known = known.map(|p| p.number);
+        let new = c.send != Step::Done;
         let up = offer::put_up(l, w, &self.place, (&s, &body), (known, c.again.as_deref())).await?;
         let root = l.root.clone().unwrap_or_default();
         let held = match up {
             Up::There(p) => {
+                // The version it goes on is not joined any more: this one is, in its place.
+                if let Some(on) = on {
+                    self.takes_over(&on)?;
+                    self.core.rec(None).record(&SelfJoinStopped {
+                        branch: on.branch,
+                        head: on.head,
+                        phase: PHASE.into(),
+                        why: "a new version of it is on its pull request".into(),
+                        numbers: json!({"held": true, "conflict": true}),
+                    });
+                }
                 c.is_up(p.map(|p| Opened::of(&root, &p)));
                 self.keep(c)?;
+                if new {
+                    self.core.contribute_look_soon()?;
+                }
                 return Ok(Some(s));
             }
             Up::Closed(p) => {
@@ -420,6 +437,10 @@ impl Run<'_> {
                 return Ok(None);
             }
         };
+        // What goes on the pull request of another version ends here, and that one is followed on.
+        if s.after.is_some() {
+            c.send = Step::Stopped(held.clone());
+        }
         self.keep(c)?;
         self.hold(
             PHASE,
@@ -432,6 +453,11 @@ impl Run<'_> {
     /// Whether all he agreed to still is so, asked under the lock before the merge is made and again once its gate is done:
     /// somebody may have closed the pull request meanwhile, or merged it, and the merge must be by the name his card showed.
     pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<Still> {
+        // Dropped or set aside while the gate ran.
+        if self.he_stopped_it()? {
+            self.hold(PHASE, super::STOPPED, Value::Null);
+            return Ok(Still::Ended);
+        }
         let Some(put) = &self.put else {
             return Ok(Still::Ended);
         };
@@ -446,6 +472,20 @@ impl Run<'_> {
         match stands {
             Ok((None, now)) => {
                 let merged = matches!(&now, Some(p) if matches!(p.state, PullState::Accepted(_)));
+                if let (false, Some(hub), Some(p)) = (merged, &put.w.hub, &now) {
+                    let since = self.core.contribute_said_since(hub, &put.c.head, p).await;
+                    if since != Ok(false) {
+                        let why = match since {
+                            Err(e) => format!(
+                                "GitHub did not say what was said on its pull request: {}",
+                                e.message
+                            ),
+                            _ => "something was said on its pull request, and is read first".into(),
+                        };
+                        self.stop("push", &why, Value::Null);
+                        return Ok(Still::Ended);
+                    }
+                }
                 if let (Some(put), Some(now)) = (&mut self.put, now) {
                     put.c.pull = Some(now);
                 }
@@ -654,6 +694,7 @@ mod tests {
     fn a_yes_says_what_it_installs() {
         let s = Sending {
             commit: "c".repeat(40),
+            after: None,
             base: "b".repeat(40),
             branch: "self/cccccccc".into(),
             title: "Trim the sails".into(),

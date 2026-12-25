@@ -49,12 +49,14 @@ pub mod loop_end;
 pub mod mark;
 pub mod notice;
 pub mod offer;
+mod one;
 pub mod onto;
 pub mod people;
 pub mod quick;
 pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;
+pub mod same_fault;
 pub mod sink;
 pub mod spend;
 pub mod stop;
@@ -142,6 +144,8 @@ pub const WIRED: &[&str] = &[
     task_words::PACK,
     // Whether a turn whose checks keep failing is getting anywhere (issue 174).
     stuck::PACK,
+    // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
+    same_fault::PACK,
 ];
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
 /// learned range), which a point asks in `root`'s place while it is placed there (issue 118): code reads such a
@@ -169,7 +173,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 28] = [
+pub const ASKED_IN_PLACE: [&str; 29] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -188,6 +192,7 @@ pub const ASKED_IN_PLACE: [&str; 28] = [
     content::PACK,
     LOOP_PACK,
     stuck::PACK,
+    same_fault::PACK,
     people::PACK,
     people::seen::SEEN_PACK,
     rerank::RERANK_PACK,

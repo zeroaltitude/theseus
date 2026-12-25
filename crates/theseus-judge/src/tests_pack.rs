@@ -1162,8 +1162,8 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        34,
-        "loop.v3, stuck.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, rerank.v1, \
+        35,
+        "loop.v3, stuck.v1, same_fault.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, rerank.v1, \
          route.v24, effort.v2, work.v1, citation.v1, people.v2, people_seen.v1, \
          heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \
