@@ -7,16 +7,15 @@ import { call, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { useOpsUi } from '@/ops/ui'
 import { wordsOf } from '@/ops/refusal'
-import { readDrawers } from '@/lib/shelf'
+import { readDrawers, writeDrawers } from '@/lib/shelf'
 
 const NONE: Shelf[] = []
 const EVERY = {}
 const KEY = ['list.kept', EVERY]
-/** Where this browser kept them before the daemon did: what is there is told to the daemon once, and is gone from here. */
+/** Where this browser kept them before the daemon did: each is told to the daemon, and is gone from here once that has it. */
 const WAS = 'ops.drawers'
-function takeOld(): Shelf[] {
-  try { const raw = localStorage.getItem(WAS); if (raw === null) return []; localStorage.removeItem(WAS); return readDrawers(raw) } catch { return [] }
-}
+const old = (): Shelf[] => { try { return readDrawers(localStorage.getItem(WAS)) } catch { return [] } }
+const forget = (d: Shelf) => { try { const left = old().filter((x) => x !== d); if (left.length) localStorage.setItem(WAS, writeDrawers(left)); else localStorage.removeItem(WAS) } catch { /* it is asked again the next time */ } }
 
 export function useKept(): { pinned: readonly Shelf[]; pin: (d: Shelf, keep: boolean) => void } {
   const qc = useQueryClient()
@@ -27,6 +26,6 @@ export function useKept(): { pinned: readonly Shelf[]; pin: (d: Shelf, keep: boo
     void call<ListKeptResult>('list.keep', { drawer, keep }).then((r) => qc.setQueryData(KEY, r), (e) => useOpsUi.getState().say(wordsOf(e)))
   }, [qc, past])
   const read = !!data && !past
-  useEffect(() => { if (read) for (const d of takeOld()) pin(d, true) }, [read, pin])
+  useEffect(() => { if (read) for (const drawer of old()) void call<ListKeptResult>('list.keep', { drawer, keep: true }).then((r) => { forget(drawer); qc.setQueryData(KEY, r) }, () => {}) }, [read, qc])
   return { pinned: data?.kept ?? NONE, pin }
 }

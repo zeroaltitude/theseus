@@ -268,6 +268,11 @@ impl Reads<'_> {
         (self.has_yes)(t, &place).then(|| (p.title.clone(), left))
     }
 
+    /// Whether Theseus begins `t` by itself when its time comes: it is a project's next task, and there is money for it.
+    pub fn is_taken(&self, tree: &Tree<'_>, t: &TaskRecord) -> bool {
+        self.turn(tree, t).is_some_and(|(_, left)| left)
+    }
+
     /// Why `t` stands as it does; `doing` is what is kept of it, or what an act would keep.
     pub fn why(&self, tree: &Tree<'_>, t: &TaskRecord, doing: Option<&Doing>) -> Why {
         let get = |id: &str| tree.by.get(id).copied();

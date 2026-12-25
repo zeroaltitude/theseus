@@ -61,6 +61,7 @@ struct World {
     wakes: Vec<WakeInfo>,
     calendars: Vec<CalendarWindow>,
     looks: Vec<&'static str>,
+    taken: Vec<&'static str>,
 }
 
 impl World {
@@ -78,6 +79,7 @@ impl World {
             wakes: vec![],
             calendars: vec![],
             looks: vec![],
+            taken: vec![],
         }
     }
 
@@ -106,6 +108,7 @@ impl World {
                 day: &day,
                 mask: &|s| s.replace("hush", "[redacted]"),
                 looks: &|id| self.looks.contains(&id),
+                taken: &|id| self.taken.contains(&id),
                 midnight: &midnight,
             },
         )
@@ -348,17 +351,15 @@ fn what_theseus_does_is_said_in_a_few_words() {
         ..task("a", Some(MON))
     };
     let due = On::Due { begun: false };
-    let say =
-        |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due, None, MON - HOUR);
-    let at = |t: &TaskRecord, on: On| {
-        does(
-            t,
-            &stage(Stage::Scheduled, false, false),
-            on,
-            None,
-            MON - HOUR,
-        )
+    let about = |on: On| About {
+        on,
+        help: None,
+        now: MON - HOUR,
+        also: None,
+        taken: false,
     };
+    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), &about(due));
+    let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), &about(on));
     assert_eq!(at(&his, On::Start), "yours");
     assert_eq!(at(&his, On::Both), "Theseus reminds you");
     assert_eq!(at(&its, On::Start), "Theseus starts on it");
@@ -372,16 +373,18 @@ fn what_theseus_does_is_said_in_a_few_words() {
     assert_eq!(say(&its, Stage::Ready, false), "Theseus starts on it");
     // Its start is past, so it is his to do already; its reminder is still to come, until it has gone.
     assert_eq!(say(&his, Stage::WithYou, false), "Theseus reminds you");
-    let gone = does(&his, &stage(Stage::WithYou, false, false), due, None, MON);
+    let gone = About {
+        now: MON,
+        ..about(due)
+    };
+    let gone = does(&his, &stage(Stage::WithYou, false, false), &gone);
     assert_eq!(gone, "yours");
     let kept = Help::default();
-    let kept = does(
-        &his,
-        &stage(Stage::WithYou, false, false),
-        due,
-        Some(&kept),
-        0,
-    );
+    let kept = About {
+        help: Some(&kept),
+        ..about(due)
+    };
+    let kept = does(&his, &stage(Stage::WithYou, false, false), &kept);
     assert_eq!(kept, "yours");
     assert_eq!(say(&his, Stage::Paused, false), "paused");
     // What it asks or waits for is said whole.
@@ -392,7 +395,7 @@ fn what_theseus_does_is_said_in_a_few_words() {
 /// late, one that is looked into is worked on, and a reminder at another time than its date has a line of its own.
 #[test]
 fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
-    use theseus_protocol::help::{Found, Help, RemindAt};
+    use theseus_protocol::help::{Found, RemindAt};
     use theseus_protocol::plan_more::PlanMore;
     let said = |helps: &str| {
         let mut s = stage(Stage::WithYou, false, false);
@@ -485,6 +488,49 @@ fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
     let named = t.days[0].items.iter().find(|i| i.id == "dentist").unwrap();
     assert_eq!(named.line(80), "18:00 DENTIST: Theseus reminds you");
     assert_eq!(ids(&t.late), ["kept"]);
+}
+
+/// A task that Theseus takes by itself when its time comes is not his in the meantime; and a reminder at a time that he named is
+/// said on the line that the task has that day, whoever does it, until it has gone.
+#[test]
+fn a_line_says_who_begins_and_that_he_is_reminded_too() {
+    use theseus_protocol::help::RemindAt;
+    use theseus_protocol::plan_more::PlanMore;
+    let owned = |id: &str, owner: &str, due: Option<u64>| TaskRecord {
+        owner: owner.into(),
+        ..task(id, due)
+    };
+    let dated = || Some(stage(Stage::Scheduled, false, false));
+    let mut w = World::new(vec![
+        (owned("next", "agent", None), dated()),
+        (owned("not_yet", "agent", None), dated()),
+        (owned("rope", "theseus", Some(MON + 17 * HOUR)), dated()),
+    ]);
+    w.taken = vec!["next"];
+    let start = |ms: u64| PlanMore {
+        start_at_ms: Some(ms),
+        ..Default::default()
+    };
+    w.list.more.insert("next".into(), start(MON + 11 * HOUR));
+    w.list.more.insert("not_yet".into(), start(MON + 12 * HOUR));
+    let named = PlanMore {
+        help: Some(Help {
+            remind: Some(RemindAt::At(MON + 15 * HOUR)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    w.list.more.insert("rope".into(), named);
+    assert_eq!(
+        w.days(MON + 9 * HOUR, 1).days[0].lines(),
+        [
+            "from 11:00 NEXT: Theseus takes it in its turn",
+            "from 12:00 NOT_YET: yours",
+            "17:00 ROPE: Theseus starts on it. Theseus reminds you at 15:00",
+        ]
+    );
+    let later = w.days(MON + 16 * HOUR, 1).days[0].lines();
+    assert_eq!(later[2], "17:00 ROPE: Theseus starts on it");
 }
 
 /// A calendar that could not be read gives no events, also not those it knew before; a busy block clashes with nothing; and a

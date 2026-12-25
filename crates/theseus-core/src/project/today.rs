@@ -61,6 +61,8 @@ pub struct Reads<'a> {
     pub mask: &'a dyn Fn(&str) -> String,
     /// Whether Theseus looks into a task now, or is about to (`look.rs`).
     pub looks: &'a dyn Fn(&str) -> bool,
+    /// Whether Theseus begins a task by itself when its time comes (`takes.rs`).
+    pub taken: &'a dyn Fn(&str) -> bool,
     /// The first moment of a moment's day.
     pub midnight: &'a dyn Fn(u64) -> u64,
 }
@@ -80,23 +82,33 @@ pub enum On {
     None,
 }
 
+/// What a line of a day goes by, beside the task and how it stands.
+pub struct About<'a> {
+    pub on: On,
+    /// What was said that is done about it.
+    pub help: Option<&'a Help>,
+    pub now: u64,
+    /// He is reminded of it on that day too, at another time, still to come: `15:00`.
+    pub also: Option<String>,
+    /// Theseus begins it by itself when its time comes: its project lets it, he has said yes to it, and there is money.
+    pub taken: bool,
+}
+
 /// What Theseus does about a task, by how it stands and what the line is about: `Theseus is on it`, `Theseus reminds you`,
 /// `yours`. Its reminder goes when `help` has it go: at its date where nothing else was said, never of one he only keeps; and it
 /// is promised until it has gone, also of one whose start is past, which is his to do by then.
-pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64) -> String {
-    let keeps = his_help(t, help).is_some_and(Help::keeps);
+pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
+    let on = a.on;
+    let keeps = his_help(t, a.help).is_some_and(Help::keeps);
     let its = ToDo::of(&t.owner) == ToDo::Theseus;
-    // His, and what is done about it beside that; at the very time he is reminded, that is said without it.
-    let yours = || {
-        let said = s.helps.clone().filter(|_| !keeps);
-        said.unwrap_or_else(|| "yours".into())
-    };
-    let then = remind::of(help, t).filter(|ms| on != On::Start && *ms > now);
+    let then = remind::of(a.help, t).filter(|ms| on != On::Start && *ms > a.now);
     let reminded = then.is_some() && then == t.due_at_ms;
-    match (s.stage, on) {
+    let dated = matches!(on, On::Start | On::Due { .. } | On::Both);
+    let does = match (s.stage, on) {
         // What it asks, or what it waits for, is its line.
         (Stage::Blocked | Stage::Failed, _) => s.line.clone(),
-        (_, On::Remind) => "Theseus reminds you".into(),
+        (Stage::Paused, _) => return "paused".into(),
+        (_, On::Remind) => return "Theseus reminds you".into(),
         (Stage::InProgress, _) if s.run.is_some() => "Theseus is on it".into(),
         (Stage::InProgress, _) => s.line.clone(),
         (Stage::Ready, _) => "Theseus starts on it".into(),
@@ -104,17 +116,25 @@ pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64
         (Stage::Scheduled, On::Due { begun: true }) if its => {
             "Theseus is to be done by then".into()
         }
-        (Stage::Scheduled, On::Start | On::Due { .. } | On::Both) if its => {
-            "Theseus starts on it".into()
+        (Stage::Scheduled, _) if its && dated => "Theseus starts on it".into(),
+        (Stage::Scheduled, _) if a.taken && dated => "Theseus takes it in its turn".into(),
+        (Stage::Scheduled | Stage::WithYou, _) if reminded && dated => {
+            return "Theseus reminds you".into()
         }
-        (Stage::Paused, _) => "paused".into(),
-        (Stage::Scheduled | Stage::WithYou, On::Due { .. } | On::Both) if reminded => {
-            "Theseus reminds you".into()
-        }
-        (Stage::Scheduled, On::Start | On::Due { .. } | On::Both) => yours(),
-        (Stage::WithYou, _) => yours(),
+        // His, and what is done about it beside that, its reminder too.
+        (Stage::Scheduled, _) if dated => return yours(s, keeps),
+        (Stage::WithYou, _) => return yours(s, keeps),
         _ => s.line.clone(),
+    };
+    match &a.also {
+        Some(at) => format!("{does}. Theseus reminds you at {at}"),
+        None => does,
     }
+}
+
+fn yours(s: &TaskStage, keeps: bool) -> String {
+    let said = s.helps.clone().filter(|_| !keeps);
+    said.unwrap_or_else(|| "yours".into())
 }
 
 /// What he said is done about a task of his beside its being there. One that is Theseus's to do is not only kept, whatever was
@@ -163,7 +183,8 @@ impl<'a> Lines<'a> {
         (self.r.looks)(&t.id) && t.state != TaskState::Suspended
     }
 
-    fn of(&self, t: &TaskRecord, at: Option<u64>, about: On) -> DayItem {
+    /// `also`: when he is reminded on that day, where that is not `at`.
+    fn of(&self, t: &TaskRecord, at: Option<u64>, on: On, also: Option<u64>) -> DayItem {
         let r = self.r;
         let stage = r.list.stages.get(&t.id).cloned().map(|mut s| {
             s.line = (r.mask)(&s.line);
@@ -172,7 +193,14 @@ impl<'a> Lines<'a> {
         let get = |id: &str| self.by.get(id).copied();
         let mut place = PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied());
         place.words = (r.mask)(&place.words);
-        let what = |s: &TaskStage| does(t, s, about, self.help(t), self.now);
+        let about = About {
+            on,
+            help: self.help(t),
+            now: self.now,
+            also: also.filter(|ms| Some(*ms) != at).map(r.hm),
+            taken: (r.taken)(&t.id),
+        };
+        let what = |s: &TaskStage| does(t, s, &about);
         DayItem {
             id: t.id.clone(),
             title: (r.mask)(&t.title),
@@ -182,8 +210,8 @@ impl<'a> Lines<'a> {
             },
             at_ms: at,
             at: at.map(r.hm),
-            starts: matches!(about, On::Start | On::Both),
-            due: (t.due_at_ms.filter(|_| about == On::Both)).map(r.hm),
+            starts: matches!(on, On::Start | On::Both),
+            due: (t.due_at_ms.filter(|_| on == On::Both)).map(r.hm),
             place: Some(place),
             does: stage
                 .as_ref()
@@ -222,6 +250,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let reminds = remind::of(help, t).filter(|ms| help.is_some() && *ms > now);
         let reminds = reminds.filter(|_| t.state != TaskState::Suspended);
         let reminds = day(reminds).zip(reminds);
+        let also = |on: usize| reminds.filter(|(d, _)| *d == on).map(|(_, ms)| ms);
         // Of one that he only keeps it is not said that it is late.
         let past = t.due_at_ms.filter(|ms| *ms < start);
         if past.is_some() && keeps {
@@ -233,7 +262,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
             out.late.push(DayItem {
                 at: None,
                 late_days: Some(days.max(1) as u32),
-                ..lines.of(t, Some(ms), On::Due { begun })
+                ..lines.of(t, Some(ms), On::Due { begun }, None)
             });
             continue;
         }
@@ -242,19 +271,20 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let one = first.is_some() && first == last;
         let ahead = begins.is_some_and(|ms| ms > now);
         if let Some(d) = first.filter(|_| !one || ahead) {
-            on[d].push(lines.of(t, begins, if one { On::Both } else { On::Start }));
+            let kind = if one { On::Both } else { On::Start };
+            on[d].push(lines.of(t, begins, kind, also(d)));
         }
         if let Some(d) = last.filter(|_| !one || !ahead) {
-            on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }));
+            on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }, also(d)));
         }
         // The day he is reminded, where it is on that day for nothing else, and until it has been said.
         let reminded = reminds.filter(|(d, _)| Some(*d) != first && Some(*d) != last);
         if let Some((d, ms)) = reminded {
-            on[d].push(lines.of(t, Some(ms), On::Remind));
+            on[d].push(lines.of(t, Some(ms), On::Remind, None));
         }
         // Its days are after these, or it has none: it is told here only for what goes on now.
         if first.or(last).or(reminded.map(|(d, _)| d)).is_none() {
-            let i = lines.of(t, None, On::None);
+            let i = lines.of(t, None, On::None, None);
             let stage = i.stage.as_ref().map(|s| s.stage.family());
             if i.asks() {
                 out.asks.push(i);

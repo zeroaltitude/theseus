@@ -3,6 +3,7 @@
 //! `project::today` puts them together. Nothing is written but the calendar reads' own `google.called` rows, which hold a
 //! method, a status and a calendar's label.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use theseus_google::Service;
@@ -61,6 +62,11 @@ impl Core {
             .map_err(|e| anyhow::anyhow!(e.message))?;
         let wakes = self.wakes(None, None)?;
         let looks = crate::project::look::all(&self.store)?;
+        let taken: BTreeSet<&str> = self.with_reads(|r| {
+            let tree = stage::Tree::of(&list.records);
+            let taken = list.records.iter().filter(|t| r.is_taken(&tree, t));
+            taken.map(|t| t.id.as_str()).collect()
+        });
         let hm = |ms| crate::wake::local(ms).hm();
         let day = |ms| {
             let l = crate::wake::local(ms);
@@ -79,6 +85,7 @@ impl Core {
                 day: &day,
                 mask: &mask,
                 looks: &|id| looks.contains_key(id),
+                taken: &|id| taken.contains(id),
                 midnight: &midnight,
             },
         ))
