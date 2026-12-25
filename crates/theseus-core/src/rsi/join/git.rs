@@ -423,13 +423,7 @@ pub const NO_MAIN_KEY: &str = "theseus.pushmain";
 ///
 /// `remote` is where main is read, and `to` the address it is pushed to, as the owner's yes named it: a remote that is
 /// given another address meanwhile changes nothing of that.
-pub fn push_main(
-    p: &Place,
-    t: &Tree,
-    (remote, to): (&str, &str),
-    base: &str,
-    merge: &str,
-) -> Result<Pushed> {
+pub fn push_main(p: &Place, (remote, to): (&str, &str), base: &str, merge: &str) -> Result<Pushed> {
     // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
     let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
     if told.stdout.starts_with(b"never") {
@@ -456,7 +450,8 @@ pub fn push_main(
     // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
     // daemon's, never a watched run's (issue 99).
     let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
-    let o = super::contribute::push::within(p.git_command(&t.dir, &args)?);
+    // From the clone itself, as the branch goes: a merge's own tree may be given other settings than the clone.
+    let o = super::contribute::push::within(p.git_command(&p.repo, &args)?);
     if let Some(own) = own {
         own.done(o.as_ref().is_ok_and(|o| o.status.success()));
     }

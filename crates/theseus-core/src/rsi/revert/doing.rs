@@ -206,10 +206,12 @@ impl Core {
             // knows the one closing that his word lifted.
             if let Some(Ask::Send { sending: s, .. }) = &put.c.agreed {
                 let was = put.c.pull.as_ref();
-                if let Ok((None, Some(now))) = offer::stands(&put.l, &put.w, s, was).await {
-                    if matches!(now.state, PullState::Accepted(_)) {
+                match offer::stands(&put.l, &put.w, s, was).await {
+                    Ok((None, Some(now))) if matches!(now.state, PullState::Accepted(_)) => {
                         put.c.pull = Some(now);
                     }
+                    Ok(_) => {}
+                    Err(e) => return self.undo_waits(j, &mut put.c, &e.message),
                 }
             }
             let undo = {
@@ -347,7 +349,13 @@ impl Core {
                 Book::update(&self.store, |b| b.pass(&put.c))?;
                 return Ok(None);
             }
-            Up::Closed(p) => format!("its pull request was closed on GitHub ({})", p.url),
+            // Which one, and which closing, is kept: his next word lifts this one.
+            Up::Closed(p) => {
+                let root = put.l.root.clone().unwrap_or_default();
+                put.c.pull = Some(Opened::of(&root, &p));
+                Book::update(&self.store, |b| b.pass(&put.c))?;
+                format!("its pull request was closed on GitHub ({})", p.url)
+            }
             Up::Another(p) => format!("the pull request GitHub names is not this one's: {}", p.url),
             Up::Branch(offer::TAKEN) => offer::TAKEN.words().to_string(),
             Up::Branch(why) => return self.undo_waits(j, &mut put.c, why.words()).map(Some),
@@ -433,9 +441,9 @@ impl Core {
         });
         put.c.here = Step::Agreed;
         Book::update(&self.store, |b| b.pass(&put.c))?;
-        let (p, tt, r, s) = (place.clone(), t.clone(), remote.to_string(), signed.clone());
+        let (p, r, s) = (place.clone(), remote.to_string(), signed.clone());
         let to = put.l.own.clone().unwrap_or_else(|| r.clone());
-        let pushed = blocking(move || git::push_main(&p, &tt, (&r, &to), &base, &s)).await;
+        let pushed = blocking(move || git::push_main(&p, (&r, &to), &base, &s)).await;
         let _ = tree::close(place, &t);
         Ok(match pushed {
             Ok(git::Pushed::Done) => {

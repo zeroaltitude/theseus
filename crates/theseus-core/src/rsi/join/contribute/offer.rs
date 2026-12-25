@@ -86,10 +86,12 @@ pub async fn put_up(
         Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
             // It may not be opened any more: a new one takes its place, unless one did already.
             Err(e) if e.status == Some(422) => match hub.pull_from(root, from.0, from.1).await {
-                Ok(Some(p)) if p.number != old.number => match p.open || p.merged.is_some() {
-                    true => Ok(p),
-                    false => return Ok(Up::Closed(p)),
-                },
+                Ok(Some(p)) if (p.number, &p.closed) != (old.number, &old.closed) => {
+                    match p.open || p.merged.is_some() {
+                        true => Ok(p),
+                        false => return Ok(Up::Closed(p)),
+                    }
+                }
                 Ok(_) => hub.open_pull(root, from, &s.title, body).await,
                 Err(e) => return Ok(Up::Unknown(e)),
             },

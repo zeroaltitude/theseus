@@ -1070,6 +1070,13 @@ async fn an_undo_that_he_closed_since_his_word_is_not_opened_again() {
     assert!(pass.reverted.is_empty(), "{pass:?}");
     assert_eq!(p.r.upstream_main(), merge);
     assert_eq!(p.hub.st().pulls[1]["state"], "closed");
+    // His word after that is about that closing.
+    let done = core.self_revert(&what, &owner(), &seams).await.unwrap();
+    assert_eq!(
+        (done.revert, p.main_has("fix.txt")),
+        (p.r.upstream_main(), false)
+    );
+    assert_eq!(p.hub.st().pulls.len(), 2);
 }
 
 /// He merges the undo's pull request himself while its gate runs, squashed: it is taken back, once. Nothing is claimed of a
