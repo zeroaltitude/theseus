@@ -143,8 +143,9 @@ remain readable. [Personas and historical threads](docs/features/personas-and-th
 ### It trusts you, and asks only when it matters
 
 Theseus is built for a machine its owner set up and trusts, so it does not nag. It notifies rather than blocks: a
-task it started itself, a long turn, a chain of tasks ten deep all run, and you hear about them. A sensitive name
-or something fetched from outside raises a label you can tap away, not a refusal you cannot.
+task it started itself, a long turn, a chain of tasks ten deep all run, and you hear about them. Something
+fetched from outside, or, with a key for Jev, a sensitive name, raises a label you can tap away, not a refusal you
+cannot.
 
 What it does stop for is the thing that cannot be taken back, **once it has a key for Jev**, which judges that. A new
 Theseus has none: until you add one, nothing checks whether an action can be undone, and the rule below does not act
@@ -236,8 +237,8 @@ These hold whatever the model does:
 | | Promise | What it means |
 |---|---|---|
 | 💵 | **Money is a gate.** | Every model call reserves its worst-case cost before it runs. Limits warn you; a runaway stops. |
-| 🌐 | **A label you can remove, not a refusal you can't.** | Text that tries to steer it, a name you listed, or anything fetched from outside puts a label on the session and tells you. You remove it with one tap. |
-| ⚓ | **The only copy is not overwritten on a model's say-so.** | A plain write, edit or patch to a file whose current contents nothing else holds (an untracked file, one outside a repository, or one with uncommitted changes) is held, whatever the model answers. It needs Jev's answer to act: without a Jev key, or while Jev is down, the write takes the ordinary route. |
+| 🌐 | **A label you can remove, not a refusal you can't.** | Anything fetched from outside and, with a key for Jev, text that tries to steer it or a name you listed puts a label on the session and tells you. You remove it with one tap. |
+| ⚓ | **The only copy is not overwritten on a model's say-so.** | A plain write, edit or patch to a file whose current contents nothing else holds (an untracked file, one outside a repository, or one with uncommitted changes) is held, whatever the model answers. It needs Jev's answer to act: without a key for Jev, or while Jev is down, the write takes the ordinary route. |
 | 🔑 | **Its own keys are replaced on the way out.** | Every value the vault gave Theseus is replaced by its name in each request to a model and each Discord post; what is stored is never rewritten. A value of a secret the daemon no longer holds, or one a size limit cut in two, is not recognised. |
 | 📒 | **You can always ask why.** | Every turn, call, approval and dollar goes into a tamper-evident ledger, and `theseus why` reads it back. |
 | 🧱 | **A test does not quietly get weaker.** | Deleting a test, ignoring one, dropping an assertion or raising a budget fails the commit gate unless a signed commit carries the owner's quoted yes. |
