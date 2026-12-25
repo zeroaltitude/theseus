@@ -13,7 +13,7 @@
 //!   - a fixer: its tree's file and command tools (`fs`, `proc`, `git`, `job`), the code tools (`lsp`, `code`; issue 162:
 //!     it was offered none, and the largest repair of its first weeks was made with sed and grep), and the history tool
 //!     (`context.history`), which reads and acts on nothing;
-//!   - an approver: no tool but its form (it is given the fix's diff; a tool would only reach beyond it);
+//!   - an approver: no tool but its form (it is given the fix's diff; a tool would only reach beyond it); an answerer the same;
 //!   - each of the three: the form it answers with (`crate::verdict_form`);
 //!   - a reviewer: the read-only file and git tools, and `proc.run` with `job.*`, which its
 //!     instructions use for a checkout and a build under its own scratch.
@@ -50,6 +50,9 @@ pub enum Role {
     Fixer,
     Approver,
     Reviewer,
+    /// Who reads what was said on a pull request and makes the answer ready (`rsi::join::contribute::talk`): its words are
+    /// other people's, so it has no tool but its form.
+    Answerer,
 }
 
 const FIXER_TOOLS: &[&str] = &[
@@ -89,6 +92,8 @@ fn ceiling(place: &str, tools: &[&str]) -> Ceiling {
 static FIXER: LazyLock<Ceiling> = LazyLock::new(|| ceiling("a fixer's session", FIXER_TOOLS));
 static APPROVER: LazyLock<Ceiling> =
     LazyLock::new(|| ceiling("an approver's session", &[crate::verdict_form::TOOL]));
+static ANSWERER: LazyLock<Ceiling> =
+    LazyLock::new(|| ceiling("an answerer's session", &[crate::verdict_form::TOOL]));
 static REVIEWER: LazyLock<Ceiling> =
     LazyLock::new(|| ceiling("a reviewer's session", REVIEWER_TOOLS));
 
@@ -100,6 +105,7 @@ impl Role {
             Role::Fixer => "a fixer",
             Role::Approver => "the approver of a fix",
             Role::Reviewer => "an independent reviewer",
+            Role::Answerer => "the reader of a pull request's comments",
         }
     }
 
@@ -117,6 +123,7 @@ impl Role {
             Role::Fixer => Some(&FIXER),
             Role::Approver => Some(&APPROVER),
             Role::Reviewer => Some(&REVIEWER),
+            Role::Answerer => Some(&ANSWERER),
         }
     }
 

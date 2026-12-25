@@ -20,6 +20,10 @@ pub struct State {
     pub forks: Vec<(String, String)>,
     pub pulls: Vec<Value>,
     pub issues: Vec<Value>,
+    /// What was written on pull requests: each with its `number` and its `list` (`reviews`, `comments`, `lines`).
+    pub words: Vec<Value>,
+    /// Checks: each with the commit (or the branch) it is `of`.
+    pub checks: Vec<Value>,
     /// Every request: `METHOD path body`.
     pub asked: Vec<String>,
     /// Repositories the key may write to beside its account's own.
@@ -54,6 +58,8 @@ impl Fake {
             forks: vec![],
             pulls: vec![],
             issues: vec![],
+            words: vec![],
+            checks: vec![],
             asked: vec![],
             writes: vec![],
             lose_patch: false,
@@ -103,6 +109,11 @@ impl Fake {
     pub fn st(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
+
+    /// `by`, who is `standing` to the repository, writes `text` on the pull request `number`: its id.
+    pub fn says(&self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
+        self.st().writes_word(number, by, standing, text)
+    }
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -120,6 +131,15 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 impl State {
     fn bare(&self, slug: &str) -> PathBuf {
         self.root.join(format!("{slug}.git"))
+    }
+
+    fn writes_word(&mut self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
+        let id = self.words.len() as u64 + 900;
+        self.words.push(
+            json!({"id": id, "number": number, "list": "comments", "user": {"login": by},
+                   "author_association": standing, "body": text}),
+        );
+        id
     }
 
     fn repo(&self, slug: &str) -> Option<Value> {
@@ -252,11 +272,42 @@ impl State {
             ("GET", ["repos", o, n, "pulls"]) => {
                 let root = format!("{o}/{n}");
                 let head = query.split('&').find_map(|q| q.strip_prefix("head="));
+                let state = query.split('&').find_map(|q| q.strip_prefix("state="));
                 let all: Vec<&Value> = (self.pulls.iter().rev())
-                    .filter(|p| p["root"] == root && Some(p["from"].as_str().unwrap()) == head)
+                    .filter(|p| p["root"] == root)
+                    .filter(|p| head.is_none_or(|h| p["from"] == h))
+                    .filter(|p| state.is_none_or(|s| s == "all" || p["state"] == s))
                     .collect();
                 (200, String::new(), json!(all))
             }
+            ("GET", ["repos", _, _, "pulls" | "issues", n, list @ ("reviews" | "comments")]) => {
+                let list = match (parts[3], *list) {
+                    ("pulls", "comments") => "lines",
+                    (_, l) => l,
+                };
+                let n: u64 = n.parse().unwrap();
+                let on = |w: &&Value| w["number"] == n && w["list"] == list;
+                let all: Vec<&Value> = self.words.iter().filter(on).collect();
+                (200, String::new(), json!(all))
+            }
+            ("POST", ["repos", _, _, "issues", n, "comments"]) => {
+                let (by, text) = (
+                    self.login.clone(),
+                    sent["body"].as_str().unwrap().to_string(),
+                );
+                let id = self.writes_word(n.parse().unwrap(), &by, "CONTRIBUTOR", &text);
+                (201, String::new(), json!({"id": id}))
+            }
+            ("GET", ["repos", _, _, "commits", at, "check-runs"]) => {
+                let of = |c: &&Value| c["of"] == *at;
+                let all: Vec<&Value> = self.checks.iter().filter(of).collect();
+                (200, String::new(), json!({"check_runs": all}))
+            }
+            ("GET", ["repos", _, _, "check-runs", _, "annotations"]) => (
+                200,
+                String::new(),
+                json!([{"path": "fix.sh", "message": "the ropes are not coiled"}]),
+            ),
             ("POST", ["repos", _, _, "pulls"]) if self.no_pulls => {
                 no(403, "Resource not accessible by personal access token")
             }

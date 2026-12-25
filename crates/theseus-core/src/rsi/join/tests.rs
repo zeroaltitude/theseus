@@ -408,6 +408,11 @@ impl Rig {
         core
     }
 
+    /// What the stand-in model was asked.
+    pub(crate) fn requests(&self) -> Vec<ProviderRequest> {
+        self.says.requests.lock().unwrap().clone()
+    }
+
     pub(crate) fn upstream_main(&self) -> String {
         git(&self.f.upstream, &["rev-parse", "refs/heads/main"])
     }

@@ -72,3 +72,33 @@ impl Work {
         Ok(true)
     }
 }
+
+/// The evidence of an item that is set aside because the root has a fix of it, or was offered one: where that is (issue 160).
+pub(crate) const AT_ROOT: &str = "at-root:";
+
+impl crate::rpc::Core {
+    /// Set `item` aside because the root has it at `address`, which `note` says: it stands as one the owner set aside, so his
+    /// `self retry` brings it back, and it is built then. False when it is not waiting for its build any more.
+    pub(crate) fn self_at_root(&self, item: &str, address: &str, note: &str) -> Result<bool> {
+        let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut w = self.backlog_work()?;
+        let now = w.now;
+        let Some(t) = w
+            .tasks
+            .get_mut(item)
+            .filter(|t| t.state == TaskState::Proposed)
+        else {
+            return Ok(false);
+        };
+        t.evidence.push(TaskEvidence {
+            node: None,
+            identity: format!("{AT_ROOT}{address}"),
+            note: Some(note.into()),
+            by: "self-pipeline".into(),
+            at_ms: now,
+        });
+        w.set_aside_item(item, "self-pipeline", Some(note))?;
+        self.backlog_write(&mut w)?;
+        Ok(true)
+    }
+}

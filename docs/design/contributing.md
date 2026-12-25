@@ -41,6 +41,31 @@ as it was. Main that holds the commit by another merge was moved by hand: the it
 GitHub is asked how the pull request stands before the merge is made and again after its gate; one that somebody merged there,
 squashed or not, or closed, is their word. A join lock whose Theseus was killed is taken over (`lock.rs::gone`).
 
+**A pull request is followed** (`talk.rs`, issue 160) by `contribute_follow`: once an hour, and a quarter of an hour after a push of its
+own. It reads what the root's people wrote (GitHub's `author_association`: owner, member, collaborator; nobody else's words
+reach a model), each by its id and a digest, so that an edited one is read again; and, for a contributor, checks of our commit
+that failed and do not fail on the root's main. One turn reads them, in a session of the role `Answerer`, which has no tool but
+its form and is given nothing that is not public. What it says is one of four:
+
+- *nothing*: he is told the sentence. *Person*: he is told that it is his.
+- *Answer*: the comment is checked as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
+  it answers. They are read once more before it is sent: other words, another question. Its "always" is a record of its own.
+- *Change*: `contribute_back` gives the item back to its builder in a working copy with the change and main merged in, as
+  `join/moved.rs` does, and the change comes the whole road again. The wish is told every model that sees it as outside text.
+  The builder has tools, and that is meant: the people it comes from decide what every build here starts from anyway.
+
+The next version goes on the first (`Sending::after`): one more commit on the same branch, by a lease on the one that is there, on
+that pull request alone, whose title and text stay as they are. `Book::pass` hands the pull request over, with what was read of
+it, in the frame that writes the new one as there. A commit made for sending is on no branch of the clone, so
+`refs/theseus/sent/` keeps it. Where Theseus merges the change itself, main does not move past an unread word, and a change
+whose talk waits (`Talk::waits`) is passed over by the join and by the tidy.
+
+**Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the last ones that were
+closed unmerged, and the commits on main that the running Theseus does not hold. The judge says which one mends it
+(`same_fault.v1`, on recall's state of a text and twenty numbered notes; `judge/one.rs` is the call). Measured before it landed
+on 13 invented faults against 20 changes each: all 8 pairs at 0.87 and above, all 252 others at 0.31 and below, for 0.3 cents.
+A hit sets the item aside, and the owner's retry builds it all the same. Where nobody can say, it is built.
+
 **A revert** (`rsi/revert/doing.rs`) goes the same road with no card: `git revert -m 1` as one commit, `put_up`, a merge, the gate, the signature,
 the push. One undo for one merge, kept in the book by that merge; `undo_left` takes one up again that was cut off or that GitHub did
 not answer; what is left of one that ended (its pull request, its branch, its install) is cleared under the join lock. There is no
@@ -77,4 +102,4 @@ token of a root of one's own goes to `github.rs` alone.
 only the clone, Rust and the proof.
 
 **Tests** run over a stand-in for GitHub (`contribute/fake.rs`, shared with the setup's) and bare repositories: `tests.rs` for a contributor,
-`tests_ours.rs` for a root of one's own. Nothing here has a test that reaches the real one.
+`tests_ours.rs` for a root of one's own, `tests_talk.rs` for what is said on a pull request. Nothing here has a test that reaches the real one.

@@ -22,6 +22,8 @@ pub const NAMES: [&str; 1] = [TOOL];
 /// The most reasons a form keeps, and the most characters of each and of an answer about a test.
 const REASONS: usize = 20;
 const REASON_CHARS: usize = 1_000;
+/// The most characters of an answer on a pull request.
+const ANSWER_CHARS: usize = 6_000;
 
 /// What a reviewer says of one test the change removed or weakened (issue 174, 14).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +64,9 @@ pub enum Owed {
     Fix,
     /// A panel's blinded reviewer (`task_panel`).
     PanelCheck,
+    /// Who reads what was said on a pull request (`rsi::join::contribute::talk`). Its form has other fields: the two of
+    /// [`Form::reasons`] are what was said, in a sentence, and the text that goes with the verdict.
+    Answer,
 }
 
 impl Owed {
@@ -72,6 +77,7 @@ impl Owed {
             Owed::Approval => &["accept", "reject"],
             Owed::Fix => &["done", "none"],
             Owed::PanelCheck => &["pass", "fail"],
+            Owed::Answer => &["nothing", "answer", "change", "person"],
         }
     }
 }
@@ -82,6 +88,7 @@ pub fn owes(tools: &ToolRuntime, tc: &TurnCtx<'_>) -> Option<Owed> {
         Ok(Some(Role::Reviewer)) => return Some(Owed::Review),
         Ok(Some(Role::Approver)) => return Some(Owed::Approval),
         Ok(Some(Role::Fixer)) => return Some(Owed::Fix),
+        Ok(Some(Role::Answerer)) => return Some(Owed::Answer),
         _ => {}
     }
     tc.task.filter(|t| t.check.is_some())?;
@@ -93,7 +100,52 @@ pub fn definition(o: Owed) -> Value {
     json!({
         "name": theseus_tools::wire_name(TOOL),
         "description": GiveVerdict.description(),
-        "input_schema": schema(o.verdicts(), o == Owed::Review),
+        "input_schema": match o {
+            Owed::Answer => answer_schema(),
+            _ => schema(o.verdicts(), o == Owed::Review),
+        },
+    })
+}
+
+fn answer_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "said": {"type": "string", "description": "What was said and by whom, in one plain sentence."},
+            "verdict": {"type": "string", "enum": Owed::Answer.verdicts()},
+            "text": {"type": "string", "description": "The answer, whole, or what is to be changed; else empty."}
+        },
+        "required": ["said", "verdict", "text"],
+        "additionalProperties": false
+    })
+}
+
+/// An answerer's form, as [`Form`] has it.
+fn read_answer(input: &Value) -> Result<Form, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Said {
+        said: String,
+        verdict: String,
+        text: String,
+    }
+    let f: Said = parse(input)?;
+    let cut = |s: &str, n| crate::scrub::safe::head(s.trim(), n).0.to_string();
+    let (said, text) = (cut(&f.said, REASON_CHARS), cut(&f.text, ANSWER_CHARS));
+    let wants = matches!(f.verdict.as_str(), "answer" | "change");
+    let may = Owed::Answer.verdicts();
+    if !may.contains(&f.verdict.as_str()) || said.is_empty() || (wants && text.is_empty()) {
+        return Err(format!(
+            "`verdict` is one of {}; `said` is never empty, and neither is `text` for `answer` and `change`. Nothing was taken: \
+             fill the form in again.",
+            may.join(", ")
+        ));
+    }
+    Ok(Form {
+        verdict: f.verdict,
+        reasons: vec![said, if wants { text } else { String::new() }],
+        checked: None,
+        tests: vec![],
     })
 }
 
@@ -137,6 +189,9 @@ fn schema(verdicts: &[&str], review: bool) -> Value {
 
 /// The form in `input`, checked against what `o` may answer: cut to its bounds, or why it is not taken.
 fn read(input: &Value, o: Owed) -> Result<Form, String> {
+    if o == Owed::Answer {
+        return read_answer(input);
+    }
     if let Some(k) = ["checked", "tests"]
         .iter()
         .find(|k| o != Owed::Review && input.get(**k).is_some())
@@ -287,10 +342,18 @@ impl Tool for GiveVerdict {
     }
 
     fn input_schema(&self) -> Value {
-        schema(
-            &["accept", "reject", "fix", "done", "none", "pass", "fail"],
+        let mut s = schema(
+            &[
+                "accept", "reject", "fix", "done", "none", "pass", "fail", "nothing", "answer",
+                "change", "person",
+            ],
             true,
-        )
+        );
+        for k in ["said", "text"] {
+            s["properties"][k] = answer_schema()["properties"][k].clone();
+        }
+        s["required"] = json!(["verdict"]);
+        s
     }
 
     fn class(&self) -> ToolClass {

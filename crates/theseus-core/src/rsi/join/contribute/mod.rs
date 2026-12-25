@@ -15,7 +15,8 @@
 //! what leads to the merge, `joins_the_root` is asked at the revert's two ways and before main is pushed, and the clone the
 //! setup made says so too (`git::push_main`).
 //!
-//! [`Core::contribute_follow`] asks GitHub about a contributor's open pull requests once an hour and tells how each ended.
+//! [`Core::contribute_follow`] asks GitHub about the open pull requests once an hour: how each of a contributor's ended, and
+//! what was said on it, which [`talk`] answers to.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use self::offer::Up;
 use self::road::{Road, Way};
 use self::sending::Sending;
 use super::install::Started;
-use super::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, Run};
+use super::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, Run, Seams};
 use crate::config::contribute::Choice;
 use crate::config::self_improve::SelfInstall;
 use crate::fact::rsi_contribute::SelfContributed;
@@ -42,7 +43,7 @@ pub mod book;
 pub mod card;
 mod chat;
 #[cfg(test)]
-mod fake;
+pub(in crate::rsi) mod fake;
 pub mod fetch;
 pub mod github;
 mod line;
@@ -53,10 +54,13 @@ pub mod push;
 mod report;
 pub(in crate::rsi) mod road;
 pub mod sending;
+pub mod talk;
 #[cfg(test)]
-mod tests;
+pub(in crate::rsi) mod tests;
 #[cfg(test)]
 mod tests_ours;
+#[cfg(test)]
+mod tests_talk;
 
 /// The most pull requests of one install open at once.
 pub const MAX_OPEN: usize = 3;
@@ -83,18 +87,24 @@ fn tests_of(row: Option<&Value>) -> Answers {
 impl Core {
     /// What a pass does before it looks at any change: where nothing is built, a fault at a time is offered to the
     /// root, and that is the whole pass (true); else the open pull requests are followed.
-    pub(super) async fn contribute_first(self: &Arc<Self>) -> Result<bool> {
+    pub(super) async fn contribute_first(self: &Arc<Self>, seams: &Seams) -> Result<bool> {
         if self.cfg.contribute.only_report {
             self.contribute_report().await?;
             return Ok(true);
         }
-        self.contribute_follow(theseus_protocol::now_unix_ms())
+        self.contribute_follow(theseus_protocol::now_unix_ms(), seams)
             .await?;
         Ok(false)
     }
 
     /// A line to the owner's DM.
-    fn contribute_tell(&self, kind: crate::owner_note::Kind, title: &str, why: &str, text: &str) {
+    pub(in crate::rsi) fn contribute_tell(
+        &self,
+        kind: crate::owner_note::Kind,
+        title: &str,
+        why: &str,
+        text: &str,
+    ) {
         let text = crate::owner_note::note(kind, title, why, text);
         let told = (|| -> Result<()> {
             let (post, frame) = self
@@ -245,6 +255,12 @@ impl Run<'_> {
             self.keep(&c)?;
         }
         Ok(true)
+    }
+
+    /// The version of this change that is on a pull request, which this one goes on.
+    pub(super) fn goes_on(&self) -> Result<Option<Change>> {
+        let book = Book::read(&self.core.store)?;
+        Ok(book.goes_on(&self.b.item, &self.b.head).cloned())
     }
 
     /// What this pass knows of `c`, written.
@@ -522,6 +538,7 @@ impl Run<'_> {
         let p = sending::as_sent(&self.place);
         let (main, by, ours, b) = (main.to_string(), by.clone(), l.ours(), self.b.clone());
         let core = self.core.clone();
+        let on = self.goes_on()?;
         blocking(move || {
             let of = sending::Of {
                 head: &b.head,
@@ -529,6 +546,7 @@ impl Run<'_> {
                 item: &b.item,
                 by: (&by.0, &by.1),
                 ours,
+                on: on.as_ref().and_then(Change::sent),
             };
             let s = match sending::make(&p, &main, &of) {
                 Ok(s) => s,
@@ -578,8 +596,24 @@ impl Run<'_> {
         .await?;
         let whole = diff.lines().count() <= SHOWN_LINES;
         let root = l.root.as_deref().unwrap_or_default();
+        let on = self.goes_on()?.filter(|_| s.after.is_some());
+        let on = on.map(|on| {
+            let asked = on.talk.asked.map(|(said, _)| format!("\n\nThere: {said}"));
+            let url = on.pull.map(|p| p.url).unwrap_or_default();
+            (url, asked.unwrap_or_default())
+        });
         let (first, last, yes) = match (joins, l.proposes()) {
             (Some(j), _) => j.words(l, s),
+            (None, true) if on.is_some() => (
+                format!(
+                    "Put the new version of this fix on your pull request to {root}?\n\nYes: it goes there as one more commit on \
+                     your fork {fork}, where anyone can read it, under your name ({login}). No: nothing is sent, and the pull \
+                     request stays as it is.",
+                    fork = l.home,
+                ),
+                String::new(),
+                format!("puts it on your pull request to {root}."),
+            ),
             (None, true) => (
                 format!(
                     "Propose this fix to {root}?\n\nYes: it goes to your fork {fork}, where anyone can read it, and a \
@@ -615,6 +649,12 @@ impl Run<'_> {
             move || sending::by_of(&p, &s)
         })
         .await?;
+        let first = match on {
+            Some((url, asked)) => format!(
+                "{first}\n\nIt goes on {url}, whose title and text stay as they are.{asked}"
+            ),
+            None => first,
+        };
         let tests: String = (tests.0.iter())
             .map(|t| format!("\n- {}: {}", t.test, t.why))
             .collect();
@@ -658,19 +698,26 @@ impl Run<'_> {
             true => s.text.clone(),
             false => body,
         };
-        if l.proposes() && Book::read(&self.core.store)?.open_pulls() >= MAX_OPEN {
+        let book = Book::read(&self.core.store)?;
+        if s.after.is_none() && l.proposes() && book.open_pulls() >= MAX_OPEN {
             let why = format!("{MAX_OPEN} of your pull requests are open; it waits for one to end");
             return Ok(self.waits(c, PHASE, &why));
         }
         if !self.phase("push") {
             return Ok(Went::Waits);
         }
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (None, None)).await?;
+        let known = self.goes_on()?.and_then(|on| on.pull).map(|p| p.number);
+        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, None)).await?;
         let root = l.root.clone().unwrap_or_default();
         match up {
             Up::There(None) => {
                 c.send = Step::Done;
                 self.told_sent(c, &format!("It is on {}, branch {}.", l.home, s.branch));
+                Ok(Went::On)
+            }
+            Up::Closed(p) if s.after.is_some() => {
+                let why = "its pull request was closed meanwhile";
+                self.not_sent(c, why, &format!("Nothing was sent. It was {}", p.url));
                 Ok(Went::On)
             }
             // How one ended is told by the hourly look, so one that ended already is written as open.
@@ -681,7 +728,14 @@ impl Run<'_> {
                     ..Opened::of(&root, &p)
                 });
                 c.send = Step::Done;
-                self.told_sent(c, &format!("It is proposed to {root}: {url}"));
+                // Written before it is told: the version before it hands the pull request over in this very frame.
+                self.keep(c)?;
+                self.core.contribute_look_soon()?;
+                let text = match s.after.is_some() {
+                    true => format!("It is on the pull request: {url}"),
+                    false => format!("It is proposed to {root}: {url}"),
+                };
+                self.told_sent(c, &text);
                 Ok(Went::On)
             }
             Up::Branch(push::Pushed::NoAnswer) => {
@@ -1096,7 +1150,10 @@ impl Core {
         k.words.extend([t.title.clone(), t.objective.clone()]);
         let mut sessions = std::collections::BTreeSet::new();
         for e in &t.evidence {
-            k.words.extend(e.note.clone());
+            // What the project asked for on its pull request is public.
+            if !e.identity.starts_with(talk::ASKED) {
+                k.words.extend(e.note.clone());
+            }
             // Most evidence is a row of the ledger, which names the conversation it is of.
             if let Some(at) =
                 (e.identity.strip_prefix("ledger:")).and_then(|p| p.parse::<u64>().ok())
@@ -1231,6 +1288,7 @@ impl Core {
                     c.used = Some(commit.to_string());
                     c.here = Step::Done;
                 }
+                b.replaces(h);
             }
         })
     }
@@ -1277,37 +1335,64 @@ impl Core {
         ))
     }
 
-    /// How a contributor's open pull requests stand, asked at most once an hour. What ended is told, once.
-    pub(super) async fn contribute_follow(self: &Arc<Self>, now_ms: u64) -> Result<()> {
-        if self.cfg.contribute.ladder().is_none() {
+    /// What he said to the cards about his pull requests, carried out; and, at most once an hour, how the open ones stand and
+    /// what was said there. What ended is told, once: of a change that Theseus merges itself, by its join.
+    pub(super) async fn contribute_follow(
+        self: &Arc<Self>,
+        now_ms: u64,
+        seams: &Seams,
+    ) -> Result<()> {
+        let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return Ok(());
-        }
+        };
+        let place = self.tools.self_pr.place(&repo);
         self.contribute_kept_or_not()?;
+        self.contribute_answers(&place).await?;
         let book = Book::read(&self.store)?;
-        let by_hand = book.changes.iter().any(Change::opened_by_hand);
-        if (book.open_pulls() == 0 && !by_hand)
-            || now_ms.saturating_sub(book.asked_ms) < FOLLOW_EVERY_MS
-        {
+        let is = |c: &Change| c.opened_by_hand() || (c.open_pull().is_some() && c.undo.is_none());
+        if !book.changes.iter().any(is) || now_ms.saturating_sub(book.asked_ms) < FOLLOW_EVERY_MS {
             return Ok(());
         }
         Book::update(&self.store, |b| b.asked_ms = now_ms)?;
-        let Ok((hub, ..)) = self.contribute_key().await else {
+        let (cfg, p, r) = (self.cfg.clone(), place.clone(), remote_of(&self.cfg));
+        let Ok(Some(l)) = blocking(move || Road::of(&cfg, &p, &r)).await else {
             return Ok(());
         };
-        for mut c in book.changes {
-            found_by_hand(&hub, &mut c).await;
+        let Ok(Some(to)) = self.contribute_hub(&l, &place).await else {
+            return Ok(());
+        };
+        let hub = &to.hub;
+        for mut c in book.changes.into_iter().filter(is) {
+            found_by_hand(hub, &mut c).await;
             let Some(p) = c.pull.clone().filter(|p| p.state == PullState::Open) else {
                 continue;
             };
+            // Another place's, by settings that changed since: `offer` says so.
+            if !c.agreed.as_ref().is_some_and(|a| a.goes_by(&l)) {
+                continue;
+            }
             let Ok(now) = hub.pull(&p.root, p.number).await else {
                 continue;
             };
+            if c.joins() {
+                match now.open {
+                    true => self.contribute_hear(&to, &place, &c.head, seams).await?,
+                    // Nothing more is waited for: the join finds how it ended.
+                    false => Book::update(&self.store, |b| {
+                        if let Some(c) = b.of(&c.head) {
+                            (c.talk.asked, c.talk.answer) = (None, None);
+                        }
+                    })?,
+                }
+                continue;
+            }
             let state = match (now.open, now.merged) {
                 (_, Some(m)) => PullState::Accepted(m),
                 (true, None) => {
                     Book::update(&self.store, |b| {
                         b.of(&c.head).map(|o| o.pull = c.pull.clone())
                     })?;
+                    self.contribute_hear(&to, &place, &c.head, seams).await?;
                     continue;
                 }
                 (false, None) => PullState::Declined,
@@ -1324,8 +1409,27 @@ impl Core {
                         state: state.clone(),
                         ..p.clone()
                     });
+                    c.talk.asked = None;
                 });
+                // The root has it, so no version of it has a place of its own here.
+                if accepted {
+                    b.replaces(&c.head);
+                }
             })?;
+            // The version in use may be one before the one that was declined.
+            let mut c = c;
+            if !accepted && !c.in_line() {
+                let all = Book::read(&self.store)?.changes;
+                let used = |o: &Change| !c.item.is_empty() && o.item == c.item && o.in_line();
+                if let Some(o) = all.into_iter().rev().find(used) {
+                    c = o;
+                }
+            }
+            let of_c = |b: &mut Book, change: &dyn Fn(&mut Change)| {
+                if let Some(c) = b.of(&c.head) {
+                    change(c);
+                }
+            };
             match (accepted, c.in_line()) {
                 (true, _) => self.contribute_tell(
                     crate::owner_note::Kind::Fyi,

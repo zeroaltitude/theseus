@@ -169,6 +169,8 @@ pub struct Seams {
     pub installer: Arc<dyn install::Installer>,
     /// Fixes what a review asked to repair, and has the builder's model approve it (issue 36).
     pub fixer: Arc<dyn fix::Fixer>,
+    /// Reads what was said on a pull request (issue 160).
+    pub talk: Arc<dyn contribute::talk::Reader>,
     pub lock_wait: Duration,
     pub lock_every: Duration,
     /// Called with each phase's name before its gate is asked.
@@ -189,6 +191,7 @@ impl Default for Seams {
             tests: Arc::new(planted::Cargo),
             installer: Arc::new(install::Systemd),
             fixer: Arc::new(fix::turns::Turns),
+            talk: Arc::new(contribute::talk::ReadTurn),
             lock_wait: Duration::from_secs(2 * 3600),
             lock_every: Duration::from_secs(30),
             on_phase: None,
@@ -667,7 +670,7 @@ impl Core {
         let mut pass = Pass::default();
         let g = super::gate(&self.self_ctx());
         pass.gate = g.name().into();
-        if g != Gate::Allowed || self.contribute_first().await? {
+        if g != Gate::Allowed || self.contribute_first(seams).await? {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
@@ -699,8 +702,16 @@ impl Core {
             }
         }
         let mut joined_one = false;
-        for b in &seen.built {
-            if seen.joined.contains(&b.branch) || seen.held.iter().any(|h| h.is(&b.branch, &b.head))
+        let book = contribute::book::Book::read(&self.store)?;
+        // What goes on a pull request that is open comes before what is new: a new one may wait for a place among those.
+        let mut built: Vec<&Built> = seen.built.iter().collect();
+        built.sort_by_key(|b| book.goes_on(&b.item, &b.head).is_none());
+        for b in built {
+            // What was said on its pull request comes first, and holds no other back.
+            let said = (book.find(&b.branch, &b.head)).is_some_and(|c| c.joins() && c.talk.waits());
+            if said
+                || seen.joined.contains(&b.branch)
+                || seen.held.iter().any(|h| h.is(&b.branch, &b.head))
             {
                 continue;
             }

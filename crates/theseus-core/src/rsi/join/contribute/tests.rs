@@ -22,13 +22,13 @@ use crate::rsi::tests_tree::fixture;
 use crate::secrets::{Secret, SecretBoard};
 use crate::{Config, Core};
 
-pub(super) const ROOT: &str = "ship/yard";
+pub(in crate::rsi) const ROOT: &str = "ship/yard";
 const FORK: &str = "sailor/yard";
 const PLANTED: &str = "zq9-planted-secret-value-4471";
 
-pub(super) struct Port {
-    pub(super) r: Rig,
-    pub(super) hub: Fake,
+pub(in crate::rsi) struct Port {
+    pub(in crate::rsi) r: Rig,
+    pub(in crate::rsi) hub: Fake,
     fork: PathBuf,
 }
 
@@ -38,7 +38,7 @@ async fn port(edit: impl FnOnce(&mut Config)) -> Port {
 }
 
 /// [`port`] over a fixture the test made.
-pub(super) async fn port_on(
+pub(in crate::rsi) async fn port_on(
     f: crate::rsi::tests_tree::Fixture,
     edit: impl FnOnce(&mut Config),
 ) -> Port {
@@ -67,8 +67,20 @@ pub(super) async fn port_on(
             edit(c);
         },
         |p| {
-            let names = ["github_contribute", "github_token", "planted"].map(str::to_string);
-            let board = SecretBoard::new(names, std::time::Instant::now());
+            let names = [
+                "github_contribute",
+                "github_token",
+                "planted",
+                "jev_api_key",
+                "anthropic_api_key",
+            ];
+            let board = SecretBoard::new(names.map(str::to_string), std::time::Instant::now());
+            // For the stand-in model's own turns.
+            board.hold("anthropic_api_key", Secret::new("sk-stand-in".into()));
+            // A stand-in judge on this machine is asked, and no other.
+            if p.cfg.judge.api_base.contains("127.0.0.1") {
+                board.hold("jev_api_key", Secret::new("jev-test-key-0123456789".into()));
+            }
             board.hold("planted", Secret::new(PLANTED.into()));
             // A root of its own takes the key the loop reads its issues with; a contributor's is kept apart.
             match p.cfg.contribute.joins_the_root() {
@@ -154,7 +166,7 @@ impl Port {
     }
 
     /// Every note so far, each in a person's words (issue 163).
-    pub(super) fn told(&self) -> String {
+    pub(in crate::rsi) fn told(&self) -> String {
         for post in self.r.posts() {
             assert_eq!(crate::owner_note::jargon(&post), None, "{post}");
         }
@@ -692,9 +704,11 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
         st.pulls[1]["state"] = json!("closed");
     }
     let later = p.book().asked_ms + 60 * 60 * 1000;
-    core.contribute_follow(later - 1).await.unwrap();
+    core.contribute_follow(later - 1, &p.r.seams())
+        .await
+        .unwrap();
     assert!(p.cards().is_empty(), "not yet an hour");
-    core.contribute_follow(later).await.unwrap();
+    core.contribute_follow(later, &p.r.seams()).await.unwrap();
     let states: Vec<PullState> = p
         .book()
         .changes
@@ -707,7 +721,9 @@ async fn how_a_proposal_ends_is_told_and_acted_on() {
     );
     assert!(p.told().contains("Your fix is in the shared Theseus"));
     p.answer("keep", false);
-    core.contribute_follow(later + 1).await.unwrap();
+    core.contribute_follow(later + 1, &p.r.seams())
+        .await
+        .unwrap();
     assert!(p.book().changes[1].out);
 
     // The next line is the root's main with neither of them merged in.
