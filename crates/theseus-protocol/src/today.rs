@@ -96,14 +96,17 @@ impl DayItem {
             1 => ", a day late".to_string(),
             n => format!(", {n} days late"),
         });
+        let mut title = one_line(&self.title, title);
         let does = match self.does.is_empty() {
             true => String::new(),
-            false => format!(": {}", self.does),
+            false => {
+                title.truncate(title.trim_end_matches(['.', ':']).len());
+                format!(": {}", self.does)
+            }
         };
         format!(
-            "{}{}{does}{}",
+            "{}{title}{does}{}",
             at.unwrap_or_default(),
-            one_line(&self.title, title),
             late.unwrap_or_default()
         )
     }
@@ -312,7 +315,7 @@ mod tests {
     /// is said once, apart.
     #[test]
     fn today_is_one_list_by_the_clock_and_each_thing_is_in_it_once() {
-        let mut late = item("Paint the buoys", Some((1, "09:00")), "yours", false);
+        let mut late = item("Paint the buoys.", Some((1, "09:00")), "yours", false);
         late.late_days = Some(2);
         late.at = None;
         let t = TodayResult {

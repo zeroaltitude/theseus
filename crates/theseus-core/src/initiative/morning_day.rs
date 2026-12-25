@@ -6,6 +6,7 @@
 //!   and what is late or stuck and has not been said yet (`project::told`), which is said here once. What goes on, what was
 //!   late before and what asks him stand in a note that goes anyway: a note that repeats them every morning says nothing.
 //! - **Not in it**: what he said to just keep, what is paused, a reminder that has gone off, a routine.
+//! - **A calendar that could not be read** is said in a note that goes anyway, by its own name for it.
 //! - **It fits**: a title is cut at [`TITLE`], and lines are left out from the end, counted, until the whole message is under
 //!   Discord's limit ([`fitted`]).
 
@@ -100,6 +101,8 @@ impl MorningDay {
             1 => out.on.push("1 task is late".into()),
             n => out.on.push(format!("{n} tasks are late")),
         }
+        // It brings no note; one that goes anyway does not look as if his calendar were empty.
+        out.on.extend(t.unread());
         out
     }
 
@@ -283,6 +286,21 @@ mod tests {
         assert!(of(&day(vec![event("Tide", 2_000, 3_000, false)], vec![])).brings);
         let due = item("d", Some(4_000), Stage::Scheduled, false);
         assert!(of(&day(vec![], vec![due])).brings);
+    }
+
+    /// A calendar that could not be read brings no note, and is said in one.
+    #[test]
+    fn a_calendar_that_could_not_be_read_is_said_and_brings_nothing() {
+        use theseus_protocol::calendar::{CalendarStatus, CalendarWindow};
+        let mut t = day(vec![], vec![]);
+        t.calendars = vec![CalendarWindow {
+            label: "Home".into(),
+            status: CalendarStatus::Unreachable,
+            ..Default::default()
+        }];
+        let m = of(&t);
+        assert!(!m.brings);
+        assert_eq!(m.on, ["The calendar Home could not be read"]);
     }
 
     /// What is over, has gone off, is paused or is only kept is not said, and brings nothing; an event of many days is news
