@@ -693,7 +693,7 @@ fn the_six_packs_ask_what_the_design_says() {
                 "asks_again Noul only_when Agreed",
                 "open_doubt Noul",
                 "work_state Choice decides [complete progressing blocked_needs_human thrashing off_task other]",
-                "rollback [nudge_loop]",
+                "rollback []",
             ],
         ),
         (

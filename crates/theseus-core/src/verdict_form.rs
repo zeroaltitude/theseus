@@ -392,7 +392,7 @@ mod tests {
         let call = |id: &str, verdict: &str| {
             of(
                 json!({"kind": "tool_call", "tool_use_id": id, "tool": TOOL, "wire_name": "verdict_give",
-                      "input": {"verdict": verdict, "reasons": [format!("so I say {verdict}")]},
+                      "input": {"verdict": verdict, "reasons": [format!("so I say {verdict}"), "and the tide is out"]},
                       "assistant_node": "n"}),
             )
         };
@@ -406,7 +406,8 @@ mod tests {
             let f = read(newest(bodies.iter())?.0, Owed::Review).unwrap();
             Some((f.verdict, f.reasons))
         };
-        let took = |v: &str| Some((v.to_string(), vec![format!("so I say {v}")]));
+        let why = |v: &str| vec![format!("so I say {v}"), "and the tide is out".to_string()];
+        let took = |v: &str| Some((v.to_string(), why(v)));
         let yes_no = [
             call("a", "accept"),
             result("a", TOOL, "ok"),

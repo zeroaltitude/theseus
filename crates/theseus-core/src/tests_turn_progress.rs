@@ -1284,8 +1284,14 @@ async fn a_stall_in_a_shared_place_is_asked_about_by_nobody() {
     let r = rig_with(
         |root| {
             let mut s = vec![write_to(root, "w1", "tide.py")];
-            s.extend((0..7).map(|n| red(root, &format!("c{n}"), &format!("alpha{n}"))));
-            s.push(Scripted::text("Seven failures."));
+            // The same failure each time, by calls that differ: the repeated call has a limit of its own.
+            s.extend((0..7).map(|n| {
+                let shell = "echo 'test tests::alpha ... FAILED'; exit 1";
+                let argv = json!(["sh", "-c", shell, format!("run {n}")]);
+                let input = json!({"argv": argv, "cwd": root.display().to_string()});
+                Scripted::tools("Again.", &[(&format!("c{n}"), "proc_run", input)])
+            }));
+            s.push(Scripted::text("Seven failures, all the same."));
             s
         },
         |c| {
@@ -1298,7 +1304,7 @@ async fn a_stall_in_a_shared_place_is_asked_about_by_nobody() {
         r.core.runner.class_of(&sid),
         crate::places::PlaceClass::Shared
     );
-    assert_eq!(res.stop_reason, "no_tool_calls");
+    assert_eq!((res.loops, res.stop_reason.as_str()), (9, "no_tool_calls"));
     assert!(!(jev.seen().iter()).any(|s| s.body.to_string().contains("rounds_without")));
 }
 

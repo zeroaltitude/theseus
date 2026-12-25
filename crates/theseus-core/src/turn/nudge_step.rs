@@ -4,8 +4,7 @@
 //! band), the turn goes on once: one line in the harness's own voice, a
 //! harness node the model reads as the user's (as a wake's), and its
 //! `turn.nudged` row, in one frame, then one more model call in the same
-//! turn. At most one nudge a turn: a nudged turn that stops again ends, and
-//! its end lands `loop.v1`'s `nudge_loop` event for its rollback rule.
+//! turn. At most one nudge a turn: a nudged turn that stops again ends.
 //!
 //! Never sent: in a shared place (no nudging where others read), with the
 //! switch off (`[judge] stop_nudge`, or the session's own, `session.nudge`), while a job of the turn still runs
@@ -17,7 +16,6 @@
 //! wake was nudged here and sent its reply twice. Its last stop is then
 //! judged after the turn, in shadow, as any stop not asked live is.
 
-use theseus_judge::learn::CanaryEvent;
 use theseus_protocol::nudge::TurnNudge;
 
 use super::*;
@@ -46,11 +44,9 @@ pub(super) struct Nudge {
     /// The last loop whose stop was judged live, so the turn's end does not
     /// judge that one again.
     asked: Option<u32>,
-    /// The nudge sent: what the result says, the turn's tool calls before
-    /// it, and the stopped answer's text.
-    sent: Option<(TurnNudge, u32, String)>,
-    /// The nudged turn's end was told to the ladder.
-    landed: bool,
+    /// The nudge sent: what the result says, and the turn's tool calls before
+    /// it.
+    sent: Option<(TurnNudge, u32)>,
     /// What the judge said of the last stop it was asked about: its loop, the answer, the message it read, and the
     /// turn's tool calls by then.
     seen: Option<(u32, StopVerdict, String, u32)>,
@@ -95,7 +91,7 @@ impl Nudge {
 
     /// The result's `nudged`: `acted` when the model called a tool after it.
     pub(super) fn result(&self, tool_calls: u32) -> Option<TurnNudge> {
-        self.sent.as_ref().map(|(n, before, _)| TurnNudge {
+        self.sent.as_ref().map(|(n, before)| TurnNudge {
             acted: tool_calls > *before,
             ..n.clone()
         })
@@ -107,7 +103,6 @@ impl TurnRunner {
     /// nudged. `i` is the loop's index.
     pub(super) fn stop_nudge(&self, t: &mut Turn<'_>, i: u32) -> Result<bool> {
         if t.nudge.sent.is_some() {
-            self.nudged_turn_ended(t);
             return Ok(false);
         }
         let Some(v) = t.nudge.seen_at(i).filter(|v| v.acts).cloned() else {
@@ -135,8 +130,7 @@ impl TurnRunner {
         );
         t.tc.store.append(&[node.record()?])?;
         relayed(t, &node);
-        let before = t.last.as_ref().map(|r| r.text.clone()).unwrap_or_default();
-        t.nudge.sent = Some((nudge, t.tool_calls, before));
+        t.nudge.sent = Some((nudge, t.tool_calls));
         t.stop_reason.clear();
         Ok(true)
     }
@@ -194,24 +188,6 @@ impl TurnRunner {
             return Ok(false);
         }
         Ok(self.may_continue(t)? && self.behind(t)?.is_none())
-    }
-
-    /// A nudged turn ended: `loop.v1`'s `nudge_loop` rule counts it (a
-    /// nudged turn that made no new call and said the same again rolls the
-    /// pack back). Off the worker: the event is a frame of its own.
-    fn nudged_turn_ended(&self, t: &mut Turn<'_>) {
-        let Some((_, before, said)) = t.nudge.sent.as_ref().filter(|_| !t.nudge.landed) else {
-            return;
-        };
-        t.nudge.landed = true;
-        let event = CanaryEvent::NudgedTurnEnded {
-            task: t.tc.turn_id.into(),
-            new_tool_calls: t.tool_calls.saturating_sub(*before),
-            final_before: said.clone(),
-            final_after: t.last.as_ref().map(|r| r.text.clone()).unwrap_or_default(),
-        };
-        let judge = self.judge.clone();
-        tokio::task::spawn_blocking(move || judge.land(crate::judge::LOOP_PACK, event));
     }
 }
 
