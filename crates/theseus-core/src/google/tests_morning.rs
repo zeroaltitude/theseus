@@ -625,3 +625,81 @@ mod calendars {
             .collect()
     }
 }
+
+/// `project.today` and the drawers he keeps open are his alone: his terminal, his web page and his direct messages; no agent's
+/// process, no channel, nobody else in a direct message, and nothing is read before that is settled.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_on_is_told_to_him_alone() {
+    use crate::approval::Surface;
+    use crate::google::tests_calendar_cache::{cli, rpc_as};
+    use crate::peer_proc::Behind;
+    use crate::rpc::Client;
+    let m = rig(true, said(), |_| {}).await;
+    let origin = |user: u64, channel: &str, guild: Option<&str>| json!({"discord": {"user_id": user.to_string(), "channel_id": channel, "guild_id": guild}});
+    let own = || cli().behind(Behind::Owner);
+    let discord = || Client::new("discord", Surface::Discord);
+    let theirs = [
+        (cli().behind(Behind::Agent("claude".into())), json!({})),
+        (discord(), json!({})),
+        (discord(), origin(OWNER, "42", Some("7"))),
+        (discord(), origin(4_242, "42", None)),
+        (Client::new("mcp#1", Surface::Mcp), json!({})),
+    ];
+    for (client, params) in theirs {
+        let e = rpc_as(&m.core, client, "project.today", params.clone()).await;
+        assert!(e.is_err(), "{params}: {e:?}");
+    }
+    assert!(m.fake.log().is_empty(), "nothing was read for them");
+    for (client, params) in [
+        (own(), json!({"days": 7})),
+        (discord(), origin(OWNER, "42", None)),
+    ] {
+        let v = rpc_as(&m.core, client, "project.today", params.clone()).await;
+        let t: theseus_protocol::today::TodayResult = serde_json::from_value(v.unwrap()).unwrap();
+        assert_eq!(t.days.len(), if params["days"].is_null() { 1 } else { 7 });
+    }
+    for days in [0, 15] {
+        let e = rpc_as(&m.core, own(), "project.today", json!({"days": days})).await;
+        assert!(e.unwrap_err().contains("from 1 to 14 days"));
+    }
+
+    // The drawers: one changed at a time, kept in the drawers' order; what is always shown is no drawer.
+    let keep = |client, drawer: &str, keep: bool, more: Value| {
+        let mut p = json!({"drawer": drawer, "keep": keep});
+        p["discord"] = more["discord"].clone();
+        rpc_as(&m.core, client, "list.keep", p)
+    };
+    let kept = |v: Result<Value, String>| v.unwrap()["kept"].clone();
+    assert_eq!(
+        kept(keep(own(), "failed", true, json!({})).await),
+        json!(["failed"])
+    );
+    let his = origin(OWNER, "42", None);
+    assert_eq!(
+        kept(keep(discord(), "done", true, his.clone()).await),
+        json!(["done", "failed"])
+    );
+    assert_eq!(
+        kept(keep(own(), "done", true, json!({})).await),
+        json!(["done", "failed"])
+    );
+    assert_eq!(
+        kept(keep(own(), "failed", false, json!({})).await),
+        json!(["done"])
+    );
+    assert!(keep(own(), "in_flight", true, json!({}))
+        .await
+        .unwrap_err()
+        .contains("no drawer"));
+    let stranger = origin(4_242, "42", None);
+    assert!(keep(discord(), "agents", true, stranger.clone())
+        .await
+        .is_err());
+    assert!(rpc_as(&m.core, discord(), "list.kept", stranger)
+        .await
+        .is_err());
+    assert_eq!(
+        kept(rpc_as(&m.core, discord(), "list.kept", his).await),
+        json!(["done"])
+    );
+}
