@@ -215,9 +215,10 @@ hold together, and *do* is the task being Theseus's. It is his to say, by his ha
 read nothing of others. `help::reminds_at` is the one rule for when a task reminds him: setting, moving, delivering and
 promising a reminder all ask it. A reminder that he moves or cancels where reminders are listed is moved on its task
 (`Core::reminder_moved`), so that the two never say different things; a model is sent to the task for it. *At
-its time* is at the task's date, whatever that is by then; any other time stays as it was said. A reminder that a
-conversation set and that does more than remind stays its own (`Help::apart`): the task says nothing beside it, and *just keep
-it* does not promise silence while it stands. A project may have a help that what he puts into it starts with.
+its time*, *an hour before* and *the evening before* go with the task's date (`RemindAt`); a time that he names stays. A
+reminder that a conversation set stays its own (`Help::apart`) where it does more than remind, or is a second one beside a time
+he chose: the task's line shows both, and *just keep it* does not promise silence while that one stands. One that he pauses
+where reminders are listed is shown as paused. A project may have a help that what he puts into it starts with.
 
 **Look into it** (`project/look.rs`) is a run under the task that only reads (`look::TOOLS`: files, the web, what was said
 before, his calendar), for $0.50 at most; a call that could pass that is not made. The task stays his, and what the run found
@@ -234,9 +235,12 @@ Measured on 2026-12-24 with invented messages (`fixtures/eval/{todo,help}.v1.jso
 were worded and the other asked once at the end. Of 30 held-out messages with something of his, 28 were heard; of 30 without,
 26 were left alone. The four were a reminder he asked for, a "suppose I needed to be in Rome", a mail to be drafted that says
 he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
-through (a sentence he only wanted translated), and of 22 that were his it kept 18. Its first held-out half had gone worse for
-what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. Dates are the weak
-side: of 12 that were right it was sure of 8, and a task goes without its date where it is not sure. A time that he asks to be
+through (a sentence he only wanted translated), and of 22 that were his it kept 19. Its first held-out half had gone worse for
+what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. A task goes
+without its date where the judge is not sure of it. At first that was often: it could not say whether "Tuesday" is the 5th, and
+of 8 new cases it was sure of 2. Asked only whose time it is, not whether the day was counted right (2026-12-25), it was sure of
+all 8 and took none of 4 dates that were another thing's; over all cases 29 of 31, and none of 7. Whether a thing is there
+already, as a task or as the reminder that the turn has just set, it told right in all 17. A time that he asks to be
 reminded at was told from every other date in all 6 cases about that, and what the answer had given him already in all 3.
 
 ## Not here

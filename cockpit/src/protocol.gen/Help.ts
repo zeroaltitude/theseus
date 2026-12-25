@@ -12,7 +12,7 @@ export type Help = { remind?: RemindAt,
  */
 says?: string, 
 /**
- * A reminder of it that was set in a conversation and does more than remind: the task itself says nothing then.
+ * A reminder of it that is a conversation's: it does more than remind, or comes beside a time that he chose for the task.
  */
 apart?: Apart, 
 /**

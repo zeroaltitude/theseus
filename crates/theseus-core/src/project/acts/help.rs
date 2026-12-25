@@ -77,6 +77,18 @@ pub fn noted(
         if n.if_none && d.reminds(n.task.as_deref())? {
             continue;
         }
+        // He has chosen another time for it before, which stays: this one is a second reminder, and stays the conversation's.
+        if let (Some(id), Some(w)) = (&n.task, &n.takes) {
+            if d.chosen(id)?.is_some_and(|ms| ms != w.at_ms) {
+                let second = Apart {
+                    wake: w.id.clone(),
+                    at_ms: w.at_ms,
+                    held: false,
+                };
+                d.reminded_apart(id, Some(&second))?;
+                continue;
+            }
+        }
         if let (Some(id), Some(r)) = (&n.task, n.reminds) {
             let open = by_id(&d.now, id).is_some_and(|t| !t.state.is_closed());
             if open && hand.is_his_word() {
@@ -286,9 +298,16 @@ pub(in crate::project) fn became(
     }
     let on = |ms: u64| at(ms, theseus_protocol::now_unix_ms());
     let mut out = Vec::new();
-    // A look leaves the reminder as it was, which may be paused where reminders are listed: nothing is said of it.
+    let known = was.help.as_ref().and_then(|w| w.apart.as_ref());
+    let second = (h.apart.as_ref()).filter(|a| known.is_none_or(|w| w.wake != a.wake));
     let looks = h.looks > was.help.as_ref().map_or(0, |w| w.looks);
-    let as_it_was = looks && help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
+    // A look and a second reminder leave its own as it was, which may be paused where reminders are listed: nothing is said
+    // of that.
+    let same = help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
+    let as_it_was = same && (looks || second.is_some());
+    if let Some(a) = second.filter(|_| same && h.remind.is_some()) {
+        out.push(format!("to be reminded of on {} too", on(a.at_ms)));
+    }
     if let Some(ms) = h.reminds_at(due).filter(|_| !as_it_was && !held) {
         let beside = h.apart.as_ref().map_or(String::new(), |a| {
             format!(", beside what a conversation had set for {}", on(a.at_ms))
@@ -387,6 +406,13 @@ impl Desk<'_> {
         };
         let h = self.beside(&t.id)?.help;
         Ok(help::reminds_at(h.as_ref(), t.due_at_ms).is_some_and(|ms| ms > self.w.now_ms))
+    }
+
+    /// The time that he chose for the reminder of `id`, where it is still ahead; its date is none.
+    fn chosen(&self, id: &str) -> Result<Option<u64>, No> {
+        let h = self.beside(id)?.help.filter(|h| h.by == HelpBy::Owner);
+        let ms = h.and_then(|h| h.remind).and_then(RemindAt::at_ms);
+        Ok(ms.filter(|ms| *ms > self.w.now_ms))
     }
 
     /// The reminder `w`, that a turn set, is the one of `id` now, and says what it said.

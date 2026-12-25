@@ -87,20 +87,20 @@ options = [
 [questions.same]
 type = "noul"
 only_when = "there"
-instructions = "`there_already` is a task on the person's list. Is `thing` that very task, said again, so that a second one would be a double?"
+instructions = "`there_already` stands on the person's list already, or is a reminder that was just set for him. Is `thing` what that is about, so that writing `thing` down too would have the same thing there twice?"
 act = 0.60
 confirm = 0.55
-when_true = "They are the same thing to do, whatever the words: doing the one would do the other."
-when_false = "They are two things, or two occasions of the same thing, such as another purchase, another date or another person."
+when_true = "They are the same thing to do or to attend, whatever the words and the language: doing the one would do the other, or the reminder is there for him to do `thing` or to be in time for it."
+when_false = "They are two things, or two occasions of the same thing, such as another purchase, another date or another person; or the reminder is about something else."
 
 [questions.dated]
 type = "noul"
 only_when = "dated"
-instructions = "`date` was read out of `message` as the time of `thing`. Does the message give that date for `thing` itself?"
+instructions = "`message` names a time for something, and `date` is that time as a calendar date: “Tuesday”, “tomorrow” or “this weekend” was counted out before, and whether it was counted right is not asked. Is it the time that `message` gives for `thing`, and not for another thing that `message` speaks of?"
 act = 0.60
 confirm = 0.55
-when_true = "The message says that `thing` is at that time, is due then, is to be done then or by then, or is needed for something on that day."
-when_false = "The date belongs to something else in the message, or the message does not say when `thing` is."
+when_true = "`message` says of `thing` itself when it is, when it is due, or when or by when it is to be done or needed, in whatever words or language: a weekday in it is the day in `date`."
+when_false = "The time in `message` is that of another thing, another person or something over, or `message` gives no time for `thing`."
 
 [questions.reminded]
 type = "noul"

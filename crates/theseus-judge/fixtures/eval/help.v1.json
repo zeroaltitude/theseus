@@ -1537,5 +1537,281 @@
    "his": "high",
    "given": "high"
   }
+ },
+ {
+  "name": "d_harbour",
+  "why": "a call at an hour",
+  "input": {
+   "message": "I have a call with the harbour office on Tuesday at 11:00, remind me an hour before.",
+   "thing": "Call with the harbour office",
+   "reply": "",
+   "date": "Tue 5 Jan, 11:00"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_next",
+  "why": "next Thursday",
+  "input": {
+   "message": "By the way I have the dentist next Thursday at three in the afternoon.",
+   "thing": "Dentist",
+   "reply": "",
+   "date": "Thu 7 Jan, 15:00"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_sunday",
+  "why": "a weekday alone",
+  "input": {
+   "message": "sunday: bake for the school fair",
+   "thing": "Bake for the school fair",
+   "reply": "",
+   "date": "Sun 3 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_french",
+  "why": "another language",
+  "input": {
+   "message": "il faut que je rende les livres mercredi",
+   "thing": "Rendre les livres",
+   "reply": "",
+   "date": "Wed 6 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_before",
+  "why": "due before a day",
+  "input": {
+   "message": "The hedge has to be cut before the Whitlocks come on Friday.",
+   "thing": "Cut the hedge",
+   "reply": "",
+   "date": "Fri 8 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_two_a",
+  "why": "the first of two",
+  "input": {
+   "message": "Tuesday the chimney sweep comes and on Thursday I pick up the frames.",
+   "thing": "The chimney sweep comes",
+   "reply": "",
+   "date": "Tue 5 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_two_b",
+  "why": "the second of two",
+  "input": {
+   "message": "Tuesday the chimney sweep comes and on Thursday I pick up the frames.",
+   "thing": "Pick up the frames",
+   "reply": "",
+   "date": "Thu 7 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_weekend",
+  "why": "a loose time",
+  "input": {
+   "message": "this weekend I want to sort the seeds",
+   "thing": "Sort the seeds",
+   "reply": "",
+   "date": "Sat 9 Jan"
+  },
+  "expect": {
+   "dated": "high"
+  }
+ },
+ {
+  "name": "d_other_a",
+  "why": "the date is another thing's",
+  "input": {
+   "message": "Ola's exam is on Wednesday. I still need a new lamp for the hall.",
+   "thing": "A new lamp for the hall",
+   "reply": "",
+   "date": "Wed 6 Jan"
+  },
+  "expect": {
+   "dated": "low"
+  }
+ },
+ {
+  "name": "d_other_b",
+  "why": "the date is of the past",
+  "input": {
+   "message": "We got back on Monday. The tent still has to be dried.",
+   "thing": "Dry the tent",
+   "reply": "",
+   "date": "Mon 4 Jan"
+  },
+  "expect": {
+   "dated": "low"
+  }
+ },
+ {
+  "name": "d_other_c",
+  "why": "two things, the other's date",
+  "input": {
+   "message": "I have to call the roofer, and the choir sings on Sunday.",
+   "thing": "Call the roofer",
+   "reply": "",
+   "date": "Sun 3 Jan"
+  },
+  "expect": {
+   "dated": "low"
+  }
+ },
+ {
+  "name": "d_other_d",
+  "why": "the shop's day, not his",
+  "input": {
+   "message": "The market is on Saturdays. I should learn to make cheese one day.",
+   "thing": "Learn to make cheese",
+   "reply": "",
+   "date": "Sat 9 Jan"
+  },
+  "expect": {
+   "dated": "low"
+  }
+ },
+ {
+  "name": "s_dentist",
+  "why": "the reminder of it",
+  "input": {
+   "message": "ok thanks. By the way I have the dentist next Thursday at three.",
+   "thing": "Dentist",
+   "reply": "",
+   "there": "a reminder is set for Thu 7 Jan, 13:00: Reminder: dentist today (Thu Jan 7) at 3:00 pm.",
+   "date": "Thu 7 Jan, 15:00"
+  },
+  "expect": {
+   "same": "high"
+  }
+ },
+ {
+  "name": "s_call",
+  "why": "the reminder of it",
+  "input": {
+   "message": "I have a call with the harbour office on Tuesday at 11, remind me an hour before.",
+   "thing": "Call with the harbour office",
+   "reply": "",
+   "there": "a reminder is set for Tue 5 Jan, 10:00: Your call with the harbour office is at 11:00.",
+   "date": "Tue 5 Jan, 11:00"
+  },
+  "expect": {
+   "same": "high"
+  }
+ },
+ {
+  "name": "s_bins",
+  "why": "the reminder of it",
+  "input": {
+   "message": "the bins have to go out tonight, ping me at six",
+   "thing": "Put the bins out",
+   "reply": "",
+   "there": "a reminder is set for Sat 2 Jan, 18:00: Bins out tonight."
+  },
+  "expect": {
+   "same": "high"
+  }
+ },
+ {
+  "name": "s_german",
+  "why": "the reminder of it, another language",
+  "input": {
+   "message": "Ich muss morgen zur Post, erinner mich bitte.",
+   "thing": "Zur Post",
+   "reply": "",
+   "there": "a reminder is set for Sun 3 Jan, 09:00: Heute noch zur Post gehen."
+  },
+  "expect": {
+   "same": "high"
+  }
+ },
+ {
+  "name": "s_lamp",
+  "why": "a task of before in other words",
+  "input": {
+   "message": "I really must get that lamp for the hall",
+   "thing": "Lamp for the hall",
+   "reply": "",
+   "there": "Buy a hall lamp"
+  },
+  "expect": {
+   "same": "high"
+  }
+ },
+ {
+  "name": "s_other_a",
+  "why": "the reminder of another thing",
+  "input": {
+   "message": "I have the dentist on Thursday, and remind me tomorrow to water the plants.",
+   "thing": "Dentist",
+   "reply": "",
+   "there": "a reminder is set for Sun 3 Jan, 09:00: Water the plants.",
+   "date": "Thu 7 Jan"
+  },
+  "expect": {
+   "same": "low"
+  }
+ },
+ {
+  "name": "s_other_b",
+  "why": "another call",
+  "input": {
+   "message": "I have to ring the roofer. And ping me about the vet at nine.",
+   "thing": "Ring the roofer",
+   "reply": "",
+   "there": "a reminder is set for Sun 3 Jan, 09:00: Ring the vet."
+  },
+  "expect": {
+   "same": "low"
+  }
+ },
+ {
+  "name": "s_other_c",
+  "why": "a check of something else",
+  "input": {
+   "message": "I still need new boots.",
+   "thing": "New boots",
+   "reply": "",
+   "there": "a check is set for Sun 3 Jan, 09:00: See whether the import has ended."
+  },
+  "expect": {
+   "same": "low"
+  }
+ },
+ {
+  "name": "s_other_d",
+  "why": "another purchase of a kind",
+  "input": {
+   "message": "I need to buy milk",
+   "thing": "Buy milk",
+   "reply": "",
+   "there": "Buy batteries for the torch"
+  },
+  "expect": {
+   "same": "low"
+  }
  }
 ]

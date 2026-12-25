@@ -638,6 +638,44 @@ fn a_reminder_at_its_time_is_at_its_date() {
     }
 }
 
+/// KEY (seen live): he chose a time for it, and asks for a second reminder in a conversation: both come, and the task shows
+/// both; at its date alone the one he asks for takes the place.
+#[test]
+fn a_second_reminder_leaves_the_one_he_chose() {
+    for chose in [true, false] {
+        let mut r = rig();
+        let mut n = mentioned("The dentist");
+        n.choices = vec![];
+        n.due_at_ms = Some(NOW + 9_500);
+        n.help.by = HelpBy::Owner;
+        n.help.remind = Some(match chose {
+            true => RemindAt::At(NOW + 9_000),
+            false => RemindAt::Due,
+        });
+        let c = r.noted("7", &[n]).told().unwrap().clone();
+        let id = c.lines[0].ids[0].clone();
+        let second = Noted {
+            task: Some(id.clone()),
+            reminds: Some(RemindAt::At(NOW + 5_000)),
+            takes: Some(crate::project::heard::words::Wake {
+                id: "w5000".into(),
+                at_ms: NOW + 5_000,
+                ..Default::default()
+            }),
+            ..Noted::default()
+        };
+        let out = r.noted("8", &[second]);
+        let said = out.told().unwrap().said();
+        assert_eq!(said.contains(" too"), chose, "{said}");
+        let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
+        let wants = match chose {
+            true => (apart_at(5_000), RemindAt::At(NOW + 9_000), 0),
+            false => (None, RemindAt::At(NOW + 5_000), 1),
+        };
+        assert_eq!((h.apart, h.remind.unwrap(), out.taken.len()), wants);
+    }
+}
+
 /// KEY (review 5): the reminder alone goes, and whose the task is stays.
 #[test]
 fn a_reminder_alone_is_let_go() {
