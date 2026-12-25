@@ -177,6 +177,37 @@ fn an_accept_without_answers_proves_nothing() {
     ));
 }
 
+/// The form was filled in by the model a refused call went to, and the reviewer's own only ended the turn: the accept is
+/// the first one's word.
+#[test]
+fn a_verdict_is_the_word_of_the_model_that_filled_it_in() {
+    use crate::node::{Body, Node};
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let node = |id: &str, body: serde_json::Value| {
+        let body: Body = serde_json::from_value(body).unwrap();
+        let mut n = Node::harness_body("nod", "ses_review", "test", body);
+        n.id = id.into();
+        n.record().unwrap()
+    };
+    let says = |model: &str| {
+        serde_json::json!({"kind": "assistant_message", "model": model, "provider": "fake",
+                           "blocks": [{"type": "text", "text": "Done."}]})
+    };
+    store
+        .append(&[
+            node("nod_1", says("the-builders")),
+            node("nod_2", serde_json::json!({"kind": "tool_call", "tool_use_id": "v1", "tool": "verdict.give",
+                "wire_name": "verdict_give", "input": {"verdict": "accept", "reasons": []}, "assistant_node": "nod_1"})),
+            node("nod_3", serde_json::json!({"kind": "tool_result", "tool_use_id": "v1", "tool": "verdict.give",
+                "status": "ok", "is_error": false, "content": "Taken"})),
+            node("nod_4", says("the-reviewers")),
+        ])
+        .unwrap();
+    let by = crate::verdict_form::given_by(&store, "ses_review");
+    assert_eq!(by.as_deref(), Some("the-builders"));
+}
+
 /// The real reviewer's turn: its form says accept and nothing of the test, so it is not taken, and a review with no
 /// form is a reject.
 #[tokio::test]

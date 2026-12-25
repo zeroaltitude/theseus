@@ -2240,6 +2240,8 @@ impl TurnRunner {
             // The fallback answered that request: the next goes back to the
             // routed model (theseus-wf482).
             Self::go_back(t, &mut spec, (&resp, &node));
+            // An answer that was thrown away answered no nudge either: the call made again does.
+            t.nudged |= (window_retry || fell) && t.nudge_answers.contains(&i);
             run_model = self.advance(t, &resp, uses.len(), answered, i, window_retry || fell);
             self.loops_noticed(t, i, run_model)?;
             self.repeat_noticed(t, &uses, run_model)?;

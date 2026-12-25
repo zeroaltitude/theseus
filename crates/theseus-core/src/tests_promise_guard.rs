@@ -70,8 +70,8 @@ pub(crate) struct Model {
     pub(crate) requests: Mutex<Vec<ProviderRequest>>,
     /// What happens as the model is handed the guard, once.
     at_guard: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// The first call that carries the guard fails for a moment.
-    guard_fails: std::sync::atomic::AtomicBool,
+    /// What the first call that carries the guard gets in place of its answer.
+    guard_first: Mutex<Option<Scripted>>,
     mode: Mutex<String>,
     script: Script,
 }
@@ -81,7 +81,7 @@ impl Model {
         Self {
             requests: Mutex::default(),
             at_guard: Mutex::default(),
-            guard_fails: Default::default(),
+            guard_first: Mutex::default(),
             mode: Mutex::default(),
             script,
         }
@@ -115,15 +115,12 @@ impl Provider for Model {
                     f();
                 }
             }
-            let fails = &self.guard_fails;
-            if last_user(req).contains(GUARD)
-                && fails.swap(false, std::sync::atomic::Ordering::SeqCst)
-            {
-                let busy = Scripted::Fail(crate::provider::ProviderError::Overloaded {
-                    message: "busy".into(),
-                });
-                let f = FakeProvider::scripted(vec![busy]);
-                return f.stream_message(req, on_delta).await;
+            if last_user(req).contains(GUARD) {
+                let first = self.guard_first.lock().unwrap().take();
+                if let Some(first) = first {
+                    let f = FakeProvider::scripted(vec![first]);
+                    return f.stream_message(req, on_delta).await;
+                }
             }
             // The slow job ends while the model answers its background result (review A5).
             let slow = mode == "slowjob" && answered(req).as_deref() == Some("j_slow");
@@ -785,43 +782,54 @@ async fn with_the_rule_off_a_promise_after_a_silent_answer_is_counted() {
     assert!(r.wakes(&sid).is_empty());
 }
 
-/// The call that carries the guard fails for a moment and is made again: its answer is still the guard's.
+/// The call that carries the guard is made again, after a failure or a refusal: its answer is still the guard's, and no
+/// place sees it as it comes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_guard_answered_after_a_retry_is_declined_all_the_same() {
-    for mode in ["nudged_silent", "nudged_none"] {
+async fn a_guard_answered_by_a_call_made_again_is_declined_all_the_same() {
+    let busy = Scripted::Fail(crate::provider::ProviderError::Overloaded {
+        message: "busy".into(),
+    });
+    let refused = Scripted::Refused {
+        blocks: vec![],
+        category: Some("reasoning_extraction".into()),
+    };
+    for (mode, first) in [
+        ("nudged_silent", busy.clone()),
+        ("nudged_none", busy),
+        ("nudged_none", refused),
+    ] {
+        let at = format!("{mode} after {first:?}");
         let r = rig_judged(script, &jev_reads(PROMISES), false, |c| {
             c.judge.stop_nudge = false;
         });
-        r.model
-            .guard_fails
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        *r.model.guard_first.lock().unwrap() = Some(first);
         let (tx, mut told) = tokio::sync::mpsc::unbounded_channel();
         *r.core.bus.tap.lock().unwrap() = Some(tx);
         let sid = r.owners();
         let (res, calls) = r
             .turn(&sid, mode, "Check the reef module and run its tests.")
             .await;
-        assert_eq!(
-            (calls, r.guards(&sid)),
-            (3, 1),
-            "{mode}: the failed call too"
-        );
-        assert_eq!(
-            res.promised.expect("the line").outcome,
-            PromiseOutcome::Declined,
-            "{mode}"
-        );
+        assert_eq!((calls, r.guards(&sid)), (3, 1), "{at}: the first call too");
+        let outcome = res.promised.expect("the line").outcome;
+        assert_eq!(outcome, PromiseOutcome::Declined, "{at}");
         assert_eq!(
             res.output, "I read the module. Next I'll run the tests.",
-            "{mode}"
+            "{at}"
         );
-        assert!(r.wakes(&sid).is_empty(), "{mode}");
-        // Nor did a place see the private answer as it came.
+        assert!(r.wakes(&sid).is_empty(), "{at}");
+        let mut answered = Vec::new();
         while let Ok(m) = told.try_recv() {
-            if let theseus_protocol::Message::Notification(n) = m {
-                assert_ne!(n.params["text"], "none", "{mode}: {}", n.method);
+            let theseus_protocol::Message::Notification(n) = m else {
+                continue;
+            };
+            let text = n.params["text"].as_str().unwrap_or_default().to_string();
+            assert_ne!(text, "none", "{at}: {}", n.method);
+            if n.method == theseus_protocol::notify::MODEL_ANSWERED {
+                answered.push(text);
             }
         }
+        assert!(answered.len() >= 2, "{at}: {answered:?}");
+        assert_eq!(answered.last().unwrap(), "", "{at}: {answered:?}");
     }
 }
 

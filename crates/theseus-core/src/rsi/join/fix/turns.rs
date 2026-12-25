@@ -263,14 +263,16 @@ impl Fixer for Turns {
                 Some(&ask.slug),
             )
             .await?;
-            let (done, why) = answered(given(&core.store, &session, Owed::Fix));
+            let form = given(&core.store, &session, Owed::Fix);
+            let model = review::author(core, &session, form.as_ref(), r.model);
+            let (done, why) = answered(form);
             Ok(Fixed {
                 done,
                 why,
                 cost_usd: r.cost_usd.unwrap_or(0.0),
                 session: Some(session),
                 profile: r.profile,
-                model: r.model,
+                model,
             })
         })
     }
@@ -288,6 +290,7 @@ impl Fixer for Turns {
             )
             .await?;
             let form = given(&core.store, &session, Owed::Approval);
+            let model = review::author(core, &session, form.as_ref(), r.model);
             let (word, form) = said(form, "reject", "the approver gave no verdict");
             Ok(Review {
                 accept: word == "accept",
@@ -295,7 +298,7 @@ impl Fixer for Turns {
                 cost_usd: r.cost_usd.unwrap_or(0.0),
                 session: Some(session),
                 profile: r.profile,
-                model: r.model,
+                model,
                 ..Review::default()
             })
         })

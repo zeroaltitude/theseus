@@ -204,6 +204,15 @@ pub fn said(form: Option<Form>, no: &'static str, nothing: &str) -> (String, For
     (f.verdict.clone(), f)
 }
 
+/// Whose word a turn's verdict is: the model that filled the form in, empty where nobody can say; with no form, the one
+/// that ended the turn (`ran`).
+pub fn author(core: &Core, session: &str, form: Option<&Form>, ran: String) -> String {
+    match form {
+        Some(_) => crate::verdict_form::given_by(&core.store, session).unwrap_or_default(),
+        None => ran,
+    }
+}
+
 /// The core's own reviewer: one check turn in a new `"self"` session.
 pub struct CheckTurn;
 
@@ -261,6 +270,7 @@ impl Reviewer for CheckTurn {
             core.tools.self_pr.review_closed(&session);
             let r = r?;
             let form = given(&core.store, &session, Owed::Review);
+            let model = author(core, &session, form.as_ref(), r.model);
             let (word, form) = said(form, "reject", "the reviewer gave no verdict");
             Ok(Review {
                 accept: word == "accept",
@@ -271,7 +281,7 @@ impl Reviewer for CheckTurn {
                 cost_usd: r.cost_usd.unwrap_or(0.0),
                 session: Some(session),
                 profile: r.profile,
-                model: r.model,
+                model,
             })
         })
     }

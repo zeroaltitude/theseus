@@ -229,11 +229,23 @@ pub fn unanswered(owed: &[String], said: &[TestAnswer]) -> Option<String> {
 /// one again, so a result is its own tool's and the newest call's.
 pub fn given(store: &crate::store::Store, session: &str, o: Owed) -> Option<Form> {
     let nodes = store.transcript(session).ok()?;
-    read(newest(nodes.iter().map(|(_, n)| &n.body))?, o).ok()
+    read(newest(nodes.iter().map(|(_, n)| &n.body))?.0, o).ok()
 }
 
-/// What the newest form that was taken says, of a conversation's `bodies` in their order.
-fn newest<'a>(bodies: impl Iterator<Item = &'a crate::node::Body>) -> Option<&'a Value> {
+/// The model that filled that form in. It need not be the one that ended the turn: a refused call goes to another model,
+/// and the turn may come back to its own after it.
+pub fn given_by(store: &crate::store::Store, session: &str) -> Option<String> {
+    let nodes = store.transcript(session).ok()?;
+    let (_, answer) = newest(nodes.iter().map(|(_, n)| &n.body))?;
+    nodes.iter().find_map(|(_, n)| match &n.body {
+        crate::node::Body::AssistantMessage { model, .. } if n.id == answer => Some(model.clone()),
+        _ => None,
+    })
+}
+
+/// What the newest form that was taken says, of a conversation's `bodies` in their order, and the node of the answer
+/// that filled it in.
+fn newest<'a>(bodies: impl Iterator<Item = &'a crate::node::Body>) -> Option<(&'a Value, &'a str)> {
     use crate::node::{Body, ResultStatus};
     let ours = |tool: &str| tool == TOOL || tool == theseus_tools::wire_name(TOOL);
     let (mut asked, mut taken) = (None, None);
@@ -243,8 +255,9 @@ fn newest<'a>(bodies: impl Iterator<Item = &'a crate::node::Body>) -> Option<&'a
                 tool_use_id,
                 tool,
                 input,
+                assistant_node,
                 ..
-            } if ours(tool) => asked = Some((tool_use_id, input)),
+            } if ours(tool) => asked = Some((tool_use_id, (input, assistant_node.as_str()))),
             Body::ToolResult {
                 tool_use_id,
                 tool,
@@ -252,7 +265,7 @@ fn newest<'a>(bodies: impl Iterator<Item = &'a crate::node::Body>) -> Option<&'a
                 ..
             } if ours(tool) && asked.is_some_and(|(id, _)| id == tool_use_id) => {
                 let form = asked.take().filter(|_| *status == ResultStatus::Ok);
-                taken = form.map(|(_, input)| input).or(taken);
+                taken = form.map(|(_, said)| said).or(taken);
             }
             _ => {}
         }
@@ -390,7 +403,7 @@ mod tests {
             )
         };
         let says = |bodies: &[Body]| {
-            let f = read(newest(bodies.iter())?, Owed::Review).unwrap();
+            let f = read(newest(bodies.iter())?.0, Owed::Review).unwrap();
             Some((f.verdict, f.reasons))
         };
         let took = |v: &str| Some((v.to_string(), vec![format!("so I say {v}")]));
