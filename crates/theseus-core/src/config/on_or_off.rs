@@ -83,7 +83,7 @@ fn ceiling(judge: &mut Table, told: &mut Vec<String>) {
     judge.insert("enabled".into(), false.into());
     told.push(format!(
         "judge.max_mode = {was} reads as judge.enabled = false now: no judgment counted under it, so none is asked. \
-         Write that, and remove max_mode"
+         Theseus needs them: remove max_mode. Only a scratch one may do without, and says enabled = false"
     ));
 }
 

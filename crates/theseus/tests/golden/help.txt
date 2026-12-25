@@ -25,7 +25,7 @@ Commands:
   places   Each place Theseus speaks in, and its class (the place rule): private (the CLI, the web UI, a DM with you, a guild channel bound `private = true`) gets everything; shared (any other guild channel) gets the public tools alone. No memory is withheld by place
   profile  Model profiles: list, switch the live one (`theseus profile use glm`), release the switch, or see every pin and let go of yours (`theseus profile pins`, `theseus profile unpin --all`)
   health   Server health: version, live profile, providers, sessions, turns, provider errors, token totals
-  init     A guided first setup (issue 121): your bot's token as a reference, your name, a one-time code you send the bot in a direct message to bind you as the owner, then a config and a bindings file, checked. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`)
+  init     A guided first setup (issue 121): the four things Theseus needs and only you can get, each asked for and tried, a one-time code you send the bot in a direct message to bind you as the owner, and the start. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`)
 
 Options:
       --socket <SOCKET>
@@ -53,7 +53,7 @@ Options:
           Print version
 
 Quick start:
-  theseus init                               first setup: your bot's token, your name, a code you DM the bot
+  theseus init                               first setup: the four keys Theseus needs, tried, and the start
   export OP_SERVICE_ACCOUNT_TOKEN=...        1Password, the recommended home of the config's secrets
   theseusd &                                 start the server (or run it in the foreground)
   theseus health                             is it up, which profile is live, token totals

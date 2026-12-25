@@ -316,6 +316,29 @@ async fn a_paused_routine_never_fires_and_run_now_runs_once_while_it_is_paused()
     assert_eq!(resumed["routine"]["paused"], false);
 }
 
+/// A Theseus that lacks one of the four things it needs (`Config::lacks`): what falls due is neither run nor used up. It waits,
+/// and the Theseus that has them finds it due.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_falls_due_waits_whole_while_one_of_the_four_things_is_lacking() {
+    let r = rig_with(|c| c.lacks = Some("Theseus is not set up".into()));
+    let info = made(&r.core, json!({})).await;
+    let id = info["id"].as_str().unwrap().to_string();
+    due_soon(&r.core).await;
+    let remind = json!({"when": "1s", "note": "the tide turns"});
+    rpc(&r.core, "wake.create", remind).await.unwrap();
+    // Four ticks of the driver past the time they were due.
+    tokio::time::sleep(Duration::from_millis(3_200)).await;
+    assert!(rows(&r.core, "wake.fired").is_empty());
+    assert!(rows(&r.core, "wake.skipped").is_empty());
+    assert!(r.core.kernel.outbox_actions().unwrap().is_empty());
+    assert!(runs(&r.core, &id).await.is_empty());
+    let list = rpc(&r.core, "wake.list", json!({})).await.unwrap();
+    let now = r.core.kernel.now_ms();
+    let wakes = list["wakes"].as_array().unwrap();
+    let due = |w: &&Value| w["due_at_ms"].as_u64().is_some_and(|at| at < now);
+    assert_eq!(wakes.iter().filter(due).count(), 2, "{list}");
+}
+
 /// A routine made by the owner, and what its next fire would be handed.
 fn routine_and_due(
     r: &Rig,

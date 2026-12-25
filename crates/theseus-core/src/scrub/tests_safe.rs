@@ -12,7 +12,7 @@ use crate::secrets::Secret;
 use crate::tests_cut_sites::{knowing_core, whole_or_absent};
 
 /// A value with characters JSON escapes, so its escaped form differs.
-const V: &str = "kqzv\"0417\\wjxp-9932-hmfb";
+const V: &str = "kqzv\"tlgr\\wjxp-nwsp-hmfb";
 const W: &str = "plum-ladder-5521-orbit";
 
 fn b64(s: &str) -> String {

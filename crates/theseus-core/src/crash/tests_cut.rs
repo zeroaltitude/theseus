@@ -14,14 +14,14 @@ const ONE: &str = "one";
 /// A made-up value of two words, its space before the cap and its end after
 /// it.
 const TWO: &str = "two";
-const TWO_WORDS: &str = "lopa-0417 vesk-9932";
+const TWO_WORDS: &str = "lopa-tlgr vesk-nwsp";
 
 fn message(kind: &str) -> String {
-    let word = "kqzv0417".repeat(225);
+    let word = "kqzvtlgr".repeat(225);
     match kind {
         ACROSS => format!("{}{word} and the end", "word ".repeat(480)),
         TWO => format!("{}{TWO_WORDS} and the end", "word ".repeat(817)),
-        _ => "kqzv0417".repeat(600),
+        _ => "kqzvtlgr".repeat(600),
     }
 }
 
@@ -83,7 +83,7 @@ fn a_word_the_cap_falls_in_is_not_kept_in_part() {
     let m = message(ACROSS);
     assert!(m.len() > MESSAGE_MAX && m.find("kqzv").unwrap() < MESSAGE_MAX);
     let kept = written(ACROSS);
-    for piece in ["kqzv", "0417", "zv04", "17kq"] {
+    for piece in ["kqzv", "tlgr", "zvtl", "grkq"] {
         assert!(!kept.contains(piece), "{piece} is in the file: {kept:?}");
     }
     assert_eq!(
@@ -112,6 +112,6 @@ fn a_two_word_value_across_the_cap_leaves_no_piece_in_the_file() {
 #[test]
 fn a_message_of_one_long_word_is_kept_as_its_length() {
     let kept = written(ONE);
-    assert!(!kept.contains("kqzv") && !kept.contains("0417"), "{kept:?}");
+    assert!(!kept.contains("kqzv") && !kept.contains("tlgr"), "{kept:?}");
     assert_eq!(kept, "[a panic message of 4800 bytes, not kept]");
 }

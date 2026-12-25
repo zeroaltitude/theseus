@@ -212,9 +212,7 @@ impl Core {
             );
         }
         let candidate = write::read_candidate(&w.state, sha)?;
-        crate::Config::parse(&candidate)
-            .map(drop)
-            .map_err(|e| format!("the candidate no longer loads: {e:#}"))?;
+        super::loads(&now, &candidate)?;
         let settings = diff::between(&now, &candidate)?;
         let was = crate::Config::parse(&now)
             .map(|(c, _)| c)

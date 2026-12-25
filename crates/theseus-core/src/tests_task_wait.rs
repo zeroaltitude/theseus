@@ -750,7 +750,7 @@ mod quiet {
 /// is invented.
 #[tokio::test]
 async fn a_waited_reports_cut_holds_a_known_value_whole_or_not_at_all() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let r = crate::tests_tasks::rig_knowing(
         |req| {
             if first_user(req).contains("CHILD:") {

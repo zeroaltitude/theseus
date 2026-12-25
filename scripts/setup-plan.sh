@@ -64,9 +64,15 @@ is_placed() {
   for b in "${INSTALLED[@]}" "$BROKER"; do cmp -s "$TARGET/$b" "$PREFIX/$b" || return 1; done
 }
 
-# Whether the service's process still runs a program that has been replaced since.
+# Whether the service's process still runs a program that has been replaced since, or settings, or bindings, that were written since.
 runs_old() {
-  local pid
+  local pid since f
+  since=$(systemctl --user show --property=ActiveEnterTimestamp --value "$UNIT" 2>/dev/null)
+  if [ -n "$since" ] && since=$(date -d "$since" +%s 2>/dev/null); then
+    for f in "$CONFIG" "${STATE_DIR:-$HOME/.theseus}/bindings.toml"; do
+      [ $SETTINGS = 0 ] || [ "$(stat -c %Y "$f" 2>/dev/null || echo 0)" -le "$since" ] || return 0
+    done
+  fi
   pid=$(systemctl --user show --property=MainPID --value "$UNIT" 2>/dev/null)
   case $(readlink "/proc/${pid:-0}/exe" 2>/dev/null) in *" (deleted)") return 0 ;; esac
   return 1
@@ -115,6 +121,16 @@ NAMES=() STATES=() DOES=() SAYS=() RUNS=() CHECKS=()
 BLOCKED=0 # 1: something of the person's own comes before anything can be done
 plan_step() { # plan_step NAME STATE DOES [SAY RUN CHECK]
   NAMES+=("$1") STATES+=("$2") DOES+=("$3") SAYS+=("${4:-}") RUNS+=("${5:-}") CHECKS+=("${6:-}")
+}
+
+# What the settings lack of the four things Theseus needs, as the build that is there says it: nothing before one is.
+settings_lack() {
+  [ -f "$CONFIG" ] && [ -x "$TARGET/theseusd" ] || return 0
+  # Settings that no Theseus here uses are not this one's to judge, and a template that waits to be filled in has words of its own.
+  [ $SETTINGS = 1 ] || return 0
+  ! secrets_of "$CONFIG" | grep -q '<' || ! is_placed || return 0
+  env -u OP_SERVICE_ACCOUNT_TOKEN -u THESEUS_OP_TOKEN_FILE "$TARGET/theseusd" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} --config "$CONFIG" config --lacks 2>/dev/null ||
+    echo "Its settings do not load: $CONFIG"
 }
 
 make_plan() {
@@ -171,14 +187,19 @@ make_plan() {
   elif [ ! -e "$CONFIG" ]; then
     # Asked of the person once the programs are there: before, there is nothing to run.
     [ $placed = 0 ] || plan_step settings yours "Theseus has no settings yet: theseus init makes them, and starts it" \
-      "Theseus is built. What is left for you is one command in your own terminal: it asks for the model's key, whether a task may start without asking you, and, if you want Discord, for your bot's token; then you send your bot the code it shows. It shows no key." \
+      "Theseus is built. What is left for you is one command in your own terminal: it asks for the four things Theseus needs and only you can get (docs/setup.md, What you need), tries each, gives you a code to send your bot, and asks whether a task may start without asking you. It shows no key." \
       "$theseus init --keys" "$theseus init --plan"
   else
     lacks=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /</ { print $1 }' | paste -sd' ')
     refs=$(secrets_of "$CONFIG" | awk -F '\t' '$2 ~ /^op:\/\// { n++ } END { print n + 0 }')
     if [ -n "$lacks" ]; then
       plan_step settings yours "$CONFIG still has the template's placeholders: $lacks" \
-        "The settings at $CONFIG still have placeholders where the names of your keys belong: $lacks. Put your own there, or take the line out for a service you don't use." "" "$AGAIN has this step no more"
+        "The settings at $CONFIG still have placeholders where the names of your keys belong: $lacks. Put your own there, or take out the line of a service you don't use, and with a model provider's its table under [providers] and the [profiles] that name it; Theseus needs anthropic_api_key, brave_api_key, jev_api_key and discord_bot_token." "" "$AGAIN has this step no more"
+      BLOCKED=1
+    elif [ $built = 1 ] && lacks=$(settings_lack) && [ -n "$lacks" ]; then
+      plan_step settings yours "$(printf '%s' "$lacks" | sed '/^This asks for/,$d' | paste -sd' ' | tr -s ' ')" \
+        "Your settings at $CONFIG lack something that Theseus needs and only you can give. Until then nothing is replaced, and what runs goes on as it is." \
+        "$(printf '%s\n' "$lacks" | sed -n '/^This asks for/{n;s/^ *//;p;}')" "$AGAIN has this step no more"
       BLOCKED=1
     elif by_hand "$running"; then
       plan_step service yours "a Theseus that was started by hand runs, and the service can't start beside it" \
@@ -194,7 +215,7 @@ make_plan() {
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({
-    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "${STATE_DIR:-${THESEUS_STATE_DIR:-}}" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
+    printf '%s\n' "${THESEUS_SCRATCH:-}" "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "${STATE_DIR:-${THESEUS_STATE_DIR:-}}" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
     "$ROOT/scripts/tree-stamp.sh" 2>/dev/null
     cat "$CONFIG" "$UNIT_FILE" 2>/dev/null
   } | sha256sum | cut -c1-12)

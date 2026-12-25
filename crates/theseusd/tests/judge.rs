@@ -414,7 +414,12 @@ fn the_ladder_moves_over_the_socket_and_an_old_max_mode_turns_it_off_after_a_res
     let d = rig.spawn();
     let j = rig.judge();
     assert_eq!(j["enabled"], false, "{j}");
-    for l in j["packs"].as_array().unwrap().iter().filter_map(Value::as_str) {
+    for l in j["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+    {
         assert!(l.ends_with(": off"), "{l}");
     }
     assert_eq!(rig.rows("pack.mode").len(), rows, "a restart writes none");

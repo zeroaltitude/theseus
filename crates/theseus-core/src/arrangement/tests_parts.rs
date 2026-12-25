@@ -16,7 +16,7 @@ const ASKED: &str = "The lamp room.\nRepaint it in signal white, two coats of ma
 const SAID: &str = "Noted.\nI will sand the walls between the coats.";
 const READ: &str = "enamel: 4 tins, brushes: 2";
 /// A value the vault knows, which a cut keeps whole or not at all.
-const VALUE: &str = "kelp-ferry-0417-vault-token";
+const VALUE: &str = "kelp-ferry-tlgr-vault-token";
 
 fn store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();

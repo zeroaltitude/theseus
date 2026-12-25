@@ -7,7 +7,7 @@ use std::time::Instant;
 use super::*;
 use crate::secrets::Secret;
 
-const V: &str = "kelp-ferry-0417-vault-token";
+const V: &str = "kelp-ferry-tlgr-vault-token";
 
 fn knowing(values: &[&str]) -> Scrubber {
     Scrubber::with_values(
@@ -129,7 +129,7 @@ fn a_head_stops_before_a_value_and_a_tail_starts_after_it() {
 
 #[test]
 fn a_first_line_never_ends_inside_a_value() {
-    let cuts = knowing(&[V, "kelp-one-0417\nferry-two-0417"]).cuts();
+    let cuts = knowing(&[V, "kelp-one-tlgr\nferry-two-tlgr"]).cuts();
     let long = format!("  {}{V} and on\nsecond", "x".repeat(50));
     assert_eq!(
         cuts.first_line(&long, 60, 60),
@@ -141,7 +141,7 @@ fn a_first_line_never_ends_inside_a_value() {
         ("", true)
     );
     // A value holding a line break is seen whole: the first line stops before it.
-    let broken = "note: kelp-one-0417\nferry-two-0417 later";
+    let broken = "note: kelp-one-tlgr\nferry-two-tlgr later";
     assert_eq!(cuts.first_line(broken, 60, 60), ("note: ", true));
     // A short line with no value is whole.
     assert_eq!(
@@ -280,7 +280,7 @@ fn a_cut_stops_at_the_edge_of_values_read_together() {
 /// reader masks around what it shows.
 #[test]
 fn a_mask_keeps_the_lines_a_value_holds() {
-    let key = "kqzv-0417-wjxp\r\n9932-hmfb-ylno";
+    let key = "kqzv-tlgr-wjxp\r\nnwsp-hmfb-ylno";
     let cuts = knowing(&[key]).cuts();
     let text = format!("one\r\nkey: {key} end\r\nafter");
     let m = cuts.mask(&text);
@@ -289,7 +289,7 @@ fn a_mask_keeps_the_lines_a_value_holds() {
         "one\r\nkey: [redacted:v0]\r\n[redacted:v0] end\r\nafter"
     );
     assert_eq!(m.text().lines().count(), text.lines().count());
-    let at = text.find("9932").unwrap();
+    let at = text.find("nwsp").unwrap();
     let end = m.text().find(" end").unwrap();
     assert_eq!(m.at(at), end, "inside a part: its end");
     assert_eq!(
@@ -300,7 +300,7 @@ fn a_mask_keeps_the_lines_a_value_holds() {
     assert_eq!(Cuts::none().reach(), 0);
     assert_eq!(Cuts::none().mask(&text).text(), text);
     // A value's base64, wrapped at 40 characters, is masked on each line it takes.
-    let long = "ferry-0417-kelp-vault-token-9932-hmfb-ylno-rt58";
+    let long = "ferry-tlgr-kelp-vault-token-nwsp-hmfb-ylno-rtvy";
     let b64 = base64::engine::general_purpose::STANDARD.encode(long);
     let wrapped = format!("{}\n{}", &b64[..40], &b64[40..]);
     let cuts = knowing(&[long]).cuts();
@@ -320,8 +320,8 @@ fn a_mask_keeps_the_lines_a_value_holds() {
 #[test]
 fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
     use theseus_tools::{fs::Grep, Cutter, Tool as _, ToolCtx};
-    let pem = "BEGIN-ferry-key\n4kelp0417tide\n9932hmfbylno\nEND-ferry-key";
-    let one = "KEYPART-oneKEYPART-two-0417";
+    let pem = "BEGIN-ferry-key\n4kelptlgrtide\nnwsphmfbylno\nEND-ferry-key";
+    let one = "KEYPART-oneKEYPART-two-tlgr";
     let cuts = std::sync::Arc::new(knowing(&[pem, one]).cuts());
     let twice: String = one.bytes().map(|c| format!("\\\\u00{c:02x}")).collect();
     let once: String = one.bytes().map(|c| format!("\\u00{c:02x}")).collect();

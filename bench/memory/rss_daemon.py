@@ -116,7 +116,7 @@ def run_daemon(a):
         if a.unpinned:
             env["THESEUS_INDEX_SPIKE_UNPINNED"] = "1"
         dlog = open(os.path.join(work, "theseusd.log"), "w")
-        d = subprocess.Popen([a.theseusd, "--config", cfg, "--socket", sock, "--state-dir", state],
+        d = subprocess.Popen([a.theseusd, "--scratch", "--config", cfg, "--socket", sock, "--state-dir", state],
                              env=env, stdout=dlog, stderr=dlog)
         procs.append(d)
         for _ in range(240):

@@ -131,6 +131,9 @@ pub(crate) fn user(
     if let Some(s) = &g.socket {
         exec.extend(["--socket".into(), env.absolute(s).display().to_string()]);
     }
+    if g.scratch {
+        exec.push("--scratch".into());
+    }
     let mut notes = vec![];
     let mut entries: Vec<Entry> = token_file(env, g, &op, &mut exec, &mut notes)
         .into_iter()

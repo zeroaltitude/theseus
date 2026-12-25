@@ -925,6 +925,14 @@ impl TurnRunner {
     /// usually there already. Returns how long it waited, or why the turn
     /// cannot run. Fail closed: no provider call goes out without its key.
     async fn await_secrets(&self, target: &Target) -> Result<u64, SecretRefusal> {
+        // One of the four things Theseus needs is lacking (issue 177): said, and nothing else done.
+        if let Some(why) = &self.cfg.lacks {
+            return Err(SecretRefusal {
+                class: "not_set_up",
+                secret: String::new(),
+                error: why.clone(),
+            });
+        }
         let Some(name) = self
             .cfg
             .all_providers()
@@ -984,7 +992,10 @@ impl TurnRunner {
     /// fault, so the driver keeps its execution queued and tries again.
     fn refuse(&self, req: &TurnRequest, r: SecretRefusal) -> anyhow::Error {
         let sid = &req.session.session_id;
-        let source = anyhow::anyhow!("secret {} did not resolve: {}", r.secret, r.error);
+        let source = match r.secret.is_empty() {
+            true => anyhow::anyhow!(r.error.clone()),
+            false => anyhow::anyhow!("secret {} did not resolve: {}", r.secret, r.error),
+        };
         if req.input.is_none() {
             return source.context(format!(
                 "a continuation of session {sid} waits for its secrets"

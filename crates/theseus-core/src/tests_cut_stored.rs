@@ -530,7 +530,7 @@ async fn an_arrangements_piece_holds_a_known_value_whole_or_not_at_all() {
 /// the page has no exchange, and its heading, as kept, holds neither line.
 #[tokio::test]
 async fn a_history_pages_asked_place_stops_before_a_known_value_on_two_lines() {
-    const TWO: &str = "kelp-one-0417\nferry-two-0417";
+    const TWO: &str = "kelp-one-tlgr\nferry-two-tlgr";
     let r = knowing_core(
         TWO,
         |_| {},

@@ -116,7 +116,7 @@ use theseus_client::Conn;
 
 const AFTER_HELP: &str = "\
 Quick start:
-  theseus init                               first setup: your bot's token, your name, a code you DM the bot
+  theseus init                               first setup: the four keys Theseus needs, tried, and the start
   export OP_SERVICE_ACCOUNT_TOKEN=...        1Password, the recommended home of the config's secrets
   theseusd &                                 start the server (or run it in the foreground)
   theseus health                             is it up, which profile is live, token totals
@@ -468,14 +468,14 @@ enum Cmd {
         #[arg(long)]
         no_herdr: bool,
     },
-    /// A guided first setup (issue 121): your bot's token as a reference, your name, a one-time code you
-    /// send the bot in a direct message to bind you as the owner, then a config and a bindings file,
-    /// checked. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`).
+    /// A guided first setup (issue 121): the four things Theseus needs and only you can get, each asked for
+    /// and tried, a one-time code you send the bot in a direct message to bind you as the owner, and the
+    /// start. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`).
     // On the everyday screen (issue 121, the owner: a new user should find it there), last.
     #[command(disable_help_flag = true)]
     #[command(display_order = 20)]
     Init {
-        /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
+        /// Passed to theseusd init: --keys, --dir, --model-key, --search-key, --jev-key, --token, --name, --yes, --install, --help.
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,

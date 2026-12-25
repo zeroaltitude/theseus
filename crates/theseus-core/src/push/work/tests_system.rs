@@ -179,7 +179,7 @@ fn a_sync_that_failed_at_once_still_informs() {
 #[test]
 fn a_syncs_error_line_inside_a_known_value_is_no_place_to_cut() {
     use crate::tests_cut_sites::whole_or_absent;
-    let lines = "kelp-one-0417\nferry-two-0417";
+    let lines = "kelp-one-tlgr\nferry-two-tlgr";
     let board = crate::secrets::SecretBoard::empty();
     board.hold("lines", crate::secrets::Secret::new(lines.into()));
     let mut w = WorkBoard::default();

@@ -101,12 +101,12 @@ fn a_head_of_written_parts_shows_the_head_of_their_text() {
 /// is not cut through: the quote stops before it.
 #[test]
 fn a_head_stops_before_a_value_its_form_hides() {
-    let v = "kelp-0417  ferry-vault";
+    let v = "kelp-tlgr  ferry-vault";
     let cuts = sample::cuts(&[v]);
     let field = format!("the tide {v} at dawn");
     let w = written(&field, (0, field.len()), Form::Flat1);
-    // The text shows the value as `kelp-0417 ferry-vault`, which the cuts do not know: cut inside it.
-    let k = "before: the tide kelp-0417 fer".len();
+    // The text shows the value as `kelp-tlgr ferry-vault`, which the cuts do not know: cut inside it.
+    let k = "before: the tide kelp-tlgr fer".len();
     let h = w.head(k, &cuts);
     assert_eq!(h.text(), "before: the tide ");
     assert!(!shows(&h, &field).contains("kelp"));

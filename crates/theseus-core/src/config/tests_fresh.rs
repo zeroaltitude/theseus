@@ -1,5 +1,5 @@
 //! A fresh install's defaults (theseus-is8t): recall on, live on `baseline`,
-//! and the judge on exactly when its key resolves.
+//! and the judge on.
 
 use super::*;
 
@@ -44,58 +44,27 @@ fn a_config_with_nothing_in_memory_recalls_live_on_baseline() {
         .is_none());
 }
 
-/// With no `enabled` line the judge follows its key: on with one that
-/// resolves, off with none, an unset variable, or a placeholder, and the
-/// words say which.
+/// The judge is on where its key is named, whether or not the key resolves (issue 177): one that does not is said by health, and
+/// comes back by itself. Off is a scratch Theseus's: without a key, or with `enabled = false`.
 #[test]
-fn the_judge_is_on_exactly_when_its_key_resolves() {
-    let on = parse(SET, "").unwrap().judge;
-    assert!(on.enabled && on.enabled_setting.is_none(), "{on:?}");
-    assert!(on.auto_why.starts_with("on:") && on.off_why().is_empty());
-    for (extra, why) in [
-        ("", "no jev_api_key entry under [secrets]"),
-        (UNSET, "does not resolve"),
-        (
-            "jev_api_key = \"op://<your vault>/<Jev API key item>/notesPlain\"",
-            "still a placeholder",
-        ),
+fn the_judge_is_on_where_its_key_is_named() {
+    for named in [
+        SET,
+        UNSET,
+        "jev_api_key = \"op://v/jev/key\"",
+        "jev_api_key = \"file:/no/such/file\"",
     ] {
-        let j = parse(extra, "").unwrap().judge;
-        assert!(!j.enabled, "{extra}");
-        assert!(j.off_why().contains(why), "{extra}: {}", j.off_why());
+        assert!(parse(named, "").unwrap().judge.enabled, "{named}");
     }
-    // A vault reference is not asked at the start: it turns the judge on,
-    // and health says the key's state.
-    let vault = parse("jev_api_key = \"op://v/jev/key\"", "").unwrap().judge;
-    assert!(vault.enabled && vault.auto_why.contains("vault"));
-    // A file that reads, and one that does not.
-    let dir = tempfile::tempdir().unwrap();
-    let key = dir.path().join("jev");
-    std::fs::write(&key, "stand-in\n").unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let still = "jev_api_key = \"op://<your vault>/<Jev API key item>/notesPlain\"";
+    for (extra, rest) in [
+        ("", ""),
+        (still, ""),
+        (SET, "[judge]\nenabled = false"),
+        ("", "[judge]\nenabled = true"),
+    ] {
+        assert!(!parse(extra, rest).unwrap().judge.enabled, "{extra} {rest}");
     }
-    let entry = format!("jev_api_key = \"file:{}\"", key.display());
-    assert!(parse(&entry, "").unwrap().judge.enabled);
-    std::fs::remove_file(&key).unwrap();
-    assert!(!parse(&entry, "").unwrap().judge.enabled);
-}
-
-/// The config's own word wins: `false` is off whatever the key, `true` with
-/// no entry still refuses, and `true` with an unset variable is on, as it
-/// was.
-#[test]
-fn enabled_false_wins_and_true_with_no_key_still_refuses() {
-    let off = parse(SET, "[judge]\nenabled = false").unwrap().judge;
-    assert!(!off.enabled && off.off_why() == "[judge] enabled = false");
-    let e = format!("{:#}", parse("", "[judge]\nenabled = true").unwrap_err());
-    assert!(
-        e.contains("judge.key_secret") && e.contains("[secrets]"),
-        "{e}"
-    );
-    let on = parse(UNSET, "[judge]\nenabled = true").unwrap().judge;
-    assert!(on.enabled && on.auto_why.is_empty());
     // A key under another name: the entry `key_secret` names decides.
     let named = parse("other = \"env:PATH\"", "[judge]\nkey_secret = \"other\"")
         .unwrap()
@@ -103,7 +72,7 @@ fn enabled_false_wins_and_true_with_no_key_still_refuses() {
     assert!(named.enabled);
 }
 
-/// With the judge on by auto each pack does what the ladder says; with it
+/// With the judge on each pack does what the ladder says; with it
 /// off, none is asked.
 #[test]
 fn an_auto_judge_keeps_each_packs_own_mode() {
@@ -113,7 +82,7 @@ fn an_auto_judge_keeps_each_packs_own_mode() {
         assert_eq!(j.mode_of(pack, live), live, "{pack}");
     }
     assert_eq!(j.mode_of("loop.v3", PackMode::Off), PackMode::Off);
-    let off = parse(UNSET, "").unwrap().judge;
+    let off = parse("", "").unwrap().judge;
     assert_eq!(off.mode_of("route.v3", live), PackMode::Off);
 }
 
@@ -129,10 +98,9 @@ fn the_sparse_config_stays_sparse() {
     );
     let note = sparse_note(&text(SET, "[judge]\nenabled = false")).unwrap();
     assert!(note.contains("enabled = false"), "{note}");
-    // `true` with a key is the auto answer in effect, but the config said it:
-    // the note keeps it (a later key loss then refuses instead of going off).
+    // `true` is the default, and goes.
     let note = sparse_note(&text(SET, "[judge]\nenabled = true")).unwrap();
-    assert!(note.contains("enabled = true"), "{note}");
+    assert!(!note.contains("[judge]"), "{note}");
     // A memory mode of the operator's own is kept, and the default's goes.
     let note = sparse_note(&text("", "[memory]\nmode = \"off\"")).unwrap();
     assert!(note.contains("mode = \"off\""), "{note}");

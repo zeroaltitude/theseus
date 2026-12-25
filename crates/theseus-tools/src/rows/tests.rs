@@ -65,7 +65,7 @@ impl Cut for Knows {
 }
 
 /// A value over three lines, as a key file holds one.
-const KEY: &str = "kqzv-0417-wjxp\n9932-hmfb-ylno\nrt58-ccmd-4410";
+const KEY: &str = "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno\nrtvy-ccmd-mzup";
 
 /// No four characters in a row of `value`'s lines outside a stand-in: a row holds none of it.
 fn none_of(text: &str, value: &str) {
@@ -114,7 +114,7 @@ fn a_value_over_lines_is_masked_on_each_row_and_the_rows_keep_their_numbers() {
         assert!(out.contains(row), "{row:?} in: {out}");
     }
     let plain = read(&d, &body, json!({}), None);
-    assert!(plain.contains("     3\t9932-hmfb-ylno\n"), "{plain}");
+    assert!(plain.contains("     3\tnwsp-hmfb-ylno\n"), "{plain}");
 }
 
 /// A window whose edges fall inside the value: what it shows of it is masked, from the text it does
@@ -142,7 +142,7 @@ fn a_window_whose_edges_fall_inside_a_value_shows_none_of_it() {
 #[test]
 fn a_long_lines_cut_and_its_tail_show_none_of_a_value() {
     let d = tempfile::tempdir().unwrap();
-    let one = "kqzv-0417-wjxp-9932-hmfb";
+    let one = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let across = format!("{}{one} more\nshort\n", "a".repeat(1_990));
     let out = read(&d, &across, json!({}), Some(one));
     none_of(&out, one);
@@ -160,14 +160,14 @@ fn a_long_lines_cut_and_its_tail_show_none_of_a_value() {
         assert!(out.contains(row), "{row:?} in: {out}");
     }
     let plain = read(&d, &tail, json!({}), None);
-    assert!(plain.contains("     2\t9932-hmfb-ylno\n"), "{plain}");
+    assert!(plain.contains("     2\tnwsp-hmfb-ylno\n"), "{plain}");
 }
 
 /// Lines that end with a carriage return and a line feed, the value's too: masked, numbered alike.
 #[test]
 fn a_value_over_crlf_lines_is_masked_too() {
     let d = tempfile::tempdir().unwrap();
-    let crlf = "kqzv-0417-wjxp\r\n9932-hmfb-ylno";
+    let crlf = "kqzv-tlgr-wjxp\r\nnwsp-hmfb-ylno";
     let body = format!("one\r\n{crlf}\r\nafter\r\n");
     let out = read(&d, &body, json!({}), Some(crlf));
     none_of(&out, crlf);
@@ -211,7 +211,7 @@ fn a_window_of_a_big_file_masks_a_value_over_lines() {
         .unwrap()
         .unwrap()
         .text;
-    assert!(plain.contains("    53\t9932-hmfb-ylno\n"), "{plain}");
+    assert!(plain.contains("    53\tnwsp-hmfb-ylno\n"), "{plain}");
 }
 
 /// The rows' own rule: the masked text is shown only as far as a long line's raw head reaches,
@@ -221,20 +221,20 @@ fn a_window_of_a_big_file_masks_a_value_over_lines() {
 fn a_long_lines_row_ends_where_its_head_does_past_a_stand_in() {
     let kept = [crate::rows::Kept {
         n: 7,
-        head: format!("{}{}", "c".repeat(1_995), "kqzv-0417-wjxp-9932").into(),
-        tail: Some("9932-hmfb".into()),
+        head: format!("{}{}", "c".repeat(1_995), "kqzv-tlgr-wjxp-nwsp").into(),
+        tail: Some("nwsp-hmfb".into()),
         end: "\n",
         long: true,
     }];
     let mut room = crate::fs_read_cap::Room::new(1 << 20);
-    let know = Knows("kqzv-0417-wjxp-9932");
+    let know = Knows("kqzv-tlgr-wjxp-nwsp");
     let (out, last) = crate::rows::rows("", &kept, "", know.reach(), &know, 2_000, &mut room);
     assert_eq!(last, Some(7));
     assert!(
         out.ends_with(&format!("{}{SAID}… [line truncated]\n", "c".repeat(1_995))),
         "{out}"
     );
-    assert!(!out.contains("9932") && !out.contains('\0'), "{out}");
+    assert!(!out.contains("nwsp") && !out.contains('\0'), "{out}");
 }
 
 /// The scan's bound falls right after the first line of a value over three lines: the rest of the
@@ -245,10 +245,10 @@ fn a_long_lines_row_ends_where_its_head_does_past_a_stand_in() {
 fn a_window_withholds_its_rows_near_the_scans_bound() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("big.log");
-    let head = "one\nkey: kqzv-0417-wjxp\n";
+    let head = "one\nkey: kqzv-tlgr-wjxp\n";
     std::fs::write(
         &p,
-        format!("{head}9932-hmfb-ylno\nrt58-ccmd-4410 end\ntail\n"),
+        format!("{head}nwsp-hmfb-ylno\nrtvy-ccmd-mzup end\ntail\n"),
     )
     .unwrap();
     let bound = head.len() as u64;
@@ -263,7 +263,7 @@ fn a_window_withholds_its_rows_near_the_scans_bound() {
         .unwrap()
         .unwrap()
         .text;
-    assert!(plain.contains("     2\tkey: kqzv-0417-wjxp\n"), "{plain}");
+    assert!(plain.contains("     2\tkey: kqzv-tlgr-wjxp\n"), "{plain}");
     // A bound inside the line: the same.
     let inside = crate::fs_window::read_bounded(&p, 1, 10, 1 << 20, bound - 4, &know)
         .unwrap()

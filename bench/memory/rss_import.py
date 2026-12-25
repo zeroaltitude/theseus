@@ -237,7 +237,7 @@ def main():
             k, _, v = kv.partition("=")
             env[k] = v
         dlog = open(os.path.join(work, "theseusd.log"), "w")
-        d = subprocess.Popen([a.theseusd, "--config", cfg, "--socket", sock, "--state-dir", state],
+        d = subprocess.Popen([a.theseusd, "--scratch", "--config", cfg, "--socket", sock, "--state-dir", state],
                              env=env, stdout=dlog, stderr=dlog)
         procs.append(d)
         t_start = time.time()

@@ -599,7 +599,7 @@ mod tests_fitted {
     /// A message cut to its allowance stops before a known value.
     #[test]
     fn a_fitted_message_stops_before_a_known_value() {
-        let v = "kqzv-0417-wjxp-9932-hmfb";
+        let v = "kqzv-tlgr-wjxp-nwsp-hmfb";
         let cuts = crate::scrub::Scrubber::with_values(vec![(v.into(), "v".into())]).cuts();
         let keep = (100.0 * crate::catalog::TokenRates::CLAUDE.text) as usize;
         let text = format!("{}{v}{}", "x".repeat(keep - 5), "y".repeat(keep));

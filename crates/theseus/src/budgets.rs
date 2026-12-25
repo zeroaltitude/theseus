@@ -75,7 +75,7 @@ pub fn table(r: &BudgetListResult) -> String {
                     ""
                 }
             ),
-            false => "judge: off ([judge] enabled = false), so its budget is not spent\n".into(),
+            false => "judge: off, so its budget is not spent\n".into(),
         });
     }
     if let Some(d) = &r.day_ceiling {

@@ -102,6 +102,10 @@ impl Core {
 
     /// Take every task of Theseus's as far as it goes now.
     pub(crate) fn drive(&self) {
+        // Set up by halves (`Config::lacks`), it would run none: a task taken now would only use up its tries and its budget.
+        if self.cfg.lacks.is_some() {
+            return;
+        }
         // One look at a time: two would each say when the next one is.
         let one = &self.tools.drive.1;
         let _one = one

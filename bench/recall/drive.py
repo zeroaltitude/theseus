@@ -600,7 +600,7 @@ class Theseus:
     def start(self) -> None:
         with (self.run.raw / "theseusd.log").open("w") as log:
             self.proc = subprocess.Popen(
-                [str(self.theseusd), "--config", str(self.cfg), "--state-dir", str(self.state), "--socket",
+                [str(self.theseusd), "--scratch", "--config", str(self.cfg), "--state-dir", str(self.state), "--socket",
                  str(self.sock)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, env=self.env,
             )

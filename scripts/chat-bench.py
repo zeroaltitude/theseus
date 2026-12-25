@@ -100,7 +100,7 @@ def main():
     cfg = root / "theseus.toml"
     cfg.write_text(arm_theseus.config_text(state, sock, project, "http://127.0.0.1:9"))
     env = dict(os.environ, PATH=f"{bins}:{os.environ.get('PATH', '')}", TERM="xterm-256color",
-               THESEUS_SOCKET=str(sock), THESEUS_CONFIG=str(cfg), XDG_STATE_HOME=str(root / "xdg"),
+               THESEUS_SOCKET=str(sock), THESEUS_CONFIG=str(cfg), THESEUS_SCRATCH="true", XDG_STATE_HOME=str(root / "xdg"),
                F10_STANDIN_KEY="bench", HOME=str(root))
     subprocess.run([bins / "theseus-sim", "synth-store", "--dir", state / "store",
                     "--sessions", str(a.sessions)], check=True, stdout=subprocess.DEVNULL)

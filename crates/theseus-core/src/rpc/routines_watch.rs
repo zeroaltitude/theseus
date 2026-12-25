@@ -68,9 +68,13 @@ impl Core {
 
     /// The harness's tick: main's due scan (the reminders, then the watches),
     /// then the routines' runs that ended or went unanswered. One call so the
-    /// driver's loop stays short.
+    /// driver's loop stays short. While one of the four things Theseus needs is lacking nothing falls due: it waits, whole, for the
+    /// Theseus that has them (issue 177), and what went on before the start is settled all the same.
     pub(crate) async fn due_and_routines(self: &Arc<Self>) {
-        self.due_without_turns();
+        match self.cfg.lacks {
+            None => self.due_without_turns(),
+            Some(_) => self.runner.tools.routines.warm_once(&self.store),
+        }
         self.routines_tick().await;
     }
 

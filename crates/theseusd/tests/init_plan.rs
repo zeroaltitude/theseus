@@ -13,6 +13,11 @@ use std::process::{Command, Stdio};
 use common::model::FakeModel;
 use theseus_protocol::setup::{Plan, Setup, State, Step};
 
+/// The other three things Theseus needs, as `[secrets]` lines.
+const OTHERS: [&str; 3] = ["brave_api_key", "jev_api_key", "discord_bot_token"];
+/// Nobody listens there: a maker who is down.
+const DOWN: &str = "127.0.0.1:9";
+
 /// `systemctl --user` and `loginctl` over one daemon, started by the unit's own command line, its process number in a file.
 const SYSTEMD: &str = r#"#!/bin/bash
 d=${FAKE:?}; unit=$HOME/.config/systemd/user/theseusd.service
@@ -73,13 +78,28 @@ impl Rig {
         let key = self.at("home/.theseus/secrets/anthropic-api-key");
         std::fs::write(&key, "test-secret-value-0000").unwrap();
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let text = format!(
-            "[model]\napi_base = \"{}\"\n\n[web]\nenabled = false\n\n[index]\nenabled = false\n\n[judge]\nenabled = false\n\n\
-             [discord]\nenabled = false\n\n[tools.defer]\nenabled = false\n\n[secrets]\nanthropic_api_key = \"file:{}\"\n{more}",
+        let mut text = format!(
+            "[model]\napi_base = \"{}\"\n\n[web]\nenabled = false\n\n[index]\nenabled = false\n\n\
+             [judge]\napi_base = \"http://{DOWN}\"\n\n\
+             [discord]\nrest_proxy = \"{DOWN}\"\ngateway_proxy = \"ws://{DOWN}\"\n\n\
+             [tools.defer]\nenabled = false\n\n[secrets]\nanthropic_api_key = \"file:{}\"\n",
             self.model.base,
             key.display()
         );
-        std::fs::write(self.config(), text).unwrap();
+        for name in OTHERS {
+            if !more.contains(name) {
+                text.push_str(&format!("{name} = \"file:{}\"\n", key.display()));
+            }
+        }
+        std::fs::write(self.config(), text + more).unwrap();
+        self.bound("home/.theseus");
+    }
+
+    /// The bot knows its person: the bindings in `dir`.
+    fn bound(&self, dir: &str) {
+        std::fs::create_dir_all(self.at(dir)).unwrap();
+        let bindings = "[[dm]]\nuser = \"900000000000000101\"\nname = \"Ana Quill\"\n";
+        std::fs::write(self.at(dir).join("bindings.toml"), bindings).unwrap();
     }
 
     /// `theseusd init ARGS` with nobody at a terminal: its exit status and all it said.
@@ -97,6 +117,7 @@ impl Rig {
             .env("THESEUS_TEST_SYSTEM_CONFIG", self.at("etc/theseus.toml"))
             .arg("init")
             .args(args)
+            .args(["--search-base", &format!("http://{DOWN}")])
             .current_dir(self.dir.path())
             .stdin(Stdio::null())
             .output()
@@ -187,11 +208,19 @@ fn an_agent_is_given_what_is_its_persons_and_starts_nothing_before_that() {
         "the settings are part of the plan: {said}"
     );
     // One that is in 1Password needs the token's file, which is theirs to name.
-    std::fs::write(
-        r.config(),
-        "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n",
-    )
-    .unwrap();
+    let mut vault = "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n".to_string();
+    std::fs::write(r.config(), &vault).unwrap();
+    let keys = r.plan();
+    let keys = &step(&keys, "keys").does;
+    assert!(
+        keys.starts_with("missing: Web search (there is no brave_api_key")
+            && keys.contains("There: Claude"),
+        "{keys}"
+    );
+    for name in OTHERS {
+        vault.push_str(&format!("{name} = \"op://Work/{name}/key\"\n"));
+    }
+    std::fs::write(r.config(), &vault).unwrap();
     let p = r.plan();
     assert_eq!(
         (step(&p, "keys").state, step(&p, "service").state),
@@ -223,12 +252,7 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
         "{said}"
     );
     // What the person has to hear is at its end, read off these settings.
-    for part in [
-        "Tell your person",
-        "sandbox",
-        "waits for your yes",
-        "Nothing checks whether",
-    ] {
+    for part in ["Tell your person", "sandbox", "waits for your yes"] {
         assert!(said.contains(part), "{part}: {said}");
     }
     // It runs, and what is left is linger, which takes their password here.
@@ -350,14 +374,12 @@ fn another_setup_never_takes_the_service_over() {
     std::fs::write(&unit, &text).unwrap();
     let dir = r.at("second");
     let dir = dir.to_str().unwrap();
-    let (code, said) = r.init(&[
-        "--dir",
-        dir,
-        "--yes",
-        "--install",
-        "--model-key",
-        "env:MADE_UP_KEY",
-    ]);
+    r.bound("second");
+    let mut args = vec!["--dir", dir, "--yes", "--install"];
+    for flag in ["--model-key", "--search-key", "--jev-key", "--token"] {
+        args.extend([flag, "env:MADE_UP_KEY"]);
+    }
+    let (code, said) = r.init(&args);
     assert_eq!(code, 3, "{said}");
     assert!(said.contains("a service here already"), "{said}");
     let (_, said) = r.init(&["--dir", dir, "--plan"]);

@@ -62,7 +62,7 @@ fn a_file_split_into_parts_keeps_a_value_in_one_part() {
 
 #[test]
 fn a_line_start_inside_a_known_value_is_no_place_to_split() {
-    let lines = "kelp-one-0417\nferry-two-0417";
+    let lines = "kelp-one-tlgr\nferry-two-tlgr";
     let board = SecretBoard::empty();
     board.hold("lines", Secret::new(lines.into()));
     // The latest line start within the limit is inside the value.
@@ -83,7 +83,7 @@ fn a_line_start_inside_a_known_value_is_no_place_to_split() {
 
 #[test]
 fn a_digests_line_end_inside_a_known_value_is_no_place_to_cut() {
-    let lines = "kelp-one-0417\nferry-two-0417";
+    let lines = "kelp-one-tlgr\nferry-two-tlgr";
     let board = SecretBoard::empty();
     board.hold("lines", Secret::new(lines.into()));
     // The post's head ends in the `e`s; its last line end is inside the value.
@@ -99,7 +99,7 @@ fn a_digests_line_end_inside_a_known_value_is_no_place_to_cut() {
 #[test]
 fn a_short_turns_context_word_start_inside_a_known_value_is_no_place_to_cut() {
     use crate::node::{Body, Node};
-    let spaced = "alpha-0417 beta-9932";
+    let spaced = "alpha-tlgr beta-nwsp";
     let board = SecretBoard::empty();
     board.hold("spaced", Secret::new(spaced.into()));
     // The reply's one line is longer than the short context; its safe tail
@@ -134,8 +134,8 @@ fn a_short_turns_context_word_start_inside_a_known_value_is_no_place_to_cut() {
 
 #[test]
 fn a_subject_trimmed_inside_a_known_value_keeps_it_whole_or_not_at_all() {
-    let dotted = "kelp-0417-ferry.";
-    let lines = "kelp-one-0417\nferry-two-0417";
+    let dotted = "kelp-tlgr-ferry.";
+    let lines = "kelp-one-tlgr\nferry-two-tlgr";
     let board = SecretBoard::empty();
     board.hold("dotted", Secret::new(dotted.into()));
     board.hold("lines", Secret::new(lines.into()));

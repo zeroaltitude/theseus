@@ -11,7 +11,7 @@ pub struct Features {
     pub line: String,
     /// Recall: its mode and arm (`live (baseline)`), or `off`.
     pub memory: String,
-    /// Jev: routing on or off, or `off` and why.
+    /// Jev: routing on or off, or off in a scratch Theseus.
     pub jev: String,
     /// Outbound substitution: the vault's values replaced on what leaves, on
     /// unless `[privacy] redact_outbound = false`.

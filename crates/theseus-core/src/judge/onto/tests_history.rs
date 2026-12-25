@@ -254,10 +254,7 @@ async fn history_filing_touches_an_old_exchange_by_the_topics_jev_chose() {
     };
     assert_eq!(call.data["context"]["purpose"], "history");
     assert_eq!(call.data["context"]["turn"], "turn_old");
-    assert_eq!(
-        call.data["mode"], "measured",
-        "the sink acts on none of it"
-    );
+    assert_eq!(call.data["mode"], "measured", "the sink acts on none of it");
     assert_eq!(r.jev.seen().len(), 1, "one call");
 }
 

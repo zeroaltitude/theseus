@@ -271,7 +271,7 @@ fn match_filters_before_the_limit_and_case_matters() {
 /// A known value is masked, and `match` cannot be used to find one: it is read on the masked text.
 #[test]
 fn a_known_value_is_masked_and_match_cannot_find_it() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let scrubber = Scrubber::with_values(vec![(V.into(), "lantern_key".into())]);
     let (scrub, cuts) = (|s: &str| scrubber.scrub(s).0, scrubber.cuts());
     let raw =
@@ -280,7 +280,7 @@ fn a_known_value_is_masked_and_match_cannot_find_it() {
     let (t, _) = go(None);
     assert!(t.contains("token [redacted:lantern_key] refused"), "{t}");
     assert!(!t.contains(V), "{t}");
-    for probe in [V, "kqzv", "9932-hmfb", "token kqzv"] {
+    for probe in [V, "kqzv", "nwsp-hmfb", "token kqzv"] {
         let (t, meta) = go(Some(probe));
         assert_eq!(meta["matched"], 0, "{probe}: {t}");
         assert!(!t.contains(V) && !t.contains("refused"), "{probe}: {t}");
