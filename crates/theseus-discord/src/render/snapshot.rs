@@ -245,6 +245,49 @@ fn finished_lines(show: Drawers, rows: &[Row], cap: usize) -> String {
 /// The most buttons a row has.
 const ROW: usize = 5;
 
+/// What works now, the newest first, and what is set for later, `room` lines of it.
+fn working_lines(
+    working: &[WorkView],
+    now_ms: u64,
+    mut room: usize,
+    at: &dyn Fn(&WorkView) -> String,
+) -> Vec<String> {
+    let (later, now): (Vec<&WorkView>, Vec<&WorkView>) = working
+        .iter()
+        .rev()
+        .partition(|v| super::task_view::waits_to_start(v) && !v.paused);
+    let mut lines = Vec::new();
+
+    for (head, group) in [
+        (format!("**{} Now**", state(WorkState::Running)), now),
+        ("**🕒 Scheduled**".to_string(), later),
+    ] {
+        if group.is_empty() || room == 0 {
+            continue;
+        }
+        lines.push(head);
+        lines.extend(
+            group
+                .iter()
+                .take(room)
+                .map(|v| working_line(v, now_ms, &at(v), "")),
+        );
+        room = room.saturating_sub(group.len());
+    }
+    lines
+}
+
+/// What has just finished stands with what is now, but for what a drawer that is kept open lists anyway.
+fn fresh<'a>(show: Show, kept: Drawers, done: &'a [WorkView]) -> Vec<&'a WorkView> {
+    let stored = show.stored() || !kept.is_empty();
+    let listed =
+        |v: &WorkView| stored && (kept.is_empty() || kept.has(v.shelf.unwrap_or(Shelf::Done)));
+    match show {
+        Show::Open | Show::All => done.iter().filter(|v| !listed(v)).collect(),
+        _ => vec![],
+    }
+}
+
 fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value> {
     // Over what is now, the drawers he keeps open; else those this message opened.
     let kept = p.kept.filter(|_| show == Show::Open).unwrap_or_default();
@@ -255,13 +298,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
         if want(Show::NeedsYou) { p.needs } else { &[] },
         if want(Show::Working) { p.working } else { &[] },
     );
-    // What has just finished stands with what is now, but for what a drawer that is kept open lists anyway.
-    let listed =
-        |v: &WorkView| stored && (kept.is_empty() || kept.has(v.shelf.unwrap_or(Shelf::Done)));
-    let done: Vec<&WorkView> = match show {
-        Show::Open | Show::All => p.done.iter().filter(|v| !listed(v)).collect(),
-        _ => vec![],
-    };
+    let done = fresh(show, kept, p.done);
     let finished = if stored { p.history.len() } else { 0 };
     let (running, scheduled) = running_and_scheduled(working);
     let mut head = headline(
@@ -295,29 +332,7 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
     }
     if !working.is_empty() {
         inner.push(separator());
-        let (later, now): (Vec<&WorkView>, Vec<&WorkView>) = working
-            .iter()
-            .rev()
-            .partition(|v| super::task_view::waits_to_start(v) && !v.paused);
-        let mut lines = Vec::new();
-        let mut room = cw;
-        for (head, group) in [
-            (format!("**{} Now**", state(WorkState::Running)), now),
-            ("**🕒 Scheduled**".to_string(), later),
-        ] {
-            if group.is_empty() || room == 0 {
-                continue;
-            }
-            lines.push(head);
-            lines.extend(
-                group
-                    .iter()
-                    .take(room)
-                    .map(|v| working_line(v, now_ms, &at(v), "")),
-            );
-            room = room.saturating_sub(group.len());
-        }
-        inner.push(text(lines.join("\n")));
+        inner.push(text(working_lines(working, now_ms, cw, &at).join("\n")));
     }
     if !done.is_empty() {
         inner.push(separator());
