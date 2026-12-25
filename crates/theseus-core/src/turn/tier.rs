@@ -414,6 +414,7 @@ mod tests {
         tx.send(crate::judge::inbound::Answered {
             verdict: Some(v("review", 0.9)),
             shape: None,
+            split: None,
             at,
             cost_micros: 7,
         })

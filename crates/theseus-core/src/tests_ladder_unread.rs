@@ -121,13 +121,13 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert!(!j.lineage().is_loaded(), "the lineage is unread");
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
-    // What would act judges in shadow until the read.
+    // What would act is off until the read, and not asked.
     for p in ["route.v24", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
-        assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Shadow, "{p}");
+        assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Off, "{p}");
     }
     assert!(
         j.pack_lines()
-            .contains(&"rerank.v1: shadow (until the ladder is read; wired live)".to_string()),
+            .contains(&"rerank.v1: off (until the ladder is read; then live)".to_string()),
         "{:?}",
         j.pack_lines()
     );
@@ -145,7 +145,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().standing("route.v24").rung, Rung::RolledBack);
     assert_eq!(
         j.mode_for("route.v24", &res.session_id).mode,
-        PackMode::Shadow,
+        PackMode::Off,
         "rolled back"
     );
     assert_eq!(

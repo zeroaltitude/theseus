@@ -1,4 +1,4 @@
-//! The judge's wire-in (M5 23a; design §3, "23a"): `loop.v3` in shadow at a
+//! The judge's wire-in (M5 23a; design §3, "23a"): `loop.v3` at a
 //! turn's end, against the fake Jev. Every judgment is recorded (keyed,
 //! scoped, its state in a blob), priced from the judge's own budget, and
 //! nothing a turn sends or returns changes with it: not when Jev is down,
@@ -47,7 +47,6 @@ pub(crate) fn board() -> Arc<SecretBoard> {
 pub(crate) fn off() -> crate::config::JudgePackConfig {
     crate::config::JudgePackConfig {
         mode: Some(PackMode::Off),
-        sample: None,
         notices: None,
     }
 }
@@ -86,12 +85,9 @@ pub(crate) fn judge_config(state: &Path, jev: Option<&FakeJev>) -> Config {
         cfg.judge.connect_secs = 1;
         cfg.judge.total_secs = 10;
     }
-    // loop.v3 in shadow, judged after the turn: the judge's own machinery
-    // (the sink, the budget, the ladder, the learning loop) is tested on it
-    // here. Its live use at a turn's stop, the default, is
-    // `tests_stop_nudge`'s (theseus-fh0u).
-    let own = cfg.judge.packs.entry("loop.v3".into()).or_default();
-    own.mode = Some(PackMode::Shadow);
+    // loop.v3 is asked at a turn's stop, as the build wires it: the judge's
+    // own machinery (the sink, the budget, the ladder) is tested on it here.
+    // What its answer does is `tests_stop_nudge`'s (theseus-fh0u).
     // onto.v1 (theseus-xzxqv) rides the inbound batch and writes the
     // ontology: these tests count the batch's questions and frames, so it is
     // off here and `tests_onto` turns it on.
@@ -209,11 +205,11 @@ pub(crate) fn judged_nodes(store: &Store) -> Vec<String> {
 }
 
 /// A turn the baseline ends with no tool calls is judged once by `loop.v3`
-/// in shadow: its row is keyed by the judgment's id and scoped
+/// its row is keyed by the judgment's id and scoped
 /// `judge:loop`, its state is in a blob written before it, and its cost is
 /// the judge's, not the session's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
+async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
     let jev = FakeJev::start().unwrap();
     jev.script(
         "work_state",
@@ -239,7 +235,7 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
     );
     assert_eq!(
         (d["mode"].as_str(), d["budget"].as_str()),
-        (Some("shadow"), Some("shadow"))
+        (Some("live"), Some("judge"))
     );
     assert_eq!(d["outcome"]["outcome"], "answered", "{d}");
     let work = d["answers"]
@@ -273,12 +269,12 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
     assert_eq!(
         h.packs,
         [
-            "loop.v3: shadow",
+            "loop.v3: live",
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v24: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-        "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+        "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
         "onto.v2: off",
         "same_thing.v1: live",
         "two_things.v1: live",
@@ -483,11 +479,9 @@ async fn an_off_judge_or_pack_calls_nothing() {
         c.judge.packs.insert("loop.v3".into(), self::off());
     });
     turn(&pack_off.core, None, "Say done.").await;
-    let capped = rig_with(texts(1), Some(&jev), |c| c.judge.max_mode = PackMode::Off);
-    turn(&capped.core, None, "Say done.").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(jev.connections(), 0);
-    for r in [&off, &pack_off, &capped] {
+    for r in [&off, &pack_off] {
         assert!(judged(&r.core.store).is_empty());
     }
     assert_eq!(
@@ -497,8 +491,8 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v24: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-        "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+        "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
         "onto.v2: off",
         "same_thing.v1: live",
         "two_things.v1: live",
@@ -547,13 +541,13 @@ async fn an_unpriced_jev_model_is_never_called() {
     assert_eq!(jev.connections(), 0);
 }
 
-/// A day's limit of $0.0002 pauses shadow: the judgments that fit are made,
+/// A day's limit of $0.00002 pauses the judge: the judgments that fit are made,
 /// the next is skipped and counted, never queued, and one `judge.paused`
 /// row says so however many are skipped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_tiny_day_limit_pauses_shadow_with_one_row() {
+async fn a_tiny_day_limit_pauses_the_judge_with_one_row() {
     let jev = FakeJev::start().unwrap();
-    // 20 micros: shadow's line is 14 and it stops at ten times that, 140.
+    // 20 micros: it stops at ten times that, 200.
     let r = rig_with(texts(6), Some(&jev), |c| {
         c.judge.limit_usd_per_day = 0.00002
     });
@@ -573,14 +567,14 @@ async fn a_tiny_day_limit_pauses_shadow_with_one_row() {
     let paused = kinds(&r.core.store, "judge.paused");
     assert_eq!(paused.len(), 1, "{paused:?}");
     assert_eq!(
-        paused[0].data["limit_micros"], 140,
-        "ten times shadow's line, 70% of 20"
+        paused[0].data["limit_micros"], 200,
+        "ten times the day's 20"
     );
     let h = r.core.health().judge.unwrap();
     assert!(h.paused);
     assert_eq!(h.calls_today as usize, made);
     assert_eq!(h.skipped_today as usize, 6 - made);
-    assert!(h.spend_today_usd <= 0.00014, "{}", h.spend_today_usd);
+    assert!(h.spend_today_usd <= 0.0002, "{}", h.spend_today_usd);
 }
 
 /// A restart books the rest of today's block as spent at its first

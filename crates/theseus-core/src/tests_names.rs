@@ -885,18 +885,17 @@ async fn a_message_without_a_picture_writes_no_picture_label() {
     assert_eq!(touched, vec![turn], "the topic is touched as before");
 }
 
-/// KEY: the onto pack in shadow labels no picture: the gate is the one
+/// KEY: with the onto pack off no picture is labelled: the gate is the one
 /// topics use.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shadow_onto_judgment_labels_no_picture() {
+async fn an_onto_pack_that_is_off_labels_no_picture() {
     let jev = FakeJev::start().unwrap();
     script_pictures(&jev, ("document", 0.95), 0.9);
     let r = crate::tests_onto::rig_with(jev, Vec::new(), |c| {
         c.judge.packs.insert(
             crate::judge::onto::ONTO_PACK.into(),
             crate::config::JudgePackConfig {
-                mode: Some(crate::config::PackMode::Shadow),
-                sample: None,
+                mode: Some(crate::config::PackMode::Off),
                 notices: None,
             },
         );

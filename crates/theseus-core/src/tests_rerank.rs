@@ -453,12 +453,10 @@ async fn mode_off_calls_nothing() {
     let mut found = Vec::new();
     marks(res.trace.as_ref().unwrap(), &mut found);
     assert!(found.is_empty(), "{found:?}");
-    assert!(c
-        .health()
-        .judge
-        .unwrap()
-        .packs
-        .contains(&"rerank.v1: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))".to_string()));
+    assert!(c.health().judge.unwrap().packs.contains(
+        &"rerank.v1: off (by the config; on the ladder: live (owner: decision of 2026-10-04))"
+            .to_string()
+    ));
 }
 
 /// The requests a core's model got, as bytes.

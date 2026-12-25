@@ -3,9 +3,8 @@
 //! and ten propose once, a second run with none new proposes nothing, and a
 //! holdout label's note never reaches the writer; a writer's file that moves
 //! the builder is refused; a candidate worse on one holdout class is held,
-//! one better everywhere below the minimum replaces a shadow parent in
-//! shadow and goes to a live parent's canary, judging there only in its
-//! canary's arm; the writer's day budget stops
+//! one better everywhere below the minimum goes to its parent's canary, judging
+//! there only in the canary's arm, and is held where its parent is off; the writer's day budget stops
 //! a run; the version is a row and a file the rows rebuild, it stands at its
 //! root's point, and a rollback gives the place back.
 
@@ -161,14 +160,13 @@ pub(crate) fn writer_reply() -> Scripted {
 
 /// A core with the judge on against `jev` and the writer scripted; every
 /// wired pack but loop.v3 off (the tests write loop.v3's judgments), and
-/// loop.v3 a shadow parent: wired live since the stop nudge (theseus-fh0u),
-/// the owner's rollback leaves it acting nowhere, as it stood before.
+/// loop.v3 live, as the build wires it.
 pub(crate) fn rig(
     script: Vec<Scripted>,
     jev: &FakeJev,
     tweak: impl FnOnce(&mut crate::Config),
 ) -> Rig {
-    let r = rig_on(script, Some(jev), |c| {
+    rig_on(script, Some(jev), |c| {
         for p in crate::judge::WIRED {
             if *p != "loop.v3" {
                 c.judge.packs.insert((*p).into(), crate::tests_judge::off());
@@ -178,14 +176,7 @@ pub(crate) fn rig(
         // The seed's holdout is two judgments (R7's join fix 2).
         c.judge.learn.min_holdout = 2;
         tweak(c);
-    });
-    let back = PackRollbackParams {
-        pack: "loop.v3".into(),
-        why: Some("a shadow parent".into()),
-        off: false,
-    };
-    r.core.pack_rollback(&back, "cli").unwrap();
-    r
+    })
 }
 
 pub(crate) async fn learn(c: &Arc<Core>, split: u64) -> JudgeProposal {
@@ -263,11 +254,11 @@ async fn ten_train_errors_propose_once_and_the_holdout_never_reaches_the_writer(
 }
 
 /// Better on train, and better on the holdout with no class worse, below
-/// the minimum: a shadow parent's place in shadow. The version is a row and
-/// a file; it stands at loop.v3's point; the rows rebuild the file; a
+/// the minimum: a canary in its parent's place. The version is a row and
+/// a file; it stands at loop.v3's point in its canary's arm; the rows rebuild the file; a
 /// rollback gives the place back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it() {
+async fn a_better_candidate_goes_to_the_canary_and_a_rollback_restores_its_parent() {
     let jev = fake(false);
     // As `theseusd --state-dir` starts it: the store elsewhere than the
     // config's `[server] state_dir`, which the files must not follow.
@@ -281,7 +272,7 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
     let split = split_now();
     seed(c, 10, 0, split);
     let p = learn(c, split).await;
-    assert_eq!(p.decision, "shadow", "{}", p.why);
+    assert_eq!(p.decision, "canary", "{}", p.why);
     assert!(!p.sufficient);
     assert!(
         p.said.starts_with(
@@ -291,8 +282,7 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         p.said
     );
     assert!(
-        p.said
-            .contains("It tries that beside what it does now, and acts on neither.")
+        p.said.contains("It tries that on 20% of what it judges.")
             && p.said
                 .contains("loop.v101, after loop.v3 · holdout precision"),
         "{}",
@@ -323,12 +313,16 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         "the file followed [server] state_dir"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    // It stands in loop.v3's place: a turn's end dispatches it.
+    // It stands in loop.v3's place in its canary's arm: a turn's stop there dispatches it.
     let j = &c.runner.judge;
-    assert_eq!(j.placed("loop.v3", "ses_harbor"), "loop.v101");
-    let d = j
-        .plan_loop_end("no_tool_calls", "trn_new", "ses_harbor")
+    let harbor = (0..)
+        .map(|i| format!("ses_harbor{i}"))
+        .find(|s| {
+            theseus_judge::learn::arm(s, "loop.v101", 0.2) == theseus_judge::learn::Arm::Canary
+        })
         .unwrap();
+    assert_eq!(j.placed("loop.v3", &harbor), "loop.v101");
+    let d = j.plan_stop(&harbor).unwrap();
     assert_eq!(d.pack, "loop.v101");
     // The rows rebuild the file, as a restart's warm does.
     std::fs::remove_dir_all(state.join("packs")).unwrap();
@@ -345,11 +339,28 @@ async fn a_better_candidate_replaces_a_shadow_parent_and_a_rollback_restores_it(
         "cli",
     )
     .unwrap();
-    assert_eq!(j.placed("loop.v3", "ses_harbor"), "loop.v3");
-    let d = j
-        .plan_loop_end("no_tool_calls", "trn_newer", "ses_harbor")
-        .unwrap();
+    assert_eq!(j.placed("loop.v3", &harbor), "loop.v3");
+    let d = j.plan_stop(&harbor).unwrap();
     assert_eq!(d.pack, "loop.v3");
+}
+
+/// A parent the owner turned off: a better candidate is held. It has no place to judge in, and nothing is
+/// asked beside a judgment that is off (issue 176).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_better_candidate_of_a_parent_that_is_off_is_held() {
+    let jev = fake(false);
+    let r = rig(vec![writer_reply()], &jev, |_| {});
+    let c = &r.core;
+    let off = PackRollbackParams {
+        pack: "loop.v3".into(),
+        ..PackRollbackParams::default()
+    };
+    c.pack_rollback(&off, "cli").unwrap();
+    let split = split_now();
+    seed(c, 10, 0, split);
+    let p = learn(c, split).await;
+    assert_eq!(p.decision, "held", "{}", p.why);
+    assert!(c.runner.judge.ladder().rows_of("loop.v101").is_empty());
 }
 
 /// Better on train but worse on one holdout class: held, with why, and it
@@ -412,9 +423,7 @@ async fn a_live_parents_candidate_below_the_minimum_goes_to_the_canary() {
     assert_eq!(j.placed("loop.v3", &canary), "loop.v101");
     assert_eq!(j.placed("loop.v3", &control), "loop.v3");
     for (session, want) in [(&canary, "loop.v101"), (&control, "loop.v3")] {
-        let d = j
-            .plan_loop_end("no_tool_calls", &format!("trn_{session}"), session)
-            .unwrap();
+        let d = j.plan_stop(session).unwrap();
         assert_eq!(d.pack, want, "{session}");
     }
     // While it runs, the lineage's next run is held: which version is the
@@ -550,7 +559,7 @@ async fn too_few_holdout_labels_ask_no_writer_and_keep_the_errors_new() {
     let p = learn(c, split).await;
     assert_eq!(
         (p.decision.as_str(), p.new_errors, p.holdout),
-        ("shadow", 10, 3),
+        ("canary", 10, 3),
         "{}",
         p.why
     );
@@ -776,9 +785,8 @@ fn the_learning_loop_never_rewrites_the_acting_route_pack() {
     assert!(!roots.contains(&"rerank.v1"), "{roots:?}");
 }
 
-/// The learning loop never rewrites the undo pack (issue 46). A learned version stands in shadow in its
-/// root's place (`JudgeService::placed`), and a shadow undo judgment holds nothing, so a learned undo version
-/// would switch the reversibility hold off. `LEFT_ALONE` names the undo pack by its constant.
+/// The learning loop never rewrites the undo pack (issue 46). A learned version in its root's
+/// place (`JudgeService::placed`) could switch the reversibility hold off. `LEFT_ALONE` names the undo pack by its constant.
 #[test]
 fn the_learning_loop_never_rewrites_the_undo_pack() {
     let undo = crate::config::UNDO_PACK;

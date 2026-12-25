@@ -1785,10 +1785,10 @@ async fn the_undo_gate_holds_on_undo_v2_from_the_first_call_and_after_a_rollback
         j.ladder().standing("undo.v1").rung,
         crate::judge::ladder::Rung::RolledBack
     );
-    // The owner's rollback acts as it did on undo.v1: the pack is held in shadow, holding nothing.
+    // The owner's rollback acts as it did on undo.v1: the pack is off, holding nothing.
     assert_eq!(
         j.mode_for(PACK_NAME, &sid).mode,
-        crate::config::PackMode::Shadow
+        crate::config::PackMode::Off
     );
 }
 

@@ -221,11 +221,8 @@ async fn a_held_compile_failure_records_its_wait() {
 async fn a_compile_failure_records_its_steer() {
     let (r, _jev, sid) = rigged(true);
     // The place is shared, so since theseus-3i6d1 the production rule has
-    // this turn wait for its verdict. The pin is kept so the test stands on
-    // its own rather than on that rule: it is the switch a pinned turn's
-    // tests use (theseus-fpvn8, `tests_route_open`). The rule itself is
-    // asserted by `a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict`.
-    r.core.runner.judge.pins_wait_for_verdicts();
+    // this turn wait for its verdict, which
+    // `a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict` asserts.
     r.core.runner.judge.corrections.set_pending(&sid, steer());
     run(&r.core, &sid, &reach(50_000))
         .await
@@ -249,8 +246,6 @@ async fn a_compile_failure_records_its_steer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict() {
     let (r, jev, sid) = rigged_waiting(true, WAIT_MS, |c| c.judge.total_secs = 30);
-    // No `pins_wait_for_verdicts` here, deliberately: the wait under test is
-    // the production rule's, and the pin would stand in for it.
     jev.set_mode(theseus_judge::fake::FakeMode::Slow(
         std::time::Duration::from_millis(SLOW_MS),
     ));

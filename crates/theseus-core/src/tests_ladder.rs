@@ -6,8 +6,8 @@
 //! expiry writes no mode; a rule's trigger rolls a pack back; the adoption
 //! is written once, after serving; each adopted rule fires on its scripted
 //! events and not on a near miss; a brake lapses at midnight; a restart
-//! keeps the day's count; and `max_mode = "shadow"` caps every pack after a
-//! restart. The CLI's refusal inside a job is `client`'s test.
+//! keeps the day's count; and a judge that is off asks no pack whatever the
+//! ladder gives. The CLI's refusal inside a job is `client`'s test.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -89,44 +89,27 @@ fn refusal(e: &anyhow::Error) -> bool {
     e.downcast_ref::<crate::approval::Refusal>().is_some()
 }
 
-/// The config lowers what the ladder gives and never raises it: a live
-/// row under `max_mode = "shadow"` or a pack's `mode = "shadow"` judges in
-/// shadow, `off` calls nothing, and a pack's line of `live` lifts no
-/// shadow pack.
+/// The config turns off what the ladder has on, and never on what it has
+/// off: a live row under a pack's `off` line is off, and a pack's line of
+/// `live` lifts none the ladder has off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_config_lowers_the_ladders_mode_and_never_raises_it() {
+async fn the_config_turns_a_pack_off_and_never_on() {
     let dir = tempfile::tempdir().unwrap();
-    // The shared config holds loop.v3 in shadow; here the config says nothing of it.
-    let c = core_at(dir.path(), None, |cfg| {
-        cfg.judge.packs.remove("loop.v3");
-    });
+    let c = core_at(dir.path(), None, |_| {});
     let j = &c.runner.judge;
     c.pack_promote(&promote("loop.v3", "live", None), "cli")
         .unwrap();
     assert_eq!(j.mode_for("loop.v3", "ses_a").mode, PackMode::Live);
     drop(c);
-    for (line, want) in [
-        ("max_mode = \"shadow\"", PackMode::Shadow),
-        ("pack shadow", PackMode::Shadow),
-        ("pack off", PackMode::Off),
-    ] {
-        let c = core_at(dir.path(), None, |cfg| match line {
-            "pack shadow" => {
-                cfg.judge.packs.entry("loop.v3".into()).or_default().mode = Some(PackMode::Shadow)
-            }
-            "pack off" => {
-                cfg.judge.packs.entry("loop.v3".into()).or_default().mode = Some(PackMode::Off)
-            }
-            _ => cfg.judge.max_mode = PackMode::Shadow,
-        });
-        assert_eq!(
-            c.runner.judge.mode_for("loop.v3", "ses_a").mode,
-            want,
-            "{line}"
-        );
-        drop(c);
-    }
-    // A pack's line of live lifts nothing the ladder left in shadow.
+    let c = core_at(dir.path(), None, |cfg| {
+        cfg.judge.packs.entry("loop.v3".into()).or_default().mode = Some(PackMode::Off)
+    });
+    assert_eq!(
+        c.runner.judge.mode_for("loop.v3", "ses_a").mode,
+        PackMode::Off
+    );
+    drop(c);
+    // A pack's line of live lifts nothing the ladder has off.
     let c = core_at(dir.path(), None, |cfg| {
         cfg.judge
             .packs
@@ -135,7 +118,7 @@ async fn the_config_lowers_the_ladders_mode_and_never_raises_it() {
             .mode = Some(PackMode::Live);
     });
     let g = c.runner.judge.mode_for("classify.v2", "ses_a");
-    assert_eq!((g.mode, g.arm), (PackMode::Shadow, ArmOf::All));
+    assert_eq!((g.mode, g.arm), (PackMode::Off, ArmOf::All));
 }
 
 /// An automatic promotion short of the bar is refused with the numbers,
@@ -370,7 +353,7 @@ async fn a_security_promotion_is_the_owners_card() {
 
 /// A synthetic trigger of a pack's own rule rolls it back at once: a row
 /// (`rolled_back`, `who: system`, the rule, its words), and it stands until
-/// a promotion; a pack in shadow is not rolled back.
+/// a promotion; a pack that is off is not rolled back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rules_trigger_rolls_a_pack_back() {
     let dir = tempfile::tempdir().unwrap();
@@ -403,7 +386,7 @@ async fn a_rules_trigger_rolls_a_pack_back() {
         back.until_ms, None,
         "a file's rule stands until a promotion"
     );
-    assert_eq!(j.mode_for("loop.v3", "ses_any").mode, PackMode::Shadow);
+    assert_eq!(j.mode_for("loop.v3", "ses_any").mode, PackMode::Off);
     let line = j
         .health()
         .packs
@@ -558,15 +541,14 @@ async fn a_spend_rule_that_fires_leaves_no_suppressed_row() {
 /// after serving (never by the core's build): `live`, `who: owner`, `why:
 /// "decision of 2026-10-04"`; the gate's pack, `security.v6` since issue 105, with its own reason. A restart
 /// adds none; a pack this build wires
-/// in shadow (its live action not joined) is not adopted.
+/// off is not adopted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_adoption_is_written_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
     let c = core_at(dir.path(), None, |_| {});
     c.runner.judge.ladder().wire(SECURITY_PACK, PackMode::Live);
-    // This build wires rerank.v1 live (32d): wire it in shadow, as a build
-    // whose live action has not joined.
-    c.runner.judge.ladder().wire("rerank.v1", PackMode::Shadow);
+    // This build wires rerank.v1 live (32d): wire it off.
+    c.runner.judge.ladder().wire("rerank.v1", PackMode::Off);
     assert!(rows(&c, SECURITY_PACK).is_empty(), "nothing at the build");
     assert!(!c.runner.judge.ladder().is_loaded());
     c.warm_ladder();
@@ -586,10 +568,7 @@ async fn the_adoption_is_written_once_after_serving() {
         ),
         ("live", "owner", WHY_SECURITY_V6, "adoption")
     );
-    assert!(
-        rows(&c, "rerank.v1").is_empty(),
-        "wired in shadow: not adopted"
-    );
+    assert!(rows(&c, "rerank.v1").is_empty(), "wired off: not adopted");
     let line = c
         .runner
         .judge
@@ -668,7 +647,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
         );
         let until = s.until_ms.expect("a day's brake");
         assert_eq!(until, ladder::rules::next_midnight(j.ladder().now()));
-        assert_eq!(j.mode_for(pack, "ses_a").mode, PackMode::Shadow);
+        assert_eq!(j.mode_for(pack, "ses_a").mode, PackMode::Off);
     }
 }
 
@@ -689,7 +668,7 @@ fn judgment_row(id: &str, pack: &str) -> NewRecord {
     .unwrap();
     let f = crate::fact::judge::JudgeCall {
         judgment: &j,
-        budget: "shadow",
+        budget: "judge",
     };
     let row = LedgerRow::new(
         LedgerKind::JudgeCall,
@@ -809,37 +788,20 @@ async fn a_brake_lapses_at_midnight() {
     assert_eq!(l.standing("rerank.v1").rung, Rung::Live);
 }
 
-/// `max_mode = "shadow"` caps every pack after a restart: the ladder still
-/// says what it gave, and health says the config's ceiling holds it.
+/// A judge that is off after a restart asks no pack, whatever its ladder gave.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn max_mode_shadow_caps_every_pack_after_a_restart() {
+async fn a_judge_that_is_off_asks_no_pack_whatever_the_ladder_gave() {
     let dir = tempfile::tempdir().unwrap();
     let c = core_at(dir.path(), None, |_| {});
     c.pack_promote(&promote("loop.v3", "canary", Some(1.0)), "cli")
         .unwrap();
-    c.pack_promote(&promote("classify.v6", "live", None), "cli")
-        .unwrap();
     drop(c);
-    let c = core_at(dir.path(), None, |cfg| {
-        cfg.judge.max_mode = PackMode::Shadow;
-        // The rigs turn content.v3 off; the ceiling is asked of every wired pack.
-        cfg.judge.packs.remove(crate::judge::content::PACK);
-    });
-    c.warm_ladder();
+    let c = core_at(dir.path(), None, |cfg| cfg.judge.enabled = false);
     let j = &c.runner.judge;
+    j.read_ladder();
     for p in crate::judge::WIRED {
-        let g = j.mode_for(p, "ses_a");
-        assert_eq!(g.mode, PackMode::Shadow, "{p}");
+        assert_eq!(j.mode_for(p, "ses_a").mode, PackMode::Off, "{p}");
     }
-    while !j.ladder().is_loaded() {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    let lines = j.health().packs;
-    assert!(lines.iter().all(|l| l.contains(": shadow")), "{lines:#?}");
-    assert!(lines.contains(&
-        "loop.v3: shadow (the config's ceiling; on the ladder: canary 1.0 (owner: forced by the owner))".to_string()),
-        "{lines:#?}"
-    );
 }
 
 /// A canary at 1.0 judges every session in its canary arm: the judgment's
@@ -938,7 +900,7 @@ async fn the_three_live_packs_are_adopted_once_after_serving() {
 /// security-notices' own brake, its `judge.paused` row (keyed by its day,
 /// scoped `judge:security` among every security judgment), is read by its
 /// key: a row of the same shape under no key is not it, the keyed one holds
-/// the gate's pack rolled back until the next local midnight (acting as shadow,
+/// the gate's pack rolled back until the next local midnight (off,
 /// health saying so), and the next local day it is live again, with nothing
 /// written (batch 5's join, theseus-9j7x).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -986,7 +948,7 @@ async fn the_notices_brake_is_read_by_its_key_and_lapses_at_midnight() {
             Some(ladder::rules::next_midnight(base))
         )
     );
-    assert_eq!(j.mode_for(SECURITY_PACK, "ses_a").mode, PackMode::Shadow);
+    assert_eq!(j.mode_for(SECURITY_PACK, "ses_a").mode, PackMode::Off);
     let line = j
         .health()
         .packs
@@ -1009,7 +971,7 @@ async fn the_notices_brake_is_read_by_its_key_and_lapses_at_midnight() {
 
 /// A promotion of loop.v3 while a learned version stands in its place
 /// (theseus-nwa5): every point asks `placed` first, so loop.v3's canary
-/// judges in no session while loop.v101 stands in shadow or live, and only
+/// judges in no session while loop.v101 stands live, and only
 /// in loop.v101's control arm while it is a canary. The answer says so, with
 /// the way out; the move is written all the same. With loop.v101 not placed
 /// (no row, only a declined one, or rolled back), no such sentence.
@@ -1045,19 +1007,9 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
     let s = said(&c);
     assert!(s.starts_with(plain) && !s.contains("stands in"), "{s}");
     // Only a declined row places nothing.
-    l.write(placed("shadow", None, true)).unwrap();
+    l.write(placed("live", None, true)).unwrap();
     let s = said(&c);
     assert!(!s.contains("stands in"), "{s}");
-    // In shadow: nowhere.
-    l.write(placed("shadow", None, false)).unwrap();
-    let s = said(&c);
-    assert!(
-        s.ends_with(
-            ". loop.v101 stands in loop.v3's place in shadow, so loop.v3's canary 0.5 judges in \
-             no session until loop.v101 moves (`theseus packs rollback loop.v101`)."
-        ),
-        "{s}"
-    );
     // A canary: only its control arm.
     l.write(placed("canary", Some(0.3), false)).unwrap();
     let s = said(&c);
@@ -1095,7 +1047,7 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
     assert!(s.starts_with(plain) && !s.contains("stands in"), "{s}");
     // The learned version's own move names nothing ahead of it.
     let s = c
-        .pack_promote(&promote("loop.v101", "shadow", None), "cli")
+        .pack_promote(&promote("loop.v101", "off", None), "cli")
         .unwrap()
         .said;
     assert!(!s.contains("stands in"), "{s}");
@@ -1104,12 +1056,8 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
 /// A re-read that cannot read leaves the ladder as it stands, and never
 /// unread. `Ladder::reload` and `rules::recheck` dropped what was loaded
 /// before reading again, so one store read that failed took every pack back
-/// to its pre-read line -- `unread`, capped at shadow -- and left it there
-/// for the rest of the process. `Reason::Shadow` has exactly one producer in
-/// the tree (`turn::route_step::read_verdict`, reached only where
-/// `RouteState::live()` is false), and a route pack reading shadow is one of
-/// the two ways it is reached: every turn from then on would record `shadow`
-/// where it should record what the verdict wait said. The pre-read line is
+/// to its pre-read line, off, and left it there for the rest of the process:
+/// no turn from then on would be asked anything. The pre-read line is
 /// for before the warm read (theseus-289c), never after it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_re_read_that_fails_leaves_the_ladder_as_it_stands() {

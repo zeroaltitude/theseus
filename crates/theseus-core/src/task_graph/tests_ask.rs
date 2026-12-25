@@ -403,7 +403,6 @@ async fn a_narrowing_after_an_ask_in_the_same_exchange_keeps_its_card() {
                 assert_eq!(r.model.asks().len(), 1, "asked first");
                 assert_eq!(now.version, 1, "nothing changed");
                 assert_eq!(rows.len(), 1, "{rows:?}");
-                assert_eq!(rows[0].data["words"]["would"], "card");
                 assert_eq!(rows[0].data["words"]["card"], "outside");
                 assert_eq!(r.core.confirm_list().unwrap().len(), 1, "the card asks");
             }
@@ -416,7 +415,7 @@ fn promote(store: &Store) {
     let row = theseus_protocol::packs::PackModeRow {
         pack: crate::judge::task_words::PACK.into(),
         mode: "live".into(),
-        from: "shadow".into(),
+        from: "off".into(),
         who: "owner".into(),
         why: "test".into(),
         ..Default::default()
@@ -644,7 +643,6 @@ async fn a_provider_errors_words_are_outside_text_and_keep_the_card() {
         fenced(&content, MISLEAD);
         assert_eq!(now.version, 1, "nothing changed");
         assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0].data["words"]["would"], "card");
         assert_eq!(rows[0].data["words"]["card"], "outside");
         assert_eq!(r.core.confirm_list().unwrap().len(), 1, "the card asks");
     }

@@ -20,7 +20,7 @@ use super::*;
 use crate::approval::{Client, Surface};
 use crate::exchange::{Exchange, Opener, OwnerMark, Peer, OWNER};
 use crate::peer_proc::Behind;
-use crate::task_graph::words::{applies, decide, Ask, Evidence, Operation, Why, Words};
+use crate::task_graph::words::{applies, Ask, Evidence, Operation, Why, Words};
 use crate::task_graph::{NewTask, TaskOrigin, TaskRecord, TaskState};
 use crate::view_gate::{present, Input, OwnerMarks};
 
@@ -564,7 +564,6 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     assert_eq!((r.base_version, r.acting), (1, true));
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "the second waits on a card: {rows:?}");
-    assert_eq!(rows[0]["would"], "card");
     assert_eq!(core.confirm_list().unwrap().len(), 1, "one card asks");
 }
 
@@ -590,7 +589,6 @@ async fn keeps_its_card(client: Client, page: bool) {
     assert_eq!(now.version, 1, "nothing changed");
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["would"], "card");
     if page {
         assert_eq!(rows[0]["card"], "outside");
     }
@@ -659,7 +657,7 @@ fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
     let row = theseus_protocol::packs::PackModeRow {
         pack: crate::judge::task_words::PACK.into(),
         mode: mode.into(),
-        from: "shadow".into(),
+        from: "off".into(),
         who: "owner".into(),
         why: "test".into(),
         ..Default::default()
@@ -679,14 +677,14 @@ fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
 
 /// Review P1.4: a judgment asked while the pack was live, then a rollback
 /// (and, apart, `off`) before the update: the card, nothing changed, nothing
-/// spent. With no row at all the pack stands in shadow and does not act.
+/// spent. With no row at all the pack is on, as the build wires it (issue 176).
 #[tokio::test]
 async fn a_rollback_or_off_after_a_live_judgment_keeps_the_card() {
     for after in [None, Some("rolled_back"), Some("off")] {
         let (_dir, core, model) = judging_core();
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
         let first = submit(&core, owner(), "hello", None).await;
-        assert!(!acts_now(&core.store, &first.session_id), "no row: shadow");
+        assert!(acts_now(&core.store, &first.session_id), "no row: wired");
         ladder_row(&core.store, "live");
         assert!(acts_now(&core.store, &first.session_id));
         if let Some(mode) = after {
@@ -708,11 +706,7 @@ async fn a_rollback_or_off_after_a_live_judgment_keeps_the_card() {
                 assert_eq!(now.version, 1, "{mode}: nothing changed");
                 let rows = proposed(&core);
                 assert_eq!(rows.len(), 1, "{rows:?}");
-                assert_eq!(
-                    (rows[0]["would"].as_str(), rows[0]["card"].as_str()),
-                    (Some("apply"), Some("shadow")),
-                    "{mode}"
-                );
+                assert_eq!(rows[0]["card"], "off", "{mode}");
             }
         }
     }

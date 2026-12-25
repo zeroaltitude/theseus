@@ -517,7 +517,6 @@ async fn a_pinned_turn_with_one_persona_asks_the_route_pack_nothing_and_runs_on_
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let res = turn(
         &o.r.core,
         None,
@@ -603,8 +602,6 @@ async fn a_pinned_turn_with_a_personal_answer_runs_on_its_pin() {
     personal(&jev, "elicit", 0.95);
     let o = open(&jev, 1, |_| {});
     bind_owner_dm(&o);
-    // A pin does not wait for its verdict; the test has it wait, so the verdict has come.
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let res = turn(&o.r.core, None, ASK_PERSONAL, Some("fable")).await;
     assert_eq!(o.r.claude.requests()[0].model, "claude-fable-5-2");
     assert_eq!(res.route.as_ref().unwrap().reason, "pinned");
@@ -630,7 +627,6 @@ async fn a_shared_place_turn_marked_personal_is_answered_and_its_request_sent() 
     personal(&jev, "elicit", 0.95);
     let o = open(&jev, 1, |_| {});
     bind_owner_dm(&o);
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let rec = crate::session::SessionRecord::new(SessionKind::Conversation, None);
     o.r.core.store.put_session(&rec.session_id, &rec).unwrap();
     o.r.core
