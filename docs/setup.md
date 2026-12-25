@@ -213,6 +213,13 @@ For a service that runs one fixed directory, the step is the second command with
 the service comes back on the build, Theseus sees that its own commit is the join's, writes `self.installed`, and says
 "installed and running".
 
+**The commands in your terminal** (`theseus`, `theseusd`, `theseus-tui`, `theseus-index`) are most easily links in
+`~/.local/bin` to the build the service runs. When Theseus installs a build itself, it points such links at it once the build
+has come up healthy, and back when it did not. It touches links into `/usr/local/lib/theseus/<commit>/` and nothing else: a file
+of yours, or a link that leads elsewhere, stays, and the note about the install names it. After an install by hand the links are
+yours to move: `theseus health` ends with a `command:` line while the command and the service are not of one build, with the
+command that mends it.
+
 Where the loop can write the service's directory (the user's own `~/.local/bin`, as [user-service.md](user-service.md)
 sets up), it installs there, restarts, and the unit leaves a marker naming the commit it installed. The new daemon checks
 its own `build.commit` against the marker once it is serving: equal, it writes `self.install.verified` with

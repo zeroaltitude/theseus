@@ -269,7 +269,7 @@ esac
         );
     }
 
-    /// The files of the model memory searches with, there already: a test downloads nothing.
+    /// The files of the model memory searches with, as a download leaves them.
     fn has_model(&self) {
         let at = self.at("home/.cache/theseus/models/nomic-embed-text-v1.5");
         std::fs::create_dir_all(&at).unwrap();
@@ -704,6 +704,7 @@ fn step<'p>(p: &'p Plan, name: &str) -> &'p theseus_protocol::setup::Step {
 #[test]
 fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     let r = rig!();
+    r.has_model();
     let system = "/usr/bin:/bin";
     let before = r.tree();
     let (code, out, plan) = r.agent(&["--no-build", "--plan", "--json"], system);
@@ -737,25 +738,8 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     }
     assert_eq!(r.tree(), before, "looking, or a refusal, changed something");
 
-    // It goes into the background and comes back at once; `--wait` says how it ended, and ends as it did.
-    let (code, out, _) = r.agent(&["--no-build", "--wait"], system);
-    assert!(code == 2 && out.contains("No setup was started"), "{out}");
-    let (code, out, _) = r.agent(&["--no-build", "--apply", &plan.id], system);
-    assert!(
-        code == 0 && out.contains("in the background") && out.contains("scripts/setup.sh --wait"),
-        "{out}"
-    );
-    let (code, out, _) = r.agent(&["--no-build", "--wait"], system);
+    let (code, out, _) = r.agent(&["--no-build", "--apply", &plan.id, "--wait"], system);
     assert_eq!(code, 3, "the settings are the person's: {out}");
-    assert!(
-        out.contains("It ended at ") && out.contains("There are no settings at "),
-        "{out}"
-    );
-    let log = std::fs::read_to_string(r.at("home/.cache/theseus/setup/log")).unwrap();
-    assert!(
-        log.contains("-- it ended after ") && log.contains("memory's model did not come"),
-        "{log}"
-    );
     assert!(
         r.at("prefix/theseusd").is_file() && !r.config().exists(),
         "{out}"
@@ -763,12 +747,6 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
     let after = after.unwrap();
     assert_eq!(step(&after, "programs").state, State::Done);
-    // No download got through here: Theseus is set up without the model, which stays to do until its files are there.
-    assert_eq!(step(&after, "memory").state, State::ToDo);
-    r.has_model();
-    let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
-    let after = after.unwrap();
-    assert_eq!(step(&after, "memory").state, State::Done);
     let settings = step(&after, "settings");
     assert_eq!(settings.state, State::Yours);
     // A config that an option names is written by the script; `theseus init` is for the person's own.
@@ -793,6 +771,38 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
         "{out}"
     );
     assert_eq!(r.tree(), tree);
+}
+
+/// The work goes into the background, so that no time limit of an agent's ends it, and `--wait` ends as it did. A download that did
+/// not get through stops nothing: Theseus is there, and the model memory searches with stays to do.
+#[test]
+fn an_apply_works_in_the_background_and_waiting_says_how_it_ended() {
+    let r = rig!();
+    let system = "/usr/bin:/bin";
+    let ask = |a: &[&str]| r.agent(&[&["--no-build"], a].concat(), system);
+    let (code, out, _) = ask(&["--wait"]);
+    assert!(code == 2 && out.contains("No setup was started"), "{out}");
+    let (_, _, plan) = ask(&["--plan", "--json"]);
+    let (code, out, _) = ask(&["--apply", &plan.unwrap().id]);
+    assert!(
+        code == 0 && out.contains("in the background") && out.contains("scripts/setup.sh --wait"),
+        "{out}"
+    );
+    let (code, out, _) = ask(&["--wait"]);
+    assert_eq!(code, 3, "the settings are the person's: {out}");
+    assert!(
+        out.contains("It ended at ") && out.contains("There are no settings at "),
+        "{out}"
+    );
+    let log = std::fs::read_to_string(r.at("home/.cache/theseus/setup/log")).unwrap();
+    assert!(
+        log.contains("-- it ended after ") && log.contains("memory's model did not come"),
+        "{log}"
+    );
+    let memory = || step(&ask(&["--plan", "--json"]).2.unwrap(), "memory").state;
+    assert_eq!(memory(), State::ToDo);
+    r.has_model();
+    assert_eq!(memory(), State::Done);
 }
 
 /// One setup at a time: while one works, a plan says so and a second is refused, and one that was cut off is said to be.
