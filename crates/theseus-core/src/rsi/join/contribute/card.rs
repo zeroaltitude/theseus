@@ -49,7 +49,8 @@ pub fn is(tool: &str) -> bool {
     tool == ACK || tool == OLD_ACK
 }
 
-/// What a card asks.
+/// What a card asks. A send is far the most of them, and one is held at a time, so nothing is boxed for the rest.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {

@@ -180,7 +180,7 @@ pub fn take(
             return Err(format!("{why}. Nothing was taken: fill the form in again."));
         }
     }
-    let said = f.verdict.clone();
+    let said = f.verdict;
     Ok((
         format!("Taken: {said}. This is your answer; end your turn, or fill the form in again to change it."),
         json!({ "verdict": said }),
