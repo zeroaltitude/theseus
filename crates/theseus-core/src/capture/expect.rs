@@ -26,6 +26,7 @@ pub struct Expected(
     Mutex<Owned>,
     Mutex<Vec<(String, String, Instant)>>,
     Mutex<Vec<(String, String)>>,
+    Mutex<Vec<(String, String, Instant)>>,
 );
 
 /// The turns whose own input node is kept, newest.
@@ -142,5 +143,28 @@ impl Expected {
             .unwrap_or_else(|e| e.into_inner())
             .set
             .contains(node)
+    }
+}
+
+impl Expected {
+    /// A message the owner typed himself, wherever he is known to be himself (issue 167): a channel too, where the platform says
+    /// that it is he. What he mentions there becomes a task of his; it is a note of its own, whatever `[standing]` is set to.
+    pub fn note_his(&self, session: &str, text: &str) {
+        let mut v = self.5.lock().unwrap_or_else(|e| e.into_inner());
+        v.retain(|(_, _, at)| at.elapsed() < LIFE);
+        v.push((session.to_string(), text.to_string(), Instant::now()));
+    }
+
+    /// Whether this message was noted by [`Expected::note_his`]; the note is spent.
+    pub fn take_his(&self, session: &str, text: &str) -> bool {
+        let mut v = self.5.lock().unwrap_or_else(|e| e.into_inner());
+        v.retain(|(_, _, at)| at.elapsed() < LIFE);
+        match v.iter().position(|(s, t, _)| s == session && t == text) {
+            Some(i) => {
+                v.remove(i);
+                true
+            }
+            None => false,
+        }
     }
 }

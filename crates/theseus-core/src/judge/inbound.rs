@@ -132,12 +132,13 @@ fn route_reads(packs: &[(Arc<Pack>, String)]) -> bool {
 }
 
 /// The packs asked at `inbound`, in the order they are asked.
-pub const PACKS: [&str; 5] = [
+pub const PACKS: [&str; 6] = [
     CLASSIFY_PACK,
     ROUTE_PACK,
     DIRECTIVE_PACK,
     ONTO_PACK,
     SPLIT_PACK,
+    super::help::TODO_PACK,
 ];
 
 /// Whether `pack` is `onto.v1` or a learned version standing in its place.
@@ -322,6 +323,9 @@ pub struct Inbound {
     /// The message is the owner's own, in a place only the owner writes in,
     /// and `[standing] capture` is on: `directive.v3` is asked about it.
     pub capture: bool,
+    /// The message is the owner's own, wherever he is known to be himself, and what he mentions becomes a task (`[tasks]
+    /// notes_usd_per_day`): `todo.v1` is asked about it (issue 167).
+    pub todo: bool,
     /// The operator's names for open and private matter (`[routing.data]`),
     /// in the route pack's state.
     pub data_names: DataNames,
@@ -452,6 +456,7 @@ impl JudgeService {
                 WORK_PACK => family && point != Point::Checkpoint,
                 _ if point != Point::All => false,
                 DIRECTIVE_PACK => msg.capture,
+                super::help::TODO_PACK => msg.todo,
                 ONTO_PACK => self.onto_wanted(msg),
                 // A task's message is its parent's brief, never a person's ask to divide.
                 SPLIT_PACK => !msg.task && !msg.joined,
@@ -1294,7 +1299,10 @@ async fn hand_answers(
     offer: (&Weak<JudgeService>, &str, &str),
 ) -> Vec<theseus_judge::Judgment> {
     let judgments = batch.await;
-    if let (true, Some(svc)) = (judgments.iter().any(offer_answer), offer.0.upgrade()) {
+    // What he means to do himself is asked about as a task of his (issue 167): one offer for one thing.
+    let his = judgments.iter().any(super::help::names_a_thing);
+    let offers = !his && judgments.iter().any(offer_answer);
+    if let (true, Some(svc)) = (offers, offer.0.upgrade()) {
         svc.note_offer(offer.1, offer.2);
     }
     if let Some(svc) = offer.0.upgrade() {
@@ -1344,6 +1352,7 @@ async fn judge_inbound(
     let total = Duration::from_secs(svc.cfg.total_secs);
     let urgency = Urgency::live(total);
     let (turn, brief) = (msg.turn_id.clone(), msg.text.clone());
+    let said_in = (msg.session_id.clone(), msg.node_id.clone());
     let to_task =
         (point == Point::Checkpoint).then(|| (msg.kernel.clone(), msg.execution_id.clone()));
     let day = today.clone();
@@ -1444,6 +1453,26 @@ async fn judge_inbound(
     // The owner's words, acted on once the batch has settled (theseus-slvl.5):
     // `directive.v3` rode this request, so no call was added for it.
     capture_after(&svc, (heard, said), &judgments).await;
+    // What he mentions as his own to do is kept for when the turn has ended (`project/heard.rs`).
+    let yes = judgments.iter().find(|j| super::help::names_a_thing(j));
+    if let (Some(j), Some(core)) = (yes, svc.core()) {
+        let (session, node) = said_in;
+        let h = crate::project::heard::Heard {
+            session,
+            turn,
+            node,
+            at_ms: theseus_protocol::now_unix_ms(),
+            judgment: Some(j.id.clone()),
+            ..Default::default()
+        };
+        let kept = theseus_store::blocking(|| crate::project::heard::hear(&core.store, h));
+        match kept {
+            Ok(()) => core.tools.heard.poke(),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "what he mentioned was not kept");
+            }
+        }
+    }
 }
 
 /// How long an early `directive.v3` waits for its turn to write the message.

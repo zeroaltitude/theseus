@@ -197,6 +197,7 @@ ledger_kinds! {
     GroupGranted = "group.granted",
     GroupCovered = "group.covered",
     GrantEnded = "grant.ended",
+    TodoNoted = "todo.noted",
     ToolHinted = "tool.hinted",
     GoogleAuthLapsed = "google.auth_lapsed",
     GoogleAuthorized = "google.authorized",

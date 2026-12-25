@@ -82,6 +82,8 @@ impl TurnRunner {
             && self.cfg.standing.capture
             && t.tc.task.is_none()
             && crate::capture::owner_alone(class, place.as_deref());
+        // What he mentions as something of his own to do (issue 167): wherever it is he himself.
+        let todo = self.standing.expected.take_his(t.tc.session_id, text) && t.tc.task.is_none();
         // The owner's correction by a press or a reaction (theseus-q31l): it
         // places the turn, or the persona, and neither is asked again.
         if !steered {
@@ -108,6 +110,7 @@ impl TurnRunner {
                     false => self.persona_asked(t, text, class),
                 },
                 capture,
+                todo,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: attachments.clone(),
             })

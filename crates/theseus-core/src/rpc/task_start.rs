@@ -126,7 +126,7 @@ impl Core {
         home: &crate::wake_home::Home,
         (task, root): (&str, &crate::task_graph::TaskRecord),
         from: &[String],
-        kept: &dyn Fn(&str) -> anyhow::Result<NewRecord>,
+        kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
     ) -> Result<(), String> {
         let p = TaskStartParams {
             brief: brief.to_string(),
@@ -410,7 +410,7 @@ struct Under<'a> {
     /// The conversations its words came from.
     from: &'a [String],
     /// What is kept of the task once the run in that session is opened.
-    kept: &'a dyn Fn(&str) -> anyhow::Result<NewRecord>,
+    kept: &'a dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
 }
 
 impl Under<'_> {
@@ -540,7 +540,7 @@ impl Core {
         }
         records.push(crate::task_graph::record(d.graph)?);
         if let Some(u) = d.under {
-            records.push((u.kept)(&task.session_id)?);
+            records.extend((u.kept)(&task.session_id)?);
         }
         records.push(d.created_row.clone());
         records.extend(crate::task::expect_record(&task.session_id, d.expect)?);

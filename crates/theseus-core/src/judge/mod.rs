@@ -40,6 +40,7 @@ pub mod families;
 pub mod focus;
 pub mod gate;
 pub mod heard;
+pub mod help;
 pub mod inbound;
 pub(crate) mod job;
 pub mod labels;
@@ -142,6 +143,9 @@ pub const WIRED: &[&str] = &[
     task_words::PACK,
     // Whether a turn whose checks keep failing is getting anywhere (issue 174).
     stuck::PACK,
+    // What he mentions as his own to do, and what may be done about each thing (issue 167).
+    help::TODO_PACK,
+    help::PACK,
 ];
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
 /// learned range), which a point asks in `root`'s place while it is placed there (issue 118): code reads such a

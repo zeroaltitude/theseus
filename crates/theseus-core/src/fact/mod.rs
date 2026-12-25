@@ -123,6 +123,7 @@ pub mod term;
 pub mod thread;
 pub mod thread_route;
 pub mod thread_seal;
+pub mod todo;
 pub mod tool;
 pub mod tools_defer;
 pub mod turn;
@@ -650,6 +651,7 @@ facts![
     card::CardProposed<'static>,
     card::CardAnswered<'static>,
     card::CardObserved<'static>,
+    todo::TodoNoted<'static>,
     persona_import::PersonaImported<'static>,
     persona_import::StandingProposalAnswered<'static>,
     standing::StandingAdded<'static>,

@@ -78,6 +78,7 @@ impl TurnRunner {
                 own: false,
                 persona: PersonaCtx::default(),
                 capture: false,
+                todo: false,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: Vec::new(),
             },

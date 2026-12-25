@@ -1477,6 +1477,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # [tasks]
 # pursue = true                           # false: task_create refuses `pursue`, and every task reports once, as before
 # start = "ask"                           # ask | auto: whether a task you gave Theseus starts when you press "Have Theseus do it", or as soon as nothing holds it
+# notes_usd_per_day = 0.25                # what you mention as something to do or as scheduled becomes a task of yours: what wording it may cost a local day; 0 listens for none
+# notes_profile = "haiku"                 # a pin: the profile whose model words it (a cheap one); unset: Jev chooses, and the live profile when he cannot
 
 # The owner's other agents come over as personas (theseus-a8n7): `theseus persona
 # import --from <workspace> --name <persona>` copies the files below byte for

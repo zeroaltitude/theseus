@@ -49,6 +49,9 @@ impl ToolRuntime {
                 (acts.item_close(tc, &call.input, correlation_id)).map(|d| edit.take(d))
             }
             crate::chat_acts::ITEM_LIST => acts.item_list(tc, &call.input),
+            crate::chat_acts::TASK_HELP => {
+                (acts.task_help(tc, &call.input, correlation_id)).map(|d| edit.take(d))
+            }
             other => Err(format!("{other} is not a chat act")),
         };
         self.harness_done(tc, correlation_id, tool, call, (started, t0), (done, edit))

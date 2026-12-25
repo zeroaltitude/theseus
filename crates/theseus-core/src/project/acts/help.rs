@@ -1,0 +1,602 @@
+//! The acts on what Theseus does about a task of his (issue 167; `theseus_protocol::help`): what he mentioned written down
+//! ([`noted`]), kept, reminded of or looked into, his answer to the one question about it, and what is assumed of a kind of
+//! thing. The rule, the check and the frame are the parent's.
+//!
+//! - **What is done about a task is his to say**: by his hand, or in his own words in a turn he began that read nothing of
+//!   others (`Hand::is_his_word`). Nobody else sets it.
+//! - **One question, one answer.** It is about the task as it stood when he was asked, and is taken once, under the plan's
+//!   lock, whether by a press or in words. An answer is a part of what asked: the one Undo there takes both back.
+
+use std::collections::BTreeMap;
+
+use theseus_protocol::help::{Habit, HabitAnswer, Help, HelpBy, HelpChoice, HelpHow, PlanAsk, RemindAt, Slot};
+use theseus_protocol::plan::{PlanAct, PlanChange, PlanMore, INBOX};
+use theseus_protocol::plan_more::MorePatch;
+use theseus_protocol::stage::{self, ToDo};
+use theseus_protocol::tasks::{TaskKind, TaskRecord};
+
+use super::{broken, named, no, Asked, Desk, Hand, No, World, Written};
+use crate::project::habits;
+use crate::project::kept::{changes, Side, Undoing};
+use crate::project::look::{self, Ended, Looking, Looks};
+use crate::project::planned::by_id;
+use crate::project::stage::at;
+
+/// What of the help this act has changed so far, beside `PlanMore`.
+#[derive(Default)]
+pub(super) struct Helping {
+    looks: Option<Looks>,
+    habits: Option<Vec<Habit>>,
+    /// The questions this answers: the change that asked, the task, and the answer in words.
+    answers: Vec<(String, String, String)>,
+    /// The change whose undo this goes into: an answer to its question.
+    pub(super) folds: Option<String>,
+    /// An undo that took back nothing but what is assumed.
+    pub(super) only_habit: bool,
+}
+
+/// One thing of a message of his, to be written down; or one that the turn wrote down itself, to be asked about.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Noted {
+    /// The task that is there; none for a new one.
+    pub task: Option<String>,
+    pub title: String,
+    pub due_at_ms: Option<u64>,
+    pub help: Help,
+    /// What he is asked about it; none where nothing is asked.
+    pub choices: Vec<HelpChoice>,
+}
+
+/// What a message of his named, written down and asked about in one frame, as Theseus's hand in the turn it began.
+pub fn noted(
+    w: &World<'_>,
+    tasks: Vec<TaskRecord>,
+    things: &[Noted],
+    hand: &Hand,
+) -> Result<Written, No> {
+    let mut d = Desk::new(w, tasks, hand, &Asked::default());
+    let mut asks: Vec<(String, Vec<HelpChoice>)> = Vec::new();
+    for n in things {
+        let id = match &n.task {
+            Some(id) => {
+                // Ended, given away or answered since: nothing is asked of it.
+                let t = by_id(&d.now, id).filter(|t| !t.state.is_closed());
+                let free = t.is_some_and(|t| ToDo::of(&t.owner) != ToDo::Theseus);
+                if !free || d.beside(id)?.help.is_some() {
+                    continue;
+                }
+                id.clone()
+            }
+            None => {
+                d.add(&PlanAct::Add {
+                    to: INBOX.into(),
+                    title: n.title.clone(),
+                    objective: None,
+                    acceptance: vec![],
+                    due: None,
+                    milestone: false,
+                    waits_for: vec![],
+                    owner: Some(stage::HIS.into()),
+                    budget_usd: None,
+                    more: MorePatch::default(),
+                })?;
+                // Written down by an earlier try that was cut off: it is there, and is not asked about twice.
+                if d.there.take().is_some() {
+                    continue;
+                }
+                let t = d.now.last_mut().expect("a task was just added");
+                t.due_at_ms = n.due_at_ms;
+                t.id.clone()
+            }
+        };
+        d.at(&id)?.owner = stage::HIS.into();
+        let mut m = d.beside(&id)?;
+        if n.help.look {
+            d.look_into(&id)?;
+        }
+        m.help = Some(n.help.clone());
+        d.more.insert(id.clone(), m);
+        if !n.choices.is_empty() {
+            asks.push((id, n.choices.clone()));
+        }
+    }
+    d.check()?;
+    let mut out = d.done(None, &[])?;
+    out.act = "note";
+    out.asks(asks);
+    Ok(out)
+}
+
+/// What a look came to, put on its task: no act he takes back, and no message of its own (the run's report is that).
+pub fn looked(
+    w: &World<'_>,
+    tasks: Vec<TaskRecord>,
+    (task, how): (&str, &Ended),
+    hand: &Hand,
+) -> Result<Written, No> {
+    let mut d = Desk::new(w, tasks, hand, &Asked::default());
+    d.quiet = true;
+    let mut looks = d.looks()?;
+    looks.remove(task);
+    d.helping.looks = Some(looks);
+    if let (Ended::Found(f), Some(_)) = (how, by_id(&d.now, task)) {
+        let mut m = d.beside(task)?;
+        m.found = Some(f.clone());
+        d.more.insert(task.into(), m);
+        let what = if f.failed { "looked into, in vain" } else { "looked into" };
+        let entry = d.note(what, None);
+        d.at(task)?.evidence.push(entry);
+    }
+    d.done(None, &[])
+}
+
+/// `a reminder on Sat 26 Dec, 09:00`, `kept, and nothing said of it`: what an answer came to, for the message that asked.
+fn answer_words(how: HelpHow, at_ms: Option<u64>, now_ms: u64) -> String {
+    match (how, at_ms) {
+        (HelpHow::Keep, _) => "kept, and nothing is said of it".into(),
+        (HelpHow::Look, _) => "Theseus looks into it".into(),
+        (HelpHow::Do, _) => "Theseus does it".into(),
+        (HelpHow::Remind, Some(ms)) => format!("a reminder on {}", at(ms, now_ms)),
+        (HelpHow::Remind, None) => "a reminder at its date".into(),
+    }
+}
+
+/// What is said of what is done about a new task, after its place: `, with a reminder on Sat 26 Dec, 09:00`.
+pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> String {
+    let Some(h) = help else {
+        // As every dated task of his was before.
+        return due.map_or(String::new(), |d| {
+            format!(", with a reminder on {}", at(d, now_ms))
+        });
+    };
+    let mut out = String::new();
+    let reminds = h.reminds_at(due);
+    if let Some(d) = due.filter(|d| reminds != Some(*d)) {
+        out.push_str(&format!(", for {}", at(d, now_ms)));
+    }
+    if let Some(r) = reminds {
+        out.push_str(&format!(", with a reminder on {}", at(r, now_ms)));
+    }
+    if h.look {
+        out.push_str(", and Theseus looks into it");
+    }
+    if let (HelpBy::Assumed, Some(k)) = (h.by, &h.kind) {
+        out.push_str(&format!(", as you always answered for {k}"));
+    }
+    out
+}
+
+/// What became of what is done about a task, in the words of its own line (`“A” is …`); none where nobody said a thing.
+pub(in crate::project) fn became(was: &PlanMore, now: &PlanMore, due: Option<u64>) -> Option<String> {
+    if was.help == now.help {
+        return None;
+    }
+    let Some(h) = &now.help else {
+        return Some("without a word on what Theseus does about it".into());
+    };
+    if h.by == HelpBy::Nobody {
+        return None;
+    }
+    let mut out = Vec::new();
+    if let Some(ms) = h.reminds_at(due) {
+        out.push(format!(
+            "to be reminded of on {}",
+            at(ms, theseus_protocol::now_unix_ms())
+        ));
+    }
+    if h.look && !was.help.as_ref().is_some_and(|w| w.look) {
+        out.push("looked into by Theseus now".into());
+    }
+    if h.keeps() {
+        out.push("only kept now, with nothing said of it".into());
+    }
+    let mut said = (!out.is_empty()).then(|| out.join(" and "))?;
+    if let (HelpBy::Assumed, Some(k)) = (h.by, &h.kind) {
+        said.push_str(&format!(", as you always answered for {k}"));
+    }
+    Some(said)
+}
+
+impl Desk<'_> {
+    fn looks(&self) -> Result<Looks, No> {
+        match &self.helping.looks {
+            Some(l) => Ok(l.clone()),
+            None => look::all(self.w.store).map_err(broken),
+        }
+    }
+
+    fn habits(&self) -> Result<Vec<Habit>, No> {
+        match &self.helping.habits {
+            Some(h) => Ok(h.clone()),
+            None => habits::all(self.w.store).map_err(broken),
+        }
+    }
+
+    /// A look into `id`, for the engine to begin; or why it may not.
+    fn look_into(&mut self, id: &str) -> Result<(), No> {
+        let his_word = self.hand.is_his_word();
+        if !Looking::may_begin(self.hand.his, his_word, self.w.auto) {
+            return Err(No::NotHis(
+                "Theseus looks into a task when the owner presses that himself ([tasks] start is \"ask\", or this is not his \
+                 own word). Nothing changed."
+                    .into(),
+            ));
+        }
+        let mut looks = self.looks()?;
+        if looks.contains_key(id) {
+            return no(format!("Theseus looks into {} already", named(self.get(id)?)));
+        }
+        looks.insert(
+            id.into(),
+            Looking {
+                at_ms: self.w.now_ms,
+                pressed: self.hand.his,
+                his_word,
+                version: self.get(id)?.version,
+                budget_micros: self.w.look_micros,
+                run: None,
+            },
+        );
+        self.helping.looks = Some(looks);
+        Ok(())
+    }
+
+    /// What of `p` says what Theseus does about `id`.
+    pub(super) fn patch_help(&mut self, id: &str, p: &MorePatch) -> Result<(), No> {
+        let (how, when) = (
+            p.help.as_deref().map(str::trim),
+            p.remind.as_deref().map(str::trim),
+        );
+        let how = match (how, when) {
+            (None, None) => return Ok(()),
+            (None, Some(_)) => HelpHow::Remind,
+            (Some("none"), _) if super::super::is_project(self.get(id)?) => {
+                let mut m = self.beside(id)?;
+                m.help = None;
+                self.more.insert(id.into(), m);
+                return Ok(());
+            }
+            (Some(h), _) => match HelpHow::named(h) {
+                Some(HelpHow::Do) => return no("that Theseus does a task is said by whose it is (`owner`: `theseus`)"),
+                Some(h) => h,
+                None => return no(format!("what Theseus does about a task is `keep`, `remind` or `look`, not `{h}`")),
+            },
+        };
+        let at_ms = match when {
+            None | Some("" | "due") => None,
+            Some(w) => Some((self.w.when)(w)?),
+        };
+        self.help_to(id, how, at_ms)?;
+        // A question about it that is open is answered by this.
+        if let Some(c) = self.asked_in(id)? {
+            self.answered(id, &c, (how, at_ms, None))?;
+        }
+        Ok(())
+    }
+
+    /// `id` is kept, reminded of or looked into from now on, by his word.
+    fn help_to(&mut self, id: &str, how: HelpHow, at_ms: Option<u64>) -> Result<(), No> {
+        if !self.hand.is_his_word() {
+            return Err(No::NotHis(
+                "What Theseus does about a task is the owner's to say, in his own words. Nothing changed.".into(),
+            ));
+        }
+        self.open(id)?;
+        let mut m = self.beside(id)?;
+        let mut h = m.help.clone().unwrap_or_default();
+        h.by = HelpBy::Owner;
+        match self.get(id)?.kind {
+            TaskKind::Milestone => return no("a milestone reminds by its date, and nothing else is done about it"),
+            // What comes into it starts so.
+            TaskKind::Project => {
+                if at_ms.is_some() {
+                    return no("a project's tasks are reminded of at their own dates");
+                }
+                h.remind = (how == HelpHow::Remind).then_some(RemindAt::Due);
+                h.look = how == HelpHow::Look;
+            }
+            TaskKind::Item => {
+                let whose = ToDo::of(&self.get(id)?.owner);
+                let due = self.get(id)?.due_at_ms;
+                match how {
+                    HelpHow::Remind if at_ms.or(due).is_none() => {
+                        return no(format!("say when to remind him of {}", named(self.get(id)?)))
+                    }
+                    HelpHow::Remind => h.remind = Some(at_ms.map_or(RemindAt::Due, RemindAt::At)),
+                    HelpHow::Look if whose == ToDo::Theseus => {
+                        return no(format!("{} is Theseus's to do: it finds out what it needs", named(self.get(id)?)))
+                    }
+                    HelpHow::Look => {
+                        self.look_into(id)?;
+                        h.look = true;
+                    }
+                    _ => {
+                        (h.remind, h.look) = (None, false);
+                        let mut looks = self.looks()?;
+                        if looks.get(id).is_some_and(|l| l.run.is_none()) {
+                            looks.remove(id);
+                            self.helping.looks = Some(looks);
+                        }
+                    }
+                }
+                self.take_up(id)?;
+                if whose == ToDo::Unsaid || (whose == ToDo::Theseus && how == HelpHow::Keep) {
+                    self.free_of_run(id)?;
+                    self.at(id)?.owner = stage::HIS.into();
+                }
+            }
+        }
+        m.help = Some(h);
+        self.more.insert(id.into(), m);
+        Ok(())
+    }
+
+    /// What comes into a project that says what is done about its tasks starts so, where nobody said it of the task: by his
+    /// own word alone, and never a run that would not begin by itself anyway.
+    pub(super) fn comes_into(&mut self, id: &str) -> Result<(), No> {
+        let t = self.get(id)?;
+        if t.kind != TaskKind::Item || !self.hand.is_his_word() || ToDo::of(&t.owner) == ToDo::Theseus {
+            return Ok(());
+        }
+        let due = t.due_at_ms;
+        let mut at = t;
+        for _ in 0..64 {
+            match at.parent.as_deref().and_then(|p| by_id(&self.now, p)) {
+                Some(up) => at = up,
+                None => break,
+            }
+        }
+        let (root, mut m) = (at.id.clone(), self.beside(id)?);
+        if root == id || m.help.is_some() {
+            return Ok(());
+        }
+        let Some(p) = self.beside(&root)?.help else {
+            return Ok(());
+        };
+        let look = p.look && Looking::may_begin(self.hand.his, true, self.w.auto);
+        let remind = p.remind.filter(|_| due.is_some());
+        if p.keeps() || look || remind.is_some() {
+            if look {
+                self.look_into(id)?;
+            }
+            m.help = Some(Help {
+                remind,
+                look,
+                by: HelpBy::Project,
+                kind: None,
+            });
+            self.more.insert(id.into(), m);
+            if ToDo::of(&self.get(id)?.owner) == ToDo::Unsaid {
+                self.at(id)?.owner = stage::HIS.into();
+            }
+        }
+        Ok(())
+    }
+
+    /// The change with an open question about `id`.
+    fn asked_in(&self, id: &str) -> Result<Option<String>, No> {
+        let all = changes(self.w.store, self.w.reached).map_err(broken)?;
+        let open = |c: &PlanChange| !c.undone && c.asks.iter().any(|a| a.task == id && a.open());
+        Ok(all.into_iter().rev().find(open).map(|c| c.id))
+    }
+
+    /// His answer to the question `a` names.
+    pub(super) fn answer(&mut self, a: &PlanAct) -> Result<(), No> {
+        let PlanAct::Answer {
+            id: change,
+            task,
+            choice,
+            how,
+            when,
+        } = a
+        else {
+            unreachable!("asked for Answer alone")
+        };
+        if !self.hand.is_his_word() {
+            return Err(No::NotHis("Only the owner answers that. Nothing changed.".into()));
+        }
+        let all = changes(self.w.store, self.w.reached).map_err(broken)?;
+        let gone = || No::Words("there is no such question. Nothing changed.".into());
+        let c = all.iter().find(|c| c.id == *change).ok_or_else(gone)?;
+        let ask = c.asks.iter().find(|x| x.task == *task).ok_or_else(gone)?;
+        if let Some(said) = &ask.answered {
+            return Err(No::Stale(format!(
+                "You answered that already: “{}”, {said}. Nothing changed.",
+                ask.title
+            )));
+        }
+        let t = self.get(task)?.clone();
+        if c.undone || t.state.is_closed() || t.version != ask.version {
+            return Err(No::Stale(format!(
+                "“{}” is not as it was when you were asked. Nothing changed: say it on the task itself.",
+                ask.title
+            )));
+        }
+        let picked = match choice {
+            Some(n) => ask.choices.get(*n as usize).ok_or_else(gone)?.clone(),
+            None => {
+                let how = how.as_deref().map(str::trim).unwrap_or("remind");
+                let how = HelpHow::named(how).ok_or_else(|| {
+                    No::Words(format!("an answer is `keep`, `remind`, `look` or `do`, not `{how}`"))
+                })?;
+                let when = when.as_deref().map(str::trim).filter(|w| !matches!(*w, "" | "due"));
+                HelpChoice {
+                    label: String::new(),
+                    how,
+                    at_ms: when.map(|w| (self.w.when)(w)).transpose()?,
+                    slot: None,
+                }
+            }
+        };
+        if picked.at_ms.is_some_and(|ms| ms <= self.w.now_ms) {
+            return Err(No::Stale(format!(
+                "That time is over: say another for “{}”. Nothing changed.",
+                ask.title
+            )));
+        }
+        let slot = picked.slot.or_else(|| {
+            // The same time by another word is the same answer.
+            let same = |c: &&HelpChoice| c.how == picked.how && c.at_ms == picked.at_ms;
+            ask.choices.iter().find(same).and_then(|c| c.slot)
+        });
+        self.helping.folds = Some(change.clone());
+        match picked.how {
+            HelpHow::Do => {
+                let ids = vec![task.clone()];
+                self.start(
+                    task,
+                    &PlanAct::Start {
+                        ids,
+                        budget_usd: None,
+                        say: None,
+                        without: None,
+                    },
+                )?;
+            }
+            how => self.help_to(task, how, picked.at_ms)?,
+        }
+        self.answered(task, change, (picked.how, picked.at_ms, slot))
+    }
+
+    /// The question `change` asked about `id` is answered so: once, and it counts for its kind of thing.
+    fn answered(
+        &mut self,
+        id: &str,
+        change: &str,
+        (how, at_ms, slot): (HelpHow, Option<u64>, Option<Slot>),
+    ) -> Result<(), No> {
+        let words = answer_words(how, at_ms, self.w.now_ms);
+        self.helping
+            .answers
+            .push((change.into(), id.into(), words));
+        // A time of his own is no kind of time: it says nothing of the next one.
+        let counts = how != HelpHow::Remind || slot.is_some();
+        let kind = self.beside(id)?.help.and_then(|h| h.kind).filter(|_| counts);
+        if let Some(kind) = kind {
+            let mut all = self.habits()?;
+            let title = self.get(id)?.title.clone();
+            habits::answered(&mut all, &kind, &title, HabitAnswer { how, slot }, self.w.now_ms);
+            self.helping.habits = Some(all);
+        }
+        Ok(())
+    }
+
+    /// `Habit`: what is assumed for a kind of thing, set by his hand or in his words.
+    pub(super) fn habit(&mut self, kind: &str, how: &str, slot: Option<&str>) -> Result<String, No> {
+        if !self.hand.is_his_word() {
+            return Err(No::NotHis("Only the owner says what is assumed. Nothing changed.".into()));
+        }
+        let to = habits::named(how, slot)?;
+        let mut all = self.habits()?;
+        habits::set(&mut all, kind, to)?;
+        self.helping.habits = Some(all);
+        Ok(match to {
+            Some(a) => format!("From now on, for {}: {}.", kind.trim(), a.said()),
+            None => format!("You are asked again about {}.", kind.trim()),
+        })
+    }
+
+    /// What was assumed in `u` is assumed no more, whatever of `u` can still be taken back; the kinds, in words.
+    pub(super) fn assumed_back(&mut self, u: &Undoing) -> Result<Option<String>, No> {
+        let assumed = |s: &Side| {
+            let h = s.more.help.as_ref().filter(|h| h.by == HelpBy::Assumed)?;
+            h.kind.clone()
+        };
+        let mut kinds: Vec<String> = u.entries.iter().filter_map(|e| assumed(&e.after)).collect();
+        kinds.dedup();
+        if kinds.is_empty() {
+            return Ok(None);
+        }
+        let mut all = self.habits()?;
+        for k in &kinds {
+            habits::taken_back(&mut all, k);
+        }
+        self.helping.habits = Some(all);
+        Ok(Some(format!(
+            "You are asked again about {}.",
+            theseus_protocol::plan::listed(&kinds)
+        )))
+    }
+
+    /// Whether Theseus is looking into `id` now: until that has ended, the task stays.
+    pub(super) fn looked_into(&self, id: &str) -> Result<bool, No> {
+        Ok(self.looks()?.get(id).is_some_and(|l| l.run.is_some()))
+    }
+
+    /// The records of all that, for the act's frame.
+    pub(super) fn help_metas(&self, out: &mut Written) -> Result<(), No> {
+        if let Some(l) = &self.helping.looks {
+            out.metas.push(look::record(l).map_err(broken)?);
+        }
+        if let Some(h) = &self.helping.habits {
+            out.metas.push(habits::record(h).map_err(broken)?);
+        }
+        Ok(())
+    }
+
+    /// The questions this act answered, in what asked them; `whole`: the undo it went into, with what it says now.
+    pub(super) fn answers_told(
+        &self,
+        out: &mut Written,
+        whole: Option<&Undoing>,
+    ) -> Result<(), No> {
+        if self.helping.answers.is_empty() {
+            return Ok(());
+        }
+        let mut all = match out.changes.take() {
+            Some(all) => all,
+            None => changes(self.w.store, self.w.reached).map_err(broken)?,
+        };
+        for (change, task, words) in &self.helping.answers {
+            let Some(c) = all.iter_mut().find(|c| c.id == *change) else {
+                continue;
+            };
+            if let Some(a) = c.asks.iter_mut().find(|a| a.task == *task) {
+                a.answered = Some(words.clone());
+            }
+            if let Some(u) = whole.filter(|_| self.helping.folds.as_ref() == Some(change)) {
+                c.lines = self.said_of(u);
+                c.acts = u.acts;
+            }
+            out.retold = Some(c.clone());
+        }
+        out.changes = Some(all);
+        Ok(())
+    }
+
+    /// Whether `t` reminds at another time than before this act, or no more.
+    pub(super) fn reminds_anew(&self, t: &TaskRecord) -> Result<bool, No> {
+        let was = by_id(&self.was, &t.id);
+        let before = crate::project::more::get(self.w.store, &t.id).map_err(broken)?;
+        let now = self.beside(&t.id)?;
+        let at = |t: Option<&TaskRecord>, m: &PlanMore| {
+            theseus_protocol::help::reminds_at(m.help.as_ref(), t.and_then(|t| t.due_at_ms))
+        };
+        Ok(at(was, &before).is_some() || at(Some(t), &now).is_some())
+    }
+}
+
+impl Written {
+    /// The questions of what this act wrote down go into what he is told of it.
+    fn asks(&mut self, asks: Vec<(String, Vec<HelpChoice>)>) {
+        let made: BTreeMap<String, PlanAsk> = (self.changed.iter())
+            .filter_map(|(_, t, _)| {
+                let (_, choices) = asks.iter().find(|(id, _)| *id == t.id)?;
+                let ask = PlanAsk {
+                    task: t.id.clone(),
+                    version: t.version,
+                    title: t.title.clone(),
+                    choices: choices.clone(),
+                    answered: None,
+                };
+                Some((t.id.clone(), ask))
+            })
+            .collect();
+        let told = self.told.clone();
+        let mut all = self.changes.iter_mut().flatten();
+        if let Some(c) = all.find(|c| Some(&c.id) == told.as_ref()) {
+            c.asks
+                .extend(asks.iter().filter_map(|(id, _)| made.get(id).cloned()));
+        }
+    }
+}

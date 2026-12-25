@@ -428,17 +428,19 @@ impl TurnRunner {
         if t.tc.task.is_none() {
             return false;
         }
-        let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
-        let Some(p) = read.filter(Pursuit::is_open) else {
-            return false;
-        };
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
         let held = e.map_or(0, |e| {
             e.budget
                 .spent_micros
                 .saturating_add(e.budget.reserved_micros)
         });
-        held.saturating_add(reserve) > p.budget_micros
+        let most = held.saturating_add(reserve);
+        let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
+        match read.filter(Pursuit::is_open) {
+            Some(p) => most > p.budget_micros,
+            // Looking into a task has a small budget of its own, and it is no pursuit that asks for more (issue 167).
+            None => crate::project::look::over(t.tc.store, t.tc.session_id, most),
+        }
     }
 
     /// A pursuit's turn stops at a loop boundary once its budget is spent, so

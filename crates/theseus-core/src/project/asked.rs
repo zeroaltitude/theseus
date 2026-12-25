@@ -665,7 +665,12 @@ fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
 
 /// The message that says what was changed, with its Undo.
 pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
-    json!({"kind": KIND, "text": c.said(), "undo": c.id, "back": c.undo(),
+    // The one question about the new ones of it stands under it (issue 167).
+    let text = match theseus_protocol::help::asked(&c.asks) {
+        Some(q) => format!("{} {q}", c.said()),
+        None => c.said(),
+    };
+    json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": c.asks,
            crate::outbox::ANNOUNCE_KEY: false})
 }
 

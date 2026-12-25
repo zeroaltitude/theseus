@@ -232,8 +232,18 @@ pub enum PlanAct {
         /// The change that asked, `und_…`.
         id: String,
         task: String,
-        /// Which of its choices, from 0.
-        choice: u32,
+        /// Which of its choices, from 0; none where he says it in his own words, with `how` and `when`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        choice: Option<u32>,
+        /// `keep`, `remind`, `look` or `do`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        how: Option<String>,
+        /// When he is to be reminded, in `wake.at`'s words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        when: Option<String>,
     },
     /// What is assumed for a kind of thing (`help::Habit`): `keep`, `remind`, `look`, or `ask`, to be asked again.
     Habit {

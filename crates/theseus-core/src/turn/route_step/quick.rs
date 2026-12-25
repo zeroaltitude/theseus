@@ -111,6 +111,10 @@ impl TurnRunner {
         compiled: &Compiled,
     ) {
         t.route.shape = Self::shape_now(t, shape, steering, (verdict, reason));
+        // He was asked what to do about something he mentioned, and "Saturday" is an answer that takes a tool (issue 167).
+        if (self.tools.chat_acts).help_offered(t.tc.session_id, t.tc.turn_id) {
+            t.route.shape = None;
+        }
         let quick = t.route.shape.and_then(|s| s.quick());
         t.route.request = self.least_request(t, compiled, quick);
     }
