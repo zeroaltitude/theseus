@@ -210,10 +210,11 @@ pub fn looked(
 /// was opened again since. Where it lies is no part of it: Theseus may move it to a project meanwhile.
 fn seen(t: &TaskRecord, more: &PlanMore) -> String {
     let again = t.evidence.iter().filter(|e| e.identity == "reopened");
-    // Its reminder too: what he moved since is not moved back by an answer.
+    // Its reminder too: what he moved since is not moved back by an answer, and one that a conversation set since is there.
     let remind = more.help.as_ref().and_then(|h| h.remind);
+    let apart = more.help.as_ref().is_some_and(|h| h.apart);
     format!(
-        "{}:{}:{}:{}:{remind:?}",
+        "{}:{}:{}:{}:{remind:?}:{apart}",
         crate::project::kept::said_yes_to(t, more, ""),
         ToDo::of(&t.owner) as u8,
         u8::from(t.state == TaskState::Suspended),
@@ -492,6 +493,14 @@ impl Desk<'_> {
                     HelpHow::Keep if remind.is_some() => {
                         return no("what is only kept has no reminder: say one or the other")
                     }
+                    // The reminder that a conversation set is not the task's: silence is not promised while it stands.
+                    HelpHow::Keep if h.apart && h.keeps() => {
+                        return no(format!(
+                            "{} says nothing itself. A reminder of it was set in a conversation: where that is still to \
+                             come, cancel it where your reminders are listed",
+                            named(self.get(id)?)
+                        ))
+                    }
                     HelpHow::Remind => (h.remind, h.apart) = (remind, false),
                     HelpHow::Look if whose == ToDo::Theseus => {
                         return no(format!(
@@ -509,7 +518,7 @@ impl Desk<'_> {
                         h.looks += 1;
                     }
                     _ => {
-                        (h.remind, h.says, h.apart, h.look) = (None, None, false, false);
+                        (h.remind, h.says, h.look) = (None, None, false);
                         let mut looks = self.looks()?;
                         if looks.get(id).is_some_and(|l| l.run.is_none()) {
                             looks.remove(id);
@@ -743,7 +752,12 @@ impl Desk<'_> {
                     },
                 )?;
             }
-            how => self.help_to(task, how, picked.at_ms.map(RemindAt::At))?,
+            how => {
+                // The button “At its time” is at its date, whatever that is by then; a time that he says is that time.
+                let due = picked.slot == Some(Slot::Then) && t.due_at_ms == picked.at_ms;
+                let at = picked.at_ms.map(RemindAt::At);
+                self.help_to(task, how, at.map(|at| if due { RemindAt::Due } else { at }))?
+            }
         }
         self.answered(task, change, (picked.how, picked.at_ms, slot))
     }
@@ -798,13 +812,19 @@ impl Desk<'_> {
         })
     }
 
-    /// What was assumed in `u` is assumed no more, whatever of `u` can still be taken back; the kinds, in words.
+    /// What `u` assumed is assumed no more, whatever of `u` can still be taken back; the kinds, in words.
     pub(super) fn assumed_back(&mut self, u: &Undoing) -> Result<Option<String>, No> {
         let assumed = |s: &Side| {
             let h = s.more.help.as_ref().filter(|h| h.by == HelpBy::Assumed)?;
             h.kind.clone()
         };
-        let mut kinds: Vec<String> = u.entries.iter().filter_map(|e| assumed(&e.after)).collect();
+        // One that was assumed before `u`, which changed something else, is not what is taken back.
+        let mut kinds: Vec<String> = (u.entries.iter())
+            .filter_map(|e| {
+                assumed(&e.after)
+                    .filter(|k| e.before.as_ref().and_then(assumed).as_ref() != Some(k))
+            })
+            .collect();
         kinds.sort();
         kinds.dedup();
         let mut all = self.habits()?;

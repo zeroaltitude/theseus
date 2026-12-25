@@ -500,6 +500,61 @@ fn an_old_button_does_not_move_a_reminder_back() {
     assert_eq!(h.remind, Some(RemindAt::At(NOW + 9_000)));
 }
 
+/// KEY (review 8): a reminder that a conversation set beside the task is not silenced by "Just keep it", and no silence is
+/// promised.
+#[test]
+fn a_reminder_set_apart_is_not_promised_away() {
+    let mut r = rig();
+    let n = Noted {
+        task: Some("tsk_rope".into()),
+        help: Help {
+            apart: true,
+            ..Help::default()
+        },
+        ..Noted::default()
+    };
+    r.noted("7", &[n]);
+    assert!(of(&r, "rope").unwrap().apart);
+    let no = r.no(help("rope", "keep", None), &his());
+    assert!(no.contains("cancel it where your reminders are"), "{no}");
+    r.act(help("rope", "look", None), &his());
+    r.act(help("rope", "keep", None), &his());
+    let h = of(&r, "rope").unwrap();
+    assert!(
+        h.apart && h.keeps(),
+        "the look goes, and that it is set stays"
+    );
+}
+
+/// KEY (review 8): the button "At its time" is at its date from then on; a time that he says himself is that time.
+#[test]
+fn a_reminder_at_its_time_is_at_its_date() {
+    for (pressed, wants) in [(true, RemindAt::Due), (false, RemindAt::At(NOW + 5))] {
+        let mut r = rig();
+        let mut n = mentioned("The dentist");
+        n.due_at_ms = Some(NOW + 5);
+        n.choices[0].at_ms = n.due_at_ms;
+        n.choices[0].slot = Some(theseus_protocol::help::Slot::Then);
+        let c = r.noted("7", &[n]).told().unwrap().clone();
+        let task = c.asks[0].task.clone();
+        let id = task.trim_start_matches("tsk_").to_string();
+        match pressed {
+            true => r.act(answer(&c.id, &task, 0), &his()),
+            false => {
+                let says = A::Answer {
+                    id: c.id.clone(),
+                    task: task.clone(),
+                    choice: None,
+                    how: Some("remind".into()),
+                    when: Some("fri".into()),
+                };
+                r.act(says, &his())
+            }
+        };
+        assert_eq!(of(&r, &id).unwrap().remind, Some(wants));
+    }
+}
+
 /// KEY (review 5): the reminder alone goes, and whose the task is stays.
 #[test]
 fn a_reminder_alone_is_let_go() {
@@ -637,6 +692,20 @@ fn an_undo_takes_the_assumption_off_where_the_task_stays() {
         out.said
     );
     assert_eq!(r.state(&id), TaskState::Accepted);
+}
+
+/// KEY (review 8): what he takes back is what is given up: an Undo of another change to the task leaves the habit.
+#[test]
+fn an_undo_of_another_change_leaves_the_habit() {
+    let mut r = rig();
+    let n = assumed_kept(&r, "Buy nails");
+    let c = r.noted("7", &[n]).told().unwrap().clone();
+    let id = c.lines[0].ids[0].trim_start_matches("tsk_").to_string();
+    let renamed = r.act(retitle(&id, "Buy brass nails"), &his());
+    let out = r.act(undo(renamed.undo), &his());
+    assert!(!out.said.contains("asked again"), "{}", out.said);
+    let all = crate::project::habits::all(&r.store).unwrap();
+    assert!(crate::project::habits::assumed(&all, "errands").is_some());
 }
 
 /// A project may say what is done about its tasks: what he puts there takes it, unless it has a word of its own; what

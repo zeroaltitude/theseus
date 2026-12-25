@@ -661,7 +661,14 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
 /// once, whichever of the two the call names; and one that is to take a turn stays, with no second one at the date.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
-    for (there, only_says) in [("D1", true), ("T1", true), ("D1", false)] {
+    for (there, only_says, name) in [
+        ("D1", true, "Dentist"),
+        ("T1", true, "Dentist"),
+        ("D1", false, "Dentist"),
+        // A title with no long word in it is the same thing all the same (review 8).
+        ("D1", true, "PT"),
+        ("T1", true, "PT"),
+    ] {
         let day = |n: u64| {
             let l = crate::wake::local(theseus_protocol::now_unix_ms() + n * 86_400_000);
             format!("{}-{:02}-{:02}", l.year, l.month, l.day)
@@ -669,7 +676,7 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
         let j = jev();
         j.script("same", Jev::Noul(0.95));
         j.script("reminded", Jev::Noul(0.95));
-        let one = json!({"piece": "the dentist", "title": "the dentist", "when": format!("{} 23:00", day(4)),
+        let one = json!({"piece": name, "title": name, "when": format!("{} 23:00", day(4)),
                          "remind": "", "there": there, "kind": "appointments"});
         let r = rig_judged(
             &j,
@@ -688,19 +695,65 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
         );
         let s = parent_session(&r.core);
         let due = format!("{} 23:00", day(4));
-        let add =
-            json!({"do": "add", "to": "inbox", "title": "Dentist", "owner": "owner", "due": due});
+        let add = json!({"do": "add", "to": "inbox", "title": name, "owner": "owner", "due": due});
         his(&r, add).await;
-        assert_eq!(reminders(&r), ["⚑ Dentist"]);
-        he_says(&r, &s, "I still have the dentist, remind me the day before").await;
+        assert_eq!(reminders(&r), [format!("⚑ {name}")]);
+        let says = format!("I still have {name}, remind me the day before");
+        he_says(&r, &s, &says).await;
         until(&r, "it was looked at", || worked_through(&r)).await;
         let wants = match only_says {
-            true => "⚑ Dentist: Dentist at three.",
-            false => "Dentist at three.",
+            true => format!("⚑ {name}: Dentist at three."),
+            false => "Dentist at three.".into(),
         };
-        until(&r, "one reminder", || reminders(&r) == [wants]).await;
-        assert_eq!(planned(&r).len(), 1, "{there} {only_says}");
+        until(&r, "one reminder", || reminders(&r) == [wants.as_str()]).await;
+        assert_eq!(planned(&r).len(), 1, "{there} {only_says} {name}");
     }
+}
+
+/// KEY (review 8): “at its time”, out of what he always answers, goes with the date where he moves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_at_its_time_goes_with_the_date() {
+    let day = |n: u64| {
+        let l = crate::wake::local(theseus_protocol::now_unix_ms() + n * 86_400_000);
+        format!("{}-{:02}-{:02} 15:00", l.year, l.month, l.day)
+    };
+    let j = jev();
+    let k0 = Jev::Choice {
+        option: "k0".into(),
+        confidence: 0.95,
+    };
+    j.script("kind", k0);
+    let mut one = thing("the dentist", "the dentist", "appointments");
+    one["when"] = json!(day(4));
+    let r = mentions(&j, form(&[one]), false);
+    let mut all = vec![];
+    let then = theseus_protocol::help::HabitAnswer {
+        how: HelpHow::Remind,
+        slot: Some(theseus_protocol::help::Slot::Then),
+    };
+    for t in ["a", "b", "c"] {
+        habits::answered(&mut all, "appointments", t, then, 1);
+    }
+    let all = habits::record(&all).unwrap();
+    r.core.store.append(&[all]).unwrap();
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I have the dentist on that day at three").await;
+    until(&r, "it is written down", || planned(&r).len() == 1).await;
+    let t = planned(&r).remove(0);
+    let h = crate::project::more::get(&r.core.store, &t.id)
+        .unwrap()
+        .help
+        .unwrap();
+    assert_eq!(h.remind, Some(theseus_protocol::help::RemindAt::Due));
+    his(
+        &r,
+        json!({"do": "edit", "id": t.id, "patch": {"due": day(5)}}),
+    )
+    .await;
+    let due = planned(&r).remove(0).due_at_ms;
+    assert!(due > t.due_at_ms);
+    let set = r.core.kernel.pending_wakes().unwrap();
+    assert_eq!((set.len(), Some(set[0].1.due_at_ms)), (1, due));
 }
 
 /// KEY (review 4): what the answer gave him already is not looked into again, though he always had such things looked into.

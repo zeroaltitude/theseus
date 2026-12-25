@@ -214,7 +214,10 @@ the box he writes in. Where others read, nothing is said of it: the frame, its r
 hold together, and *do* is the task being Theseus's. It is his to say, by his hand or in his own words in a turn he began that
 read nothing of others. `help::reminds_at` is the one rule for when a task reminds him: setting, moving, delivering and
 promising a reminder all ask it. A reminder that he moves or cancels where reminders are listed is moved on its task
-(`Core::reminder_moved`), so that the two never say different things; a model is sent to the task for it. A project may have a help that what he puts into it starts with.
+(`Core::reminder_moved`), so that the two never say different things; a model is sent to the task for it. *At
+its time* is at the task's date, whatever that is by then; any other time stays as it was said. A reminder that a
+conversation set and that does more than remind stays its own (`Help::apart`): the task says nothing beside it, and *just keep
+it* does not promise silence while it stands. A project may have a help that what he puts into it starts with.
 
 **Look into it** (`project/look.rs`) is a run under the task that only reads (`look::TOOLS`: files, the web, what was said
 before, his calendar), for $0.50 at most; a call that could pass that is not made. The task stays his, and what the run found
@@ -222,7 +225,7 @@ is on it, a few lines with their links. Without a press it begins only where `[t
 
 **It learns** (`project/habits.rs`, META `plan.habits`): the judge says which kind of thing it is, of those he was asked about
 before, and three equal answers in a row for a kind are taken for the next one too. He is told what was assumed; an Undo of it
-takes the assumption off, also where the task has to stay. "Do it" is never assumed. The whole list is his to read and change:
+takes the assumption off, also where the task has to stay; an Undo of something else about the task does not. "Do it" is never assumed. The whole list is his to read and change:
 *What Theseus assumes* on Work, `theseus project assumes`, `/project assumes`.
 
 ### How well it hears
