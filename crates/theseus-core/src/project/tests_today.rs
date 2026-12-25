@@ -67,6 +67,7 @@ impl World {
             if let Some(s) = s {
                 list.stages.insert(t.id.clone(), s);
             }
+            list.next.push(t.id.clone());
             list.records.push(t);
         }
         World {
@@ -153,6 +154,52 @@ fn each_task_is_told_once_where_it_belongs() {
     assert_eq!(ids(&t.working), ["run"]);
     assert_eq!(ids(&t.asks), ["farasks", "asks"]);
     assert_eq!(t.days[0].day, format!("day-{}", MON / DAY));
+}
+
+/// One with a start is on the day it starts and on the day it is due, and once where that is one day; a start that is past
+/// says nothing any more. Two at one time stand in the daemon's order.
+#[test]
+fn a_start_and_a_date_are_each_on_their_day() {
+    use theseus_protocol::plan_more::PlanMore;
+    let its = |id: &str, due| (task(id, due), Some(stage(Stage::Scheduled, false, false)));
+    let mut w = World::new(vec![
+        its("two", Some(MON + DAY + HOUR)),
+        its("one", Some(MON + 5 * HOUR)),
+        its("begun", None),
+        its("first", Some(MON + 5 * HOUR)),
+    ]);
+    for (id, start) in [
+        ("two", MON + 9 * HOUR),
+        ("one", MON + 3 * HOUR),
+        ("begun", MON - DAY),
+    ] {
+        let more = PlanMore {
+            start_at_ms: Some(start),
+            ..Default::default()
+        };
+        w.list.more.insert(id.into(), more);
+    }
+    w.list.next = ["first", "one", "two", "begun"].map(String::from).to_vec();
+    let t = w.days(MON, 2);
+    let on = |d: usize| -> Vec<(&str, bool, Option<&str>)> {
+        (t.days[d].items.iter())
+            .map(|i| (i.id.as_str(), i.starts, i.at.as_deref()))
+            .collect()
+    };
+    let (three, five, nine) = (Some("03:00"), Some("05:00"), Some("09:00"));
+    assert_eq!(
+        on(0),
+        [
+            ("one", true, three),
+            ("first", false, five),
+            ("two", true, nine)
+        ]
+    );
+    assert_eq!(on(1), [("two", false, Some("01:00"))]);
+    assert_eq!(
+        t.days[0].items[0].line(80),
+        "from 03:00 ONE: Theseus reminds you"
+    );
 }
 
 /// A milestone of an open project is on its day; one of a project that is closed is on none.
@@ -267,21 +314,15 @@ fn days_follow_the_clock_over_a_change() {
 /// What Theseus does about it, by how it stands and whose it is.
 #[test]
 fn what_theseus_does_is_said_in_a_few_words() {
-    let hm = |_: u64| "15:00".to_string();
     let his = task("a", Some(MON));
     let its = TaskRecord {
         owner: "theseus".into(),
         ..task("a", Some(MON))
     };
-    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), &hm);
-    assert_eq!(
-        say(&his, Stage::Scheduled, false),
-        "Theseus reminds you at 15:00"
-    );
-    assert_eq!(
-        say(&its, Stage::Scheduled, false),
-        "Theseus starts on it at 15:00"
-    );
+    let say =
+        |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), t.due_at_ms.is_some());
+    assert_eq!(say(&his, Stage::Scheduled, false), "Theseus reminds you");
+    assert_eq!(say(&its, Stage::Scheduled, false), "Theseus starts on it");
     assert_eq!(say(&its, Stage::InProgress, true), "Theseus is on it");
     assert_eq!(say(&its, Stage::Ready, false), "Theseus starts on it");
     assert_eq!(say(&his, Stage::WithYou, false), "yours");

@@ -52,6 +52,9 @@ pub struct DayItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub at_ms: Option<u64>,
+    /// That time is when it starts, not when it is due.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starts: bool,
     /// `09:00` of that time on the daemon's clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -68,7 +71,7 @@ pub struct DayItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub stage: Option<TaskStage>,
-    /// What Theseus does about it, in a few words: `Theseus reminds you at 15:00`.
+    /// What Theseus does about it, in a few words: `Theseus reminds you`.
     pub does: String,
 }
 
@@ -78,9 +81,12 @@ impl DayItem {
         self.stage.as_ref().is_some_and(|s| s.asks)
     }
 
-    /// `15:00 Ring the dentist: Theseus reminds you at 15:00`, at most `title` characters of its title.
+    /// `15:00 Ring the dentist: Theseus reminds you`, at most `title` characters of its title.
     pub fn line(&self, title: usize) -> String {
-        let at = self.at.as_deref().map(|a| format!("{a} "));
+        let at = self.at.as_deref().map(|a| match self.starts {
+            true => format!("from {a} "),
+            false => format!("{a} "),
+        });
         let late = self.late_days.map(|n| match n {
             1 => ", a day late".to_string(),
             n => format!(", {n} days late"),

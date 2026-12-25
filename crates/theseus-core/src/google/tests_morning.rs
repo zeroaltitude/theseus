@@ -309,7 +309,7 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
     done(&m.core).await;
     let said = text(&m.core);
     assert!(
-        said.contains("23:59 Ring the dentist: Theseus reminds you at 23:59"),
+        said.contains("23:59 Ring the dentist: Theseus reminds you"),
         "{said}"
     );
     assert!(!said.contains("Buy milk"), "it is on no day: {said}");
