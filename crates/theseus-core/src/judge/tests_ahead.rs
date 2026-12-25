@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use theseus_judge::fake::FakeJev;
 
-use super::spend::{self, Class, Stored, BLOCK_MICROS, META_KEY};
+use super::spend::{self, Stored, BLOCK_MICROS, META_KEY};
 use crate::tests_judge::{rig_with, texts};
 use crate::tests_sink_backlog::{settled, written};
 

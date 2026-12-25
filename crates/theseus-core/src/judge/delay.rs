@@ -21,7 +21,7 @@ use std::time::Instant;
 use serde_json::json;
 pub use theseus_judge::builders::delay::{DelayInput, DelaySignal};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 

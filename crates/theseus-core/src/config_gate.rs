@@ -234,7 +234,6 @@ impl ConfigGate {
             reads: i.reads,
             restarted: i.restarted.clone(),
             ignored_keys: Vec::new(),
-            reworded: Vec::new(),
         }
     }
 }

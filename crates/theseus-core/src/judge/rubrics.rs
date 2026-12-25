@@ -174,15 +174,10 @@ pub fn read(store: &Store, classification: &str) -> Result<Stored> {
     Ok(out)
 }
 
-/// Every classification's stored records, by classification: the build's, and those created at run time.
+/// Every classification's stored records, by classification.
 pub fn read_all(store: &Store) -> Result<BTreeMap<String, Stored>> {
-    let mut ids = classifications();
-    ids.extend(
-        super::created::read(store)?
-            .into_iter()
-            .map(|c| c.classification),
-    );
-    ids.into_iter()
+    classifications()
+        .into_iter()
         .map(|c| Ok((c.clone(), read(store, &c)?)))
         .collect()
 }

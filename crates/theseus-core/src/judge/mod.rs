@@ -80,14 +80,11 @@ pub mod warm;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use theseus_judge::breaker::{BreakerConfig, Status};
-use theseus_judge::{
-    Ask, ClientConfig, DecisionPoint, Input, JevClient, JevJudge, JevPrice, Judge, KeySource, Mode,
-    Outcome, Pack, Recording, Urgency,
-};
+use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, JevPrice, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;
 use zeroize::Zeroizing;
 
@@ -178,7 +175,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// the root's once it acts ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 29] = [
+pub const ASKED_IN_PLACE: [&str; 28] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -746,7 +743,7 @@ impl JudgeService {
             return;
         }
         self.at_exchange_end(
-            exchange_end::ExchangeEnd {
+            &exchange_end::ExchangeEnd {
                 session_id: res.session_id.clone(),
                 execution_id: res.execution_id.clone().unwrap_or_default(),
                 turn_id: res.turn_id.clone(),

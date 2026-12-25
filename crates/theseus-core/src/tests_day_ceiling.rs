@@ -407,7 +407,7 @@ async fn a_raised_ceiling_and_a_restart_lift_the_days_stop() {
 /// told; what a judgment settles is spent on the day.
 #[test]
 fn the_judge_skips_its_call_at_the_ceiling() {
-    use crate::judge::spend::{Class, DayBudget, Reserve};
+    use crate::judge::spend::{DayBudget, Reserve};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let clock = theseus_kernel::VirtualClock::new(1_000_000);

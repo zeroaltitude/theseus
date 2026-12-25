@@ -15,7 +15,7 @@ use serde_json::json;
 use theseus_judge::band::Top;
 pub use theseus_judge::builders::{HeardInput, HeardOverlap};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 

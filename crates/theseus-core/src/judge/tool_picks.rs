@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::json;
 use theseus_judge::builders::{ToolOption, ToolsInput};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 

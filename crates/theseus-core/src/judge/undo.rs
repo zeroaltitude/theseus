@@ -61,8 +61,7 @@ use serde_json::{json, Value};
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::UndoInput;
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink as _, Mode, Outcome, Pack,
-    Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink as _, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 

@@ -39,11 +39,11 @@ use serde_json::json;
 use theseus_judge::builders::{
     DataNames, InboundInput, PersonaInput, RoleInput, TaskInput, ThreadNow, TurnInput,
 };
-use theseus_judge::{Ask, DecisionPoint, Judge, Mode, Outcome, Pack, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Judge, Outcome, Pack, Urgency};
 use theseus_kernel::Kernel;
 
 use super::onto::ONTO_PACK;
-use super::{of_root, sampled, spend, Built, JudgeService, ScrubWith};
+use super::{of_root, spend, Built, JudgeService, ScrubWith};
 use crate::config::PackMode;
 use crate::node::{Body, Node, Origin};
 use crate::places::PlaceClass;

@@ -528,7 +528,7 @@ pub(crate) fn meta<T: serde::Serialize>(key: &str, value: &T) -> anyhow::Result<
 mod reservation_tests {
     #[tokio::test]
     async fn a_batch_releases_its_whole_reservation() {
-        use crate::judge::spend::{self, Class, BLOCK_MICROS};
+        use crate::judge::spend::{self, BLOCK_MICROS};
         let _clock = crate::test_support::pin_mid_period();
         let r = crate::tests_judge::rig_with(vec![], None, |_| {});
         let svc = &r.core.runner.judge;

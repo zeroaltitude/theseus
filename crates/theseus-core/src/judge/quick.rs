@@ -9,7 +9,7 @@
 //! shape, and the turn is compiled as it always was.
 
 use theseus_judge::band::Band;
-use theseus_judge::{Answer, Judgment, Mode};
+use theseus_judge::{Answer, Judgment};
 
 /// The tools question's id in the route pack, and its two options.
 pub const TOOLS: &str = "tools";

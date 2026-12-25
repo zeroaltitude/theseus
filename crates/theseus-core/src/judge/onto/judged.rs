@@ -52,7 +52,7 @@ use theseus_judge::builders::{
     SWEEP_TITLES as TITLES,
 };
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
-use theseus_judge::{Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Urgency};
 use theseus_ontology::judged::SPLIT_AT;
 use theseus_ontology::sweep::fold;
 use theseus_ontology::{CategoryId, Ontology, Origin, Step};

@@ -23,9 +23,7 @@ use std::time::Duration;
 use serde_json::json;
 use theseus_judge::band::Band;
 use theseus_judge::builders::{job_input, JobInput, JobKind, RestrictedModels, RouteFacts};
-use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Pack, Urgency,
-};
+use theseus_judge::{Answer, Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Pack, Urgency};
 use tokio::sync::oneshot;
 
 #[cfg(test)]

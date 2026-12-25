@@ -815,8 +815,8 @@ impl TurnRunner {
         let waits = steering.is_none() || t.tc.class == PlaceClass::Shared;
         t.route.defer_persist = true;
         let max_wait = Duration::from_millis(self.cfg.routing.max_wait_ms);
-        let compile = Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i));
         let wait = !unreachable && !t.route.breaker_open && waits;
+        let compile = Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i));
         let (compiled, w) = beside(compile, &mut rx, max_wait, wait).await;
         // Missed: the turn decides without its own verdict (theseus-ddbi).
         let late = live && waits && w.got == Got::Late;

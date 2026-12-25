@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::{CallKindInput, Input};
-use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Mode, Outcome, Urgency};
+use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Outcome, Urgency};
 
 use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
