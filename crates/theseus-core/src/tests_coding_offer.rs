@@ -485,3 +485,41 @@ async fn the_code_tools_join_the_edits_own_turn_appended_without_tool_search() {
 async fn the_code_tools_join_the_edits_own_turn_by_reference_with_tool_search() {
     the_code_tools_join_the_edits_own_turn(true).await;
 }
+
+/// A session is connected to its project's language server when the code tools are loaded for it, with no code question
+/// asked (issue 162): in the turn whose edit made it a coding place, and at the start of a turn that begins as one, as a
+/// self build's first does. No other session connects to any.
+#[tokio::test]
+async fn a_session_that_works_on_code_is_connected_to_its_server() {
+    for search in [true, false] {
+        for begins in [true, false] {
+            let r = rig(search, |c| {
+                let work = std::path::PathBuf::from(c.tools.projects_dir.clone().unwrap());
+                crate::tests_lsp::lsp_config(c, &work);
+            });
+            let board = r.core.tools.lsp.clone().unwrap();
+            let spawner = std::sync::Arc::new(crate::tests_lsp::InProcess::default());
+            board.set_dial(spawner.clone());
+            let sid = session(&r.core, None);
+            turn(&r.core, &sid, "hello").await;
+            assert_eq!(spawner.count(), 0, "search {search}: no coding place");
+            // A file that no server reads: the edit itself connects to none.
+            let path = r.root.join("tool.py").display().to_string();
+            if begins {
+                let edit = json!({"path": path, "content": "x = 1"});
+                r.core.runner.tools.defer.coded(&sid, "fs_write", &edit);
+                turn(&r.core, &sid, "go on").await;
+            } else {
+                turn(&r.core, &sid, &format!("EDIT {path}")).await;
+            }
+            for _ in 0..500 {
+                if !board.up().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let up: Vec<String> = board.up().iter().map(|l| l.server().to_string()).collect();
+            assert_eq!(up, ["fake"], "search {search}, begins as one {begins}");
+        }
+    }
+}

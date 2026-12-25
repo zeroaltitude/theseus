@@ -27,8 +27,9 @@ pub(super) struct Sym {
     pub chain: Vec<(String, SymbolKind)>,
     pub start: usize,
     pub end: usize,
-    /// The line its name is on.
+    /// The line its name is on, and where on it the name begins (a UTF-16 column).
     pub at: usize,
+    pub col: u32,
     /// Where its range begins on its first line, and ends on its last (UTF-16 columns, as the
     /// server gives them); none: at the line's end.
     pub from: u32,
@@ -61,6 +62,7 @@ pub(super) fn flatten(s: &DocumentSymbols) -> Vec<Sym> {
                 start: d.range.start.line as usize,
                 end: last_line(&d.range).max(d.range.start.line as usize),
                 at: d.selection_range.start.line as usize,
+                col: d.selection_range.start.character,
                 from: d.range.start.character,
                 to: last_column(&d.range),
             });
@@ -85,6 +87,7 @@ pub(super) fn flatten(s: &DocumentSymbols) -> Vec<Sym> {
                 start: r.start.line as usize,
                 end: last_line(&r).max(r.start.line as usize),
                 at: r.start.line as usize,
+                col: r.start.character,
                 from: r.start.character,
                 to: last_column(&r),
             })
@@ -96,7 +99,9 @@ pub(super) fn flatten(s: &DocumentSymbols) -> Vec<Sym> {
 /// The type and trait an impl block's name holds (`impl<T> Display for Ledger<T>` holds
 /// `Display` and `Ledger`); a plain name holds itself.
 fn names_in(name: &str) -> Vec<&str> {
-    let Some(rest) = name.strip_prefix("impl") else {
+    // A function may be called `implementations`: an impl block's name goes on with a space or its generics.
+    let block = |r: &&str| r.starts_with(|c: char| c == '<' || c.is_whitespace());
+    let Some(rest) = name.strip_prefix("impl").filter(block) else {
         return vec![name];
     };
     let rest = rest.trim_start();
@@ -391,7 +396,7 @@ pub(super) async fn lines_now(path: &Path) -> Result<Vec<String>, String> {
 
 impl Board {
     /// The file `path` for what `fs.grep`'s and `fs.read`'s results add (issues 136, 142): a server that is connected to
-    /// already and ready (only a code tool or an edit connects), and, for a mirror's file, the same file there. Nothing
+    /// already and ready, and, for a mirror's file, the same file there. Nothing
     /// is said when there is none.
     pub(super) async fn ready_for(self: &Arc<Self>, path: &Path) -> Option<Asked> {
         let entry = self.serves(path).ok()?.entry;
@@ -421,6 +426,16 @@ impl Board {
         path: &Path,
     ) -> Result<Vec<Sym>, String> {
         live.opened(path);
+        self.outline_of(live, path).await
+    }
+
+    /// [`Board::symbols_in`] of a file that nobody asked about: it is not one of the files whose errors
+    /// `lsp.diagnostics` with no path tells.
+    pub(super) async fn outline_of(
+        &self,
+        live: &Arc<Live>,
+        path: &Path,
+    ) -> Result<Vec<Sym>, String> {
         let s = self
             .call(
                 live,
