@@ -111,7 +111,7 @@ fn task_commands() -> CommandOption {
             .option(date())
             .option(text("why", "What it is for"))
             .option(
-                text("whose", "Whose it is to do; left out, you are asked")
+                text("whose", "Whose it is to do; left out, you are asked, unless its project has Theseus take its tasks")
                     .choices([("mine", HIS), ("Theseus's", THESEUS)]),
             )
             .option(text("priority", "How soon").choices([

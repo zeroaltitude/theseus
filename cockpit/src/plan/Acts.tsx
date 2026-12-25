@@ -10,7 +10,7 @@ import { KindTile } from '@/components/KindTile'
 import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, takenBy, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
 import { badLink, moreDraftOf, morePatchOf, type MoreDraft } from '@/lib/planmore'
 import { CloseProject } from './Close'
-import { MoreFields, TakeNext, useMore, Week } from './More'
+import { MoreFields, TakeNext, useAllMore, Week } from './More'
 import { usePlan, usePlanSaid } from './usePlan'
 import { wordsOf } from '@/ops/refusal'
 import './plan.css'
@@ -98,9 +98,10 @@ export function Whose({ of, small }: { of: readonly TaskRecord[]; small?: boolea
 export function TaskActs({ r, stage, projects, records, className }: { r: TaskRecord; /** how it stands, by the daemon */ stage?: TaskStage; className?: string } & Near) {
   const { act, busy, past } = usePlan()
   const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | null>(null)
-  const more = useMore(r.id)
+  const all = useAllMore()
+  const more = all?.[r.id]
   // Theseus begins at that hour: its own, or one its project gives it by itself.
-  const begins = r.owner === 'theseus' || takenBy(r, projects, records)
+  const begins = r.owner === 'theseus' || takenBy(r, all, records)
   // Its start where it has one, else its date.
   const starts = begins && more?.start_at_ms != null
   const project = r.kind === 'project' ? projects.find((p) => p.id === r.id) : undefined

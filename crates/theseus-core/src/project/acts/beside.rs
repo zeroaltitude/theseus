@@ -254,16 +254,18 @@ impl Desk<'_> {
     ) -> Result<(), No> {
         for id in ids {
             let one = u.entries.iter().find(|e| e.id == *id);
+            // Where it stood until now: it, and what is in it, stand in the order there no more.
+            let old = by_id(&self.was, id).map(|t| next::place_of(t, &|p| by_id(&self.was, p)));
+            let gone = by_id(&self.now, id).is_none_or(|t| t.state.is_closed());
+            let moved = gone || old.as_ref() != Some(&self.place_now(id)?);
             // Its own yes goes; one to what is in it only where that is in another place now, or the budget is another.
-            let deep = one.is_none_or(|e| {
-                e.before.as_ref().is_none_or(|b| {
-                    let (was, now) = (b, &e.after);
+            let deep = one
+                .and_then(|e| e.before.as_ref().map(|b| (b, &e.after)))
+                .is_none_or(|(was, now)| {
                     let shut = |s: &Side| s.state.is_closed();
-                    was.parent != now.parent
-                        || was.more.takes != now.more.takes
-                        || shut(was) != shut(now)
-                })
-            });
+                    let budget = |s: &Side| s.more.takes.as_ref().map(|t| t.id.clone());
+                    moved || budget(was) != budget(now) || shut(was) != shut(now)
+                });
             self.no_yes.insert(id.clone());
             if !deep {
                 continue;
@@ -271,10 +273,6 @@ impl Desk<'_> {
             let under: Vec<(String, bool)> = (graph::subtree(&self.now, id).into_iter())
                 .map(|t| (t.id.clone(), t.session.is_none() && !t.state.is_closed()))
                 .collect();
-            // Where it stood until now: it, and what is in it, stand in the order there no more.
-            let old = by_id(&self.was, id).map(|t| next::place_of(t, &|p| by_id(&self.was, p)));
-            let gone = by_id(&self.now, id).is_none_or(|t| t.state.is_closed());
-            let moved = gone || old.as_ref() != Some(&self.place_now(id)?);
             if let Some(old) = old.filter(|_| moved) {
                 let mut order = self.order_in(&old)?.ids;
                 let had = order.len();

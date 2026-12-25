@@ -1488,18 +1488,26 @@ impl Desk<'_> {
             ("In the Inbox, since what it was in has ended", fell),
         ];
         let mut said = undone("Undone.", now.into_iter().chain(kept));
-        match ordered {
-            Some(true) => said.push_str(" Your order is as before."),
-            Some(false) => said.push_str(" Your order stays as it is now."),
-            None => {}
-        }
-        if self.takes_no_more(&u) {
-            said.push_str(" Theseus takes no task of it by itself: that takes a new budget.");
-        }
-        if review {
-            said.push_str(" Its weekly review has stopped and does not come back.");
-        }
+        said.push_str(&self.beside_undone(&u, ordered, review));
         Ok(said)
+    }
+
+    /// What an undo says of his order, of a budget that does not come back, and of a review that has stopped.
+    fn beside_undone(&self, u: &Undoing, ordered: Option<bool>, review: bool) -> String {
+        let order = match ordered {
+            Some(true) => " Your order is as before.",
+            Some(false) => " Your order stays as it is now.",
+            None => "",
+        };
+        let takes = match self.takes_no_more(u) {
+            true => " Theseus takes no task of it by itself: that takes a new budget.",
+            false => "",
+        };
+        let review = match review {
+            true => " Its weekly review has stopped and does not come back.",
+            false => "",
+        };
+        [order, takes, review].concat()
     }
 
     /// What is kept beside the record of `id`, as it was in `was`; `shut`: it had ended until now. No yes for a project's next

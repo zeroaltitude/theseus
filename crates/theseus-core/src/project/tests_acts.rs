@@ -1556,6 +1556,19 @@ fn an_undo_takes_back_no_yes_and_no_place_it_did_not_give() {
     r.act(undo(named), &his());
     let lamp = r.tasks.iter().find(|t| t.title == "Lamp").unwrap().clone();
     assert!(crate::project::kept::has_yes(&r.store, &lamp, "tsk_harbour").unwrap());
+    // Nor is one taken back with how many go at once, which leaves the budget what it was.
+    let take = |usd: Option<f64>, at_once: Option<u32>| A::Take {
+        id: "tsk_harbour".into(),
+        budget_usd: usd,
+        at_once,
+        tasks: None,
+    };
+    r.act(take(Some(5.0), None), &his());
+    let two = r.act(take(None, Some(2)), &his()).undo;
+    r.act(undo(two), &his());
+    assert_eq!(r.more("harbour").takes.unwrap().at_once, 1);
+    let lamp = r.tasks.iter().find(|t| t.title == "Lamp").unwrap().clone();
+    assert!(crate::project::kept::has_yes(&r.store, &lamp, "tsk_harbour").unwrap());
     let away = r.act(to(&["chart"], "inbox"), &his()).undo;
     r.act(before("depths", "rope"), &his());
     r.act(to(&["depths"], "chart"), &his());

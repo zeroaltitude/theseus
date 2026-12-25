@@ -10,7 +10,8 @@ import { wordsOf } from '@/ops/refusal'
 import { usePlan } from './usePlan'
 
 /** What the task `id` has beside its record, from the list every page reads. */
-export const useMore = (id: string): PlanMore | undefined => useRpc<TaskListResult>('task.list', {}, 0).data?.more?.[id]
+export const useAllMore = (): TaskListResult['more'] => useRpc<TaskListResult>('task.list', {}, 0).data?.more
+export const useMore = (id: string): PlanMore | undefined => useAllMore()?.[id]
 
 /** The part of the edit form for it. A milestone and a project have notes and links; the rest is a task's. */
 export function MoreFields({ r, d, onChange, records }: { r: TaskRecord; d: MoreDraft; onChange: (d: MoreDraft) => void; records: readonly TaskRecord[] }) {
