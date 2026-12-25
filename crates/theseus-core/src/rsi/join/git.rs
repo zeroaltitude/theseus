@@ -447,6 +447,8 @@ pub fn push_main(p: &Place, (remote, to): (&str, &str), base: &str, merge: &str)
         to,
         &spec,
     ];
+    // To the address as it was approved, or not at all.
+    super::contribute::road::as_written(p, to)?;
     // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
     // daemon's, never a watched run's (issue 99).
     let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);

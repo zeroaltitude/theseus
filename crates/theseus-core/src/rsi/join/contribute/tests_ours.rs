@@ -670,6 +670,35 @@ async fn an_address_that_git_leads_on_to_another_sends_nothing() {
     assert_eq!((p.heads().as_str(), other.exists()), ("main", false));
 }
 
+/// The same when it comes to count only while the gate runs, as a setting for one branch of the clone does when that branch is
+/// taken out: main is not pushed anywhere.
+#[tokio::test]
+async fn an_address_led_on_while_the_gate_ran_moves_no_main() {
+    let p = own(|_| {}).await;
+    let repo = p.r.f.place.repo.clone();
+    let url = git(&repo, &["remote", "get-url", "origin"]);
+    let other = p.r.f.upstream.parent().unwrap().join("other.git");
+    let up = p.r.f.upstream.to_str().unwrap();
+    git(
+        repo.parent().unwrap(),
+        &["clone", "-q", "--bare", up, other.to_str().unwrap()],
+    );
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    let on = format!("url.file://{}.insteadOf", other.display());
+    let seams = Seams {
+        before_push: Some(Arc::new(move |_| {
+            git(&repo, &["config", &on, &url]);
+        })),
+        ..p.r.seams()
+    };
+    let main = p.r.upstream_main();
+    let pass = p.pass_with(&seams).await;
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    assert_eq!(p.r.upstream_main(), main);
+    assert_eq!(git(&other, &["rev-parse", "main"]), main, "nor there");
+}
+
 /// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.
 #[tokio::test]
 async fn a_change_of_nothing_goes_back_and_holds_no_other_up() {

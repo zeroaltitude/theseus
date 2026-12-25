@@ -66,15 +66,7 @@ impl Road {
             None => remote_slug(&url)?,
         };
         // Git writes an address anew by its settings each time it is given one: this one is given it as it is here.
-        if rewrites(p)?
-            .iter()
-            .any(|from| url.starts_with(from.as_str()))
-        {
-            anyhow::bail!(
-                "git's settings (url … insteadOf) lead the address main is pushed to on to another, so where a fix would \
-                 go is not one place: give the clone's remote {remote} the address it is to have in the end"
-            );
-        }
+        as_written(p, &url)?;
         Ok(Some(Self {
             // The place itself, without anybody's name or key in it: a yes is for it, and not for a remote's name.
             home: root.clone().unwrap_or_else(|| place_of(&url)),
@@ -113,6 +105,21 @@ pub struct Way {
     pub to: To,
     /// None where the root is not on GitHub.
     pub hub: Option<GitHub>,
+}
+
+/// `Err` when git would lead `url` on to another address by its settings of now. Asked when a yes is worked out and again
+/// before each push to a root of our own: which settings count can depend on the branch the clone is on.
+pub(in crate::rsi::join) fn as_written(p: &Place, url: &str) -> Result<()> {
+    if rewrites(p)?
+        .iter()
+        .any(|from| url.starts_with(from.as_str()))
+    {
+        anyhow::bail!(
+            "git's settings (url … insteadOf) lead the address main is pushed to on to another, so where a fix would go \
+             is not one place: give the clone's remote the address it is to have in the end"
+        );
+    }
+    Ok(())
 }
 
 /// What git's settings write anew at the head of an address (`url.<base>.insteadOf` and `pushInsteadOf`).

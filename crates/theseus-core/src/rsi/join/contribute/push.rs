@@ -138,7 +138,10 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
             let env = git_env(site.as_deref(), key);
             (url, Some(errand(p, &env)?), env)
         }
-        To::Own { url } => (url, None, vec![]),
+        To::Own { url } => {
+            super::road::as_written(p, url)?;
+            (url, None, vec![])
+        }
     };
     let git = |args: &[&str]| match &dir {
         Some(d) => run(&d.0, args, &env),
