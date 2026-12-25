@@ -271,8 +271,10 @@ get_model() {
     curl -fsSL --proto '=https' --retry 3 --speed-limit 1000 --speed-time 60 -C - -o "$MODEL_DIR/$f.part" "$from/$f"
     got=$?
     if [ "$(sha256sum "$MODEL_DIR/$f.part" 2>/dev/null | cut -d' ' -f1)" != "$sum" ]; then
-      # A whole file that is not the one: thrown away. A part of it: kept for the next time.
-      [ $got != 0 ] || { rm -f "$MODEL_DIR/$f.part"; say "$f is not the file this source names: not used"; }
+      # A part is kept for the next time, unless nothing can go on from it: a whole file that is not the one (0), a server that
+      # refuses to go on (22, 33), or a disk with no room (23).
+      case $got in 0 | 22 | 23 | 33) rm -f "$MODEL_DIR/$f.part" ;; esac
+      [ $got != 0 ] || say "$f is not the file this source names: not used"
       return 1
     fi
     mv -f "$MODEL_DIR/$f.part" "$MODEL_DIR/$f" || return 1
