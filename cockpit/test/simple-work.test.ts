@@ -393,6 +393,7 @@ test('a milestone or a project that waits for the owner is told among what waits
   assert.deepEqual(waitingOf(b).map((e) => e.id).sort(), ['tsk_m', 'tsk_p'])
   assert.deepEqual(searchBook(b, m.projects, 'starboard').entries.map((e) => e.id), ['tsk_m'], 'and a search finds a milestone')
   assert.deepEqual(searchBook(b, m.projects, 'which lamp').entries.map((e) => e.id), ['tsk_m'])
+  assert.deepEqual(searchBook(b, m.projects, 'today', new Set(['tsk_m'])).entries.map((e) => e.id), ['tsk_m'], 'what is on today is found by that word')
   assert.deepEqual(finishedOf(b), [])
 })
 

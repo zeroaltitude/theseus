@@ -363,14 +363,14 @@ const textOf = (e: Entry): string => [
 
 /** Every entry whose words hold all of `q`'s, open first, then the last touched: over everything the page read, in the
  *  page. The daemon's own filtered read leaves out an item that has no task. */
-export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string): { projects: ProjectInfo[]; entries: Entry[] } {
+export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string, /** what is on today: found by that word too */ today: ReadonlySet<string> = new Set()): { projects: ProjectInfo[]; entries: Entry[] } {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return { projects: [], entries: [] }
   const has = (text: string) => words.every((w) => text.includes(w))
   const whole = (id: string) => { const e = b.byId.get(id); return e ? textOf(e) : '' }
   return {
     projects: projects.filter((p) => has(`${p.title}\n${p.objective}\n${p.id}`.toLowerCase() + whole(p.id))),
-    entries: [...b.entries, ...b.holders.filter((e) => e.kind === 'milestone')].filter((e) => has(textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
+    entries: [...b.entries, ...b.holders.filter((e) => e.kind === 'milestone')].filter((e) => has(e.record && today.has(e.record.id) ? `${textOf(e)}\ntoday` : textOf(e))).sort((x, y) => Number(isOver(x.stand)) - Number(isOver(y.stand)) || y.updatedMs - x.updatedMs),
   }
 }
 

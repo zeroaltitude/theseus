@@ -103,7 +103,7 @@ export default function SimpleWork() {
   const [q, setQ] = useState('')
   const words = useDeferredValue(q.trim())
   const searching = words.length > 0
-  const found = useMemo(() => searchBook(book, projects, words), [book, projects, words])
+  const found = useMemo(() => searchBook(book, projects, words, new Set(day?.days[0]?.items.map((i) => i.id))), [book, projects, words, day])
   const finished = useMemo(() => finishedOf(book), [book])
   const waiting = useMemo(() => waitingOf(book), [book])
   // A panel is one line, by its role at work: here, behind the number at the top, and across every project.
