@@ -27,7 +27,8 @@ nothing here:
     keel: test: <path>:<line>: test-moved: <name>     its text stands elsewhere now, or under another name
     keel: test: <path>:1: test-helpers: <what>        the code beside its tests changed: a test file's, or a source file's
                                                       own `#[cfg(test)]` code, a `mod tests_x;` that went included
-    keel: test: <path>:1: test-input: <what>          a file tests or checks read: a fixture, a golden, a script
+    keel: test: <path>:1: test-input: <what>          what tests or checks read or are run by: a fixture, a golden, a script, a
+                                                      manifest
 
 The self loop's join gives that list to the independent reviewer, who answers for each by name (`rsi/join/review.rs`), and
 his answers stand on the publish card and in the pull request. On any other branch its reviewer answers for them in the
@@ -632,10 +633,11 @@ def parse_ts(src):
 
 TEST_FILE = re.compile(r"(^|/)(tests?(_\w+)?\.rs|tests/.+\.rs|test_[^/]+\.py)$")
 # Test code by its place: the files above, and what stands in a directory of tests (`tests_push/warts.rs`).
-TEST_PLACE = re.compile(r"(^|/)(tests?(_\w+)?/.+\.(rs|py)|\w+_tests?\.rs)$")
+# `crates/complete.rs` is the assertion other crates' tests include.
+TEST_PLACE = re.compile(r"(^|/)(tests?(_\w+)?/.+\.(rs|py)|\w+_tests?\.rs)$|^crates/complete\.rs$")
 # What tests and checks read or are run by, by its place: in a directory of tests, whatever is no test source itself.
 INPUT = re.compile(r"(^|/)(fixtures?|goldens?|snapshots?|testdata|tests?(_\w+)?)/|\.golden\.|\.snap$|^scripts/(?!.*\.md$)|"
-                   r"^\.config/nextest\.toml$")
+                   r"^\.config/nextest\.toml$|(^|/)(Cargo\.toml|package\.json)$")
 CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*(?:test|(?:all|any)\s*\([^\]]*\btest\b[^\]]*)\s*\)\s*\]")
 MOD_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+;$")
 
@@ -731,7 +733,7 @@ def tests_named(tree, paths):
         if not source or INPUT.search(path) and not (TEST_FILE.search(path) or TEST_PLACE.search(path) or TS_TEST_FILE.search(path)):
             if INPUT.search(path) and path not in KEEL_FILES and tree.old(path) is not None:
                 gone = "removed" if tree.new(path) is None else "changed"
-                out.append(("test-input", path, 1, f"a file tests or checks read, {gone}"))
+                out.append(("test-input", path, 1, f"what tests or checks read or are run by, {gone}"))
             continue
         alone = path.endswith(".rs") and for_tests_alone(tree, path)
         (old, before), (new, after) = (tests_of(path, src, alone) for src in (tree.old(path), tree.new(path)))
