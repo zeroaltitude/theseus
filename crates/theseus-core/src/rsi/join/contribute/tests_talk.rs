@@ -292,7 +292,7 @@ async fn an_asked_change_is_one_more_commit_on_the_same_pull_request() {
     assert_eq!(task(&p.r, &u.id).state, TaskState::Proposed);
     assert!(p
         .told()
-        .contains("Nothing of it is sent before you are asked"));
+        .contains("It goes there as your fixes do: on your yes"));
     for _ in 0..2 {
         p.r.core.pipeline_tick(&no_builds()).await.unwrap();
     }

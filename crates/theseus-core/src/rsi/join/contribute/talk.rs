@@ -759,7 +759,7 @@ impl Core {
         let now = theseus_protocol::now_unix_ms();
         let title = format!("On your pull request: {}", c.title);
         let text = format!(
-            "{}\n{}\nTheseus makes that change ready. Nothing of it is sent before you are asked.",
+            "{}\n{}\nTheseus makes that change ready. It goes there as your fixes do: on your yes, or on the standing one you gave.",
             said.said, p.url
         );
         let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
