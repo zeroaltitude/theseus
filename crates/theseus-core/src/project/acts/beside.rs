@@ -11,11 +11,29 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord};
 
 use super::{broken, doing, named, no, Desk, Doing, Hand, No, World, Written};
 use crate::project::doing::Taken;
+use crate::project::given;
 use crate::project::kept::{marks, meta, Side, Undoing, MARKS};
 use crate::project::more::{self, Beside, Order};
 use crate::project::next;
 use crate::project::planned::{by_id, planned};
 use crate::task_graph as graph;
+
+/// The run or panel that had `task` has ended without closing it: it is the owner's again. The engine's, and no act to take
+/// back.
+pub fn came_back(
+    w: &World<'_>,
+    tasks: Vec<TaskRecord>,
+    task: &str,
+    hand: &Hand,
+) -> Result<Written, No> {
+    let mut d = Desk::new(w, tasks, hand, &super::Asked::default());
+    d.quiet = true;
+    d.has_no_more(task)?;
+    let entry = d.note("given back", None);
+    d.given_settled()?;
+    d.at(task)?.evidence.push(entry);
+    d.done(None, &[])
+}
 
 /// The most tasks Theseus works on at once for one project.
 const MOST_AT_ONCE: u32 = 8;
@@ -72,6 +90,117 @@ impl Desk<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    // -------------------------------------------------- given to a run or a panel
+
+    /// `ids` go to the running task or panel that `to` names (`given.rs`): his own word alone. The tasks stay his by their
+    /// records, so that they are his again when that has ended without them.
+    pub(super) fn give(&mut self, ids: &[String], to: &str) -> Result<(), No> {
+        if !self.hand.is_his_word() {
+            return Err(No::NotHis(
+                "Only the owner gives a task to a run or a panel, by his own hand or in his own words. Nothing changed.".into(),
+            ));
+        }
+        let mut g = (self.w.taker)(to).map_err(No::Words)?;
+        g.at_ms = self.w.now_ms;
+        let run = graph::of_session(&g.to);
+        for id in ids {
+            self.open(id)?;
+            self.not_held(id)?;
+            let had = self.beside(id)?.given;
+            if had.is_some_and(|h| h.to == g.to) {
+                return no(format!("{} has {} already", g.said(), named(self.get(id)?)));
+            }
+            // What works on it already is not given it a second time.
+            if graph::subtree(&self.now, id).iter().any(|t| t.id == run) {
+                return no(format!(
+                    "{} works on {} already",
+                    g.said(),
+                    named(self.get(id)?)
+                ));
+            }
+            // That one could not finish it.
+            let (mut parts, waits) = given::open_of(&self.now, self.get(id)?);
+            parts.retain(|p| !ids.contains(&p.id));
+            let list = |l: &[&TaskRecord]| {
+                wire::listed(&l.iter().map(|t| t.title.clone()).collect::<Vec<_>>())
+            };
+            if !parts.is_empty() {
+                return no(format!(
+                    "{} has parts that are open: {}. Give those, or finish them first. Nothing changed.",
+                    named(self.get(id)?),
+                    list(&parts)
+                ));
+            }
+            if !waits.is_empty() {
+                return no(format!(
+                    "{} waits for {}: give it when that is done, or take that off it first. Nothing changed.",
+                    named(self.get(id)?),
+                    list(&waits)
+                ));
+            }
+            self.taken(id, "given to a run", self.hand.his)?;
+            self.at(id)?.owner = stage::HIS.into();
+            let mut m = self.beside(id)?;
+            m.given = Some(g.clone());
+            self.more.insert(id.clone(), m);
+        }
+        Ok(())
+    }
+
+    /// Whether `id` was given to the run in `session`, or to its panel, as this act found it.
+    pub(super) fn was_given(&self, id: &str, session: &str) -> bool {
+        let g = more::get(self.w.store, id).ok().and_then(|m| m.given);
+        g.is_some_and(|g| given::is_with(self.w.store, &g, session))
+    }
+
+    /// What has ended is with nobody (an Undo of the end puts it back), and whoever had a task before this act, and has it no
+    /// more, holds it no more.
+    pub(super) fn given_settled(&mut self) -> Result<(), No> {
+        let ids: Vec<String> = self.changed().iter().map(|t| t.id.clone()).collect();
+        for id in ids {
+            if self.get(&id)?.state.is_closed() {
+                self.has_no_more(&id)?;
+            }
+            let had = more::get(self.w.store, &id).map_err(broken)?.given;
+            let Some(had) =
+                had.filter(|g| self.beside(&id).is_ok_and(|m| m.given.as_ref() != Some(g)))
+            else {
+                continue;
+            };
+            let holds = self.get(&id)?.claim.as_ref().map(|c| c.session.clone());
+            if holds.is_some_and(|s| given::is_with(self.w.store, &had, &s)) {
+                self.at(&id)?.claim = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the run that has a task ends that, or hands it back, by this act, it is told nothing of it.
+    fn given_known(&self, out: &mut Written) -> Result<(), No> {
+        let Some((session, _)) = &self.hand.turn else {
+            return Ok(());
+        };
+        let mut heard = given::Heard::read(self.w.store).map_err(broken)?;
+        for t in self.changed() {
+            let more = self.beside(&t.id)?;
+            match t.state.is_closed() || more.given.is_none() {
+                true => heard.knows(&t.id, session),
+                false => heard.wrote(&t.id, session, given::mark(t, &more, &self.now, session)),
+            }
+        }
+        out.metas.extend(heard.record().map_err(broken)?);
+        Ok(())
+    }
+
+    /// Whoever had `id` has it no more.
+    pub(super) fn has_no_more(&mut self, id: &str) -> Result<(), No> {
+        let mut m = self.beside(id)?;
+        if m.given.take().is_some() {
+            self.more.insert(id.into(), m);
+        }
+        Ok(())
     }
 
     // -------------------------------------------------- his order
@@ -400,6 +529,7 @@ impl Desk<'_> {
     /// What this act writes beside the records: what changed of what the tasks have there, his orders, and his yes to tasks
     /// that the act changes in nothing else.
     pub(super) fn beside_metas(&self, out: &mut Written, now: &Undoing) -> Result<(), No> {
+        self.given_known(out)?;
         for (id, m) in &self.more {
             out.metas.push(more::record(id, m).map_err(broken)?);
             // A budget's account is there from the first moment, and says from then on that it was given.

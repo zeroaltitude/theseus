@@ -154,6 +154,7 @@ impl Shared {
                 "task" | "ended" | "to" | "in" | "before" | "after" | "waits_for" => {
                     self.plan_choices(name).await
                 }
+                "run" => self.plan_takers(discord).await,
                 _ => (self.attachments(None).await).map(|l| l.iter().map(choice).collect()),
             };
             match all {

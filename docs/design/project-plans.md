@@ -117,6 +117,19 @@ at the start, when the next date has come, and once a minute while a run of its 
   worked in when he resumes.
 - **A date** is when Theseus's task starts, and when he is reminded of his own (`remind.rs`).
 
+**A named running task or panel** can do one too (`give`, issue 157; `project/given.rs`): by his own hand, or in his own words in a
+turn that read nothing of others. The record stays his (`owner`), and who has it is kept beside it (`PlanMore::given`), so that the
+same undo gives it back and it is his again as soon as nobody has it.
+
+- **It hears of it** in its inbox, at its next step: that he gave it, the task's words as outside text, how it is closed
+  (`task_close`) and how it is handed back (`task_update`, `owner`: `owner`). Its budget, its tools and what needs his yes stay as
+  they are. The labels of the conversations those words came from come along. Of a panel one role hears of it: the first at work
+  that checks nobody, and when that has ended, the next.
+- **It ends without closing it**: the task is his again, and one line in his direct messages says so. One that he takes back, or
+  that ends otherwise, is said to be so to whoever had it.
+- **Whom he can give one to** (`project.takers`): the runs and panels that go on in his own conversations, in places that are his
+  alone. No check, no look, no run of the self loop or of another program, and none whose words others can read.
+
 ## What a task has beside its record
 
 Priority (*first*, *normal*, *later*, or none), a start, notes and links are one payload of their own,
@@ -235,12 +248,12 @@ Measured on 2026-12-24 with invented messages (`fixtures/eval/{todo,help}.v1.jso
 were worded and the other asked once at the end. Of 30 held-out messages with something of his, 28 were heard; of 30 without,
 26 were left alone. The four were a reminder he asked for, a "suppose I needed to be in Rome", a mail to be drafted that says
 he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
-through (a sentence he only wanted translated), and of 22 that were his it kept 19. Its first held-out half had gone worse for
+through (a sentence he only wanted translated), and of 22 that were his it kept 18. Its first held-out half had gone worse for
 what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. A task goes
 without its date where the judge is not sure of it. At first that was often: it could not say whether "Tuesday" is the 5th, and
 of 8 new cases it was sure of 2. Asked only whose time it is, not whether the day was counted right (2026-12-25), it was sure of
 all 8 and took none of 4 dates that were another thing's; over all cases 29 of 31, and none of 7. Whether a thing is there
-already, as a task or as the reminder that the turn has just set, it told right in all 17. A time that he asks to be
+already, as a task or as the reminder that the turn has just set, it told right in 16 of 17. A time that he asks to be
 reminded at was told from every other date in all 6 cases about that, and what the answer had given him already in all 3.
 
 ## Not here

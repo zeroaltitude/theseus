@@ -235,6 +235,8 @@ impl Core {
         steps.end(self);
         // Marked: the next request on its client's lane may run (theseus-klo2).
         super::ordered::applied();
+        // What it had to do is somebody else's now: a task of Theseus's, or one that he gave it.
+        self.tools.drive.poke();
         for post in reports {
             self.outbox.posted(&post);
         }

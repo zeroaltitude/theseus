@@ -132,10 +132,11 @@ impl Core {
 
     fn drive_once(&self, bad: &mut HashSet<String>) -> Result<Step> {
         // Nothing more is read where nothing is Theseus's, and no project gives him its next task.
-        let takes = Beside::read(&self.store)?.takes_any();
+        let beside = Beside::read(&self.store)?;
+        let (takes, given) = (beside.takes_any(), super::given::any(&self.store, &beside)?);
         let looks = super::look::all(&self.store)?;
         let none = !graph::all(&self.store)?.iter().any(is_theseus);
-        if !takes && looks.is_empty() && none {
+        if !takes && !given && looks.is_empty() && none {
             return Ok(Step::Rests(NEVER));
         }
         // Read before the lock: it may open a session.
@@ -148,7 +149,12 @@ impl Core {
             super::look::Step::Took => return Ok(Step::Took),
             super::look::Step::Rests(at_work) => at_work,
         };
-        let mut next = match bad.is_empty() && !looks_on {
+        // What he gave to a run or a panel: that hears of it, and what has ended gives it back (`given.rs`).
+        let with_others = match self.given_step(&all, &Beside::read(&self.store)?, bad)? {
+            super::given::Step::Took => return Ok(Step::Took),
+            super::given::Step::Rests(somebody) => somebody,
+        };
+        let mut next = match bad.is_empty() && !looks_on && !with_others {
             true => NEVER,
             false => self.kernel.now_ms() + LOOK_MS,
         };

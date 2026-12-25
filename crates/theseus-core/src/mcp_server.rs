@@ -394,6 +394,7 @@ mod tests {
         method::PROJECT_ACT,
         method::PROJECT_CHANGES,
         method::PROJECT_TODAY,
+        method::PROJECT_TAKERS,
         method::PROJECT_HABITS,
         method::PROJECT_NEXT,
         method::PROJECT_LINKS,

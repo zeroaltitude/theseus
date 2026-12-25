@@ -64,6 +64,21 @@ for (const [name, size] of SIZES) {
   }, [...size]))
 }
 
+for (const [name, size] of SIZES) {
+  test(`a task is given to a panel that runs, picked from what is running (${name})`, { skip }, () => on('/work?view=inbox&sel=tsk_milk', `${ACTS} .pl-btn`, () => {}, async (sent) => {
+    await press(ACTS, 'Give it to…')
+    await b.until(`document.querySelectorAll('${ACTS} .pl-list button').length === 2`)
+    assert.match(await text(`${ACTS} .pl-sheet`), /beside its own work/)
+    assert.equal(await fits(), true, 'nothing hangs over the side')
+    await b.eval(`[...document.querySelectorAll('${ACTS} .pl-list button')].find((x) => x.textContent.includes('Reef survey')).click()`)
+    await b.until(`document.querySelector('${ITEM}')?.innerText.includes('In progress, with the panel “Reef survey”')`)
+    assert.deepEqual(sent(), [{ do: 'give', ids: ['tsk_milk'], to: 'pnl_reef' }])
+    // Who has it is not offered it again.
+    await press(ACTS, 'Give it to…')
+    await b.until(`document.querySelector('${ACTS} .pl-list button:disabled')?.textContent.includes('Reef survey')`)
+  }, [...size]))
+}
+
 test('what a look found stands on the task, each address one to follow', { skip }, () => on('/work?view=inbox&sel=tsk_milk', '[data-testid="found"]', (w) => {
   w.more.tsk_milk = { found: { text: 'The dairy at the quay opens at 7 (https://dairy.example/hours).\nIt is shut on Sundays.', at_ms: Date.now() - 60_000, run: 'ses_look' } }
 }, async () => {

@@ -10,6 +10,7 @@ How a task stands is worked out in one place from what is stored, and every surf
 |---|---|---|---|
 | Working | In progress | In progress | the run asks, sleeps or ends |
 | Working | In progress | In progress, in “Harbour notes” | the clock |
+| Working | In progress | In progress, with “Paint the buoys” | the run asks, sleeps or ends |
 | Working | In progress | In progress, on the list of “Harbour notes” | the clock |
 | Working | Ready | Ready, it starts as soon as a place is free | a place is free |
 | Working | Ready | Ready, it starts now | Theseus opens its run, at once |
@@ -47,6 +48,7 @@ What is not here cannot happen: the one place that changes what the owner plans 
 | Ready | In progress | a place is free | nobody's: it happens |
 | Blocked | Yours, Scheduled | what it waited for is done, and it is his, or has a date | nobody's: it happens |
 | Blocked, Yours, Scheduled, Ready | In progress | a conversation takes it and holds it | Theseus's |
+| In progress, Ready, Blocked, Scheduled, Yours | In progress | he gives it to a running task or a panel | his, or Theseus's for him, with Undo |
 | Ready | Blocked | it must ask first after all | Theseus's engine: he is told of an end |
 | In progress | Ready, Scheduled, Blocked | its run waits its turn again, sleeps until a time, or asks; or the conversation left the step | nobody's: it happens |
 | Blocked, Scheduled | In progress | its run goes on: he answered, or the time has come | nobody's: it happens |

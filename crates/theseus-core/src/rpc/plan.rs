@@ -200,7 +200,9 @@ impl Core {
             Some(self.with_reads(|r| r.why(&Tree::of(all), t, d).stage()))
         };
         let pending = |id: &str| crate::project::remind::pending(kc, id);
+        let taker = |name: &str| self.given_look(|l| l.taker(name));
         f(&World {
+            taker: &taker,
             store: &self.store,
             pending: &pending,
             reached: &reached,
@@ -270,6 +272,7 @@ impl Core {
             pot: &pot,
             has_yes: &has_yes,
             help: &help,
+            given: &|task| crate::project::given::with(&self.cfg, &self.store, &self.kernel, task),
         })
     }
 
@@ -332,6 +335,60 @@ impl Core {
         self.store.append(&records)?;
         self.engine_wrote(&home, &changes);
         Ok(())
+    }
+
+    /// The run or panel that he gave `t` to has ended without closing it: it is his again, and one line in his direct messages
+    /// says so, in the same frame. The caller holds the plan's lock.
+    pub(crate) fn plan_came_back(
+        &self,
+        t: &TaskRecord,
+        g: &theseus_protocol::plan_more::Given,
+    ) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        let _own = self.store.lock_task(&t.id);
+        let tasks = graph::all(&self.store)?;
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::came_back(w, tasks, &t.id, &hand)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let (mut records, changes) =
+            out.frame(&self.session_rec(&home), &home, &json!({"by": "Theseus"}))?;
+        let text = crate::project::given::back_words(t, g);
+        let body = json!({"kind": "notice", "text": text});
+        let (post, staged) = self.outbox.stage_to_operator(None, body)?;
+        records.extend(staged);
+        self.store.append(&records)?;
+        self.outbox.posted(&post);
+        self.engine_wrote(&home, &changes);
+        Ok(())
+    }
+
+    /// `project.takers`: the running tasks and panels that a task of his can be given to; for the owner in person alone, since
+    /// it names what runs in his own conversations.
+    pub(super) fn project_takers(
+        &self,
+        who: &Answerer,
+    ) -> Result<theseus_protocol::plan_more::TakersResult, RpcFailure> {
+        let rule = &self.runner.place_rule;
+        let why = "what runs in his conversations is named";
+        crate::places::owner_in_person_of(who, rule, &self.cfg, why, "it is listed").map_err(
+            |why| {
+                let said = format!("project.takers is the owner's alone: {why}");
+                RpcFailure::new(error_code::REFUSED, said)
+            },
+        )?;
+        let mut takers = self.given_look(|l| l.takers())?;
+        for t in &mut takers {
+            t.name = self.exits.text(&t.name).0.into_owned();
+        }
+        Ok(theseus_protocol::plan_more::TakersResult { takers })
     }
 
     /// The wake `id` was moved to `to`, or cancelled, by him: where it is a task's reminder, the task goes by it, so that

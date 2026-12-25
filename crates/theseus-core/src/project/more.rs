@@ -123,6 +123,11 @@ impl Beside {
         order.iter().position(|id| id == task)
     }
 
+    /// Whether any task is given to a running task or a panel.
+    pub fn given_any(&self) -> bool {
+        self.more.values().any(|m| m.given.is_some())
+    }
+
     /// Whether any project has Theseus take its next task by itself.
     pub fn takes_any(&self) -> bool {
         self.more.values().any(|m| m.takes.is_some())

@@ -51,7 +51,7 @@ use crate::task_graph::{self as graph, steps, NewTask};
 mod beside;
 pub mod help;
 
-pub use beside::take_next;
+pub use beside::{came_back, take_next};
 
 /// The lock every change of what is planned is made under (`Store::lock_task`), before any task's own.
 pub const LOCK: &str = "plan";
@@ -133,6 +133,8 @@ pub struct World<'a> {
     pub auto: bool,
     /// The most milestones a project is made with.
     pub max_milestones: usize,
+    /// The running task or panel that a name says, for a task he gives to it (`given::Look::taker`); or why there is none.
+    pub taker: &'a dyn Fn(&str) -> Result<theseus_protocol::plan_more::Given, String>,
     /// The self loop's own list, which no act touches.
     pub apart: Option<String>,
     /// How a task stands, given what is kept of it when it is Theseus's; none where nobody can say (a test's).
@@ -374,6 +376,7 @@ pub fn write(
     for a in &acts {
         said = d.act(a)?.or(said);
     }
+    d.given_settled()?;
     d.check()?;
     d.done(said, &acts)
 }
@@ -477,6 +480,7 @@ fn name_of(a: &PlanAct) -> &'static str {
         PlanAct::Drop { .. } => "drop",
         PlanAct::Reopen { .. } => "reopen",
         PlanAct::Mine { .. } => "mine",
+        PlanAct::Give { .. } => "give",
         PlanAct::Start { .. } => "start",
         PlanAct::Pause { .. } => "pause",
         PlanAct::Resume { .. } => "resume",
@@ -670,6 +674,7 @@ impl Desk<'_> {
             PlanAct::Done { ids, .. }
             | PlanAct::Reopen { ids }
             | PlanAct::Mine { ids }
+            | PlanAct::Give { ids, .. }
             | PlanAct::Start { ids, .. }
             | PlanAct::Pause { ids }
             | PlanAct::Resume { ids } => *ids = self.tasks(ids)?,
@@ -723,6 +728,7 @@ impl Desk<'_> {
             PlanAct::Drop { ids, .. } => self.end(ids, TaskState::Abandoned, None)?,
             PlanAct::Reopen { ids } => self.reopen(ids)?,
             PlanAct::Mine { ids } => self.mine(ids)?,
+            PlanAct::Give { ids, to } => self.give(ids, to)?,
             PlanAct::Start { ids, .. } => {
                 for id in ids {
                     self.start(id, a)?;
@@ -1060,7 +1066,8 @@ impl Desk<'_> {
         let held = (under.filter(|x| !x.state.is_closed()))
             .filter_map(|x| x.claim_at(self.w.now_ms))
             .find(|c| Some(c.session.as_str()) != own);
-        if let Some(c) = held.filter(|_| !takes) {
+        let held = held.filter(|c| !takes && !self.was_given(id, &c.session));
+        if let Some(c) = held {
             return no(format!(
                 "a conversation (…{}) works on {} and holds it until {}. Nothing changed.",
                 c.session_short(),
@@ -1070,6 +1077,7 @@ impl Desk<'_> {
         }
         let ended = t.state.is_closed();
         self.take_up(id)?;
+        self.has_no_more(id)?;
         let entry = self.note(entry, None);
         let his = self.hand.his;
         let t = self.at(id)?;
@@ -1164,6 +1172,13 @@ impl Desk<'_> {
             if on && matches!(self.get(id)?.state, Blocked | Proposed | WaitingHuman) {
                 return no(format!(
                     "{} waits for your answer: say whose it is, or that it is done, first",
+                    named(self.get(id)?)
+                ));
+            }
+            if let Some(g) = self.beside(id)?.given.filter(|_| on) {
+                return no(format!(
+                    "{} has {}: take it back first (say that you do it), or pause that run itself. Nothing changed.",
+                    g.said(),
                     named(self.get(id)?)
                 ));
             }
@@ -1377,6 +1392,7 @@ impl Desk<'_> {
                 ));
             }
             self.take_up(id)?;
+            self.has_no_more(id)?;
             let entry = self.note("reopened", None);
             let t = self.at(id)?;
             t.state = TaskState::Accepted;
@@ -1895,6 +1911,10 @@ impl Desk<'_> {
             return by_id(&self.now, &run.id);
         }
         let c = by_id(&self.was, &t.id)?.claim_at(self.w.now_ms)?;
+        // He gave it to that one, and what he does with it since is his: its hold is no reason against that.
+        if self.hand.is_his_word() && self.was_given(&t.id, &c.session) {
+            return None;
+        }
         if (self.hand.turn.as_ref()).is_some_and(|(session, _)| *session == c.session) {
             return None;
         }

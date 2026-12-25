@@ -11,7 +11,9 @@ use theseus_protocol::plan::{
     ends_lines, ChangesParams, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
     PlanActResult, PlanChange, PlanEnds, PlanLink, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
-use theseus_protocol::plan_more::{LinkState, LinksParams, LinksResult};
+use theseus_protocol::plan_more::{
+    LinkState, LinksParams, LinksResult, TakersParams, TakersResult,
+};
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{HIS, THESEUS};
 use theseus_protocol::tasks::TaskRecord;
@@ -61,6 +63,13 @@ pub enum TaskCmd {
     Mine {
         #[arg(required = true)]
         ids: Vec<String>,
+    },
+    /// Give a task to a running task or a panel, which does it beside its own work; without a name, those that are running.
+    Give {
+        id: Option<String>,
+        /// The running task or panel: its title, its id, or the end of it.
+        #[arg(requires = "id")]
+        to: Option<String>,
     },
     /// Just keep a task: it is on your list, and nothing is said of it.
     Keep { id: String },
@@ -270,6 +279,10 @@ impl TaskCmd {
                 patch: words.patch(title, more),
             },
             TaskCmd::Order { id, before, after } => PlanAct::Order { id, before, after },
+            TaskCmd::Give { id, to } => PlanAct::Give {
+                ids: id.into_iter().collect(),
+                to: to.unwrap_or_default(),
+            },
             TaskCmd::Links { .. } | TaskCmd::Answer { .. } => unreachable!("it reads first"),
             TaskCmd::Move { ids, to } => PlanAct::Move { ids, to },
             TaskCmd::Do {
@@ -334,6 +347,9 @@ pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
     if let TaskCmd::Do { yes: false, .. } = &cmd {
         return start(conn, json, cmd.act()).await;
     }
+    if let TaskCmd::Give { to: None, .. } = &cmd {
+        return takers(conn, json).await;
+    }
     if let TaskCmd::Links { id } = cmd {
         return links(conn, json, id).await;
     }
@@ -341,6 +357,23 @@ pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
         return answer(conn, json, (&id, choice)).await;
     }
     act(conn, json, cmd.act()).await
+}
+
+/// `theseus project task give`: the running tasks and panels a task can be given to.
+async fn takers(conn: &mut Conn, json: bool) -> Result<()> {
+    let v = conn
+        .request(method::PROJECT_TAKERS, TakersParams::default())
+        .await?;
+    output(json, v, |r: TakersResult| {
+        for t in &r.takers {
+            println!("  {} {}", crate::project::short(&t.to), t.said());
+        }
+        match r.takers.is_empty() {
+            true => println!("no task and no panel is running that a task can be given to"),
+            false => println!("give one a task with `theseus project task give ID NAME`"),
+        }
+        Ok(())
+    })
 }
 
 /// `theseus project task answer ID N`: the open question about that task, answered as its button would.
@@ -903,6 +936,10 @@ mod tests {
                 "at Mole End"
             ]),
             json!({"do": "start", "ids": ["a1"], "budget_usd": 2.5, "say": "at Mole End"})
+        );
+        assert_eq!(
+            act_of(&["task", "give", "a1", "Reef survey"]),
+            json!({"do": "give", "ids": ["a1"], "to": "Reef survey"})
         );
         for word in ["mine", "pause", "resume"] {
             assert_eq!(

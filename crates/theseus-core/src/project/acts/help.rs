@@ -716,7 +716,7 @@ impl Desk<'_> {
     }
 
     /// Nothing is said of a task that he holds, and nothing begins: so nothing of the kind is promised either.
-    fn not_held(&self, id: &str) -> Result<(), No> {
+    pub(super) fn not_held(&self, id: &str) -> Result<(), No> {
         let t = self.get(id)?;
         match t.state {
             TaskState::Suspended => no(format!(

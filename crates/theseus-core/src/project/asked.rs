@@ -148,14 +148,18 @@ pub fn of_edit(
             (version, vec![act])
         }
     };
-    tools::cas(tc, t, version)?;
+    tools::cas(tc, t, version).map_err(|e| {
+        // Its record says that it is the owner's: whoever has it reads there that it is not theirs.
+        let own = super::given::still_yours(tc.store, &all, t, tc.session_id);
+        own.map_or(e.clone(), |own| format!("{e} {own}"))
+    })?;
     Ok(Some((acts, seen)))
 }
 
 /// `task.update`'s patch of the task `id`, as acts.
 fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
     let mut acts = Vec::new();
-    let to_do = p.owner.as_deref().map(to_do).transpose()?;
+    let owner = p.owner;
     let ids = vec![id.clone()];
     if p.reopen == Some(true) {
         acts.push(PlanAct::Reopen { ids: ids.clone() });
@@ -200,14 +204,19 @@ fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
         acts.push(PlanAct::Order { id, before, after });
     }
     // Last: whoever does it does it as it is by then.
-    match to_do {
-        Some(ToDo::Theseus) => acts.push(PlanAct::Start {
+    match owner.as_deref().map(|o| (ToDo::named(o), o)) {
+        Some((Some(ToDo::Theseus), _)) => acts.push(PlanAct::Start {
             ids,
             budget_usd: None,
             say: None,
             without: None,
         }),
-        Some(_) => acts.push(PlanAct::Mine { ids }),
+        Some((Some(_), _)) => acts.push(PlanAct::Mine { ids }),
+        // A running task or a panel, by its name.
+        Some((None, to)) => acts.push(PlanAct::Give {
+            ids,
+            to: to.to_string(),
+        }),
         None => {}
     }
     Ok(acts)
@@ -557,8 +566,29 @@ fn stage_of(
         pot: &|p| super::takes::pot(tc.store, p),
         has_yes: &|t, place| super::kept::has_yes(tc.store, t, place).unwrap_or(false),
         help: &|id| super::look::helping(tc.store, &looks, &pending, id),
+        given: &|id| super::given::with(tc.places.cfg, tc.store, tc.kernel, id),
     };
     r.why(&Tree::of(all), t, d).stage()
+}
+
+/// The running task or panel that `name` says, for a task he gives to it.
+fn taker(tc: &TurnCtx<'_>, name: &str) -> Result<theseus_protocol::plan_more::Given, String> {
+    let known = crate::started::Known {
+        store: tc.store,
+        kernel: tc.kernel,
+        bus: &tc.sink.bus,
+    };
+    let look = super::given::Look {
+        store: tc.store,
+        kernel: tc.kernel,
+        outbox: tc.outbox,
+        places: tc.places,
+        agents: &|s| crate::started::of_a_program(known, s),
+    };
+    // Any word that is neither of the two is taken for a name.
+    look.taker(name).map_err(|e| {
+        format!("{e} (`owner` is `owner`, `theseus`, or a running task or panel by its name.)")
+    })
 }
 
 /// The acts, or what a run says of its own task, on the records as they are; and, for the latter, what the run is told.
@@ -611,6 +641,7 @@ pub fn act<'a>(
         budget_micros: super::drive::budget(tc.kernel),
         look_micros: super::look::budget(tc.kernel),
         auto: tc.places.cfg.tasks.auto(),
+        taker: &|name| taker(tc, name),
         max_milestones: ext.map_or(MILESTONES, |(_, c)| c.max_milestones),
         apart: crate::rsi::backlog::container(tc.store),
         key: call.to_string(),

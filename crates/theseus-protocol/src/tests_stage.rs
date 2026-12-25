@@ -28,7 +28,7 @@ fn every() -> Vec<StageFacts> {
                     for whose in [ToDo::Unsaid, ToDo::His, ToDo::Theseus] {
                         for own in [None, Some(false), Some(true)] {
                             for due in [None, Some(false), Some(true)] {
-                                for b in 0..32u32 {
+                                for b in 0..64u32 {
                                     let on = |i: u32| b & (1 << i) != 0;
                                     out.push(StageFacts {
                                         state,
@@ -36,6 +36,8 @@ fn every() -> Vec<StageFacts> {
                                         change_waits: on(0),
                                         run: run.clone(),
                                         held: on(1).then(|| "Harbour notes".into()),
+                                        given: on(5)
+                                            .then(|| "\u{201c}Paint the buoys\u{201d}".into()),
                                         waits: w.map(|dead: Option<&str>| Waits {
                                             title: "Chart".into(),
                                             dead: dead.map(Into::into),
@@ -207,6 +209,7 @@ fn rows() -> Vec<Why> {
     vec![
         Why::RunWorks,
         Why::Held("Harbour notes".into()),
+        Why::With("\u{201c}Paint the buoys\u{201d}".into()),
         Why::OwnList("Harbour notes".into()),
         Why::Queued,
         Why::Starting,

@@ -51,6 +51,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const next = under.filter((r) => w.next.includes(r.id)).slice(0, 2).map((r) => row(r, w.stages[r.id]?.line ?? ''))
         return { title: w.records.find((r) => r.id === p.id)?.title, since_ms: now - 7 * 86_400_000, moved: under.filter((r) => r.state === 'done').slice(0, 3).map((r) => row(r, 'done')), still: under.filter((r) => w.next.includes(r.id)).slice(0, 3).map((r) => row(r, w.stages[r.id]?.line ?? '')), next, cost_micros: 3_200_000, runs: 2, text: '' }
       }
+      case 'project.takers': return { takers: [{ to: 'ses_lensrun', name: 'Find a lens for the harbour light', at_ms: 0 }, { to: 'pnl_reef', name: 'Reef survey', panel: true, at_ms: 0 }] }
       case 'project.habits': return { habits: w.habits }
       case 'project.today': return todayOf(w, now, Number(p.days ?? 1))
       case 'list.kept': return { kept }

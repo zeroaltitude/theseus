@@ -49,7 +49,7 @@ note?: string, } | { "do": "drop", ids: Array<string>,
 /**
  * With whatever is open under them now. Without it an open part refuses the act and is named.
  */
-with_parts?: boolean, } | { "do": "reopen", ids: Array<string>, } | { "do": "mine", ids: Array<string>, } | { "do": "start", ids: Array<string>, 
+with_parts?: boolean, } | { "do": "reopen", ids: Array<string>, } | { "do": "mine", ids: Array<string>, } | { "do": "give", ids: Array<string>, to: string, } | { "do": "start", ids: Array<string>, 
 /**
  * The budget of each, in dollars; none is what a run of it gets.
  */
