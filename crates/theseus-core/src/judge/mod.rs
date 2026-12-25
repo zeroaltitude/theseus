@@ -17,7 +17,7 @@
 //!   the sink's batched frames (`sink`), with its state in a blob written
 //!   before the row.
 //! - **Priced, inside the judge's day budget** (`spend`): an unpriced model is
-//!   never called, and a judgment that would pass the day's limit is skipped
+//!   never called, and a judgment past ten times the day's limit is skipped
 //!   and counted, never queued.
 //! - **At the gate** (step 24, `gate`): the gate's pack, `security.v6` since
 //!   issue 105 (v3's questions and issue 72's labels, `labels`, with their own
@@ -1002,7 +1002,6 @@ impl JudgeService {
         let notices = self.notices_state();
         JudgeHealth {
             enabled: self.cfg.enabled,
-            why: self.cfg.off_why(),
             packs: self.pack_lines(),
             breaker,
             breakers,

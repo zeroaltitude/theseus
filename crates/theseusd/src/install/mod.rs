@@ -115,6 +115,8 @@ pub(crate) struct Globals {
     pub op_token_file: Option<String>,
     pub state_dir: Option<PathBuf>,
     pub socket: Option<PathBuf>,
+    /// A scratch Theseus's unit starts it as one.
+    pub scratch: bool,
 }
 
 /// What the installer reads of its process: tests make their own.

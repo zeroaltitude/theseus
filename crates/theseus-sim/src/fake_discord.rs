@@ -940,10 +940,12 @@ impl FakeDiscord {
     }
 
     fn app_flags(&self) -> u64 {
+        // Its page has Message Content Intent on, as the setup asks for (issue 177).
+        const MESSAGE_CONTENT_LIMITED: u64 = 1 << 19;
         if self.state.lock().unwrap().guild.is_some() {
-            GATEWAY_GUILD_MEMBERS_LIMITED
+            GATEWAY_GUILD_MEMBERS_LIMITED | MESSAGE_CONTENT_LIMITED
         } else {
-            0
+            MESSAGE_CONTENT_LIMITED
         }
     }
 

@@ -339,8 +339,6 @@ pub struct ToolRuntime {
     pub call_groups: Arc<crate::call_groups::Board>,
     /// The self-made tools' hint (issue 123): trails, and lines waiting for their results.
     pub mint_hints: mint_hint::Hints,
-    /// Tools left out of the registry, each with why (theseus-4o4c).
-    pub not_offered: Vec<String>,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
     /// the caps.
     pub files: Arc<crate::file_read::Reader>,
@@ -645,7 +643,6 @@ impl ToolRuntime {
             aws: None,
             google: None,
             github: None,
-            not_offered: Vec::new(),
             files: Arc::new(crate::file_read::Reader::disabled()),
             question_due: Default::default(),
             leases: crate::task_graph::lease::Leases::new(30 * 60_000),
@@ -2180,22 +2177,6 @@ pub fn build_runtime(
     let lsp = (t.enabled && cfg.lsp.enabled)
         .then(|| crate::lsp::Board::new(&cfg.lsp, proc_env.clone()))
         .map(|b| b.masked_by(sandbox.clone()));
-    // web.search needs its key's [secrets] entry (theseus-4o4c).
-    let not_offered: Vec<String> = t
-        .enabled
-        .then(|| crate::web::search_missing(cfg))
-        .flatten()
-        .into_iter()
-        .collect();
-    if not_offered
-        .iter()
-        .any(|_| cfg.policy.tools.contains_key("web.search"))
-    {
-        tracing::warn!(
-            "[policy.tools] names web.search, which is not offered ({})",
-            not_offered[0]
-        );
-    }
     let mut registry = if t.enabled {
         let mut r = theseus_tools::default_registry();
         crate::sandbox::offer(&mut r, theseus_sandbox::refused_here());
@@ -2210,11 +2191,7 @@ pub fn build_runtime(
         );
         // A request with a key from the vault (issue 65), offered wherever `vault.use` is.
         let request = web.request_for(cfg);
-        for tool in web
-            .tools_with(not_offered.is_empty())
-            .into_iter()
-            .chain(request)
-        {
+        for tool in web.tools().into_iter().chain(request) {
             r.register(tool);
         }
         let (aws_tools, google_tools) = (
@@ -2336,7 +2313,7 @@ pub fn build_runtime(
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
     // key's, and health lists the grant with its uses (DD5).
-    if t.enabled && not_offered.is_empty() {
+    if t.enabled {
         broker.grant_tool("web.search", &t.web.search_key_secret);
     }
     // A program's AWS job session comes from these accounts (C2).
@@ -2417,7 +2394,6 @@ pub fn build_runtime(
         aws,
         google,
         github,
-        not_offered,
         files,
         question_due: Default::default(),
         leases: crate::task_graph::lease::Leases::new(cfg.kernel.task_lease_ms()),

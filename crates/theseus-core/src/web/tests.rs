@@ -996,7 +996,7 @@ async fn refused_redirects_keep_their_outside_attribution() {
 /// before a known value that runs across the cut. The value is invented.
 #[test]
 fn a_pages_head_stops_before_a_known_value() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let w = Web::with_dns(
         &WebToolsConfig::default(),
         1_000,

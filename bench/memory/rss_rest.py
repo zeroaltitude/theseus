@@ -69,7 +69,7 @@ def main():
         if a.arena_max:
             env["MALLOC_ARENA_MAX"] = a.arena_max
         dlog = open(os.path.join(work, "theseusd.log"), "w")
-        d = subprocess.Popen([a.theseusd, "--config", cfg, "--socket", sock, "--state-dir", state],
+        d = subprocess.Popen([a.theseusd, "--scratch", "--config", cfg, "--socket", sock, "--state-dir", state],
                              env=env, stdout=dlog, stderr=dlog)
         procs.append(d)
         peak = Peak(d.pid)

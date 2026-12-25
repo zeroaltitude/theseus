@@ -111,7 +111,7 @@ class Scratch:
     def start(self) -> None:
         with (self.work / "theseusd.log").open("w") as log:
             self.proc = subprocess.Popen(
-                [str(self.bins / "theseusd"), "--config", str(self.cfg), "--state-dir", str(self.state),
+                [str(self.bins / "theseusd"), "--scratch", "--config", str(self.cfg), "--state-dir", str(self.state),
                  "--socket", str(self.sock)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, env=self.env)
         t0 = time.monotonic()

@@ -225,6 +225,24 @@ async fn what_he_asks_for_is_carried_to_its_end() {
     until(&r, "the second is done, with no press", again).await;
 }
 
+/// A Theseus that lacks one of the four things it needs takes no task: a run would only wait, and use up the task's tries.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_taken_while_one_of_the_four_things_is_lacking() {
+    let r = rig(
+        |_| Scripted::text("I looked at the buoys."),
+        |c| c.lacks = Some("Theseus is not set up".into()),
+    );
+    let id = written(&r, "Light the buoys").await.id;
+    // His yes is kept, and the act looks at the tasks at once, as every act does.
+    his(&r, json!({"do": "start", "ids": [id], "budget_usd": 4.0})).await;
+    r.core.drive();
+    assert_eq!(runs(&r, &id), 0);
+    assert!(!doing::all(&r.core.store)
+        .unwrap()
+        .get(&id)
+        .is_some_and(|d| d.at_work().is_some()));
+}
+
 /// KEY: two tries out of one budget and no third; then the task has failed, says why, and asks once. His word tries again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_that_does_not_hold_is_tried_twice_and_then_failed() {

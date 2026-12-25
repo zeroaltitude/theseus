@@ -15,7 +15,7 @@ use crate::recall::{Ask, AskFuture};
 use crate::tests_cut_sites::{knowing_core, whole_or_absent, V};
 
 /// A value written over two lines, as a key file's is.
-const KEY: &str = "kelp-ferry-0417-north\nvault-token-9932-south";
+const KEY: &str = "kelp-ferry-tlgr-north\nvault-token-nwsp-south";
 
 /// A core that knows `value`, whose model calls the history tool as [`script`] says, its results capped at 2,000
 /// characters.

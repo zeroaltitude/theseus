@@ -652,7 +652,7 @@ pdf_page_images = false                 # draw an attached PDF's pages that hold
 [tools.web]
 timeout_secs = 30                       # a fetch's or a search's whole time, redirects included (at most 110)
 max_bytes = 2097152                     # the most of a body a fetch reads; a call may ask for fewer
-search_key_secret = "brave_api_key"     # the [secrets] entry that holds the Brave Search API key; without a [secrets] entry of this name, web.search is not offered
+search_key_secret = "brave_api_key"     # the [secrets] entry that holds the Brave Search API key
 
 # The terminals (term.open, term.send, term.read, term.close): a program on a
 # pty the model drives with keys and reads as a screen. A close at a session's
@@ -1850,7 +1850,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 
 # ---------------------------------------------------------------- judge
 # Jev's judgments (M5): typed questions about the session's work, asked of
-# TypeSafe's Jev. On when the Jev key resolves, off without it (below). Every judgment this build asks for decides
+# TypeSafe's Jev. Every judgment this build asks for decides
 # something: which model and effort a message gets ([routing], below), whether an ask splits over helpers, which
 # commands wait for you, whether a stop was a real one, what your words ask of a task, which notes recall lays
 # first. One that is off is not asked. A judgment sends its state (your messages, the assistant's final text, and
@@ -1860,16 +1860,8 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # list` names every pack and what it does; `theseus memory recalled <session>` says whose order each recall used.
 # `theseus judge log` lists the judgments, and health's judge: line counts
 # them and their spend.
-#
-# On when the Jev key resolves (theseus-is8t): with no `enabled` line, the
-# judge is on exactly when the key_secret entry under [secrets] resolves at
-# the start (an env: variable that is set, a file: that reads, or an op://
-# reference, which the vault answers after serving), and off without it:
-# no entry, an unset variable, or a placeholder. `theseusd check` and health
-# say which and why. `enabled = false` turns it off whatever the key; `true`
-# with no entry refuses to start.
 [judge]
-# enabled = false                       # unset: on when the key resolves, off without it; false: off; true: on, and the key_secret entry must exist
+# enabled = false                       # only for a scratch Theseus (`theseusd --scratch`), to keep it off Jev: any other then answers nothing
 key_secret = "jev_api_key"              # the [secrets] entry holding the Jev key, read after serving
 limit_usd_per_day = 1.0                 # the judge's budget for a day; past ten times it nothing more is asked until midnight, and you are told at each multiple
 max_in_flight = 8                       # Jev calls at once; one nobody waits for is skipped and counted when none is free

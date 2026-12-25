@@ -16,7 +16,7 @@ use crate::session::SessionRecord;
 use crate::tests_places::{answers_a_call, result_of, rig_knowing, session, turn, Rig, OWNER};
 
 /// The value the core's board holds.
-pub(crate) const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+pub(crate) const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
 
 pub(crate) fn whole_or_absent(what: &str, text: &str, value: &str) {
     let rest = text.replace(value, "");
@@ -68,7 +68,7 @@ async fn a_session_title_stops_before_a_value_across_sixty() {
 
 #[tokio::test]
 async fn a_first_line_stops_before_a_value_holding_a_line_break() {
-    let broken = "kqzv-0417-wjxp\n9932-hmfb-ylno";
+    let broken = "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno";
     let r = knowing_core(broken, |_| {}, |_| Scripted::text("Noted."));
     let sid = session(&r.core, None);
     turn(&r.core, &sid, &format!("note {broken} after")).await;
@@ -187,7 +187,7 @@ fn every_head_and_tail_helper_stops_at_a_known_value() {
 /// crossing its 160 characters, and one holding a line break the joining of its words would change.
 #[tokio::test]
 async fn a_retractions_gist_stops_before_a_known_value() {
-    let broken = "kqzv-0417-wjxp\n9932-hmfb-ylno";
+    let broken = "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno";
     let cases = [
         (
             V,
@@ -294,7 +294,7 @@ async fn a_retractions_card_stops_before_a_known_value() {
 /// the value's rows and no part of it, and every row keeps its number.
 #[tokio::test]
 async fn a_value_over_lines_in_a_read_file_is_masked_on_each_row() {
-    let key = "kqzv-0417-wjxp\n9932-hmfb-ylno\nrt58-ccmd-4410";
+    let key = "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno\nrtvy-ccmd-mzup";
     let r = knowing_core(
         key,
         |_| {},
@@ -357,8 +357,8 @@ fn a_value_escaped_twice_or_folded_over_lines_reaches_no_row() {
         .map(|d| format!("\\u{:04x}", d as u32))
         .collect();
     assert_eq!(twice.len(), 36 * value.len());
-    let folded = "kelp-ferry-0417-vault-token";
-    let fold = "key: \"kelp-fe\\\n    rry-0417-vault-token\"";
+    let folded = "kelp-ferry-tlgr-vault-token";
+    let fold = "key: \"kelp-fe\\\n    rry-tlgr-vault-token\"";
     let known = Scrubber::with_values(vec![
         (value, "twice".into()),
         (folded.into(), "folded".into()),
@@ -408,7 +408,7 @@ fn a_value_escaped_twice_or_folded_over_lines_reaches_no_row() {
             "a part of the escaped form: {}",
             &out[..out.len().min(600)]
         );
-        for part in ["kelp-fe", "rry-0417"] {
+        for part in ["kelp-fe", "rry-tlgr"] {
             assert!(!out.contains(part), "{part}: {out}");
         }
         assert!(
@@ -424,7 +424,7 @@ fn a_value_escaped_twice_or_folded_over_lines_reaches_no_row() {
     }
     for out in read(&ToolCtx::for_tests(&root)) {
         assert!(
-            out.contains("\\u005c") && out.contains("rry-0417"),
+            out.contains("\\u005c") && out.contains("rry-tlgr"),
             "{}",
             &out[..out.len().min(600)]
         );

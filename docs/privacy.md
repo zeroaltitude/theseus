@@ -36,10 +36,11 @@ Theseus sends data only to services the owner has configured, under those servic
 
 - the model providers the owner configures: the parts that a turn, or one of Theseus's own background steps (such as
   shortening a long conversation), needs, in that request;
-- the routing service the owner may turn on (Jev): the text it is asked to judge, such as which model a message
+- the judging service Theseus needs (Jev): the text it is asked to judge, such as which model a message
   needs or how risky a call is;
 - the chat surfaces the owner connects (for example a Discord server), which show the replies posted there;
-- any other service the owner turns on, such as web search or speech.
+- web search (Brave): the words it searches for;
+- any other service the owner turns on, such as speech.
 
 **Models and labels.** Configured models receive context through the same view, regardless of origin.
 There is no origin firewall, origin-specific recall filter or mandatory draft-and-review path. The former

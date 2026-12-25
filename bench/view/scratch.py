@@ -303,7 +303,7 @@ class Scratch:
 
     def start(self) -> "Scratch":
         try:
-            self.proc = subprocess.Popen([str(self.theseusd), "--config", str(self.cfg), "--state-dir",
+            self.proc = subprocess.Popen([str(self.theseusd), "--scratch", "--config", str(self.cfg), "--state-dir",
                                           str(self.state), "--socket", str(self.sock)],
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, env=self.env, cwd=self.home,

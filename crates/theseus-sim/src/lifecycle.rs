@@ -667,6 +667,7 @@ impl Rig {
             .append(true)
             .open(&self.log)?;
         let mut cmd = Command::new(bin);
+        cmd.env("THESEUS_SCRATCH", "true");
         cmd.arg("--config")
             .arg(&self.config)
             .arg("--socket")

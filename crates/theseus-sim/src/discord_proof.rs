@@ -351,6 +351,7 @@ pub fn daemon_command(theseusd: &Path, dir: &Path) -> Command {
         std::env::var("PATH").unwrap_or_default()
     );
     let mut c = Command::new(theseusd);
+    c.env("THESEUS_SCRATCH", "true");
     c.arg("--config")
         .arg(dir.join("config.toml"))
         .arg("--socket")

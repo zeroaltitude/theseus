@@ -63,7 +63,10 @@ fn the_viewer_checks_reads_answer_from_the_guild() {
     let fake = FakeDiscord::start();
     let get = |p: &str| http(&fake.addr, "GET", &format!("/api/v10{p}"), &Value::Null);
     let app: Application = serde_json::from_value(get("/applications/@me").1).unwrap();
-    assert_eq!(app.flags, Some(ApplicationFlags::empty()));
+    assert_eq!(
+        app.flags,
+        Some(ApplicationFlags::GATEWAY_MESSAGE_CONTENT_LIMITED)
+    );
     assert_eq!(get("/guilds/{DEFAULT_GUILD}").0, 404);
     assert_eq!(get("/users/@me/guilds").1, json!([]));
     fake.set_guild(guild());

@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn a_word_or_slash_inside_a_known_value_is_no_place_to_cut() {
         use crate::tests_cut_sites::whole_or_absent;
-        let (slashed, spaced) = ("abcdef/ghijkl", "kelp-0417 ferry-99");
+        let (slashed, spaced) = ("abcdef/ghijkl", "kelp-tlgr ferry-99");
         let board = crate::secrets::SecretBoard::empty();
         board.hold("slashed", crate::secrets::Secret::new(slashed.into()));
         board.hold("spaced", crate::secrets::Secret::new(spaced.into()));

@@ -62,7 +62,7 @@ Running it:
   theseusd example-bindings             the Discord bindings file format
   theseusd                              serve (foreground); add & to background it
   THESEUS_LOG=debug theseusd            more detail (tracing filter syntax)
-  theseusd --socket /tmp/dbg.sock --state-dir /tmp/dbg   a scratch instance beside a running one
+  theseusd --scratch --socket /tmp/dbg.sock --state-dir /tmp/dbg   a scratch instance beside a running one
 
 Config source: --config, else THESEUS_CONFIG: a local TOML file, or the op:// reference of a
 1Password note that holds it. With neither, the default lookup: ~/.theseus/theseus.toml if it
@@ -109,6 +109,11 @@ struct Cli {
     #[arg(long, env = "THESEUS_STATE_DIR")]
     state_dir: Option<PathBuf>,
 
+    /// A scratch instance, for a try or a test beside a running one: it works with the keys it has, and stays off Discord. Without this, one that lacks a
+    /// key Theseus needs answers nothing but which one, and how to give it (`theseus init --keys`).
+    #[arg(long, env = "THESEUS_SCRATCH")]
+    scratch: bool,
+
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -143,6 +148,10 @@ enum Cmd {
         /// (theseus-vwar).
         #[arg(long)]
         sparse: bool,
+        /// Print only what the settings lack of what Theseus needs, and how that is mended: nothing where they have it, or with
+        /// --scratch. No secret is read. scripts/setup.sh asks it before it replaces an older Theseus.
+        #[arg(long, conflicts_with = "sparse")]
+        lacks: bool,
     },
     /// Print an annotated bindings file (the Discord guild, channel, and who may drive it) and exit.
     ExampleBindings,
@@ -221,6 +230,12 @@ fn example_config(for_this_host: bool) -> Result<()> {
     out(&template)
 }
 
+/// `config --lacks`: nothing for a scratch Theseus.
+fn config_lacks(cli: &Cli) -> Result<()> {
+    let lacks = init::lacks(&cli.named()).filter(|_| !cli.scratch);
+    out(&lacks.unwrap_or_default())
+}
+
 fn main() -> Result<()> {
     let ended = run();
     // What was logged reaches stderr before an error that ends the start is printed, and before the process ends.
@@ -291,6 +306,7 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args, &cli.named()),
+        Some(Cmd::Config { lacks: true, .. }) => return config_lacks(&cli),
         Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
@@ -319,6 +335,7 @@ fn run() -> Result<()> {
             op_token_file: cli.op_token_file.clone(),
             state_dir: cli.state_dir.clone(),
             socket: cli.socket.clone(),
+            scratch: cli.scratch,
         };
         std::process::exit(install::run(args, &globals)?);
     }
@@ -548,7 +565,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     };
     let in_use = state_dir_in_use(cli.state_dir.as_deref(), &mut cfg.clone());
     let servers = lsp_of_the_setup(settings, &in_use, &mut cfg);
-    if let Some(Cmd::Config { sparse }) = &cli.cmd {
+    if let Some(Cmd::Config { sparse, .. }) = &cli.cmd {
         if *sparse {
             // A note of only what differs (theseus-vwar), cut from the text
             // this config was read from: `config` reads its source itself,
@@ -597,6 +614,19 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         return Ok(Exit::Done);
     }
     tracing::info!(source = %source, from, model = %cfg.model.model, "config loaded");
+    if !cli.scratch {
+        cfg.lacks =
+            theseus_core::config::needs::refusal(&cfg, &source, &init::mend(&source, &cli.named()));
+    } else if cfg.discord.gateway_proxy.is_none() {
+        // Its owner's bot answers in one place: a scratch one is on Discord only through a stand-in.
+        cfg.discord.enabled = false;
+    }
+    if let (Some(why), None) = (&cfg.lacks, &cli.cmd) {
+        tracing::error!("{why}");
+        // No turn would run, so its own loop starts none, and Jev is asked nothing that would cost.
+        cfg.self_improve.mode = theseus_core::config::self_improve::SelfMode::Off;
+        cfg.judge.enabled = false;
+    }
 
     // Serve first (FAST, §2): the secrets resolve in the background while
     // the store opens and the socket binds.
@@ -1309,6 +1339,9 @@ fn keep_copy(core: &Core, text: &str) {
 /// what background work sees here: pressure, and whether the state's disk
 /// honours I/O priorities (theseus-tood).
 async fn check(source: &str, cfg: &Config, secrets: &Arc<SecretBoard>, state: &Path) -> Result<()> {
+    if let Some(why) = &cfg.lacks {
+        anyhow::bail!("{why}");
+    }
     secrets.settle_all().await;
     let st = secrets.status();
     if !st.failed.is_empty() {
@@ -1366,7 +1399,7 @@ async fn check(source: &str, cfg: &Config, secrets: &Arc<SecretBoard>, state: &P
         "ok: config loaded from {source}; {}\n{outside}{calendars}{}\n{}\nL1: the self-test {}\n{}\n{own}\n{held}",
         resolved_words(&st),
         kept.line(),
-        // Which killer features are on, and why the judge is off if it is.
+        // Which killer features are on, and what a scratch one goes without.
         theseus_core::features::of(cfg, None).line,
         theseus_protocol::sandbox::launch_words(&l1),
         theseus_store::pressure::words(state)
@@ -1398,9 +1431,6 @@ fn warm_after_serving(core: &Arc<Core>) {
     // DEFCON (issue 87): its cache, by one META read, so the footer says its level from the first reply; then its
     // tender (the window's signal rows, the floor, the judge, decay and the ledger walk), two seconds on.
     core.defcon_after_serving();
-    // Its nightly sweep (theseus-63tfk), at the learning hour, and once
-    // after a start; nothing with `[ontology] sweep` off.
-    core.onto_sweep_after_serving();
     core.warm_standing();
     core.warm_forecasts();
     core.warm_persona();
@@ -1475,6 +1505,26 @@ fn serving_begins(core: &Arc<Core>, serving: u64) {
     language_servers_program(&core.cfg.state_dir());
 }
 
+/// What works by itself at night or by the week, with Jev or a model: not for a Theseus that lacks one of the four things it needs.
+fn nightly_after_serving(core: &Arc<Core>) {
+    if core.cfg.lacks.is_some() {
+        return;
+    }
+    // The learning ledger's nightly report (M5 25c), never within 10
+    // minutes of this start, and nothing with the judge off.
+    core.learn_after_serving();
+    core.dream_after_serving();
+    // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
+    core.backlog_after_serving();
+    // People's nightly sweep (theseus-j8qb), at the same hour.
+    core.people_sweep_after_serving();
+    // The ontology's nightly sweep (theseus-63tfk), at the learning hour, and once
+    // after a start; nothing with `[ontology] sweep` off.
+    core.onto_sweep_after_serving();
+    // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
+    core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
+}
+
 /// What runs once the socket answers: the kernel's startup report and the
 /// start path's phases in the ledger (one frame), the kernel's counts in the
 /// log, the index tender (the socket daemon's, row 51), and the GitHub token
@@ -1517,20 +1567,11 @@ async fn after_serving(
     // The temporary blob files a dead writer left mid-write, once
     // (theseus-vipg).
     core.sweep_blobs_after_serving();
-    // The learning ledger's nightly report (M5 25c), never within 10
-    // minutes of this start, and nothing with the judge off.
-    core.learn_after_serving();
-    core.dream_after_serving();
-    // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
-    core.backlog_after_serving();
+    nightly_after_serving(&core);
     // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
     // The self-improvement tenders: the join's, the revert watch's, and the
     // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
     core.self_after_serving();
-    // People's nightly sweep (theseus-j8qb), at the same hour.
-    core.people_sweep_after_serving();
-    // The owner card's weekly proposals (theseus-slvl.6), at the same hour, until done.
-    core.card_tenders_after_serving(); // and its live questions in the owner's DM (theseus-6f8t0)
     if let Some(text) = keep {
         keep_copy(&core, &text);
     }

@@ -83,7 +83,7 @@ fn a_cut_says_which_bytes_its_line_is() {
     assert_eq!((shown.as_str(), kept), ("ab \u{2026}", 2..5));
     let text = format!("said {v} later");
     assert_eq!(cut_kept(&text, 7, &cuts), ("said \u{2026}".into(), 0..5));
-    let text = "x kelp-one-0417\nferry-two-0417 y";
+    let text = "x kelp-one-tlgr\nferry-two-tlgr y";
     assert_eq!(cut_kept(text, 200, &cuts), ("x\u{2026}".into(), 0..1));
     let text = "\u{ab}q\u{bb} [z]";
     assert_eq!(
