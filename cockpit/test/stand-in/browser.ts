@@ -124,6 +124,15 @@ export class Browser {
     await this.mouse('mousePressed', at.x, at.y)
     await this.mouse('mouseReleased', at.x, at.y)
   }
+  /** A finger, put down, moved through some places and lifted; with none after the first, a tap. */
+  async finger(...at: Array<{ x: number; y: number }>) {
+    const send = (type: string, p?: { x: number; y: number }) => this.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] })
+    await send('touchStart', at[0])
+    for (const p of at.slice(1)) await send('touchMove', p)
+    await send('touchEnd')
+  }
+  /** The middle of what a selector finds, or another part of its height (0 its top, 1 its foot). */
+  at = (selector: string, part = 0.5) => this.eval<{ x: number; y: number }>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('nothing at ' + ${JSON.stringify(selector)}); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * ${part} } })()`)
   mouse = (type: string, x: number, y: number) => this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
 
   async picture(file: string) {

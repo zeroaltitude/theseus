@@ -222,10 +222,21 @@ pub struct RoutineSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub last_task: Option<String>,
+    /// When a project's weekly review was written, which opens no task, the newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub written: Vec<WrittenRun>,
     /// Deleted at this time: kept as a record, listed no more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub deleted_ms: Option<u64>,
+}
+
+/// One time a weekly review was written: which run of the series it was, 0 for one that was tried.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WrittenRun {
+    pub run: u32,
+    pub at_ms: u64,
 }
 
 /// A run's mark: the META record `routine.run:<task session id>`.
@@ -240,7 +251,7 @@ pub struct RunMark {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunRow {
-    /// The task's session id, which names the run.
+    /// The task's session id, which names the run; empty for a weekly review, which is written and opens none.
     pub task: String,
     pub short: String,
     pub run: u32,
@@ -509,4 +520,8 @@ pub struct RoutineEditResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub task: Option<String>,
+    /// `run_now` and `try` of a project's weekly review, which opens no task: what came of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub said: Option<String>,
 }

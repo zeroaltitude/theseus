@@ -183,7 +183,7 @@ async fn a_task_under_the_project_and_a_task_holding_a_step_are_listed() {
 /// A run of the project's weekly review is listed, and still is once the project is closed and its routine
 /// is gone.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_review_run_is_listed_and_a_closed_project_keeps_its_list() {
+async fn a_review_opens_no_run_and_ends_with_its_project() {
     let r = rig();
     let id = project(&r, json!({"review": "weekly"})).await;
     let review = r.task(&id).review.unwrap();
@@ -191,24 +191,11 @@ async fn a_review_run_is_listed_and_a_closed_project_keeps_its_list() {
         .await
         .unwrap();
     let s = shown(&r, &id).await;
-    let got = hows(&s);
-    assert_eq!(got.len(), 1, "{s}");
-    assert_eq!(got[0].1, "weekly review");
-    // While a run of its review goes on the project is not closed: a close ends nobody's work in passing.
-    let e = rpc(&r.core, "project.close", json!({"project": id})).await;
-    let run = s["tasks"][0]["task_id"].as_str().unwrap().to_string();
-    match e {
-        Err(e) => assert!(e.contains("weekly review runs right now"), "{e}"),
-        Ok(_) => panic!("closed over a run of its review"),
-    }
-    let _ = rpc(&r.core, "task.cancel", json!({"task": run})).await;
+    assert!(s.get("tasks").is_none(), "{s}");
     rpc(&r.core, "project.close", json!({"project": id}))
         .await
         .unwrap();
     assert_eq!(routines(&r).await, 0, "its review is gone");
-    let again = shown(&r, &id).await;
-    assert_eq!(hows(&again), got, "a closed project keeps its list");
-    assert_eq!(again["project"]["state"], "done");
 }
 
 async fn routines(r: &Rig) -> usize {

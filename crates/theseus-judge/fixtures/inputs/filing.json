@@ -1,0 +1,16 @@
+{
+  "task": "Order the sounding line",
+  "objective": "Forty fathoms, marked at every five.",
+  "projects": [
+    {
+      "key": "p1",
+      "name": "Harbour survey",
+      "goal": "Chart every mooring in the outer harbour"
+    },
+    {
+      "key": "p2",
+      "name": "The lighthouse kitchen",
+      "goal": "A kitchen one can cook in by Easter"
+    }
+  ]
+}

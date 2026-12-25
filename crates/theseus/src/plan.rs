@@ -5,10 +5,12 @@
 use anyhow::Result;
 use clap::Subcommand;
 use theseus_client::Conn;
+use theseus_protocol::next::{NextAsk, NextParams, NextResult, WeekParams, WeekResult};
 use theseus_protocol::plan::{
-    ends_lines, ChangesParams, ChangesResult, OpenGoes, PlanAct, PlanActParams, PlanActResult,
-    PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
+    ends_lines, ChangesParams, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
+    PlanActResult, PlanChange, PlanEnds, PlanLink, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
 };
+use theseus_protocol::plan_more::{LinkState, LinksParams, LinksResult};
 use theseus_protocol::projects::ProjectEnd;
 use theseus_protocol::stage::{HIS, THESEUS};
 use theseus_protocol::tasks::TaskRecord;
@@ -28,10 +30,12 @@ pub enum TaskCmd {
         to: String,
         #[command(flatten)]
         words: Words,
+        #[command(flatten)]
+        more: More,
         /// A milestone of the project, not a task.
         #[arg(long)]
         milestone: bool,
-        /// It is yours to do. With neither this nor `--theseus`, you are asked whose it is.
+        /// It is yours to do. With neither this nor `--theseus`, you are asked whose it is, unless its project has Theseus take its tasks.
         #[arg(long, conflicts_with_all = ["theseus", "milestone"])]
         mine: bool,
         /// It is Theseus's to do.
@@ -85,14 +89,28 @@ pub enum TaskCmd {
         #[arg(required = true)]
         ids: Vec<String>,
     },
-    /// Change a task's words or its date; what is not said stays.
+    /// Change a task's words, its date, its priority, when it may begin, what it waits for, its notes or its links; what is
+    /// not said stays.
     Edit {
         id: String,
         #[arg(long)]
         title: Option<String>,
         #[command(flatten)]
         words: Words,
+        #[command(flatten)]
+        more: More,
     },
+    /// Put a task right before or right after another in your order, in what that one is in; with neither, it goes by its
+    /// priority and date again.
+    Order {
+        id: String,
+        #[arg(long, conflicts_with = "after")]
+        before: Option<String>,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// How a task's links stand where they live: a GitHub issue or pull request is asked now.
+    Links { id: String },
     /// Move tasks, each with what is under it.
     Move {
         #[arg(required = true)]
@@ -118,14 +136,77 @@ pub struct Words {
 }
 
 impl Words {
-    fn patch(self, title: Option<String>) -> PlanPatch {
+    fn patch(self, title: Option<String>, more: More) -> PlanPatch {
         PlanPatch {
             title,
             objective: self.why,
             acceptance: (!self.accept.is_empty()).then_some(self.accept),
             due: self.due,
-            waits_for: None,
+            waits_for: more.waits_for(),
+            more: more.patch(),
         }
+    }
+}
+
+/// What a task has beside its words and its date.
+#[derive(clap::Args, Debug, Default)]
+pub struct More {
+    /// `first`, `normal`, `later`, or `none`.
+    #[arg(long)]
+    pub priority: Option<String>,
+    /// Not before: `2026-11-03`, `fri 09:00`, `in 3d`, or `none`.
+    #[arg(long)]
+    pub start: Option<String>,
+    /// A task it waits for (its id); repeat for more, `none` for no task. It replaces the list.
+    #[arg(long = "after-task", value_name = "ID")]
+    pub after_task: Vec<String>,
+    /// Its notes, whole; an empty text clears them.
+    #[arg(long)]
+    pub notes: Option<String>,
+    /// A link, `ADDRESS` or `TITLE=ADDRESS`; repeat for more, `none` for no link. It replaces the list.
+    #[arg(long = "link")]
+    pub link: Vec<String>,
+}
+
+impl More {
+    fn waits_for(&self) -> Option<Vec<String>> {
+        let all = self.after_task.iter().filter(|s| *s != "none");
+        (!self.after_task.is_empty()).then(|| all.cloned().collect())
+    }
+
+    fn patch(self) -> MorePatch {
+        let links = self
+            .link
+            .iter()
+            .filter(|s| *s != "none")
+            .map(|s| link_of(s));
+        MorePatch {
+            priority: self.priority,
+            start: self.start,
+            notes: self.notes,
+            links: (!self.link.is_empty()).then(|| links.collect()),
+        }
+    }
+}
+
+/// `TITLE=ADDRESS`, or the address alone, whatever it holds: a title ends at the first `=` before the address begins.
+fn link_of(s: &str) -> PlanLink {
+    let whole = ["http://", "https://"]
+        .iter()
+        .any(|m| s.trim_start().starts_with(m));
+    let at = ["=http://", "=https://"]
+        .iter()
+        .filter_map(|m| s.find(m).filter(|_| !whole))
+        .min();
+    match at {
+        Some(i) => PlanLink {
+            title: Some(s[..i].trim().to_string()),
+            url: s[i + 1..].trim().to_string(),
+        },
+        None => PlanLink {
+            title: None,
+            url: s.trim().to_string(),
+        },
     }
 }
 
@@ -136,6 +217,7 @@ impl TaskCmd {
                 title,
                 to,
                 words,
+                more,
                 milestone,
                 mine,
                 theseus,
@@ -146,7 +228,8 @@ impl TaskCmd {
                 acceptance: words.accept,
                 due: words.due,
                 milestone,
-                waits_for: vec![],
+                waits_for: more.waits_for().unwrap_or_default(),
+                more: more.patch(),
                 owner: match (mine, theseus) {
                     (true, _) => Some(HIS.into()),
                     (_, true) => Some(THESEUS.into()),
@@ -157,10 +240,17 @@ impl TaskCmd {
             TaskCmd::Done { ids } => PlanAct::Done { ids, note: None },
             TaskCmd::Drop { ids, with_parts } => PlanAct::Drop { ids, with_parts },
             TaskCmd::Reopen { ids } => PlanAct::Reopen { ids },
-            TaskCmd::Edit { id, title, words } => PlanAct::Edit {
+            TaskCmd::Edit {
                 id,
-                patch: words.patch(title),
+                title,
+                words,
+                more,
+            } => PlanAct::Edit {
+                id,
+                patch: words.patch(title, more),
             },
+            TaskCmd::Order { id, before, after } => PlanAct::Order { id, before, after },
+            TaskCmd::Links { .. } => unreachable!("a read, and no act"),
             TaskCmd::Move { ids, to } => PlanAct::Move { ids, to },
             TaskCmd::Do {
                 ids, budget, say, ..
@@ -181,7 +271,133 @@ pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
     if let TaskCmd::Do { yes: false, .. } = &cmd {
         return start(conn, json, cmd.act()).await;
     }
+    if let TaskCmd::Links { id } = cmd {
+        return links(conn, json, id).await;
+    }
     act(conn, json, cmd.act()).await
+}
+
+/// `theseus project next|open|late`: the daemon's own answer, with each task's id before its line.
+pub async fn next(conn: &mut Conn, json: bool, ask: NextAsk, of: crate::project::Of) -> Result<()> {
+    let p = NextParams {
+        ask,
+        project: of.project,
+        limit: of.all.then_some(200),
+    };
+    let v = conn.request(method::PROJECT_NEXT, p).await?;
+    output(json, v, |r: NextResult| {
+        println!("{}", r.head());
+        for row in &r.rows {
+            println!("  {} {}", crate::project::short(&row.id), row.line());
+        }
+        if r.more > 0 {
+            let how = if of.all { "" } else { " (`--all`)" };
+            println!("  and {} more{how}", r.more);
+        }
+        Ok(())
+    })
+}
+
+/// `theseus project week`: what its last days came to, from its records.
+pub async fn week(conn: &mut Conn, json: bool, id: String, days: Option<u32>) -> Result<()> {
+    let v = conn
+        .request(method::PROJECT_WEEK, WeekParams { id, days })
+        .await?;
+    output(json, v, |r: WeekResult| {
+        println!("{}", r.text.replace("**", ""));
+        Ok(())
+    })
+}
+
+async fn links(conn: &mut Conn, json: bool, id: String) -> Result<()> {
+    let v = conn
+        .request(method::PROJECT_LINKS, LinksParams { id })
+        .await?;
+    output(json, v, |r: LinksResult| {
+        for l in &r.links {
+            println!("{}", link_line(l));
+        }
+        if r.links.is_empty() {
+            println!("it has no links");
+        }
+        Ok(())
+    })
+}
+
+/// `open  Chart the reef  https://…`
+fn link_line(l: &LinkState) -> String {
+    let state = match (&l.state, &l.why_not) {
+        (Some(s), _) => s.clone(),
+        (None, Some(why)) => format!("not known: {why}"),
+        (None, None) => "-".into(),
+    };
+    let title = l.title.as_deref().unwrap_or_default();
+    [state.as_str(), title, l.url.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+/// `theseus project take`: Theseus takes the next task of a project by itself, for this much in all; or not any more.
+pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Result<()> {
+    use std::io::IsTerminal as _;
+    let (mut id, budget_usd, at_once) = (t.project, t.budget, t.at_once);
+    anyhow::ensure!(
+        t.off || budget_usd.is_some() || at_once.is_some(),
+        "say `--budget 20` (in all, in dollars), or `--off`"
+    );
+    // So many at once as is said here, and none that was said another time.
+    let at_once = at_once.or(budget_usd.map(|_| 1));
+    let (mut tasks, mut versions) = (None, std::collections::BTreeMap::new());
+    if let Some(b) = budget_usd.filter(|_| !t.yes) {
+        anyhow::ensure!(
+            !json && std::io::stdin().is_terminal(),
+            "it costs money, so it is asked once at a terminal: run it from your own shell, or pass --yes"
+        );
+        let p = NextParams {
+            ask: NextAsk::Open,
+            project: Some(id.clone()),
+            limit: Some(200),
+        };
+        let r: NextResult = serde_json::from_value(conn.request(method::PROJECT_NEXT, p).await?)?;
+        let nobodys: Vec<_> = r.nobodys().collect();
+        for row in &nobodys {
+            println!("  {}", row.line());
+        }
+        if r.more > 0 {
+            println!("  and {} more in it, which are not in this yes", r.more);
+        }
+        let said = ask(&format!(
+            "Theseus takes {}, and what you add yourself, one after another, {} at a time, for up to ${b:.2} in all, until you \
+             say `--off`. What needs your yes still asks. Go on? [y/N] ",
+            match nobodys.len() {
+                0 => "no task that is there now".to_string(),
+                1 => "this task".to_string(),
+                n => format!("these {n} tasks"),
+            },
+            at_once.unwrap_or(1)
+        ))?;
+        // What is shown is what he says yes to: one that changes before the answer is refused.
+        tasks = Some(nobodys.iter().map(|r| r.id.clone()).collect());
+        versions = nobodys.iter().map(|r| (r.id.clone(), r.version)).collect();
+        if let Some(of) = &r.project {
+            id.clone_from(&of.id);
+            versions.insert(of.id.clone(), of.version);
+        }
+        if !said_yes(&said) {
+            println!("left as it is");
+            return Ok(());
+        }
+    }
+    let mut p = PlanActParams::of(PlanAct::Take {
+        id,
+        budget_usd,
+        at_once,
+        tasks,
+    });
+    p.versions = versions;
+    said_of(conn, json, p).await
 }
 
 /// "Have Theseus do it": what the run is told and its budget, then the question, then exactly that budget.
@@ -244,7 +460,7 @@ pub async fn edit(
     json: bool,
     (id, title, words): (String, Option<String>, Words),
 ) -> Result<()> {
-    let patch = words.patch(title);
+    let patch = words.patch(title, More::default());
     act(conn, json, PlanAct::Edit { id, patch }).await
 }
 
@@ -495,30 +711,23 @@ pub(crate) fn said_yes(line: &str) -> bool {
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-/// A weekly review costs, so its price is said and asked first; `--yes` skips it, and with no terminal it is refused.
-pub fn review_agreed(schedule: &str, budget: Option<f64>, yes: bool) -> Result<bool> {
-    use std::io::IsTerminal as _;
-    if yes {
-        return Ok(true);
-    }
-    anyhow::ensure!(
-        std::io::stdin().is_terminal(),
-        "a weekly review costs money on a schedule: run it from your own shell, or pass --yes"
-    );
-    let most = budget.map_or_else(
-        || "as much as `[projects] review_run_usd` allows".to_string(),
-        |b| format!("up to ${b:.2}"),
-    );
-    let said = ask(&format!(
-        "Its review runs by itself ({schedule}) and may spend {most} each time. Add it? [y/N] "
-    ))?;
-    Ok(said_yes(&said))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use theseus_protocol::plan::{PlanLine, PlanName, INBOX};
+
+    /// KEY (review 3): an address is taken whole, whatever stands in it.
+    #[test]
+    fn a_link_is_an_address_with_a_name_before_it() {
+        let of = |s: &str| {
+            let l = link_of(s);
+            (l.title, l.url)
+        };
+        let nested = "https://harbour.example/guide?source=https://harbour.example/7";
+        assert_eq!(of(nested), (None, nested.to_string()));
+        let named = of(&format!("The guide={nested}"));
+        assert_eq!(named, (Some("The guide".to_string()), nested.to_string()));
+    }
 
     fn parsed(args: &[&str]) -> crate::project::ProjectCmd {
         use clap::Parser as _;

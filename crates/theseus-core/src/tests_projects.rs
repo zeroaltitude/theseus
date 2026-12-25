@@ -275,16 +275,6 @@ async fn a_start_brings_back_no_reminder_he_cancelled() {
     assert!(kept::owed(&r.core.store).unwrap().is_empty());
 }
 
-/// A review made before Theseus could change what a project is for is told what is so; other words of a brief stay.
-#[test]
-fn an_older_reviews_brief_says_what_is_so() {
-    use crate::project::review::{as_it_is, brief};
-    let now = brief("tsk_1", "Harbour");
-    let was = now.replace("are what the project is for:", "are the owner's:");
-    assert!(was != now && as_it_is(&was) == now);
-    assert_eq!(as_it_is("Count the buoys."), "Count the buoys.");
-}
-
 /// A closed project takes its milestones' reminders with it, open
 /// milestones included (reviewer D's planted revert, a project's state not
 /// read, passed every test until this one).
@@ -452,42 +442,73 @@ async fn an_overdue_milestone_is_one_notice_without_sound() {
     assert_eq!(rows(&r.core, "wake.fired").len(), 2, "once");
 }
 
-/// The review is a routine: a run is a fresh task whose brief names the
-/// project, and it lands in the routine's run log, which is the project's.
+/// KEY: a project's weekly review is its week from the records, posted where the routine speaks. It opens no run, asks no
+/// model and spends nothing, by hand and by its clock alike.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_review_runs_and_lands_in_the_projects_log() {
+async fn the_review_is_written_from_the_records_and_costs_nothing() {
     let r = rig();
     let p = made(&r, json!({})).await;
     let review = p["project"]["review"].as_str().unwrap().to_string();
     let id = p["project"]["id"].as_str().unwrap().to_string();
+    let act = json!({"act": {"do": "add", "to": id, "title": "Order the sounding line"}});
+    let made = rpc(&r.core, "project.act", act).await.unwrap();
+    let line = made["changed"][0]["id"].as_str().unwrap().to_string();
+    let act = json!({"act": {"do": "done", "ids": [line]}});
+    rpc(&r.core, "project.act", act).await.unwrap();
+    let week = rpc(&r.core, "project.week", json!({"id": id}))
+        .await
+        .unwrap();
+    let text = week["text"].as_str().unwrap().to_string();
+    assert!(text.contains("“Order the sounding line”: done"), "{text}");
+    assert!(text.contains("It cost nothing"), "{text}");
     let run = rpc(&r.core, "routine.run_now", json!({"id": review}))
         .await
         .unwrap();
-    assert!(run["task"].is_string(), "{run}");
-    let t0 = std::time::Instant::now();
-    let runs = loop {
-        let runs = rpc(&r.core, "routine.runs", json!({"id": review}))
-            .await
-            .unwrap();
-        if runs["runs"][0]["state"] == "complete" {
-            break runs;
-        }
-        assert!(
-            t0.elapsed() < Duration::from_secs(20),
-            "no run in 20 s: {runs}"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    assert_eq!(runs["runs"].as_array().unwrap().len(), 1);
-    let sent = r.model.requests.lock().unwrap().clone();
-    let brief = sent
+    assert!(run["task"].is_null(), "no run is opened: {run}");
+    assert!(
+        r.model.requests.lock().unwrap().is_empty(),
+        "no model is asked"
+    );
+    assert!(run["said"].as_str().unwrap().contains("written"), "{run}");
+    // Its history says so too: one week, of no task, and the last there was.
+    let runs = rpc(&r.core, "routine.runs", json!({"id": review}))
+        .await
+        .unwrap();
+    assert_eq!(runs["runs"].as_array().unwrap().len(), 1, "{runs}");
+    assert_eq!(runs["runs"][0]["run"], 1);
+    assert_eq!(runs["runs"][0]["state"], "complete");
+    assert_eq!(runs["routine"]["last"], runs["runs"][0]);
+    let tried = rpc(&r.core, "routine.try", json!({"id": review}))
+        .await
+        .unwrap();
+    // One that was tried is run 0, and none of the series'.
+    let runs = rpc(&r.core, "routine.runs", json!({"id": review}))
+        .await
+        .unwrap();
+    let mut of: Vec<_> = runs["runs"]
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|q| serde_json::to_string(&q.messages).unwrap())
-        .find(|t| t.contains("weekly review of the project"))
-        .expect("the review's brief reached the model");
-    assert!(brief.contains(&id), "it names the project: {brief}");
-    assert!(brief.contains("theseus project show"), "{brief}");
-    assert!(brief.contains("Decisions for you"), "{brief}");
+        .map(|x| x["run"].clone())
+        .collect();
+    of.sort_by_key(|n| n.as_u64());
+    assert_eq!(
+        (of, runs["routine"]["runs"].clone()),
+        (vec![json!(0), json!(1)], json!(1))
+    );
+    assert!(
+        tried["task"].is_null() && tried["said"].is_string(),
+        "{tried}"
+    );
+    assert!(r.model.requests.lock().unwrap().is_empty());
+    let posts = r.core.kernel.outbox_actions().unwrap();
+    let said = |a: &theseus_kernel::Action| serde_json::to_string(a).unwrap();
+    assert!(
+        posts
+            .iter()
+            .any(|a| said(a).contains("Order the sounding line")),
+        "{posts:?}"
+    );
 }
 
 /// Theseus changes the plan where he asks or it helps, the goal's own words too: it is done at once, nothing holds the
@@ -610,12 +631,10 @@ async fn the_model_plans_a_milestone_and_attaches_its_conversation() {
 
 // ------------------------------------------------------------- the slice
 
-/// The model plans a project with a weekly review: the review is a routine,
-/// which spends money on a schedule, so the call waits on one card. A no
-/// makes nothing; a yes makes the project, its milestones (one frame, as the
-/// model's own) and the routine, and the reminders go to its conversation.
+/// The model plans a project with a weekly review where he asks for one: made at once and told, since a review costs nothing;
+/// the project, its milestones and the routine are there together.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_models_project_waits_on_one_card_and_a_yes_makes_it_with_its_review() {
+async fn the_models_project_is_made_with_its_review_and_no_card() {
     let r = rig_with_posture();
     let s = session(&r.core);
     let input = json!({
@@ -624,40 +643,14 @@ async fn the_models_project_waits_on_one_card_and_a_yes_makes_it_with_its_review
         "milestones": [{"title": "Survey the moorings", "due": "1h"}, {"title": "Chart the channel", "due": "2h"}],
         "review": "mon 08:00",
     });
-    r.calls(&[("task_create", input.clone())]);
-    turn(&r.core, &s, "plan a harbour survey project").await;
-    let q = r.core.confirm_list().unwrap().pop().expect("a card");
-    assert_eq!(q.tool, "task.create");
-    assert!(
-        q.reason
-            .contains("Create project \"Harbour survey\" with 2 milestones and a weekly review"),
-        "{}",
-        q.reason
-    );
-    assert!(r.tasks().is_empty(), "nothing is made before the yes");
-    // A no makes nothing.
-    r.core
-        .confirm_action(&q.correlation_id, false, Some("not yet"), "cli")
-        .unwrap();
-    until("the declined call's answer", || {
-        results(&r.core, &s, "task.create")
-            .last()
-            .is_some_and(|(st, _)| *st == crate::node::ResultStatus::Declined)
-    })
-    .await;
-    assert!(r.tasks().is_empty());
-    // A yes makes it all.
-    tokio::time::sleep(Duration::from_millis(100)).await;
     r.calls(&[("task_create", input)]);
-    turn(&r.core, &s, "plan it again").await;
-    let q = r.core.confirm_list().unwrap().pop().expect("a card");
-    r.core
-        .confirm_action(&q.correlation_id, true, None, "cli")
-        .unwrap();
-    until("the project", || {
-        r.tasks().iter().any(|t| t.kind == TaskKind::Project)
-    })
-    .await;
+    // In a turn of his own, at his desk: a review is added where he asks for it.
+    let at_desk =
+        crate::tests_m3::surface("sock#1", Surface::Cli).behind(crate::peer_proc::Behind::Owner);
+    let p = json!({"session_id": s, "input": "plan a harbour survey project"});
+    let method = theseus_protocol::method::TURN_SUBMIT;
+    (crate::tests_m3::rpc_as(&r.core, at_desk, method, p).await).unwrap();
+    assert!(r.core.confirm_list().unwrap().is_empty());
     let all = r.tasks();
     let project = all.iter().find(|t| t.kind == TaskKind::Project).unwrap();
     assert!(project.origin.by_model, "the model wrote this goal");
@@ -751,7 +744,8 @@ async fn a_projects_items_are_added_listed_closed_and_shown() {
     // The slice a conversation attached to it receives.
     let tasks = r.tasks();
     let now = r.core.kernel.now_ms();
-    let slice = crate::project::slice::render(&tasks, &id, now, &crate::wake::local).unwrap();
+    let slice =
+        crate::project::slice::render(&tasks, (&id, &[]), now, &crate::wake::local).unwrap();
     assert!(
         slice.text.contains("Order the sounding line") && slice.text.contains("Book the boat"),
         "{}",

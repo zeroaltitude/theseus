@@ -539,6 +539,8 @@ mod tests_names_label;
 #[cfg(test)]
 mod tests_native_hint;
 #[cfg(test)]
+mod tests_next;
+#[cfg(test)]
 mod tests_notice_book;
 #[cfg(test)]
 mod tests_notices;

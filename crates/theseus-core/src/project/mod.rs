@@ -30,36 +30,28 @@ pub mod asked;
 pub mod create;
 pub mod doing;
 pub mod drive;
+pub mod filing;
 pub mod info;
 pub mod involved;
 pub mod items;
 pub mod kept;
+pub mod more;
+pub mod next;
 pub mod planned;
 pub mod progress;
 pub mod remind;
 pub mod review;
 pub mod slice;
 pub mod stage;
+pub mod takes;
+pub mod told;
+pub mod week;
 
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 
 /// What a project's creation needs beside the turn: the routines (its weekly
 /// review is one) and the defaults.
 pub type Ext<'a> = (&'a crate::routine::Book, &'a crate::config::ProjectsConfig);
-
-/// Why `task.create` of a project with a review always asks: its authority.
-pub const ASKS_REVIEW: &str =
-    "a project's weekly review is a routine, which spends money on a schedule, so it waits for your yes";
-
-/// The card for a project and its review.
-pub fn card(title: &str, milestones: usize, review: &str) -> String {
-    format!(
-        "Create project \"{title}\" with {milestones} milestone{} and a weekly review routine ({}); \
-         each review run spends from its own month and asks before it uses a tool",
-        if milestones == 1 { "" } else { "s" },
-        review.trim()
-    )
-}
 
 /// Whether `t` is a project.
 pub fn is_project(t: &TaskRecord) -> bool {
