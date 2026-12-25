@@ -545,6 +545,7 @@ fn stage_of(
         tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
     };
     let looks = super::look::all(tc.store).unwrap_or_default();
+    let pending = |id: &str| super::remind::pending(tc.kernel, id);
     let r = Reads {
         now_ms: theseus_protocol::now_unix_ms(),
         auto: true,
@@ -555,7 +556,7 @@ fn stage_of(
         start: &|id| super::more::start_of(tc.store, id),
         pot: &|p| super::takes::pot(tc.store, p),
         has_yes: &|t, place| super::kept::has_yes(tc.store, t, place).unwrap_or(false),
-        help: &|id| super::look::helping(tc.store, &looks, id),
+        help: &|id| super::look::helping(tc.store, &looks, &pending, id),
     };
     r.why(&Tree::of(all), t, d).stage()
 }
@@ -598,8 +599,10 @@ pub fn act<'a>(
     let reached = |post: &str| reached(tc.kernel, post);
     let stage =
         |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| Some(stage_of(tc, all, t, d));
+    let pending = |id: &str| super::remind::pending(tc.kernel, id);
     let w = World {
         store: tc.store,
+        pending: &pending,
         stage: &stage,
         reached: &reached,
         now_ms: theseus_protocol::now_unix_ms(),

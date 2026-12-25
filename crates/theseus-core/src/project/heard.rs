@@ -27,7 +27,7 @@ use serde_json::json;
 use theseus_judge::builders::{HelpInput, HelpOption};
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
 use theseus_kernel::WakeRun;
-use theseus_protocol::help::{Help, HelpBy, HelpHow, RemindAt, Slot};
+use theseus_protocol::help::{Apart, Help, HelpBy, HelpHow, RemindAt, Slot};
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::LedgerKind;
@@ -354,7 +354,8 @@ impl Core {
                         title: i.title.clone(),
                         due_at_ms: dated.map(|(ms, _)| ms),
                         help: Help {
-                            apart: set.iter().filter_map(|x| x.due).max(),
+                            apart: (set.iter().filter_map(|x| x.comes.clone()))
+                                .max_by_key(|a| a.at_ms),
                             by: HelpBy::Owner,
                             ..Help::default()
                         },
@@ -435,13 +436,11 @@ impl Core {
         let mut made: Vec<(TaskRecord, bool)> = Vec::new();
         for d in &did_of {
             let Some(t) = get(&d.id) else { continue };
-            did.push(There {
-                task: Some(t.id.clone()),
-                words: said_of(t, self.kernel.now_ms()),
-                over: t.state.is_closed(),
-                due: t.due_at_ms,
-                wake: None,
-            });
+            did.push(There::task(
+                t,
+                said_of(t, self.kernel.now_ms()),
+                t.state.is_closed(),
+            ));
             let free = !t.state.is_closed() && ToDo::of(&t.owner) != ToDo::Theseus;
             let unsaid = super::more::get(&self.store, &t.id)?.help.is_none();
             if d.new && free && unsaid && t.kind == TaskKind::Item && planned(&tasks, t) {
@@ -453,13 +452,7 @@ impl Core {
             t.origin.session == h.session && t.created_at_ms >= start && t.session.is_none()
         }) {
             if !did.iter().any(|d| d.task.as_deref() == Some(&t.id)) {
-                did.push(There {
-                    task: Some(t.id.clone()),
-                    words: t.title.clone(),
-                    over: t.state.is_closed(),
-                    due: t.due_at_ms,
-                    wake: None,
-                });
+                did.push(There::task(t, t.title.clone(), t.state.is_closed()));
             }
         }
         for (e, w) in self.kernel.pending_wakes()? {
@@ -474,7 +467,11 @@ impl Core {
                         w.note
                     ),
                     over: false,
-                    due: Some(w.due_at_ms),
+                    due: None,
+                    comes: Some(Apart {
+                        wake: w.id.clone(),
+                        at_ms: w.due_at_ms,
+                    }),
                     // One that takes a turn of its own does more than remind, and stays what it is.
                     wake: (w.run == WakeRun::Notice && w.repeat.is_none()).then(|| Wake {
                         execution: e.id.clone(),
@@ -491,13 +488,7 @@ impl Core {
             .collect();
         open.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
         let open: Vec<There> = (open.into_iter())
-            .map(|t| There {
-                task: Some(t.id.clone()),
-                words: said_of(t, self.kernel.now_ms()),
-                over: false,
-                due: t.due_at_ms,
-                wake: None,
-            })
+            .map(|t| There::task(t, said_of(t, self.kernel.now_ms()), false))
             .collect();
         // One whose change he has taken back is left as he has it now.
         let changed = (did_of.iter()).filter(|d| !d.new && !d.reminds && d.as_left);

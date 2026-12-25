@@ -37,13 +37,20 @@ impl Helping {
         let open = !t.state.is_closed();
         let held = t.state == TaskState::Suspended;
         if let Some(h) = self.more.as_ref().filter(|_| open && !held) {
-            match super::remind::of(Some(h), t) {
-                Some(ms) if ms > now_ms => {
-                    out.push(format!("Theseus reminds you {}", at(ms, now_ms)))
+            let own = super::remind::of(Some(h), t);
+            // One that a conversation set is a reminder of it all the same.
+            let both = [h.apart.as_ref().map(|a| a.at_ms), own];
+            let mut ahead: Vec<u64> = (both.into_iter().flatten())
+                .filter(|ms| *ms > now_ms)
+                .collect();
+            ahead.sort_unstable();
+            ahead.dedup();
+            let ahead: Vec<String> = ahead.into_iter().map(|ms| at(ms, now_ms)).collect();
+            match own {
+                _ if !ahead.is_empty() => {
+                    out.push(format!("Theseus reminds you {}", ahead.join(" and ")))
                 }
                 Some(_) => {}
-                // Its reminder is a conversation's, and is listed there.
-                None if h.apart.is_some() => {}
                 None if h.keeps()
                     && ToDo::of(&t.owner) != ToDo::Theseus
                     && self.looks.is_none()

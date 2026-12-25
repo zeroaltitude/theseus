@@ -199,8 +199,10 @@ impl Core {
         let stage = |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| {
             Some(self.with_reads(|r| r.why(&Tree::of(all), t, d).stage()))
         };
+        let pending = |id: &str| crate::project::remind::pending(kc, id);
         f(&World {
             store: &self.store,
+            pending: &pending,
             reached: &reached,
             stage: &stage,
             now_ms: kc.now_ms(),
@@ -244,7 +246,16 @@ impl Core {
             crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
         };
         let looks = crate::project::look::all(&self.store).unwrap_or_default();
-        let help = |task: &str| crate::project::look::helping(&self.store, &looks, task);
+        // Asked of every task that is listed: read once.
+        let set = std::cell::OnceCell::<std::collections::HashMap<String, u64>>::new();
+        let pending = |id: &str| {
+            let all = set.get_or_init(|| {
+                let all = self.kernel.pending_wakes().unwrap_or_default();
+                all.into_iter().map(|(_, w)| (w.id, w.due_at_ms)).collect()
+            });
+            all.get(id).copied()
+        };
+        let help = |task: &str| crate::project::look::helping(&self.store, &looks, &pending, task);
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),

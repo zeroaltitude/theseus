@@ -22,6 +22,7 @@ export type * from './AgendaResult';
 export type * from './AgendaWhat';
 export type * from './Allowance';
 export type * from './AnswerOption';
+export type * from './Apart';
 export type * from './ArrangementPiece';
 export type * from './AttachedProject';
 export type * from './Attachment';
