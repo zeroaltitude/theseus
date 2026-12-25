@@ -215,10 +215,22 @@ impl ToolRuntime {
         if !matches!(tool, names::READ | names::WAIT | names::STOP) {
             return Ok(plan);
         }
-        let Some(job) = input.get("job").and_then(Value::as_str) else {
+        // A blank `job` on a wait names none, as `WaitArgs::named` reads it.
+        let Some(job) = input
+            .get("job")
+            .and_then(Value::as_str)
+            .filter(|j| tool != names::WAIT || !j.trim().is_empty())
+        else {
             self.own_job_outside_roots(&mut plan);
             return Ok(plan);
         };
+        // A response's calls are all gated before any runs, so a wait sent
+        // beside the `proc.run` that starts its job names a job not there
+        // yet. Its run, after that call, finds it or says there is none.
+        if tool == names::WAIT && self.no_such_short(tc, job) {
+            self.own_job_outside_roots(&mut plan);
+            return Ok(plan);
+        }
         let f = self.find_job(tc.kernel, tc.store, tc.session_id, job)?;
         if tool == names::STOP {
             let cwd = f
@@ -235,6 +247,17 @@ impl ToolRuntime {
         }
         self.own_job_outside_roots(&mut plan);
         Ok(plan)
+    }
+
+    /// Is `job` a short id this session has given no job?
+    fn no_such_short(&self, tc: &TurnCtx<'_>, job: &str) -> bool {
+        let job = job.trim();
+        is_short(job)
+            && self
+                .jobs
+                .handles
+                .resolve(tc.store, tc.session_id, job)
+                .is_none()
     }
 
     /// A session's own job is its own wherever its directory is (theseus-zntlw):
@@ -297,7 +320,35 @@ impl ToolRuntime {
                     Ok(a) => a,
                     Err(e) => return fail(e),
                 };
-                let f = match find(&a.job) {
+                // With no job named, the one that runs; with none or several,
+                // the list, so the model names one.
+                let unnamed;
+                let job = match a.named() {
+                    Some(job) => job,
+                    None => match theseus_store::blocking(|| running_jobs(&core, &session)) {
+                        mut jobs if jobs.len() == 1 => {
+                            unnamed = jobs.remove(0).0;
+                            &unnamed
+                        }
+                        jobs => {
+                            return Box::pin(std::future::ready(Ok((listed(&jobs), None, None))))
+                        }
+                    },
+                };
+                // No such job is an answer, not a fault: a run that ended in
+                // time was given no name, and there is nothing to wait for.
+                if self.no_such_short(tc, job) {
+                    let mut out = theseus_store::blocking(|| running(&core, &session));
+                    out.text = format!(
+                        "This session has no job {}: a run that ends in time gets no job name, and \
+                         its result is in that call's own answer.\n{}",
+                        job.trim(),
+                        out.text
+                    );
+                    return Box::pin(std::future::ready(Ok((out, None, None))));
+                }
+                let found = find(job);
+                let f = match found {
                     Ok(f) => f,
                     Err(e) => return fail(e),
                 };
@@ -392,6 +443,11 @@ fn read_one(core: &Core, f: &Found, lines: u64) -> ToolOutput {
 /// `job.read` with no job: the session's jobs that run, each with its
 /// directory and how long it has run.
 fn running(core: &Core, session: &str) -> ToolOutput {
+    listed(&running_jobs(core, session))
+}
+
+/// The session's jobs that run: each one's short id and its line.
+fn running_jobs(core: &Core, session: &str) -> Vec<(String, String)> {
     let t = theseus_protocol::now_unix_ms();
     let mut rows = Vec::new();
     for (name, e) in core.tools.jobs.handles.of_session(&core.store, session) {
@@ -406,19 +462,28 @@ fn running(core: &Core, session: &str) -> ToolOutput {
             true => argv_of(&core.store, &a),
             false => e.argv,
         };
-        rows.push(format!(
+        let row = format!(
             "{name} ({}) in {}, running {}",
             label(&argv),
             a.resource.as_deref().unwrap_or("?"),
             narrative::duration(t.saturating_sub(since))
-        ));
+        );
+        rows.push((name, row));
     }
+    rows
+}
+
+/// The running jobs as a result says them.
+fn listed(rows: &[(String, String)]) -> ToolOutput {
     let text = match rows.len() {
         0 => "No job of this session is running.".to_string(),
         n => format!(
             "This session's {} running:\n{}",
             narrative::count(n as u64, "job", "jobs"),
-            rows.join("\n")
+            rows.iter()
+                .map(|(_, row)| row.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
         ),
     };
     ToolOutput {

@@ -548,7 +548,9 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             let t = word(&d["tool"]);
             o.key = format!("tool.invalid_input:{t}");
             o.title = format!("The model sends {t} invalid input");
-            o.note = format!("{t}: {}", word(&d["reason"]));
+            // The reason whole, not its first word: every toolet's refusal is
+            // `validation: …`, and the rest says what was wrong.
+            o.note = format!("{t}: {}", gist(&d["reason"], 160));
             o.work = 1;
         }
         "route.corrected" => {
