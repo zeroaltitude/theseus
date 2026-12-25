@@ -11,10 +11,10 @@ its day's limit) it stays as it was taken in.
 | Before, by words | Now |
 |---|---|
 | Which of an agent's imported notes enter memory | All of them, on the owner's say (issue 127). At night `keep.v1` says which are worth keeping. |
-| What a message is worth (`memory.labeled`'s kind and durability) | `keep.v1`'s `keeps`, at night: a sure yes about the owner's words or a note keeps it at hand (`high`), a sure no lets it go (`floor`), anything else is `medium`. |
+| What a message is worth (`memory.labeled`'s kind and durability) | `keep.v1`'s `keeps`, at night: a sure yes about the owner's words or a note keeps it at hand (`high`), a sure no lets it go (`floor`; not a text of some 1,000 characters or more, of which the judge read the beginning), anything else is `medium`. |
 | Whether his message corrects something said before | `keep.v1`'s `corrects`, at night: a sure yes ends the older thing the gate saw beside it (`supersedes`). |
 | "volatile: as of ..., unverified" behind a value with a version, a time, a count or "currently" | Gone. Every recalled thing says when it was said, as before. |
-| Which lines of the archive are about the owner | `about_owner.v1`, asked by the card's run about each group of lines before a draft of it is paid for. A sure no is done with. |
+| Which lines of the archive are about the owner | `about_owner.v1`, asked by the card's run about each group of lines before a draft of it is paid for (a partner's is drafted unasked). A sure no is done with. |
 | A draft's words: too thin, copied, "on whose behalf" lost | The drafting model is told all three, and every draft is a question to the owner. |
 | Whether feedback in an agent's notes is a rule or a wish | `directive.v3`, the question his own messages are asked, when a persona is imported: about feedback never proposed before, and never for a preview, which says "preference". |
 | Whether a name is a program's ("Gull bot") | `people.v2`'s `real`, which was asked anyway. The names of Theseus's own house stay a list. |
